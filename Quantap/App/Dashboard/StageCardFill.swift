@@ -1,0 +1,359 @@
+import SwiftUI
+
+enum SyncFillSmooth {
+    static let seconds = 0.80
+    static let gapHoldSeconds = 0.12
+
+    static func step(shown: Double, sample: Double, dt: Double, primed: Bool) -> (shown: Double, primed: Bool) {
+        var next = shown
+        var primedOut: Int32 = primed ? 1 : 0
+        quantap_sync_fill_smooth_step(&next, &primedOut, sample, dt, seconds, gapHoldSeconds)
+        return (next, primedOut != 0)
+    }
+}
+
+final class SyncFillSmoothState {
+    private var shown = 0.0
+    private var primed = false
+    private var hasClock = false
+    private var lastTime = 0.0
+
+    func push(_ sample: Double, now: Double) -> Double {
+        var primedOut: Int32 = primed ? 1 : 0
+        var clock: Int32 = hasClock ? 1 : 0
+        let next = quantap_sync_fill_smooth_push(
+            &shown, &primedOut, &clock, &lastTime, sample, now, SyncFillSmooth.seconds, SyncFillSmooth.gapHoldSeconds
+        )
+        primed = primedOut != 0
+        hasClock = clock != 0
+        return next
+    }
+}
+
+struct SyncBufferFillView: View {
+    var store: VUMeterStore
+    var targetSeconds: Double
+    var offsetMs: Double
+
+    var body: some View {
+        FillBarRepresentable(smoothedLanes: { smooth in
+            let snap = store.snapshot()
+            let seconds = smooth.push(snap.seconds, now: CACurrentMediaTime())
+            let fill = DelayFillPaint.syncFill(seconds: seconds, target: targetSeconds)
+            let filling = targetSeconds - seconds >= 0.02
+            return [FillBarLane(
+                fill: fill,
+                peak: 1,
+                showWait: false,
+                fillColor: filling ? FillBarMesh.orange : FillBarMesh.teal,
+                waitColor: .init(0, 0, 0, 0),
+                marker: FillBarMesh.ink
+            )]
+        })
+        .frame(height: 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sync buffer")
+        .accessibilityValue(caption(seconds: store.snapshot().seconds))
+        .infoHover("HTTP waits until this bar reaches the marker. That cushion is the live delay (SYNC \(Int(offsetMs.rounded())) ms plus a DSP-block hold). Queued PCM past the marker is leftover from a rate switch, not extra room.", title: "Sync buffer")
+    }
+
+    private func caption(seconds: Double) -> String {
+        if targetSeconds - seconds >= 0.02 {
+            return "\(healthSecondsAsMillisecondsLabel(seconds)) of \(healthSecondsAsMillisecondsLabel(targetSeconds))"
+        }
+        return "live \(healthSecondsAsMillisecondsLabel(seconds))"
+    }
+}
+
+struct DSPTapFillView: View {
+    var store: VUMeterStore
+    var multiplier: Int
+    var peakFraction: Double
+    var delaySeconds: Double
+    var remainingSeconds: Double
+    var tapCount: Int
+    var compact: Bool = false
+    var compare: DSPDelayFillLane?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 3 : 5) {
+            FillBarRepresentable {
+                let frames = store.delayFramesSnapshot()
+                let live = frames.dspOn
+                let L = DelayFillPaint.resolvedMultiplier(live: frames.multiplier, fallback: multiplier)
+                var lanes = [kernelLane(
+                    fill: live ? DelayFillPaint.fraction(frames: frames.tapFrames, multiplier: L, taps: tapCount) : 0,
+                    peak: peakFraction,
+                    fillColor: remainingSeconds >= 0.05 ? FillBarMesh.orange : FillBarMesh.teal,
+                    waitColor: FillBarMesh.orangeWait,
+                    marker: FillBarMesh.ink
+                )]
+                if let compare {
+                    lanes.append(kernelLane(
+                        fill: live ? DelayFillPaint.fraction(frames: frames.compareFrames, multiplier: L, taps: compare.tapCount) : 0,
+                        peak: compare.peakFraction,
+                        fillColor: compare.remainingSeconds >= 0.05 ? FillBarMesh.orange : FillBarMesh.purple,
+                        waitColor: FillBarMesh.purpleWait,
+                        marker: FillBarMesh.purple
+                    ))
+                }
+                return lanes
+            }
+            .frame(height: compact ? (compare == nil ? 10 : 18) : (compare == nil ? 16 : 24))
+            if !compact {
+                HStack(spacing: 6) {
+                    Text("t = 0")
+                    Spacer(minLength: 4)
+                    Text(caption)
+                        .foregroundStyle(
+                            remainingSeconds >= 0.05 || (compare?.remainingSeconds ?? 0) >= 0.05
+                                ? Color.orange
+                                : Color.secondary
+                        )
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Text(tapCaption)
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(compare == nil ? "Kernel delay line" : "Kernel delay lines, current and compare")
+        .accessibilityValue(caption)
+        .infoHover(compare == nil
+            ? "Fill from t=0 toward the peak marker. You hear Music when fill reaches the marker. The rest of the bar is the FIR after the peak."
+            : "Two interpolators. Teal is current; purple is \(compare?.name ?? "compare"). Markers are each peak.",
+            title: "Kernel delay")
+    }
+
+    private func kernelLane(fill: Double, peak: Double, fillColor: SIMD4<Float>, waitColor: SIMD4<Float>, marker: SIMD4<Float>) -> FillBarLane {
+        FillBarLane(fill: fill, peak: peak, showWait: true, fillColor: fillColor, waitColor: waitColor, marker: marker)
+    }
+
+    private var tapCaption: String {
+        if let compare, compare.tapCount != tapCount {
+            return "\(DSPSincKernel.TapLength.shortLabel(tapCount)) / \(DSPSincKernel.TapLength.shortLabel(compare.tapCount))"
+        }
+        return DSPSincKernel.TapLength.shortLabel(tapCount)
+    }
+
+    private var caption: String {
+        if let compare {
+            return "\(laneCaption(name: "Current", delay: delaySeconds, remaining: remainingSeconds)) · \(laneCaption(name: compare.name, delay: compare.delaySeconds, remaining: compare.remainingSeconds))"
+        }
+        return laneCaption(name: nil, delay: delaySeconds, remaining: remainingSeconds)
+    }
+
+    private func laneCaption(name: String?, delay: Double, remaining: Double) -> String {
+        let body = if remaining >= 0.05 {
+            "\(DSPSincKernel.DelayVisual.formatSeconds(remaining)) left · \(DSPSincKernel.DelayVisual.formatSeconds(delay))"
+        } else if delay < 0.015 {
+            "Tracks Music"
+        } else {
+            "Delay \(DSPSincKernel.DelayVisual.formatSeconds(delay))"
+        }
+        return name.map { "\($0) \(body)" } ?? body
+    }
+}
+
+struct ScrubWitnessDot: View {
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.orange)
+            .frame(width: 5, height: 5)
+            .opacity(dim ? 0.2 : 1)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
+            }
+            .help("This IOProc saw an off-unit-dyadic sample.")
+            .accessibilityLabel("Off unit-dyadic sample")
+    }
+}
+
+struct HopLane: Equatable, Identifiable {
+    var id: HopLaneID
+    var caption: String?
+    var width: String
+    var rate: String?
+    var dialect: String?
+    var signal: String?
+    var scrubDot: Bool = false
+    var color: Color?
+    var help: String?
+
+    var hoverTitle: String {
+        (caption?.isEmpty == false) ? caption! : id.hoverTitle
+    }
+
+    static func ingest(_ handoff: StageHandoff, id: HopLaneID, showRate: Bool = true) -> HopLane {
+        HopLane(id: id, width: handoff.width.significantBitsLabel, rate: showRate ? handoff.rate : nil, help: handoff.help)
+    }
+
+    static func given(_ handoff: StageHandoff, id: HopLaneID, showRate: Bool = true) -> HopLane {
+        HopLane(id: id, caption: "Handoff", width: handoff.width.significantBitsLabel, rate: showRate ? handoff.rate : nil, help: handoff.help)
+    }
+}
+
+extension StageCard {
+    var rateBlock: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(format?.rateLabel ?? "— kHz")
+                    .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                Text(rateCaption ?? "Sample rate")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            hopHeroRule
+            if hopLanes.isEmpty {
+                bitDepthColumnView
+            } else {
+                hopLanesView
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(minHeight: artwork == nil ? 48 : nil, alignment: .topLeading)
+    }
+
+    var meterSlot: some View {
+        Group {
+            if let meter, metersOn != false {
+                meter
+            } else if metersOn == false {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { onToggleMeters?() }
+                    .infoHover("Show VU meters")
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.meterHeight, maxHeight: Self.meterHeight, alignment: .top)
+    }
+
+    var detailRows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(rows, id: \.0) { row in
+                DashboardCaptionRow(
+                    label: row.0,
+                    value: row.1,
+                    labelWidth: Self.rowLabelWidth,
+                    help: rowHelps[row.0],
+                    accentSuffix: rowAccentSuffixes[row.0]
+                )
+            }
+            if let accessory {
+                accessory
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    var bitDepthLabels: some View {
+        let depthColor: Color = bitDepthCaption != nil ? bitDepthCaptionColor : .primary
+        VStack(alignment: .leading, spacing: 1) {
+            Text(bitDepthText ?? (showBitDepth ? (format?.depthLabel ?? "—") : "—"))
+                .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                .foregroundStyle(depthColor)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            Text(bitDepthCaption ?? "Bit depth")
+                .font(.caption2)
+                .foregroundStyle(bitDepthCaption != nil ? bitDepthCaptionColor : .secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    var hopHeroRule: some View {
+        Text("|")
+            .font(.system(size: Self.hopHeroSize, weight: .regular, design: .rounded))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
+    var hopLanesView: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ForEach(Array(hopLanes.enumerated()), id: \.element.id) { index, lane in
+                if index > 0 {
+                    hopFlowMark
+                }
+                hopLaneColumn(lane)
+            }
+        }
+    }
+
+    var hopFlowMark: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .frame(height: Self.hopHeroSize)
+            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 4 }
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    func hopLaneColumn(_ lane: HopLane) -> some View {
+        let stack = VStack(alignment: .leading, spacing: 1) {
+            Text(lane.width)
+                .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                .foregroundStyle(lane.color ?? .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let rate = lane.rate {
+                Text(rate)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let dialect = lane.dialect {
+                Text(dialect)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            if let signal = lane.signal {
+                HStack(spacing: 4) {
+                    Text(signal)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(lane.color ?? .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if lane.scrubDot {
+                        ScrubWitnessDot()
+                    }
+                }
+            }
+            if let caption = lane.caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        if let help = lane.help {
+            stack.infoHover(help, title: lane.hoverTitle)
+        } else {
+            stack
+        }
+    }
+
+    @ViewBuilder
+    var bitDepthColumnView: some View {
+        if let bitDepthHelp {
+            bitDepthLabels.infoHover(bitDepthHelp)
+        } else {
+            bitDepthLabels
+        }
+    }
+}

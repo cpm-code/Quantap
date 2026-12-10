@@ -1,0 +1,304 @@
+import Foundation
+
+enum DSPAmplitude {
+    static func fromDecibels(_ db: Double) -> Double {
+        quantap_tone_from_db(db)
+    }
+}
+
+enum DSPToneTopology: String, Codable, Sendable {
+    case cookbook
+    case analogMatched
+
+    var pickerLabel: String {
+        switch self {
+        case .cookbook: "Cookbook"
+        case .analogMatched: "Analog-matched"
+        }
+    }
+}
+
+struct DSPToneGraphicNode: Equatable, Codable, Hashable, Sendable {
+    var hz: Double
+    var db: Double
+
+    static func interpolateDb(_ hz: Double, freqs: [Double], gains: [Double]) -> Double {
+        guard !freqs.isEmpty, freqs.count == gains.count else { return 0 }
+        return freqs.withUnsafeBufferPointer { f in
+            gains.withUnsafeBufferPointer { d in
+                quantap_tone_interp_db(f.baseAddress, d.baseAddress, Int32(f.count), hz)
+            }
+        }
+    }
+
+    static func interpolateDb(_ hz: Double, nodes: [DSPToneGraphicNode]) -> Double {
+        guard !nodes.isEmpty else { return 0 }
+        var freqs: [Double] = []
+        var gains: [Double] = []
+        freqs.reserveCapacity(nodes.count)
+        gains.reserveCapacity(nodes.count)
+        for node in nodes {
+            freqs.append(node.hz)
+            gains.append(node.db)
+        }
+        return interpolateDb(hz, freqs: freqs, gains: gains)
+    }
+}
+
+struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
+    var on: Bool
+    var trimDb: Double
+    var bands: [DSPToneBand]
+    var graphicNodes: [DSPToneGraphicNode]
+    var convolution: DSPToneConvolution?
+
+    static var defaultSlotCount: Int {
+        Int(quantap_dsp_tone_curve_default_slot_count())
+    }
+
+    static var maxBandCount: Int {
+        Int(quantap_dsp_tone_curve_max_band_count())
+    }
+
+    static var maxGraphicNodes: Int {
+        Int(quantap_dsp_tone_curve_max_graphic_nodes())
+    }
+
+    static var minTrimDb: Double {
+        quantap_dsp_tone_curve_min_trim_db()
+    }
+
+    static var maxTrimDb: Double {
+        quantap_dsp_tone_curve_max_trim_db()
+    }
+
+    static func clampTrimDb(_ db: Double) -> Double {
+        quantap_dsp_tone_curve_clamp_trim_db(db)
+    }
+
+    static let `default` = DSPToneCurve(on: false, trimDb: 0, bands: defaultGrid, graphicNodes: [], convolution: nil)
+
+    static var defaultGrid: [DSPToneBand] {
+        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
+        let count = quantap_dsp_tone_curve_default_grid(&bands, Int32(bands.count))
+        return Array(bands.prefix(Int(count)))
+    }
+
+    var usesGraphicEQ: Bool {
+        quantap_dsp_tone_curve_uses_graphic_eq(convolution == nil ? 0 : 1, Int32(graphicNodes.count)) != 0
+    }
+
+    var usesConvolution: Bool {
+        convolution != nil
+    }
+
+    var isShaping: Bool {
+        let dbs = graphicNodes.map(\.db)
+        return dbs.withUnsafeBufferPointer { graphic in
+            bands.withUnsafeBufferPointer { band in
+                quantap_dsp_tone_curve_is_shaping(
+                    on ? 1 : 0,
+                    trimDb,
+                    usesConvolution ? 1 : 0,
+                    usesGraphicEQ ? 1 : 0,
+                    graphic.baseAddress,
+                    Int32(dbs.count),
+                    band.baseAddress,
+                    Int32(bands.count)
+                ) != 0
+            }
+        }
+    }
+
+    static func trimCaption(_ trimDb: Double) -> String {
+        QuantapCString.fill(24) { quantap_dsp_tone_curve_trim_caption(trimDb, $0, $1) }
+    }
+
+    var trimCaption: String {
+        Self.trimCaption(trimDb)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case on, trimDb, bands, graphicNodes, convolution
+    }
+
+    init(
+        on: Bool,
+        trimDb: Double,
+        bands: [DSPToneBand],
+        graphicNodes: [DSPToneGraphicNode] = [],
+        convolution: DSPToneConvolution? = nil
+    ) {
+        self.on = on
+        self.trimDb = trimDb
+        self.bands = bands
+        self.graphicNodes = graphicNodes
+        self.convolution = convolution
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        on = try c.decode(Bool.self, forKey: .on)
+        trimDb = try c.decode(Double.self, forKey: .trimDb)
+        bands = try c.decode([DSPToneBand].self, forKey: .bands)
+        graphicNodes = try c.decodeIfPresent([DSPToneGraphicNode].self, forKey: .graphicNodes) ?? []
+        convolution = try c.decodeIfPresent(DSPToneConvolution.self, forKey: .convolution)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(on, forKey: .on)
+        try c.encode(trimDb, forKey: .trimDb)
+        try c.encode(bands, forKey: .bands)
+        if !graphicNodes.isEmpty { try c.encode(graphicNodes, forKey: .graphicNodes) }
+        if let convolution { try c.encode(convolution, forKey: .convolution) }
+    }
+
+    private var paint: QuantapDSPToneCurvePaint {
+        QuantapDSPToneCurvePaint(
+            on: on ? 1 : 0,
+            trimDb: trimDb,
+            bandCount: Int32(bands.count),
+            nodeCount: Int32(graphicNodes.count),
+            hasConvolution: usesConvolution ? 1 : 0
+        )
+    }
+
+    func clamped(sampleRate: Double) -> DSPToneCurve {
+        var outPaint = QuantapDSPToneCurvePaint()
+        var outBands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: Self.maxBandCount)
+        var nodes = graphicNodes.map { QuantapDSPToneGraphicNode(hz: $0.hz, db: $0.db) }
+        if nodes.isEmpty { nodes.append(QuantapDSPToneGraphicNode()) }
+        bands.withUnsafeBufferPointer { band in
+            quantap_dsp_tone_curve_clamp(
+                paint,
+                sampleRate,
+                band.baseAddress,
+                nodes,
+                &outPaint,
+                &outBands,
+                Int32(outBands.count),
+                &nodes,
+                Int32(nodes.count)
+            )
+        }
+        var copy = self
+        copy.trimDb = outPaint.trimDb
+        copy.bands = Array(outBands.prefix(Int(outPaint.bandCount)))
+        if outPaint.hasConvolution != 0 {
+            copy.graphicNodes = []
+            return copy
+        }
+        copy.graphicNodes = nodes.prefix(Int(outPaint.nodeCount)).map { DSPToneGraphicNode(hz: $0.hz, db: $0.db) }
+        if outPaint.bandCount == 0 {
+            copy.bands = []
+            copy.convolution = nil
+        }
+        return copy
+    }
+
+    func soloing(band index: Int) -> DSPToneCurve {
+        var outPaint = paint
+        var outBands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: max(bands.count, 1))
+        var changed: Int32 = 0
+        bands.withUnsafeBufferPointer { band in
+            quantap_dsp_tone_curve_soloing(
+                paint, Int32(index), band.baseAddress, &outPaint, &outBands, Int32(outBands.count), &changed
+            )
+        }
+        guard changed != 0 else { return self }
+        var copy = self
+        copy.bands = Array(outBands.prefix(bands.count))
+        return copy
+    }
+
+    func flattened() -> DSPToneCurve {
+        var outPaint = QuantapDSPToneCurvePaint()
+        var outBands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: Self.maxBandCount)
+        bands.withUnsafeBufferPointer { band in
+            quantap_dsp_tone_curve_flattened(paint, band.baseAddress, &outPaint, &outBands, Int32(outBands.count))
+        }
+        return DSPToneCurve(
+            on: outPaint.on != 0,
+            trimDb: outPaint.trimDb,
+            bands: Array(outBands.prefix(Int(outPaint.bandCount))),
+            graphicNodes: [],
+            convolution: nil
+        )
+    }
+
+    static func cookbookBands(_ curve: DSPToneCurve) -> DSPToneCurve {
+        var out = curve.bands
+        var count: Int32 = 0
+        out.withUnsafeMutableBufferPointer { band in
+            quantap_dsp_tone_curve_cookbook_bands(
+                band.baseAddress, Int32(curve.bands.count), band.baseAddress, Int32(band.count), &count
+            )
+        }
+        var copy = curve
+        copy.bands = Array(out.prefix(Int(count)))
+        return copy
+    }
+
+    static func shippedHeadphones() -> DSPToneCurve {
+        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
+        let count = quantap_dsp_tone_curve_shipped_headphones(&bands, Int32(bands.count))
+        var curve = DSPToneCurve.default
+        curve.on = true
+        curve.bands = Array(bands.prefix(Int(count)))
+        return curve
+    }
+
+    static func shippedSmallRoom() -> DSPToneCurve {
+        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
+        let count = quantap_dsp_tone_curve_shipped_small_room(&bands, Int32(bands.count))
+        var curve = DSPToneCurve.default
+        curve.on = true
+        curve.bands = Array(bands.prefix(Int(count)))
+        return curve
+    }
+
+    static func shippedTilt() -> DSPToneCurve {
+        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
+        let count = quantap_dsp_tone_curve_shipped_tilt(&bands, Int32(bands.count))
+        var curve = DSPToneCurve.default
+        curve.on = true
+        curve.bands = Array(bands.prefix(Int(count)))
+        return curve
+    }
+
+    static func trimToMinusPeak(curve: DSPToneCurve, sampleRate: Double) -> Double {
+        var probe = curve
+        probe.trimDb = 0
+        probe.on = true
+        let peak = DSPParametricEQ.peakMagnitude(
+            probe,
+            sampleRate: sampleRate,
+            minHz: ToneHearing.minHz,
+            maxHz: ToneHearing.maxHz(sampleRate),
+            count: 256
+        )
+        return clampTrimDb(-peak.db)
+    }
+
+    static func bypassLevelMatchDb(curve: DSPToneCurve, sampleRate: Double) -> Double {
+        guard curve.on, curve.isShaping else { return 0 }
+        return DSPParametricEQ.peakMagnitude(
+            curve,
+            sampleRate: sampleRate,
+            minHz: ToneHearing.minHz,
+            maxHz: ToneHearing.maxHz(sampleRate),
+            count: 128
+        ).db
+    }
+}
+
+enum ToneHearing {
+    static var minHz: Double {
+        quantap_tone_audible_min_hz()
+    }
+
+    static func maxHz(_ sampleRate: Double) -> Double {
+        quantap_tone_audible_max_hz(sampleRate)
+    }
+}

@@ -1,0 +1,237 @@
+import AppKit
+import SwiftUI
+
+/// Left icon: TAP grid. Middle icon: play endpoint. Right icon: DAC integer or float.
+@MainActor
+enum MenuBarStatusImage {
+    /// Classic badge size (flag off). Glass uses a slightly taller system-like pad.
+    static var pointSize: NSSize {
+        QuantapChrome.prefersGlass ? NSSize(width: 60, height: 22) : NSSize(width: 58, height: 20)
+    }
+
+    static var symbolPoint: CGFloat {
+        QuantapChrome.prefersGlass ? QuantapChrome.Symbol.menuBar : 11
+    }
+
+    static func image(
+        grid: MenuBarStatus.Grid,
+        rate: MenuBarStatus.Rate,
+        client: MenuBarStatus.Client,
+        rateSymbol: String,
+        darkMenu: Bool
+    ) -> NSImage {
+        _ = darkMenu
+        let border = MenuBarStatus.allGreen(grid: grid, rate: rate, client: client) ? NSColor.systemGreen : NSColor.labelColor
+        let scale: CGFloat = 2
+        let pixelWidth = max(1, Int((pointSize.width * scale).rounded()))
+        let pixelHeight = max(1, Int((pointSize.height * scale).rounded()))
+        let made = NSImage(size: pointSize)
+        if let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) {
+            rep.size = pointSize
+            NSGraphicsContext.saveGraphicsState()
+            if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.current = ctx
+                draw(
+                    symbols: [(DashboardSymbol.tap, grid.tone), (rateSymbol, rate.tone), (DashboardSymbol.dac, client.tone)],
+                    border: border,
+                    in: NSRect(origin: .zero, size: pointSize)
+                )
+                ctx.flushGraphics()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            made.addRepresentation(rep)
+        }
+        made.isTemplate = false
+        return made
+    }
+
+    static func nsColor(_ tone: CaptureChrome.Tone) -> NSColor {
+        switch tone {
+        case .secondary, .gray: .systemGray
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .red: .systemRed
+        }
+    }
+
+    private static func draw(
+        symbols: [(String, CaptureChrome.Tone)],
+        border borderColor: NSColor,
+        in rect: NSRect
+    ) {
+        let border = rect.insetBy(dx: 0.75, dy: 0.75)
+        let radius: CGFloat = QuantapChrome.prefersGlass ? 5 : 4
+        let frame = NSBezierPath(roundedRect: border, xRadius: radius, yRadius: radius)
+        borderColor.setStroke()
+        frame.lineWidth = QuantapChrome.prefersGlass ? 0.75 : 1
+        frame.stroke()
+        let images = symbols.compactMap { tinted($0.0, color: nsColor($0.1)) }
+        let gap: CGFloat = QuantapChrome.prefersGlass ? 4 : 3
+        let content = border.insetBy(dx: QuantapChrome.prefersGlass ? 4 : 3, dy: QuantapChrome.prefersGlass ? 2 : 1.5)
+        let total = images.reduce(CGFloat(0)) { $0 + $1.size.width } + gap * CGFloat(max(images.count - 1, 0))
+        var x = content.minX + (content.width - total) / 2
+        for image in images {
+            let y = content.minY + (content.height - image.size.height) / 2
+            image.draw(in: NSRect(x: x, y: y, width: image.size.width, height: image.size.height))
+            x += image.size.width + gap
+        }
+    }
+
+    private static func tinted(_ name: String, color: NSColor) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: symbolPoint, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return nil }
+        image.isTemplate = false
+        return image
+    }
+}
+
+/// AppKit status-bar owner; avoids SwiftUI `MenuBarExtra` replicant appearance KVO loops.
+@MainActor
+final class MenuBarStatusController: NSObject {
+    static let shared = MenuBarStatusController()
+
+    private struct StatusKey: Equatable {
+        var grid: MenuBarStatus.Grid
+        var rate: MenuBarStatus.Rate
+        var client: MenuBarStatus.Client
+        var rateSymbol: String
+        var sampleRate: Double
+        var holdCause: LocalDACHoldCause
+        var darkMenu: Bool
+        var prefersGlass: Bool
+    }
+
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private weak var session: StreamSession?
+    private var lastKey: StatusKey?
+    private var themeObserver: NSObjectProtocol?
+
+    func install(session: StreamSession) {
+        self.session = session
+        if statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            if let button = item.button {
+                button.target = self
+                button.action = #selector(togglePopover)
+                button.imagePosition = .imageOnly
+            }
+            statusItem = item
+        }
+        if popover == nil {
+            let pop = NSPopover()
+            pop.behavior = .transient
+            pop.contentSize = NSSize(width: 300, height: 240)
+            pop.contentViewController = NSHostingController(
+                rootView: MenuBarPopoverView(session: session) { [weak self] in
+                    self?.popover?.performClose(nil)
+                    self?.activateApp()
+                }
+                .quantapSessionEnvironment(session)
+            )
+            popover = pop
+        }
+        if themeObserver == nil {
+            themeObserver = DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sync() }
+            }
+        }
+        sync()
+    }
+
+    @objc private func togglePopover() {
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            activateApp()
+            return
+        }
+        guard let button = statusItem?.button, let popover else {
+            activateApp()
+            return
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    @objc private func activateApp() {
+        if let session {
+            VolumeArrowKeyFocus.shared.bind(session)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func sync() {
+        guard let button = statusItem?.button, let session else { return }
+        let grid = session.menuBarGrid
+        let rate = session.menuBarRate
+        let client = session.menuBarClient
+        let rateSymbol = session.lan.outputMode.systemImage
+        let sampleRate = session.menuBarSampleRate
+        let holdCause = session.mixLocalDACHoldCause
+        let darkMenu = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = StatusKey(
+            grid: grid,
+            rate: rate,
+            client: client,
+            rateSymbol: rateSymbol,
+            sampleRate: sampleRate,
+            holdCause: holdCause,
+            darkMenu: darkMenu,
+            prefersGlass: QuantapChrome.prefersGlass
+        )
+        guard key != lastKey else { return }
+        lastKey = key
+        button.image = MenuBarStatusImage.image(
+            grid: grid,
+            rate: rate,
+            client: client,
+            rateSymbol: rateSymbol,
+            darkMenu: darkMenu
+        )
+        button.setAccessibilityLabel(
+            MenuBarStatus.accessibilityLabel(
+                grid: grid,
+                rate: rate,
+                sampleRate: sampleRate,
+                client: client,
+                holdCause: holdCause
+            )
+        )
+    }
+
+    func teardown() {
+        popover?.performClose(nil)
+        popover = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+        if let themeObserver {
+            DistributedNotificationCenter.default().removeObserver(themeObserver)
+            self.themeObserver = nil
+        }
+        lastKey = nil
+        session = nil
+    }
+}

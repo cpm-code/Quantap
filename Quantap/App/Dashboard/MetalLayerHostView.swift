@@ -1,0 +1,428 @@
+import AppKit
+import CoreGraphics
+import Dispatch
+import Foundation
+import Metal
+import QuartzCore
+import Synchronization
+
+/// Shared non-interactive `NSView` backed by a transparent `.bgra8Unorm` `CAMetalLayer`
+/// for dashboard meters, fill bars, and spectrum traces.
+class MetalLayerHostView: NSView {
+    let metalLayer: CAMetalLayer = {
+        let layer = CAMetalLayer()
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = false
+        layer.isOpaque = false
+        layer.allowsNextDrawableTimeout = true
+        layer.maximumDrawableCount = 3
+        return layer
+    }()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        if layer !== metalLayer {
+            layer = metalLayer
+        }
+        layerContentsRedrawPolicy = .never
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        metalLayer
+    }
+
+    override var isOpaque: Bool {
+        false
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    @discardableResult
+    func syncDrawableSize(scale: CGFloat) -> Bool {
+        let resolvedScale = scale > 0 ? scale : 2
+        let want = CGSize(width: max(bounds.width, 1) * resolvedScale, height: max(bounds.height, 1) * resolvedScale)
+        guard metalLayer.contentsScale != resolvedScale || metalLayer.drawableSize != want else {
+            return false
+        }
+        metalLayer.contentsScale = resolvedScale
+        metalLayer.drawableSize = want
+        return true
+    }
+}
+
+/// Shared Metal device, command queue, and alpha-blended pixel-space `{x, y, r, g, b, a}`
+/// triangle pipeline used across VU meters, fill bars, and spectrum trace presenters.
+nonisolated struct MetalAlphaPipeline: Sendable {
+    private final class ClearPass: Sendable {
+        let lock: Mutex<MetalHandle<MTLRenderPassDescriptor>>
+
+        init() {
+            lock = Mutex(MetalHandle(MetalAlphaPipeline.makeClearPassDescriptor()))
+        }
+    }
+
+    let device: MTLDevice
+    let pipeline: MTLRenderPipelineState
+    let commandQueue: MTLCommandQueue
+    private let clearPass = ClearPass()
+
+    static let shared: MetalAlphaPipeline? = make(
+        shaderSource: pixelSpaceTriangleShader,
+        vertexFunction: "quantap_alpha_vertex",
+        fragmentFunction: "quantap_alpha_fragment"
+    )
+
+    static func make(
+        shaderSource: String,
+        vertexFunction: String,
+        fragmentFunction: String
+    ) -> MetalAlphaPipeline? {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let library = try? device.makeLibrary(source: shaderSource, options: nil),
+              let vertex = library.makeFunction(name: vertexFunction),
+              let fragment = library.makeFunction(name: fragmentFunction),
+              let commandQueue = device.makeCommandQueue()
+        else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = vertex
+        descriptor.fragmentFunction = fragment
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let color = descriptor.colorAttachments[0] else { return nil }
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .sourceAlpha
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.sourceAlphaBlendFactor = .one
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else {
+            return nil
+        }
+        return MetalAlphaPipeline(device: device, pipeline: pipeline, commandQueue: commandQueue)
+    }
+
+    func configureLayer(_ metal: CAMetalLayer, framebufferOnly: Bool = true) {
+        if metal.device !== device { metal.device = device }
+        if metal.presentsWithTransaction { metal.presentsWithTransaction = false }
+        if metal.maximumDrawableCount != 3 { metal.maximumDrawableCount = 3 }
+        if !metal.allowsNextDrawableTimeout { metal.allowsNextDrawableTimeout = true }
+        if metal.isOpaque { metal.isOpaque = false }
+        if metal.pixelFormat != .bgra8Unorm { metal.pixelFormat = .bgra8Unorm }
+        if metal.framebufferOnly != framebufferOnly { metal.framebufferOnly = framebufferOnly }
+        if metal.colorspace == nil {
+            metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        }
+    }
+
+    static func makeClearPassDescriptor() -> MTLRenderPassDescriptor {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        return pass
+    }
+
+    static func makeClearPass(texture: MTLTexture) -> MTLRenderPassDescriptor {
+        let pass = makeClearPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        return pass
+    }
+
+    /// Leave one drawable free so `nextDrawable` cannot block the shared present queue.
+    static func shouldAcquireDrawable(inFlight: Int, maximumDrawableCount: Int) -> Bool {
+        guard inFlight >= 0, maximumDrawableCount > 0 else { return false }
+        if maximumDrawableCount == 1 {
+            return inFlight == 0
+        }
+        return inFlight < maximumDrawableCount - 1
+    }
+
+    @discardableResult
+    func encodeTriangles(
+        to metal: CAMetalLayer?,
+        viewport: SIMD2<Float>? = nil,
+        checkout: MetalVertexPool.Checkout? = nil,
+        vertexCount: Int = 0,
+        pool: MetalVertexPool? = nil,
+        onCommitted: (@Sendable () -> Void)? = nil
+    ) -> Bool {
+        if !Self.onPresentQueue {
+            let layer = MetalHandle(metal)
+            let borrowed = checkout
+            let vp = viewport
+            let count = vertexCount
+            let vertexPool = pool
+            Self.runOnPresentQueue {
+                _ = encodeTriangles(
+                    to: layer.value,
+                    viewport: vp,
+                    checkout: borrowed,
+                    vertexCount: count,
+                    pool: vertexPool,
+                    onCommitted: onCommitted
+                )
+            }
+            return true
+        }
+        var recycledOnCompletion = false
+        var holdCheckout = false
+        var committedFlight = false
+        var flight: (ObjectIdentifier, UInt64)?
+        defer {
+            if !recycledOnCompletion, !holdCheckout, let checkout, let pool {
+                pool.recycle(checkout.id)
+            }
+            if !committedFlight, let flight {
+                _ = Self.drawableFlights.end(id: flight.0, ticket: flight.1, retry: false)
+            }
+        }
+        guard let metal,
+              metal.superlayer != nil,
+              metal.drawableSize.width > 1,
+              metal.drawableSize.height > 1
+        else { return false }
+        let id = ObjectIdentifier(metal)
+        let drawableCap = Int(metal.maximumDrawableCount)
+        guard Self.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: drawableCap) else {
+            return false
+        }
+        guard let ticket = Self.drawableFlights.tryBegin(
+            id: id,
+            maximumDrawableCount: drawableCap
+        ) else {
+            holdCheckout = true
+            let pipeline = self
+            let layer = MetalHandle(metal)
+            let borrowed = checkout
+            let vp = viewport
+            let count = vertexCount
+            let vertexPool = pool
+            let redraw = MetalDrawableRedraw(
+                epoch: Self.drawableFlights.epoch(of: id),
+                recycle: {
+                    if let borrowed, let vertexPool {
+                        vertexPool.recycle(borrowed.id)
+                    }
+                },
+                redraw: {
+                    _ = pipeline.encodeTriangles(
+                        to: layer.value,
+                        viewport: vp,
+                        checkout: borrowed,
+                        vertexCount: count,
+                        pool: vertexPool
+                    )
+                }
+            )
+            if let immediate = Self.drawableFlights.setPending(id: id, redraw: redraw) {
+                immediate.redraw()
+            }
+            return false
+        }
+        flight = (id, ticket)
+        guard let drawable = metal.nextDrawable(),
+              let commandBuffer = commandQueue.makeCommandBuffer()
+        else {
+            return false
+        }
+        let tex = MetalHandle(drawable.texture)
+        let cmdBuf = MetalHandle(commandBuffer)
+        guard let encoder = clearPass.lock.withLock({ box -> MetalHandle<MTLRenderCommandEncoder?> in
+            box.value.colorAttachments[0].texture = tex.value
+            let enc = cmdBuf.value.makeRenderCommandEncoder(descriptor: box.value)
+            box.value.colorAttachments[0].texture = nil
+            return MetalHandle(enc)
+        }).value else {
+            return false
+        }
+        encoder.setRenderPipelineState(pipeline)
+        var resolvedViewport = viewport ?? SIMD2<Float>(
+            Float(metal.drawableSize.width),
+            Float(metal.drawableSize.height)
+        )
+        encoder.setVertexBytes(&resolvedViewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        if vertexCount >= 3, let checkout {
+            encoder.setVertexBuffer(checkout.buffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount)
+            if let pool {
+                pool.recycleWhenComplete(checkout.id, commandBuffer: commandBuffer)
+                recycledOnCompletion = true
+            }
+        }
+        encoder.endEncoding()
+        drawable.addPresentedHandler { _ in
+            guard let pending = Self.drawableFlights.end(id: id, ticket: ticket, retry: true) else { return }
+            Self.presentQueue.async {
+                if Self.drawableFlights.epoch(of: id) != pending.epoch {
+                    pending.recycle()
+                    return
+                }
+                pending.redraw()
+            }
+        }
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+        committedFlight = true
+        onCommitted?()
+        return true
+    }
+
+    static func resetDrawableFlights(for layerIDs: [ObjectIdentifier]) {
+        guard !layerIDs.isEmpty else { return }
+        presentQueue.async {
+            let dropped = drawableFlights.reset(layerIDs: layerIDs)
+            for item in dropped {
+                item.recycle()
+            }
+        }
+    }
+
+    static let presentQueue: DispatchQueue = {
+        let queue = DispatchQueue(label: "com.quantap.meter-present", qos: .userInitiated)
+        queue.setSpecific(key: presentQueueKey, value: 1)
+        return queue
+    }()
+
+    static var onPresentQueue: Bool {
+        DispatchQueue.getSpecific(key: presentQueueKey) != nil
+    }
+
+    static func runOnPresentQueue(_ body: @escaping @Sendable () -> Void) {
+        if onPresentQueue { body() } else { presentQueue.async(execute: body) }
+    }
+
+    static func syncOnPresentQueue<T>(_ body: () -> T) -> T {
+        onPresentQueue ? body() : presentQueue.sync(execute: body)
+    }
+
+    private static let pixelSpaceTriangleShader = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct AlphaVertex { float x; float y; float r; float g; float b; float a; };
+    struct AlphaOut { float4 position [[position]]; float4 color; };
+    vertex AlphaOut quantap_alpha_vertex(
+        uint vid [[vertex_id]], const device AlphaVertex *verts [[buffer(0)]], constant float2 &viewport [[buffer(1)]]
+    ) {
+        AlphaVertex v = verts[vid];
+        float2 vp = max(viewport, float2(1.0));
+        AlphaOut out;
+        out.position = float4(v.x / vp.x * 2.0 - 1.0, 1.0 - v.y / vp.y * 2.0, 0.0, 1.0);
+        out.color = float4(v.r, v.g, v.b, v.a);
+        return out;
+    }
+    fragment float4 quantap_alpha_fragment(AlphaOut in [[stage_in]]) { return in.color; }
+    """
+}
+
+private let presentQueueKey = DispatchSpecificKey<UInt8>()
+
+private struct MetalDrawableRedraw {
+    let epoch: UInt64
+    let recycle: @Sendable () -> Void
+    let redraw: @Sendable () -> Void
+}
+
+private final class MetalDrawableFlightLedger: Sendable {
+    private struct FlightSlot: Sendable {
+        var count = 0, t0: UInt64 = 0, t1: UInt64 = 0, t2: UInt64 = 0
+        mutating func append(_ ticket: UInt64) {
+            if count == 0 { t0 = ticket } else if count == 1 { t1 = ticket } else { t2 = ticket }
+            count += 1
+        }
+
+        mutating func remove(_ ticket: UInt64) -> Bool {
+            if count >= 1, t0 == ticket { t0 = t1; t1 = t2; t2 = 0; count -= 1; return true }
+            if count >= 2, t1 == ticket { t1 = t2; t2 = 0; count -= 1; return true }
+            if count >= 3, t2 == ticket { t2 = 0; count -= 1; return true }
+            return false
+        }
+    }
+
+    private struct State: Sendable {
+        var tickets: [ObjectIdentifier: FlightSlot] = [:]
+        var nextTicket: UInt64 = 1
+        var epoch: [ObjectIdentifier: UInt64] = [:]
+        var pending: [ObjectIdentifier: MetalDrawableRedraw] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    func epoch(of id: ObjectIdentifier) -> UInt64 {
+        state.withLock { $0.epoch[id] ?? 0 }
+    }
+
+    func tryBegin(id: ObjectIdentifier, maximumDrawableCount: Int) -> UInt64? {
+        state.withLock { s in
+            let slot = s.tickets[id] ?? FlightSlot()
+            guard MetalAlphaPipeline.shouldAcquireDrawable(
+                inFlight: slot.count,
+                maximumDrawableCount: maximumDrawableCount
+            ), slot.count < 3 else { return nil }
+            s.epoch[id, default: 0] &+= 1
+            let ticket = s.nextTicket
+            s.nextTicket &+= 1
+            var updated = slot
+            updated.append(ticket)
+            s.tickets[id] = updated
+            return ticket
+        }
+    }
+
+    func setPending(id: ObjectIdentifier, redraw: MetalDrawableRedraw) -> MetalDrawableRedraw? {
+        enum Outcome {
+            case notBusy
+            case replaced(MetalDrawableRedraw?)
+        }
+        let outcome = state.withLock { s -> Outcome in
+            let busy = (s.tickets[id]?.count ?? 0) > 0
+            if !busy {
+                return .notBusy
+            }
+            return .replaced(s.pending.updateValue(redraw, forKey: id))
+        }
+        switch outcome {
+        case .notBusy:
+            return redraw
+        case .replaced(let previous):
+            previous?.recycle()
+            return nil
+        }
+    }
+
+    func end(id: ObjectIdentifier, ticket: UInt64, retry: Bool) -> MetalDrawableRedraw? {
+        state.withLock { s in
+            guard var slot = s.tickets[id], slot.remove(ticket) else { return nil }
+            if slot.count == 0 {
+                s.tickets.removeValue(forKey: id)
+                if s.pending[id] == nil {
+                    s.epoch.removeValue(forKey: id)
+                }
+            } else {
+                s.tickets[id] = slot
+            }
+            guard retry, slot.count == 0 else { return nil }
+            let next = s.pending.removeValue(forKey: id)
+            if next != nil {
+                s.epoch.removeValue(forKey: id)
+            }
+            return next
+        }
+    }
+
+    func reset(layerIDs: [ObjectIdentifier]) -> [MetalDrawableRedraw] {
+        state.withLock { s in
+            layerIDs.compactMap { id -> MetalDrawableRedraw? in
+                s.tickets.removeValue(forKey: id)
+                s.epoch.removeValue(forKey: id)
+                return s.pending.removeValue(forKey: id)
+            }
+        }
+    }
+}
+
+private extension MetalAlphaPipeline { static let drawableFlights = MetalDrawableFlightLedger() }

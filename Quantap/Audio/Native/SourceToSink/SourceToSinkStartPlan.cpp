@@ -1,0 +1,597 @@
+#include "SourceToSinkStartInternal.hpp"
+#include "AudioDeadlinePolicy.h"
+#include "KeepLeaveDoor.h"
+#include "LocalDACProgramInternal.hpp"
+#include "MixClockControl.h"
+#include "MixPlaybackDoor.h"
+#include "PolicyTables.h"
+#include "QuantapRTLog.h"
+#include "SourceToSinkClockTest.h"
+#include "SourceToSinkInternal.hpp"
+#include "GridHuntListen.h"
+#include "MusicPostLockDoor.h"
+#include "PCMRingDoor.h"
+#include "TapPath.h"
+#include "DACDeadline.h"
+#include "DSPBlock.h"
+#include "TrackRateNotify.h"
+#include "QuantapNow.h"
+#include <cmath>
+#include <time.h>
+
+namespace quantap {
+namespace sourcesink {
+
+namespace {
+
+constexpr uint64_t kSettleNs = 180000000ull;
+constexpr uint64_t kLockWaitNs = 50000000ull;
+
+// DSP on uses Mix×L even before the run exists, so Start doesn't click music rate then upsampled rate.
+double dacProgramHz(const Slot* slot) {
+    const double park = slot->parkHz >= quantap_pcm_min_rate() ? slot->parkHz : quantap_pcm_min_rate();
+    if (slot->settings.dspOn == 0) {
+        return park;
+    }
+    const double mixed = quantap_sourcesink_locked_egress_hz(park, 1, appliedMultiplier(slot));
+    return mixed >= quantap_pcm_min_rate() ? mixed : park;
+}
+
+// 1: poll; 0: bring up; -1: budget spent and physical rate still disagrees. Failed read proceeds.
+int outputRateNeedsWait(Slot* slot) {
+    if (slot == nullptr || slot->hal.output == 0) return 0;
+    if (quantap_source_to_sink_au_want_integer_client(0) == 0) return 0;
+    const double egress = dacProgramHz(slot);
+    if (!(egress >= quantap_pcm_min_rate())) return 0;
+    const int lag = integerClientRateStillLags(slot, egress);
+    if (lag < 0) return -1;
+    if (lag == 0) return 0;
+    if (slot->rateWaits == 0) {
+        halSetOutputClock(slot, egress);
+        const int again = integerClientRateStillLags(slot, egress);
+        if (again <= 0) return again;
+    }
+    return 1;
+}
+
+} // namespace
+
+Yield startRenderer(Slot* slot) {
+    halRefresh(slot);
+    const double locked = slot->facts.lockedHz;
+    if (quantap_sourcesink_may_program_dac(locked) == 0) {
+        if (slot->opSub == 0) {
+            slot->opSub = 1;
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                    "play dac wait-lock park=%.0f playing=%d dspOn=%d",
+                                    slot->parkHz,
+                                    (int)slot->playing,
+                                    (int)slot->settings.dspOn);
+        }
+        if (armTimer(slot, kLockWaitNs) == 0) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac wait-lock timer-fail park=%.0f", slot->parkHz);
+        }
+        return Yield::kPaused;
+    }
+    if (quantap_sourcesink_endpoint_bits_ready(slot->settings.endpointBits) == 0) {
+        if (slot->opSub == 0) {
+            slot->opSub = 1;
+        }
+        if (armTimer(slot, kLockWaitNs) == 0) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac wait-bits park=%.0f", slot->parkHz);
+        }
+        return Yield::kPaused;
+    }
+    if (quantap_hal_rate_matches(slot->parkHz, locked) == 0) {
+        slot->parkHz = locked;
+        halPrepare(slot);
+    }
+    if (slot->opSub != 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac lock-ready hz=%.0f dspOn=%d", locked, (int)slot->settings.dspOn);
+    }
+    const int rateWait = outputRateNeedsWait(slot);
+    if (rateWait < 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play dac rate-wait give-up egress=%.0f physical=%.0f",
+                                halEgressRate(slot),
+                                slot->hal.physicalHz);
+        slot->rateWaits = 0;
+        return Yield::kStop;
+    }
+    if (rateWait != 0) {
+        slot->rateWaits += 1;
+        if (armTimer(slot, kLockWaitNs) == 0) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac rate-wait timer-fail egress=%.0f", halEgressRate(slot));
+        }
+        return Yield::kPaused;
+    }
+    const int opened = halOpenDAC(slot);
+    if (opened == 2) {
+        slot->rateWaits += 1;
+        if (armTimer(slot, kLockWaitNs) == 0) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac rate-wait timer-fail egress=%.0f", halEgressRate(slot));
+        }
+        return Yield::kPaused;
+    }
+    slot->rateWaits = 0;
+    return opened == 0 ? Yield::kOpDone : Yield::kStop;
+}
+
+namespace {
+
+QuantapTapLifeSnap lifeSnap(const Facts& facts) {
+    QuantapTapLifeSnap snap{};
+    snap.tapInstalled = facts.tapInstalled;
+    snap.ioRunning = facts.ioRunning;
+    snap.tapHALBusy = facts.tapHALBusy;
+    snap.micGranted = facts.micGranted;
+    snap.musicPIDLive = facts.musicPIDLive;
+    snap.ioStartArmed = facts.ioStartArmed;
+    snap.tccMinted = facts.tccMinted;
+    snap.reclocking = facts.reclocking;
+    return snap;
+}
+
+} // namespace
+
+Yield waitTap(Slot* slot) {
+    switch (slot->opSub) {
+    case 0:
+        slot->tapAttempts = 0;
+        slot->opSub = 1;
+        if (armTimer(slot, kSettleNs) == 0) {
+            break;
+        }
+        return Yield::kPaused;
+    case 1: {
+        double ioTimeout = 0;
+        uint64_t ioPoll = 0;
+        uint64_t pollNs = 0;
+        int attempts = 0;
+        int slowLogMs = 0;
+        quantap_tap_shell_wait_plan(&ioTimeout, &ioPoll, &pollNs, &attempts, &slowLogMs);
+        slot->tapMax = attempts > 0 ? attempts : 1;
+        halRefresh(slot);
+        const int ready = slot->facts.cadenceMatches;
+        slot->tapAttempts += 1;
+        if (ready != 0 || slot->tapAttempts >= slot->tapMax) {
+            slot->opSub = 2;
+            break;
+        }
+        if (armTimer(slot, pollNs) == 0) {
+            slot->opSub = 2;
+            break;
+        }
+        return Yield::kPaused;
+    }
+    case 2:
+        if (halDSPNeedsConfigure(slot) != 0) {
+            halConfigureDSP(slot);
+        } else if (slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr) {
+            halPublishDSPMixRate(slot);
+        }
+        return Yield::kOpDone;
+    default:
+        return Yield::kOpDone;
+    }
+    return Yield::kContinue;
+}
+
+Yield runOp(Slot* slot) {
+    switch (slot->plan.ops[slot->opIndex]) {
+    case quantapStartIngestOpInstallTap:
+        if (slot->opSub != 0) {
+            return Yield::kOpDone;
+        }
+        slot->opSub = 1;
+        if (halInstall(slot) != 0) {
+            return Yield::kStop;
+        }
+        if (slot->hal.ioArmed == 0) {
+            halArm(slot);
+        }
+        return Yield::kOpDone;
+    case quantapStartIngestOpArmTapIO:
+        halArm(slot);
+        return Yield::kOpDone;
+    case quantapStartIngestOpPrepareFormats:
+        halRefresh(slot);
+        if (slot->hal.tap == 0 || slot->hal.ioArmed == 0) {
+            return Yield::kStop;
+        }
+        halPrepare(slot);
+        return Yield::kOpDone;
+    case quantapStartIngestOpMusicVolumeForce:
+        return Yield::kOpDone;
+    case quantapStartIngestOpParkHunt:
+        halPark(slot);
+        return Yield::kOpDone;
+    case quantapStartIngestOpWriteMixClock:
+        halMix(slot);
+        return Yield::kOpDone;
+    case quantapStartIngestOpStartRenderer:
+        return startRenderer(slot);
+    case quantapStartIngestOpWaitTapDSP:
+        return waitTap(slot);
+    case quantapStartIngestOpFinishBringUp:
+        return Yield::kOpDone;
+    case quantapStartIngestOpListenStart:
+        halListen(slot);
+        return Yield::kOpDone;
+    default:
+        return Yield::kOpDone;
+    }
+}
+
+int preparePlan(Slot* slot) {
+    halRefresh(slot);
+    const double minRate = quantap_pcm_min_rate();
+    const int phase = slot->facts.gridPhase;
+    const double locked = slot->facts.lockedHz;
+    const double candidate = slot->facts.candidateHz;
+    const double mix = slot->facts.mixHz;
+    double park = quantap_monitoring_start_park_hz(
+        phase,
+        locked,
+        candidate,
+        mix,
+        slot->facts.followsMusic,
+        slot->facts.huntArmed,
+        slot->facts.aliveWindows);
+    if (park < minRate) {
+        // Prefer the live lock or candidate even when mix Nominal lags behind.
+        if ((phase == quantapKeepLeavePhasePlaying ||
+             phase == quantapKeepLeavePhaseHandingOff) &&
+            locked >= minRate) {
+            park = locked;
+        } else if (phase == quantapKeepLeavePhaseHunting &&
+                   slot->facts.huntArmed != 0 && candidate >= minRate) {
+            park = candidate;
+        } else {
+            park = slot->settings.endpointRate >= minRate ? slot->settings.endpointRate
+                                                          : mix;
+        }
+    }
+    if (park < minRate) {
+        park = minRate;
+    }
+    slot->parkHz = park;
+    slot->parkSkip = quantap_start_park_skip(
+        phase,
+        park,
+        locked,
+        candidate,
+        mix,
+        slot->facts.followsMusic,
+        slot->facts.huntArmed,
+        slot->facts.aliveWindows);
+    // Preserve an active lock or hunt candidate even when followsMusic or mix Nominal has not caught up.
+    if (slot->parkSkip == quantapStartParkSkipNone) {
+        if ((phase == quantapKeepLeavePhasePlaying ||
+             phase == quantapKeepLeavePhaseHandingOff) &&
+            locked >= minRate && quantap_hal_rate_matches(locked, park) != 0) {
+            slot->parkSkip = quantapStartParkSkipPreserveLock;
+        } else if (phase == quantapKeepLeavePhaseHunting &&
+                   slot->facts.huntArmed != 0 && candidate >= minRate &&
+                   quantap_hal_rate_matches(candidate, park) != 0) {
+            slot->parkSkip = quantapStartParkSkipPreserveHunt;
+        }
+    }
+    const int action = quantap_tap_lifecycle_action(quantapTapEventStartIngest, lifeSnap(slot->facts));
+    quantap_start_ingest_execution_plan_write(action, slot->parkSkip, park, &slot->plan);
+    if (slot->hal.hunt != nullptr &&
+        slot->parkSkip == quantapStartParkSkipNone) {
+        // Re-arm only when Start parks a new candidate; PreserveLock/PreserveHunt keep lockedHz.
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                                "grid-hunt start arm park=%.0f phase=%d locked=%.0f mix=%.0f follows=%d (no lock to keep)",
+                                slot->parkHz,
+                                phase,
+                                locked,
+                                mix,
+                                slot->facts.followsMusic);
+        slot->playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+        halArmHunt(slot);
+    } else if (slot->hal.hunt != nullptr) {
+        if (slot->parkSkip == quantapStartParkSkipPreserveHunt) {
+            slot->playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+        }
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                                "grid-hunt start keep park=%.0f skip=%d phase=%d locked=%.0f mix=%.0f",
+                                slot->parkHz,
+                                slot->parkSkip,
+                                phase,
+                                locked,
+                                mix);
+    }
+    return slot->plan.blockedWaitSheet == 0 ? 1 : 0;
+}
+
+} // namespace sourcesink
+} // namespace quantap
+
+namespace quantap {
+namespace sourcesink {
+
+namespace {
+
+bool egressWaitPending(const Slot* slot) {
+    return slot->liveRateHandoff != 0 || slot->listenEgressPolls != 0;
+}
+
+void wakeAudio(Slot* slot, const char* why) {
+    auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+    if (hunt == nullptr || slot->huntWaitAudio.exchange(0) == 0) {
+        return;
+    }
+    const double hz = quantap_grid_hunt_next_candidate(0, quantap_grid_hunt_mask_insert(0, slot->parkHz));
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "grid-hunt wake-audio hz=%d why=%s", quantap_round_hz(hz), why);
+    halHuntStepTo(slot, hz, 0);
+}
+
+void huntWake(void* ctx, int kind) {
+    auto* slot = static_cast<Slot*>(ctx);
+    if (slot == nullptr) {
+        return;
+    }
+    if (kind == 0) {
+        if (slot->huntWaitAudio.load() != 0) {
+            wakeAudio(slot, "kick");
+            return;
+        }
+        halArmHunt(slot);
+        return;
+    }
+    if (halHuntRunApplyWake(slot) != 0) {
+        return;
+    }
+    halDrainHunt(slot);
+}
+
+} // namespace
+
+void halHuntStepTo(Slot* slot, double hz, int32_t triedMask) {
+    auto* hunt = slot != nullptr ? static_cast<QuantapGridHunt*>(slot->hal.hunt) : nullptr;
+    if (slot == nullptr || hunt == nullptr) {
+        return;
+    }
+    const uint32_t dacMax = effectiveDACMaxHz(slot->settings.dacMaxRateHz, slot->hal.liveDACMaxHz);
+    if (dacMax >= quantap_pcm_min_rate() && hz > static_cast<double>(dacMax) + 0.5) {
+        // Source is above what the DAC can play. Keep the current lock and drop DSP.
+        slot->settings.dspOn = 0;
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play dac unplayable hz=%.0f max=%u", hz, (unsigned)dacMax);
+        return;
+    }
+    // Drop unfinished live-rate handoff so its poll cap cannot fail-open on a later lock.
+    halCancelLiveRateHandoff(slot);
+    const int keepFill = quantap_sourcesink_keep_opening_fill_at(
+        slot->openingFillArmed, slot->openingFillHz, 0, hz);
+    if (keepFill == 0) {
+        slotClearOpeningFill(slot);
+        if (slot->playing != 0) {
+            slot->playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+        }
+        halCloseFeed(slot, "leave", true);
+        slot->facts.lockedHz = 0;
+        slot->facts.gridPhase = quantapTrackRatePhaseHunting;
+        quantap_grid_hunt_set_session_phase(hunt, quantapTrackRatePhaseHunting);
+    } else if (slot->hal.deadline != nullptr) {
+        quantap_dac_deadline_set_egress_accepting(
+            static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+    }
+    slot->parkHz = hz;
+    slot->facts.candidateHz = hz;
+    halMix(slot, quantapMixPathGridHunt);
+    if (slot->hal.ioArmed == 0) {
+        halPrepare(slot);
+    }
+    quantap_grid_hunt_apply_disarm(hunt);
+    halArmHunt(slot, triedMask);
+    quantap_control_nudge_main(slot->control);
+}
+
+void halBindHunt(Slot* slot) {
+    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    if (path == nullptr) {
+        return;
+    }
+    if (slot->hal.hunt == nullptr) {
+        slot->hal.hunt = quantap_grid_hunt_create();
+    }
+    if (slot->hal.hunt == nullptr) {
+        return;
+    }
+    quantap_tap_path_set_grid_hunt(
+        path,
+        static_cast<QuantapGridHunt*>(slot->hal.hunt),
+        &slot->hal.cadenceWindowSeq,
+        huntWake,
+        slot);
+    slot->facts.huntArmed = 0;
+}
+
+void halArmHunt(Slot* slot, int32_t armListenTriedMask) {
+    auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+    if (hunt == nullptr) {
+        return;
+    }
+    const double hz = slot->parkHz >= quantap_pcm_min_rate()
+                          ? slot->parkHz
+                          : quantap_grid_hunt_order_first_hz();
+    const int bits = slot->facts.sourceBits >= 16 ? slot->facts.sourceBits : 24;
+    const uint64_t nowNs = quantap_now_ns();
+    slot->hal.cadenceWindowSeq += 1;
+    // Negative armListenTriedMask preserves the existing triedMask across Step re-arms.
+    const uint32_t triedMask = armListenTriedMask < 0
+                                   ? quantap_grid_hunt_tried_mask(hunt)
+                                   : static_cast<uint32_t>(armListenTriedMask);
+    quantap_grid_hunt_apply_arm_listen(
+        hunt,
+        quantapGridHuntStateHunting,
+        hz,
+        hz,
+        triedMask,
+        nowNs,
+        slot->hal.cadenceWindowSeq,
+        bits);
+    slot->facts.huntArmed = 1;
+    slot->facts.candidateHz = hz;
+    if (slot->facts.lockedHz < quantap_pcm_min_rate()) {
+        slot->facts.gridPhase = quantapTrackRatePhaseHunting;
+        // Kick/launch arms hunt here, often before Start, and while playing is still 0.
+        slot->playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    }
+}
+
+void halDrainHunt(Slot* slot) {
+    auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+    if (hunt == nullptr) {
+        return;
+    }
+    QuantapGridHuntDecision decision = quantap_grid_hunt_take_apply(hunt);
+    if (decision.apply == 0) {
+        return;
+    }
+    if (decision.action == quantapGridHuntActionPlay) {
+        halDrainHuntPlay(slot, hunt, decision);
+        return;
+    }
+    if (decision.action == quantapGridHuntActionStep) {
+        // Tried list used up: a fresh sweep while audio plays, else wait for it.
+        const bool exhausted = decision.nextHz < quantap_pcm_min_rate();
+        const double next = exhausted ? halHuntResweepHz(decision) : decision.nextHz;
+        const double fromHz = slot->facts.lockedHz >= quantap_pcm_min_rate()
+                                  ? slot->facts.lockedHz
+                                  : decision.candidateHz;
+        const char* why =
+            decision.why == quantapGridHuntWhyGridOff   ? "gridOff"
+            : decision.why == quantapGridHuntWhyWrongHz ? "wrongHz"
+            : decision.why == quantapGridHuntWhySilent  ? "silent"
+                                                        : "other";
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                                "grid-hunt bounce hz=%d why=%s next=%d",
+                                quantap_round_hz(fromHz),
+                                why,
+                                quantap_round_hz(next));
+        if (next < quantap_pcm_min_rate()) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "grid-hunt wait-audio hz=%d", quantap_round_hz(decision.candidateHz));
+            slot->huntWaitAudio.store(1);
+            slot->facts.gridPhase = quantapTrackRatePhaseHeld;
+            quantap_grid_hunt_apply_set_held(hunt);
+            quantap_control_nudge_main(slot->control);
+            return;
+        }
+        if (exhausted) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "grid-hunt resweep hz=%d reason=exhausted", quantap_round_hz(next));
+        }
+        // Negative armListenTriedMask preserves triedMask across Step re-arms (wipe would circle 44.1↔48).
+        halHuntStepTo(slot, next, exhausted ? 0 : -1);
+        return;
+    }
+    if (decision.action == quantapGridHuntActionPark && slot->huntWaitAudio.load() != 0) {
+        wakeAudio(slot, "audio");
+        return;
+    }
+    if (decision.action == quantapGridHuntActionHeld) {
+        slot->facts.gridPhase = quantapTrackRatePhaseHeld;
+        quantap_grid_hunt_apply_set_held(hunt);
+        quantap_control_nudge_main(slot->control);
+    }
+}
+
+bool halPauseHoldMayReopen(const Slot* slot, const QuantapGridHuntDecision& last, int gated, double audioLockedHz) {
+    const double lock = slot->facts.lockedHz;
+    const bool steady = slot->job == Job::kArmed || slot->job == Job::kMonitor;
+    // A pending wait reopens only the hunt gate (its go-live owns the DAC), so the unit need not run.
+    const bool dacUp = slot->hal.unitRunning != 0 && slot->hal.deadline != nullptr;
+    return slot->playing != 0 && steady && (egressWaitPending(slot) || dacUp) && gated != 0 &&
+           lock >= quantap_pcm_min_rate() && quantap_hal_rate_matches(audioLockedHz, lock) != 0 &&
+           last.action == quantapGridHuntActionWait && last.mayPlay != 0 &&
+           quantap_hal_rate_matches(last.candidateHz, lock) != 0;
+}
+
+void halPauseHoldFreezeFIR(Slot* slot) {
+    if (slot == nullptr || slot->hal.dspRun == nullptr) {
+        return;
+    }
+    if (slot->playing == 0 || slot->facts.lockedHz < quantap_pcm_min_rate()) {
+        return;
+    }
+    if (quantap_music_post_lock_restart_paused() != 0) {
+        return;
+    }
+    // A pending hunt restart must still seek Music. Mid-track audio is not a from-zero fill.
+    if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+        return;
+    }
+    quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 0);
+    slot->pauseHoldFIRFrozen = 1;
+    // Keep warm FIR as opening fill so prepare does not re-add DSP ingress preroll at resume.
+    slotArmOpeningFill(slot);
+}
+
+int halPauseHoldReopen(Slot* slot) {
+    auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+    if (hunt == nullptr || slot->busy.load(std::memory_order_acquire) != 0) {
+        return 0;
+    }
+    const QuantapGridHuntDecision last = quantap_grid_hunt_last_decision(hunt);
+    if (!halPauseHoldMayReopen(slot, last, quantap_audio_hunt_egress_gated(), quantap_audio_locked_hz())) {
+        return 0;
+    }
+    if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+        quantap_dsp_run_set_ingest(run, 1);
+    }
+    slot->pauseHoldFIRFrozen = 0;
+    quantap_grid_hunt_apply_open_egress(hunt);
+    const int wait = egressWaitPending(slot) ? 1 : 0;
+    if (wait == 0) {
+        // The prime wait already finished, so this reopen owns the DAC feed.
+        auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+        if (deadline != nullptr) {
+            quantap_dac_deadline_reset_preroll(deadline);
+            if (slotMayOpenEgress(slot) != 0) {
+                halRestorePlaybackGain(slot, "reopen");
+                quantap_dac_deadline_set_egress_accepting(deadline, 1);
+            }
+        }
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "play hunt reopen after-pause hz=%.0f wait=%d", slot->facts.lockedHz, wait);
+    return 1;
+}
+
+void halPauseHoldThawFIR(Slot* slot) {
+    if (slot == nullptr || slot->pauseHoldFIRFrozen == 0) {
+        return;
+    }
+    if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+        quantap_dsp_run_set_ingest(run, 1);
+    }
+    slot->pauseHoldFIRFrozen = 0;
+}
+
+void halQueuePauseHoldReopen(Slot* slot) {
+    if (slot == nullptr || slot->playing == 0 || slot->hal.hunt == nullptr) {
+        return;
+    }
+    if (quantap_audio_hunt_egress_gated() == 0) {
+        halPauseHoldThawFIR(slot);
+        return;
+    }
+    halPauseHoldFreezeFIR(slot);
+    int32_t idle = static_cast<int32_t>(PauseHoldPhase::kIdle);
+    if (!slot->pauseHoldPhase.compare_exchange_strong(
+            idle, static_cast<int32_t>(PauseHoldPhase::kQueued), std::memory_order_acq_rel)) return;
+    const auto entry = [](void* raw) -> int32_t {
+        auto* queued = static_cast<Slot*>(raw);
+        queued->pauseHoldPhase.store(static_cast<int32_t>(PauseHoldPhase::kIdle), std::memory_order_release);
+        (void)halPauseHoldReopen(queued);
+        return 0;
+    };
+    if (queueOnControlLoop(slot, entry) == 0) {
+        slot->pauseHoldPhase.store(static_cast<int32_t>(PauseHoldPhase::kIdle), std::memory_order_release);
+    }
+}
+
+} // namespace sourcesink
+} // namespace quantap

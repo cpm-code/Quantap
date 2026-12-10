@@ -1,0 +1,47 @@
+.DS_Store
+xcuserdata/
+DerivedData/
+.DerivedDataTest/
+.build/
+build/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+.swiftpm/
+.cursor/*
+!.cursor/skills/
+!.cursor/skills/**
+!.cursor/rules/
+!.cursor/rules/**
+
+# Local scratch / one-off experiments (never part of the Xcode target)
+/test_*.swift
+/test_*.sh
+/test_*.rb
+/test_*.log
+/test_*.cpp
+/test.cpp
+/fix_*
+/patch_*
+/rewrite_*
+/strip_*
+/InternalDummyRenderer_old.swift
+/add_test.rb
+/parse_result.rb
+/result.json
+/run_test_output.sh
+/test_conv_scale
+/test_dsp_scale
+/test_dsp_scale2
+/test_fft_scale
+/test_vdsp_mul
+
+# LLVM/Xcode coverage / profiling artifacts (local only)
+*.profraw
+default.profraw
+
+# Python
+__pycache__/

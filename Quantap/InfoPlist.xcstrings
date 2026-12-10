@@ -1,0 +1,103 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Quantap"
+          }
+        }
+      }
+    },
+    "NSAppleEventsUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap asks Music to set player volume to 100% at Start, and to restart the current track from the beginning after locking the capture sample rate, so you hear clean audio from 0:00 instead of leftover hunt PCM."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap asks Music to set player volume to 100% at Start, and to restart the current track from the beginning after locking the capture sample rate, so you hear clean audio from 0:00 instead of leftover hunt PCM."
+          }
+        }
+      }
+    },
+    "NSAppleMusicUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap checks Music’s Lossless, streaming quality, Dolby Atmos, and Sound Check settings so it can warn you when they would change the audio."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap checks Music’s Lossless, streaming quality, Dolby Atmos, and Sound Check settings so it can warn you when they would change the audio."
+          }
+        }
+      }
+    },
+    "NSAudioCaptureUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap captures Music playback to stream it bit-perfect to your DAC or DLNA renderer."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap captures Music playback to stream it bit-perfect to your DAC or DLNA renderer."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap finds DLNA renderers on the local network and streams Music to them."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap finds DLNA renderers on the local network and streams Music to them."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap opens your DAC so it can play the Music it captured."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap opens your DAC so it can play the Music it captured."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

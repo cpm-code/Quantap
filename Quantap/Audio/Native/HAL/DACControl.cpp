@@ -1,0 +1,386 @@
+#include "DACControl.hpp"
+
+#include "DACAUHALDoor.h"
+#include "ControlLoop.hpp"
+#include "DACDeadline.h"
+#include "MixPlaybackDoor.h"
+#include "PolicyTables.h"
+#include "QuantapRTLog.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include "AudioDeadlineShared.h"
+
+namespace quantap {
+namespace control {
+
+namespace {
+
+constexpr uint64_t kNsPerMs = 1000000ull;
+constexpr double kFadeWaitSlackSeconds = 0.05;
+
+int fadeFrames(double seconds, double rate) {
+    const double hz = std::max(rate, kPCMMinRate);
+    return std::max(static_cast<int>(std::llround(seconds * hz)), 1);
+}
+
+} // namespace
+
+DACControl::DACControl(HALPort& hal, Clock& clock)
+    : mHAL(hal), mClock(clock), mVolume(hal), mSystemOutput(hal) {
+    QuantapDACControlSnapshot initial{};
+    initial.egressAccepting = 1;
+    mPublished.write(initial);
+}
+
+DACControl::~DACControl() {
+    mServiceWake = nullptr;
+    mServiceWakeCtx = nullptr;
+    unwatchHAL();
+    quantap_dac_deadline_release(mDeadline);
+    mDeadline = nullptr;
+}
+
+uint64_t DACControl::allocateTicket() {
+    uint64_t t = mNextTicket.fetch_add(1, std::memory_order_relaxed) + 1;
+    return t == 0 ? allocateTicket() : t;
+}
+
+void DACControl::publishSnapshot() {
+    QuantapDACControlSnapshot snap{};
+    snap.doneTicket = mDoneTicket;
+    snap.egressAccepting = mEgressAccepting;
+    snap.gainTarget = mGainTarget;
+    snap.volumeGain = mVolumeGain;
+    snap.volumeGainValid = mVolumeGainValid;
+    snap.analogOwned = mAnalogOwned;
+    snap.analogScalar = mAnalogScalar;
+    snap.analogQueuedScalar =
+        mBumpAlignDueNs != 0 ? mAnalogQueuedScalar : mAnalogScalar;
+    snap.analogMuted = mAnalogMuted;
+    snap.analogParkedAtUnity = mAnalogParkedAtUnity;
+    snap.handoffPhase =
+        mHandoff.kind == HandoffKind::kNone ? quantapDACHandoffPhaseIdle : quantapDACHandoffPhaseRunning;
+    snap.chipDb = mHandoff.chipDbReadback;
+    snap.chipDbValid = mHandoff.chipDbValid;
+    snap.pcmReleaseAttempts = mPCMReleaseAttempts;
+    snap.effects = mEffects;
+    snap.device = mDevice;
+    snap.externalVolumeSeq = mExternalVolumeSeq;
+    snap.externalVolumeScalar = mExternalVolumeScalar;
+    snap.externalVolumeValid = mExternalVolumeValid;
+    mPublished.write(snap);
+}
+
+QuantapDACControlSnapshot DACControl::readSnapshot() const {
+    return mPublished.read();
+}
+
+void DACControl::bind(uint32_t device) {
+    const bool sameDevice = mDevice != 0 && mDevice == device;
+    mDevice = device;
+    mVolume.setDevice(device);
+    // Re-binding the same device on volume posts must not clear park/handoff state.
+    if (!sameDevice) {
+        mHandoff = HandoffState{};
+        mAnalogParkedAtUnity = 0;
+        mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
+        mLastObservedChipValid = 0;
+        mExternalVolumeDirty.store(0, std::memory_order_relaxed);
+        clearBumpAlign();
+        if (mDevice != 0 && mHaveVolumeRequest != 0) {
+            applyBoundDeviceVolume();
+        }
+    }
+    syncVolumeWatch();
+    publishSnapshot();
+}
+
+// Re-sync if deadline was reopened externally while control still thinks egress is muted.
+void DACControl::syncReopenedOutput() {
+    if (mDeadline == nullptr || (mEgressAccepting != 0 && mGainTarget > 0.f)) {
+        return;
+    }
+    int accepting = 0;
+    float gain = 0;
+    quantap_dac_deadline_posted_output(mDeadline, &accepting, &gain);
+    if (accepting == 0 || !(gain > 0.f)) {
+        return;
+    }
+    mEgressAccepting = 1;
+    mGainTarget = quantap_volume_clamp_unit_gain(gain);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "dac-control output reopened gain=%.3f", mGainTarget);
+    publishSnapshot();
+}
+
+void DACControl::applyBoundDeviceVolume() {
+    const auto& req = mLastVolumeReq;
+    if (req.mode == quantapDACVolumeHardware) {
+        mAnalogOwned = 1;
+        mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
+        mAnalogMuted = req.muted;
+        float db = 0;
+        if (mVolume.applyVolume(
+                mAnalogScalar, mAnalogMuted != 0, req.rangeLoDb, req.rangeHiDb, &db) == 0) {
+            mHandoff.chipDbReadback = db;
+            mHandoff.chipDbValid = 1;
+        }
+        mAnalogParkedAtUnity = 0;
+        if (mEgressAccepting != 0) {
+            holdOrReleaseHardwarePCM(0, req.pcmGain, 1);
+        } else {
+            noteVolumeGain(quantap_volume_clamp_unit_gain(req.pcmGain));
+        }
+        noteObservedChipDb();
+        return;
+    }
+    mAnalogOwned = 0;
+    const float pcm = quantap_volume_clamp_unit_gain(req.pcmGain);
+    noteVolumeGain(pcm);
+    if (mEgressAccepting != 0) {
+        mGainTarget = pcm;
+        if (mDeadline != nullptr) {
+            quantap_dac_deadline_snap_gain(mDeadline, mGainTarget);
+        }
+    }
+    if (mVolume.setUnity() == 0) mAnalogParkedAtUnity = 1;
+    noteObservedChipDb();
+}
+
+void DACControl::noteVolumeGain(float gain) {
+    mVolumeGain = quantap_volume_clamp_unit_gain(gain);
+    mVolumeGainValid = 1;
+}
+
+void DACControl::completeTicket(uint64_t ticket) {
+    if (ticket > mDoneTicket) {
+        mDoneTicket = ticket;
+    }
+    mActiveTicket = 0;
+    // Clear due time so completed ticket does not keep waking the control loop.
+    mHandoff.mDueNs = 0;
+    publishSnapshot();
+}
+
+bool DACControl::renderedAcknowledged() const {
+    if (mDeadline == nullptr) {
+        return true;
+    }
+    if (quantap_dac_deadline_hal_live(mDeadline) == 0) {
+        return true;
+    }
+    uint32_t posted = 0;
+    uint32_t rendered = 0;
+    quantap_dac_deadline_rendered_seq(mDeadline, &posted, &rendered);
+    return rendered >= mPendingRenderSeq;
+}
+
+void DACControl::snapGain(float gain, uint64_t ticket) {
+    mGainTarget = quantap_volume_clamp_unit_gain(gain);
+    if (mDeadline != nullptr) {
+        quantap_dac_deadline_snap_gain(mDeadline, mGainTarget);
+        uint32_t posted = 0;
+        quantap_dac_deadline_rendered_seq(mDeadline, &posted, nullptr);
+        mPendingRenderSeq = posted;
+    }
+    completeTicket(ticket);
+}
+
+void DACControl::fadeGain(float gain, double seconds, uint64_t ticket, int frames) {
+    mGainTarget = quantap_volume_clamp_unit_gain(gain);
+    if (mDeadline != nullptr) {
+        const double rate = quantap_dac_deadline_transport_rate(mDeadline);
+        const int count = frames > 0 ? frames : fadeFrames(seconds, rate);
+        const double hz = std::max(rate, kPCMMinRate);
+        const double wait = frames > 0 ? static_cast<double>(count) / hz : seconds;
+        quantap_dac_deadline_fade(mDeadline, mGainTarget, count);
+        uint32_t posted = 0;
+        quantap_dac_deadline_rendered_seq(mDeadline, &posted, nullptr);
+        mPendingRenderSeq = posted;
+        mActiveTicket = ticket;
+        mHandoff.waitTicket = ticket;
+        mHandoff.mDueNs = mClock.nowNs() + static_cast<uint64_t>((wait + kFadeWaitSlackSeconds) * 1e9);
+        return;
+    }
+    completeTicket(ticket);
+}
+
+void DACControl::enterSilent(double fadeSeconds, uint64_t ticket, int frames) {
+    const int bits = quantap_dac_silent_switch_enter_plan(mEgressAccepting ? 0 : 1, mGainTarget);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play mute fade=%d", (bits & quantapDACSilentEnterFadeOut) != 0 ? 1 : 0);
+    if (bits & quantapDACSilentEnterFadeOut) {
+        fadeGain(
+            0.f,
+            frames > 0 ? 0 : (fadeSeconds > 0 ? fadeSeconds : quantap_local_dac_fade_default_seconds()),
+            ticket,
+            frames);
+        return;
+    }
+    if (bits & quantapDACSilentEnterHold) {
+        mEgressAccepting = 0;
+        mGainTarget = 0;
+        if (mDeadline != nullptr) {
+            quantap_dac_deadline_snap_gain(mDeadline, 0.f);
+            quantap_dac_deadline_set_egress_accepting(mDeadline, 0);
+            quantap_dac_deadline_reset_preroll(mDeadline);
+        }
+    }
+    completeTicket(ticket);
+}
+
+void DACControl::resumeGain(float softwareGain, uint64_t ticket) {
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play unmute gain=%.3f", softwareGain);
+    mEgressAccepting = 1;
+    if (mDeadline != nullptr) {
+        quantap_dac_deadline_set_egress_accepting(mDeadline, 1);
+    }
+    if (mAnalogOwned != 0) {
+        if (mDevice != 0) {
+            float db = 0;
+            if (mVolume.applyVolume(
+                    mAnalogScalar,
+                    mAnalogMuted != 0,
+                    mLastVolumeReq.rangeLoDb,
+                    mLastVolumeReq.rangeHiDb,
+                    &db) == 0) {
+                mHandoff.chipDbReadback = db;
+                mHandoff.chipDbValid = 1;
+            }
+        }
+        const float hold = softwareGain > 0.f
+                               ? softwareGain
+                               : (mHaveVolumeRequest != 0 ? mLastVolumeReq.pcmGain : 1.f);
+        holdOrReleaseHardwarePCM(ticket, hold, 1);
+        return;
+    }
+    const float gain = softwareGain <= 0.f ? mGainTarget : quantap_volume_clamp_unit_gain(softwareGain);
+    switch (quantap_dac_silent_switch_resume_gain_plan(mAnalogOwned, gain)) {
+    case quantapDACSilentResumeBitPerfect:
+        snapGain(1.f, ticket);
+        return;
+    case quantapDACSilentResumeFade:
+        fadeGain(gain, quantap_software_volume_ramp_seconds(), ticket);
+        return;
+    case quantapDACSilentResumeSnap:
+        snapGain(gain, ticket);
+        return;
+    default:
+        completeTicket(ticket);
+    }
+}
+
+void DACControl::refreshAnalog(uint64_t ticket) {
+    if (mAnalogOwned != 0 && mDevice != 0) {
+        float db = 0;
+        if (mVolume.applyVolume(
+                mAnalogScalar, mAnalogMuted != 0, mLastVolumeReq.rangeLoDb, mLastVolumeReq.rangeHiDb, &db) ==
+            0) {
+            mHandoff.chipDbReadback = db;
+            mHandoff.chipDbValid = 1;
+        }
+    } else if (mDevice != 0) {
+        if (mVolume.setUnity() == 0) mAnalogParkedAtUnity = 1;
+    }
+    completeTicket(ticket);
+}
+
+void DACControl::service() {
+    if (mActiveTicket != 0 && mHandoff.mDueNs != 0 && mClock.nowNs() >= mHandoff.mDueNs) {
+        if (renderedAcknowledged()) {
+            completeTicket(mActiveTicket);
+            mHandoff.mDueNs = 0;
+        } else if (mClock.nowNs() > mHandoff.mDueNs + 50 * kNsPerMs) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "dac-control fade wait timeout");
+            completeTicket(mActiveTicket);
+            mHandoff.mDueNs = 0;
+        }
+    }
+    serviceHandoff();
+    servicePCMRelease();
+    serviceBumpAlign();
+    serviceExternalVolume();
+}
+
+void DACControl::noteObservedChipDb() {
+    float chip = 0;
+    if (mDevice == 0 || mVolume.loudestDb(&chip) != 0) {
+        return;
+    }
+    mLastObservedChipDb = chip;
+    mLastObservedChipValid = 1;
+}
+
+void DACControl::syncVolumeWatch() {
+    if (mAnalogOwned == 0 || mDevice == 0) {
+        mHAL.unwatchVolume();
+        return;
+    }
+    mVolume.refreshTargets();
+    mHAL.watchVolume(mVolume.targets(), &mExternalVolumeDirty, mServiceWake, mServiceWakeCtx);
+}
+
+void DACControl::adoptExternalVolume(double scalar, float chipDb) {
+    mAnalogScalar = quantap_volume_clamp_unit_gain(static_cast<float>(scalar));
+    mAnalogQueuedScalar = mAnalogScalar;
+    if (mHaveVolumeRequest != 0) {
+        mLastVolumeReq.scalar = mAnalogScalar;
+    }
+    mHandoff.chipDbReadback = chipDb;
+    mHandoff.chipDbValid = 1;
+    mLastObservedChipDb = chipDb;
+    mLastObservedChipValid = 1;
+    mExternalVolumeScalar = mAnalogScalar;
+    mExternalVolumeValid = 1;
+    mExternalVolumeSeq += 1;
+    if (mExternalVolumeSeq == 0) {
+        mExternalVolumeSeq = 1;
+    }
+    publishSnapshot();
+    quantap_rt_log_notef_at(
+        quantapLogAmountGeneral,
+        quantapLogComponentDAC,
+        "dac-volume external adopt scalar=%.3f chip=%.2f",
+        mAnalogScalar,
+        chipDb);
+}
+
+void DACControl::serviceExternalVolume() {
+    if (mExternalVolumeDirty.exchange(0, std::memory_order_acq_rel) == 0) {
+        return;
+    }
+    const int owned = mAnalogOwned != 0 && mDevice != 0 ? 1 : 0;
+    const int handoffRunning = mHandoff.kind != HandoffKind::kNone ? 1 : 0;
+    float chip = 0;
+    const int hasChip = (owned != 0 && mVolume.loudestDb(&chip) == 0) ? 1 : 0;
+    const auto& req = mLastVolumeReq;
+    const float written = mHandoff.chipDbValid
+                              ? mHandoff.chipDbReadback
+                              : quantap_volume_decibels(
+                                    mAnalogScalar, req.rangeLoDb, req.rangeHiDb, 0.1f);
+    double scalar = 0;
+    const int adopt = quantap_dac_volume_external_change_plan(
+        owned,
+        handoffRunning,
+        hasChip,
+        chip,
+        written,
+        mLastObservedChipValid,
+        mLastObservedChipDb,
+        req.rangeLoDb,
+        req.rangeHiDb,
+        req.stages,
+        &scalar);
+    if (hasChip != 0 && adopt == 0) {
+        mLastObservedChipDb = chip;
+        mLastObservedChipValid = 1;
+    }
+    if (adopt == 0) {
+        return;
+    }
+    adoptExternalVolume(scalar, chip);
+}
+
+} // namespace control
+} // namespace quantap

@@ -1,0 +1,526 @@
+#include "DSPToneEQ.h"
+#include "DSPToneEQSOSInternal.hpp"
+#include "QuantapOverlapFeeder.hpp"
+#include "DSPToneEQInternal.hpp"
+#include <Accelerate/Accelerate.h>
+#include <algorithm>
+#include <cstring>
+
+// Right-channel parametric EQ feeder (L runs on caller, R on worker; falls back to caller if missing/busy/aliased).
+// Copies caller FTZ/DAZ; no allocations on process path.
+
+namespace {
+
+struct SOSJob {
+    const double* coeffs = nullptr;
+    double* state = nullptr;
+    double* samples = nullptr;
+    int nSections = 0;
+    int frames = 0;
+    int ftz = 0;
+};
+
+void runJob(const SOSJob& job) {
+    sosChannel(job.coeffs, job.nSections, job.state, job.samples, job.frames);
+}
+
+quantapOverlap::Feeder<SOSJob> feeder;
+
+} // namespace
+
+void quantap_dsp_tone_eq_sos_prepare(void) {
+    feeder.prepare(&runJob, "Quantap.PEQ");
+}
+
+void quantap_dsp_tone_eq_process_sos_overlap(
+    const double* coeffs,
+    int nSections,
+    double* stateL,
+    double* stateR,
+    double* left,
+    double* right,
+    int frames) {
+    if (coeffs == nullptr || stateL == nullptr || stateR == nullptr || left == nullptr || right == nullptr) {
+        return;
+    }
+    if (nSections <= 0 || frames <= 0) return;
+    const int stateN = nSections * 4;
+    SOSJob rightJob;
+    rightJob.coeffs = coeffs;
+    rightJob.state = stateR;
+    rightJob.samples = right;
+    rightJob.nSections = nSections;
+    rightJob.frames = frames;
+    const quantapOverlap::Range leftBufs[] = {{left, frames}, {stateL, stateN}};
+    const quantapOverlap::Range rightBufs[] = {{right, frames}, {stateR, stateN}};
+    if (feeder.serialOn() || !quantapOverlap::allApart(leftBufs, rightBufs) || !feeder.post(rightJob)) {
+        quantap_dsp_tone_eq_process_sos(coeffs, nSections, stateL, stateR, left, right, frames);
+        return;
+    }
+    sosChannel(coeffs, nSections, stateL, left, frames);
+    feeder.wait();
+}
+
+QUANTAP_OVERLAP_TEST_HOOKS(
+    quantap_dsp_tone_eq_sos_set_test_serial,
+    quantap_dsp_tone_eq_sos_worker_live_for_test,
+    quantap_dsp_tone_eq_sos_overlap_posts_for_test,
+    feeder)
+
+SOS makeOrfanidisPeak(double f0, double q, double gainDb, double fs) {
+    const double w0 = 2.0 * kPi * f0 / fs;
+    const double g0 = 1.0;
+    const double g = fromDb(gainDb);
+    const double dw = w0 / q;
+    const double g1 = analogPeak(kPi, w0, q, g);
+    const double gb = std::sqrt(std::fabs(g * g1));
+    return orfanidis(w0, dw, g0, g1, g, gb);
+}
+
+SOS makeOrfanidisShelf(int kind, double f0, double q, double gainDb, double fs, int matchPlateau) {
+    const double w0 = 2.0 * kPi * f0 / fs;
+    const double v0 = fromDb(gainDb);
+    double g0;
+    double g1;
+    double g;
+    if (kind == kLowShelf) {
+        g0 = v0;
+        g1 = analogLowShelf(kPi, w0, q, v0);
+        g = matchPlateau ? 1.0 : analogLowShelf(w0, w0, q, v0);
+    } else {
+        g0 = 1.0;
+        g1 = analogHighShelf(kPi, w0, q, v0);
+        g = matchPlateau ? v0 : analogHighShelf(w0, w0, q, v0);
+    }
+    const double gb = std::sqrt(std::fabs(g * g1));
+    return orfanidis(w0, w0 / q, g0, g1, g, gb);
+}
+
+SOS shelfFromHighpass(int kind, double f0, double q, double gainLinear, double fs) {
+    const SOS hp = makeMatchedHighpass(f0, q, fs);
+    if (!hp.ok) return {};
+    if (kind == kLowShelf) {
+        const double k = 1.0 - gainLinear;
+        return SOS::yes(
+            gainLinear + k * hp.b0,
+            gainLinear * hp.a1 + k * hp.b1,
+            gainLinear * hp.a2 + k * hp.b2,
+            hp.a1,
+            hp.a2);
+    }
+    const double k = gainLinear - 1.0;
+    return SOS::yes(1.0 + k * hp.b0, hp.a1 + k * hp.b1, hp.a2 + k * hp.b2, hp.a1, hp.a2);
+}
+
+double analogDispatch(double omega, void* ctx) {
+    auto* c = static_cast<AnalogCtx*>(ctx);
+    if (c->kind == kHighCut) return analogLowpass(omega, c->w0, c->q);
+    if (c->kind == kLowShelf) return analogLowShelf(omega, c->w0, c->q, c->gain);
+    return analogHighShelf(omega, c->w0, c->q, c->gain);
+}
+
+ToneInterp::ToneInterp(const double* nodeHz, const double* nodeDb, int count) {
+    if (nodeHz == nullptr || nodeDb == nullptr || count <= 0) return;
+    hz.assign(nodeHz, nodeHz + count);
+    db.assign(nodeDb, nodeDb + count);
+    logHz.resize(static_cast<size_t>(count));
+    for (int i = 0; i < count; i++) logHz[static_cast<size_t>(i)] = ::log(maxOf(hz[static_cast<size_t>(i)], 1.0));
+    ascending = true;
+    int i = 1;
+    while (ascending && i < count) {
+        ascending = hz[static_cast<size_t>(i - 1)] <= hz[static_cast<size_t>(i)];
+        i += 1;
+    }
+}
+
+int ToneInterp::segmentEnd(double query) const {
+    const int count = static_cast<int>(hz.size());
+    if (std::isnan(query)) return count;
+    if (ascending) {
+        int lo = 1;
+        int hi = count - 1;
+        while (lo < hi) {
+            const int mid = (lo + hi) >> 1;
+            if (query <= hz[static_cast<size_t>(mid)])
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+        return lo;
+    }
+    for (int i = 1; i < count; ++i) {
+        if (query <= hz[static_cast<size_t>(i)]) return i;
+    }
+    return count;
+}
+
+double ToneInterp::dbAt(double query) const {
+    if (hz.empty()) return 0;
+    if (query <= hz.front()) return db.front();
+    if (query >= hz.back()) return db.back();
+    const int i = segmentEnd(query);
+    if (i >= static_cast<int>(hz.size())) return db.back();
+    const double lo = logHz[static_cast<size_t>(i - 1)];
+    const double hi = logHz[static_cast<size_t>(i)];
+    const double queryLog = ::log(maxOf(query, 1.0));
+    const double span = maxOf(hi - lo, 1e-9);
+    const double t = (queryLog - lo) / span;
+    const double a = db[static_cast<size_t>(i - 1)];
+    const double b = db[static_cast<size_t>(i)];
+    const double prod = t * (b - a);
+    return a + prod;
+}
+
+int graphicTapsForRate(double sampleRate) {
+    if (!std::isfinite(sampleRate) || !(sampleRate > 0.0)) return kGraphicTaps;
+    const double octaves = std::ceil(sampleRate / kGraphicReferenceHz);
+    int taps = kGraphicTaps;
+    double step = 1.0;
+    while (step < octaves && taps < kGraphicMaxTaps) {
+        step *= 2.0;
+        taps *= 2;
+    }
+    return taps;
+}
+
+void unitImpulse(double* ir, int taps) {
+    std::fill(ir, ir + taps, 0.0);
+    ir[0] = 1.0;
+}
+
+extern "C" double quantap_tone_from_db(double db) { return fromDb(db); }
+
+extern "C" int quantap_tone_sos_make(
+    int kind, int topology, int enabled,
+    double frequency, double gainDb, double q, double sampleRate,
+    QuantapToneSOSCoeff* out) {
+    if (out == nullptr || !shapes(kind, enabled, gainDb)) return 0;
+    const double fs = maxOf(sampleRate, 1.0);
+    const double nyquist = fs / 2.0;
+    const double f0 = minOf(maxOf(frequency, quantap_dsp_tone_band_min_hz()), nyquist * 0.90);
+    const double qq = minOf(maxOf(q, quantap_dsp_tone_q_min()), quantap_dsp_tone_q_max());
+    const SOS cookbook = makeCookbook(kind, f0, qq, gainDb, fs);
+    SOS chosen = cookbook;
+    if (topology != 0 && kind != kNotch && kind != kBandPass && kind != kBandStop) {
+        const double w0 = 2.0 * kPi * f0 / fs;
+        switch (kind) {
+        case kHighCut: {
+            AnalogCtx ctx{kHighCut, w0, qq, 1.0};
+            SOS cands[3] = {
+                makeMassbergLowpass(f0, qq, fs, true),
+                makeMassbergLowpass(f0, qq, fs, false),
+                makeMatchedLowpass(f0, qq, fs)};
+            SOS best = bestAnalog(analogDispatch, &ctx, fs, f0, cands, 3);
+            if (best.ok) chosen = best;
+            break;
+        }
+        case kLowCut: {
+            SOS hp = stableOf(makeMatchedHighpass(f0, qq, fs));
+            if (hp.ok) chosen = hp;
+            break;
+        }
+        case kPeak: {
+            const double g = fromDb(gainDb);
+            SOS orf = stableOf(makeOrfanidisPeak(f0, qq, gainDb, fs));
+            if (orf.ok) {
+                chosen = orf;
+            } else {
+                const double analogNy = analogPeak(kPi, w0, qq, g);
+                SOS vic = stableOf(makeMatchedPeak(f0, qq, gainDb, fs));
+                if (vic.ok && cookbook.ok && nyquistErrorDb(vic, analogNy, fs) + 0.05 < nyquistErrorDb(cookbook, analogNy, fs)) {
+                    chosen = vic;
+                }
+            }
+            break;
+        }
+        case kLowShelf:
+        case kHighShelf: {
+            const double v0 = fromDb(gainDb);
+            AnalogCtx ctx{kind, w0, qq, v0};
+            SOS cands[3] = {
+                makeOrfanidisShelf(kind, f0, qq, gainDb, fs, 0),
+                makeOrfanidisShelf(kind, f0, qq, gainDb, fs, 1),
+                shelfFromHighpass(kind, f0, qq, v0, fs)};
+            SOS best = bestAnalog(analogDispatch, &ctx, fs, f0, cands, 3);
+            if (best.ok) chosen = best;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    if (!chosen.ok) return 0;
+    out->b0 = chosen.b0;
+    out->b1 = chosen.b1;
+    out->b2 = chosen.b2;
+    out->a1 = chosen.a1;
+    out->a2 = chosen.a2;
+    return 1;
+}
+
+extern "C" double quantap_tone_sos_coeff_magnitude(const QuantapToneSOSCoeff* sos, double frequency, double sampleRate) {
+    if (sos == nullptr) return 0;
+    SOS s = SOS::yes(sos->b0, sos->b1, sos->b2, sos->a1, sos->a2);
+    return sosMagnitude(s, frequency, sampleRate);
+}
+
+extern "C" double quantap_tone_analog_lowpass(double omega, double omega0, double q) {
+    return analogLowpass(omega, omega0, q);
+}
+extern "C" double quantap_tone_analog_highpass(double omega, double omega0, double q) {
+    return analogHighpass(omega, omega0, q);
+}
+extern "C" double quantap_tone_analog_peak(double omega, double omega0, double q, double gainLinear) {
+    return analogPeak(omega, omega0, q, gainLinear);
+}
+extern "C" double quantap_tone_analog_low_shelf(double omega, double omega0, double q, double gainLinear) {
+    return analogLowShelf(omega, omega0, q, gainLinear);
+}
+extern "C" double quantap_tone_analog_high_shelf(double omega, double omega0, double q, double gainLinear) {
+    return analogHighShelf(omega, omega0, q, gainLinear);
+}
+
+extern "C" int quantap_tone_segment_end(const double* hz, int nodes, double queryHz) {
+    if (hz == nullptr || nodes <= 0) {
+        if (std::isnan(queryHz)) return 0;
+        return 1;
+    }
+    std::vector<double> dummy(static_cast<size_t>(nodes), 0.0);
+    return ToneInterp(hz, dummy.data(), nodes).segmentEnd(queryHz);
+}
+
+extern "C" double quantap_tone_interp_db(const double* hz, const double* db, int nodes, double queryHz) {
+    if (hz == nullptr || db == nullptr || nodes <= 0) return 0;
+    return ToneInterp(hz, db, nodes).dbAt(queryHz);
+}
+
+extern "C" int quantap_tone_graphic_tap_count(void) { return kGraphicTaps; }
+extern "C" int quantap_tone_graphic_max_tap_count(void) { return kGraphicMaxTaps; }
+extern "C" int quantap_tone_graphic_tap_count_for_rate(double sampleRate) { return graphicTapsForRate(sampleRate); }
+
+extern "C" void quantap_tone_graphic_make(
+    const double* hz, const double* db, int nodes, double sampleRate, double* ir) {
+    if (ir == nullptr) return;
+    const int n = graphicTapsForRate(sampleRate);
+    const double fs = maxOf(sampleRate, 1.0);
+    std::vector<double> re(static_cast<size_t>(n), 0.0);
+    std::vector<double> im(static_cast<size_t>(n), 0.0);
+    const int half = n / 2;
+    const ToneInterp curve(hz, db, nodes);
+    for (int k = 0; k <= half; ++k) {
+        const double f = static_cast<double>(k) * fs / static_cast<double>(n);
+        const double mag = fromDb(curve.dbAt(f));
+        re[static_cast<size_t>(k)] = (k % 2 == 0) ? mag : -mag;
+    }
+    for (int k = 1; k < half; ++k) {
+        re[static_cast<size_t>(n - k)] = re[static_cast<size_t>(k)];
+    }
+    vDSP_Length log2n = 0;
+    while ((vDSP_Length{1} << log2n) < static_cast<vDSP_Length>(n)) ++log2n;
+    FFTSetupD setup = vDSP_create_fftsetupD(log2n, kFFTRadix2);
+    if (setup == nullptr) {
+        unitImpulse(ir, n);
+        return;
+    }
+    DSPDoubleSplitComplex split;
+    split.realp = re.data();
+    split.imagp = im.data();
+    vDSP_fft_zipD(setup, &split, 1, log2n, FFT_INVERSE);
+    vDSP_destroy_fftsetupD(setup);
+    double scale = 1.0 / static_cast<double>(n);
+    vDSP_vsmulD(re.data(), 1, &scale, ir, 1, static_cast<vDSP_Length>(n));
+    for (int i = 0; i < n; i++) {
+        if (!std::isfinite(ir[i])) {
+            unitImpulse(ir, n);
+            return;
+        }
+    }
+    quantap_dsp_make_minimum_phase(ir, n);
+    for (int i = 0; i < n; i++) {
+        if (!std::isfinite(ir[i])) {
+            unitImpulse(ir, n);
+            return;
+        }
+    }
+}
+
+namespace {
+
+/// Ping-pong `A` <-> `C` (`frames + 2` each) through `vDSP_deq22D`.
+inline void deq22ChannelPingPong(
+    const double* coeffs,
+    int nSections,
+    double* state,
+    double* x,
+    int frames,
+    double* A,
+    double* C) {
+    std::memcpy(A + 2, x, static_cast<size_t>(frames) * sizeof(double));
+    for (int s = 0; s < nSections; ++s) {
+        double* inBuf = (s & 1) == 0 ? A : C;
+        double* outBuf = (s & 1) == 0 ? C : A;
+        double* st = state + s * 4;
+        const double* c = coeffs + s * 5;
+        // [0]=x[-2]/y[-2], [1]=x[-1]/y[-1].
+        inBuf[0] = st[0];
+        inBuf[1] = st[1];
+        outBuf[0] = st[2];
+        outBuf[1] = st[3];
+        vDSP_deq22D(inBuf, 1, c, outBuf, 1, static_cast<vDSP_Length>(frames));
+        st[0] = inBuf[frames];
+        st[1] = inBuf[frames + 1];
+        st[2] = outBuf[frames];
+        st[3] = outBuf[frames + 1];
+    }
+    const double* result = (nSections & 1) != 0 ? C : A;
+    std::memcpy(x, result + 2, static_cast<size_t>(frames) * sizeof(double));
+}
+
+} // namespace
+
+void sosChannel(
+    const double* coeffs,
+    int nSections,
+    double* state,
+    double* x,
+    int frames) {
+    if (coeffs == nullptr || state == nullptr || x == nullptr || nSections <= 0 || frames <= 0) return;
+    // Stack-chunked to avoid heap allocation on process path; each call owns A/C for concurrent L/R.
+    constexpr int kStackFrames = 8192;
+    double stackA[kStackFrames + 2];
+    double stackC[kStackFrames + 2];
+    int offset = 0;
+    int remaining = frames;
+    while (remaining > 0) {
+        const int chunk = remaining > kStackFrames ? kStackFrames : remaining;
+        deq22ChannelPingPong(coeffs, nSections, state, x + offset, chunk, stackA, stackC);
+        offset += chunk;
+        remaining -= chunk;
+    }
+}
+
+void quantap_dsp_tone_eq_process_sos(
+    const double* coeffs,
+    int nSections,
+    double* stateL,
+    double* stateR,
+    double* left,
+    double* right,
+    int frames) {
+    if (coeffs == nullptr || stateL == nullptr || stateR == nullptr || left == nullptr || right == nullptr) {
+        return;
+    }
+    if (nSections <= 0 || frames <= 0) {
+        return;
+    }
+    // Serial: warm feed calls this and must not wait.
+    sosChannel(coeffs, nSections, stateL, left, frames);
+    sosChannel(coeffs, nSections, stateR, right, frames);
+}
+
+void quantap_dsp_tone_eq_process_graphic_scalar(
+    const double* ir,
+    int taps,
+    double* histL,
+    double* histR,
+    int* write,
+    double* left,
+    double* right,
+    int frames) {
+    if (ir == nullptr || histL == nullptr || histR == nullptr || write == nullptr || left == nullptr || right == nullptr) {
+        return;
+    }
+    if (taps <= 0 || frames <= 0) {
+        return;
+    }
+    int w = *write;
+    if (w < 0 || w >= taps) {
+        w = 0;
+    }
+    for (int i = 0; i < frames; ++i) {
+        histL[w] = left[i];
+        histR[w] = right[i];
+        double accL = 0.0;
+        double accR = 0.0;
+        int j = w;
+        for (int t = 0; t < taps; ++t) {
+            accL += ir[t] * histL[j];
+            accR += ir[t] * histR[j];
+            if (j == 0) {
+                j = taps - 1;
+            } else {
+                --j;
+            }
+        }
+        left[i] = accL;
+        right[i] = accR;
+        ++w;
+        if (w == taps) {
+            w = 0;
+        }
+    }
+    *write = w;
+}
+
+void quantap_dsp_tone_eq_process_graphic(
+    const double* ir,
+    int taps,
+    double* hist,
+    double* work,
+    double* x,
+    int frames) {
+    if (ir == nullptr || x == nullptr || frames <= 0 || taps <= 0) {
+        return;
+    }
+    if (taps == 1) {
+        const double g = ir[0];
+        vDSP_vsmulD(x, 1, &g, x, 1, static_cast<vDSP_Length>(frames));
+        return;
+    }
+    if (hist == nullptr || work == nullptr) {
+        return;
+    }
+    const int histN = taps - 1;
+    std::memcpy(work, hist, static_cast<size_t>(histN) * sizeof(double));
+    std::memcpy(work + histN, x, static_cast<size_t>(frames) * sizeof(double));
+    // Split impulses > 44.1/48 length into pieces and sum (`work` holds `frames` doubles after input window).
+    const int direct = quantap_tone_graphic_tap_count();
+    if (direct > 0 && taps > direct) {
+        double* acc = work + histN + frames;
+        int offset = 0;
+        bool first = true;
+        while (offset < taps) {
+            const int seg = std::min(direct, taps - offset);
+            const double* signal = work + (histN - (offset + seg - 1));
+            double* dest = first ? x : acc;
+            vDSP_convD(
+                signal,
+                1,
+                ir + offset + seg - 1,
+                -1,
+                dest,
+                1,
+                static_cast<vDSP_Length>(frames),
+                static_cast<vDSP_Length>(seg));
+            if (!first) {
+                vDSP_vaddD(x, 1, acc, 1, x, 1, static_cast<vDSP_Length>(frames));
+            }
+            first = false;
+            offset += seg;
+        }
+    } else {
+        // Stride −1 on the last tap: C[n] = sum_p A[n+p] * h[P-1-p] = convolution.
+        vDSP_convD(
+            work,
+            1,
+            ir + taps - 1,
+            -1,
+            x,
+            1,
+            static_cast<vDSP_Length>(frames),
+            static_cast<vDSP_Length>(taps));
+    }
+    std::memcpy(hist, work + frames, static_cast<size_t>(histN) * sizeof(double));
+}
+
+extern "C" void quantap_dsp_make_minimum_phase(double* taps, long count);

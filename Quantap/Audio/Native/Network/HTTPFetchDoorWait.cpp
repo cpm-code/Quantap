@@ -1,0 +1,506 @@
+#include "HTTPFetchDoor.h"
+#include "SerialQueueSources.hpp"
+#include <arpa/inet.h>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+#import <Foundation/Foundation.h>
+
+namespace {
+
+struct QuantapHTTPFetchWaitSlot {
+    dispatch_semaphore_t sem = nullptr;
+    QuantapHTTPFetchResult result{};
+};
+
+void fetchWaitCallback(int32_t status, const uint8_t* body, int32_t len, int32_t error, void* ctx) {
+    auto* slot = static_cast<QuantapHTTPFetchWaitSlot*>(ctx);
+    if (slot == nullptr) return;
+    slot->result.status = status;
+    slot->result.error = error;
+    if (len > 0 && body != nullptr) {
+        slot->result.body = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(len)));
+        if (slot->result.body != nullptr) {
+            std::memcpy(slot->result.body, body, static_cast<size_t>(len));
+            slot->result.bodyLen = len;
+        } else {
+            slot->result.error = ENOMEM;
+            slot->result.bodyLen = 0;
+        }
+    }
+    dispatch_semaphore_signal(slot->sem);
+}
+
+} // namespace
+
+extern "C" void quantap_http_fetch_wait(
+    int32_t is_post,
+    const char* url,
+    const char* headers,
+    const uint8_t* body,
+    int32_t body_len,
+    double timeout_seconds,
+    int32_t max_bytes,
+    int32_t no_redirect,
+    QuantapHTTPFetchResult* out) {
+    if (out == nullptr) return;
+    *out = QuantapHTTPFetchResult{};
+    if (url == nullptr) {
+        out->error = EINVAL;
+        return;
+    }
+    static quantap::support::OwnedSerialQueue doneQueue("quantap.http.fetch.wait");
+    dispatch_queue_t done = doneQueue.get();
+    QuantapHTTPFetchWaitSlot slot;
+    slot.sem = dispatch_semaphore_create(0);
+    if (is_post != 0) {
+        quantap_http_fetch_post(
+            url, headers, body, body_len, timeout_seconds, max_bytes, no_redirect, done, fetchWaitCallback, &slot);
+    } else {
+        quantap_http_fetch_get(url, headers, timeout_seconds, max_bytes, no_redirect, done, fetchWaitCallback, &slot);
+    }
+    dispatch_semaphore_wait(slot.sem, DISPATCH_TIME_FOREVER);
+    *out = slot.result;
+}
+
+#import <Foundation/Foundation.h>
+
+namespace {
+
+struct FetchCallbackJob {
+    QuantapHTTPFetchCallback cb = nullptr;
+    void* ctx = nullptr;
+    int32_t status = 0;
+    int32_t error = 0;
+    std::vector<uint8_t> body;
+};
+
+void runFetchCallbackJob(FetchCallbackJob* job) {
+    if (job == nullptr || job->cb == nullptr) return;
+    const uint8_t* bytes = job->body.empty() ? nullptr : job->body.data();
+    job->cb(job->status, bytes, static_cast<int32_t>(job->body.size()), job->error, job->ctx);
+}
+
+void enqueueFetchCallback(
+    dispatch_queue_t queue, QuantapHTTPFetchCallback cb, void* ctx, int32_t status, int32_t error, NSData* body) {
+    if (cb == nullptr || queue == nullptr) return;
+    auto job = std::make_unique<FetchCallbackJob>();
+    job->cb = cb;
+    job->ctx = ctx;
+    job->status = status;
+    job->error = error;
+    if (body != nil && body.length > 0) {
+        const auto* raw = static_cast<const uint8_t*>(body.bytes);
+        job->body.assign(raw, raw + body.length);
+    }
+    quantap::support::dispatchAsyncOwned<FetchCallbackJob, runFetchCallbackJob>(queue, std::move(job));
+}
+
+} // namespace
+
+@interface QuantapHTTPFetchState : NSObject
+@property(nonatomic) dispatch_queue_t queue;
+@property(nonatomic) QuantapHTTPFetchCallback cb;
+@property(nonatomic) void* ctx;
+@property(nonatomic) int32_t maxBytes;
+@property(nonatomic) int32_t noRedirect;
+@property(nonatomic) NSMutableData* body;
+@property(nonatomic) NSURLSessionDataTask* task;
+@end
+
+@implementation QuantapHTTPFetchState
+@end
+
+@interface QuantapHTTPFetchSessionDelegate : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic) NSMutableDictionary<NSNumber*, QuantapHTTPFetchState*>* active;
+@end
+
+@implementation QuantapHTTPFetchSessionDelegate
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _active = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (QuantapHTTPFetchState*)stateForTask:(NSURLSessionTask*)task {
+    @synchronized(self) {
+        return self.active[@(task.taskIdentifier)];
+    }
+}
+
+- (void)finish:(NSURLSessionTask*)task status:(int32_t)status error:(int32_t)error {
+    QuantapHTTPFetchState* state = nil;
+    @synchronized(self) {
+        state = self.active[@(task.taskIdentifier)];
+        [self.active removeObjectForKey:@(task.taskIdentifier)];
+    }
+    state.task = nil;
+    if (state == nil || state.cb == nullptr || state.queue == nullptr) {
+        return;
+    }
+    enqueueFetchCallback(state.queue, state.cb, state.ctx, status, error, state.body);
+}
+
+- (void)URLSession:(NSURLSession*)session
+              dataTask:(NSURLSessionDataTask*)dataTask
+    didReceiveResponse:(NSURLResponse*)response
+     completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    QuantapHTTPFetchState* state = [self stateForTask:dataTask];
+    if (state == nil) {
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+    const int64_t expected = response.expectedContentLength;
+    if (expected >= 0 && expected > state.maxBytes) {
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession*)session
+          dataTask:(NSURLSessionDataTask*)dataTask
+    didReceiveData:(NSData*)data {
+    QuantapHTTPFetchState* state = [self stateForTask:dataTask];
+    if (state == nil) {
+        return;
+    }
+    if (state.body.length + data.length > static_cast<NSUInteger>(state.maxBytes)) {
+        [dataTask cancel];
+        return;
+    }
+    [state.body appendData:data];
+}
+
+- (void)URLSession:(NSURLSession*)session
+                          task:(NSURLSessionTask*)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+                    newRequest:(NSURLRequest*)request
+             completionHandler:(void (^)(NSURLRequest* _Nullable))completionHandler {
+    QuantapHTTPFetchState* state = [self stateForTask:task];
+    if (state == nil || state.noRedirect != 0) {
+        completionHandler(nil);
+        return;
+    }
+    const char* fromC = task.originalRequest.URL.absoluteString.UTF8String;
+    const char* toC = request.URL.absoluteString.UTF8String;
+    if (fromC == nullptr || toC == nullptr) {
+        completionHandler(nil);
+        return;
+    }
+    NSURL* fromURL = task.originalRequest.URL;
+    NSURL* toURL = request.URL;
+    NSString* toScheme = toURL.scheme.lowercaseString;
+    if (!([toScheme isEqualToString:@"http"] || [toScheme isEqualToString:@"https"])) {
+        completionHandler(nil);
+        return;
+    }
+    auto isPrivateOrLoopback = [](NSString* host) -> bool {
+        if (host.length == 0) return true;
+        NSString* lower = host.lowercaseString;
+        if ([lower isEqualToString:@"localhost"] || [lower hasSuffix:@".localhost"]) return true;
+        const char* raw = lower.UTF8String;
+        if (raw == nullptr) return true;
+        struct in_addr v4{};
+        if (inet_pton(AF_INET, raw, &v4) == 1) {
+            const uint32_t ip = ntohl(v4.s_addr);
+            if ((ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 24) == 0) return true;
+            if ((ip >> 20) == ((172u << 4) | 1u)) return true;   // 172.16.0.0/12
+            if ((ip >> 16) == ((192u << 8) | 168u)) return true; // 192.168.0.0/16
+            if ((ip >> 16) == ((169u << 8) | 254u)) return true; // 169.254.0.0/16
+            return false;
+        }
+        struct in6_addr v6{};
+        if (inet_pton(AF_INET6, raw, &v6) == 1) {
+            const uint8_t* b = v6.s6_addr;
+            bool isLoopback = true;
+            for (int i = 0; i < 15; ++i) {
+                if (b[i] != 0) isLoopback = false;
+            }
+            if (isLoopback && (b[15] == 0 || b[15] == 1)) return true;
+            if ((b[0] & 0xfe) == 0xfc) return true;                 // fc00::/7
+            if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
+            if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 &&
+                b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0 &&
+                b[8] == 0 && b[9] == 0 && b[10] == 0xff && b[11] == 0xff) {
+                const uint32_t ip = (static_cast<uint32_t>(b[12]) << 24) |
+                                    (static_cast<uint32_t>(b[13]) << 16) |
+                                    (static_cast<uint32_t>(b[14]) << 8) |
+                                    static_cast<uint32_t>(b[15]);
+                if ((ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 24) == 0 ||
+                    (ip >> 20) == ((172u << 4) | 1u) ||
+                    (ip >> 16) == ((192u << 8) | 168u) ||
+                    (ip >> 16) == ((169u << 8) | 254u)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (!isPrivateOrLoopback(fromURL.host) && isPrivateOrLoopback(toURL.host)) {
+        completionHandler(nil);
+        return;
+    }
+    NSMutableURLRequest* next = [request mutableCopy];
+    for (NSString* name in @[ @"Authorization", @"Cookie", @"Proxy-Authorization" ]) {
+        if (quantap_http_fetch_redirect_keeps_header(fromC, toC, name.UTF8String) == 0)
+            [next setValue:nil forHTTPHeaderField:name];
+    }
+    char rewritten[4096];
+    NSURL* rewrittenURL = nil;
+    if (quantap_http_fetch_redirect_url(fromC, toC, rewritten, (int32_t)sizeof(rewritten)) != 0)
+        rewrittenURL = [NSURL URLWithString:@(rewritten)];
+    if (rewrittenURL == nil) {
+        completionHandler(nil);
+        return;
+    }
+    next.URL = rewrittenURL;
+    completionHandler(next);
+}
+
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error {
+    QuantapHTTPFetchState* state = [self stateForTask:task];
+    if (state == nil) {
+        return;
+    }
+    NSHTTPURLResponse* http = [task.response isKindOfClass:[NSHTTPURLResponse class]]
+                                  ? (NSHTTPURLResponse*)task.response
+                                  : nil;
+    const int32_t status = http != nil ? static_cast<int32_t>(http.statusCode) : 0;
+    const int32_t errCode = error != nil ? static_cast<int32_t>(error.code) : 0;
+    const int32_t ok = (error == nil && status >= 200 && status < 300) ? 0 : (errCode != 0 ? errCode : status);
+    [self finish:task status:status error:ok];
+}
+
+@end
+
+namespace {
+
+QuantapHTTPFetchSessionDelegate* sharedDelegate() {
+    static QuantapHTTPFetchSessionDelegate* delegate = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      delegate = [[QuantapHTTPFetchSessionDelegate alloc] init];
+    });
+    return delegate;
+}
+
+NSURLSession* sharedSession() {
+    static NSURLSession* session = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      NSURLSessionConfiguration* config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+      config.timeoutIntervalForResource = 60.0;
+      session = [NSURLSession sessionWithConfiguration:config
+                                              delegate:sharedDelegate()
+                                         delegateQueue:nil];
+    });
+    return session;
+}
+
+NSArray<NSString*>* headerLines(NSString* headers) {
+    if (headers.length == 0) {
+        return @[];
+    }
+    NSString* normalized = [headers stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    return [normalized componentsSeparatedByString:@"\n"];
+}
+
+void applyHeaders(NSString* headers, NSMutableURLRequest* request) {
+    for (NSString* line in headerLines(headers)) {
+        NSRange colon = [line rangeOfString:@":"];
+        if (colon.location == NSNotFound) {
+            continue;
+        }
+        NSString* name = [[line substringToIndex:colon.location] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSString* value = [[line substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (name.length > 0) {
+            [request setValue:value forHTTPHeaderField:name];
+        }
+    }
+}
+
+NSMutableURLRequest* makeGETRequest(NSURL* url, const char* headers) {
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"GET";
+    if (headers != nullptr && headers[0] != '\0')
+        applyHeaders([NSString stringWithUTF8String:headers], request);
+    return request;
+}
+bool secretQueryName(NSString* name) {
+    NSString* lower = name.lowercaseString;
+    return [lower isEqualToString:@"api_key"] || [lower isEqualToString:@"apikey"] || [lower isEqualToString:@"token"] || [lower isEqualToString:@"access_token"];
+}
+int effectivePort(NSURL* url) {
+    if (url.port != nil) return url.port.intValue;
+    NSString* scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"http"]) return 80;
+    if ([scheme isEqualToString:@"https"]) return 443;
+    return -1;
+}
+int hostsDiffer(const char* fromURL, const char* toURL) {
+    NSURL* from = fromURL ? [NSURL URLWithString:@(fromURL)] : nil;
+    NSURL* to = toURL ? [NSURL URLWithString:@(toURL)] : nil;
+    NSString* s1 = from.scheme.lowercaseString;
+    NSString* s2 = to.scheme.lowercaseString;
+    NSString* a = from.host.lowercaseString;
+    NSString* b = to.host.lowercaseString;
+    if (s1.length == 0 || s2.length == 0 || a.length == 0 || b.length == 0) return 1;
+    if (![s1 isEqualToString:s2] || ![a isEqualToString:b]) return 1;
+    return effectivePort(from) != effectivePort(to) ? 1 : 0;
+}
+int copyCString(const char* bytes, char* out, int32_t cap) {
+    if (bytes == nullptr || bytes[0] == '\0' || out == nullptr || cap <= 1) return 0;
+    const size_t n = std::strlen(bytes);
+    if ((int32_t)n >= cap) return 0;
+    std::memcpy(out, bytes, n + 1);
+    return 1;
+}
+
+void reject(dispatch_queue_t queue, QuantapHTTPFetchCallback cb, void* ctx, int32_t code) {
+    enqueueFetchCallback(queue, cb, ctx, 0, code, nil);
+}
+
+int64_t startFetch(
+    NSURLRequest* request, double timeoutSeconds, int32_t maxBytes, int32_t noRedirect,
+    dispatch_queue_t queue, QuantapHTTPFetchCallback cb, void* ctx) {
+    if (request.URL == nil || cb == nullptr || queue == nullptr || maxBytes <= 0) {
+        reject(queue, cb, ctx, EINVAL);
+        return 0;
+    }
+    NSMutableURLRequest* mutableRequest = [request mutableCopy];
+    if (timeoutSeconds > 0) mutableRequest.timeoutInterval = timeoutSeconds;
+    NSURLSessionDataTask* task = [sharedSession() dataTaskWithRequest:mutableRequest];
+    QuantapHTTPFetchState* state = [[QuantapHTTPFetchState alloc] init];
+    state.queue = queue;
+    state.cb = cb;
+    state.ctx = ctx;
+    state.maxBytes = maxBytes;
+    state.noRedirect = noRedirect;
+    state.body = [NSMutableData data];
+    state.task = task;
+    const int64_t taskID = static_cast<int64_t>(task.taskIdentifier);
+    @synchronized(sharedDelegate()) {
+        sharedDelegate().active[@(task.taskIdentifier)] = state;
+    }
+    [task resume];
+    return taskID;
+}
+
+NSURL* parseURLOrReject(const char* url_cstr, dispatch_queue_t queue, QuantapHTTPFetchCallback cb, void* ctx) {
+    NSURL* url = url_cstr != nullptr ? [NSURL URLWithString:[NSString stringWithUTF8String:url_cstr]] : nil;
+    if (url == nil) reject(queue, cb, ctx, EINVAL);
+    return url;
+}
+
+} // namespace
+
+extern "C" void quantap_http_fetch_get(
+    const char* url_cstr,
+    const char* headers,
+    double timeout_seconds,
+    int32_t max_bytes,
+    int32_t no_redirect,
+    dispatch_queue_t queue,
+    QuantapHTTPFetchCallback cb,
+    void* ctx) {
+    NSURL* url = parseURLOrReject(url_cstr, queue, cb, ctx);
+    if (url == nil) return;
+    startFetch(makeGETRequest(url, headers), timeout_seconds, max_bytes, no_redirect, queue, cb, ctx);
+}
+
+extern "C" int quantap_http_fetch_get_header_value(
+    const char* headers, const char* name, char* out, int32_t cap) {
+    if (out == nullptr || cap <= 1 || name == nullptr) return 0;
+    out[0] = '\0';
+    NSMutableURLRequest* request = makeGETRequest([NSURL URLWithString:@"https://example.test/"], headers);
+    return copyCString([request valueForHTTPHeaderField:@(name)].UTF8String, out, cap);
+}
+extern "C" int quantap_http_fetch_redirect_keeps_header(
+    const char* from_url, const char* to_url, const char* name) {
+    if (name == nullptr) return 0;
+    if (hostsDiffer(from_url, to_url) == 0) return 1;
+    NSString* header = @(name);
+    if ([header caseInsensitiveCompare:@"Authorization"] == NSOrderedSame) return 0;
+    if ([header caseInsensitiveCompare:@"Cookie"] == NSOrderedSame) return 0;
+    if ([header caseInsensitiveCompare:@"Proxy-Authorization"] == NSOrderedSame) return 0;
+    return 1;
+}
+extern "C" int quantap_http_fetch_redirect_url(
+    const char* from_url, const char* to_url, char* out, int32_t cap) {
+    if (out == nullptr || cap <= 1 || to_url == nullptr) return 0;
+    out[0] = '\0';
+    if (hostsDiffer(from_url, to_url) == 0) return copyCString(to_url, out, cap);
+    NSURLComponents* parts = [NSURLComponents componentsWithString:@(to_url)];
+    if (parts == nil) return 0;
+    NSMutableArray<NSURLQueryItem*>* kept = [NSMutableArray array];
+    for (NSURLQueryItem* item in parts.queryItems) {
+        if (!secretQueryName(item.name)) [kept addObject:item];
+    }
+    parts.queryItems = kept.count > 0 ? kept : nil;
+    return copyCString(parts.string.UTF8String, out, cap);
+}
+
+extern "C" void quantap_http_fetch_post(
+    const char* url_cstr,
+    const char* headers,
+    const uint8_t* body,
+    int32_t body_len,
+    double timeout_seconds,
+    int32_t max_bytes,
+    int32_t no_redirect,
+    dispatch_queue_t queue,
+    QuantapHTTPFetchCallback cb,
+    void* ctx) {
+    NSURL* url = parseURLOrReject(url_cstr, queue, cb, ctx);
+    if (url == nil) return;
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    applyHeaders(headers != nullptr ? [NSString stringWithUTF8String:headers] : @"", request);
+    if (body != nullptr && body_len > 0) {
+        request.HTTPBody = [NSData dataWithBytes:body length:static_cast<NSUInteger>(body_len)];
+    }
+    startFetch(request, timeout_seconds, max_bytes, no_redirect, queue, cb, ctx);
+}
+
+extern "C" int64_t quantap_http_fetch_start(
+    int32_t is_post,
+    const char* url_cstr,
+    const char* headers,
+    const uint8_t* body,
+    int32_t body_len,
+    double timeout_seconds,
+    int32_t max_bytes,
+    int32_t no_redirect,
+    dispatch_queue_t queue,
+    QuantapHTTPFetchCallback cb,
+    void* ctx) {
+    NSURL* url = parseURLOrReject(url_cstr, queue, cb, ctx);
+    if (url == nil) return 0;
+    if (is_post != 0) {
+        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+        request.HTTPMethod = @"POST";
+        applyHeaders(headers != nullptr ? [NSString stringWithUTF8String:headers] : @"", request);
+        if (body != nullptr && body_len > 0) {
+            request.HTTPBody = [NSData dataWithBytes:body length:static_cast<NSUInteger>(body_len)];
+        }
+        return startFetch(request, timeout_seconds, max_bytes, no_redirect, queue, cb, ctx);
+    }
+    return startFetch(makeGETRequest(url, headers), timeout_seconds, max_bytes, no_redirect, queue, cb, ctx);
+}
+
+extern "C" void quantap_http_fetch_cancel(int64_t task_id) {
+    if (task_id <= 0) return;
+    NSURLSessionDataTask* task = nil;
+    @synchronized(sharedDelegate()) {
+        QuantapHTTPFetchState* state = sharedDelegate().active[@(static_cast<NSUInteger>(task_id))];
+        task = state.task;
+    }
+    [task cancel];
+}

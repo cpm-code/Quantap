@@ -1,0 +1,569 @@
+#include "SourceToSinkAB.hpp"
+#include "DSPBlock.h"
+#include "DSPBlockX.h"
+#include "DSPQuantizer.h"
+#include "LivePipelineDoor.h"
+#include "QuantapRTLog.h"
+#include "SpectrumFFTRing.h"
+#include "SpectrumPolicyDoor.h"
+#include <climits>
+#include <cmath>
+#include <mutex>
+#include <vector>
+#include "SourceToSinkInternal.hpp"
+#include "SourceToSinkSettingsLog.hpp"
+#include "AudioDeadlinePolicy.h"
+#include "DACControl.h"
+#include "DACDeadline.h"
+#include "PlayPathFacts.h"
+#include "GridHuntListen.h"
+#include "PolicyTables.h"
+#include "TapPath.h"
+#include "PCMRingDoor.h"
+#include <algorithm>
+#include <time.h>
+
+namespace quantap {
+namespace sourcesink {
+namespace {
+
+QuantapDSPLiveGraph* assembleCompare(const Slot* slot, const QuantapLivePipelineKernelSnap& b, QuantapToneEQ* tone) {
+    const int ditherMode = slot->hal.dspEmitBits < 32 ? quantapDitherModeHPTPDFShaped : quantapDitherModeTruncate;
+    QuantapDSPLiveGraph* graph = nullptr;
+    if (quantap_dsp_live_open(&b, tone, slot->hal.dspParkHz, ditherMode, 1, liveCeilingDb(slot), 1, &graph) == 0) {
+        return nullptr;
+    }
+    return graph;
+}
+
+void freeCompare(void* graph, QuantapToneEQ* tone) {
+    quantap_dsp_live_graph_destroy(static_cast<QuantapDSPLiveGraph*>(graph));
+    quantap_tone_eq_destroy(tone);
+}
+
+// `quantap_dsp_run_set_compare` synchronizes with the DSP thread before `oldGraph` is freed.
+void armCompare(Slot* slot, QuantapDSPRun* run, int lookA) {
+    const QuantapSourceToSinkLiveRun& want = slot->dspLive;
+    const QuantapLivePipelineKernelSnap b = abCompareSnap(slot);
+    const bool bypass = abCompareToneBypass(want);
+    QuantapToneEQ* tone = halCompareTone(slot->hal.dspParkHz, bypass);
+    QuantapDSPLiveGraph* graph = assembleCompare(slot, b, tone);
+    if (graph == nullptr) {
+        quantap_tone_eq_destroy(tone);
+        halDropCompare(slot);
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP, "play dsp-ab arm-fail kind=%d taps=%d", want.abKind, b.filterLength);
+        return;
+    }
+    const auto* live = static_cast<const QuantapDSPLiveGraph*>(slot->hal.dspGraph);
+    const int livePeakA = quantap_dsp_live_graph_peak_index(live);
+    const int livePeakB = quantap_dsp_live_graph_peak_index(graph);
+    const ABAlign align = abAlign(
+        livePeakA > 0 ? livePeakA : want.peakA,
+        livePeakB > 0 ? livePeakB : want.peakB,
+        b.multiplier,
+        lookA,
+        quantap_dsp_live_graph_look_ahead_tap_frames(graph));
+    void* oldGraph = slot->hal.dspCompareGraph;
+    QuantapToneEQ* oldTone = slot->hal.dspCompareTone;
+    quantap_dsp_run_set_compare(
+        run, quantap_dsp_live_graph_block(graph), align.padB, align.needTapFrames, bypass ? 1 : 0);
+    quantap_dsp_run_set_compare_chrome(run, 1);
+    freeCompare(oldGraph, oldTone);
+    slot->hal.dspCompareGraph = graph;
+    slot->hal.dspCompareTone = tone;
+    slot->hal.dspCompareBuilt = want;
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP, "play dsp-ab arm kind=%d taps=%d phase=%d L=%d padB=%d need=%d bypass=%d",
+                            want.abKind,
+                            b.filterLength,
+                            b.phase,
+                            b.multiplier,
+                            align.padB,
+                            align.needTapFrames,
+                            bypass ? 1 : 0);
+}
+
+} // namespace
+
+void halDropCompare(Slot* slot) {
+    if (slot->hal.dspCompareGraph == nullptr) {
+        return;
+    }
+    quantap_dsp_run_set_compare_chrome(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 0);
+    quantap_dsp_run_set_compare(static_cast<QuantapDSPRun*>(slot->hal.dspRun), nullptr, 0, 0, 0);
+    freeCompare(slot->hal.dspCompareGraph, slot->hal.dspCompareTone);
+    slot->hal.dspCompareGraph = nullptr;
+    slot->hal.dspCompareTone = nullptr;
+    slot->hal.dspCompareBuilt = {};
+}
+
+void halApplyAB(Slot* slot) {
+    auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
+    auto* live = static_cast<QuantapDSPLiveGraph*>(slot->hal.dspGraph);
+    if (run == nullptr || live == nullptr) {
+        return;
+    }
+    const QuantapSourceToSinkLiveRun& want = slot->dspLive;
+    const int lookA = quantap_dsp_live_graph_look_ahead_tap_frames(live);
+    const int livePeak = quantap_dsp_live_graph_peak_index(live);
+    const int holdDelay = quantap_spectrum_lrebin_tap_delay_frames(
+        livePeak > 0 ? livePeak : want.holdPeak,
+        quantap_spectrum_lrebin_stride(slot->hal.dspMultiplier),
+        lookA);
+    if (holdDelay != slot->hal.dspHoldDelay) {
+        quantap_dsp_run_set_hold_delay(run, holdDelay);
+        slot->hal.dspHoldDelay = holdDelay;
+    }
+    if (!abWantsCompare(want)) {
+        halDropCompare(slot);
+    } else if (slot->hal.dspCompareGraph == nullptr || !abSameCompare(slot->hal.dspCompareBuilt, want)) {
+        armCompare(slot, run, lookA);
+    }
+    const int hold = want.abOutput == quantapDSPABOutputHold ? 1 : 0;
+    const int hearB = slot->hal.dspCompareGraph != nullptr ? 1 : 0;
+    quantap_dsp_run_set_ab(run, hold, hearB);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP, "play dsp-ab out=%d kind=%d hold=%d hearB=%d holdDelay=%d",
+                            want.abOutput,
+                            want.abKind,
+                            hold,
+                            hearB,
+                            holdDelay);
+}
+
+} // namespace sourcesink
+} // namespace quantap
+
+namespace {
+
+uint64_t outputMusicStamp(int delay, const QuantapDSPChrome& chrome) {
+    if (delay < 0) {
+        return 0;
+    }
+    return quantap_spectrum_lrebin_output_music_end(chrome.tapFrames, delay);
+}
+
+void writeDSPLane(QuantapSpectrumRing* feed,
+                  const QuantapDSPChrome& chrome,
+                  int holdDelay,
+                  void* run,
+                  void*& loggedRun,
+                  char lane) {
+    if (chrome.outFrames <= 0 || feed == nullptr || quantap_spectrum_ring_is_armed(feed) == 0) {
+        return;
+    }
+    const uint64_t stamp = outputMusicStamp(holdDelay, chrome);
+    quantap_spectrum_ring_write_planar_double(
+        feed,
+        chrome.outL,
+        chrome.outR,
+        chrome.outFrames,
+        chrome.pipeRate,
+        stamp != 0 ? 1 : 0,
+        stamp);
+    if (loggedRun != run) {
+        loggedRun = run;
+        quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDSP,
+                                "play spectrum dsp first frames=%d rate=%.0f lane=%c", chrome.outFrames, chrome.pipeRate, lane);
+    }
+}
+
+void writeHoldLane(
+    QuantapSpectrumRing* feed,
+    const QuantapDSPChrome& chrome,
+    int holdDelay,
+    const float* pcm,
+    int frames) {
+    if (feed == nullptr || quantap_spectrum_ring_is_armed(feed) == 0 || pcm == nullptr ||
+        frames <= 0 || !std::isfinite(chrome.tapRate) || !(chrome.tapRate > 0)) {
+        return;
+    }
+    const uint64_t stamp = outputMusicStamp(holdDelay, chrome);
+    quantap_spectrum_ring_write_interleaved(feed, pcm, frames, chrome.tapRate, stamp != 0 ? 1 : 0, stamp);
+}
+
+void writeShapedLane(
+    QuantapSpectrumRing* feed,
+    const QuantapDSPChrome& chrome,
+    int holdDelay,
+    float* scratch,
+    int scratchFrames) {
+    if (feed == nullptr || quantap_spectrum_ring_is_armed(feed) == 0 || chrome.packed == nullptr ||
+        chrome.outFrames <= 0 || scratch == nullptr || scratchFrames < chrome.outFrames) {
+        return;
+    }
+    const int got = quantap_dsp_shaped_pcm_decode(
+        chrome.packed, chrome.outFrames, chrome.outputBits, scratch);
+    if (got <= 0) {
+        return;
+    }
+    const uint64_t stamp = outputMusicStamp(holdDelay, chrome);
+    quantap_spectrum_ring_write_interleaved(feed, scratch, got, chrome.pipeRate, stamp != 0 ? 1 : 0, stamp);
+}
+
+} // namespace
+
+int32_t quantap_spectrum_ring_fill_source_to_sink_dsp(QuantapSpectrumRing* dspFeed,
+                                                      QuantapSpectrumRing* dspBFeed,
+                                                      QuantapSpectrumRing* holdFeed,
+                                                      QuantapSpectrumRing* toneFeed,
+                                                      QuantapSpectrumRing* shapedFeed,
+                                                      int32_t* lanes) {
+    using namespace quantap::sourcesink;
+    Slot* slot = sourceToSinkSlotForMixSet();
+    if (slot == nullptr) {
+        return 0;
+    }
+    constexpr int kChromeCap = 1 << 17;
+    static std::mutex drainMu;
+    static std::vector<double> outL(kChromeCap);
+    static std::vector<double> outR(kChromeCap);
+    static std::vector<float> hold(static_cast<size_t>(kChromeCap) * 2);
+    static std::vector<float> dry(static_cast<size_t>(kChromeCap) * 2);
+    static std::vector<uint8_t> packed(static_cast<size_t>(kChromeCap) * 8);
+    static std::vector<float> shaped(static_cast<size_t>(kChromeCap) * 2);
+    // Static scratch allows one drain at a time; gTapPathMu only guards run pointer.
+    std::lock_guard<std::mutex> drain(drainMu);
+    struct RunHold {
+        QuantapDSPRun* run = nullptr;
+        ~RunHold() { quantap_dsp_run_release(run); }
+    } held;
+    int holdDelay = -1;
+    bool resetFeeds = false;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        auto* raw = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
+        if (raw != nullptr) quantap_dsp_run_retain(raw);
+        held.run = raw;
+        holdDelay = slot->hal.dspHoldDelay;
+        if (raw != nullptr && slot->dspSpectrumSyncRun != raw) {
+            slot->dspSpectrumSyncRun = raw;
+            resetFeeds = true;
+        }
+    }
+    if (resetFeeds) {
+        if (dspFeed != nullptr) quantap_spectrum_ring_clear(dspFeed);
+        if (dspBFeed != nullptr) quantap_spectrum_ring_clear(dspBFeed);
+        if (holdFeed != nullptr) quantap_spectrum_ring_clear(holdFeed);
+        if (toneFeed != nullptr) quantap_spectrum_ring_clear(toneFeed);
+        if (shapedFeed != nullptr) quantap_spectrum_ring_clear(shapedFeed);
+    }
+    QuantapDSPRun* run = held.run;
+    const int wanted = (dspFeed != nullptr && quantap_spectrum_ring_is_armed(dspFeed) != 0) ||
+                       (dspBFeed != nullptr && quantap_spectrum_ring_is_armed(dspBFeed) != 0) ||
+                       (holdFeed != nullptr && quantap_spectrum_ring_is_armed(holdFeed) != 0) ||
+                       (toneFeed != nullptr && quantap_spectrum_ring_is_armed(toneFeed) != 0) ||
+                       (shapedFeed != nullptr && quantap_spectrum_ring_is_armed(shapedFeed) != 0);
+    quantap_dsp_run_set_chrome_wanted(run, wanted ? 1 : 0);
+    int32_t drained = 0;
+    for (int i = 0; run != nullptr && i < 8; i++) {
+        QuantapDSPChrome chrome{};
+        if (quantap_dsp_run_take_chrome(
+                run,
+                &chrome,
+                outL.data(),
+                outR.data(),
+                kChromeCap,
+                nullptr,
+                INT_MAX,
+                hold.data(),
+                static_cast<int>(hold.size()),
+                dry.data(),
+                static_cast<int>(dry.size()),
+                packed.data(),
+                static_cast<int>(packed.size())) == 0) {
+            break;
+        }
+        drained += 1;
+        if (lanes != nullptr) {
+            *lanes = (chrome.laneCompare ? 1 : 0) | (chrome.compareReady ? 2 : 0);
+        }
+        writeDSPLane(dspFeed, chrome, holdDelay, run, slot->dspSpectrumLoggedRun, 'A');
+        writeHoldLane(holdFeed, chrome, holdDelay, chrome.dry, chrome.dryFrames);
+        if (chrome.toneOn != 0) {
+            writeHoldLane(toneFeed, chrome, holdDelay, chrome.hold, chrome.holdFrames);
+        }
+        writeShapedLane(shapedFeed, chrome, holdDelay, shaped.data(), static_cast<int>(shaped.size() / 2));
+    }
+    for (int i = 0; run != nullptr && i < 8; i++) {
+        QuantapDSPChrome chromeB{};
+        if (quantap_dsp_run_take_compare_chrome(run, &chromeB, outL.data(), outR.data(), kChromeCap) == 0) {
+            break;
+        }
+        writeDSPLane(dspBFeed, chromeB, holdDelay, run, slot->dspSpectrumLoggedRunB, 'B');
+    }
+    return drained;
+}
+
+namespace quantap {
+namespace sourcesink {
+
+constexpr int kSlotCount = 4;
+constexpr uint64_t kWaitToken = UINT64_MAX;
+constexpr uint64_t kListenEgressWaitToken = UINT64_MAX - 2;
+
+std::mutex gDSPStageMu;
+QuantapLivePipelineKernelSnap gStagedDSPKernel{};
+QuantapSourceToSinkLiveRun gStagedLiveRun{.limitCeilingDb = -1.0};
+std::mutex gTapPathMu;
+int gStagedDSPPending = 0;
+
+void applyStagedDSPSettings(Slot* slot) {
+    if (slot == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    if (gStagedDSPPending != 0) {
+        slot->dspKernel = gStagedDSPKernel;
+        slot->dspKernelStaged = 1;
+        gStagedDSPPending = 0;
+    }
+    slot->dspLive = gStagedLiveRun;
+}
+
+int32_t musicPlayKickEntry(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    if (slot == nullptr) {
+        return 0;
+    }
+    halMusicPlayKick(slot);
+    return 0;
+}
+
+int32_t allowMixParkEntry(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    if (slot == nullptr) {
+        return 0;
+    }
+    halAllowMixParkRun(slot);
+    return 0;
+}
+
+int32_t queueOnControlLoop(Slot* slot, QuantapControlRunFn fn) {
+    if (slot == nullptr || slot->control == nullptr || fn == nullptr) {
+        return 0;
+    }
+    if (slot->control->isVirtual()) {
+        return 0;
+    }
+    return quantap_control_post_run_detached(slot->control, fn, slot) != 0 ? 1 : 0;
+}
+
+namespace {
+
+std::mutex gSlotTableMu;
+Slot gSlots[kSlotCount];
+
+Slot* findUnlocked(const QuantapControl* control) {
+    if (control == nullptr) {
+        return nullptr;
+    }
+    for (Slot& slot : gSlots) {
+        if (slot.control == control) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+int32_t pollCancel(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    return slot->cancel.load(std::memory_order_acquire) != 0 ? 1 : 0;
+}
+
+void releaseResume(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    slot->waitToken = 0;
+    QuantapControl* control = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gSlotTableMu);
+        control = slot->control;
+    }
+    if (control == nullptr) {
+        return;
+    }
+    (void)postStepEntryOrRollBack(slot, control);
+}
+
+} // namespace
+
+Slot* live() {
+    std::lock_guard<std::mutex> lock(gSlotTableMu);
+    for (Slot& slot : gSlots) {
+        if (slot.control != nullptr) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+Slot* find(const QuantapControl* control) {
+    std::lock_guard<std::mutex> lock(gSlotTableMu);
+    return findUnlocked(control);
+}
+
+Slot* findLoop(const quantap::control::ControlLoop* loop) {
+    if (loop == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(gSlotTableMu);
+    for (Slot& slot : gSlots) {
+        if (slot.loop == loop) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+Slot* claim(QuantapControl* control) {
+    if (control == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(gSlotTableMu);
+    Slot* existing = findUnlocked(control);
+    if (existing != nullptr) {
+        return existing;
+    }
+    for (Slot& slot : gSlots) {
+        if (!slot.occupied && slot.control == nullptr) {
+            slot.occupied = true;
+            slot.control = control;
+            slot.loop = &control->loop;
+            publishHuntLock(&slot);
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+int armTimer(Slot* slot, uint64_t ns) {
+    if (quantap_control_post_wait(slot->control, pollCancel, releaseResume, slot, 0, ns, kWaitToken) == 0) {
+        slot->waitToken = 0;
+        return 0;
+    }
+    slot->waitToken = kWaitToken;
+    return 1;
+}
+
+static void listenEgressResume(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    if (slot == nullptr) {
+        return;
+    }
+    slot->listenEgressWaitArmed = 0;
+    if (slot->control == nullptr) {
+        return;
+    }
+    if (slot->liveRateHandoff != 0) {
+        halStepLiveRateHandoff(slot);
+        return;
+    }
+    if (slot->retargetClockWait != 0) {
+        (void)halRetargetAU(slot);
+        return;
+    }
+    if (gHALListenDepth != 0) {
+        return;
+    }
+    halListen(slot, 1);
+}
+
+int armListenEgressWait(Slot* slot) {
+    if (slot == nullptr || slot->control == nullptr || slot->listenEgressWaitArmed != 0) {
+        return slot != nullptr && slot->control != nullptr ? 1 : 0;
+    }
+    if (quantap_control_post_wait(
+            slot->control, pollCancel, listenEgressResume, slot, 0, 25000000ULL, kListenEgressWaitToken) == 0) {
+        return 0;
+    }
+    slot->listenEgressWaitArmed = 1;
+    return 1;
+}
+
+void finish(Slot* slot) {
+    slot->waitToken = 0;
+    if (slot->pendingKick != 0) {
+        slot->pendingKick = 0;
+        slot->job = Job::kStart;
+        slot->sub = 0;
+        slot->opIndex = 0;
+        slot->opSub = 0;
+        slot->playing = 1;
+        slot->cancel.store(0, std::memory_order_release);
+        (void)postStepEntryOrRollBack(slot, slot->control);
+        return;
+    }
+    // Start must not leave job=kStart (blocks later Start arm).
+    if (slot->job == Job::kStart) {
+        slot->job = slot->hal.tap != 0 ? Job::kArmed : Job::kIdle;
+    }
+    slot->busy.store(0, std::memory_order_release);
+}
+
+int32_t stepEntry(void* raw) {
+    auto* slot = static_cast<Slot*>(raw);
+    if (slot == nullptr) {
+        return 0;
+    }
+    switch (slot->job) {
+    case Job::kMonitor:
+        monitorStep(slot);
+        break;
+    case Job::kStop:
+        stopStep(slot);
+        break;
+    case Job::kStart:
+        startStep(slot);
+        break;
+    case Job::kIdle:
+    case Job::kArmed:
+        break;
+    }
+    return 0;
+}
+
+void unbindSlot(QuantapControl* control) {
+    Slot* slot = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gSlotTableMu);
+        slot = findUnlocked(control);
+        if (slot == nullptr) {
+            return;
+        }
+        slot->control = nullptr;
+        slot->loop = nullptr;
+    }
+    halRelease(slot);
+    std::lock_guard<std::mutex> lock(gSlotTableMu);
+    slot->job = Job::kIdle;
+    slot->playing = 0;
+    slot->pendingKick = 0;
+    slot->pendingMonitor = 0;
+    slot->cancel.store(0, std::memory_order_release);
+    slot->busy.store(0, std::memory_order_release);
+    slot->hal = {};
+    slot->occupied = false;
+    publishHuntLock(slot);
+}
+
+void testClearSlots() {
+    for (Slot& slot : gSlots) {
+        {
+            std::lock_guard<std::mutex> lock(gSlotTableMu);
+            slot.occupied = true;
+            slot.control = nullptr;
+            slot.loop = nullptr;
+        }
+        halRelease(&slot);
+        std::lock_guard<std::mutex> lock(gSlotTableMu);
+        slot.job = Job::kIdle;
+        slot.playing = 0;
+        slot.pendingKick = 0;
+        slot.pendingMonitor = 0;
+        slot.cancel.store(0, std::memory_order_release);
+        slot.busy.store(0, std::memory_order_release);
+        slot.hal = {};
+        slot.occupied = false;
+        publishHuntLock(&slot);
+    }
+}
+} // namespace sourcesink
+} // namespace quantap

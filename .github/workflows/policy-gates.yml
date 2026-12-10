@@ -1,0 +1,69 @@
+name: Policy Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy-gates:
+    name: Policy & Style Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+
+      - name: Fetch base ref for file-cap ratchet
+        if: github.event_name == 'pull_request'
+        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+
+      - name: Run Python policy gates
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          scripts=(
+            "scripts/check-privacy-preflight.py"
+            "scripts/check-adhoc-signing.py"
+            "scripts/check-naming.py"
+            "scripts/check-previous-product-name.py"
+            "scripts/check-unused-parameters.py"
+            "scripts/check-swift-warnings-as-errors.py"
+            "scripts/check-host-duty-opcodes.py"
+            "scripts/check-swift-c-calls.py"
+            "scripts/check-no-source-grep-tests.py"
+            "scripts/check-no-partn-peels.py"
+            "scripts/check-no-intermediate-swift-peel.py"
+            "scripts/check-xcode-target-membership.py"
+            "scripts/check-swift-hal-bypass.py"
+            "scripts/check-no-spectrum-hop-gather-swift.py"
+            "scripts/check-analyser-leftovers-gone.py"
+            "scripts/check-testing-inventory.py"
+            "scripts/check-fanout-live-pack-wipe-barrier.py"
+            "scripts/check-spectrum-ring-publish-no-writer-lock.py"
+            "scripts/check-nslock-off-rt-paths.py"
+            "scripts/check-dsp-pipeline-access.py"
+            "scripts/check-rt-contract.py"
+            "scripts/check-integer-after-tap.py"
+          )
+          for s in "${scripts[@]}"; do
+            echo "::group::$s"
+            python3 "$s"
+            echo "::endgroup::"
+          done
+          echo "::group::scripts/check-filesplit-caps.py"
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            python3 scripts/check-filesplit-caps.py --base "origin/${{ github.base_ref }}"
+          else
+            python3 scripts/check-filesplit-caps.py
+          fi
+          echo "::endgroup::"

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Quantap</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Quantap</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>QuantapBuildDate</key>
+	<string>unstamped</string>
+	<key>QuantapGitCommit</key>
+	<string>unknown</string>
+	<key>QuantapMaturity</key>
+	<string>$(QUANTAP_MATURITY)</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<false/>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Quantap captures Music playback to stream it bit-perfect to your DAC or DLNA renderer.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Quantap opens your DAC so it can play the Music it captured.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Quantap finds DLNA renderers on the local network and streams Music to them.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Quantap checks Music’s Lossless, streaming quality, Dolby Atmos, and Sound Check settings so it can warn you when they would change the audio.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Quantap asks Music to set player volume to 100% at Start, and to restart the current track from the beginning after locking the capture sample rate, so you hear clean audio from 0:00 instead of leftover hunt PCM.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_upnp._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.quantap.app.license</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>quantap</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

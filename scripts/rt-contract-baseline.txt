@@ -1,0 +1,5 @@
+# Known RT-contract findings, each removed by a later change. Format:
+#   path | rule | code
+# The lint fails on a finding not listed here and on a listed line it no
+# longer finds, so this file only shrinks.
+

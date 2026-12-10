@@ -1,0 +1,350 @@
+import AppKit
+import Observation
+import os
+import SwiftUI
+
+@MainActor
+@Observable
+final class TextEntryFocus {
+    static let shared = TextEntryFocus()
+
+    private(set) var fields: Set<String> = []
+
+    var isTyping: Bool {
+        !fields.isEmpty
+    }
+
+    func set(_ field: String, focused: Bool) {
+        if focused {
+            fields.insert(field)
+        } else {
+            fields.remove(field)
+        }
+    }
+
+    func reset() {
+        fields.removeAll()
+    }
+}
+
+enum BareKeyEquivalent {
+    static func shortcut(_ key: KeyEquivalent, enabled: Bool = true, typing: Bool) -> KeyboardShortcut? {
+        guard enabled, !typing else { return nil }
+        return KeyboardShortcut(key, modifiers: [])
+    }
+}
+
+enum VolumeArrowKeyWindow: Equatable, Sendable, CaseIterable {
+    case dashboard
+    case setup
+    case menuBar
+    case notes
+    case other
+
+    static func classify(title: String, identifier: String?, titled: Bool) -> Self {
+        if identifier == MusicInsightWindow.id || title == MusicInsightWindow.title { return .notes }
+        if identifier == QuantapSetupWindow.id || title == QuantapSetupWindow.title { return .setup }
+        if MusicInsightWindow.isDashboard(title: title, identifier: identifier) { return .dashboard }
+        return titled ? .other : .menuBar
+    }
+
+    @MainActor
+    static func classify(keyWindow: NSWindow?) -> Self {
+        guard let keyWindow else { return .other }
+        return classify(title: keyWindow.title, identifier: keyWindow.identifier?.rawValue, titled: keyWindow.styleMask.contains(.titled))
+    }
+}
+
+enum VolumeArrowKeyGate {
+    static let downKeyCode: UInt16 = 125
+    static let upKeyCode: UInt16 = 126
+
+    static func binds(showsDAC: Bool, window: VolumeArrowKeyWindow) -> Bool {
+        showsDAC && window != .notes
+    }
+}
+
+enum VolumeNudgeCap {
+    static var atCapSlop: Double {
+        quantap_volume_at_cap_slop()
+    }
+
+    static func louderBlocked(scalar: Double, safetyPercent: Int = HALDeviceVolume.safetyPercent) -> Bool {
+        quantap_volume_louder_blocked(scalar, Int32(clamping: safetyPercent)) != 0
+    }
+
+    static func clampedNext(
+        current: Double,
+        steps: Int,
+        range: ClosedRange<Float>?,
+        safetyPercent: Int = HALDeviceVolume.safetyPercent,
+        resolution: Float = HALDeviceVolume.defaultDecibelResolution
+    ) -> Double {
+        quantap_volume_nudge_capped_scalar(
+            current,
+            Int32(clamping: steps),
+            range != nil ? 1 : 0,
+            range?.lowerBound ?? 0,
+            range?.upperBound ?? 0,
+            Int32(clamping: safetyPercent),
+            resolution
+        )
+    }
+}
+
+@MainActor
+@Observable
+final class VolumeArrowKeyFocus {
+    static let shared = VolumeArrowKeyFocus()
+
+    private(set) var window: VolumeArrowKeyWindow = .other
+    private(set) var menuTracking = false
+    private var stepperFields: Set<String> = []
+    private(set) var installed = false
+    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    var handleArrow: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
+
+    var stepperFocused: Bool {
+        !stepperFields.isEmpty
+    }
+
+    func setStepper(_ field: String, focused: Bool) {
+        if focused { stepperFields.insert(field) } else { stepperFields.remove(field) }
+    }
+
+    func refresh() {
+        refresh(keyWindow: NSApp.keyWindow)
+    }
+
+    func refresh(keyWindow: NSWindow?) {
+        window = VolumeArrowKeyWindow.classify(keyWindow: keyWindow)
+    }
+
+    func reset() {
+        window = .other
+        menuTracking = false
+        stepperFields.removeAll()
+    }
+
+    func install() {
+        guard !installed else { refresh(); return }
+        installed = true
+        observe(NSWindow.didBecomeKeyNotification)
+        observe(NSWindow.didResignKeyNotification)
+        observe(NSApplication.didBecomeActiveNotification)
+        observe(NSMenu.didBeginTrackingNotification, menuTracking: true)
+        observe(NSMenu.didEndTrackingNotification, menuTracking: false)
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let keyCode = event.keyCode
+            let modifiers = event.modifierFlags.rawValue
+            let consume = MainActor.assumeIsolated {
+                self?.handleArrow?(keyCode, NSEvent.ModifierFlags(rawValue: modifiers)) == true
+            }
+            return consume ? nil : event
+        }
+        teardownBag.setEventMonitor(monitor, forKey: "keyDown")
+        refresh()
+    }
+
+    func uninstall() {
+        guard installed else { return }
+        installed = false
+        teardownBag.tearDown()
+        reset()
+    }
+
+    private func observe(_ name: Notification.Name, menuTracking: Bool? = nil) {
+        let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let menuTracking { self.menuTracking = menuTracking } else { self.refresh() }
+            }
+        }
+        teardownBag.addObserver(token)
+    }
+}
+
+struct TextEntryFocusGate: ViewModifier {
+    var field: String
+    var onFocusChange: ((Bool) -> Void)?
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .onChange(of: focused) { _, now in
+                TextEntryFocus.shared.set(field, focused: now)
+                onFocusChange?(now)
+            }
+            .onDisappear {
+                TextEntryFocus.shared.set(field, focused: false)
+            }
+    }
+}
+
+struct TextEntryPresentedGate: ViewModifier {
+    var field: String
+    var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isPresented, initial: true) { _, now in
+                TextEntryFocus.shared.set(field, focused: now)
+            }
+            .onDisappear {
+                TextEntryFocus.shared.set(field, focused: false)
+            }
+    }
+}
+
+extension View {
+    func textEntryFocusGate(_ field: String, onFocusChange: ((Bool) -> Void)? = nil) -> some View {
+        modifier(TextEntryFocusGate(field: field, onFocusChange: onFocusChange))
+    }
+
+    func textEntryPresentedGate(_ field: String, isPresented: Bool) -> some View {
+        modifier(TextEntryPresentedGate(field: field, isPresented: isPresented))
+    }
+
+    func stepperFocusGate(_ field: String) -> some View {
+        modifier(StepperFocusGate(field: field))
+    }
+}
+
+struct StepperFocusGate: ViewModifier {
+    var field: String
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .onChange(of: focused) { _, now in
+                VolumeArrowKeyFocus.shared.setStepper(field, focused: now)
+            }
+            .onDisappear {
+                VolumeArrowKeyFocus.shared.setStepper(field, focused: false)
+            }
+    }
+}
+
+enum DashboardFocusScroll {
+    static let tabKeyCode: UInt16 = 48
+
+    static func allows(eventType: NSEvent.EventType?, keyCode: UInt16?, assistiveClient: Bool) -> Bool {
+        if assistiveClient { return true }
+        guard eventType == .keyDown else { return false }
+        return keyCode == tabKeyCode
+    }
+
+    @MainActor
+    static var allowsCurrent: Bool {
+        let event = NSApp.currentEvent
+        return allows(
+            eventType: event?.type,
+            keyCode: event?.type == .keyDown ? event?.keyCode : nil,
+            assistiveClient: NSWorkspace.shared.isVoiceOverEnabled
+        )
+    }
+}
+
+enum QuantapWindowClose {
+    struct Window: Equatable, Sendable {
+        var isVisible: Bool
+        var isMiniaturized: Bool
+        var titled: Bool
+        var closable: Bool
+        var isDashboard: Bool = true
+    }
+
+    static func countsAsOpen(_ window: Window) -> Bool {
+        window.isDashboard && window.titled && window.closable && (window.isVisible || window.isMiniaturized)
+    }
+
+    static func shouldTerminate(closingDashboard: Bool, remaining: [Window]) -> Bool {
+        closingDashboard && !remaining.contains(where: countsAsOpen)
+    }
+
+    @MainActor
+    static func snapshot(_ window: NSWindow) -> Window {
+        Window(
+            isVisible: window.isVisible,
+            isMiniaturized: window.isMiniaturized,
+            titled: window.styleMask.contains(.titled),
+            closable: window.styleMask.contains(.closable),
+            isDashboard: MusicInsightWindow.isDashboard(title: window.title, identifier: window.identifier?.rawValue)
+        )
+    }
+
+    @MainActor
+    static func remainingSnapshots(windows: [NSWindow], excluding: ObjectIdentifier) -> [Window] {
+        windows.filter { ObjectIdentifier($0) != excluding }.map(snapshot)
+    }
+
+    @MainActor
+    static func scheduleTerminateIfLastDashboard(closing: NSWindow) {
+        guard snapshot(closing).isDashboard else { return }
+        let remaining = remainingSnapshots(windows: NSApp.windows, excluding: ObjectIdentifier(closing))
+        if shouldTerminate(closingDashboard: true, remaining: remaining) { NSApp.terminate(nil) }
+    }
+}
+
+struct FirstRunFacts: Equatable, Sendable {
+    var hasLoopbackDriver: Bool
+    var systemOutputIsLoopback: Bool
+    var mic: CaptureRecordPermission
+    var musicRunning: Bool
+    var tccMinted: Bool
+    var tapInstalled: Bool
+    var canStart: Bool
+    var isStreaming: Bool
+    var usesProcessTap: Bool
+    var isPreview: Bool
+}
+
+enum FirstRunChrome {
+    static func shows(_: FirstRunChromeSurface, facts _: FirstRunFacts, dismissed _: Bool) -> Bool {
+        false
+    }
+}
+
+extension VolumeArrowKeyGate {
+    static func step(
+        keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        typing: Bool,
+        showsDAC: Bool,
+        window: VolumeArrowKeyWindow,
+        menuTracking: Bool,
+        stepperFocused: Bool = false
+    ) -> Int? {
+        let extras = flags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.function, .numericPad])
+        guard !menuTracking, !stepperFocused, extras.isEmpty, binds(showsDAC: showsDAC, window: window), !typing
+        else { return nil }
+        switch keyCode {
+        case downKeyCode: return -1
+        case upKeyCode: return 1
+        default: return nil
+        }
+    }
+}
+
+extension VolumeArrowKeyFocus {
+    func bind(_ session: StreamSession) {
+        handleArrow = { [weak self, weak session] keyCode, flags in
+            guard let self, let session else { return false }
+            let window = window
+            guard let step = VolumeArrowKeyGate.step(
+                keyCode: keyCode,
+                flags: flags,
+                typing: TextEntryFocus.shared.isTyping,
+                showsDAC: session.showsDAC,
+                window: window,
+                menuTracking: menuTracking,
+                stepperFocused: stepperFocused
+            ) else { return false }
+            session.volume.nudgeOutputVolume(step)
+            return true
+        }
+    }
+}

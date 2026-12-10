@@ -1,0 +1,80 @@
+#pragma once
+
+#include "UPnPControlDoor.h"
+#include "UPnPDoor.h"
+
+#include <dispatch/dispatch.h>
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+#include "AudioDeadlineShared.h"
+
+struct QuantapDMRState {
+    std::atomic<bool> alive{true};
+    dispatch_queue_t queue = nullptr;
+    std::mutex callbackLock;
+    QuantapDMRRendererEventFn eventFn = nullptr;
+    void* ctx = nullptr;
+    std::mutex lock;
+    int state = quantapDMRStateStopped;
+    bool hasURI = false;
+    std::string uri;
+    std::vector<uint8_t> header;
+    bool headerReady = false;
+    std::vector<uint8_t> carry;
+    std::vector<uint8_t> carryScratch;
+    int bytesPerFrame = 4;
+    QuantapHTTPTcpConnection* pull = nullptr;
+    uint64_t generation = 0;
+    int64_t bytesReceived = 0;
+    std::atomic<int64_t> publishedBytes{0};
+    std::atomic<int32_t> publishedState{quantapDMRStateStopped};
+    std::atomic<uint32_t> outputDeviceID{0};
+    std::atomic<double> hintRate{kPCMMinRate};
+    std::atomic<int32_t> hintBits{16};
+    std::atomic<int32_t> hintChannels{2};
+
+    QuantapDMRState() = default;
+    QuantapDMRState(const QuantapDMRState&) = delete;
+    QuantapDMRState& operator=(const QuantapDMRState&) = delete;
+    ~QuantapDMRState() {
+        if (queue != nullptr) {
+            dispatch_release(queue);
+            queue = nullptr;
+        }
+    }
+};
+
+struct QuantapDMRRenderer {
+    std::shared_ptr<QuantapDMRState> state = std::make_shared<QuantapDMRState>();
+};
+
+namespace quantap_dmr {
+
+int32_t emit(QuantapDMRState* r, int32_t kind, const QuantapDMREvent& ev);
+void note(QuantapDMRState* r, int isError, const std::string& text);
+uint16_t streamPort(QuantapDMRState* r);
+
+/// http://host[:port]/path split. `hasPort` 0 when the authority has none.
+struct URIParts {
+    std::string scheme;
+    std::string host;
+    int hasPort = 0;
+    long port = 0;
+    std::string path;
+    std::string encodedLower;
+};
+bool splitURI(const std::string& uri, URIParts* out);
+
+/// Stream URI admit: Quantap's PCM server only (0), else 1 bad URI, 2 not a
+/// stream GET path, 3 not a TCP port.
+int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, URIParts* parts, std::string* path, int* port);
+
+void stopPull(QuantapDMRState* r);
+int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& uri, const char* lanIPv4);
+
+} // namespace quantap_dmr

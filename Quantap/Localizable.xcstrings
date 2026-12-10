@@ -1,0 +1,3129 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ""
+          }
+        }
+      }
+    },
+    "% is of that tick's allowed period, shown on each group. Other is unused allowance. Delay is audio wait, not compute." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "% is of that tick's allowed period, shown on each group. Other is unused allowance. Delay is audio wait, not compute."
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ (unplugged)" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (unplugged)"
+          }
+        }
+      }
+    },
+    "%@ Live, preset, or Bypass" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Live, preset, or Bypass"
+          }
+        }
+      }
+    },
+    "%@ is unplugged." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is unplugged."
+          }
+        }
+      }
+    },
+    "%@ is unplugged. Plug the USB dongle (or pick All attached networks), then Find remote renderers." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is unplugged. Plug the USB dongle (or pick All attached networks), then Find remote renderers."
+          }
+        }
+      }
+    },
+    "%@ levels" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ levels"
+          }
+        }
+      }
+    },
+    "%@ pipe" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pipe"
+          }
+        }
+      }
+    },
+    "%@ — %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ — %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ — %2$@"
+          }
+        }
+      }
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        }
+      }
+    },
+    "%lld headphones · %lld profiles" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld headphones · %2$lld profiles"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld headphones · %2$lld profiles"
+          }
+        }
+      }
+    },
+    "%lld nodes, log-frequency interpolation. Every imported point is kept — not downsampled to the editor grid." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld nodes, log-frequency interpolation. Every imported point is kept — not downsampled to the editor grid."
+          }
+        }
+      }
+    },
+    "%lld-bit" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld-bit"
+          }
+        }
+      }
+    },
+    "%lld×" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld×"
+          }
+        }
+      }
+    },
+    "+" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+"
+          }
+        }
+      }
+    },
+    "0 dBFS — turn the amp down" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 dBFS — turn the amp down"
+          }
+        }
+      }
+    },
+    "0 dBFS — turn the amp off or very low; unplug headphones" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 dBFS — turn the amp off or very low; unplug headphones"
+          }
+        }
+      }
+    },
+    "100%" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "100%"
+          }
+        }
+      }
+    },
+    "16-bit" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "16-bit"
+          }
+        }
+      }
+    },
+    "16-bit sink — DSP off" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "16-bit sink — DSP off"
+          }
+        }
+      }
+    },
+    "24-bit" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "24-bit"
+          }
+        }
+      }
+    },
+    "40%" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "40%"
+          }
+        }
+      }
+    },
+    "60%" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "60%"
+          }
+        }
+      }
+    },
+    "80%" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "80%"
+          }
+        }
+      }
+    },
+    "AB Δ %@ · vs %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "AB Δ %1$@ · vs %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AB Δ %1$@ · vs %2$@"
+          }
+        }
+      }
+    },
+    "About Quantap" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Quantap"
+          }
+        }
+      }
+    },
+    "Acknowledgements…" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acknowledgements…"
+          }
+        }
+      }
+    },
+    "Album art" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Album art"
+          }
+        }
+      }
+    },
+    "All attached networks" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All attached networks"
+          }
+        }
+      }
+    },
+    "Allow" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow"
+          }
+        }
+      }
+    },
+    "Always on while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always on while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed."
+          }
+        }
+      }
+    },
+    "Analog-matched picks the stable design closest to analog |H|. AutoEq files stay Cookbook unless a line has Topology AnalogMatched. Notch is Cookbook." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analog-matched picks the stable design closest to analog |H|. AutoEq files stay Cookbook unless a line has Topology AnalogMatched. Notch is Cookbook."
+          }
+        }
+      }
+    },
+    "Analyser" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyser"
+          }
+        }
+      }
+    },
+    "Analyser is off. Turn it on for FFT and meters at the 120 Hz pump cadence." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyser is off. Turn it on for FFT and meters at the 120 Hz pump cadence."
+          }
+        }
+      }
+    },
+    "Apply" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply"
+          }
+        }
+      }
+    },
+    "Attention" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attention"
+          }
+        }
+      }
+    },
+    "Audio path" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio path"
+          }
+        }
+      }
+    },
+    "Auto" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        }
+      }
+    },
+    "Auto (%lld×)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto (%lld×)"
+          }
+        }
+      }
+    },
+    "Auto-paused while live to protect real-time buffers — enable “Keep traces while live” in Settings → Logging to sample live audio." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-paused while live to protect real-time buffers — enable “Keep traces while live” in Settings → Logging to sample live audio."
+          }
+        }
+      }
+    },
+    "Bands" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bands"
+          }
+        }
+      }
+    },
+    "Bands (wait / ring)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bands (wait / ring)"
+          }
+        }
+      }
+    },
+    "Bands · %lld" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bands · %lld"
+          }
+        }
+      }
+    },
+    "Bit floors · 16 · 20 · 24" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bit floors · 16 · 20 · 24"
+          }
+        }
+      }
+    },
+    "Bit tests" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bit tests"
+          }
+        }
+      }
+    },
+    "Browse headphones…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse headphones…"
+          }
+        }
+      }
+    },
+    "Buy Me a Coffee" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buy Me a Coffee"
+          }
+        }
+      }
+    },
+    "CC BY-SA 4.0" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CC BY-SA 4.0"
+          }
+        }
+      }
+    },
+    "CPU load %@ of one core, not of the block-time %@ above" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "CPU load %1$@ of one core, not of the block-time %2$@ above"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU load %1$@ of one core, not of the block-time %2$@ above"
+          }
+        }
+      }
+    },
+    "CPU load %@ percent of one core, not of the time-allowance percent above" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU load %@ percent of one core, not of the time-allowance percent above"
+          }
+        }
+      }
+    },
+    "CSV: %@\nPNG: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "CSV: %1$@\nPNG: %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CSV: %1$@\nPNG: %2$@"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "Catalog may be out of date" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Catalog may be out of date"
+          }
+        }
+      }
+    },
+    "Centre vintage bass" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centre vintage bass"
+          }
+        }
+      }
+    },
+    "Choose depth" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose depth"
+          }
+        }
+      }
+    },
+    "Choose max rate" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose max rate"
+          }
+        }
+      }
+    },
+    "Clear" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        }
+      }
+    },
+    "Clear all-time max, clip counts, crest, and integrated loudness." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear all-time max, clip counts, crest, and integrated loudness."
+          }
+        }
+      }
+    },
+    "Click to cycle: L+R → L → R → L&R (R underneath) → L−R (stereo difference)" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to cycle: L+R → L → R → L&R (R underneath) → L−R (stereo difference)"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "Compare" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare"
+          }
+        }
+      }
+    },
+    "Convolution" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convolution"
+          }
+        }
+      }
+    },
+    "Cookbook" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cookbook"
+          }
+        }
+      }
+    },
+    "Cookbook — analog-matched is not defined for this kind." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cookbook — analog-matched is not defined for this kind."
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        }
+      }
+    },
+    "Copy Equalizer APO" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Equalizer APO"
+          }
+        }
+      }
+    },
+    "Copy Summary" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Summary"
+          }
+        }
+      }
+    },
+    "Copy Timing Table" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Timing Table"
+          }
+        }
+      }
+    },
+    "Copyright © 2026 cpm-code." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copyright © 2026 cpm-code."
+          }
+        }
+      }
+    },
+    "Could not export PNG" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export PNG"
+          }
+        }
+      }
+    },
+    "Could not save preset" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save preset"
+          }
+        }
+      }
+    },
+    "DSP" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSP"
+          }
+        }
+      }
+    },
+    "DSP %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSP %@"
+          }
+        }
+      }
+    },
+    "DSP kernel guide" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSP kernel guide"
+          }
+        }
+      }
+    },
+    "Debug" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debug"
+          }
+        }
+      }
+    },
+    "Default" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        }
+      }
+    },
+    "Delete “%@”" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”"
+          }
+        }
+      }
+    },
+    "Depth" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depth"
+          }
+        }
+      }
+    },
+    "Design" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design"
+          }
+        }
+      }
+    },
+    "Diagnostics" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnostics"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Double device IO buffer" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double device IO buffer"
+          }
+        }
+      }
+    },
+    "Drag on the plot to lock a range. Images is Source Nyquist→DSP Nyquist. Purple Hold is the Bypass staircase at Source×L. Double-click Full." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag on the plot to lock a range. Images is Source Nyquist→DSP Nyquist. Purple Hold is the Bypass staircase at Source×L. Double-click Full."
+          }
+        }
+      }
+    },
+    "Drag, or use the actions to move this card." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag, or use the actions to move this card."
+          }
+        }
+      }
+    },
+    "Enter a unique name (not a shipped preset), or delete a saved preset first (maximum %lld)." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a unique name (not a shipped preset), or delete a saved preset first (maximum %lld)."
+          }
+        }
+      }
+    },
+    "Errors, mix-clock Set, Source IO mix-set/stop, Source recover skip, Source off unit-dyadic, notify→TAP race, HAL/DSP pressure." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Errors, mix-clock Set, Source IO mix-set/stop, Source recover skip, Source off unit-dyadic, notify→TAP race, HAL/DSP pressure."
+          }
+        }
+      }
+    },
+    "Expand plot" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand plot"
+          }
+        }
+      }
+    },
+    "Export" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export"
+          }
+        }
+      }
+    },
+    "Export Equalizer APO…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Equalizer APO…"
+          }
+        }
+      }
+    },
+    "FFT" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FFT"
+          }
+        }
+      }
+    },
+    "FIR" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FIR"
+          }
+        }
+      }
+    },
+    "Fc" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fc"
+          }
+        }
+      }
+    },
+    "Filter click — not the song" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter click — not the song"
+          }
+        }
+      }
+    },
+    "Filter click, not the music" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter click, not the music"
+          }
+        }
+      }
+    },
+    "Find remote renderers" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find remote renderers"
+          }
+        }
+      }
+    },
+    "Flatten" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flatten"
+          }
+        }
+      }
+    },
+    "For Music" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For Music"
+          }
+        }
+      }
+    },
+    "Freeze the live traces for comparison. Meters keep moving. Channel switches resume." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freeze the live traces for comparison. Meters keep moving. Channel switches resume."
+          }
+        }
+      }
+    },
+    "Full-scale 0 dBFS on the Local DAC. Unplug headphones, or turn the amplifier and speakers off or very low." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full-scale 0 dBFS on the Local DAC. Unplug headphones, or turn the amplifier and speakers off or very low."
+          }
+        }
+      }
+    },
+    "G" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "G"
+          }
+        }
+      }
+    },
+    "GPLv3 Terms" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPLv3 Terms"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        }
+      }
+    },
+    "General plus cadence, Source window stats, CPU probe, other Source-clock GETs, Local DAC already on-rate." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General plus cadence, Source window stats, CPU probe, other Source-clock GETs, Local DAC already on-rate."
+          }
+        }
+      }
+    },
+    "Graphic EQ" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graphic EQ"
+          }
+        }
+      }
+    },
+    "HTTP body" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP body"
+          }
+        }
+      }
+    },
+    "Headphone profiles via OPRA (CC BY-SA 4.0)" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headphone profiles via OPRA (CC BY-SA 4.0)"
+          }
+        }
+      }
+    },
+    "Headphone profiles, %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headphone profiles, %@"
+          }
+        }
+      }
+    },
+    "Healthy" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Healthy"
+          }
+        }
+      }
+    },
+    "Hear ring only (delta)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hear ring only (delta)"
+          }
+        }
+      }
+    },
+    "Hide %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide %@"
+          }
+        }
+      }
+    },
+    "Hide VU meters" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide VU meters"
+          }
+        }
+      }
+    },
+    "Hide more detail" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide more detail"
+          }
+        }
+      }
+    },
+    "Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them."
+          }
+        }
+      }
+    },
+    "Hold" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold"
+          }
+        }
+      }
+    },
+    "Hover for Source / DSP / Hold / Δ at one Hz. Nyquist lines are Source (solid) and DSP (dashed). Shaded bands are the kernel." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hover for Source / DSP / Hold / Δ at one Hz. Nyquist lines are Source (solid) and DSP (dashed). Shaded bands are the kernel."
+          }
+        }
+      }
+    },
+    "Hz" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hz"
+          }
+        }
+      }
+    },
+    "Idle — press Start to measure per-stage compute (µs / % of block) and audio wait (ms)." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idle — press Start to measure per-stage compute (µs / % of block) and audio wait (ms)."
+          }
+        }
+      }
+    },
+    "Import IR…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import IR…"
+          }
+        }
+      }
+    },
+    "Import file…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import file…"
+          }
+        }
+      }
+    },
+    "Imported" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported"
+          }
+        }
+      }
+    },
+    "Imported with a note" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported with a note"
+          }
+        }
+      }
+    },
+    "Imported · %@. Exclusive Curve engine — not stacked with PEQ / OPRA / GraphicEQ; applying bands clears this IR." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported · %@. Exclusive Curve engine — not stacked with PEQ / OPRA / GraphicEQ; applying bands clears this IR."
+          }
+        }
+      }
+    },
+    "Impulse: one click through the filter" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impulse: one click through the filter"
+          }
+        }
+      }
+    },
+    "Interpolator %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interpolator %@"
+          }
+        }
+      }
+    },
+    "Keep traces while live" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep traces while live"
+          }
+        }
+      }
+    },
+    "Kernel" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kernel"
+          }
+        }
+      }
+    },
+    "Kernel delay line" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kernel delay line"
+          }
+        }
+      }
+    },
+    "Kernel delay lines, current and compare" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kernel delay lines, current and compare"
+          }
+        }
+      }
+    },
+    "L" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L"
+          }
+        }
+      }
+    },
+    "L=R" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L=R"
+          }
+        }
+      }
+    },
+    "Level and component toggles are in Settings → Logging." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Level and component toggles are in Settings → Logging."
+          }
+        }
+      }
+    },
+    "Line (filter)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line (filter)"
+          }
+        }
+      }
+    },
+    "Lines (filters)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lines (filters)"
+          }
+        }
+      }
+    },
+    "Listen" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen"
+          }
+        }
+      }
+    },
+    "Live" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live"
+          }
+        }
+      }
+    },
+    "Live PEQ" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live PEQ"
+          }
+        }
+      }
+    },
+    "Live Signal Path" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Signal Path"
+          }
+        }
+      }
+    },
+    "Live audio health, timing budget, bit-exact verification, and event trace" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live audio health, timing budget, bit-exact verification, and event trace"
+          }
+        }
+      }
+    },
+    "Local DAC" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local DAC"
+          }
+        }
+      }
+    },
+    "Local DAC balance" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local DAC balance"
+          }
+        }
+      }
+    },
+    "Local DAC volume" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local DAC volume"
+          }
+        }
+      }
+    },
+    "Log" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log"
+          }
+        }
+      }
+    },
+    "Log amount" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log amount"
+          }
+        }
+      }
+    },
+    "Logging" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logging"
+          }
+        }
+      }
+    },
+    "Loopback" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loopback"
+          }
+        }
+      }
+    },
+    "Louder" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Louder"
+          }
+        }
+      }
+    },
+    "L≠R" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L≠R"
+          }
+        }
+      }
+    },
+    "Match Music" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match Music"
+          }
+        }
+      }
+    },
+    "Max PCM" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max PCM"
+          }
+        }
+      }
+    },
+    "Max bits" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bits"
+          }
+        }
+      }
+    },
+    "Metal is required to capture the analyser." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metal is required to capture the analyser."
+          }
+        }
+      }
+    },
+    "Monitor on the Local DAC" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monitor on the Local DAC"
+          }
+        }
+      }
+    },
+    "More detail" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More detail"
+          }
+        }
+      }
+    },
+    "Move %@ down" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move %@ down"
+          }
+        }
+      }
+    },
+    "Move %@ up" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move %@ up"
+          }
+        }
+      }
+    },
+    "Move Down" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Down"
+          }
+        }
+      }
+    },
+    "Move Up" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Up"
+          }
+        }
+      }
+    },
+    "Move to Bottom" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Bottom"
+          }
+        }
+      }
+    },
+    "Move to Top" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Top"
+          }
+        }
+      }
+    },
+    "N/2" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N/2"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "Network" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network"
+          }
+        }
+      }
+    },
+    "Network and Find remote renderers" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network and Find remote renderers"
+          }
+        }
+      }
+    },
+    "No loopback — install a 2-channel loopback driver" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No loopback — install a 2-channel loopback driver"
+          }
+        }
+      }
+    },
+    "No matching events in %@ for this search." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching events in %@ for this search."
+          }
+        }
+      }
+    },
+    "No matching events in %@." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching events in %@."
+          }
+        }
+      }
+    },
+    "No remote renderer yet. Find remote renderers searches the selected network." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No remote renderer yet. Find remote renderers searches the selected network."
+          }
+        }
+      }
+    },
+    "No session events yet." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No session events yet."
+          }
+        }
+      }
+    },
+    "No speakers or DAC found" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speakers or DAC found"
+          }
+        }
+      }
+    },
+    "Notes" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        }
+      }
+    },
+    "Now" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now"
+          }
+        }
+      }
+    },
+    "Nyquist" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyquist"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "OPRA" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OPRA"
+          }
+        }
+      }
+    },
+    "OPRA catalog. %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OPRA catalog. %@"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        }
+      }
+    },
+    "Off unit-dyadic sample" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off unit-dyadic sample"
+          }
+        }
+      }
+    },
+    "Off — PCM rows hidden; summaries follow Log amount" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off — PCM rows hidden; summaries follow Log amount"
+          }
+        }
+      }
+    },
+    "Offline · catalog may be out of date" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline · catalog may be out of date"
+          }
+        }
+      }
+    },
+    "Offline · using last catalog" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline · using last catalog"
+          }
+        }
+      }
+    },
+    "One click through the filter (not stereo, not the music)" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One click through the filter (not stereo, not the music)"
+          }
+        }
+      }
+    },
+    "Open track notes" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open track notes"
+          }
+        }
+      }
+    },
+    "Output" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        }
+      }
+    },
+    "Outputs" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outputs"
+          }
+        }
+      }
+    },
+    "PCM Trace" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PCM Trace"
+          }
+        }
+      }
+    },
+    "PCM trace" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PCM trace"
+          }
+        }
+      }
+    },
+    "PEQ" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PEQ"
+          }
+        }
+      }
+    },
+    "PEQ %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PEQ %@"
+          }
+        }
+      }
+    },
+    "Pack Trace" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pack Trace"
+          }
+        }
+      }
+    },
+    "Paste" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste"
+          }
+        }
+      }
+    },
+    "Pause Music first — Stop restores Source packing and a playing track comes back abruptly. %@ Up to 30 seconds." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause Music first — Stop restores Source packing and a playing track comes back abruptly. %@ Up to 30 seconds."
+          }
+        }
+      }
+    },
+    "Pause Music first — the track returns when this ends. “%@”. %@ Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pause Music first — the track returns when this ends. “%1$@”. %2$@ Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause Music first — the track returns when this ends. “%1$@”. %2$@ Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)."
+          }
+        }
+      }
+    },
+    "Pause Music. %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause Music. %@"
+          }
+        }
+      }
+    },
+    "Play %d-bit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Play %1$d-bit %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play %1$d-bit %2$@"
+          }
+        }
+      }
+    },
+    "Play RME WAV…" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play RME WAV…"
+          }
+        }
+      }
+    },
+    "Play WAV" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play WAV"
+          }
+        }
+      }
+    },
+    "Play that file in Music to test decode→Source" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play that file in Music to test decode→Source"
+          }
+        }
+      }
+    },
+    "Playing · %lld s left" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playing · %lld s left"
+          }
+        }
+      }
+    },
+    "Q" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Q"
+          }
+        }
+      }
+    },
+    "Quantap" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap"
+          }
+        }
+      }
+    },
+    "Quantap is free software under the GNU General Public License v3." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap is free software under the GNU General Public License v3."
+          }
+        }
+      }
+    },
+    "Quantap license" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantap license"
+          }
+        }
+      }
+    },
+    "Quiet" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quiet"
+          }
+        }
+      }
+    },
+    "Quiet plus grid skip/confirm, mix-clock stamps, Source-clock mix-set, Source wait/hold, session notes." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quiet plus grid skip/confirm, mix-clock stamps, Source-clock mix-set, Source wait/hold, session notes."
+          }
+        }
+      }
+    },
+    "Quieter" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quieter"
+          }
+        }
+      }
+    },
+    "R" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "R"
+          }
+        }
+      }
+    },
+    "Refresh audio devices" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh audio devices"
+          }
+        }
+      }
+    },
+    "Refresh devices" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh devices"
+          }
+        }
+      }
+    },
+    "Refresh now" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh now"
+          }
+        }
+      }
+    },
+    "Remote renderer profile" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote renderer profile"
+          }
+        }
+      }
+    },
+    "Remote renderers" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote renderers"
+          }
+        }
+      }
+    },
+    "Reorder %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reorder %@"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
+          }
+        }
+      }
+    },
+    "Reset Panel Order" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Panel Order"
+          }
+        }
+      }
+    },
+    "Reset Peaks" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Peaks"
+          }
+        }
+      }
+    },
+    "Reset Session Peaks" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Session Peaks"
+          }
+        }
+      }
+    },
+    "Ring" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ring"
+          }
+        }
+      }
+    },
+    "SOLO" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOLO"
+          }
+        }
+      }
+    },
+    "SYNC" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SYNC"
+          }
+        }
+      }
+    },
+    "Sample peak per channel is on the Source and DSP meters. The first slot is RMS, or LUFS when the meter is LUFS ML or SL. Gated integrated LUFS, crest, and clip counts for the Analyser Source. TP is the BS.1770-4 Annex 2 4× true peak. TP clip is intersample ≥ 0 dBFS. Sample clip is a full-scale sample." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample peak per channel is on the Source and DSP meters. The first slot is RMS, or LUFS when the meter is LUFS ML or SL. Gated integrated LUFS, crest, and clip counts for the Analyser Source. TP is the BS.1770-4 Annex 2 4× true peak. TP clip is intersample ≥ 0 dBFS. Sample clip is a full-scale sample."
+          }
+        }
+      }
+    },
+    "Save" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        }
+      }
+    },
+    "Save CSV…" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save CSV…"
+          }
+        }
+      }
+    },
+    "Save DSP preset" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save DSP preset"
+          }
+        }
+      }
+    },
+    "Save PEQ preset" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save PEQ preset"
+          }
+        }
+      }
+    },
+    "Save PNG…" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save PNG…"
+          }
+        }
+      }
+    },
+    "Save Quantap WAV…" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Quantap WAV…"
+          }
+        }
+      }
+    },
+    "Save current as…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save current as…"
+          }
+        }
+      }
+    },
+    "Save frequency (Hz, linear) and power (dB) of every shown trace, one block per trace. If none have data, the Source lane is saved. Not the log-frequency display." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save frequency (Hz, linear) and power (dB) of every shown trace, one block per trace. If none have data, the Source lane is saved. Not the log-frequency display."
+          }
+        }
+      }
+    },
+    "Save the current spectrum panel as PNG." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the current spectrum panel as PNG."
+          }
+        }
+      }
+    },
+    "Saves the PEQ curve, not the interpolator. Shipped names are reserved." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saves the PEQ curve, not the interpolator. Shipped names are reserved."
+          }
+        }
+      }
+    },
+    "Saves the current knobs. Shipped names are reserved." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saves the current knobs. Shipped names are reserved."
+          }
+        }
+      }
+    },
+    "Search headphones…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search headphones…"
+          }
+        }
+      }
+    },
+    "Search logs" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search logs"
+          }
+        }
+      }
+    },
+    "Searching %@." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching %@."
+          }
+        }
+      }
+    },
+    "Searching all attached networks." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching all attached networks."
+          }
+        }
+      }
+    },
+    "Second interpolator running" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Second interpolator running"
+          }
+        }
+      }
+    },
+    "Select a headphone to see EQ profiles." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a headphone to see EQ profiles."
+          }
+        }
+      }
+    },
+    "Setup" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setup"
+          }
+        }
+      }
+    },
+    "Shaded bands are the live kernel: passband, transition, Images (Source→DSP Nyquist), and NS pile at L≥4." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shaded bands are the live kernel: passband, transition, Images (Source→DSP Nyquist), and NS pile at L≥4."
+          }
+        }
+      }
+    },
+    "Show %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %@"
+          }
+        }
+      }
+    },
+    "Show VU meters" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show VU meters"
+          }
+        }
+      }
+    },
+    "Show controls" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show controls"
+          }
+        }
+      }
+    },
+    "Show in Finder" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder"
+          }
+        }
+      }
+    },
+    "Show more detail" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more detail"
+          }
+        }
+      }
+    },
+    "Signed dB. A minus B, whichever sides the menus pick. 0 = match. Positive means A has more energy than B." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed dB. A minus B, whichever sides the menus pick. 0 = match. Positive means A has more energy than B."
+          }
+        }
+      }
+    },
+    "Software" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software"
+          }
+        }
+      }
+    },
+    "Solid = %@ packed grid (int16/int24), not float Source In. %@ Teal = DSP Unshaped, before the quantizer (FIR-peak aligned while DSP is live). Green = DSP Shaped, the packed words after HP-TPDF+NS. Purple Hold is the Bypass ZOH. Indigo PEQ is Source after PEQ. Pink Solo Δ is Hold minus DSP Unshaped. Energy between the Nyquist lines is interpolator vs hold images." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Solid = %1$@ packed grid (int16/int24), not float Source In. %2$@ Teal = DSP Unshaped, before the quantizer (FIR-peak aligned while DSP is live). Green = DSP Shaped, the packed words after HP-TPDF+NS. Purple Hold is the Bypass ZOH. Indigo PEQ is Source after PEQ. Pink Solo Δ is Hold minus DSP Unshaped. Energy between the Nyquist lines is interpolator vs hold images."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solid = %1$@ packed grid (int16/int24), not float Source In. %2$@ Teal = DSP Unshaped, before the quantizer (FIR-peak aligned while DSP is live). Green = DSP Shaped, the packed words after HP-TPDF+NS. Purple Hold is the Bypass ZOH. Indigo PEQ is Source after PEQ. Pink Solo Δ is Hold minus DSP Unshaped. Energy between the Nyquist lines is interpolator vs hold images."
+          }
+        }
+      }
+    },
+    "Solid = Source Nyquist (Music). Dashed = DSP Nyquist (Source×L). A lane stops at its own Nyquist. The shaded band is Hold and real DSP images, not a copy of the passband." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solid = Source Nyquist (Music). Dashed = DSP Nyquist (Source×L). A lane stops at its own Nyquist. The shaded band is Hold and real DSP images, not a copy of the passband."
+          }
+        }
+      }
+    },
+    "Solo" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo"
+          }
+        }
+      }
+    },
+    "Solo delta is on" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo delta is on"
+          }
+        }
+      }
+    },
+    "Solo the delta" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo the delta"
+          }
+        }
+      }
+    },
+    "Solo ✓" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo ✓"
+          }
+        }
+      }
+    },
+    "Stereo" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stereo"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        }
+      }
+    },
+    "Sync buffer" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync buffer"
+          }
+        }
+      }
+    },
+    "Tap probe" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap probe"
+          }
+        }
+      }
+    },
+    "Teal %@ · purple %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teal %1$@ · purple %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teal %1$@ · purple %2$@"
+          }
+        }
+      }
+    },
+    "Theoretical LSB floors (20·log₁₀(2^n) — exact dB stay in the engine). Dashed 16-bit line is always on when the Floor card includes it. Left gutter: quiet unmarked 1–2 dB ticks with subtle 16 / 20 / 24 majors. Live Source Out grid keeps a slightly stronger mark." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Theoretical LSB floors (20·log₁₀(2^n) — exact dB stay in the engine). Dashed 16-bit line is always on when the Floor card includes it. Left gutter: quiet unmarked 1–2 dB ticks with subtle 16 / 20 / 24 majors. Live Source Out grid keeps a slightly stronger mark."
+          }
+        }
+      }
+    },
+    "This IOProc saw an off-unit-dyadic sample." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This IOProc saw an off-unit-dyadic sample."
+          }
+        }
+      }
+    },
+    "Tick an area to include its verbose Debug lines. Quiet and General leads stay on even when an area is off." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tick an area to include its verbose Debug lines. Quiet and General leads stay on even when an area is off."
+          }
+        }
+      }
+    },
+    "Timing table height" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timing table height"
+          }
+        }
+      }
+    },
+    "To the DAC" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To the DAC"
+          }
+        }
+      }
+    },
+    "Trim" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim"
+          }
+        }
+      }
+    },
+    "Trim to −peak" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim to −peak"
+          }
+        }
+      }
+    },
+    "Turn DSP on to shape playback." : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn DSP on to shape playback."
+          }
+        }
+      }
+    },
+    "UI / Spectrum" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UI / Spectrum"
+          }
+        }
+      }
+    },
+    "Unknown-length WAV" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown-length WAV"
+          }
+        }
+      }
+    },
+    "Unmeasured USB volume" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unmeasured USB volume"
+          }
+        }
+      }
+    },
+    "Updating catalog…" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating catalog…"
+          }
+        }
+      }
+    },
+    "Use USB" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use USB"
+          }
+        }
+      }
+    },
+    "Use audio workgroup" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use audio workgroup"
+          }
+        }
+      }
+    },
+    "Use this kernel" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use this kernel"
+          }
+        }
+      }
+    },
+    "Version %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        }
+      }
+    },
+    "Version %@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$@ (%2$@)"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "Version could not be read from the app." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version could not be read from the app."
+          }
+        }
+      }
+    },
+    "Version unreadable" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version unreadable"
+          }
+        }
+      }
+    },
+    "Volume" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume"
+          }
+        }
+      }
+    },
+    "Volume cap" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume cap"
+          }
+        }
+      }
+    },
+    "What you’re hearing" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you’re hearing"
+          }
+        }
+      }
+    },
+    "github.com/opra-project/OPRA" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "github.com/opra-project/OPRA"
+          }
+        }
+      }
+    },
+    "hold Δ %@ · Source Δ %@" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "hold Δ %1$@ · Source Δ %2$@"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hold Δ %1$@ · Source Δ %2$@"
+          }
+        }
+      }
+    },
+    "t = 0" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "t = 0"
+          }
+        }
+      }
+    },
+    "via OPRA" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "via OPRA"
+          }
+        }
+      }
+    },
+    "|" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "|"
+          }
+        }
+      }
+    },
+    "·" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "·"
+          }
+        }
+      }
+    },
+    "—" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "—"
+          }
+        }
+      }
+    },
+    "•" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "•"
+          }
+        }
+      }
+    },
+    "−" : {
+      "shouldTranslate" : false,
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

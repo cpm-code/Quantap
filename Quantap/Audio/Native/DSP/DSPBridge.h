@@ -1,0 +1,28 @@
+#pragma once
+
+/// DSP C ABI doors. Imported once by Quantap-Bridging-Header.h.
+/// `scripts/check-swift-c-calls.py` reads these doors through the umbrella.
+#import "UpsamplerDSP.h"
+#import "InterpolatorDSP.h"
+#import "HPSSDSP.h"
+#import "DSPQuantizer.h"
+#import "DSPTruePeakLimiter.h"
+#import "DSPToneEQ.h"
+#import "DSPBlock.h"
+#import "DSPCrossfeed.h"
+#import "DSPPolicyDoor.h"
+#import "DSPPersistedSettingsDoor.h"
+#import "DSPABDoor.h"
+#import "DSPKernelDoor.h"
+#import "LivePipelineDoor.h"
+#import "DSPKnobPaintDoor.h"
+#import "DSPToneCurveDoor.h"
+#import "DSPAttachCatalogDoor.h"
+#import "DSPEndpointReconcileSession.h"
+#import "DSPRestoreSession.h"
+#import "DSPMultiplierSession.h"
+#import "DSPTapClockAdoptSession.h"
+#import "DSPKnobSession.h"
+#import "DSPPrepareCommitSession.h"
+#import "DSPEngineControlSession.h"
+#import "DSPLoopPressureDoor.h"

@@ -1,0 +1,77 @@
+#pragma once
+
+#include <stdint.h>
+#include <stddef.h>
+
+#include "AudioDeadlinePolicy.h"
+
+#ifdef __cplusplus
+#include <cstdint>
+#include <cstring>
+#include <cmath>
+
+/// Integer Hz aliases of `quantapPCMIntRate*`. Doubles below are these values
+/// converted at compile time.
+inline constexpr int kPCMIntRate44100 = quantapPCMIntRate44100;
+inline constexpr int kPCMIntRate48000 = quantapPCMIntRate48000;
+inline constexpr int kPCMIntRate88200 = quantapPCMIntRate88200;
+inline constexpr int kPCMIntRate96000 = quantapPCMIntRate96000;
+inline constexpr int kPCMIntRate176400 = quantapPCMIntRate176400;
+inline constexpr int kPCMIntRate192000 = quantapPCMIntRate192000;
+inline constexpr int kPCMIntRate352800 = quantapPCMIntRate352800;
+inline constexpr int kPCMIntRate384000 = quantapPCMIntRate384000;
+inline constexpr int kPCMIntRate705600 = quantapPCMIntRate705600;
+inline constexpr int kPCMIntRate768000 = quantapPCMIntRate768000;
+inline constexpr int kPCMIntMinRate = quantapPCMIntMinRate;
+inline constexpr int kPCMIntMaxRate = quantapPCMIntMaxRate;
+
+/// Standard PCM clocks, 44.1 kHz through 768 kHz, 44.1 and 48 families.
+inline constexpr double kPCMRate44100 = kPCMIntRate44100;
+inline constexpr double kPCMRate48000 = kPCMIntRate48000;
+inline constexpr double kPCMRate88200 = kPCMIntRate88200;
+inline constexpr double kPCMRate96000 = kPCMIntRate96000;
+inline constexpr double kPCMRate176400 = kPCMIntRate176400;
+inline constexpr double kPCMRate192000 = kPCMIntRate192000;
+inline constexpr double kPCMRate352800 = kPCMIntRate352800;
+inline constexpr double kPCMRate384000 = kPCMIntRate384000;
+inline constexpr double kPCMRate705600 = kPCMIntRate705600;
+inline constexpr double kPCMRate768000 = kPCMIntRate768000;
+
+/// One PCM floor. Pack, preroll, labels, hunt, and SRC all read this.
+/// 44.1 kHz inclusive. Below this is not a Music / Source / DAC clock.
+inline constexpr double kPCMMinRate = kPCMRate44100;
+inline constexpr double kPCMMaxRate = kPCMRate768000;
+
+inline constexpr double kPCMRates[] = {
+    kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000,
+    kPCMRate176400, kPCMRate192000, kPCMRate352800, kPCMRate384000,
+    kPCMRate705600, kPCMRate768000};
+inline constexpr int kPCMRateCount = 10;
+/// Hunt / persisted rate codes cover the first six (through 192 kHz).
+inline constexpr int kPCMHuntRateCount = 6;
+
+/// Finite and positive, but under `kPCMMinRate`. Not unread — reject it.
+inline int pcmRateSubFloor(double rate) {
+    return std::isfinite(rate) && rate > 0.0 && rate < kPCMMinRate;
+}
+
+inline bool pcmRateLive(double rate) noexcept {
+    return std::isfinite(rate) && rate >= kPCMMinRate;
+}
+
+inline constexpr int kMaxSliceFrames = 4096;
+inline constexpr int kMaxBytesPerFrame = 32;
+inline constexpr int kScratchBytes = kMaxSliceFrames * kMaxBytesPerFrame;
+
+inline int32_t signExtend24(int32_t v) {
+    return (v << 8) >> 8;
+}
+
+inline void prefaultBytes(uint8_t* p, int n) {
+    if (p == nullptr || n <= 0) return;
+    volatile uint8_t* page = p;
+    constexpr int stride = 4096;
+    for (int i = 0; i < n; i += stride) page[i] = 0;
+    page[n - 1] = 0;
+}
+#endif

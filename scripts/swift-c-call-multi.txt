@@ -1,0 +1,4 @@
+# Production Swift owners that call two or more bridged C functions.
+# path<TAB>owner
+# Shrink only. A new row calls more than one C function — split a forwarder.
+# Do not add a row. After --prune, lower MULTI_CAP in scripts/check-swift-c-calls.py.

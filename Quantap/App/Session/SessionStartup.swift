@@ -1,0 +1,313 @@
+import AppKit
+import CoreAudio
+import Foundation
+import Network
+import Observation
+import Synchronization
+
+extension StreamSession {
+    enum PreviewLayout: Sendable {
+        case streaming
+        case idle
+    }
+
+    func completeHostedStartup() {
+        _ = TrackRateStore.shared.warmOpen()
+        lan.wireDiscovery(session: self)
+        lan.mergeRenderers([])
+        TapProbeLog.shared.onRaceSummary = { [weak self] _, uiLine in
+            Task { @MainActor in
+                guard LiveScroll.allowsLayout, let self else { return }
+                self.captureModel.formatRaceSummary = uiLine
+                self.log(.format, uiLine)
+            }
+        }
+        TapProbeLog.shared.onDiagLine = { [weak self] _, uiLine in
+            Task { @MainActor in
+                guard LiveScroll.allowsLayout, let self else { return }
+                self.log(StreamSession.sessionKind(forDiagLine: uiLine), uiLine, echoOSLog: false)
+            }
+        }
+        coordinator.setOnPlayerInfo { [weak self] info in
+            Task { @MainActor in
+                guard let session = self else { return }
+                session.music.handlePlayerInfo(info)
+            }
+        }
+        LiveScroll.onTrackChangeEnded = { [weak self] in
+            self?.music.flushPendingTrackChrome()
+        }
+        localRenderer.onError = { [weak self] message in
+            Task { @MainActor [weak self] in
+                self?.log(.error, message)
+            }
+        }
+        let pcmServer = http
+        localRenderer.streamPort = { pcmServer.port }
+        localRenderer.onState = { [weak self] message in
+            Task { @MainActor [weak self] in
+                self?.log(.stream, message)
+            }
+        }
+        do {
+            try localRenderer.start()
+        } catch {
+            log(.error, "Local renderer failed to listen: \(error.localizedDescription)")
+        }
+        lan.ssdp.start()
+        Task { @MainActor in
+            if let device = await self.localRenderer.waitUntilListening() {
+                self.lan.ssdp.setRenderer(location: self.localRenderer.lanLocation)
+                self.lan.mergeRenderers(self.lan.browser.renderers)
+                self.log(.info, "Local renderer at \(device.location.absoluteString)")
+            }
+        }
+        volume.restoreStartupSettings()
+        volume.refreshHardwareVolumeSupport()
+        volume.applyOutputVolume()
+        coordinator.setOnPlaybackChange { [weak self] playing in
+            Task { @MainActor in
+                guard let session = self, session.isMusicSource else { return }
+                session.analyser.applyMusicPlaybackChange(playing: playing)
+            }
+        }
+        devices.applyLoopbackDevices(HALMainSignpost.measure("loopbacks") { HALAudioDevice.loopbacks() })
+        let excluding: AudioObjectID? = devices.selectedLoopbackID == 0 ? nil : devices.selectedLoopbackID
+        devices.applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.monitors(excluding: excluding) })
+        if AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey)?.isEmpty != false {
+            devices.persistSelectedMonitorUID(devices.selectedMonitorID)
+        }
+        devices.refreshCaptureSources()
+        music.watchedMusicPID = (devices.captureSources.first(where: \.isMusic) ?? .music).resolvedPID() ?? 0
+        let defaults = AppSettingsStore.defaults
+        defaults.restore(&dsp.always24BitPipe, forKey: StreamSession.always24BitPipeKey)
+        defaults.restore(&dsp.always32BitPipe, forKey: StreamSession.always32BitPipeKey)
+        if dsp.always24BitPipe, dsp.always32BitPipe {
+            dsp.always24BitPipe = false
+            defaults.set(false, forKey: StreamSession.always24BitPipeKey)
+        }
+        StreamSession.purgeRetiredListeningKeys(in: defaults)
+        gridHunt.restoreStartupSettings()
+        if let stored = defaults.object(forKey: StreamSession.dspOutputBitsKey) as? Int {
+            dsp.dspOutputBits = DSPOutputPick.clamped(stored, rendererMax: 32)
+        }
+        if let stored = defaults.object(forKey: StreamSession.dacPhysicalBitsKey) as? Int {
+            devices.dacPhysicalBits = DACWirePick.clamped(stored)
+        }
+        lan.restoreStartupSettings(isPreview: isPreview)
+        http.streamBody = lan.httpStreamBody
+        http.wavUnknownLength = lan.httpWAVUnknownLength
+        defaults.restore(&tapIOBufferDoublePeriod, forKey: StreamSession.tapIOBufferDoublePeriodKey)
+        HALIOPeriod.setDoublePeriod(tapIOBufferDoublePeriod)
+        defaults.restore(&useAudioWorkgroup, forKey: StreamSession.useAudioWorkgroupKey)
+        HALIOPeriod.setAudioWorkgroup(useAudioWorkgroup)
+        defaults.restore(&diagnostics.tapPCMTraceEnabled, forKey: StreamSession.tapPCMTraceKey)
+        defaults.restore(&diagnostics.tapPackTraceEnabled, forKey: StreamSession.tapPackTraceKey)
+        defaults.restore(&diagnostics.keepDigTracesWhileLive, forKey: StreamSession.keepDigTracesWhileLiveKey)
+        if let stored = AppSettingsStore.defaults.object(forKey: StreamSession.logAmountKey) as? Int {
+            diagnostics.logAmount = QuantapLogAmount.parse(stored)
+        }
+        if let stored = AppSettingsStore.defaults.object(forKey: StreamSession.logComponentsKey) as? Int {
+            diagnostics.logComponents = UInt32(truncatingIfNeeded: stored)
+        }
+        if let stored = AppSettingsStore.defaults.array(forKey: StreamSession.hiddenStageMetersKey) as? [String] {
+            hopCards.hiddenStageMeters = Set(stored.compactMap(LiveMeterHop.init(rawValue:)))
+        }
+        if let stored = AppSettingsStore.defaults.array(forKey: StreamSession.collapsedHopCardsKey) as? [String] {
+            hopCards.collapsedHopCards = HopCardSlot.decode(stored)
+        }
+        analyser.restoreSpectrumMode()
+        restoreDSP()
+        postControlSession(op: Int32(quantapControlSessionSettings))
+        QuantapLogAmount.apply(diagnostics.logAmount)
+        QuantapLogComponent.apply(diagnostics.logComponents)
+        applyDigTraceBudget()
+        if dsp.isUpsamplingEnabled, let fmt = analyser.musicFormatForDSPHop() {
+            computeAndApplyDSPMultiplier(for: fmt, reconfigure: false)
+        }
+        music.watchMusicLifecycle()
+        _ = makeSessionExecutionPlayBindings()
+        log(.info, "Quantap ready")
+        music.refreshMusicPlaybackSettings(force: true)
+        output.startMonitoring()
+        devices.startHardwareDeviceWatcher()
+    }
+
+    nonisolated static func isMusicBundle(_ id: String?) -> Bool {
+        AppleMusicBundle.matches(id)
+    }
+
+    nonisolated static func purgeRetiredListeningKeys(in defaults: UserDefaults) {
+        for key in SettingsManager.retiredListeningKeys {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+/// Writes signal-path JSON for `scripts/e2e-blackhole-music.sh` only when `QUANTAP_E2E_STATUS_PATH` is set.
+extension StreamSession {
+    #if DEBUG
+    /// Test-only override when `QUANTAP_E2E_STATUS_PATH` is unset.
+    static var e2eStatusPathOverride: String?
+    #endif
+
+    private static let e2eStatusPath: String? = {
+        let raw = ProcessInfo.processInfo.environment["QUANTAP_E2E_STATUS_PATH"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let raw, !raw.isEmpty else { return nil }
+        return raw
+    }()
+
+    private static func armedE2EStatusPath() -> String? {
+        #if DEBUG
+        if let raw = e2eStatusPathOverride?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            return raw
+        }
+        #endif
+        return e2eStatusPath
+    }
+
+    private static let e2eWriteQueue = DispatchQueue(
+        label: "com.quantap.e2e-status",
+        qos: .utility
+    )
+
+    private nonisolated static let e2eLastGeneration = Mutex<UInt64>(0)
+
+    func e2eStatusPayload() -> [String: Any] {
+        let snap = signalPathSnapshot
+        return [
+            "streaming": isStreaming,
+            "gridPhase": String(describing: gridHuntState),
+            "musicPlaying": music.musicPlaying,
+            "dspOn": dsp.isUpsamplingEnabled,
+            "lockedHz": gridLockedHz,
+            "ownsLockRate": GridSession.ownsLockRate(gridHuntState),
+            "mixName": devices.loopbackDeviceName,
+            "systemOutputIsLoopback": devices.systemOutputIsLoopback,
+            "pathHopIds": snap.hopsList.map(\.hopID.rawValue),
+            "pathLabels": snap.hopsList.map(\.label),
+        ]
+    }
+
+    func writeE2EStatusIfArmed() {
+        guard let path = StreamSession.armedE2EStatusPath() else { return }
+        let generation = signalPathSnapshot.generation
+        let shouldWrite = StreamSession.e2eLastGeneration.withLock { last -> Bool in
+            guard generation != last else { return false }
+            last = generation
+            return true
+        }
+        guard shouldWrite else { return }
+        var payload = e2eStatusPayload()
+        payload["ts"] = QuantapJSON.iso8601String(from: Date())
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.sortedKeys]
+        ) else { return }
+
+        StreamSession.e2eWriteQueue.async {
+            let url = URL(fileURLWithPath: path)
+            let tmp = url.appendingPathExtension("tmp")
+            do {
+                try data.write(to: tmp, options: .atomic)
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+            } catch {
+                // First write: destination may not exist yet.
+                try? data.write(to: url, options: .atomic)
+                try? FileManager.default.removeItem(at: tmp)
+            }
+        }
+    }
+}
+
+extension StreamSession {
+    static let outputVolumeKey = "outputVolume"
+    static let outputVolumeAnalogDbKey = "outputVolumeAnalogDb"
+    static let outputVolumeModeKey = "outputVolumeMode"
+    static let outputVolumeModeByUIDKey = "outputVolumeModeByUID"
+    /// Retired after the 40/60/80/100 cap replaced Allow-louder; kept for startup purge.
+    static let outputVolumeAllowAboveSafetyKey = "outputVolumeAllowAboveSafety"
+    static let outputVolumeSafetyPercentKey = "outputVolumeSafetyPercent"
+    static let unitVolumeDACBumpKey = "unitVolumeDACBump"
+    static let outputBalanceKey = "outputBalance"
+    static let dacSwitchFadeOut = MixHuntFade.outFrames
+    static let lastMusicRateKey = "lastMusicSampleRate"
+    static let lastMusicDepthKey = "lastMusicBitDepth"
+    static let always24BitPipeKey = "always24BitPipe"
+    static let always32BitPipeKey = "always32BitPipe"
+    static let useTrackSampleRateHistoryKey = "useTrackSampleRateHistory"
+    static let gridHuntOrderPresetKey = "gridHuntOrderPreset"
+    static let gridHuntOrderCustomKey = "gridHuntOrderCustom"
+    static let srcClearOutWindowsKey = IOProcAllowance.defaultsKey
+    static let dspOutputBitsKey = "dspOutputBits"
+    static let dspLimitCeilingDbKey = "dspLimitCeilingDb"
+    static let dacPhysicalBitsKey = "dacPhysicalBits"
+    static let httpStreamBodyKey = "httpStreamBody"
+    static let httpWAVUnknownLengthKey = "httpWavUnknownLength"
+    static let tapIOBufferDoublePeriodKey = "tapIOBufferDoublePeriod"
+    static let useAudioWorkgroupKey = "useAudioWorkgroup"
+    static let tapPCMTraceKey = "tapPCMTraceEnabled"
+    static let tapPackTraceKey = "tapPackTraceEnabled"
+    static let keepDigTracesWhileLiveKey = "keepDigTracesWhileLive"
+    static let logAmountKey = "quantapLogAmount"
+    static let logComponentsKey = "quantapLogComponents"
+    static let hiddenStageMetersKey = "hiddenStageMeters"
+    static let collapsedHopCardsKey = "collapsedHopCards"
+    static let spectrumEnableKey = "spectrumEnable"
+    static let spectrumWindowKey = "spectrumWindow"
+    static let spectrumSlopeKey = "spectrumSlope"
+    static let spectrumSmoothingKey = "spectrumSmoothing"
+    static let spectrumAveragingKey = "spectrumAveraging"
+    static let spectrumChannelKey = "spectrumChannel"
+    static let spectrumSecondaryKey = "spectrumSecondary"
+    static let spectrumMeteringKey = "spectrumMetering"
+    static let spectrumPlotFloorKey = "spectrumPlotFloor"
+    static let spectrumZoomKey = "spectrumZoom"
+    static let spectrumZoomLoKey = "spectrumZoomLoHz"
+    static let spectrumZoomHiKey = "spectrumZoomHiHz"
+    static let spectrumLegendKey = "spectrumLegendHidden"
+    static let spectrumDeltaLegendKey = "spectrumDeltaLegendHidden"
+    static let spectrumDeltaAKey = "spectrumDeltaA"
+    static let spectrumDeltaBKey = "spectrumDeltaB"
+    static let dspPhaseKey = "dspPhase"
+    static let dspPassbandKey = "dspPassband"
+    static let dspAllowImagingKey = "dspAllowImaging"
+    static let dspSoloDeltaKey = "dspSoloDelta"
+    static let dspDitherKey = "dspDither"
+    static let dspPrototypeKey = "dspPrototype"
+    static let dspPhaseMathKey = "dspPhaseMath"
+    static let dspHybridSplitKey = "dspHybridSplit"
+    static let dspConvolveKey = "dspConvolve"
+    static let upsampleFilterLengthKey = "upsampleFilterLength"
+    static let isUpsamplingEnabledKey = "isUpsamplingEnabled"
+    static let upsampleMultiplierModeKey = "upsampleMultiplierMode"
+    static let dspUserConfigsKey = "dspUserConfigs"
+    static let dspToneCurveKey = "dspToneCurve"
+    static let dspToneUserConfigsKey = "dspToneUserConfigs"
+    static let selectedMonitorUIDKey = "selectedMonitorUID"
+    static let ignoredUnknownDACUSBWarningUIDsKey = "ignoredUnknownDACUSBWarningUIDs"
+    static let unknownDACUSBQuietStartUIDsKey = "unknownDACUSBQuietStartUIDs"
+    /// UIDs whose unknown-DAC prompt has been shown once; gates the Don't warn again box.
+    static let unknownDACUSBWarningAckedUIDsKey = "unknownDACUSBWarningAckedUIDs"
+    static let lanMonitorEnabledKey = "lanMonitorEnabled"
+    static let lanAdapterBSDNameKey = "lanAdapterBSDName"
+    static let rendererProfilesKey = "rendererProfiles"
+    static let bitExactWAVDirectoryKey = "bitExactWAVDirectory"
+    static let bitExactLastWAVPathKey = "bitExactLastWAVPath"
+    static let lastRemoteRendererProfileKey = "lastLANProfileKey"
+}
+
+private extension StreamSession {
+    static func sessionKind(forDiagLine line: String) -> SessionEvent.Kind {
+        if line.contains("HAL ") || line.hasPrefix("DSP block ") || line.contains("IO stopped abnormally") {
+            return .health
+        }
+        if line.contains("Source grid") || line.contains("Source cadence")
+            || line.contains("Source off unit-dyadic") || line.contains("Source window") {
+            return .format
+        }
+        return .info
+    }
+}

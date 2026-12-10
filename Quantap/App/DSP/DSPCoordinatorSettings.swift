@@ -1,0 +1,352 @@
+import Foundation
+
+extension StreamSession {
+    var dspSettings: DSPSettings {
+        DSPSettings(
+            isUpsamplingEnabled: dsp.isUpsamplingEnabled,
+            upsampleMultiplierMode: dsp.upsampleMultiplierMode,
+            upsampleMultiplier: dsp.upsampleMultiplier,
+            upsampleFilterLength: dsp.upsampleFilterLength,
+            dspPhase: dsp.dspPhase,
+            dspPassband: dsp.dspPassband,
+            dspAllowImaging: dsp.dspAllowImaging,
+            dspSoloDelta: dsp.dspSoloDelta,
+            dspDither: dsp.dspDither,
+            advanced: DSPAdvancedKnobs(
+                prototype: dsp.dspPrototype,
+                phaseMath: dsp.dspPhaseMath,
+                hybridSplit: dsp.dspHybridSplit,
+                convolve: dsp.dspConvolve
+            ),
+            limitCeiling: dsp.dspLimitCeiling
+        )
+    }
+
+    func pushDSPSettingsToCapture() {
+        postSourceToSinkControlSettingsIfOwned()
+    }
+
+    func configMatches(_ config: DSPUserConfig) -> Bool {
+        dspSettings.matchesPreset(config)
+    }
+
+    func mixHzForDSPOff() -> Double {
+        GridSession.followMusicClockHz(
+            state: gridHuntState,
+            lockedHz: gridLockedHz,
+            candidateHz: gridHuntCandidateHz,
+            mixHz: {
+                if devices.loopbackSampleRate >= StreamFormat.minRate {
+                    return devices.loopbackSampleRate
+                }
+                return 0
+            }()
+        )
+    }
+
+    func adoptMixPipeAfterDSPOffPrepare(mixHz: Double) {
+        let mix = mixHz >= StreamFormat.minRate
+            ? StreamFormat.sanitizedRate(mixHz)
+            : mixHzForDSPOff()
+        guard mix >= StreamFormat.minRate else { return }
+        if !LocalDACClock.rateMatches(devices.loopbackSampleRate, mix) {
+            devices.loopbackSampleRate = mix
+        }
+        let seed = analyser.lockedMusicSeed()
+        let hint: Int32 = switch seed {
+        case .ready(let format):
+            Int32(format.bitDepth)
+        case .awaitingBits:
+            0
+        case .none:
+            Int32(analyser.fileSeedFormatForDSPHop()?.bitDepth ?? 0)
+        }
+        let bits = Int(quantap_dsp_off_pick_bits(Int32(format.bitDepth), hint))
+        let musicDepth = if case .ready(let format) = seed {
+            format.bitDepth
+        } else {
+            bits
+        }
+        let channels = if case .ready(let format) = seed {
+            format.channels
+        } else {
+            analyser.fileSeedFormatForDSPHop()?.channels ?? 2
+        }
+        let music = StreamFormat(sampleRate: mix, bitDepth: musicDepth == 0 ? bits : musicDepth, channels: channels)
+        let pipe = Self.dspOffAdoptedPipe(analyser.pipeFormat(for: music), mixHz: mix, bits: bits)
+        format = pipe
+        lan.dlnaFormat = pipe
+        inputFormat = music
+    }
+
+    static func dspOffAdoptedPipe(_ pipe: StreamFormat, mixHz: Double, bits: Int) -> StreamFormat {
+        var fallback = QuantapDSPOffPipe()
+        guard quantap_dsp_off_adopt_keeps_pipe(pipe.sampleRate, Int32(pipe.channels), mixHz, Int32(bits), &fallback) == 0 else {
+            return pipe
+        }
+        return StreamFormat(sampleRate: fallback.sampleRate, bitDepth: Int(fallback.bitDepth), channels: Int(fallback.channels))
+    }
+
+    func mixPipeFormatForDSPOff(mixHz: Double) -> StreamFormat {
+        let mix = mixHz >= StreamFormat.minRate
+            ? StreamFormat.sanitizedRate(mixHz)
+            : mixHzForDSPOff()
+        let pipe = quantap_dsp_off_mix_pipe(
+            mix,
+            Int32(format.bitDepth),
+            Int32(format.channels),
+            StreamFormat.minRate,
+            format.sampleRate
+        )
+        return StreamFormat(sampleRate: pipe.sampleRate, bitDepth: Int(pipe.bitDepth), channels: Int(pipe.channels))
+    }
+
+    func resolvedDSPLiveL() -> Int {
+        let caps = analyser.endpointCaps()
+        let baseRate = LocalDACClock.liveRate(resolvedTapHz, or: StreamFormat.cdRate)
+        return caps.resolvedMultiplier(mode: dsp.upsampleMultiplierMode, nativeRate: baseRate, allowed: DSPLive.allowedMultipliers)
+    }
+
+    func dspCapsUnresolved(_ caps: RendererCapabilities) -> Bool {
+        quantap_dsp_caps_unresolved(caps.isUnknown ? 1 : 0, caps.rates.isEmpty ? 1 : 0, caps.noSharedModes ? 1 : 0) != 0
+    }
+
+    func dspEnableGateSample(capsUnresolved: Bool? = nil) -> QuantapDSPEnableGateSampleOut {
+        let caps = analyser.endpointCaps()
+        let unresolved = capsUnresolved ?? dspCapsUnresolved(caps)
+        var out = QuantapDSPEnableGateSampleOut()
+        HostPipePerformSwiftPolicy.fillDSPEnableGateSample(
+            pointless: caps.dspPointless(
+                nativeRate: resolvedTapHz,
+                allowed: DSPLive.allowedMultipliers
+            ),
+            capsUnresolved: unresolved,
+            out: &out
+        )
+        return out
+    }
+
+    func dspEnableBlock() -> DSPEnableBlock? {
+        let sample = dspEnableGateSample()
+        guard sample.blocked != 0 else { return nil }
+        return policyFromCode(sample.blockCode, unknown: .pointless)
+    }
+
+    func adoptDSPLastStage(multiplier: Int) {
+        dsp.dspDither = DSPLastStage.dither(multiplier: multiplier)
+    }
+
+    func applyDSPSettings(_ settings: DSPSettings) {
+        adoptClampedDSPSettings(settings, push: true)
+    }
+
+    func adoptClampedDSPSettings(_ raw: DSPSettings, push: Bool) {
+        let settings = raw.clamped()
+        dsp.isUpsamplingEnabled = settings.isUpsamplingEnabled
+        dsp.upsampleMultiplierMode = settings.upsampleMultiplierMode
+        dsp.upsampleMultiplier = settings.upsampleMultiplier
+        dsp.upsampleFilterLength = settings.upsampleFilterLength
+        dsp.dspPhase = settings.dspPhase
+        dsp.dspPassband = settings.dspPassband
+        dsp.dspAllowImaging = settings.dspAllowImaging
+        dsp.dspSoloDelta = settings.dspSoloDelta
+        dsp.dspDither = settings.dspDither
+        dsp.dspPrototype = settings.advanced.prototype
+        dsp.dspPhaseMath = settings.advanced.phaseMath
+        dsp.dspHybridSplit = settings.advanced.hybridSplit
+        dsp.dspConvolve = settings.advanced.convolve
+        dsp.dspLimitCeiling = settings.limitCeiling
+        if push {
+            pushDSPSettingsToCapture()
+        }
+    }
+
+    func setDSPLimitCeiling(_ ceiling: DSPLimitCeiling) {
+        let plan = decideDSPLimitCeiling(ceiling.db)
+        if plan.unchanged == 0 {
+            let next = ceilingFromBindCode(plan.nextCeilingCode)
+            dsp.dspLimitCeiling = next
+            if plan.writePrefs != 0 {
+                AppSettingsStore.defaults.set(plan.nextCeilingDb, forKey: StreamSession.dspLimitCeilingDbKey)
+            }
+            lan.updateSelectedRemoteRendererProfile { $0.dspLimitCeilingDb = next.db }
+            pushDSPSettingsToCapture()
+            let line = quantapBridgedFixedCString(plan.logLine)
+            if !line.isEmpty { log(.format, line) }
+        }
+        postSourceToSinkControlSettingsIfOwned()
+    }
+
+    private func decideDSPLimitCeiling(_ pendingDb: Double) -> QuantapDSPLimitCeilingPlanOut {
+        var plan = QuantapDSPLimitCeilingPlanOut()
+        quantap_dsp_limit_ceiling_decide(pendingDb, dsp.dspLimitCeiling.db, isPreview ? 1 : 0, &plan)
+        return plan
+    }
+
+    /// The only crossfeed writer: live on the running graph (no rebuild), saved for this output.
+    func setDSPCrossfeed(_ code: Int32) {
+        dsp.dspCrossfeed = quantap_crossfeed_code_clamp(code)
+        persistLocalDACEndpointPrefs(LocalDACEndpointRecord(crossfeedCode: Int(dsp.dspCrossfeed)))
+        postSourceToSinkControlSettingsIfOwned()
+    }
+
+    func setDSPCrossfeed(preset: Int32, bassCentre: Bool) {
+        setDSPCrossfeed(DSPCrossfeedCode.make(preset: preset, bassCentre: bassCentre))
+    }
+
+    func setRemoteRendererDSPMenu(_ selection: DSPRemoteRendererMenuSelection) {
+        let plan = decideDSPRemoteMenu(selection)
+        guard plan.noop == 0 else { return }
+        if plan.menuOff != 0 {
+            lan.updateSelectedRemoteRendererProfile { $0.dspEnabled = false }
+            applyPipeMode(
+                .mix,
+                reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
+                    Int32(quantapPipeModeApplyReasonRemoteMenuOff)
+                ),
+                persist: RemoteProfileDSPIntent.menuPersist
+            )
+            return
+        }
+        let clamped = DSPMultiplierMode.clamped(Int(plan.clampedMode))
+        lan.updateSelectedRemoteRendererProfile {
+            $0.dspEnabled = true
+            $0.dspMultiplierMode = clamped
+        }
+        setUpsampleMultiplierMode(Int(clamped.rawValue))
+        if plan.applyPipeOn != 0 {
+            applyPipeMode(
+                .mixTimesL,
+                reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
+                    Int32(quantapPipeModeApplyReasonRemoteMenuOn)
+                ),
+                persist: RemoteProfileDSPIntent.menuPersist
+            )
+        }
+    }
+
+    private func decideDSPRemoteMenu(
+        _ selection: DSPRemoteRendererMenuSelection
+    ) -> QuantapDSPRemoteMenuPlanOut {
+        var plan = QuantapDSPRemoteMenuPlanOut()
+        quantap_dsp_remote_menu_decide(
+            lan.selectedRenderer?.isRemoteRenderer == true ? 1 : 0,
+            selection.isOff,
+            selection.modeCode,
+            isDSPAllowed ? 1 : 0,
+            &plan
+        )
+        return plan
+    }
+
+    /// Re-arms the remembered music chain: input, multiplier, then pipe format, in that order.
+    func applyRememberedMusicChain() {
+        let showsWaiting = dspRememberedChainShowsWaiting()
+        let music = analyser.tapClockFormat()
+        inputFormat = music
+        computeAndApplyDSPMultiplier(for: music, reconfigure: false)
+        let core = analyser.pipeFormat(for: music)
+        format = core
+        lan.dlnaFormat = core
+        if showsWaiting {
+            noteWaitingMusicTapLine()
+        }
+        let line = dspRememberedChainLogLine(music: music.shortLabel, core: core.shortLabel)
+        if !line.isEmpty { log(.format, line) }
+    }
+
+    func applyPipeModeChainResult(_ result: QuantapPipeModePlanResult) {
+        guard result.chainValid != 0 else { return }
+        let music = StreamFormat(
+            sampleRate: result.chainMusicHz,
+            bitDepth: Int(result.chainMusicBits),
+            channels: Int(result.chainMusicChannels)
+        )
+        inputFormat = music
+        let core = analyser.pipeFormat(for: music)
+        format = core
+        lan.dlnaFormat = core
+        if result.chainWaiting != 0 {
+            noteWaitingMusicTapLine()
+        }
+        let line = dspRememberedChainLogLine(music: music.shortLabel, core: core.shortLabel)
+        if !line.isEmpty { log(.format, line) }
+    }
+
+    private func noteWaitingMusicTapLine() {
+        captureModel.tapDescription = QuantapCString.decode(quantap_dsp_engine_control_waiting_music_tap_line())
+    }
+
+    private func dspRememberedChainShowsWaiting() -> Bool {
+        quantap_dsp_remembered_chain_shows_waiting(enginePlaying ? 1 : 0, captureModel.tapIOStartArmed ? 1 : 0) != 0
+    }
+
+    private func dspRememberedChainLogLine(music: String, core: String) -> String {
+        music.withCString { musicC in
+            core.withCString { coreC in
+                output.rendererCaps.summary.withCString { dacC in
+                    QuantapCString.fill(192) { buf, cap in
+                        _ = quantap_dsp_remembered_chain_log_format(musicC, coreC, dacC, buf, cap)
+                    }
+                }
+            }
+        }
+    }
+
+    private func ceilingFromBindCode(_ code: Int32) -> DSPLimitCeiling {
+        switch Int(code) {
+        case quantapDSPLimitCeilingTight:
+            .tight
+        case quantapDSPLimitCeilingDACMargin:
+            .dacMargin
+        default:
+            .standard
+        }
+    }
+
+    func applyProfileDSPIntent() {
+        guard let profile = lan.selectedRemoteRendererProfile() else {
+            postSourceToSinkControlSettingsIfOwned()
+            return
+        }
+        lan.applyingRendererProfile = true
+        defer {
+            lan.applyingRendererProfile = false
+            postSourceToSinkControlSettingsIfOwned()
+        }
+        let clampedMode = DSPMultiplierMode.clamped(Int(profile.dspMultiplierMode.rawValue))
+        if clampedMode != dsp.upsampleMultiplierMode {
+            setUpsampleMultiplierMode(Int(clampedMode.rawValue))
+        }
+        let intent = RemoteProfileDSPIntent.resolve(
+            profileEnabled: profile.dspEnabled,
+            allowed: isDSPAllowed,
+            sessionOn: dsp.isUpsamplingEnabled
+        )
+        switch intent {
+        case .keep:
+            break
+        case .on:
+            applyPipeMode(
+                .mixTimesL,
+                reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
+                    Int32(quantapPipeModeApplyReasonRemoteProfileOn)
+                ),
+                persist: RemoteProfileDSPIntent.adoptPersist
+            )
+        case .off(let showProfileNotice):
+            applyPipeMode(
+                .mix,
+                reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
+                    Int32(quantapPipeModeApplyReasonRemoteProfileOff)
+                ),
+                persist: RemoteProfileDSPIntent.adoptPersist
+            )
+            if showProfileNotice {
+                dsp.dspAutoOffNotice = DSPAutoOffNotice.profile(
+                    renderer: lan.selectedRenderer?.name ?? ""
+                ).text
+            }
+        }
+    }
+}

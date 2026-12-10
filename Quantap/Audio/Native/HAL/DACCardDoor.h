@@ -1,0 +1,102 @@
+#pragma once
+
+#include <CoreAudio/AudioHardware.h>
+#include <stdint.h>
+
+#include "QuantapCBridge.h"
+
+QUANTAP_C_BRIDGE_BEGIN
+
+enum {
+    quantapUSBAudioClassUnknown = 0,
+    quantapUSBAudioClass1 = 1,
+    quantapUSBAudioClass2 = 2,
+    quantapUSBAudioClass3 = 3
+};
+
+enum {
+    quantapUSBAudioSyncUnknown = 0,
+    quantapUSBAudioSyncNone = 1,
+    quantapUSBAudioSyncAsynchronous = 2,
+    quantapUSBAudioSyncAdaptive = 3,
+    quantapUSBAudioSyncSynchronous = 4
+};
+
+enum { quantapDACCardLineCap = 96,
+       quantapDACCardHistoryCap = 32 };
+
+typedef struct QuantapUSBAudioInterface {
+    int interfaceClass;
+    int interfaceSubclass;
+    int interfaceProtocol;
+    int endpointAddress;
+    int bmAttributes;
+    int hasEndpoint;
+} QuantapUSBAudioInterface;
+
+typedef struct QuantapDACCardHistory {
+    float samples[32];
+    int count;
+    int next;
+} QuantapDACCardHistory;
+
+typedef struct QuantapDACCardLines {
+    char mode[96];
+    char drift[96];
+    char buffer[96];
+    int warnSync;
+} QuantapDACCardLines;
+
+void quantap_usb_audio_inspect(
+    const QuantapUSBAudioInterface* rows,
+    int count,
+    int* outClass,
+    int* outSync);
+
+int quantap_usb_config_parse(
+    const unsigned char* _Nullable bytes,
+    int length,
+    QuantapUSBAudioInterface* rows,
+    int cap);
+
+double quantap_dac_card_drift_ppm(double nominalHz, double actualHz);
+
+enum { quantapDACCardRateRefreshNs = 2000000000ULL };
+
+static inline int quantap_dac_card_copy_may_refresh_rates(
+    uint64_t nowNs, uint64_t lastNs, uint32_t device, uint32_t lastDevice) {
+    if (device != lastDevice || lastNs == 0) {
+        return 1;
+    }
+    return nowNs - lastNs >= (uint64_t)quantapDACCardRateRefreshNs ? 1 : 0;
+}
+
+static inline int quantap_dac_card_history_may_push(int newMs, int lastMs) {
+    return newMs != lastMs ? 1 : 0;
+}
+
+void quantap_dac_card_history_clear(QuantapDACCardHistory* history);
+void quantap_dac_card_history_push(QuantapDACCardHistory* history, double seconds);
+void quantap_dac_card_history_range(
+    const QuantapDACCardHistory* history, double* outMin, double* outMax);
+void quantap_dac_card_history_spark(
+    const QuantapDACCardHistory* history, char* out, int cap);
+
+void quantap_dac_card_format(
+    int audioClass,
+    int syncMode,
+    int haveRates,
+    double nominalHz,
+    double actualHz,
+    int haveBuffer,
+    double availSeconds,
+    double leadSeconds,
+    const QuantapDACCardHistory* _Nullable history,
+    QuantapDACCardLines* out);
+
+int quantap_dac_card_copy(
+    AudioObjectID device,
+    const char* _Nullable uid,
+    QuantapDACCardLines* out);
+
+QUANTAP_C_BRIDGE_END

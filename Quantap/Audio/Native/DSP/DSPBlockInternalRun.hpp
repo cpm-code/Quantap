@@ -1,0 +1,268 @@
+#pragma once
+
+#include "AudioTimingAcc.hpp"
+
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+
+template <typename Sample>
+struct FrameDelay {
+    int cap = 0;
+    int w = 0;
+    int filled = 0;
+    std::vector<Sample> storage;
+    void reset(int delayFrames, int blockFrames) {
+        cap = std::max(delayFrames, 0) + std::max(blockFrames, 1);
+        storage.assign((size_t)cap * 2, Sample{});
+        w = 0;
+        filled = 0;
+    }
+    void clear() {
+        w = 0;
+        filled = 0;
+        std::fill(storage.begin(), storage.end(), Sample{});
+    }
+    void swapFrom(FrameDelay& o) {
+        std::swap(cap, o.cap);
+        std::swap(w, o.w);
+        std::swap(filled, o.filled);
+        storage.swap(o.storage);
+    }
+    void push(const Sample* src, int frames) {
+        if (cap <= 0 || frames <= 0 || src == nullptr) return;
+        int remaining = frames;
+        const Sample* p = src;
+        while (remaining > 0) {
+            int chunk = std::min(remaining, cap - w);
+            memcpy(storage.data() + w * 2, p, (size_t)chunk * 2 * sizeof(Sample));
+            w += chunk;
+            if (w >= cap) w = 0;
+            p += chunk * 2;
+            remaining -= chunk;
+        }
+        filled = std::min(cap, filled + frames);
+    }
+    void read(Sample* dest, int frames, int delayFrames) {
+        int n = std::max(frames, 0);
+        if (n <= 0 || dest == nullptr) return;
+        // Read from zero-initialized storage at full `delayFrames` during warm-up rather than clamping to `filled`.
+        int usable = std::min(std::max(delayFrames, 0), std::max(cap - n, 0));
+        int readAt = w - usable - n;
+        while (readAt < 0) readAt += cap;
+        int remaining = n;
+        Sample* d = dest;
+        while (remaining > 0) {
+            int chunk = std::min(remaining, cap - readAt);
+            memcpy(d, storage.data() + readAt * 2, (size_t)chunk * 2 * sizeof(Sample));
+            readAt += chunk;
+            if (readAt >= cap) readAt = 0;
+            d += chunk * 2;
+            remaining -= chunk;
+        }
+    }
+};
+
+using FloatDelay = FrameDelay<float>;
+using WordDelay = FrameDelay<int32_t>;
+
+struct LaneDither : quantap::HPTPDF {
+    constexpr LaneDither() : HPTPDF(QUANTAP_DSP_LANE_DITHER_SEED) {}
+};
+
+struct ChromeSlot {
+    std::atomic<int> state{0};
+    std::vector<double> outL, outR;
+    std::vector<float> tone;
+    std::vector<float> hold;
+    std::vector<float> dry;
+    std::vector<uint8_t> packed;
+    QuantapDSPChrome view{};
+};
+
+/// Control-staged rate bundle swapped lock-free on the run thread and retired back to control.
+struct RateBundle {
+    static constexpr int kCrossoverTaps = 255;
+    double rate = 0;
+    double xo[kCrossoverTaps] = {};
+    bool explicitCrossover = false;
+    /// Owned until the tone EQ takes it.
+    std::unique_ptr<ToneStage> tone;
+};
+
+struct QuantapDSPRun {
+    pthread_t thread{};
+    std::atomic<int> started{0};
+    std::atomic<int> running{0};
+    std::atomic<int> cancel{0};
+    std::atomic<int> reset{0};
+    std::atomic<int> ingest{1};
+    std::atomic<int> toneAB{0};
+    std::atomic<int> solo{0};
+    std::atomic<int> crossfeed{0};
+    std::atomic<int> dither{0};
+    std::atomic<int> outputBits{24};
+    std::atomic<uint64_t> ceilingBits{0};
+    std::atomic<uint64_t> ceilingEpoch{0};
+    std::atomic<int> abHold{0};
+    std::atomic<int> hearCompare{0};
+    std::atomic<int> packedBpf{6};
+    /// Minimum unread frames retained on `ingressRing` as pre-roll (0 when fanout holds pre-roll).
+    std::atomic<int> egressLeadFrames{0};
+    std::atomic<int> packedCeiling{0};
+    std::atomic<float> peakL{0};
+    std::atomic<float> peakR{0};
+    std::atomic<float> peakHeldL{0};
+    std::atomic<float> peakHeldR{0};
+    std::atomic<int> peakNoted{0};
+    /// Short output peaks, one meter tick each. The card drains these the way Source drains ingress.
+    static constexpr int kMeterWindowCap = 64;
+    struct MeterWindow {
+        float l = 0;
+        float r = 0;
+    };
+    MeterWindow meterWindows[kMeterWindowCap]{};
+    std::atomic<uint32_t> meterWrite{0};
+    std::atomic<uint32_t> meterRead{0};
+    std::atomic<uint32_t> meterEpoch{0};
+    uint32_t meterSeenEpoch = 0;
+    std::atomic<int> meterWindowsLive{0};
+    std::atomic<float> meterHoldL{0};
+    std::atomic<float> meterHoldR{0};
+    std::atomic<uint64_t> tapFrames{0};
+    std::atomic<uint64_t> diagBlocks{0};
+    std::atomic<uint64_t> diagEgressBytes{0};
+    std::atomic<uint64_t> diagEgressGated{0};
+    std::atomic<uint64_t> diagEgressMiss{0};
+    std::atomic<uint64_t> diagIngressStarve{0};
+    uint64_t ingressFedNs = 0;
+    uint64_t ingressStarveNotedNs = 0;
+    std::atomic<uint64_t> diagResetDiscard{0};
+    std::atomic<uint64_t> diagIngestOff{0};
+    std::atomic<uint64_t> diagResetRequests{0};
+    std::atomic<uint64_t> diagIngestOffWipes{0};
+    QuantapDSPBlock* block = nullptr;
+    /// `seq_cst` Dekker pair with `compareBusy` so control never retires a compare block in use by the run thread.
+    std::atomic<QuantapDSPBlock*> compare{nullptr};
+    std::atomic<int> compareBusy{0};
+    QuantapWake compareIdle;
+    std::atomic<int> compareWaiters{0};
+    /// ABA guard so a new block allocated at a retired block's address still triggers reset.
+    std::atomic<uint32_t> compareEpoch{0};
+    std::atomic<int> comparePad{0};
+    std::atomic<int> compareNeed{0};
+    std::atomic<int> compareBypass{0};
+    std::atomic<LockFreePCMRingBuffer*> ingressRing{nullptr};
+    std::atomic<LockFreePCMRingBuffer*> egressRing{nullptr};
+    /// Egress ring generation this run writes under (0 = untagged).
+    std::atomic<uint32_t> egressGen{0};
+    /// Acknowledged into `ringsSeen` at loop top before ring loads so control knows old rings are quiescent.
+    std::atomic<uint64_t> ringsEpoch{0};
+    std::atomic<uint64_t> ringsSeen{0};
+    QuantapWake wake;
+    /// Analyser chrome drains. Destroy waits until this is 0.
+    std::atomic<int> readers{0};
+    std::mutex readerMutex;
+    std::condition_variable readerCv;
+    static constexpr int kChromeSlots = 8;
+    ChromeSlot slots[kChromeSlots];
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> chromeWrite{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> chromeRead{0};
+    /// 1 while a spectrum feed is armed. Snapshots are not copied otherwise.
+    std::atomic<int> chromeWanted{0};
+    /// 1 while the worker is about to wait for ingress. The pack thread signals then.
+    std::atomic<int> asleep{0};
+    /// Compare (B) blocks queue like A's, so the Analyser sees every B block.
+    ChromeSlot compareSlots[kChromeSlots];
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> compareWrite{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> compareRead{0};
+    std::atomic<int> compareChromeOn{0};
+    RTMailbox<RateBundle> rateBox;
+    /// Taken but not yet applied: the tone EQ had no retire room this block.
+    RateBundle* heldRate = nullptr;
+    RTMailbox<FloatDelay> tapDelayBox;
+    RTMailbox<FloatDelay> dryDelayBox;
+    RTMailbox<WordDelay> compareDelayBox;
+    QuantapToneEQ* attachedTone = nullptr;
+    int lane = 0;
+    int lanePrimed = 0;
+    uint64_t holdMeterBlock = 0;
+    LaneDither laneDither;
+    FloatDelay tapDelay;
+    /// Pre-PEQ TAP delayed like `tapDelay` (the Analyser's original Source).
+    FloatDelay dryDelay;
+    WordDelay compareDelay;
+    std::atomic<int> holdDelay{0};
+    uint64_t seenCeiling = 0;
+    uint64_t compareFrames = 0;
+    void* seenCompare = nullptr;
+    uint32_t seenCompareEpoch = 0;
+    std::atomic<float> lastTonePeak{0};
+    std::atomic<float> lastDeltaPeak{0};
+    std::atomic<float> lastLimitGain{1};
+    std::atomic<double> lastTapRate{0};
+    std::atomic<double> lastPipeRate{0};
+    std::atomic<uint64_t> lastWidenNs{0};
+    std::atomic<uint64_t> lastPEQNs{0};
+    std::atomic<uint64_t> lastXfeedNs{0};
+    std::atomic<uint64_t> lastRenderNs{0};
+    std::atomic<uint64_t> lastLimitNs{0};
+    std::atomic<uint64_t> lastPackNs{0};
+    std::atomic<uint64_t> lastTotalNs{0};
+    std::atomic<uint64_t> lastCompareFrames{0};
+    std::atomic<int> lastLaneHold{0};
+    std::atomic<int> lastLaneCompare{0};
+    std::atomic<int> lastCompareReady{0};
+    std::atomic<int> lastBlockFrames{0};
+    std::atomic<int> lastOutputBits{0};
+    QuantapTimingAcc timing;
+};
+
+inline void dspRunCompareDone(QuantapDSPRun* run) QUANTAP_RT {
+    run->compareBusy.store(0, std::memory_order_seq_cst);
+    if (run->compareWaiters.load(std::memory_order_seq_cst) != 0) run->compareIdle.signal();
+}
+
+inline void dspRunAckRingsRT(QuantapDSPRun* run) QUANTAP_RT {
+    uint64_t e = run->ringsEpoch.load(std::memory_order_seq_cst);
+    if (e == run->ringsSeen.load(std::memory_order_relaxed)) return;
+    run->ringsSeen.store(e, std::memory_order_seq_cst);
+    if (run->compareWaiters.load(std::memory_order_seq_cst) != 0) run->compareIdle.signal();
+}
+
+/// Ingest off: drop queued input. Counts only wipes that discarded bytes (`ioff+`).
+inline void dspRunIngestOffWipeRT(QuantapDSPRun* run, LockFreePCMRingBuffer* ring) QUANTAP_RT {
+    if (ring->availableBytes() == 0) return;
+    ring->wipe();
+    run->diagIngestOffWipes.fetch_add(1, std::memory_order_relaxed);
+}
+
+void quantap_dsp_run_wait_readers(QuantapDSPRun* run);
+void dspRunQuiesceKick(QuantapDSPRun* run);
+void* runMain(void* arg);
+void dspRunApplyHandoffsRT(QuantapDSPRun* run, QuantapDSPBlock* b, bool didReset) QUANTAP_RT;
+void dspRunClearMeterWindows(QuantapDSPRun* run);
+void dspRunAttachTones(QuantapDSPRun* run);
+void dspRunDetachTones(QuantapDSPRun* run);
+void dspRunPublishCompareChromeRT(QuantapDSPRun* run, const QuantapDSPBlock* cmp) QUANTAP_RT;
+void dspRunNoteDisplay(QuantapDSPRun* run, const QuantapDSPChrome& src) QUANTAP_RT;
+void dspRunNoteTimingRT(QuantapDSPRun* run, QuantapDSPBlock* b, QuantapDSPNanos* nanos, uint64_t totalNs, int64_t inFrames) QUANTAP_RT;
+void dspRunPublishBlockChromeRT(
+    QuantapDSPRun* run,
+    QuantapDSPBlock* b,
+    const QuantapDSPNanos& nanos,
+    float pL,
+    float pR,
+    float* tone,
+    float* holdFloat,
+    float* dryHold,
+    uint8_t* packed,
+    int frames,
+    int container,
+    int toneOn,
+    int chromeOn,
+    int meterTap,
+    int lane,
+    QuantapDSPBlock* cmp,
+    int compareNeed,
+    uint64_t totalNs) QUANTAP_RT;

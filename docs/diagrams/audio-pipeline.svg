@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="240" viewBox="0 0 980 240" role="img" aria-labelledby="title desc">
+  <title id="title">Quantap audio pipeline</title>
+  <desc id="desc">Source to pack to DSP or identity noop to pack to fan-out to Local DAC and HTTP — same hop count on or off</desc>
+  <defs>
+    <style>
+      .box { fill: #f6f8fa; stroke: #24292f; stroke-width: 1.5; }
+      .box-accent { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+      .box-sink { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+      .label { font: 600 12px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #24292f; }
+      .sub { font: 11px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #57606a; }
+      .arrow { stroke: #57606a; stroke-width: 1.75; fill: none; marker-end: url(#m); }
+      .title { font: 700 14px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #24292f; }
+      .note { font: 11px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #57606a; }
+    </style>
+    <marker id="m" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <text x="24" y="28" class="title">Audio pipeline — Source → pack → (DSP | noop) → pack → fan-out</text>
+  <text x="24" y="46" class="note">Same hop count on or off. Hunt Sets Mix only; egress R is Mix (noop) or Mix×L (DSP).</text>
+
+  <rect x="20" y="68" width="100" height="56" rx="8" class="box"/>
+  <text x="70" y="92" text-anchor="middle" class="label">Apple Music</text>
+  <text x="70" y="110" text-anchor="middle" class="sub">lossless PCM</text>
+
+  <path d="M120 96 H148" class="arrow"/>
+
+  <rect x="148" y="68" width="88" height="56" rx="8" class="box"/>
+  <text x="192" y="92" text-anchor="middle" class="label">Mix</text>
+  <text x="192" y="110" text-anchor="middle" class="sub">hunt only</text>
+
+  <path d="M236 96 H264" class="arrow"/>
+
+  <rect x="264" y="68" width="88" height="56" rx="8" class="box-accent"/>
+  <text x="308" y="92" text-anchor="middle" class="label">Source</text>
+  <text x="308" y="110" text-anchor="middle" class="sub">float @ Mix</text>
+
+  <path d="M352 96 H380" class="arrow"/>
+
+  <rect x="380" y="68" width="88" height="56" rx="8" class="box"/>
+  <text x="424" y="92" text-anchor="middle" class="label">pack</text>
+  <text x="424" y="110" text-anchor="middle" class="sub">int @ Mix</text>
+
+  <path d="M468 96 H496" class="arrow"/>
+
+  <rect x="496" y="52" width="120" height="40" rx="8" class="box-accent"/>
+  <text x="556" y="70" text-anchor="middle" class="label">DSP ×L</text>
+  <text x="556" y="86" text-anchor="middle" class="sub">FIR · PEQ</text>
+  <rect x="496" y="100" width="120" height="40" rx="8" class="box"/>
+  <text x="556" y="118" text-anchor="middle" class="label">noop</text>
+  <text x="556" y="134" text-anchor="middle" class="sub">identity</text>
+
+  <path d="M616 72 H644" class="arrow"/>
+  <path d="M616 120 H644" class="arrow"/>
+
+  <rect x="644" y="68" width="100" height="56" rx="8" class="box"/>
+  <text x="694" y="92" text-anchor="middle" class="label">pack</text>
+  <text x="694" y="110" text-anchor="middle" class="sub">Mix or ×L</text>
+
+  <path d="M744 96 H772" class="arrow"/>
+
+  <rect x="772" y="68" width="88" height="56" rx="8" class="box"/>
+  <text x="816" y="100" text-anchor="middle" class="label">fan-out</text>
+
+  <!-- T-junction: drop then split to sinks -->
+  <path d="M816 124 V156" class="arrow"/>
+  <path d="M816 156 H670" class="arrow"/>
+  <path d="M816 156 H910" class="arrow"/>
+
+  <rect x="620" y="168" width="100" height="44" rx="8" class="box-sink"/>
+  <text x="670" y="195" text-anchor="middle" class="label">Local DAC</text>
+
+  <rect x="910" y="168" width="52" height="44" rx="8" class="box-sink"/>
+  <text x="936" y="195" text-anchor="middle" class="label">HTTP</text>
+</svg>

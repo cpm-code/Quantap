@@ -1,0 +1,174 @@
+import SwiftUI
+
+extension StageStatusView {
+    var alwaysWidenPicker: some View {
+        let allow32 = PackedPipe.always32Allowed(rendererMax: session.rendererMaxBitDepth)
+        let choices = [0, 16, 24, 32]
+        let selection = session.dsp.always32BitPipe ? 32 : session.dsp.always24BitPipe ? 24 : 0
+        let followsNative = selection == 0
+        let followed = followsNative ? session.packedSourceBits : nil
+        let help: String = switch selection {
+        case 24: PackedPipe.always24Help(dspOn: session.dsp.isUpsamplingEnabled)
+        case 32: PackedPipe.always32Help(dspOn: session.dsp.isUpsamplingEnabled)
+        default:
+            "Auto. Always follows native 16/24 — idle Stop / rate hop rebuild; same-rate streaming holds depth. 24 / 32 widen sink egress; 16 = Auto/Off for 16-bit (clears widens)."
+        }
+        let title = "Always"
+        return stageMetricRow(title: title, help: help) {
+            WireBitSegments(
+                selection: selection,
+                followed: followed,
+                choices: choices,
+                label: { bits in bits == 0 ? "Auto" : String(bits) },
+                isFollow: { $0 == 0 },
+                enabled: { bits in
+                    switch bits {
+                    case 0: true
+                    case 16: true
+                    case 24: true
+                    case 32: allow32 || session.dsp.always32BitPipe
+                    default: false
+                    }
+                },
+                onSelect: { bits in
+                    MainActor.assumeIsolated {
+                        switch bits {
+                        case 24: session.setAlways24BitPipe(true)
+                        case 32: session.setAlways32BitPipe(true)
+                        default:
+                            session.setAlways24BitPipe(false)
+                            session.setAlways32BitPipe(false)
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    var tapHopLanes: [HopLane] {
+        [
+            HopLane.ingest(session.tapIngest, id: .tapIn, showRate: false),
+            HopLane(
+                id: .tapOut,
+                width: session.tapIdentifiedWidth.significantBitsLabel,
+                signal: session.tapQualityLabel,
+                scrubDot: CaptureChrome.showsScrubWitness(
+                    sawOffUnitDyadic: session.telemetry.tapIoprocSawOffUnitDyadic
+                ),
+                color: tapQualityColor,
+                help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: tapQualityHelp)
+            ),
+            HopLane.given(session.tapPackedHandoff, id: .tapHandoff, showRate: false),
+        ]
+    }
+
+    var tapCard: some View {
+        StageCardScope { self.tapCardBody }
+    }
+
+    private var tapCardBody: some View {
+        let target = syncBufferTargetSeconds
+        let dspCushion = session.dsp.isUpsamplingEnabled
+            && target > PCMRingBuffer.minLiveSeconds + 0.005
+        let showSyncFill = session.showsHTTPOut
+            && !session.telemetry.bufferHolding
+            && (session.telemetry.syncOffsetMs >= 0.5 || dspCushion)
+        let chrome = session.captureChrome
+        return StageCard(
+            title: session.usesLoopback ? "Loopback" : "Source",
+            systemImage: DashboardSymbol.tap,
+            status: tapStatus,
+            statusColor: tapColor,
+            statusHelp: chrome.statusHelp,
+            iconColor: tapQualityColor,
+            format: session.tapAudioFormat,
+            hopLanes: tapHopLanes,
+            rows: [
+                ("Buffer", tapBufferRow),
+                ("vs In", tapMatchRow),
+                (SourceIoprocRow.label, SourceIoprocRow.value(
+                    taken: session.telemetry.tapOffIoprocRun,
+                    used: session.telemetry.tapBudgetIoprocUsed,
+                    budget: session.telemetry.tapIoprocBudget,
+                    measuredHz: session.telemetry.tapCadenceMeasuredHz,
+                    expectedHz: session.telemetry.tapCadenceExpectedHz,
+                    lost: session.telemetry.tapCadenceLost
+                )),
+            ],
+            rowHelps: [
+                "Buffer": TapBufferLine.help,
+                SourceIoprocRow.label: SourceIoprocRow.help,
+            ],
+            rateOriginBadge: chrome.rateOrigin?.badge,
+            rateOriginBadgeColor: chrome.rateOrigin?.tone.color ?? .secondary,
+            rateOriginBadgeHelp: chrome.rateOrigin?.help,
+            extraBadge: session.alwaysWidenBadgeName,
+            extraBadgeColor: .blue,
+            extraBadgeHelp: session.alwaysWidenBadgeHelp,
+            accessory: AnyView(
+                VStack(alignment: .leading, spacing: 6) {
+                    if showSyncFill {
+                        SyncBufferFillView(
+                            store: session.meterStore,
+                            targetSeconds: target,
+                            offsetMs: session.telemetry.syncOffsetMs
+                        )
+                    }
+                    alwaysWidenPicker
+                }
+            ),
+            meter: stageMeter(.tap),
+            metersOn: session.hopCards.isStageMeterEnabled(.tap),
+            onToggleMeters: { session.hopCards.toggleStageMeter(.tap) },
+            meterDot: stageMeterDot(.tap),
+            collapsed: session.hopCards.isHopCardLayoutCollapsed(.tap),
+            onToggleCollapsed: { session.hopCards.toggleHopCardCollapsed(.tap) }
+        )
+    }
+
+    var tapQualityColor: Color {
+        session.captureChrome.qualityTone.color
+    }
+
+    var tapQualityHelp: String {
+        session.captureChrome.qualityHelp(handoff24: session.showsHandoff24Badge)
+    }
+
+    var syncBufferTargetSeconds: Double {
+        session.output.liveBufferTargetSeconds()
+    }
+
+    var tapBufferRow: String {
+        TapBufferLine.caption(
+            holding: session.telemetry.bufferHolding,
+            queuedSeconds: session.telemetry.bufferSeconds,
+            targetSeconds: syncBufferTargetSeconds
+        )
+    }
+
+    var tapMatchRow: String {
+        session.captureChrome.matchRow
+    }
+
+    var tapStatus: String {
+        session.phase.badgeTitle
+    }
+
+    var tapColor: Color {
+        session.phase.sourceCardBadgeColor
+    }
+}
+
+extension CaptureChrome.Tone {
+    var color: Color {
+        switch self {
+        case .secondary: .secondary
+        case .orange: .orange
+        case .yellow: .yellow
+        case .green: .green
+        case .gray: .gray
+        case .blue: .blue
+        case .red: .red
+        }
+    }
+}

@@ -1,0 +1,361 @@
+#include "DSPBlockInternal.hpp"
+#include "DSPHybridHelpers.hpp"
+#include "DSPBlockLane.hpp"
+#include "HPSSOverlap.hpp"
+#include "MixPlaybackDoor.h"
+#include "QuantapPCMWord.hpp"
+
+#include <memory>
+
+QuantapDSPBlock* quantap_dsp_block_create(
+    int blockFrames, int multiplier, double sampleRate, int outputBits, int truePeak,
+    double ceilingDb, int ditherMode, void* upL, void* upR, void* quantizer, void* limiter,
+    QuantapToneEQ* tone, const QuantapRenderBuild* build) {
+    auto b = std::make_unique<QuantapDSPBlock>();
+    b->blockFrames = std::max(blockFrames, 1);
+    b->multiplier = std::max(multiplier, 1);
+    b->outFrames = b->blockFrames * b->multiplier;
+    b->sampleRate = sampleRate > 1 ? sampleRate : 1;
+    b->outputBits = outputBits;
+    b->truePeak = truePeak ? 1 : 0;
+    b->quantizer = quantizer;
+    b->limiter = limiter;
+    b->tone = tone;
+    const int mode = build != nullptr ? build->mode : 0;
+    if (mode == 1 && build != nullptr) {
+        b->hybrid = quantap_hybrid_assemble(
+            build->phaseTransient, b->blockFrames, b->multiplier, b->sampleRate,
+            build->filterLength, build->passbandCode, build->allowImaging, build->prototype,
+            build->spectralMix, build->hpssSplit, nullptr);
+        if (b->hybrid == nullptr) return nullptr;
+        b->ownsHybrid = 1;
+    } else if (mode == 2 && build != nullptr) {
+        b->bandwidth = quantap_bandwidth_assemble(
+            b->blockFrames, b->multiplier, b->sampleRate,
+            build->filterLength, build->passbandCode, build->allowImaging, build->prototype,
+            build->hpssSplit, nullptr);
+        if (b->bandwidth == nullptr) return nullptr;
+        b->ownsBandwidth = 1;
+    } else if (mode == 3 && build != nullptr) {
+        b->cascade = quantap_cascade_assemble(
+            build->filterLength, b->blockFrames, b->multiplier, build->prototype, nullptr);
+        if (b->cascade == nullptr) return nullptr;
+        b->ownsCascade = 1;
+    } else {
+        // Mode 0 installs caller-designed kernels directly (`designLinear` DC-matches with `M_PI`, not `kPi`).
+        b->upL = quantap_interpolator_backing(upL);
+        b->upR = quantap_interpolator_backing(upR);
+    }
+    b->inL.assign((size_t)b->blockFrames, 0);
+    b->inR.assign((size_t)b->blockFrames, 0);
+    b->dryL.assign((size_t)b->blockFrames, 0);
+    b->dryR.assign((size_t)b->blockFrames, 0);
+    b->outL.assign((size_t)b->outFrames, 0);
+    b->outR.assign((size_t)b->outFrames, 0);
+    b->scratch.assign((size_t)b->blockFrames, 0);
+    b->i16.assign((size_t)b->blockFrames, 0);
+    b->i32.assign((size_t)b->blockFrames, 0);
+    prefault(b->inL.data(), b->inL.size() * sizeof(double));
+    prefault(b->outL.data(), b->outL.size() * sizeof(double));
+    prefault(b->outR.data(), b->outR.size() * sizeof(double));
+    if (limiter != nullptr) {
+        quantap_dsp_true_peak_limiter_state_prepare((QuantapDSPTruePeakLimiterState*)limiter, b->sampleRate * b->multiplier, b->outFrames, b->multiplier);
+        quantap_dsp_true_peak_limiter_state_set_ceiling_db((QuantapDSPTruePeakLimiterState*)limiter, ceilingDb);
+        quantap_dsp_true_peak_limiter_state_set_enabled((QuantapDSPTruePeakLimiterState*)limiter, b->truePeak);
+    }
+    if (quantizer != nullptr) quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)quantizer, ditherMode);
+    if (tone != nullptr) toneEQAdoptBlockFrames(tone, b->blockFrames);
+    quantap_crossfeed_prepare(&b->xfeed, b->sampleRate);
+    dspOneXAllocate(b.get());
+    dspOneXPrepare(b.get());
+    return b.release();
+}
+
+void quantap_dsp_block_destroy(QuantapDSPBlock* b) {
+    if (b == nullptr) return;
+    dspOneXRelease(b);
+    if (b->ownsHybrid) quantap_hybrid_destroy(b->hybrid);
+    if (b->ownsBandwidth) quantap_bandwidth_destroy(b->bandwidth);
+    if (b->ownsCascade) quantap_cascade_destroy(b->cascade);
+    b->hybrid = nullptr;
+    b->bandwidth = nullptr;
+    b->cascade = nullptr;
+    auto owned = std::unique_ptr<QuantapDSPBlock>(b);
+}
+
+static void resetBlockStages(QuantapDSPBlock* b) {
+    if (b->hybrid) quantap_hybrid_reset(b->hybrid);
+    if (b->bandwidth) quantap_bandwidth_reset(b->bandwidth);
+    quantap_interpolator_reset_dsp(b->upL);
+    quantap_interpolator_reset_dsp(b->upR);
+    if (b->cascade) quantap_cascade_reset(b->cascade);
+}
+
+void quantap_dsp_block_reset(QuantapDSPBlock* b) {
+    if (b == nullptr) return;
+    resetBlockStages(b);
+    if (b->tone) quantap_tone_eq_reset(b->tone);
+    quantap_crossfeed_reset(&b->xfeed);
+    b->toneABPrimed = 0;
+    if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
+    dspOneXAllocate(b);
+    dspOneXPrepare(b);
+}
+
+void dspBlockResetRT(QuantapDSPBlock* b) {
+    if (b == nullptr) return;
+    resetBlockStages(b);
+    if (b->tone) toneEQResetRT(b->tone);
+    quantap_crossfeed_reset(&b->xfeed);
+    b->toneABPrimed = 0;
+    if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
+    dspOneXPrepare(b);
+}
+
+void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xoTaps, int xoTapCount, bool forceCrossover) {
+    if (b == nullptr) return;
+    double sr = sampleRate > 1 ? sampleRate : 1;
+    if (sr != b->sampleRate) quantap_crossfeed_prepare(&b->xfeed, sr);
+    b->sampleRate = sr;
+    if (b->hybrid && (forceCrossover || quantap_hal_rate_matches(sr, b->hybrid->sampleRate) == 0)) {
+        quantapHybridLoadCrossoverRT(b->hybrid, xoTaps, xoTapCount, sr);
+    }
+    quantap_bandwidth_set_rate(b->bandwidth, sr);
+    if (b->limiter) quantap_dsp_true_peak_limiter_state_set_rate((QuantapDSPTruePeakLimiterState*)b->limiter, sr * b->multiplier, b->multiplier);
+    dspOneXPrepare(b);
+}
+
+void quantap_dsp_block_set_bits(QuantapDSPBlock* b, int outputBits) {
+    if (b) b->outputBits = outputBits;
+}
+void quantap_dsp_block_set_container(QuantapDSPBlock* b, int containerBits) {
+    if (b) b->containerBits = containerBits;
+}
+void quantap_dsp_block_set_solo(QuantapDSPBlock* b, int solo) {
+    if (b) b->solo = solo ? 1 : 0;
+}
+void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* b, int code) {
+    if (b) quantap_crossfeed_request(&b->xfeed, code);
+}
+void quantap_dsp_block_set_dither(QuantapDSPBlock* b, int mode) {
+    if (b && b->quantizer) quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)b->quantizer, mode);
+}
+void quantap_dsp_block_set_ceiling(QuantapDSPBlock* b, double db) {
+    if (b && b->limiter && b->truePeak) quantap_dsp_true_peak_limiter_state_set_ceiling_db((QuantapDSPTruePeakLimiterState*)b->limiter, db);
+}
+const double* quantap_dsp_block_out_l(const QuantapDSPBlock* b) { return b ? b->outL.data() : nullptr; }
+const double* quantap_dsp_block_out_r(const QuantapDSPBlock* b) { return b ? b->outR.data() : nullptr; }
+float quantap_dsp_block_delta_peak(const QuantapDSPBlock* b) { return b ? b->deltaPeak : 0; }
+float quantap_dsp_block_limiter_gain(const QuantapDSPBlock* b) {
+    if (b == nullptr || b->limiter == nullptr || !b->truePeak) return 1;
+    return quantap_dsp_true_peak_limiter_state_last_gain((QuantapDSPTruePeakLimiterState*)b->limiter);
+}
+
+float quantap_dsp_block_render(
+    QuantapDSPBlock* b, const double* inL, const double* inR, double* outL, double* outR, int solo) {
+    if (b == nullptr || inL == nullptr || inR == nullptr || outL == nullptr || outR == nullptr) return 0;
+    if (b->hybrid) {
+        b->deltaPeak = quantap_hybrid_render(b->hybrid, inL, inR, outL, outR, solo, nullptr);
+    } else if (b->bandwidth) {
+        b->deltaPeak = quantap_bandwidth_render(b->bandwidth, inL, inR, outL, outR, solo, nullptr);
+    } else if (b->cascade) {
+        quantap_cascade_process(b->cascade, inL, inR, outL, outR);
+        b->deltaPeak = 0;
+    } else if (b->upL && b->upR) {
+        quantap_fir_stereo(b->upL, b->upR, inL, inR, outL, outR);
+        b->deltaPeak = 0;
+    } else if (b->multiplier == 1) {
+        if (outL != inL) memcpy(outL, inL, (size_t)b->blockFrames * sizeof(double));
+        if (outR != inR) memcpy(outR, inR, (size_t)b->blockFrames * sizeof(double));
+        b->deltaPeak = 0;
+    } else {
+        b->deltaPeak = 0;
+    }
+    return b->deltaPeak;
+}
+
+static int dspBlockRenderIsCopy(const QuantapDSPBlock* b) {
+    return b->multiplier == 1 && b->hybrid == nullptr && b->bandwidth == nullptr &&
+           b->cascade == nullptr && b->upL == nullptr && b->upR == nullptr &&
+           b->inL.size() == b->outL.size() && b->inR.size() == b->outR.size();
+}
+
+static void renderBlock(QuantapDSPBlock* b) {
+    if (dspBlockRenderIsCopy(b)) {
+        b->inL.swap(b->outL);
+        b->inR.swap(b->outR);
+        b->deltaPeak = 0;
+        return;
+    }
+    quantap_dsp_block_render(b, b->inL.data(), b->inR.data(), b->outL.data(), b->outR.data(), b->solo);
+}
+
+void quantap_dsp_lift_i32(const int32_t* src, double* left, double* right, int frames) {
+    if (src == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
+    vDSP_Length n = (vDSP_Length)frames;
+    vDSP_vflt32D(src, 2, left, 1, n);
+    vDSP_vflt32D(src + 1, 2, right, 1, n);
+    double inv = quantap::pcm::kLJUnit;
+    vDSP_vsmulD(left, 1, &inv, left, 1, n);
+    vDSP_vsmulD(right, 1, &inv, right, 1, n);
+}
+
+static void processPlanar(
+    QuantapDSPBlock* b, uint8_t* packed, float* toneTap,
+    int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR, uint64_t t0) {
+    double abTarget = toneABBypass ? 1 : 0;
+    int keepDry = toneABBypass || b->toneABPhase > 0;
+    if (keepDry) {
+        memcpy(b->dryL.data(), b->inL.data(), (size_t)b->blockFrames * sizeof(double));
+        memcpy(b->dryR.data(), b->inR.data(), (size_t)b->blockFrames * sizeof(double));
+    }
+    uint64_t t1 = nanos ? monoNs() : 0;
+    const uint64_t widenNs = nanos ? (t1 - t0) : 0;
+    t0 = t1;
+    if (b->tone) quantap_tone_eq_process(b->tone, b->inL.data(), b->inR.data(), b->blockFrames);
+    if (keepDry) {
+        b->toneABPhase = quantap_dsp_mix_ab(
+            b->inL.data(), b->inR.data(), b->dryL.data(), b->dryR.data(),
+            b->blockFrames, b->toneABPhase, abTarget, roundedFrames(kABSeconds, b->sampleRate));
+    }
+    t1 = nanos ? monoNs() : 0;
+    const uint64_t peqNs = nanos ? (t1 - t0) : 0;
+    t0 = t1;
+    // Crossfeed sits after PEQ (and its A/B) and before the analyser tap and FIR.
+    quantap_crossfeed_process(&b->xfeed, b->inL.data(), b->inR.data(), b->blockFrames);
+    t1 = nanos ? monoNs() : 0;
+    const uint64_t xfeedNs = nanos ? (t1 - t0) : 0;
+    t0 = t1;
+    if (toneTap) {
+        vDSP_vdpsp(b->inL.data(), 1, toneTap, 2, (vDSP_Length)b->blockFrames);
+        vDSP_vdpsp(b->inR.data(), 1, toneTap + 1, 2, (vDSP_Length)b->blockFrames);
+    }
+    renderBlock(b);
+    t1 = nanos ? monoNs() : 0;
+    const uint64_t renderNs = nanos ? (t1 - t0) : 0;
+    t0 = t1;
+    if (b->multiplier == 1) {
+        if (nanos) {
+            nanos->widen = widenNs;
+            nanos->peq = peqNs;
+            nanos->xfeed = xfeedNs;
+            nanos->render = renderNs;
+        }
+        dspOneXLimitAndPack(b, packed, nanos, peakL, peakR, t0);
+        return;
+    }
+    if (b->truePeak && b->limiter) {
+        quantap_dsp_true_peak_limiter_state_process_planar((QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
+    }
+    t1 = nanos ? monoNs() : 0;
+    const uint64_t limitNs = nanos ? (t1 - t0) : 0;
+    t0 = t1;
+    dspBlockPack(b, packed, peakL, peakR);
+    if (nanos) {
+        nanos->widen = widenNs;
+        nanos->peq = peqNs;
+        nanos->xfeed = xfeedNs;
+        nanos->render = renderNs;
+        nanos->limit = limitNs;
+        nanos->pack = monoNs() - t0;
+    }
+}
+
+void quantap_dsp_block_process(
+    QuantapDSPBlock* b, const float* src, uint8_t* packed, float* toneTap,
+    int grid, int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR) {
+    if (peakL) *peakL = 0;
+    if (peakR) *peakR = 0;
+    if (b == nullptr || src == nullptr || packed == nullptr) return;
+    uint64_t t0 = monoNs();
+    double abTarget = toneABBypass ? 1 : 0;
+    if (!b->toneABPrimed) {
+        b->toneABPhase = abTarget;
+        b->toneABPrimed = 1;
+    }
+    quantap_dsp_widen(src, b->inL.data(), b->inR.data(), b->blockFrames, grid, b->scratch.data(), b->i16.data(), b->i32.data());
+    processPlanar(b, packed, toneTap, toneABBypass, nanos, peakL, peakR, t0);
+}
+
+void quantap_dsp_block_process_words(
+    QuantapDSPBlock* b, const int32_t* src, uint8_t* packed, float* toneTap,
+    int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR) {
+    if (peakL) *peakL = 0;
+    if (peakR) *peakR = 0;
+    if (b == nullptr || src == nullptr || packed == nullptr) return;
+    uint64_t t0 = monoNs();
+    double abTarget = toneABBypass ? 1 : 0;
+    if (!b->toneABPrimed) {
+        b->toneABPhase = abTarget;
+        b->toneABPrimed = 1;
+    }
+    quantap_dsp_lift_i32(src, b->inL.data(), b->inR.data(), b->blockFrames);
+    processPlanar(b, packed, toneTap, toneABBypass, nanos, peakL, peakR, t0);
+}
+
+void quantap_bandwidth_destroy(QuantapBandwidth* m) {
+    auto owned = std::unique_ptr<QuantapBandwidth>(m);
+}
+
+void quantap_bandwidth_reset(QuantapBandwidth* m) {
+    if (m == nullptr) return;
+    quantap_interpolator_reset_dsp(m->brickL);
+    quantap_interpolator_reset_dsp(m->brickR);
+    m->delayL.clear();
+    m->delayR.clear();
+    m->mixDelay.clear();
+    m->hpssL.reset();
+    m->hpssR.reset();
+    m->detector.clear();
+    m->prevTapMix = 0;
+}
+
+void quantap_bandwidth_set_rate(QuantapBandwidth* m, double sampleRate) {
+    if (m == nullptr) return;
+    double sr = sampleRate > 1 ? sampleRate : 1;
+    if (quantap_hal_rate_matches(sr, m->sampleRate) != 0) return;
+    m->sampleRate = sr;
+    m->detector.clear();
+}
+
+float quantap_bandwidth_render(
+    QuantapBandwidth* m, const double* inL, const double* inR,
+    double* outL, double* outR, int soloDelta, const double* mixTapOverride) {
+    if (m == nullptr) return 0;
+    int n = m->blockFrames, outN = m->outFrames;
+    int useHPSS = mixTapOverride == nullptr && m->hpss;
+    // The convolution does not read the split, so the right ear runs during it.
+    const int posted = useHPSS != 0
+                           ? quantap_hpss_fill_mix_post(&m->hpssL, &m->hpssR, inL, inR, n, m->harmL.data(), m->percL.data())
+                           : 0;
+    quantap_fir_dual(
+        m->brickL, m->brickR, inL, inR,
+        m->brickLbuf.data(), m->wideL.data(), m->brickRbuf.data(), m->wideR.data());
+    if (useHPSS) {
+        if (posted != 0) {
+            m->hpssL.fillMix(inL, n, m->harmL.data());
+            quantap_hpss_fill_wait();
+        } else {
+            m->hpssL.fillMix(inL, n, m->harmL.data());
+            m->hpssR.fillMix(inR, n, m->percL.data());
+        }
+        vDSP_vaddD(m->harmL.data(), 1, m->percL.data(), 1, m->mix.data(), 1, (vDSP_Length)n);
+        double half = 0.5;
+        vDSP_vsmulD(m->mix.data(), 1, &half, m->mix.data(), 1, (vDSP_Length)n);
+    } else if (mixTapOverride != nullptr) {
+        memcpy(m->mix.data(), mixTapOverride, (size_t)n * sizeof(double));
+    } else {
+        m->detector.process(inL, inR, n, m->sampleRate, m->mix.data());
+    }
+    m->prevTapMix = quantap_lerp_tap(m->mix.data(), n, m->multiplier, m->prevTapMix, m->mixHR.data());
+    m->mixDelay.process(m->mixHR.data(), m->mixDelayed.data(), outN);
+    m->delayL.process(m->wideL.data(), m->alignedL.data(), outN);
+    m->delayR.process(m->wideR.data(), m->alignedR.data(), outN);
+    double peak = std::max(
+        quantap_delta_peak_of(m->brickLbuf.data(), m->alignedL.data(), outN, soloDelta ? outL : m->scratch.data()),
+        quantap_delta_peak_of(m->brickRbuf.data(), m->alignedR.data(), outN, soloDelta ? outR : m->scratch.data()));
+    if (soloDelta) return (float)peak;
+    quantap_mix_per_sample(m->brickLbuf.data(), m->alignedL.data(), m->mixDelayed.data(), outN, outL);
+    quantap_mix_per_sample(m->brickRbuf.data(), m->alignedR.data(), m->mixDelayed.data(), outN, outR);
+    return (float)peak;
+}

@@ -1,0 +1,120 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "QuantapCBridge.h"
+
+QUANTAP_C_BRIDGE_BEGIN
+
+typedef struct QuantapDSPToneBand {
+    int32_t enabledCode;
+    int32_t kindCode;
+    int32_t topologyCode;
+    int32_t slopeCode;
+    double frequency;
+    double gainDb;
+    double q;
+} QuantapDSPToneBand;
+
+void quantap_dsp_tone_band_clamp(
+    QuantapDSPToneBand in,
+    double nyquist,
+    int32_t usesSlope,
+    int32_t usesTopology,
+    QuantapDSPToneBand* _Nullable out);
+int32_t quantap_dsp_tone_band_shapes(
+    int32_t enabled, int32_t usesGain, double gainDb);
+
+typedef struct QuantapDSPToneGraphicNode {
+    double hz;
+    double db;
+} QuantapDSPToneGraphicNode;
+
+int32_t quantap_dsp_tone_curve_default_slot_count(void);
+int32_t quantap_dsp_tone_curve_max_band_count(void);
+int32_t quantap_dsp_tone_curve_max_graphic_nodes(void);
+double quantap_dsp_tone_curve_min_trim_db(void);
+double quantap_dsp_tone_curve_max_trim_db(void);
+double quantap_dsp_tone_curve_clamp_trim_db(double db);
+int32_t quantap_dsp_tone_curve_default_grid(QuantapDSPToneBand* _Nullable out, int cap);
+int32_t quantap_dsp_tone_curve_uses_graphic_eq(int32_t hasConvolution, int32_t nodeCount);
+int32_t quantap_dsp_tone_curve_is_shaping(
+    int32_t on, double trimDb, int32_t hasConvolution, int32_t usesGraphic,
+    const double* _Nullable graphicDb, int graphicCount,
+    const QuantapDSPToneBand* _Nullable bands, int bandCount);
+void quantap_dsp_tone_curve_trim_caption(double trimDb, char* _Nullable out, int cap);
+
+typedef struct QuantapDSPToneCurvePaint {
+    int32_t on;
+    double trimDb;
+    int32_t bandCount;
+    int32_t nodeCount;
+    int32_t hasConvolution;
+} QuantapDSPToneCurvePaint;
+
+void quantap_dsp_tone_curve_clamp(
+    QuantapDSPToneCurvePaint in,
+    double sampleRate,
+    const QuantapDSPToneBand* _Nullable bands,
+    const QuantapDSPToneGraphicNode* _Nullable nodes,
+    QuantapDSPToneCurvePaint* _Nullable outPaint,
+    QuantapDSPToneBand* _Nullable outBands,
+    int outBandCap,
+    QuantapDSPToneGraphicNode* _Nullable outNodes,
+    int outNodeCap);
+void quantap_dsp_tone_curve_soloing(
+    QuantapDSPToneCurvePaint in,
+    int32_t index,
+    const QuantapDSPToneBand* _Nullable bands,
+    QuantapDSPToneCurvePaint* _Nullable outPaint,
+    QuantapDSPToneBand* _Nullable outBands,
+    int outBandCap,
+    int32_t* _Nullable changed);
+enum {
+    quantapHearingToneLive = 0,
+    quantapHearingToneSolo = 1,
+    quantapHearingTonePreset = 2,
+    quantapHearingToneLevelMatch = 3,
+    quantapHearingToneBypass = 4
+};
+
+typedef struct QuantapHearingToneChoice {
+    int32_t choice;
+    double trimDb;
+} QuantapHearingToneChoice;
+
+void quantap_hearing_tone_choose(
+    int32_t holdBypass,
+    double levelMatchDb,
+    int32_t hasPreset,
+    int32_t hasSolo,
+    QuantapHearingToneChoice* _Nullable out);
+
+void quantap_dsp_tone_curve_flattened(
+    QuantapDSPToneCurvePaint in,
+    const QuantapDSPToneBand* _Nullable bands,
+    QuantapDSPToneCurvePaint* _Nullable outPaint,
+    QuantapDSPToneBand* _Nullable outBands,
+    int outBandCap);
+void quantap_dsp_tone_curve_cookbook_bands(
+    const QuantapDSPToneBand* _Nullable bands, int bandCount,
+    QuantapDSPToneBand* _Nullable outBands, int outBandCap, int32_t* _Nullable outCount);
+int32_t quantap_dsp_tone_curve_shipped_headphones(QuantapDSPToneBand* _Nullable outBands, int cap);
+int32_t quantap_dsp_tone_curve_shipped_small_room(QuantapDSPToneBand* _Nullable outBands, int cap);
+int32_t quantap_dsp_tone_curve_shipped_tilt(QuantapDSPToneBand* _Nullable outBands, int cap);
+
+typedef struct QuantapToneImportFilter {
+    int32_t ok;
+    int32_t kind;
+    int32_t analogMatched;
+    double frequency;
+    double gainDb;
+    double q;
+} QuantapToneImportFilter;
+
+QuantapToneImportFilter quantap_tone_import_filter_line(const char* _Nullable line);
+void quantap_tone_import_caption(
+    int32_t format, int32_t dropped, int32_t count, char* _Nullable out, int cap);
+void quantap_tone_import_apo_type(int32_t kind, char* _Nullable out, int cap);
+
+QUANTAP_C_BRIDGE_END

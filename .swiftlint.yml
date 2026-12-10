@@ -1,0 +1,24 @@
+# Quantap SwiftLint — strict gate (swiftlint --strict: warnings are errors).
+# Naming / file length stay with scripts/check-naming.py and
+# scripts/check-filesplit-caps.py; do not re-enable those here.
+# Tighten by adding to only_rules after clearing violations.
+
+included:
+  - Quantap
+  - QuantapTests
+
+excluded:
+  - DerivedData
+  - build
+  - .build
+  - Carthage
+  - Pods
+
+only_rules:
+  - duplicate_imports
+  - unused_enumerated
+  - unneeded_break_in_switch
+  - unneeded_override
+  - unneeded_synthesized_initializer
+
+reporter: "xcode"

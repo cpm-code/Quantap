@@ -1,0 +1,554 @@
+#!/bin/bash
+# Official Quantap test runner — used by CI and local `xcodebuild test`.
+# Serial XCTest: parallel xcodebuild on macos-15 drops the XCTAssert line
+# (A/B gateHelp failed in ~1s with no message). Disable workers so a miss
+# is named.
+#
+# Fail-fast is the default: a failed prelude or native-C++ stage skips later
+# stages (including xcodebuild). Set QUANTAP_TEST_FAIL_FAST=0 to run every
+# stage and print a full summary, as before.
+#
+# scripts/test-load-schedule.sh samples the cores busy outside this run (a
+# background sampler over a 20 s window) and sizes every stage from it. Compile
+# stages (native build, sanitizer builds, xcodebuild, clang-tidy, cppcheck) take
+# every free core, capped by free memory per job. Native shards stay at
+# QUANTAP_TEST_SAFE_WIDTH (default 4) or fewer, and overlap
+# `xcodebuild build-for-testing` only when that budget fits. They finish before
+# `xcodebuild test-without-building`. clang-format / clang-tidy / cppcheck
+# overlap native tests / build-for-testing so the XCTest run takes the machine
+# alone at full width. Tidy does not overlap the native compile (together they
+# can get the runner killed, exit 137). Wall-clock deadline belts stay serial
+# and run after XCTest, with headroom reserved.
+# Set QUANTAP_TEST_OVERLAP_CXX=0 to
+# run them serially (cxx-style, then native tests, then `xcodebuild test`).
+# QUANTAP_TEST_XCTEST_ONLY=1 runs only `xcodebuild test`.
+# QUANTAP_TEST_SKIP_XCTEST=1 runs the prelude, native C++ tests, and C++ style,
+# but not `xcodebuild test` (used by local-ci when XCTest is skipped).
+# scripts/local-ci.sh calls this script for every hard gate, so C++ style
+# overlaps native tests / build-for-testing; XCTest runs alone afterward.
+#
+# A passing stage prints one line. The full log is kept for a failure.
+# QUANTAP_TEST_VERBOSE=1 streams every stage log as it runs.
+set -uo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+cd "$(dirname "$0")/.."
+# shellcheck source=test-load-schedule.sh
+source "$(dirname "$0")/test-load-schedule.sh"
+
+_BG_PIDS=()
+_BG_FILES=()
+cleanup_bg() {
+  for pid in "${_BG_PIDS[@]+"${_BG_PIDS[@]}"}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  for f in "${_BG_FILES[@]+"${_BG_FILES[@]}"}"; do
+    rm -f "$f"
+  done
+}
+trap cleanup_bg EXIT
+quantap_load_sampler_start $$
+if [[ -n "${QUANTAP_LOAD_SAMPLER_PID:-}" ]]; then
+  _BG_PIDS+=("$QUANTAP_LOAD_SAMPLER_PID")
+  _BG_FILES+=("$QUANTAP_LOAD_FILE" "$QUANTAP_LOAD_FILE.s" "$QUANTAP_LOAD_FILE.s.tmp" "$QUANTAP_LOAD_FILE.tmp")
+fi
+echo "test-load: $(quantap_ncpu) cores ($(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo ?) performance + $(sysctl -n hw.perflevel1.physicalcpu 2>/dev/null || echo ?) efficiency), $(quantap_mem_avail_mb) MB free, sampling outside load over ${QUANTAP_TEST_LOAD_WINDOW_SEC}s"
+
+# Free memory one job needs, in MB (clang++ with sanitizers, swift-frontend,
+# clang-tidy). The measured peak for tidy is about 400 MB.
+QUANTAP_XCODE_MB_PER_JOB="${QUANTAP_XCODE_MB_PER_JOB:-2048}"
+QUANTAP_LINT_MB_PER_JOB="${QUANTAP_LINT_MB_PER_JOB:-1024}"
+
+FAIL_FAST=1
+if [[ "${QUANTAP_TEST_FAIL_FAST:-1}" == "0" ]]; then
+  FAIL_FAST=0
+fi
+OVERLAP_CXX=1
+if [[ "${QUANTAP_TEST_OVERLAP_CXX:-1}" == "0" ]]; then
+  OVERLAP_CXX=0
+fi
+SKIP_XCTEST=0
+if [[ "${QUANTAP_TEST_SKIP_XCTEST:-0}" == "1" ]]; then
+  SKIP_XCTEST=1
+fi
+
+STAGE_RESULTS=()
+STAGE_FAILED=0
+
+print_summary() {
+  echo ""
+  echo "======== test.sh stage summary ========"
+  for line in "${STAGE_RESULTS[@]}"; do
+    echo "  $line"
+  done
+}
+
+fail_fast_exit() {
+  if [[ "$FAIL_FAST" -eq 1 && "$STAGE_FAILED" -ne 0 ]]; then
+    print_summary
+    exit 1
+  fi
+}
+
+stage_verbose() {
+  [[ "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]
+}
+
+run_stage() {
+  local name="$1"
+  shift
+  local t0 t1 log st
+  log="$(mktemp "${TMPDIR:-/tmp}/quantap-stage.XXXXXX")"
+  t0="$(date +%s)"
+  set +e
+  if stage_verbose; then
+    "$@" 2>&1 | tee "$log"
+    st=${PIPESTATUS[0]}
+  else
+    "$@" >"$log" 2>&1
+    st=$?
+  fi
+  set -u
+  t1="$(date +%s)"
+  local elapsed=$((t1 - t0))
+  if [[ "$st" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("$name: FAILED (exit $st, ${elapsed}s)")
+    echo "---- $name: FAILED (exit $st, ${elapsed}s) ----" >&2
+    cat "$log" >&2
+  else
+    STAGE_RESULTS+=("$name: ok (${elapsed}s)")
+    grep -E '^test-load:' "$log" || true
+    echo "---- $name: ok (${elapsed}s) ----"
+  fi
+  rm -f "$log"
+  fail_fast_exit
+}
+
+_stages=(
+  "test-load-schedule ./scripts/test-load-schedule.sh --self-test"
+  "check-privacy-preflight python3 scripts/check-privacy-preflight.py"
+  "check-adhoc-signing python3 scripts/check-adhoc-signing.py"
+  "check-naming python3 scripts/check-naming.py"
+  "check-previous-product-name python3 scripts/check-previous-product-name.py"
+  "check-unused-parameters python3 scripts/check-unused-parameters.py"
+  "check-swift-warnings-as-errors python3 scripts/check-swift-warnings-as-errors.py"
+  "check-host-duty-opcodes python3 scripts/check-host-duty-opcodes.py"
+  "check-swift-c-calls python3 scripts/check-swift-c-calls.py"
+  "check-swift-c-bridge-audit python3 scripts/gen-swift-c-bridge.py --check"
+  "check-no-source-grep-tests python3 scripts/check-no-source-grep-tests.py"
+)
+if [[ -n "${FILESPLIT_BASE:-}" ]]; then
+  _stages+=("check-filesplit-caps python3 scripts/check-filesplit-caps.py --base $FILESPLIT_BASE")
+else
+  _stages+=("check-filesplit-caps python3 scripts/check-filesplit-caps.py")
+fi
+_stages+=(
+  "check-no-partn-peels python3 scripts/check-no-partn-peels.py"
+  "check-no-intermediate-swift-peel python3 scripts/check-no-intermediate-swift-peel.py"
+  "check-xcode-target-membership python3 scripts/check-xcode-target-membership.py"
+  "check-swift-hal-bypass python3 scripts/check-swift-hal-bypass.py"
+  "check-no-spectrum-hop-gather-swift python3 scripts/check-no-spectrum-hop-gather-swift.py"
+  "check-analyser-leftovers-gone python3 scripts/check-analyser-leftovers-gone.py"
+  "check-testing-inventory python3 scripts/check-testing-inventory.py"
+  "check-fanout-live-pack-wipe-barrier python3 scripts/check-fanout-live-pack-wipe-barrier.py"
+  "check-spectrum-ring-publish-no-writer-lock python3 scripts/check-spectrum-ring-publish-no-writer-lock.py"
+  "check-nslock-off-rt-paths python3 scripts/check-nslock-off-rt-paths.py"
+  "check-dsp-pipeline-access python3 scripts/check-dsp-pipeline-access.py"
+  "check-rt-contract python3 scripts/check-rt-contract.py"
+  "check-integer-after-tap python3 scripts/check-integer-after-tap.py"
+  "check-swift-style ./scripts/check-swift-style.sh"
+)
+
+XCTEST_ONLY=0
+if [[ "${QUANTAP_TEST_XCTEST_ONLY:-0}" == "1" ]]; then
+  XCTEST_ONLY=1
+  _stages=()
+fi
+
+if [[ "${#_stages[@]}" -gt 0 ]]; then
+  _p_dir="$(mktemp -d "${TMPDIR:-/tmp}/quantap-prelude.XXXXXX")"
+  _p_pids=()
+  _p_names=()
+  _p_idx=0
+  for _entry in "${_stages[@]}"; do
+    _name="${_entry%% *}"
+    _cmd="${_entry#* }"
+    _p_names+=("$_name")
+    _plog="$_p_dir/${_p_idx}.log"
+    _pmeta="$_p_dir/${_p_idx}.meta"
+    (
+      _t0="$(date +%s)"
+      set +e
+      # shellcheck disable=SC2086
+      $_cmd >"$_plog" 2>&1
+      _st=$?
+      _t1="$(date +%s)"
+      printf '%d %d\n' "$_st" "$((_t1 - _t0))" >"$_pmeta"
+    ) &
+    _p_pids+=("$!")
+    _BG_PIDS+=("$!")
+    _p_idx=$((_p_idx + 1))
+  done
+  for _pid in "${_p_pids[@]}"; do
+    wait "$_pid" 2>/dev/null || true
+  done
+  for (( _i = 0; _i < ${#_p_names[@]}; _i++ )); do
+    _name="${_p_names[$_i]}"
+    _plog="$_p_dir/${_i}.log"
+    _pmeta="$_p_dir/${_i}.meta"
+    _st=1
+    _elapsed=0
+    if [[ -f "$_pmeta" ]]; then
+      read -r _st _elapsed <"$_pmeta"
+    fi
+    if [[ "$_st" -ne 0 ]]; then
+      STAGE_FAILED=1
+      STAGE_RESULTS+=("$_name: FAILED (exit $_st, ${_elapsed}s)")
+      echo "---- $_name: FAILED (exit $_st, ${_elapsed}s) ----" >&2
+      cat "$_plog" >&2
+    else
+      STAGE_RESULTS+=("$_name: ok (${_elapsed}s)")
+      if stage_verbose; then
+        cat "$_plog"
+      fi
+      echo "---- $_name: ok (${_elapsed}s) ----"
+    fi
+  done
+  rm -rf "$_p_dir"
+  fail_fast_exit
+fi
+
+xcodebuild_common_args() {
+  # Shared destination / signing flags. The action is passed separately so
+  # compile (`build-for-testing`) never shares RAM with clang-tidy.
+  DESTINATION="${DESTINATION:-platform=macOS,arch=arm64}"
+  # Persist under build/ so incremental compiles survive TMPDIR cleanup.
+  DERIVED_DATA="${DERIVED_DATA:-$PWD/build/DerivedData-ci}"
+  mkdir -p "$DERIVED_DATA"
+  printf '%s\n' \
+    -project Quantap.xcodeproj \
+    -scheme Quantap \
+    -destination "$DESTINATION" \
+    -derivedDataPath "$DERIVED_DATA" \
+    CODE_SIGN_IDENTITY="-" \
+    CODE_SIGNING_REQUIRED=NO \
+    CODE_SIGNING_ALLOWED=NO \
+    QUANTAP_HOLD_REVISION=YES
+}
+
+run_xcodebuild_action() {
+  local action="$1"
+  local name="$2"
+  local -a args
+  args=("$action")
+  # xcodebuild_common_args runs in a process-substitution subshell, so bind
+  # DERIVED_DATA here before reading the arg list (set -u).
+  DERIVED_DATA="${DERIVED_DATA:-$PWD/build/DerivedData-ci}"
+  mkdir -p "$DERIVED_DATA"
+  while IFS= read -r line; do
+    args+=("$line")
+  done < <(xcodebuild_common_args)
+  if [[ "$action" != "build-for-testing" ]]; then
+    RESULT_BUNDLE="${RESULT_BUNDLE:-${TMPDIR:-/tmp}/QuantapTests.xcresult}"
+    rm -rf "$RESULT_BUNDLE"
+    args+=(-parallel-testing-enabled NO -resultBundlePath "$RESULT_BUNDLE")
+  fi
+  local xjobs="${QUANTAP_XCODEBUILD_JOBS:-}"
+  if [[ -z "$xjobs" ]]; then
+    if quantap_wait_for_stage 1 "xcodebuild ${action}"; then
+      xjobs="$(quantap_jobs_for "$QUANTAP_XCODE_MB_PER_JOB")"
+    else
+      xjobs=1
+    fi
+  fi
+  if [[ "$xjobs" -lt 1 ]]; then
+    xjobs=1
+  fi
+  args+=(-jobs "$xjobs")
+  echo "---- ${name}: xcodebuild -jobs ${xjobs} ($(quantap_load_describe)) ----"
+
+  local t0 t1
+  t0="$(date +%s)"
+  local log="${DERIVED_DATA}/xcodebuild-${action}.log"
+  set +e
+  if stage_verbose; then
+    if [[ "$action" != "build-for-testing" ]]; then
+      TEST_RUNNER_MallocScribble=1 TEST_RUNNER_MallocPreScribble=1 xcodebuild "${args[@]}" 2>&1 | tee "$log"
+    else
+      xcodebuild "${args[@]}" 2>&1 | tee "$log"
+    fi
+    local status=${PIPESTATUS[0]}
+  else
+    if [[ "$action" != "build-for-testing" ]]; then
+      TEST_RUNNER_MallocScribble=1 TEST_RUNNER_MallocPreScribble=1 xcodebuild "${args[@]}" >"$log" 2>&1
+    else
+      xcodebuild "${args[@]}" >"$log" 2>&1
+    fi
+    local status=$?
+  fi
+  set -u
+  t1="$(date +%s)"
+  local elapsed=$((t1 - t0))
+
+  # Some Swift diagnostic groups are not escalated by -warnings-as-errors.
+  if [[ "$status" -eq 0 && -f "$log" ]]; then
+    local swift_warnings
+    swift_warnings="$(grep -E '\.swift:[0-9]+:[0-9]+: warning:' "$log" || true)"
+    if [[ -n "$swift_warnings" ]]; then
+      status=1
+      echo "---- $name: Swift compiler warnings are treated as errors ----" >&2
+      echo "$swift_warnings" >&2
+    fi
+  fi
+
+  # SwiftGeneratePch can fail without failing xcodebuild (for example #pragma once
+  # in the bridging header), so its error lines in the log fail the stage.
+  if [[ "$status" -eq 0 && -f "$log" ]]; then
+    local pch_errors
+    pch_errors="$(grep -E 'error: #pragma once in main file|emitted errors but did not return a nonzero exit code' "$log" || true)"
+    if [[ -n "$pch_errors" ]]; then
+      status=1
+      echo "---- $name: compiler errors that xcodebuild did not report as a failure ----" >&2
+      echo "$pch_errors" >&2
+    fi
+  fi
+
+  if [[ "$status" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("$name: FAILED (exit $status, ${elapsed}s)")
+    echo "---- $name: FAILED (exit $status, ${elapsed}s) ----" >&2
+    if [[ -f "$log" ]]; then
+      grep -E 'error:|fatal error:|TEST FAILED|Failing tests:|failed \(' "$log" | tail -n 80 >&2 || true
+      echo "---- $name: log tail ($log) ----" >&2
+      tail -n 40 "$log" >&2
+    fi
+    if [[ "$action" != "build-for-testing" && -d "${RESULT_BUNDLE:-}" ]]; then
+      echo "---- xcresult test-results ($RESULT_BUNDLE) ----"
+      {
+        xcrun xcresulttool get test-results tests --path "$RESULT_BUNDLE" 2>/dev/null \
+          || xcrun xcresulttool get --legacy --format json --path "$RESULT_BUNDLE" 2>/dev/null \
+          || true
+      } | head -c 200000
+    fi
+  else
+    STAGE_RESULTS+=("$name: ok (${elapsed}s)")
+    echo "---- $name: ok (${elapsed}s) ----"
+    if [[ -f "$log" ]]; then
+      local passed
+      passed="$(grep -E 'Executed [0-9]+ tests, with 0 failures' "$log" | tail -1 || true)"
+      if [[ -n "$passed" ]]; then
+        echo "  ${passed#"${passed%%[![:space:]]*}"}"
+      fi
+    fi
+  fi
+  return "$status"
+}
+
+cap_overlap_jobs() {
+  # Kept for QUANTAP_TEST_OVERLAP_CXX experiments. The default path starts
+  # cxx-style earlier (with native/build) so xcodebuild test needs no reserve.
+  # If style must overlap XCTest again, leave two cores for xcodebuild + host.
+  local free_jobs mem_jobs jobs
+  free_jobs=$(($(quantap_compile_jobs) - 2))
+  if [[ "$free_jobs" -lt 1 ]]; then
+    free_jobs=1
+  fi
+  mem_jobs="$(quantap_mem_jobs "$QUANTAP_LINT_MB_PER_JOB")"
+  jobs="$free_jobs"
+  if [[ "$jobs" -gt "$mem_jobs" ]]; then
+    jobs="$mem_jobs"
+  fi
+  if [[ -z "${QUANTAP_CLANG_TIDY_JOBS:-}" ]]; then
+    export QUANTAP_CLANG_TIDY_JOBS="$jobs"
+  fi
+  if [[ -z "${QUANTAP_CPPCHECK_JOBS:-}" ]]; then
+    export QUANTAP_CPPCHECK_JOBS="$jobs"
+  fi
+  quantap_report_width "overlap lint" "tidy ${QUANTAP_CLANG_TIDY_JOBS} jobs, cppcheck ${QUANTAP_CPPCHECK_JOBS} jobs"
+}
+
+native_fail_fast_if_done() {
+  if [[ ! -f "${_native_meta:-}" ]]; then
+    return 0
+  fi
+  read -r _native_status _native_elapsed <"$_native_meta"
+  if [[ "$_native_status" -eq 0 || "$FAIL_FAST" -ne 1 ]]; then
+    return 0
+  fi
+  echo "---- run-native-cpp-tests (background log) ----" >&2
+  cat "$_native_log" >&2 || true
+  STAGE_FAILED=1
+  STAGE_RESULTS+=("run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s)")
+  echo "---- run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s) ----" >&2
+  rm -f "$_native_log" "$_native_meta"
+  fail_fast_exit
+}
+
+if [[ "$XCTEST_ONLY" -eq 1 ]]; then
+  run_xcodebuild_action test "xcodebuild test"
+elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
+  run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  run_stage check-cxx-style ./scripts/check-cxx-style.sh
+elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
+  run_stage build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  _native_status=1
+  _native_elapsed=0
+  _cxx_status=1
+  _cxx_elapsed=0
+  _shard_jobs=1
+  _xcode_jobs=0
+  if quantap_wait_for_stage 1 "native tests"; then
+    read -r _shard_jobs _xcode_jobs <<<"$(quantap_overlap_plan)"
+    _xcode_mem_jobs="$(quantap_mem_jobs "$QUANTAP_XCODE_MB_PER_JOB")"
+    if [[ "$_xcode_jobs" -gt "$_xcode_mem_jobs" ]]; then
+      _xcode_jobs="$_xcode_mem_jobs"
+    fi
+  fi
+  echo "---- test-load: safe width ${QUANTAP_TEST_SAFE_WIDTH}, concurrent ${_shard_jobs}, xcodebuild build ${_xcode_jobs} (${QUANTAP_TEST_LOAD_WINDOW_SEC}s: $(quantap_load_describe)) ----"
+  _native_log="${TMPDIR:-/tmp}/quantap-native-cpp-$$.log"
+  _native_meta="${TMPDIR:-/tmp}/quantap-native-meta-$$.txt"
+  echo "---- run-native-cpp-tests: ${_shard_jobs} shards ----"
+  set +e
+  (
+    _nt0="$(date +%s)"
+    if [[ "$_xcode_jobs" -gt 0 ]]; then
+      env QUANTAP_NATIVE_SKIP_BUILD=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip \
+        QUANTAP_TEST_RUN_WIDTH="$_shard_jobs" \
+        ./scripts/run-native-cpp-tests.sh >"$_native_log" 2>&1
+    else
+      env QUANTAP_NATIVE_SKIP_BUILD=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip \
+        ./scripts/run-native-cpp-tests.sh >"$_native_log" 2>&1
+    fi
+    _nst=$?
+    _nt1="$(date +%s)"
+    printf '%d %d\n' "$_nst" "$((_nt1 - _nt0))" >"$_native_meta"
+  ) &
+  _native_pid=$!
+  _BG_PIDS+=("$_native_pid")
+  _BG_FILES+=("$_native_log" "$_native_meta")
+  set -u
+  # Style overlaps native tests / build-for-testing so xcodebuild test can take the machine alone.
+  if [[ -z "${QUANTAP_CLANG_TIDY_JOBS:-}" || -z "${QUANTAP_CPPCHECK_JOBS:-}" ]]; then
+    _style_jobs="$(quantap_jobs_for "$QUANTAP_LINT_MB_PER_JOB")"
+    if [[ -z "${QUANTAP_CLANG_TIDY_JOBS:-}" ]]; then
+      export QUANTAP_CLANG_TIDY_JOBS="$_style_jobs"
+    fi
+    if [[ -z "${QUANTAP_CPPCHECK_JOBS:-}" ]]; then
+      export QUANTAP_CPPCHECK_JOBS="$_style_jobs"
+    fi
+  fi
+  quantap_report_width "early cxx-style" "tidy ${QUANTAP_CLANG_TIDY_JOBS} jobs, cppcheck ${QUANTAP_CPPCHECK_JOBS} jobs (overlaps native/build; xcodebuild test runs alone)"
+  echo "---- check-cxx-style: overlapping native tests / build-for-testing (${QUANTAP_CLANG_TIDY_JOBS} tidy jobs, ${QUANTAP_CPPCHECK_JOBS} cppcheck jobs) ----"
+  _cxx_log="${TMPDIR:-/tmp}/quantap-cxx-style-$$.log"
+  _cxx_meta="${TMPDIR:-/tmp}/quantap-cxx-meta-$$.txt"
+  set +e
+  (
+    _ct0="$(date +%s)"
+    ./scripts/check-cxx-style.sh >"$_cxx_log" 2>&1
+    _cst=$?
+    _ct1="$(date +%s)"
+    printf '%d %d\n' "$_cst" "$((_ct1 - _ct0))" >"$_cxx_meta"
+  ) &
+  _cxx_pid=$!
+  _BG_PIDS+=("$_cxx_pid")
+  _BG_FILES+=("$_cxx_log" "$_cxx_meta")
+  set -u
+  if [[ "$_xcode_jobs" -gt 0 ]]; then
+    QUANTAP_XCODEBUILD_JOBS="$_xcode_jobs" run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
+    if [[ "$STAGE_FAILED" -ne 0 ]]; then
+      kill "$_native_pid" "$_cxx_pid" 2>/dev/null || true
+      wait "$_native_pid" 2>/dev/null || true
+      wait "$_cxx_pid" 2>/dev/null || true
+      rm -f "$_native_log" "$_native_meta" "$_cxx_log" "$_cxx_meta"
+      fail_fast_exit
+    fi
+  else
+    wait "$_native_pid" 2>/dev/null || true
+    native_fail_fast_if_done
+    run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
+    if [[ "$STAGE_FAILED" -ne 0 ]]; then
+      kill "$_cxx_pid" 2>/dev/null || true
+      wait "$_cxx_pid" 2>/dev/null || true
+      rm -f "$_cxx_log" "$_cxx_meta"
+      fail_fast_exit
+    fi
+  fi
+  wait "$_native_pid" 2>/dev/null || true
+  native_fail_fast_if_done
+  wait "$_cxx_pid" 2>/dev/null || true
+  set -u
+  quantap_wait_for_stage 1 "xcodebuild test" || true
+  _xcode_test_jobs="$(quantap_jobs_for "$QUANTAP_XCODE_MB_PER_JOB")"
+  if [[ "$_xcode_test_jobs" -lt 1 ]]; then
+    _xcode_test_jobs=1
+  fi
+  quantap_report_width "xcodebuild test" "${_xcode_test_jobs} jobs (cxx-style already finished; no overlap reserve)"
+  QUANTAP_XCODEBUILD_JOBS="$_xcode_test_jobs" run_xcodebuild_action test-without-building "xcodebuild test"
+  if [[ -f "$_native_meta" ]]; then
+    read -r _native_status _native_elapsed <"$_native_meta"
+  fi
+  if [[ -f "$_cxx_meta" ]]; then
+    read -r _cxx_status _cxx_elapsed <"$_cxx_meta"
+  fi
+  rm -f "$_native_meta" "$_cxx_meta"
+  if [[ "$_native_status" -ne 0 || "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]; then
+    echo "---- run-native-cpp-tests (background log) ----" >&2
+    cat "$_native_log" >&2
+  fi
+  rm -f "$_native_log"
+  if [[ "$_native_status" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s)")
+    echo "---- run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s) ----" >&2
+  else
+    STAGE_RESULTS+=("run-native-cpp-tests: ok (${_native_elapsed}s)")
+    echo "---- run-native-cpp-tests: ok (${_native_elapsed}s) ----"
+  fi
+  if [[ "$_cxx_status" -ne 0 || "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]; then
+    echo "---- check-cxx-style (background log) ----" >&2
+    cat "$_cxx_log" >&2
+  fi
+  rm -f "$_cxx_log"
+  if [[ "$_cxx_status" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s)")
+    echo "---- check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s) ----" >&2
+  else
+    STAGE_RESULTS+=("check-cxx-style: ok (${_cxx_elapsed}s)")
+    echo "---- check-cxx-style: ok (${_cxx_elapsed}s) ----"
+  fi
+  echo "---- run-native-deadline-tests: after the other stages ----"
+  _dt0="$(date +%s)"
+  set +e
+  QUANTAP_NATIVE_SKIP_BUILD=1 QUANTAP_NATIVE_DEADLINE_PHASE=only ./scripts/run-native-cpp-tests.sh
+  _dst=$?
+  set -u
+  _dt1="$(date +%s)"
+  if [[ "$_dst" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("run-native-deadline-tests: FAILED (exit ${_dst}, $((_dt1 - _dt0))s)")
+    echo "---- run-native-deadline-tests: FAILED (exit ${_dst}, $((_dt1 - _dt0))s) ----" >&2
+  else
+    STAGE_RESULTS+=("run-native-deadline-tests: ok ($((_dt1 - _dt0))s)")
+    echo "---- run-native-deadline-tests: ok ($((_dt1 - _dt0))s) ----"
+  fi
+else
+  run_stage check-cxx-style ./scripts/check-cxx-style.sh
+  run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  run_xcodebuild_action test "xcodebuild test"
+  fail_fast_exit
+fi
+
+print_summary
+
+if [[ "$STAGE_FAILED" -ne 0 ]]; then
+  exit 1
+fi
+exit 0

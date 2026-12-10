@@ -1,0 +1,63 @@
+name: Test
+
+# Manual only — macos-15 minutes are out of budget for push/PR runs.
+# Local proof remains `./scripts/test.sh` (and an Xcode Debug run of Quantap).
+# Run this workflow from the Actions tab when you intentionally want a hosted pass.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quantap-tests:
+    name: QuantapTests
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch base for the file-cap ratchet
+        run: git fetch --depth=1 origin "${{ github.base_ref || 'main' }}"
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Run Quantap scheme tests
+        env:
+          # `runner` is not available in job-level env; step env can read it.
+          RESULT_BUNDLE: ${{ runner.temp }}/QuantapTests.xcresult
+          FILESPLIT_BASE: origin/${{ github.base_ref || 'main' }}
+        run: ./scripts/test.sh
+      - name: Upload xcresult
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuantapTests.xcresult
+          path: ${{ runner.temp }}/QuantapTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  periphery-report:
+    name: Periphery report
+    runs-on: macos-15
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Periphery
+        continue-on-error: true
+        run: brew install periphery || brew install peripheryapp/periphery/periphery || true
+      - name: Scan (report only)
+        env:
+          PERIPHERY_REPORT: ${{ runner.temp }}/periphery-report.txt
+        run: ./scripts/periphery-report.sh
+      - name: Upload Periphery report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: periphery-report
+          path: ${{ runner.temp }}/periphery-report.txt
+          if-no-files-found: ignore
+          retention-days: 7

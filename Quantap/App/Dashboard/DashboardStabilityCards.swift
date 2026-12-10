@@ -1,0 +1,268 @@
+import AppKit
+import QuantapCore
+import SwiftUI
+
+enum HopCardSlot: String, CaseIterable, Hashable {
+    case music
+    case tap
+    case dsp
+    case httpTx
+    case httpRx
+    case dac
+
+    var doorSlot: Int32 {
+        switch self {
+        case .music: Int32(quantapHopCardSlotMusic.rawValue)
+        case .tap: Int32(quantapHopCardSlotTap.rawValue)
+        case .dsp: Int32(quantapHopCardSlotDSP.rawValue)
+        case .httpTx: Int32(quantapHopCardSlotHTTPTx.rawValue)
+        case .httpRx: Int32(quantapHopCardSlotHTTPRx.rawValue)
+        case .dac: Int32(quantapHopCardSlotDAC.rawValue)
+        }
+    }
+
+    static func decode(_ raw: [String]?) -> Set<HopCardSlot> {
+        guard let raw else { return [] }
+        return Set(raw.compactMap(HopCardSlot.init(rawValue:)))
+    }
+
+    static func encode(_ slots: Set<HopCardSlot>) -> [String] {
+        slots.map(\.rawValue).sorted()
+    }
+}
+
+enum HopCardSlice {
+    static let width: CGFloat = 36
+    static let hideHelp = "Hide card"
+    static let showHelp = "Show card"
+
+    static func groupWeight(shown: Int, collapsed: Int) -> CGFloat {
+        CGFloat(quantap_hop_card_group_weight(Int32(shown), Int32(collapsed)))
+    }
+}
+
+enum StageCardRowLayout {
+    static func columnWidths(
+        totalWidth: CGFloat,
+        spacing: CGFloat,
+        weights: [CGFloat],
+        hugIdeals: [CGFloat]
+    ) -> [CGFloat] {
+        let count = weights.count
+        guard count > 0 else { return [] }
+        precondition(hugIdeals.count == count)
+        let weightVals = weights.map { Double($0) }
+        let hugVals = hugIdeals.map { Double($0) }
+        var out = [Double](repeating: 0, count: count)
+        let ok = weightVals.withUnsafeBufferPointer { weightBuf in
+            hugVals.withUnsafeBufferPointer { hugBuf in
+                out.withUnsafeMutableBufferPointer { outBuf in
+                    quantap_stage_card_row_column_widths(
+                        Double(totalWidth),
+                        Double(spacing),
+                        weightBuf.baseAddress,
+                        hugBuf.baseAddress,
+                        Int32(count),
+                        outBuf.baseAddress
+                    )
+                }
+            }
+        }
+        guard ok == 1 else { return [] }
+        return out.map { CGFloat($0) }
+    }
+}
+
+enum HopCardOverflow {
+    static func hideMask(
+        totalWidth: CGFloat,
+        present: Set<HopCardSlot>,
+        userCollapsed: Set<HopCardSlot>,
+        musicHugWidth: CGFloat
+    ) -> Set<HopCardSlot> {
+        var presentMask: Int32 = 0
+        var userMask: Int32 = 0
+        for slot in HopCardSlot.allCases {
+            let bit = Int32(1) << slot.doorSlot
+            if present.contains(slot) { presentMask |= bit }
+            if userCollapsed.contains(slot) { userMask |= bit }
+        }
+        let hide = quantap_hop_card_overflow_hide_mask(Double(totalWidth), presentMask, userMask, Double(musicHugWidth))
+        return Set(HopCardSlot.allCases.filter { hide & (Int32(1) << $0.doorSlot) != 0 })
+    }
+}
+
+enum StageCardHeaderTrail {
+    static let spacing: CGFloat = 6
+
+    enum Kind: String, Equatable, CaseIterable {
+        case rateOrigin
+        case extra
+        case status
+
+        var sortIndex: Int {
+            switch self {
+            case .rateOrigin: 0
+            case .extra: 1
+            case .status: 2
+            }
+        }
+    }
+
+    enum Item: Equatable, Identifiable {
+        case rateOrigin(String)
+        case extra(String)
+        case status(String)
+
+        var id: Kind {
+            switch self {
+            case .rateOrigin: .rateOrigin
+            case .extra: .extra
+            case .status: .status
+            }
+        }
+
+        var kind: Kind {
+            id
+        }
+    }
+
+    static func showsRateOrigin(_ origin: String?) -> Bool {
+        nonBlank(origin)
+    }
+
+    static func showsExtra(_ extra: String?) -> Bool {
+        nonBlank(extra)
+    }
+
+    static func showsStatus(_ status: String) -> Bool {
+        nonBlank(status)
+    }
+
+    private static func nonBlank(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func items(rateOrigin: String? = nil, extra: String?, status: String) -> [Item] {
+        var out: [Item] = []
+        if let rateOrigin, nonBlank(rateOrigin) { out.append(.rateOrigin(rateOrigin)) }
+        if let extra, nonBlank(extra) { out.append(.extra(extra)) }
+        if nonBlank(status) { out.append(.status(status)) }
+        return out
+    }
+}
+
+struct DashboardSectionNotice: Equatable {
+    var text: String
+    var symbol: String = "info.circle"
+    var urgent: Bool = false
+}
+
+enum DashboardReserve {
+    static let noticeMinHeight: CGFloat = 22
+    static let sessionLogListHeight: CGFloat = 180
+    static let sessionEventCap = 80
+    static let bitExactBannerMinHeight: CGFloat = 14
+    static let captionLineMinHeight: CGFloat = 14
+}
+
+enum NewestFirstLog {
+    static func prepend<Element>(_ item: Element, onto items: [Element], cap: Int) -> [Element] {
+        guard cap > 0 else { return [] }
+        var next = items
+        next.insert(item, at: 0)
+        if next.count > cap {
+            next.removeLast(next.count - cap)
+        }
+        return next
+    }
+}
+
+enum RemoteRendererRowDetail {
+    static func line(selected: Bool, capsSummary: String, profileSummary: String?) -> String? {
+        if selected {
+            let caps = capsSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+            return caps.isEmpty ? nil : caps
+        }
+        guard let profile = profileSummary?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !profile.isEmpty else { return nil }
+        return profile
+    }
+}
+
+enum OutputVolumePathCaption {
+    static func line(
+        usesHardwareVolume: Bool,
+        kind: HALHardwareVolumeKind,
+        client: DACHALClientKind,
+        integerDeclined: Bool
+    ) -> String {
+        if usesHardwareVolume {
+            switch kind {
+            case .usbDAC:
+                if client.isInteger {
+                    return "Integer AUHAL · USB DAC chip"
+                }
+                if integerDeclined {
+                    return "Float AUHAL fallback · USB DAC chip"
+                }
+                return "PCM bit-perfect · USB DAC chip"
+            case .builtin:
+                return builtinOrDevice(
+                    client: client,
+                    integerDeclined: integerDeclined,
+                    integer: "Integer AUHAL · Mac speaker codec/amp",
+                    declined: "Float AUHAL · Mac speaker codec/amp — integer declined",
+                    float: "Float AUHAL · Mac speaker codec/amp"
+                )
+            case .device:
+                return builtinOrDevice(
+                    client: client,
+                    integerDeclined: integerDeclined,
+                    integer: "Integer AUHAL · device HAL volume",
+                    declined: "Float AUHAL · device HAL volume — integer declined",
+                    float: "Float AUHAL · device HAL volume"
+                )
+            case .none:
+                return "Device volume"
+            }
+        }
+        switch kind {
+        case .usbDAC: return "Quantap PCM gain · USB chip held at full scale"
+        case .builtin: return "Quantap PCM gain · built-in codec held at full scale"
+        case .device: return "Quantap PCM gain · HAL volume held at full scale"
+        case .none: return "Quantap PCM gain"
+        }
+    }
+
+    private static func builtinOrDevice(
+        client: DACHALClientKind,
+        integerDeclined: Bool,
+        integer: String,
+        declined: String,
+        float: String
+    ) -> String {
+        if client.isInteger { return integer }
+        if integerDeclined || client == .float32Declined { return declined }
+        return float
+    }
+}
+
+enum HopWordChrome {
+    static func color(_ width: HopWidth) -> Color {
+        if width.isIntegerWord { return .green }
+        if width.isFloat { return .orange }
+        return .primary
+    }
+}
+
+enum ListenButtonTitle {
+    static let start = "Start"
+    static let stop = "Stop"
+    static let all = [start, stop]
+
+    static func title(streaming: Bool) -> String {
+        streaming ? stop : start
+    }
+}

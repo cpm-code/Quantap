@@ -1,0 +1,471 @@
+#include "Control.h"
+#include "DACControl.h"
+#include "DSPBlock.h"
+#include "DSPBlockInternal.hpp"
+#include "NativeTestAssert.hpp"
+#include "SourceToSink.h"
+#include "SourceToSinkInternal.hpp"
+#include "SourceToSinkAB.hpp"
+#include "GridHuntListen.h"
+
+#include <cstring>
+
+#include "Control.h"
+#include "DACControl.h"
+#include "DSPBlock.h"
+#include "DSPBlockInternal.hpp"
+#include "NativeTestAssert.hpp"
+#include "SourceToSink.h"
+#include "SourceToSinkInternal.hpp"
+#include "SourceToSinkAB.hpp"
+#include "GridHuntListen.h"
+
+#include <cstring>
+
+namespace SourceToSinkLiveRunPolicyTestsSupport {
+using quantap::sourcesink::Slot;
+
+inline void setDSPSlot(Slot& slot, int32_t pick, int32_t ceiling) {
+    slot.settings.dspOn = 1;
+    slot.settings.multiplier = 2;
+    slot.settings.endpointBits = 16;
+    slot.settings.dspOutputBits = pick;
+    slot.settings.dspOutputCeilingBits = ceiling;
+    slot.facts.confirmBits = 24;
+}
+
+} // namespace SourceToSinkLiveRunPolicyTestsSupport
+
+#include "DACDeadline.h"
+#include "TapPath.h"
+
+namespace {
+using namespace SourceToSinkLiveRunPolicyTestsSupport;
+
+using quantap::sourcesink::Slot;
+
+double runCeilingDb(const QuantapDSPRun* run) {
+    const uint64_t bits = run->ceilingBits.load(std::memory_order_acquire);
+    double db = 0;
+    std::memcpy(&db, &bits, sizeof(db));
+    return db;
+}
+
+void stageLive(double ceilingDb, int32_t solo) {
+    QuantapSourceToSinkLiveRun live{};
+    live.limitCeilingDb = ceilingDb;
+    live.soloDelta = solo;
+    quantap_source_to_sink_stage_dsp_kernel(nullptr, live);
+}
+
+void testUnstagedCeilingIsMinusOne() {
+    const Slot slot{};
+    QUANTAP_NATIVE_EXPECT_DBL(quantap::sourcesink::liveCeilingDb(&slot), -1.0);
+}
+
+void testLiveRunTakesStagedCeilingAndSolo() {
+    Slot slot{};
+    stageLive(-0.3, 1);
+    quantap::sourcesink::applyStagedDSPSettings(&slot);
+    QUANTAP_NATIVE_EXPECT_DBL(quantap::sourcesink::liveCeilingDb(&slot), -0.3);
+    quantap::sourcesink::halApplyLiveRunCommands(&slot);
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    slot.hal.dspRun = run;
+    quantap::sourcesink::halApplyLiveRunCommands(&slot);
+    QUANTAP_NATIVE_EXPECT_DBL(runCeilingDb(run), -0.3);
+    QUANTAP_NATIVE_EXPECT_EQ(run->solo.load(std::memory_order_acquire), 1);
+    const uint64_t epoch = run->ceilingEpoch.load(std::memory_order_acquire);
+    stageLive(-0.05, 0);
+    quantap::sourcesink::applyStagedDSPSettings(&slot);
+    quantap::sourcesink::halApplyLiveRunCommands(&slot);
+    QUANTAP_NATIVE_EXPECT_DBL(runCeilingDb(run), -0.05);
+    QUANTAP_NATIVE_EXPECT_EQ(run->solo.load(std::memory_order_acquire), 0);
+    QUANTAP_NATIVE_EXPECT(run->ceilingEpoch.load(std::memory_order_acquire) > epoch);
+    slot.hal.dspRun = nullptr;
+    quantap_dsp_run_destroy(run);
+    stageLive(-1.0, 0);
+}
+
+quantap::sourcesink::DSPWidths widthsFor(int32_t pick, int32_t ceiling) {
+    Slot slot{};
+    setDSPSlot(slot, pick, ceiling);
+    return quantap::sourcesink::dspWidths(&slot);
+}
+
+void testOutputPickClampedToCeiling() {
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(0, 32).emitBits, 32);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(24, 32).emitBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(32, 32).emitBits, 32);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(32, 24).emitBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(0, 24).emitBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(0, 0).rendererMax, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(widthsFor(32, 0).emitBits, 24);
+}
+
+void testOutputPickChangeNeedsRebuild() {
+    Slot slot{};
+    setDSPSlot(slot, 24, 32);
+    slot.parkHz = kPCMRate44100;
+    slot.hal.dspRun = &slot;
+    slot.hal.dspMultiplier = 2;
+    slot.hal.dspParkHz = kPCMRate44100;
+    const quantap::sourcesink::DSPWidths built = quantap::sourcesink::dspWidths(&slot);
+    slot.hal.dspEmitBits = built.emitBits;
+    slot.hal.dspRingBpf = built.ringBpf;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halDSPNeedsConfigure(&slot), 0);
+    slot.settings.dspOutputBits = 32;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halDSPNeedsConfigure(&slot), 1);
+    slot.hal.dspRun = nullptr;
+}
+
+void testListenGainFollowsSoftwareVolume() {
+    Slot slot{};
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(quantap::sourcesink::halVolumeGain(&slot)), 1.0);
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    slot.control = control;
+    quantap_control_dac_bind(control, nullptr, 0);
+    quantap_control_pump(control, UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(quantap::sourcesink::halVolumeGain(&slot)), 1.0);
+    QuantapDACVolumeRequest req{};
+    req.mode = quantapDACVolumeSoftware;
+    req.pcmGain = 0.25f;
+    req.scalar = 0.5f;
+    quantap_control_dac_set_volume(control, &req);
+    quantap_control_pump(control, UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(quantap::sourcesink::halVolumeGain(&slot)), 0.25);
+    quantap_control_dac_snap_gain(control, 0.f);
+    quantap_control_pump(control, UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(quantap::sourcesink::halVolumeGain(&slot)), 0.25);
+    slot.control = nullptr;
+    quantap_control_destroy(control);
+}
+
+void testExhaustedHuntResweepsOnlyWithAudio() {
+    using quantap::sourcesink::halHuntResweepHz;
+    QuantapGridHuntDecision d{};
+    d.action = quantapGridHuntActionStep;
+    d.nextHz = 0;
+    d.candidateHz = 96000;
+    d.musicIO = 1;
+    QUANTAP_NATIVE_EXPECT_DBL(halHuntResweepHz(d), kPCMRate44100);
+    d.candidateHz = kPCMRate44100;
+    QUANTAP_NATIVE_EXPECT_DBL(halHuntResweepHz(d), kPCMRate48000);
+    d.silent = 1;
+    QUANTAP_NATIVE_EXPECT_DBL(halHuntResweepHz(d), 0.0);
+    d.silent = 0;
+    d.musicIO = 0;
+    QUANTAP_NATIVE_EXPECT_DBL(halHuntResweepHz(d), 0.0);
+    Slot slot{};
+    auto* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    quantap_grid_hunt_arm(hunt, quantapGridHuntStateHunting, kPCMRate44100, kPCMRate44100, 0x3f, 1, 1, 24);
+    quantap::sourcesink::halHuntWaitAudioKick(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_armed(hunt), 1);
+    slot.huntWaitAudio.store(1);
+    quantap::sourcesink::halHuntWaitAudioKick(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_armed(hunt), 0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+}
+
+} // namespace
+
+void testFilterOnlyRebuildKeepsAU() {
+    Slot slot{};
+    setDSPSlot(slot, 24, 32);
+    slot.parkHz = kPCMRate44100;
+    const auto widths = quantap::sourcesink::dspWidths(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
+    slot.hal.dspRun = &slot;
+    slot.hal.unit = &slot;
+    slot.hal.unitRunning = 1;
+    slot.hal.dspParkHz = kPCMRate44100;
+    slot.hal.dspMultiplier = 2;
+    slot.hal.dspEmitBits = widths.emitBits;
+    slot.hal.dspRingBpf = widths.ringBpf;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), true);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 4, widths), false);
+    slot.hal.dspEmitBits = 32;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
+    slot.hal.dspEmitBits = widths.emitBits;
+    slot.parkHz = kPCMRate48000;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
+    slot.parkHz = kPCMRate44100;
+    slot.hal.unitRunning = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
+}
+
+void testABLaneBOnlyForDualInterpolatorOrPEQOff() {
+    QuantapSourceToSinkLiveRun live{};
+    live.abOutput = quantapDSPABOutputDual;
+    live.abKind = quantapDSPABKindDSP;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), true);
+    live.abKind = quantapDSPABKindPEQOff;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), true);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abCompareToneBypass(live), true);
+    live.abKind = quantapDSPABKindPEQCurve;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), false);
+    live.abOutput = quantapDSPABOutputHold;
+    live.abKind = quantapDSPABKindDSP;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), false);
+}
+
+int runSourceToSinkLiveRunPolicyTestsMore();
+
+int runSourceToSinkLiveRunPolicyTests() {
+    const int before = quantap::native_test::failureCount();
+    testUnstagedCeilingIsMinusOne();
+    testLiveRunTakesStagedCeilingAndSolo();
+    testOutputPickClampedToCeiling();
+    testOutputPickChangeNeedsRebuild();
+    testListenGainFollowsSoftwareVolume();
+    testFilterOnlyRebuildKeepsAU();
+    testABLaneBOnlyForDualInterpolatorOrPEQOff();
+    testExhaustedHuntResweepsOnlyWithAudio();
+    if (runSourceToSinkLiveRunPolicyTestsMore() != 0) return 1;
+    return quantap::native_test::failureCount() - before;
+}
+
+namespace more_section {
+
+namespace {
+using namespace SourceToSinkLiveRunPolicyTestsSupport;
+using quantap::sourcesink::Slot;
+
+void testABCompareSnapRunsAtLiveLAndBlock() {
+    Slot slot{};
+    setDSPSlot(slot, 24, 32);
+    slot.dspLive.abKind = quantapDSPABKindDSP;
+    slot.dspLive.compare.filterLength = 4096;
+    slot.dspLive.compare.multiplier = 16;
+    slot.dspLive.compare.blockFrames = 7;
+    slot.dspLive.compare.phase = 1;
+    const auto live = quantap::sourcesink::wantedDSPKernelSnap(&slot);
+    const auto b = quantap::sourcesink::abCompareSnap(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(b.multiplier, live.multiplier);
+    QUANTAP_NATIVE_EXPECT_EQ(b.blockFrames, live.blockFrames);
+    QUANTAP_NATIVE_EXPECT_EQ(b.phase, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(b.filterLength, quantap_dsp_sinc_tap_length_clamp(4096));
+    QuantapSourceToSinkLiveRun other = slot.dspLive;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abSameCompare(slot.dspLive, other), true);
+    other.compare.filterLength = 8192;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abSameCompare(slot.dspLive, other), false);
+    slot.dspLive.abKind = quantapDSPABKindPEQOff;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abCompareSnap(&slot).filterLength, live.filterLength);
+}
+
+void testABAlignPadsTheShorterLaneB() {
+    const auto align = quantap::sourcesink::abAlign(4000, 1000, 2, 64, 64);
+    QUANTAP_NATIVE_EXPECT_EQ(align.padB, 1500);
+    QUANTAP_NATIVE_EXPECT_EQ(align.needTapFrames, 2064);
+    const auto longer = quantap::sourcesink::abAlign(1000, 4000, 2, 0, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(longer.padB, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(longer.needTapFrames, 2000);
+}
+
+void testSpectrumReadWithoutTapPathIsEmpty() {
+    float buf[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+    double rate = -1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_read_spectrum(nullptr, buf, 4, &rate), 0);
+    uint32_t armedOff = 0;
+    uint32_t armedOn = 1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_spectrum_feed_is_due(nullptr), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_spectrum_feed_is_due(&armedOff), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_spectrum_feed_is_due(&armedOn), 1);
+    QUANTAP_NATIVE_EXPECT_DBL(rate, 0.0);
+}
+
+void testDSPSpectrumDrainWithoutRunIsEmpty() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_ring_fill_source_to_sink_dsp(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr), 0);
+    QuantapSpectrumRing* ring = quantap_spectrum_ring_create(1024, 512);
+    int32_t lanes = -1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_ring_fill_source_to_sink_dsp(ring, ring, nullptr, nullptr, nullptr, &lanes), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(lanes, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_ring_published_count(ring), uint64_t{0});
+    quantap_spectrum_ring_destroy(ring);
+}
+
+void testMidPlayRebuildResumesIngest() {
+    Slot slot{};
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    slot.hal.dspRun = run;
+    quantap_dsp_run_set_ingest(run, 0);
+    QuantapDSPRunPipelineDiag diag{};
+    const auto ingestOn = [&] {
+        quantap_dsp_run_pipeline_diag(run, &diag);
+        return diag.ingestOn;
+    };
+    QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 0);
+    slot.playing = 1;
+    slot.job = quantap::sourcesink::Job::kStart;
+    quantap::sourcesink::halReopenEgress(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 0);
+    slot.job = quantap::sourcesink::Job::kMonitor;
+    quantap::sourcesink::halReopenEgress(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 1);
+    slot.hal.dspRun = nullptr;
+    quantap_dsp_run_destroy(run);
+}
+
+void testLiveGraphPeakIndexTracksAutoMultiplierAndConfiguresHoldDelay() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_live_graph_peak_index(nullptr), 0);
+    QuantapToneEQ* tone = quantap_tone_eq_create(kPCMRate44100, 0);
+    QUANTAP_NATIVE_EXPECT(tone != nullptr);
+    if (tone == nullptr) return;
+    QuantapLivePipelineKernelSnap snap{};
+    snap.phase = quantapDSPPhaseLinear;
+    snap.filterLength = 16384;
+    snap.multiplier = 16;
+    snap.blockFrames = 512;
+    QuantapDSPLiveGraph* graph = nullptr;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_live_open(&snap, tone, kPCMRate44100, 0, 1, -0.1, 1, &graph), 1);
+    const int peak = quantap_dsp_live_graph_peak_index(graph);
+    QUANTAP_NATIVE_EXPECT_EQ(peak, 8191);
+
+    // halApplyAB sets dspHoldDelay from live graph peakIndex + limiter look-ahead even when holdPeak is 0.
+    Slot slot{};
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    slot.hal.dspRun = run;
+    slot.hal.dspGraph = graph;
+    slot.hal.dspMultiplier = 16;
+    slot.hal.dspHoldDelay = -1;
+    slot.dspLive.holdPeak = 0;
+    quantap::sourcesink::halApplyAB(&slot);
+    const int look = quantap_dsp_live_graph_look_ahead_tap_frames(graph);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.dspHoldDelay, peak / 16 + look);
+
+    slot.hal.dspRun = nullptr;
+    slot.hal.dspGraph = nullptr;
+    quantap_dsp_run_destroy(run);
+    quantap_dsp_live_graph_destroy(graph);
+    quantap_tone_eq_destroy(tone);
+
+    quantap_control_nudge_main(nullptr);
+    QuantapControl* virtualControl =
+        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    quantap_control_nudge_main(virtualControl);
+    quantap_control_destroy(virtualControl);
+    QuantapControl* steadyNoNotify =
+        quantap_control_create(quantapControlModeManual, quantapControlClockSteady);
+    quantap_control_nudge_main(steadyNoNotify);
+    quantap_control_destroy(steadyNoNotify);
+}
+
+void testDSPChromeRingPreservesStrictFIFOOnInterleavedTake() {
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    QUANTAP_NATIVE_EXPECT(run != nullptr);
+    if (run == nullptr) return;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(nullptr, nullptr, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0), 0);
+    for (int i = 0; i < QuantapDSPRun::kChromeSlots; ++i) {
+        run->slots[i].outL.assign(4, 0.0);
+        run->slots[i].outR.assign(4, 0.0);
+        run->slots[i].packed.assign(32, 0);
+    }
+    auto pushStamp = [&](uint64_t stamp) {
+        const uint32_t w = run->chromeWrite.load(std::memory_order_relaxed);
+        const uint32_t r = run->chromeRead.load(std::memory_order_acquire);
+        if (w - r >= (uint32_t)QuantapDSPRun::kChromeSlots) return;
+        auto& s = run->slots[w % (uint32_t)QuantapDSPRun::kChromeSlots];
+        s.view = {};
+        s.view.outFrames = 4;
+        s.view.outputBits = 32;
+        s.view.tapFrames = stamp;
+        run->chromeWrite.store(w + 1, std::memory_order_release);
+    };
+    double outL[4]{};
+    double outR[4]{};
+    uint8_t packed[32]{};
+    QuantapDSPChrome got{};
+    pushStamp(100);
+    pushStamp(200);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{100});
+    pushStamp(300);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{200});
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{300});
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 0);
+    quantap_dsp_run_destroy(run);
+}
+
+void testEgressStaysSilentUntilHoldDelay() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(0, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(0, -1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(0, 512), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(511, 512), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(512, 512), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_egress_silent_until_hold(1024, 512), 0);
+}
+
+void testRestorePlaybackGainUsesSoftwareEquivalent() {
+    Slot slot{};
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QUANTAP_NATIVE_EXPECT(control != nullptr && deadline != nullptr);
+    slot.control = control;
+    slot.hal.deadline = deadline;
+    quantap_control_dac_bind(control, deadline, 50);
+    quantap_control_pump(control, UINT32_MAX);
+    QuantapDACVolumeRequest hw{};
+    hw.mode = quantapDACVolumeHardware;
+    hw.pcmGain = 0.25f;
+    hw.scalar = 0.25f;
+    hw.rangeLoDb = -60.f;
+    hw.rangeHiDb = 0.f;
+    hw.stages = 1;
+    (void)quantap_control_dac_set_volume(control, &hw);
+    quantap_control_pump(control, UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(quantap::sourcesink::halVolumeGain(&slot)), 1.0);
+    quantap_dac_deadline_snap_gain(deadline, 1.f);
+    quantap::sourcesink::halRestorePlaybackGain(&slot, "test-reopen");
+    int accepting = 0;
+    float posted = -1.f;
+    quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
+    QUANTAP_NATIVE_EXPECT(posted > 0.24f);
+    QUANTAP_NATIVE_EXPECT(posted < 0.26f);
+
+    QuantapDACVolumeRequest sw{};
+    sw.mode = quantapDACVolumeSoftware;
+    sw.pcmGain = 0.2f;
+    sw.scalar = 0.2f;
+    (void)quantap_control_dac_set_volume(control, &sw);
+    quantap_control_pump(control, UINT32_MAX);
+    quantap_dac_deadline_snap_gain(deadline, 1.f);
+    quantap::sourcesink::halRestorePlaybackGain(&slot, "test-reopen-sw");
+    posted = -1.f;
+    quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
+    QUANTAP_NATIVE_EXPECT(posted > 0.19f);
+    QUANTAP_NATIVE_EXPECT(posted < 0.21f);
+
+    slot.control = nullptr;
+    slot.hal.deadline = nullptr;
+    quantap_control_destroy(control);
+    quantap_dac_deadline_destroy(deadline);
+}
+
+} // namespace
+
+int runSourceToSinkLiveRunPolicyTestsMore() {
+    const int start = quantap::native_test::failureCount();
+    testABCompareSnapRunsAtLiveLAndBlock();
+    testABAlignPadsTheShorterLaneB();
+    testSpectrumReadWithoutTapPathIsEmpty();
+    testDSPSpectrumDrainWithoutRunIsEmpty();
+    testMidPlayRebuildResumesIngest();
+    testLiveGraphPeakIndexTracksAutoMultiplierAndConfiguresHoldDelay();
+    testDSPChromeRingPreservesStrictFIFOOnInterleavedTake();
+    testEgressStaysSilentUntilHoldDelay();
+    testRestorePlaybackGainUsesSoftwareEquivalent();
+    return quantap::native_test::failureCount() - start;
+}
+
+} // namespace more_section
+
+int runSourceToSinkLiveRunPolicyTestsMore() { return more_section::runSourceToSinkLiveRunPolicyTestsMore(); }

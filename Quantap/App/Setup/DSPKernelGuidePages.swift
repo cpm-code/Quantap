@@ -1,0 +1,306 @@
+import Foundation
+
+struct DSPKernelGuidePage {
+    var title: String
+    var familyLabel: String
+    var what: String
+    var delay: String
+    var delayVsMusic: String
+    var preRing: String
+    var postRing: String
+    var frequency: String
+    var when: String
+    var down: String
+    var irCaption: String
+}
+
+enum DSPKernelGuidePages {
+    static let fallback = DSPKernelGuidePage(
+        title: "Kernel", familyLabel: "", what: "", delay: "", delayVsMusic: "",
+        preRing: "", postRing: "", frequency: "", when: "", down: "", irCaption: ""
+    )
+
+    static let phase: [DSPPhase: DSPKernelGuidePage] = [
+        .linear: DSPKernelGuidePage(
+            title: "Linear-phase",
+            familyLabel: "Same |H| as the brick-wall sinc",
+            what: "Hann-windowed interpolating sinc, cutoff at the original Nyquist. Peak at N/2. Brick-wall anti-imaging with Gibbs ringing on both sides of the peak.",
+            delay: "N/2 output samples — several seconds at 1M taps.",
+            delayVsMusic: "Music plays now; you hear it later. The interpolator waits for the centered tap.",
+            preRing: "Symmetric Gibbs pre-echo: oscillatory energy before the attack (a swish into hits).",
+            postRing: "Matching Gibbs post-echo after the attack. Same envelope as the pre-ring, mirrored.",
+            frequency: "Same |H(f)| as min-phase, intermediate, and passband-linear when Passband is brick-wall. 95/99/90% roll off earlier.",
+            when: "Reference listening, measurements, or when you want constant group delay and do not mind latency.",
+            down: "Seconds of delay at 1M taps. Pre-ring on every hit. Heaviest digital ring of the sinc family.",
+            irCaption: "Centered sinc · pre-echo + post-echo · peak at N/2. Sketch is 129 taps; live default is 1M."
+        ),
+        .passbandLinear: DSPKernelGuidePage(
+            title: "Passband linear",
+            familyLabel: "Same |H| as the brick-wall sinc",
+            what: "Same sinc magnitude. Phase is linear only through the audio-band passband; the stopband is min-phase.",
+            delay: "Between min-phase and linear — far below N/2, not live-with-Music.",
+            delayVsMusic: "Shorter than linear-phase, still a real wait at 1M taps.",
+            preRing: "Less pre-ring than linear (peak sits left of N/2), more than min-phase.",
+            postRing: "Oscillatory post-ring; stopband energy behaves like min-phase.",
+            frequency: "Same |H(f)| as the 1M Hann sinc. Linear phase only in the audio band.",
+            when: "You want in-band linear phase without paying the full N/2 Music delay.",
+            down: "Not the same as linear-phase. Images in the stopband are min-phase. Delay is still not live.",
+            irCaption: "Peak between min-phase and N/2 · same magnitude, mixed phase"
+        ),
+        .intermediate: DSPKernelGuidePage(
+            title: "Intermediate-phase",
+            familyLabel: "Same |H| as the brick-wall sinc",
+            what: "Same sinc magnitude. Default Phase math blends unwrapped min-phase and −τω (SoX-style). Cepstral lifter is an option: same |H|, peak from a quefrency lifter instead of a spectral phase lerp.",
+            delay: "Between min-phase and linear — more delay than min-phase, far below N/2.",
+            delayVsMusic: "Shorter than linear-phase. Still not live-with-Music at 1M taps.",
+            preRing: "Less pre-echo than linear, more than min-phase.",
+            postRing: "Less post-ring pile-up than min-phase, more than linear’s mirror.",
+            frequency: "Same brick-wall |H(f)| as linear and min-phase when Passband is Nyquist.",
+            when: "You want some of linear’s constant delay without the full pre-ring.",
+            down: "Not linear-phase. Not min-phase. Not the hybrid mixer. Passband-linear is a different compromise (linear only in-band).",
+            irCaption: "Peak between min-phase and N/2 · phase blend"
+        ),
+        .minimum: DSPKernelGuidePage(
+            title: "Min-phase",
+            familyLabel: "Same |H| as the brick-wall sinc · default",
+            what: "Same Hann sinc |H(f)|, converted with a real cepstrum so the peak sits at the start. Default Kernel.",
+            delay: "Tracks Music. Peak near t=0 — not N/2.",
+            delayVsMusic: "Playback stays with the Music timeline (plus normal pipeline buffering).",
+            preRing: "Almost none. Energy before the peak is tiny compared with linear-phase.",
+            postRing: "Gibbs energy moves after the attack: oscillatory tail, not a pre-echo.",
+            frequency: "Same brick-wall |H(f)| as linear-phase. Only phase (delay and ring placement) changes.",
+            when: "Live listening. Sharp imaging with attacks that do not swish in early.",
+            down: "Phase is not linear. Post-ring is still Gibbs. Not a ringing-free kernel.",
+            irCaption: "Peak at the start · almost no pre-echo · post-ring tail"
+        ),
+        .maximum: DSPKernelGuidePage(
+            title: "Max-phase",
+            familyLabel: "Same |H| as the brick-wall sinc",
+            what: "Time-reversed min-phase. Same |H(f)|. The peak sits at the end of the kernel, so every Gibbs wiggle happens before the attack. Rarely useful for listening.",
+            delay: "Almost N output samples — worse than linear-phase N/2.",
+            delayVsMusic: "You wait even longer than linear-phase. Not live with Music.",
+            preRing: "Essentially the min-phase post-ring, played backward: a long oscillatory swish into the hit.",
+            postRing: "Almost none after the peak.",
+            frequency: "Same brick-wall |H| as min-phase when Passband is Nyquist.",
+            when: "Measurement curiosity: hear what maximum-phase actually does.",
+            down: "Pre-ring on everything. Longest delay in the picker. Not a listening default.",
+            irCaption: "Peak at the end · pre-ring tail · reversed min-phase"
+        ),
+        .apodizing: DSPKernelGuidePage(
+            title: "Apodizing",
+            familyLabel: "Trades stopband for less ring",
+            what: "Same Hann sinc construction, but cutoff is 90% of original Nyquist, then DC-matched. Still linear-phase and centered.",
+            delay: "N/2 output samples — same multi-second wait as linear-phase at 1M taps.",
+            delayVsMusic: "Same lag as linear-phase. Apodizing does not reduce delay.",
+            preRing: "Still centered Gibbs, but milder. Rolling off the last 10% of Nyquist tames source sinc-ring.",
+            postRing: "Matching milder post-ring. Not ring-free.",
+            frequency: "Not the brick-wall |H|. Earlier transition, weaker near-Nyquist. DC gain is matched only.",
+            when: "Linear-phase listening where you want less source-filter ringing and will accept an earlier cutoff.",
+            down: "Still N/2 delay. Still oscillatory Gibbs. Not the same |H| as the 1M sinc family.",
+            irCaption: "Centered like linear · softer brick wall · still pre + post Gibbs"
+        ),
+        .mainLobe: DSPKernelGuidePage(
+            title: "Main-lobe",
+            familyLabel: "Trades stopband for less ring",
+            what: "Only the first positive sinc lobe, packed at the start. Peak at L−1. No sidelobes, no oscillatory Gibbs. DC-matched.",
+            delay: "About one input sample (peak at L−1) — not N/2.",
+            delayVsMusic: "Stays with Music. You are not waiting on a 1M centered kernel.",
+            preRing: "None oscillatory. A short all-positive bump before the peak, not a Gibbs swish.",
+            postRing: "Positive right half of the lobe, then zeros. Smear, not ringing.",
+            frequency: "No brick wall: images are much softer than the 1M sinc. Same DC gain only.",
+            when: "No oscillatory ring and live delay, if you accept weaker anti-imaging.",
+            down: "Soft imaging. The array is still the selected tap count, so 1M still means a 1M-class FFT.",
+            irCaption: "Positive lobe at the start · no sidelobes · rest of the buffer is zero"
+        ),
+        .gaussian: DSPKernelGuidePage(
+            title: "Gaussian (never-ring)",
+            familyLabel: "Trades stopband for less ring",
+            what: "Causal all-positive Gaussian, peak at t=0, σ = 0.28×L, DC-matched. Every tap is ≥ 0, so the IR cannot oscillate through zero.",
+            delay: "The short bump itself, not N/2. Peak is at tap 0.",
+            delayVsMusic: "Tracks Music. Delay is the Gaussian width, not a centered 1M FIR.",
+            preRing: "None. Causal: nothing before t=0.",
+            postRing: "Smooth positive decay. Smear / loss of tightness, not Gibbs.",
+            frequency: "Softest images of the picker. Not a brick wall. Same DC as linear; |H(f)| is a wide Gaussian.",
+            when: "Never-ring listening when image rejection is secondary to an all-positive kernel.",
+            down: "Weakest anti-imaging. Not bit-perfect. 1M tap length still means a 1M-class FFT.",
+            irCaption: "All taps ≥ 0 · peak at t=0 · smear, never oscillatory ring"
+        ),
+        .hybridBands: DSPKernelGuidePage(
+            title: "Hybrid: bands",
+            familyLabel: "Dual interpolators",
+            what: "Default split is complementary 5 kHz FIR: lows through linear-phase sinc, highs through min-phase. HPSS is an option (harmonic→linear, percussive→min-phase). Min-phase is delayed to the linear peak so the paths do not comb.",
+            delay: "Matches linear-phase: N/2 output samples. Alignment forces the min-phase path to wait.",
+            delayVsMusic: "Same multi-second lag as linear-phase at 1M taps. Band-splitting does not make it live.",
+            preRing: "Bass/mids keep linear-phase pre-ring. Highs are min-phase (almost no pre-ring) after alignment.",
+            postRing: "Lows: symmetric Gibbs. Highs: min-phase post-ring, delayed to the linear peak.",
+            frequency: "Each path still has the brick-wall sinc |H|. Default crossover is complementary at Source rate; HPSS is a 50% hop Hann STFT split (FFT capped at 1024).",
+            when: "Linear-phase fundamentals with min-phase treble, if you can live with linear delay.",
+            down: "You still wait N/2 at 1M taps. Four interpolators run in parallel; wall-clock is about one stereo pass.",
+            irCaption: "Both peaked at N/2. The heavier line is this click (mix delayed to the peak), not a 50/50 mix."
+        ),
+        .hybridTransient: DSPKernelGuidePage(
+            title: "Hybrid: transients",
+            familyLabel: "Dual interpolators",
+            what: "Sustained audio stays linear-phase; detected hits crossfade to aligned min-phase. Mix is linearly interpolated onto the high-rate grid, then delayed by the linear kernel peak so it lands when the interpolators emit the hit. Split can be the envelope detector or HPSS. Structure can share one Source FFT per channel (spectral mix) instead of four interpolators.",
+            delay: "Matches linear-phase. Crossfading to min-phase does not drop the delay line.",
+            delayVsMusic: "Still the linear-phase wait. Transients change ring shape, not latency.",
+            preRing: "Sustained: full linear pre-ring. Hits: pre-ring drops for ~40 ms hold (2 ms attack / 50 ms release).",
+            postRing: "Sustained: symmetric Gibbs. Hits: min-phase tail. Detector warms up 250 ms so startup is not a hit.",
+            frequency: "Both paths are the brick-wall sinc |H|. The mix is time-varying, not a crossover.",
+            when: "Linear-phase on tones, min-phase on attacks — if the detector agrees with what you hear.",
+            down: "You still wait N/2. Mix follows the aligned impulse. Detector errors can still paint the wrong ring on a note.",
+            irCaption: "The heavier line is this click: wait follows linear-phase; the hit leans aligned min-phase."
+        ),
+    ]
+
+    static let control: [DSPKernelGuideTopic: DSPKernelGuidePage] = [
+        .soloDelta: DSPKernelGuidePage(
+            title: "Solo delta",
+            familyLabel: "Diagnostic · not a Kernel",
+            what: "DSP Setup toggle (Hear ring only), not a Kernel case. Outputs linear minus aligned min-phase. You are listening to the ringing difference, not the music.",
+            delay: "Whatever delay the hybrid already paid (linear-phase alignment).",
+            delayVsMusic: "Still aligned to linear-phase. The difference is not a live feed of Music.",
+            preRing: "Dominates the difference: linear’s pre-echo minus near-zero min-phase pre-echo.",
+            postRing: "Residual of linear post-ring minus delayed min-phase post-ring.",
+            frequency: "Not a filter for music. Residual of two brick-wall interpolators with different phase.",
+            when: "Diagnosing what the two phase responses disagree on. Keep it off for listening.",
+            down: "Not music. Easy to mistake for a more detailed kernel. Only available while a hybrid Kernel is selected.",
+            irCaption: "Difference after alignment · diagnostic residue, not a listening kernel"
+        ),
+        .controlQuality: DSPKernelGuidePage(
+            title: "Taps",
+            familyLabel: "Control · not a Kernel",
+            what: "Interpolator FIR length: 16k / 32k / 64k / 128k / 256k / 1M taps (all 2ⁿ). Longer = narrower transition, deeper stopband, more Gibbs, a bigger FFT.",
+            delay: "Linear-phase delay is N/2 of whatever tap count you picked.",
+            delayVsMusic: "Min-phase still tracks Music at 1M; linear-phase waits seconds at 1M, tens of ms at 16k.",
+            preRing: "More taps, longer oscillatory ring (same windowed-sinc shape, narrower transition).",
+            postRing: "Same as pre-ring for linear-phase; min-phase still dumps it after the peak.",
+            frequency: "More taps → narrower transition around the Passband cutoff, deeper stopband for this Hann sinc.",
+            when: "16k if hybrid@1M is sweating. 1M if you want the steepest brick wall this app offers.",
+            down: "1M hybrid is four partitioned interpolators. More taps buy steepness, not a shorter delay for min-phase.",
+            irCaption: ""
+        ),
+        .controlPassband: DSPKernelGuidePage(
+            title: "Passband",
+            familyLabel: "Cutoff · sinc family",
+            what: "How much of the original Nyquist to keep. Brick-wall = 100% (this app’s default sinc |H|). 99% is a little earlier. 95% is the usual gentler cutoff. 90% matches named Apodizing. Applies to linear, passband-linear, intermediate, min, max, and both hybrids.",
+            delay: "Unchanged. Passband is cutoff, not group delay.",
+            delayVsMusic: "Same as the selected Kernel.",
+            preRing: "Lower % → shorter Gibbs (wider transition, less steep).",
+            postRing: "Same trade: less ring, earlier rolloff.",
+            frequency: "Brick-wall vs 95% (sketch at 129 taps).",
+            when: "95% for a bit less ring. Brick-wall if |H| at Nyquist is the point.",
+            down: "95/90% are not the brick-wall |H|. Near-Nyquist source content is attenuated.",
+            irCaption: "Brick-wall vs 95% at 129 taps. Earlier cutoff shortens the Gibbs tail."
+        ),
+        .controlImaging: DSPKernelGuidePage(
+            title: "Allow imaging",
+            familyLabel: "Sinc family",
+            what: "Lets energy above the passband through so the filter can be less steep (shorter echo). Tap count stays fixed, so this only moves the cutoff: 95% + imaging centers the transition between 95% and Nyquist; brick-wall + imaging pushes cutoff 5% past Nyquist (source to 22.05 kHz kept, first image not fully killed).",
+            delay: "Unchanged.",
+            delayVsMusic: "Unchanged.",
+            preRing: "A bit shorter than the same passband with imaging off, because the transition is less steep.",
+            postRing: "Same.",
+            frequency: "95% with no imaging vs 95% plus the first leftover copy.",
+            when: "Upsampling when you want a gentler transition. Never for a path that downsamples (this app does not downsample).",
+            down: "Images just above the old Nyquist leak. Harmless ultrasonics for 44.1→176.4; do not use if you need a hard kill of the first image.",
+            irCaption: "Imaging lets a little of the first spectral copy through so the filter can be less steep."
+        ),
+        .controlMultiplier: DSPKernelGuidePage(
+            title: "Multiplier (target rate)",
+            familyLabel: "Integer L only",
+            what: "Whole-integer L only (2/4/8/16, or Auto to the DAC’s max). 44.1→176.4 is 4×. 44.1→48 is forbidden. Source/mix stay at Music’s native rate; only the HTTP/DAC pipe is upsampled.",
+            delay: "Does not set kernel delay. L changes the interpolator grid and FFT cost (L inverse FFTs per channel).",
+            delayVsMusic: "Unchanged by L for min-phase. Linear-phase delay is N/2 high-rate samples, so higher L is more seconds for the same tap count.",
+            preRing: "Same kernel family; images move with L.",
+            postRing: "Same.",
+            frequency: "Cutoff is always relative to original Nyquist (1/L of the high-rate Nyquist).",
+            when: "Auto unless you want a specific integer multiple the renderer accepts.",
+            down: "No 44.1→48, no HDMI-forced 48 k. This interpolator only does integer L. A non-Music Source on another clock uses PCMRateConverter.",
+            irCaption: ""
+        ),
+        .controlDither: DSPKernelGuidePage(
+            title: "Dither",
+            familyLabel: "Last stage · not a control",
+            what: "Last stage after the interpolator. DSP on: 64-bit convolution quantized to 24- or 32-bit (endpoint 24|32) with high-pass triangular dither plus 1st-order noise shaping (TPDF as Lipshitz / Vanderkooy / Wannamaker concept). DSP off: packed bits, no dither.",
+            delay: "N/A.",
+            delayVsMusic: "N/A.",
+            preRing: "N/A.",
+            postRing: "N/A.",
+            frequency: "N/A.",
+            when: "Nothing to choose. It is on whenever DSP is on. Shaping puts quantization noise into ultrasonics at 4×/8×.",
+            down: "Packed 24- or 32-bit even from 16-bit Source. Not bit-perfect Source Out.",
+            irCaption: ""
+        ),
+        .controlPrototype: DSPKernelGuidePage(
+            title: "Prototype",
+            familyLabel: "Sinc |H| design · default Hann",
+            what: "Hann is the historical interpolating sinc window (goldens lock it). Kaiser/Slepian (β=10) keeps the same cutoff with a deeper stopband. Remez/WLS is Parks–McClellan for N≤1023 and a weighted least-squares IFFT for longer kernels. Applies to the sinc family (not apodizing, main-lobe, or Gaussian).",
+            delay: "Unchanged. Prototype is the window / equiripple design, not group delay.",
+            delayVsMusic: "Same as the selected Kernel.",
+            preRing: "Kaiser/Remez change sidelobe shape; delay placement still follows Kernel.",
+            postRing: "Same.",
+            frequency: "Hann vs Kaiser (sketch at 129 taps). DC gain is matched to Hann.",
+            when: "Kaiser if you want more stopband at the same tap count. Remez if you want equiripple / WLS instead of a window.",
+            down: "Not a claim that Kaiser or Remez sounds better. Hann stays the default so existing measurements stay comparable.",
+            irCaption: "Same cutoff. Kaiser’s stopband is quieter; the sketch is 129 taps."
+        ),
+        .controlPhaseMath: DSPKernelGuidePage(
+            title: "Phase math",
+            familyLabel: "Intermediate only · default SoX lerp",
+            what: "How Intermediate is derived from the same |H|. SoX lerp blends unwrapped min-phase with −τω. Cepstral lifter uses a raised-cosine on anti-causal quefrency (α=0.5). Min-phase is still Kolmogorov / real cepstrum either way.",
+            delay: "Still between min-phase and linear. The two maths put the peak in slightly different places.",
+            delayVsMusic: "Neither is live-with-Music at 1M taps.",
+            preRing: "Both less than linear, more than min-phase. Not the same IR.",
+            postRing: "Same trade, different sample-by-sample IR.",
+            frequency: "Same |H|. SoX lerp vs cepstral lifter.",
+            when: "Intermediate Kernel, if you want the quefrency lifter instead of the spectral phase blend.",
+            down: "Does nothing unless Kernel is Intermediate. α=0 of the lifter is min-phase; this picker is the halfway setting only.",
+            irCaption: "Same |H|. Peak location is the difference (spectral lerp vs quefrency lifter)."
+        ),
+        .controlHybridSplit: DSPKernelGuidePage(
+            title: "Hybrid split",
+            familyLabel: "Hybrids and Transient bandwidth · default 5 kHz / envelope",
+            what: "How the two interpolators are fed. Bands: complementary 5 kHz FIR, or HPSS (harmonic→linear, percussive→min-phase). Transients: |Δx|/slow envelope, or HPSS mix from percussive vs harmonic energy. Dual paths stay delay-aligned.",
+            delay: "Still the linear-phase wait. Split does not drop the alignment delay.",
+            delayVsMusic: "Same as Hybrid: bands / transients.",
+            preRing: "Depends which path the split sends the hit through.",
+            postRing: "Same.",
+            frequency: "Not a third interpolator. HPSS is a 50% hop Hann STFT median split at Source rate. The FFT is capped at 1024 so the 17-hop median is ~0.2 s at 44.1 kHz, not ~0.8 s of one Source-block FFT.",
+            when: "A hybrid Kernel or Transient bandwidth, if the 5 kHz / envelope split is the wrong cut for the music.",
+            down: "HPSS hop is min(block, 1024)/2 with a 17-hop history. Mix is hop energy lerped across the hop. It is not a claim it detects transients better.",
+            irCaption: ""
+        ),
+        .controlConvolve: DSPKernelGuidePage(
+            title: "Structure",
+            familyLabel: "Interpolator realization · default polyphase FFT",
+            what: "Polyphase FFT is the current partitioned overlap-add (one interpolator per path). Spectral mix is only offered with Hybrid: transients — one Source FFT per channel, two kernel delay lines. Halfband cascade and Transient bandwidth are only offered with a single-kernel Kernel. Halfband: log₂ L stages of 2× halfband FIRs; last stage uses the selected taps, earlier stages are 255 taps. Transient bandwidth: two min-phase interpolators (brick-wall on tones, 90% cutoff on transients) mixed by the envelope detector or HPSS.",
+            delay: "Halfband: sum of short linear-phase 2× stages (not min-phase, not N/2 of 1M). Spectral mix: same delay as the hybrid. Transient bandwidth: min-phase — tracks Music.",
+            delayVsMusic: "Min-phase + polyphase still tracks Music. Transient bandwidth tracks Music. Halfband cascade does not — it is a linear-phase 2× chain.",
+            preRing: "Halfband IRs are linear-phase sincs with even taps zeroed (except the center). Transient bandwidth is min-phase on both paths, so pre-ring stays tiny.",
+            postRing: "Brick-wall path: long min-phase Gibbs. 90% path: shorter post-ring. Halfband: matching linear-phase Gibbs on each 2× stage.",
+            frequency: "Transient bandwidth: same prototype; cutoff 1/L vs 0.90/L. Sketch is 129-tap halfband (blue) plus the two min-phase kernels (orange brick, pink 90%).",
+            when: "Transient bandwidth if you want shorter ring on hits without mixing linear-phase and min-phase. Halfband for 2/4/8/16 on a single-kernel Kernel if you want cascaded 2×. Spectral mix only for Hybrid: transients.",
+            down: "The Structure menu only lists combinations that drive the interpolator. None is a quality claim.",
+            irCaption: "Structure choices, not Kernel phase. Halfband is centered; the two min-phase kernels share a peak."
+        ),
+    ]
+
+    static func namedConfigsPage() -> DSPKernelGuidePage {
+        let names = DSPUserConfig.factory.map(\.name)
+        let listed = names.joined(separator: ", ")
+        return DSPKernelGuidePage(
+            title: "Presets",
+            familyLabel: "\(names.count) shipped snapshots plus your saves",
+            what: "The dashboard Presets menu has \(listed) plus names you save. Loading a preset sets DSP on/off, multiplier, taps, Kernel, passband, imaging, prototype, phase math, hybrid split, and structure. Shipped names cannot be overwritten.",
+            delay: "N/A.",
+            delayVsMusic: "N/A.",
+            preRing: "N/A.",
+            postRing: "N/A.",
+            frequency: "N/A.",
+            when: "MQT is the default: hybrid transients, Kaiser, HPSS, spectral mix. Tracks Music is the historical min-phase 1M brick-wall. Transient bandwidth mixes two min-phase cutoffs. Linear-phase is the N/2 reference. 90% min-phase rolls off earlier. Gaussian has no oscillatory ring.",
+            down: "A name is only a snapshot of knobs, not a claim that one preset sounds better.",
+            irCaption: ""
+        )
+    }
+}

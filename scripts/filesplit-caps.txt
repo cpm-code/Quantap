@@ -1,0 +1,12 @@
+# Universal file-length budget for Swift and C/C++ under Quantap/ and QuantapTests/.
+# DEFAULT_CAP 800
+# PRIMARY_DECL_CAP 800
+# TEST_CAP 800
+# Every source must be <= DEFAULT_CAP, except paths listed as PRIMARY_DECL
+# (the primary type declaration that holds instance stored properties /
+# deinit — Swift forbids those in extensions, so they cannot be peeled).
+# PRIMARY_DECL files must be <= PRIMARY_DECL_CAP.
+# Per-file rows are optional shrink-only ceilings <= DEFAULT_CAP.
+# Lock: scripts/check-filesplit-caps.py
+# Peel methods into TypeRole.swift siblings; never peel instance stored props /
+# designated init / deinit off the primary declaration.

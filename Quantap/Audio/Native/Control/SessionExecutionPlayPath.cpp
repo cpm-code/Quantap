@@ -1,0 +1,338 @@
+#include "SessionExecutionPlayPath.h"
+#include "ReadyOutputSession.h"
+#include "MixClockControl.h"
+#include "SessionExecutionControlState.h"
+
+#include "LockFreePCMRingBuffer.h"
+#include "PCMFanoutRT.h"
+#include "DACDeadline.h"
+#include "GridHuntApplyOrchestrator.h"
+#include "GridHuntListen.h"
+#include "GridSessionDoor.h"
+#include "SessionOrchestrationState.h"
+#include "HardLeaveDoor.h"
+#include "KeepLeaveDoor.h"
+#include "MusicPostLockDoor.h"
+#include "QuantapRTLog.h"
+#include "ReclockState.h"
+#include "TrackRateNotify.h"
+#include "TapPath.h"
+#include "TapDepthDoor.h"
+#include "HostPostLockCallbacks.h"
+#include "HostHuntPackCallbacks.h"
+#include "HuntPackEngineLive.h"
+#include "SourceToSink.h"
+#include "PolicyTablesSourceToSink.h"
+#include "PipeModeDoor.h"
+#include "TapSlidingGrid.h"
+
+#include <atomic>
+#include <mutex>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#include "FixedText.hpp"
+
+extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
+    const QuantapSessionExecutionPlayBindings* path);
+
+namespace {
+
+void wipePlayPathUnderBarrier(const QuantapSessionExecutionPlayBindings* bindings) {
+    QuantapPlayPathWipe wipe{};
+    wipe.silenceSlot = 1;
+    if (bindings != nullptr) {
+        wipe.fanout = bindings->fanout;
+        wipe.packRing = bindings->packRing;
+        wipe.httpRing = bindings->httpRing;
+        wipe.rendererRing = static_cast<QuantapPCMRing*>(bindings->rendererRing);
+        wipe.deadline = bindings->deadline;
+    }
+    quantap_source_to_sink_wipe_play_path(&wipe, "play-path wipe");
+}
+
+void deadlineHoldSilent(const QuantapSessionExecutionPlayBindings* bindings) {
+    if (bindings == nullptr || bindings->deadline == nullptr) {
+        return;
+    }
+    quantap_dac_deadline_io_phase_apply_mute_stop(bindings->deadline);
+    quantap_dac_deadline_snap_gain(bindings->deadline, 0.f);
+    quantap_dac_deadline_set_egress_accepting(bindings->deadline, 0);
+    quantap_dac_deadline_reset_preroll(bindings->deadline);
+}
+
+void holdDownstreamPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
+    if (bindings == nullptr) {
+        return;
+    }
+    if (bindings->deadline != nullptr) {
+        quantap_dac_deadline_set_egress_accepting(bindings->deadline, 0);
+    }
+    quantapSessionExecutionDisablePlayPathIngest(bindings);
+    wipePlayPathUnderBarrier(bindings);
+    if (bindings->fanout != nullptr) {
+        quantap_fanout_stop(bindings->fanout);
+    }
+}
+
+void fillHuntStepGateState(
+    const QuantapSessionExecutionPlayBindings* bindings,
+    QuantapSessionExecutionHuntStepGateState* outState) {
+    outState->holdCauseCode = quantapMusicPostLockHoldMixHuntWait;
+    outState->reclockPhaseCode = quantapReclockReclocking;
+    outState->syncLocalDACSilent = 1;
+    if (bindings != nullptr &&
+        quantap_grid_session_owns_lock_rate(bindings->sessionHuntPhase) != 0) {
+        outState->leaveLockRate = 1;
+        outState->gridHuntPhaseCode = quantapTrackRatePhaseHunting;
+    }
+    if (bindings != nullptr &&
+        quantap_sourcesink_execution_is_playing(bindings->isStreaming) != 0) {
+        outState->syncLiveSessionPhase = 1;
+    } else if (bindings != nullptr && bindings->captureRunning != 0) {
+        outState->sessionPreparing = 1;
+    }
+}
+
+std::mutex gPlayPathMu;
+std::vector<QuantapSessionExecutionPlayBindings> gPlayPathStack;
+std::atomic<int32_t> gPlayPathHoldCount{0};
+
+void* playPathOwnerKey(const QuantapSessionExecutionPlayBindings& b) {
+    return b.hostSession != nullptr ? b.hostSession : b.engineCtx;
+}
+
+template <typename Fn>
+auto withPublishedPlayPath(Fn&& fn, typename std::invoke_result<Fn, const QuantapSessionExecutionPlayBindings&>::type fallback) {
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    if (gPlayPathStack.empty()) {
+        return fallback;
+    }
+    return fn(gPlayPathStack.back());
+}
+
+int playPathUsable(const QuantapSessionExecutionPlayBindings* bindings) {
+    if (bindings == nullptr) return 0;
+    return (bindings->deadline != nullptr || bindings->fanout != nullptr || bindings->control != nullptr ||
+            bindings->engineCtx != nullptr || bindings->reclockBox != nullptr || bindings->hostSession != nullptr)
+               ? 1
+               : 0;
+}
+
+void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    if (playPathUsable(bindings) == 0) {
+        gPlayPathStack.clear();
+        quantap_source_to_sink_disarm_http_feed();
+        quantap_hunt_pack_engine_live_clear_pointers();
+        return;
+    }
+    void* owner = playPathOwnerKey(*bindings);
+    for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end(); ++it) {
+        if (playPathOwnerKey(*it) == owner) {
+            gPlayPathStack.erase(it);
+            break;
+        }
+    }
+    gPlayPathStack.push_back(*bindings);
+    quantap_source_to_sink_arm_http_feed_from_path(&gPlayPathStack.back());
+}
+
+void clearPlayPath() {
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    gPlayPathStack.clear();
+    quantap_source_to_sink_disarm_http_feed();
+    quantap_hunt_pack_engine_live_clear_pointers();
+}
+
+void clearPlayPathOwner(void* owner) {
+    if (owner == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    bool removed = false;
+    for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end();) {
+        if (playPathOwnerKey(*it) == owner) {
+            it = gPlayPathStack.erase(it);
+            removed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (!removed) {
+        return;
+    }
+    if (!gPlayPathStack.empty()) {
+        quantap_source_to_sink_arm_http_feed_from_path(&gPlayPathStack.back());
+    } else {
+        quantap_source_to_sink_disarm_http_feed();
+        quantap_hunt_pack_engine_live_clear_pointers();
+    }
+}
+
+int holdPublishedPlayPath() {
+    QuantapSessionExecutionPlayBindings copy{};
+    {
+        std::lock_guard<std::mutex> lock(gPlayPathMu);
+        if (gPlayPathStack.empty()) return 0;
+        copy = gPlayPathStack.back();
+    }
+    holdDownstreamPlayPath(&copy);
+    gPlayPathHoldCount.fetch_add(1, std::memory_order_relaxed);
+    return 1;
+}
+
+void* publishedEngineCtx() {
+    return withPublishedPlayPath(
+        [](const QuantapSessionExecutionPlayBindings& p) { return p.engineCtx; },
+        static_cast<void*>(nullptr));
+}
+
+void publishEngineHuntSensors() {
+    struct Target {
+        void* ctx = nullptr;
+        void (*fn)(void*) = nullptr;
+    };
+    const Target target = withPublishedPlayPath(
+        [](const QuantapSessionExecutionPlayBindings& p) {
+            return Target{p.engineCtx, p.publishHuntSensors};
+        },
+        Target{});
+    if (target.ctx == nullptr || target.fn == nullptr) return;
+    target.fn(target.ctx);
+}
+
+} // namespace
+
+extern "C" {
+
+void quantap_session_execution_wipe_hunt_egress_rings(
+    const QuantapSessionExecutionPlayBindings* bindings) {
+    wipePlayPathUnderBarrier(bindings);
+}
+
+void quantap_session_execution_hold_downstream_play_path(
+    const QuantapSessionExecutionPlayBindings* bindings) {
+    holdDownstreamPlayPath(bindings);
+}
+
+void quantap_play_path_publish(const QuantapSessionExecutionPlayBindings* bindings) {
+    publishPlayPath(bindings);
+}
+
+void quantap_play_path_publish_ready_facts(
+    const QuantapSessionExecutionPlayBindings* bindings,
+    const QuantapReadyOutputFacts* facts) {
+    quantap_ready_output_facts_publish(facts);
+    publishPlayPath(bindings);
+}
+
+void quantap_play_path_clear(void) {
+    clearPlayPath();
+}
+
+void quantap_play_path_clear_owner(void* owner) {
+    clearPlayPathOwner(owner);
+}
+
+int quantap_play_path_is_published(void) {
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    return !gPlayPathStack.empty() ? 1 : 0;
+}
+
+int quantap_play_path_hold_downstream(void) {
+    return holdPublishedPlayPath();
+}
+
+int quantap_play_path_hold_count(void) {
+    return gPlayPathHoldCount.load(std::memory_order_relaxed);
+}
+
+void quantap_play_path_hold_count_reset(void) {
+    gPlayPathHoldCount.store(0, std::memory_order_relaxed);
+}
+
+void quantap_play_path_publish_hunt_sensors(void) {
+    publishEngineHuntSensors();
+}
+
+int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* out) {
+    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    if (out == nullptr || gPlayPathStack.empty()) {
+        return 0;
+    }
+    *out = gPlayPathStack.back();
+    return 1;
+}
+
+void* quantap_play_path_host_ctx(void) {
+    return publishedEngineCtx();
+}
+
+void quantap_session_execution_apply_hunt_step_gate(
+    const QuantapSessionExecutionPlayBindings* bindings,
+    const char* reason,
+    QuantapSessionExecutionHuntStepGateState* outState) {
+    QuantapSessionExecutionHuntStepGateState localState{};
+    QuantapSessionExecutionHuntStepGateState* state = outState != nullptr ? outState : &localState;
+    *state = QuantapSessionExecutionHuntStepGateState{};
+    deadlineHoldSilent(bindings);
+    holdDownstreamPlayPath(bindings);
+    fillHuntStepGateState(bindings, state);
+    quantap_session_execution_commit_hunt_step_gate_session(state);
+    if (reason != nullptr && reason[0] != '\0') {
+        char buf[192];
+        (void)formatInto(buf, "hunt Step egress gate — {}", reason);
+        pushMixClockNote(buf);
+    }
+}
+
+const char* quantap_session_execution_hunt_step_gate_reason(int32_t gateExec) {
+    switch (gateExec) {
+    case quantapGridHuntApplyExecRehunt:
+        return "grid hunt drop→rehunt";
+    case quantapGridHuntApplyExecPark:
+        return "grid hunt park";
+    case quantapGridHuntApplyExecStep:
+    default:
+        return "grid hunt step";
+    }
+}
+
+int quantap_pipe_mode_source_confirmed_now(void) {
+    int32_t phase = 0;
+    double locked = 0;
+    if (quantap_sourcesink_copy_hunt_lock(&phase, &locked, nullptr) != 0) {
+        return quantap_pipe_mode_source_rate_confirmed(
+            quantap_grid_session_owns_lock_rate(phase), locked);
+    }
+    if (quantap_pipe_source_snapshot_is_bound() != 0) {
+        return quantap_pipe_mode_source_rate_confirmed(
+            quantap_grid_session_owns_lock_rate(quantap_pipe_source_bound_phase()),
+            quantap_pipe_source_bound_locked_hz());
+    }
+    return 0;
+}
+
+int quantap_grid_session_may_program_pipe_ready_usb_now(void) {
+    int32_t phase = 0;
+    int32_t streaming = 0;
+    if (quantap_sourcesink_copy_hunt_lock(&phase, nullptr, &streaming) != 0) {
+        return quantap_grid_session_may_program_pipe_ready_usb(phase, streaming);
+    }
+    int havePhase = 0;
+    if (quantap_pipe_source_snapshot_is_bound() != 0) {
+        phase = quantap_pipe_source_bound_phase();
+        havePhase = 1;
+    }
+    QuantapSessionExecutionPlayBindings path{};
+    if (quantap_play_path_copy(&path) == 0) {
+        return 0;
+    }
+    if (havePhase == 0) {
+        phase = path.sessionHuntPhase;
+    }
+    return quantap_grid_session_may_program_pipe_ready_usb(phase, path.isStreaming);
+}
+
+} // extern "C"

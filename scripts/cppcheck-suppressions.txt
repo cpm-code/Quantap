@@ -1,0 +1,9 @@
+# Shrink-only suppressions for Quantap/Audio/Native (cppcheck --enable=warning,performance).
+# Delete a line when the finding is fixed. Do not grow casually.
+# Gate fails on warning and performance (see scripts/check-cxx-style.sh).
+# unknownMacro: Apple API_AVAILABLE / availability macros without SDK defs.
+# uninitMemberVarNoCtor: known false-positive shape; keep until a real fix.
+# normalCheckLevelMaxBranches: informational branch-cap noise, not a code defect.
+normalCheckLevelMaxBranches
+uninitMemberVarNoCtor
+unknownMacro

@@ -1,0 +1,3 @@
+# Remaining PartN / ExternPart* / ExternX peel filenames (shrink → 0).
+# Rename each peel to a real unit (ownership header / named type), then
+# delete its row and lower BASELINE_CAP. Do not add rows.

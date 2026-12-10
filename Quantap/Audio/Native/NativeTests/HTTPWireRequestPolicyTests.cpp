@@ -1,0 +1,245 @@
+#include "HTTPFetchDoor.h"
+#include "HTTPWireDoor.h"
+
+#include "NativeTestAssert.hpp"
+
+#include <cerrno>
+#include <cstring>
+#include <string>
+
+namespace {
+
+void expectReadVerdict(const std::string& raw, int32_t wantKind, int32_t wantReject, int32_t wantBody) {
+    QuantapHTTPReadCursor cursor{};
+    quantap_http_read_cursor_init(&cursor);
+    int32_t kind = 0;
+    int32_t reject = -1;
+    int32_t method = 0;
+    int32_t bodyLen = -1;
+    uint8_t body[8] = {};
+    const int32_t ok = quantap_http_read_verdict(
+        reinterpret_cast<const uint8_t*>(raw.data()),
+        static_cast<int32_t>(raw.size()),
+        &cursor,
+        &kind,
+        &reject,
+        &method,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        body,
+        static_cast<int32_t>(sizeof(body)),
+        &bodyLen);
+    QUANTAP_NATIVE_EXPECT(ok != 0);
+    QUANTAP_NATIVE_EXPECT_EQ(kind, wantKind);
+    if (wantKind == quantapHTTPReadReject) {
+        QUANTAP_NATIVE_EXPECT_EQ(reject, wantReject);
+    } else {
+        QUANTAP_NATIVE_EXPECT_EQ(bodyLen, wantBody);
+    }
+}
+
+struct FetchTestCtx {
+    dispatch_semaphore_t sem = nullptr;
+    int32_t* seenError = nullptr;
+};
+
+void fetchTestCallback(int32_t, const uint8_t*, int32_t, int32_t error, void* ctx) {
+    auto* testCtx = static_cast<FetchTestCtx*>(ctx);
+    *testCtx->seenError = error;
+    dispatch_semaphore_signal(testCtx->sem);
+}
+
+void testReadVerdictContentLengthBounds() {
+    const std::string head = "POST /ctrl HTTP/1.1\r\nContent-Length: ";
+    const std::string tail = "\r\n\r\nbody";
+    expectReadVerdict(
+        head + "2147483648" + tail, quantapHTTPReadReject, quantapHTTPReadRejectBodyTooLarge, 0);
+    expectReadVerdict(
+        head + "4294967297" + tail, quantapHTTPReadReject, quantapHTTPReadRejectBodyTooLarge, 0);
+    expectReadVerdict(
+        head + std::string(40, '9') + tail, quantapHTTPReadReject, quantapHTTPReadRejectMalformedHead, 0);
+    expectReadVerdict(head + "12abc" + tail, quantapHTTPReadReject, quantapHTTPReadRejectMalformedHead, 0);
+    expectReadVerdict(head + "-1" + tail, quantapHTTPReadReject, quantapHTTPReadRejectMalformedHead, 0);
+    expectReadVerdict(
+        "POST /ctrl HTTP/1.1\r\nContent-Length: 4\r\nContent-Length: 5\r\n\r\nbody!",
+        quantapHTTPReadReject,
+        quantapHTTPReadRejectMalformedHead,
+        0);
+    expectReadVerdict(
+        "POST /ctrl HTTP/1.1\r\nContent-Length: 4\r\nContent-Length: 4\r\n\r\nbody",
+        quantapHTTPReadRequest,
+        0,
+        4);
+    expectReadVerdict(
+        "POST /ctrl HTTP/1.1\r\nContent-Length: 0\r\n\r\n", quantapHTTPReadRequest, 0, 0);
+}
+
+void testReadVerdictRejectsSmugglingAndBadHeads() {
+    constexpr int32_t kReject = quantapHTTPReadReject;
+    constexpr int32_t kMalformed = quantapHTTPReadRejectMalformedHead;
+    expectReadVerdict("POST /ctrl HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n", kReject, kMalformed, 0);
+    expectReadVerdict(
+        "POST /ctrl HTTP/1.1\r\nContent-Length: 4\r\ntransfer-encoding: chunked\r\n\r\nbody", kReject, kMalformed, 0);
+    expectReadVerdict("POST /ctrl HTTP/1.1\r\nContent-Length: 4\r\ncontent-length: 5\r\n\r\nbody!", kReject, kMalformed, 0);
+    expectReadVerdict("GET /\xC0\xAF HTTP/1.1\r\n\r\n", kReject, kMalformed, 0);
+    expectReadVerdict("GET /\xED\xA0\x80 HTTP/1.1\r\n\r\n", kReject, kMalformed, 0);
+    expectReadVerdict("NOSPACE\r\n\r\n", kReject, kMalformed, 0);
+    expectReadVerdict("GET / HTTP/1.1\r\nX: " + std::string(70000, 'a'), kReject, quantapHTTPReadRejectHeaderTooLarge, 0);
+    expectReadVerdict("GET /caf\xC3\xA9 HTTP/1.1\r\n\r\n", quantapHTTPReadRequest, 0, 0);
+}
+
+void testReadVerdictEmptyHeaderValue() {
+    const char* raw =
+        "GET /x HTTP/1.1\r\n"
+        "X-Empty:\r\n"
+        "\r\n";
+    QuantapHTTPReadCursor cursor{};
+    quantap_http_read_cursor_init(&cursor);
+    int32_t kind = 0;
+    int32_t reject = 0;
+    int32_t method = 0;
+    char headerPairs[256] = {};
+    int32_t bodyLen = 0;
+    const int32_t ok = quantap_http_read_verdict(
+        reinterpret_cast<const uint8_t*>(raw),
+        static_cast<int32_t>(std::strlen(raw)),
+        &cursor,
+        &kind,
+        &reject,
+        &method,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        headerPairs,
+        static_cast<int32_t>(sizeof(headerPairs)),
+        nullptr,
+        0,
+        &bodyLen);
+    QUANTAP_NATIVE_EXPECT(ok != 0);
+    QUANTAP_NATIVE_EXPECT_EQ(kind, quantapHTTPReadRequest);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(headerPairs, "x-empty") == 0);
+    QUANTAP_NATIVE_EXPECT(headerPairs[8] == '\0');
+}
+
+void testGETKeepsIdentityHeadersAndRedirectDropsSecrets() {
+    char value[160] = {};
+    const char* block = "User-Agent: Quantap/1\r\nAuthorization: Discogs token=abc\r\n";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_get_header_value(block, "User-Agent", value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(value, "Quantap/1") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_get_header_value(block, "Authorization", value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(value, "Discogs token=abc") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_get_header_value("", "User-Agent", value, sizeof(value)), 0);
+    const char* from = "https://api.discogs.com/database/search?q=a";
+    const char* away = "https://cdn.example/img?api_key=secret&size=1";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, away, "Authorization"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, away, "Cookie"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, away, "User-Agent"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, from, "Authorization"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, away, value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strstr(value, "api_key") == nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(value, "size=1") != nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, from, value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(value, from) == 0);
+
+    const char* downgrade = "http://api.discogs.com/database/search?api_key=secret&q=a";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, downgrade, "Authorization"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, downgrade, "Cookie"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, downgrade, "Proxy-Authorization"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, downgrade, value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strstr(value, "api_key") == nullptr);
+
+    const char* crossPort = "https://api.discogs.com:8443/database/search?api_key=secret&q=a";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, crossPort, "Authorization"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, crossPort, value, sizeof(value)), 1);
+    QUANTAP_NATIVE_EXPECT(std::strstr(value, "api_key") == nullptr);
+}
+
+void testTruncatedHeaderPairsNeverOverreads() {
+    const char* raw = "GET / HTTP/1.1\r\nx-first: one\r\nx-second: two\r\n\r\n";
+    for (int32_t cap : {1, 2, 8, 9, 13, 14, 15, 24}) {
+        QuantapHTTPReadCursor cursor{};
+        quantap_http_read_cursor_init(&cursor);
+        std::string pairs(static_cast<size_t>(cap), '\x7f');
+        int32_t kind = 0;
+        int32_t reject = 0;
+        int32_t method = 0;
+        int32_t bodyLen = 0;
+        const int32_t ok = quantap_http_read_verdict(
+            reinterpret_cast<const uint8_t*>(raw),
+            static_cast<int32_t>(std::strlen(raw)),
+            &cursor,
+            &kind,
+            &reject,
+            &method,
+            nullptr,
+            0,
+            nullptr,
+            0,
+            pairs.data(),
+            cap,
+            nullptr,
+            0,
+            &bodyLen);
+        QUANTAP_NATIVE_EXPECT(ok != 0);
+        QUANTAP_NATIVE_EXPECT(quantap_http_header_pairs_find(pairs.data(), "x-missing") == nullptr);
+        if (cap >= 13) {
+            const char* first = quantap_http_header_pairs_find(pairs.data(), "x-first");
+            QUANTAP_NATIVE_EXPECT(first != nullptr && std::strcmp(first, "one") == 0);
+        }
+    }
+}
+
+void testRejectNullURL() {
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    int32_t seenError = -1;
+    FetchTestCtx testCtx{sem, &seenError};
+    quantap_http_fetch_get(
+        nullptr,
+        nullptr,
+        1.0,
+        1024,
+        1,
+        dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
+        fetchTestCallback,
+        &testCtx);
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    dispatch_release(sem);
+    QUANTAP_NATIVE_EXPECT_EQ(seenError, EINVAL);
+}
+
+void testRejectInvalidMaxBytes() {
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    int32_t seenError = -1;
+    FetchTestCtx testCtx{sem, &seenError};
+    quantap_http_fetch_get(
+        "http://127.0.0.1/",
+        nullptr,
+        1.0,
+        0,
+        1,
+        dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
+        fetchTestCallback,
+        &testCtx);
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    dispatch_release(sem);
+    QUANTAP_NATIVE_EXPECT_EQ(seenError, EINVAL);
+}
+
+} // namespace
+
+int runHTTPWireRequestPolicyTests() {
+    const int start = quantap::native_test::failureCount();
+    testReadVerdictContentLengthBounds();
+    testReadVerdictRejectsSmugglingAndBadHeads();
+    testReadVerdictEmptyHeaderValue();
+    testTruncatedHeaderPairsNeverOverreads();
+    testGETKeepsIdentityHeadersAndRedirectDropsSecrets();
+    testRejectNullURL();
+    testRejectInvalidMaxBytes();
+    return quantap::native_test::failureCount() - start;
+}

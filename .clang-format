@@ -1,0 +1,18 @@
+# Quantap C/C++ clang-format — strict gate (clang-format --dry-run -Werror).
+# Short if/function one-liners kept (RT Native house shape; DEFAULT_CAP 400).
+# Local format-in-place:
+#   clang-format -i Quantap/Audio/Native/*.{c,cpp,h,hpp}
+
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+PointerAlignment: Left
+ReferenceAlignment: Left
+SortIncludes: false
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+BreakBeforeBraces: Attach
+NamespaceIndentation: None

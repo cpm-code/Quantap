@@ -1,0 +1,363 @@
+import AppKit
+import CoreAudio
+import Foundation
+import Network
+import Observation
+
+extension SessionOutputController {
+    func setHTTPStreamBody(_ body: HTTPStreamBody) {
+        guard session.lan.httpStreamBody != body else { return }
+        session.lan.httpStreamBody = body
+        session.http.setStreamBody(body)
+        if !session.isPreview {
+            AppSettingsStore.defaults.set(body.rawValue, forKey: StreamSession.httpStreamBodyKey)
+        }
+        session.lan.updateSelectedRemoteRendererProfile { $0.streamBody = body }
+        session.log(.stream, body == .wav
+            ? "HTTP body WAV — header then PCM (Signature Rendu SE). Local and remote renderers share this GET."
+            : "HTTP body raw PCM — no header. Local and remote renderers share this GET.")
+        session.lan.streamURL = session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL
+        guard !session.isPreview, session.usesHTTPOut else { return }
+        let task = Task { [weak session, weak self] in
+            guard let session, let self else { return }
+            do {
+                try await armRendererURI(play: session.isStreaming)
+            } catch {
+                session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
+            }
+        }
+        session.teardownBag.storeTask(task, forKey: "armRendererURI")
+    }
+
+    func setHTTPWAVUnknownLength(_ on: Bool) {
+        guard session.lan.httpWAVUnknownLength != on else { return }
+        session.lan.httpWAVUnknownLength = on
+        session.http.setWAVUnknownLength(on)
+        if !session.isPreview {
+            AppSettingsStore.defaults.set(on, forKey: StreamSession.httpWAVUnknownLengthKey)
+        }
+        session.lan.updateSelectedRemoteRendererProfile { $0.wavUnknownLength = on }
+        guard session.lan.httpStreamBody == .wav else { return }
+        session.log(.stream, on
+            ? "WAV header unknown length (0xFFFFFFFF) — workaround if the renderer stops at ~2 GiB. Same GET, new header."
+            : "WAV header advertises ~2 GiB (Signature Rendu SE default).")
+        session.lan.streamURL = session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL
+        guard !session.isPreview, session.usesHTTPOut else { return }
+        let task = Task { [weak session, weak self] in
+            guard let session, let self else { return }
+            do {
+                try await armRendererURI(play: session.isStreaming)
+            } catch {
+                session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
+            }
+        }
+        session.teardownBag.storeTask(task, forKey: "armRendererURI")
+    }
+}
+
+extension SessionOutputController {
+    func startMonitoring() {
+        guard !session.isPreview else { return }
+        if session.bringUpStarted {
+            session.lan.browser.search()
+            return
+        }
+        session.bringUpStarted = true
+        session.lan.refreshLANAdapters()
+        session.coordinator.start()
+        session.lan.browser.search()
+        session.analyser.startDisplayTimer()
+        session.lan.mergeRenderers(session.lan.browser.renderers)
+        if session.phase == .idle { session.phase = .monitoring }
+        if session.lan.selectedRenderer == nil, session.lan.outputMode == .localDAC {
+            session.lan.selectedRenderer = .localDAC
+        }
+        session.devices.refreshAudioDevices()
+        session.captureModel.status = "Starting MediaServer and outputs…"
+        session.log(.info, "Startup — MediaServer + Local DAC; Music Source installs when Music is running")
+        let task = Task { [weak session] in
+            guard let session else { return }
+            await session.output.bringUpServerAndRenderer()
+        }
+        session.teardownBag.storeTask(task, forKey: "bringUpServer")
+    }
+
+    /// Applying an ID before the device list arrives would trigger a retarget and stop playback.
+    func applyListedMonitorSelection() {
+        guard session.devices.monitorDevices.contains(where: { $0.id == session.devices.selectedMonitorID }) else { return }
+        session.devices.applyMonitorOutputSelection(session.devices.selectedMonitorID)
+    }
+
+    func bringUpServerAndRenderer() async {
+        session.output.rendererConnected = false
+        session.output.serverReady = false
+        applyListedMonitorSelection()
+        await hijackLoopbackAtLaunch()
+        await session.captureModel.preflightMicrophoneAccess()
+        if let device = await session.localRenderer.waitUntilListening() {
+            session.lan.ssdp.setRenderer(location: session.localRenderer.lanLocation)
+            session.lan.mergeRenderers(session.lan.browser.renderers)
+            if session.lan.outputMode == .localRenderer || session.lan.selectedRenderer?.isLocalRenderer == true {
+                session.lan.selectedRenderer = device
+            }
+            session.log(.info, "Local renderer at \(device.location.absoluteString)")
+        }
+        await handshakeRendererCaps()
+        session.output.rendererReady = true
+        session.applyRememberedMusicChain()
+        do {
+            try await ensureMediaServerRunning(format: session.format)
+        } catch {
+            session.output.serverReady = session.lan.streamURL != nil
+            session.log(.error, "MediaServer start: \(error.localizedDescription)")
+        }
+        do {
+            try await armRendererURI(play: false)
+        } catch {
+            session.output.rendererConnected = session.output.sourceToSinkExclusive
+            session.log(.error, "Output arm: \(error.localizedDescription)")
+        }
+        let renderer = session.lan.selectedRenderer?.name ?? "Local DAC"
+        if canStartTap {
+            session.captureModel.status = "Monitoring Music — Start streams to \(renderer)"
+            session.log(.stream, "Outputs ready — Music monitoring active, Start opens ingest")
+        } else {
+            session.lan.dlnaStatus = session.output.serverReady ? .serverOnly : .searching
+            session.captureModel.status = "Waiting for MediaServer or DAC…"
+            session.log(.stream, "Not ready — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) dac=\(session.devices.selectedMonitorID != 0)")
+        }
+    }
+
+    func noteAppBecameActive() {
+        guard !session.isPreview else { return }
+        session.lan.refreshLANAdapters()
+        // Plist only — never Apple Events on focus (mix-rate Automation re-prompt).
+        session.music.refreshMusicPlaybackSettings()
+    }
+
+    func armTap(force: Bool = false) {
+        if force {
+            session.devices.refreshAudioDevices()
+        }
+        if session.isStreaming || session.captureModel.tapIOStartArmed, !force {
+            session.syncCaptureUI()
+            return
+        }
+        guard TapLifecycle.mayArmDevice(
+            force: force,
+            lastArmAttempt: session.lastArmAttempt
+        ) else { return }
+        session.lastArmAttempt = Date()
+        applyListedMonitorSelection()
+        let task = Task { [weak session, weak self] in
+            guard let session, let self else { return }
+            await handshakeRendererCaps()
+            let music = session.music.lastMusicFormat
+            session.inputFormat = music
+            let wanted = session.analyser.pipeFormat(for: music)
+            session.format = wanted
+            if session.isStreaming || session.captureModel.tapIOStartArmed, let actual = session.tapIOFormat, actual.matches(wanted) {
+                session.tapIOFormat = actual
+                session.syncCaptureUI()
+                return
+            }
+            session.applyRememberedMusicChain()
+        }
+        session.teardownBag.storeTask(task, forKey: "armTap")
+    }
+
+    func restoreRoutingOnQuit() {
+        session.mixHALListenerStop()
+        quantap_dac_quit_close()
+        session.isStreaming = false
+        session.devices.alertOutputName = "—"
+    }
+
+    /// Disables App Nap/timer coalescing without `nice()`, which can invert real-time HAL IOProcs.
+    func updateStreamingScheduler() {
+        if session.isStreaming {
+            guard session.streamingActivity == nil else { return }
+            session.streamingActivity = ProcessInfo.processInfo.beginActivity(
+                options: [
+                    .userInitiated,
+                    .latencyCritical,
+                    .suddenTerminationDisabled,
+                    .automaticTerminationDisabled,
+                ],
+                reason: "Quantap live Source / DSP / DLNA"
+            )
+            return
+        }
+        if let token = session.streamingActivity {
+            ProcessInfo.processInfo.endActivity(token)
+            session.streamingActivity = nil
+        }
+    }
+
+    func hijackLoopbackAtLaunch() async {
+        applyListedMonitorSelection()
+        if quantap_source_to_sink_swift_routes_launch_hijack() == 0 {
+            await session.adoptCppLaunchLoopbackChrome(preferred: session.devices.selectedLoopbackID)
+            let name = session.devices.loopbackDeviceName
+            if !name.isEmpty, name != "—" {
+                let alerts = HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)
+                session.log(.stream, "System Default → \(name). \(alerts). Restore on quit.")
+            }
+            return
+        }
+        switch await session.hijackLoopbackAtLaunch(preferred: session.devices.selectedLoopbackID) {
+        case .missing:
+            let message = "Install a 2-channel loopback driver — Music has nowhere to mix. Do not use speakers (that snaps to 48 kHz)."
+            session.captureModel.status = message
+            session.log(.error, message)
+        case .hijacked(let name, let isLoopbackDriver):
+            session.devices.loopbackDeviceName = name
+            if let match = session.devices.loopbackDevices.first(where: { $0.name == name }) {
+                session.devices.selectedLoopbackID = match.id
+            }
+            if !isLoopbackDriver {
+                session.log(.error, "Loopback driver not found — using \(name). Install a 2-channel loopback driver.")
+            } else {
+                let alerts = HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)
+                session.log(.stream, "System Default → \(name). \(alerts). Restore on quit.")
+            }
+        }
+    }
+}
+
+enum LoopbackHijackResult: Sendable {
+    case missing
+    case hijacked(name: String, isLoopbackDriver: Bool)
+}
+
+enum SystemOutputRestore {
+    static var recordPath: String {
+        let dir = QuantapPaths.applicationSupportDirectory()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("output-restore.txt").path
+    }
+
+    static func installRecordPathOnControlLoop() {
+        guard !QuantapLog.isRunningUnderXCTest, let loop = SessionExecutionControl.sharedLoop.controlLoopRef else { return }
+        recordPath.withCString { cPath in
+            quantap_control_system_output_set_record_path(loop, cPath)
+        }
+    }
+
+    static func restoreAfterCrash() {
+        guard !QuantapLog.isRunningUnderXCTest else { return }
+        _ = quantap_output_restore_at_launch(recordPath)
+    }
+}
+
+extension SessionOutputController {
+    func stopLocalDACIfBoundToOtherDevice() async {
+        let want = session.devices.selectedMonitorID
+        let bound = session.output.sourceToSinkOutputDeviceID
+        guard LocalDACClock.shouldStopForDeviceChange(
+            bound: bound,
+            want: want,
+            isLiveOrExclusive: session.output.sourceToSinkLive || session.output.sourceToSinkExclusive
+        ) else { return }
+        session.log(.stream, "Local DAC leave prior device before retarget")
+        session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
+        session.localRenderer.outputDeviceID = want
+    }
+
+    func localDACNominalLagsPipe(_ pipe: StreamFormat) -> Bool {
+        let device = session.devices.selectedMonitorID
+        guard device != 0 else { return false }
+        let have: Double? = HALMainSignpost.measure("currentNominalRate.dacRetarget") {
+            HALAudioDevice.currentNominalRate(device)
+        }
+        return quantap_local_dac_nominal_lags_pipe(have == nil ? 0 : 1, have ?? 0, pipe.sampleRate) != 0
+    }
+
+    /// Idle hog may reopen clock-only; live IO uses a silent Ready adopt so Nominal never changes while AUHAL is running.
+    func reopenLocalDACIfNominalLagsPipe(_ pipe: StreamFormat) async {
+        guard session.usesLocalDAC, localDACNominalLagsPipe(pipe) else { return }
+        let device = session.devices.selectedMonitorID
+        guard device != 0 else { return }
+        let holdsUSB = GridSession.holdsPipeReadyUSB(phase: session.gridHuntState, streaming: session.enginePlaying)
+        let live = session.output.sourceToSinkLive
+        QuantapLog.mixClock(
+            .general,
+            String(
+                format: "localDAC-reopen Nominal lags pipe want=%.0f device=%u hold=%d live=%d",
+                pipe.sampleRate,
+                device,
+                holdsUSB ? 1 : 0,
+                live ? 1 : 0
+            ),
+            component: .dac
+        )
+        if session.openLocalDACAtNominalWhileHuntHolds(
+            device: device,
+            bits: pipe.bitDepth,
+            channels: pipe.channels,
+            onlyWhileHeld: true
+        ) {
+            return
+        }
+        if quantap_local_dac_may_reopen_clock_only(live ? 1 : 0) != 0 {
+            await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+                self.requestEgressClockOnly(
+                    format: pipe,
+                    reason: .volumeWire,
+                    outputDeviceID: device,
+                    done: { finished.resume() }
+                )
+            }
+            if !session.reenterPipeReadyUSBGate(label: "nominal-lag reopen after clock-only") {
+                session.openLocalDACAtNominalWhileHuntHolds(device: device, bits: pipe.bitDepth, channels: pipe.channels, onlyWhileHeld: true)
+                return
+            }
+            if !localDACNominalLagsPipe(pipe) { return }
+        }
+        _ = await requestEgress(
+            format: pipe,
+            reason: .readyOutput,
+            outputDeviceID: device
+        )
+    }
+}
+
+private let usbChainWatchTrampoline: @convention(c) (UnsafeMutableRawPointer?) -> Void = { ctx in
+    let token = ctx.map { UInt(bitPattern: $0) } ?? 0
+    Task { @MainActor in
+        CBridgeTokenRegistry.lookup(token, as: StreamSession.self)?.output.refreshUSBChainForSelectedMonitor()
+    }
+}
+
+extension SessionOutputController {
+    func startUSBChainWatch() {
+        _ = quantap_usb_chain_watch_start(usbChainWatchTrampoline, session.hostPipeCommitCtx())
+    }
+
+    func stopUSBChainWatch() {
+        quantap_usb_chain_watch_stop()
+    }
+
+    func refreshUSBChainForSelectedMonitor() {
+        if session.isPreview || session.devices.selectedMonitorID == 0 {
+            if !session.isPreview {
+                stopUSBChainWatch()
+            }
+            if !session.devices.usbChainText.isEmpty { session.devices.usbChainText = "" }
+            if !session.devices.usbChainWarning.isEmpty { session.devices.usbChainWarning = "" }
+            return
+        }
+        startUSBChainWatch()
+        let uid = session.devices.monitorDevices.first(where: { $0.id == session.devices.selectedMonitorID })?.uid ?? ""
+        var found: Int32 = 0
+        let (rawChain, rawWarn) = QuantapCString.fillPair(2_048, 2_048) { cBuf, cn, wBuf, wn in
+            found = uid.withCString {
+                quantap_usb_chain_copy_for_device(session.devices.selectedMonitorID, $0, cBuf, cn, wBuf, wn)
+            }
+        }
+        let chain = found != 0 ? rawChain : ""
+        let warning = found != 0 ? rawWarn : ""
+        if session.devices.usbChainText != chain { session.devices.usbChainText = chain }
+        if session.devices.usbChainWarning != warning { session.devices.usbChainWarning = warning }
+    }
+}

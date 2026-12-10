@@ -1,0 +1,6 @@
+# Duplicate production Swift owners of one bridged C function.
+# symbol<TAB>path<TAB>owner
+# Owner is Type.method. Overloads keep the parameter labels.
+# Shrink only. A new row is a second call site — call the existing forwarder.
+# When one owner remains, delete every row for that symbol.
+# Do not add a row. After --prune, lower DUP_CAP in scripts/check-swift-c-calls.py.

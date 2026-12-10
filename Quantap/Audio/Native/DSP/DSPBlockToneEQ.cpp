@@ -1,0 +1,396 @@
+#include "DSPBlockInternal.hpp"
+#include "QuantapStereoMix.hpp"
+
+#include <memory>
+
+static QuantapToneBlob emptyBlob() {
+    QuantapToneBlob b{};
+    b.trimGain = 1;
+    b.bypass = 1;
+    b.kind = "bypass";
+    return b;
+}
+
+void toneEQAdoptBlockFrames(QuantapToneEQ* eq, int blockFrames) {
+    if (eq == nullptr) {
+        return;
+    }
+    const int frames = std::max(blockFrames, 1);
+    if (eq->blockHint == frames && eq->fadeL != nullptr && eq->fadeR != nullptr) {
+        return;
+    }
+    eq->fadeL = std::make_unique<double[]>(static_cast<size_t>(frames));
+    eq->fadeR = std::make_unique<double[]>(static_cast<size_t>(frames));
+    eq->blockHint = frames;
+}
+
+ToneStage* toneStageBuild(const QuantapToneBlob& blob, bool wantFFT, int blockHint) {
+    quantap_dsp_tone_eq_sos_prepare();
+    quantap_dsp_tone_eq_graphic_prepare();
+    auto stage = std::make_unique<ToneStage>();
+    stage->wantFFT = wantFFT;
+    stage->reservePlayCaps(blockHint);
+    stage->load(blob, blockHint);
+    return stage.release();
+}
+
+static const ToneStage* statusTarget(const QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq->pending != nullptr) return eq->pending;
+    if (eq->warming != nullptr) return eq->warming;
+    if (eq->incoming != nullptr) return eq->incoming;
+    return eq->current;
+}
+
+static void fillStatus(const QuantapToneEQ* eq, QuantapToneStatus* out) QUANTAP_RT {
+    memset(out, 0, sizeof(*out));
+    out->hasPending = eq->pending != nullptr || eq->warming != nullptr ? 1 : 0;
+    out->crossfading = eq->incoming != nullptr ? 1 : 0;
+    out->warm = eq->warm ? 1 : 0;
+    out->crossfadeCount = eq->crossfadeCount;
+    out->sampleRate = eq->sampleRate;
+    const ToneStage* target = statusTarget(eq);
+    if (target == nullptr) return;
+    out->graphicFFT = target->graphicIsFFT();
+    memcpy(out->kind, target->kind, sizeof(out->kind) - 1);
+    out->kind[sizeof(out->kind) - 1] = 0;
+}
+
+static void publishStatus(QuantapToneEQ* eq) QUANTAP_RT {
+    QuantapToneStatus st;
+    fillStatus(eq, &st);
+    eq->status.write(st);
+}
+
+static void retireLive(QuantapToneEQ* eq) QUANTAP_RT {
+    eq->retire(eq->current);
+    eq->retire(eq->incoming);
+    eq->retire(eq->pending);
+    eq->retire(eq->warming);
+    eq->current = nullptr;
+    eq->incoming = nullptr;
+    eq->pending = nullptr;
+    eq->warming = nullptr;
+}
+
+static void applyReset(QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq->incoming != nullptr) {
+        eq->retire(eq->current);
+        eq->current = eq->incoming;
+        eq->incoming = nullptr;
+    }
+    if (eq->warming != nullptr) {
+        eq->retire(eq->current);
+        eq->current = eq->warming;
+        eq->warming = nullptr;
+    }
+    if (eq->pending != nullptr) {
+        eq->retire(eq->current);
+        eq->current = eq->pending;
+        eq->current->wantFFT = eq->wantFFT;
+        eq->pending = nullptr;
+    }
+    if (eq->current != nullptr) eq->current->zeroState(eq->blockHint);
+    eq->historyWrite = 0;
+    eq->historyFill = 0;
+    eq->historyTotal = 0;
+    eq->warm = false;
+}
+
+static void applyCommand(QuantapToneEQ* eq, const ToneCommand& c) QUANTAP_RT {
+    switch (c.kind) {
+    case kToneCommandLoad:
+        retireLive(eq);
+        eq->current = c.stage;
+        eq->warm = false;
+        break;
+    case kToneCommandSetPending:
+        if (!eq->warm) {
+            retireLive(eq);
+            eq->current = c.stage;
+        } else {
+            eq->retire(eq->pending);
+            eq->pending = c.stage;
+        }
+        break;
+    case kToneCommandMoveRate:
+        eq->sampleRate = c.sampleRate;
+        retireLive(eq);
+        eq->current = c.stage;
+        eq->warm = false;
+        eq->restartHistory();
+        break;
+    case kToneCommandReset:
+        applyReset(eq);
+        break;
+    default:
+        eq->retire(c.stage);
+        break;
+    }
+}
+
+static void takeMail(QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq->retired.freeSlots() < 2 * QuantapToneEQ::kRetireReserve) return;
+    uint32_t full = QuantapToneEQ::kMailFull;
+    if (!eq->mailState.compare_exchange_strong(full, QuantapToneEQ::kMailBusy, std::memory_order_acq_rel)) return;
+    const ToneMailbox m = eq->mail;
+    eq->mailState.store(QuantapToneEQ::kMailEmpty, std::memory_order_release);
+    if (m.resetBefore) applyReset(eq);
+    if (m.cmd.kind != 0) applyCommand(eq, m.cmd);
+    if (m.resetAfter) applyReset(eq);
+}
+
+static bool drainCommands(QuantapToneEQ* eq) QUANTAP_RT {
+    // RT-BOUND: at most kCommandSlots commands are queued.
+    bool drained = false;
+    for (size_t i = 0; i < QuantapToneEQ::kCommandSlots; ++i) {
+        if (eq->retired.freeSlots() < QuantapToneEQ::kRetireReserve) return drained;
+        ToneCommand c;
+        if (!eq->commands.pop(c)) {
+            if (eq->mailState.load(std::memory_order_acquire) != QuantapToneEQ::kMailEmpty) {
+                takeMail(eq);
+                drained = true;
+            }
+            return drained;
+        }
+        applyCommand(eq, c);
+        drained = true;
+    }
+    return drained;
+}
+
+void toneEQServiceRT(QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq == nullptr) return;
+    if (eq->commands.size() == 0 && eq->mailState.load(std::memory_order_acquire) == QuantapToneEQ::kMailEmpty) return;
+    drainCommands(eq);
+    publishStatus(eq);
+}
+
+void toneEQResetRT(QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq == nullptr) return;
+    drainCommands(eq);
+    applyReset(eq);
+    publishStatus(eq);
+}
+
+bool toneEQMoveRateRT(QuantapToneEQ* eq, double sampleRate, ToneStage* stage) QUANTAP_RT {
+    if (eq == nullptr || stage == nullptr) return true;
+    if (eq->retired.freeSlots() < QuantapToneEQ::kRetireReserve) return false;
+    ToneCommand c;
+    c.kind = kToneCommandMoveRate;
+    c.stage = stage;
+    c.sampleRate = sampleRate > 1 ? sampleRate : 1;
+    applyCommand(eq, c);
+    publishStatus(eq);
+    return true;
+}
+
+void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames) QUANTAP_RT {
+    const bool hadCommands = drainCommands(eq);
+    if (eq->current == nullptr) return;
+    const bool wasWarm = eq->warm;
+    const bool wasCrossfading = eq->incoming != nullptr;
+    eq->beginPending();
+    // Bound history warm-up to 3 blocks per call to avoid high-rate spikes.
+    eq->stepWarm(3 * std::max(frames, eq->blockHint));
+    eq->pushHistory(left, right, frames);
+    eq->warm = true;
+    const int scratch = eq->blockHint;
+    if (eq->incoming == nullptr || scratch <= 0) {
+        eq->current->process(left, right, frames);
+        if (hadCommands || !wasWarm || wasCrossfading) {
+            publishStatus(eq);
+        }
+        return;
+    }
+    int offset = 0;
+    int remaining = frames;
+    const double total = (double)std::max(eq->fadeTotal, 1);
+    // RT-BOUND: frames / blockHint chunks.
+    while (remaining > 0 && eq->incoming != nullptr) {
+        int n = remaining > scratch ? scratch : remaining;
+        double* L = left + offset;
+        double* R = right + offset;
+        memcpy(eq->fadeL.get(), L, (size_t)n * sizeof(double));
+        memcpy(eq->fadeR.get(), R, (size_t)n * sizeof(double));
+        eq->current->process(L, R, n);
+        eq->incoming->process(eq->fadeL.get(), eq->fadeR.get(), n);
+        int i = 0;
+        while (i < n) {
+            const int k = std::min(64, n - i);
+            double w[64];
+            for (int j = 0; j < k; ++j) {
+                w[j] = quantap_tone_crossfade_weight((double)(eq->fadePos + i + j + 1) / total);
+            }
+            quantap::mix::lerp(L + i, L + i, eq->fadeL.get() + i, w, k);
+            quantap::mix::lerp(R + i, R + i, eq->fadeR.get() + i, w, k);
+            i += k;
+        }
+        eq->fadePos += n;
+        if (eq->fadePos >= eq->fadeTotal) {
+            eq->retire(eq->current);
+            eq->current = eq->incoming;
+            eq->incoming = nullptr;
+        }
+        offset += n;
+        remaining -= n;
+    }
+    if (remaining > 0) eq->current->process(left + offset, right + offset, remaining);
+    publishStatus(eq);
+}
+
+static void collectRetired(QuantapToneEQ* eq) {
+    ToneStage* stage = nullptr;
+    while (eq->retired.pop(stage)) {
+        auto owned = std::unique_ptr<ToneStage>(stage);
+    }
+}
+
+static void notePosted(QuantapToneEQ* eq, const ToneCommand& c) {
+    if (c.kind == kToneCommandMoveRate) eq->postedRate = c.sampleRate;
+    if (c.stage == nullptr) return;
+    eq->postedGraphicFFT = c.stage->graphicIsFFT();
+    memcpy(eq->postedKind, c.stage->kind, sizeof(eq->postedKind));
+}
+
+static void submit(QuantapToneEQ* eq, const ToneCommand& c) {
+    collectRetired(eq);
+    notePosted(eq, c);
+    if (eq->owners.load(std::memory_order_acquire) == 0) {
+        applyCommand(eq, c);
+        collectRetired(eq);
+        return;
+    }
+    // A held overflow keeps later commands behind it so order is kept.
+    if (eq->mailState.load(std::memory_order_acquire) == QuantapToneEQ::kMailEmpty && eq->commands.push(c)) return;
+    toneEQMailPost(eq, c);
+}
+
+static void post(QuantapToneEQ* eq, uint32_t kind, double sampleRate, const QuantapToneBlob* blob) {
+    ToneCommand c;
+    c.kind = kind;
+    c.sampleRate = sampleRate;
+    // Build stage before taking `eq->control`.
+    if (blob != nullptr) c.stage = toneStageBuild(*blob, eq->wantFFT, eq->blockHint);
+    std::lock_guard<std::mutex> hold(eq->control);
+    submit(eq, c);
+}
+
+void toneEQAttach(QuantapToneEQ* eq) {
+    if (eq == nullptr) return;
+    std::lock_guard<std::mutex> hold(eq->control);
+    publishStatus(eq);
+    eq->owners.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void toneEQDetach(QuantapToneEQ* eq) {
+    if (eq == nullptr) return;
+    std::lock_guard<std::mutex> hold(eq->control);
+    if (eq->owners.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
+    ToneCommand c;
+    while (eq->commands.pop(c)) {
+        collectRetired(eq);
+        applyCommand(eq, c);
+    }
+    collectRetired(eq);
+    takeMail(eq);
+    collectRetired(eq);
+}
+
+QuantapToneEQ* quantap_tone_eq_create(double sampleRate, int useFFT) {
+    auto eq = std::make_unique<QuantapToneEQ>();
+    eq->sampleRate = sampleRate > 1 ? sampleRate : 1;
+    eq->wantFFT = useFFT != 0;
+    eq->historyL = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
+    eq->historyR = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
+    eq->warmL = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
+    eq->warmR = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
+    toneEQAdoptBlockFrames(eq.get(), eq->blockHint);
+    eq->restartHistory();
+    QuantapToneBlob b = emptyBlob();
+    eq->current = toneStageBuild(b, eq->wantFFT, eq->blockHint);
+    eq->postedRate = eq->sampleRate;
+    eq->postedGraphicFFT = eq->current->graphicIsFFT();
+    memcpy(eq->postedKind, eq->current->kind, sizeof(eq->postedKind));
+    publishStatus(eq.get());
+    return eq.release();
+}
+
+void quantap_tone_eq_destroy(QuantapToneEQ* eq) {
+    if (eq == nullptr) return;
+    auto owned = std::unique_ptr<QuantapToneEQ>(eq);
+    ToneCommand c;
+    while (owned->commands.pop(c)) {
+        auto stage = std::unique_ptr<ToneStage>(c.stage);
+    }
+    if (owned->mailState.load(std::memory_order_acquire) == QuantapToneEQ::kMailFull) {
+        auto stage = std::unique_ptr<ToneStage>(owned->mail.cmd.stage);
+    }
+    collectRetired(owned.get());
+    auto current = std::unique_ptr<ToneStage>(owned->current);
+    auto incoming = std::unique_ptr<ToneStage>(owned->incoming);
+    auto pending = std::unique_ptr<ToneStage>(owned->pending);
+}
+
+void quantap_tone_eq_load(QuantapToneEQ* eq, const QuantapToneBlob* blob) {
+    if (eq == nullptr || blob == nullptr) return;
+    post(eq, kToneCommandLoad, 0, blob);
+}
+
+void quantap_tone_eq_set_pending(QuantapToneEQ* eq, const QuantapToneBlob* blob) {
+    if (eq == nullptr || blob == nullptr) return;
+    post(eq, kToneCommandSetPending, 0, blob);
+}
+
+void quantap_tone_eq_push(QuantapToneEQ* eq, const QuantapToneBlob* blob, int cold) {
+    if (cold != 0)
+        quantap_tone_eq_load(eq, blob);
+    else
+        quantap_tone_eq_set_pending(eq, blob);
+}
+
+void quantap_tone_eq_move_rate(QuantapToneEQ* eq, double sampleRate, const QuantapToneBlob* blob) {
+    if (eq == nullptr || blob == nullptr) return;
+    post(eq, kToneCommandMoveRate, sampleRate > 1 ? sampleRate : 1, blob);
+}
+
+void quantap_tone_eq_reset(QuantapToneEQ* eq) {
+    if (eq == nullptr) return;
+    post(eq, kToneCommandReset, 0, nullptr);
+}
+
+void quantap_tone_eq_process(QuantapToneEQ* eq, double* left, double* right, int frames) {
+    if (eq == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
+    if (eq->owners.load(std::memory_order_acquire) > 0) {
+        toneEQProcessRT(eq, left, right, frames);
+        return;
+    }
+    std::lock_guard<std::mutex> hold(eq->control);
+    toneEQProcessRT(eq, left, right, frames);
+    collectRetired(eq);
+}
+
+void quantap_tone_eq_status(const QuantapToneEQ* eq, QuantapToneStatus* out) {
+    if (out == nullptr) return;
+    memset(out, 0, sizeof(*out));
+    if (eq == nullptr) return;
+    auto* mut = const_cast<QuantapToneEQ*>(eq);
+    std::lock_guard<std::mutex> hold(mut->control);
+    if (eq->owners.load(std::memory_order_acquire) == 0) {
+        fillStatus(eq, out);
+        return;
+    }
+    // Combine run-thread crossfade state with control's latest posted stage metadata.
+    *out = eq->status.read();
+    out->sampleRate = eq->postedRate;
+    out->graphicFFT = eq->postedGraphicFFT;
+    memcpy(out->kind, eq->postedKind, sizeof(out->kind));
+    out->kind[sizeof(out->kind) - 1] = 0;
+}
+
+void toneEQNoteRateBundle(QuantapToneEQ* eq, double sampleRate, const ToneStage* stage) {
+    if (eq == nullptr || stage == nullptr) return;
+    std::lock_guard<std::mutex> hold(eq->control);
+    eq->postedRate = sampleRate > 1 ? sampleRate : 1;
+    eq->postedGraphicFFT = stage->graphicIsFFT();
+    memcpy(eq->postedKind, stage->kind, sizeof(eq->postedKind));
+}

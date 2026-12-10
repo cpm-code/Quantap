@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" role="img" aria-labelledby="title desc">
+  <title id="title">Quantap building blocks</title>
+  <desc id="desc">Hunt, PipeMode, PipeCeiling, EgressClock, Fan-out, and sinks — pack DSP or noop pack topology</desc>
+  <defs>
+    <style>
+      .panel { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.5; }
+      .hdr { font: 700 13px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #24292f; }
+      .box { fill: #f6f8fa; stroke: #24292f; stroke-width: 1.25; }
+      .hunt { fill: #fff8c5; stroke: #9a6700; }
+      .pipe { fill: #ddf4ff; stroke: #0969da; }
+      .eg { fill: #ffd8b5; stroke: #bc4c00; }
+      .fan { fill: #e2e0ff; stroke: #5e3adc; }
+      .sink { fill: #dafbe1; stroke: #1a7f37; }
+      .cap { fill: #ffebe9; stroke: #cf222e; }
+      .label { font: 600 12px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #24292f; }
+      .sub { font: 11px -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; fill: #57606a; }
+      .arrow { stroke: #57606a; stroke-width: 1.5; fill: none; marker-end: url(#m); }
+      .dash { stroke: #cf222e; stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; marker-end: url(#mr); }
+    </style>
+    <marker id="m" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#57606a"/>
+    </marker>
+    <marker id="mr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#cf222e"/>
+    </marker>
+  </defs>
+
+  <rect x="16" y="16" width="888" height="52" rx="10" class="panel"/>
+  <text x="32" y="48" class="hdr">Session — chrome, lifecycle, hop cards</text>
+
+  <rect x="16" y="84" width="888" height="200" rx="10" class="panel"/>
+  <text x="32" y="112" class="hdr">Coordinators</text>
+
+  <rect x="40" y="128" width="190" height="128" rx="8" class="box hunt"/>
+  <text x="135" y="158" text-anchor="middle" class="label">Hunt</text>
+  <text x="135" y="180" text-anchor="middle" class="sub">Mix Set</text>
+  <text x="135" y="198" text-anchor="middle" class="sub">→ Cadence (±2%)</text>
+  <text x="135" y="216" text-anchor="middle" class="sub">→ Play (16|24) | Step</text>
+  <text x="135" y="238" text-anchor="middle" class="sub">Mix dump only</text>
+
+  <rect x="250" y="128" width="190" height="128" rx="8" class="box pipe"/>
+  <text x="345" y="158" text-anchor="middle" class="label">PipeMode</text>
+  <text x="345" y="180" text-anchor="middle" class="sub">intent → Ready @ R</text>
+  <text x="345" y="198" text-anchor="middle" class="sub">On/Off commit</text>
+  <text x="345" y="216" text-anchor="middle" class="sub">DSP | noop hop</text>
+  <text x="345" y="238" text-anchor="middle" class="sub">gen-gated</text>
+
+  <rect x="460" y="128" width="190" height="128" rx="8" class="box cap"/>
+  <text x="555" y="158" text-anchor="middle" class="label">PipeCeiling</text>
+  <text x="555" y="180" text-anchor="middle" class="sub">lowest endpoint ∩</text>
+  <text x="555" y="198" text-anchor="middle" class="sub">caps Source + DSP</text>
+  <text x="555" y="216" text-anchor="middle" class="sub">rates · depths · max L</text>
+  <text x="555" y="238" text-anchor="middle" class="sub">handshake publish</text>
+
+  <rect x="670" y="128" width="210" height="56" rx="8" class="box eg"/>
+  <text x="775" y="152" text-anchor="middle" class="label">EgressClock</text>
+  <text x="775" y="170" text-anchor="middle" class="sub">USB + AUHAL @ R</text>
+
+  <rect x="670" y="200" width="210" height="56" rx="8" class="box fan"/>
+  <text x="775" y="224" text-anchor="middle" class="label">Fan-out</text>
+  <text x="775" y="242" text-anchor="middle" class="sub">barrier · rings · HTTP</text>
+
+  <path d="M135 256 V300" class="arrow"/>
+  <path d="M345 256 V300" class="arrow"/>
+  <path d="M775 256 V300" class="arrow"/>
+  <path d="M555 256 V278 H400" class="dash"/>
+
+  <rect x="16" y="300" width="430" height="100" rx="10" class="panel"/>
+  <text x="32" y="328" class="hdr">Capture / process (same hop count)</text>
+  <rect x="32" y="344" width="100" height="40" rx="6" class="box"/>
+  <text x="82" y="369" text-anchor="middle" class="label">pack Mix</text>
+  <path d="M132 364 H148" class="arrow"/>
+  <rect x="148" y="344" width="140" height="40" rx="6" class="box pipe"/>
+  <text x="218" y="369" text-anchor="middle" class="label">DSP | noop</text>
+  <path d="M288 364 H304" class="arrow"/>
+  <rect x="304" y="344" width="120" height="40" rx="6" class="box"/>
+  <text x="364" y="369" text-anchor="middle" class="label">pack egress</text>
+
+  <rect x="470" y="300" width="434" height="100" rx="10" class="panel"/>
+  <text x="486" y="328" class="hdr">Sinks</text>
+  <rect x="494" y="344" width="180" height="40" rx="6" class="box sink"/>
+  <text x="584" y="369" text-anchor="middle" class="label">Local DAC</text>
+  <rect x="694" y="344" width="190" height="40" rx="6" class="box sink"/>
+  <text x="789" y="369" text-anchor="middle" class="label">HTTP / DLNA</text>
+</svg>

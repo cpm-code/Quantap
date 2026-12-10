@@ -1,0 +1,337 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct DSPToneSetupView: View {
+    var session: StreamSession
+    @State var showSave = false
+    @State var saveName = ""
+    @State var saveFailed = false
+    @State var importFailed = false
+    @State var importFailMessage = ""
+    @State var exportFailed = false
+    @State var exportFailMessage = ""
+    @State var importNote = false
+    @State var importNoteMessage = ""
+    @State var selectedBand = 0
+    /// Created on Browse so expanding PEQ does not construct the catalog store.
+    @State var opraStore: OPRACatalogStore?
+
+    var body: some View {
+        let live = session.dsp.isUpsamplingEnabled
+        return DashboardPanel(
+            .tone,
+            title: "PEQ",
+            systemImage: DashboardSymbol.tone,
+            boxed: false,
+            padding: 0,
+            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
+            defaultExpanded: false,
+            accessory: { toneToggle },
+            toolbar: { headerToolbar }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                if !live {
+                    Text("Turn DSP on to shape playback.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if session.dspAB.dspABPEQSlot == .preset {
+                    Text(DSPABCopy.peqCompareBanner(name: session.dspAB.dspABHearingLabel(.peq)))
+                        .font(.caption2)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if session.dspAB.dspABPEQSlot == .bypass {
+                    Text(DSPABCopy.curveOffBanner)
+                        .font(.caption2)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let match = session.toneBypassLevelMatchDb
+                    if abs(match) >= 0.05 {
+                        Text(String(format: "Level-matched Bypass · makeup %+.1f dB", match))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                profileChip
+                DSPToneMagnitudeSketch(
+                    curve: session.dsp.dspTone,
+                    sampleRate: session.dsp.toneSampleRate,
+                    nyquist: session.dsp.toneNyquist,
+                    selectedBand: selectedBand,
+                    abBypass: session.dspAB.dspABPEQSlot == .bypass || session.dspAB.dspToneABBypass,
+                    ghostCurve: session.dsp.lastOPRAGhostCurve
+                        ?? (session.dsp.matchedDSPToneUserConfig?.sourceKind == "opra"
+                            ? session.dsp.matchedDSPToneUserConfig?.curve
+                            : nil),
+                    onSelectBand: { selectedBand = $0 },
+                    onDragBand: { index, band in
+                        selectedBand = index
+                        session.setToneBand(index, band)
+                    }
+                )
+                .frame(height: 156)
+                .opacity(live ? 1 : 0.45)
+                if live {
+                    trimRow
+                    dacBumpRow
+                    TonePeakCaptionView(session: session)
+                    if session.dsp.dspTone.usesConvolution {
+                        convolutionSummary
+                    } else if session.dsp.dspTone.usesGraphicEQ {
+                        graphicSummary
+                    } else {
+                        bandTable
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!live)
+            .animation(nil, value: live)
+            .animation(nil, value: session.dsp.dspTone.on)
+        }
+        .presetSaveAlerts(
+            title: "Save PEQ preset",
+            message: "Saves the PEQ curve, not the interpolator. Shipped names are reserved.",
+            gateKey: "peqPresetName",
+            maxCount: DSPToneUserConfig.maxCount,
+            isPresented: $showSave,
+            name: $saveName,
+            saveFailed: $saveFailed,
+            onSave: { session.saveDSPToneUserConfig(named: $0) }
+        )
+        .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
+        .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
+        .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
+        .sheet(item: $opraStore) { store in
+            OPRABrowserView(store: store) { config in
+                session.applyOPRAToneConfig(config)
+                selectedBand = session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0
+            }
+        }
+    }
+
+    var toneToggle: some View {
+        DashboardHeaderSwitch(
+            isOn: Binding(
+                get: { session.dsp.dspTone.on },
+                set: { session.setToneOn($0) }
+            ),
+            help: DSPABCopy.peqToggleHelp,
+            title: "PEQ"
+        )
+        .disabled(!session.dsp.isUpsamplingEnabled)
+    }
+
+    var headerToolbar: some View {
+        HStack(alignment: .center, spacing: 10) {
+            presetsMenu
+            Button("Browse headphones…") {
+                opraStore = OPRACatalogStore()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!session.dsp.isUpsamplingEnabled)
+            .infoHover("Search the OPRA headphone EQ catalog and apply a profile into Source-rate PEQ (before ×L).", title: "Browse headphones")
+            Button("Flatten") {
+                session.flattenTone()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!session.dsp.isUpsamplingEnabled)
+            .infoHover(flattenHelp, title: "Flatten")
+            Button(session.dsp.toneSoloBandIndex == selectedBand ? "Solo ✓" : "Solo") {
+                if session.dsp.toneSoloBandIndex == selectedBand {
+                    session.setToneSoloBand(nil)
+                } else {
+                    session.setToneSoloBand(selectedBand)
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(!session.dsp.isUpsamplingEnabled || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
+                || !session.dsp.dspTone.bands.indices.contains(selectedBand))
+            .infoHover("Hear only the selected band (linked stereo, Source-rate). Other bands mute.", title: "Solo")
+        }
+    }
+
+    var profileChip: some View {
+        let matched = session.dsp.matchedDSPToneUserConfig
+        return HStack(spacing: 8) {
+            if let matched {
+                Text(matched.name)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                if let author = matched.author, !author.isEmpty {
+                    Text(author)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if matched.sourceKind == "opra" {
+                        Text("via OPRA")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if matched.sourceKind == "import" {
+                    Text("Imported")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Cookbook")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(String(format: "Source %.0f", session.dsp.toneSampleRate))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Live PEQ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(String(format: "Source %.0f", session.dsp.toneSampleRate))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    var trimRow: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("Trim")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let bands = bandsPeakCaption {
+                    Text(bands)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Trim to −peak") {
+                    session.trimToneToMinusPeak()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+                .disabled(session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution || !session.dsp.dspTone.isShaping)
+                .infoHover("Sets Trim so the band peak sits at 0 dB (number stays visible).", title: "Trim to −peak")
+                Text(session.dsp.dspTone.trimCaption)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Slider(
+                value: Binding(
+                    get: { session.dsp.dspTone.trimDb },
+                    set: { session.setToneTrim($0) }
+                ),
+                in: DSPToneCurve.minTrimDb...DSPToneCurve.maxTrimDb
+            )
+            .controlSize(.small)
+            .infoHover("Gain before the bands. Lower it for headroom so a boost does not clip the 24-bit pack. Raise it to restore overall level after cuts. AutoEq / Equalizer APO call this Preamp.", title: "Trim")
+        }
+    }
+
+    var dacBumpRow: some View {
+        Toggle(isOn: Binding(
+            get: { session.volume.unitVolumeDACBumpEnabled },
+            set: { on in session.volume.setUnitVolumeDACBumpEnabled(on) }
+        )) {
+            Text(session.volume.unitVolumeDACBumpCaption)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .toggleStyle(.checkbox)
+        .controlSize(.small)
+        .infoHover(UnitVolumeDACBump.help, title: UnitVolumeDACBump.title)
+        .accessibilityLabel(UnitVolumeDACBump.title)
+    }
+
+    var convolutionSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Convolution")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let meta = session.dsp.dspTone.convolution {
+                Text(meta.chipCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(meta.chipSubtitle(sourceRate: session.dsp.toneSampleRate))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Imported · \(meta.fileName). Exclusive Curve engine — not stacked with PEQ / OPRA / GraphicEQ; applying bands clears this IR.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+    }
+
+    var graphicSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Graphic EQ")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("\(session.dsp.dspTone.graphicNodes.count) nodes, log-frequency interpolation. Every imported point is kept — not downsampled to the editor grid.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    var bandTable: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(session.dsp.dspTone.bands.count == DSPToneCurve.defaultSlotCount
+                ? "Bands"
+                : "Bands · \(session.dsp.dspTone.bands.filter(\.enabled).count)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("Analog-matched picks the stable design closest to analog |H|. AutoEq files stay Cookbook unless a line has Topology AnalogMatched. Notch is Cookbook.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(session.dsp.dspTone.bands.enumerated()), id: \.offset) { index, band in
+                        DSPToneBandRow(
+                            index: index,
+                            band: band,
+                            nyquist: session.dsp.toneNyquist,
+                            selected: selectedBand == index,
+                            soloed: session.dsp.toneSoloBandIndex == index,
+                            onSelect: { selectedBand = index },
+                            onChange: { selectedBand = index; session.setToneBand(index, $0) }
+                        )
+                    }
+                }
+            }
+            .frame(maxHeight: session.dsp.dspTone.bands.count > 10 ? 420 : .infinity)
+        }
+    }
+}
+
+/// A write failure is not the import sheet.
+enum DSPToneSetupCopy {
+    static let importFailTitle = "Could not import curve"
+    static let exportFailTitle = "Could not export curve"
+
+    static func exportWriteFailed(fileName: String) -> String {
+        "Could not write \(fileName)."
+    }
+}
+
+private struct TonePeakCaptionView: View {
+    var session: StreamSession
+
+    var body: some View {
+        if let peak = session.dsp.tonePeakCaption.nilIfEmpty {
+            Text(peak)
+                .font(.caption2)
+                .foregroundStyle(session.telemetry.dspTonePeak >= 0.99 ? Color.orange : Color.secondary)
+        }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
+    }
+}

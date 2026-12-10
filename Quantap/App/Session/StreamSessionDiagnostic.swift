@@ -1,0 +1,294 @@
+import Foundation
+
+/// CATap is float32, so bit-exact Source diagnostics support 16- and 24-bit patterns only.
+extension StreamSession {
+    func beginBitExactDiagnostic(depth: SyntheticBitDepth? = nil) async {
+        let depth = depth ?? diagnostics.bitExactDiagnosticDepth
+        guard depth == .int16 || depth == .int24 else {
+            log(.error, "Bit tests: synthetic Source is 16/24 only (float path)")
+            return
+        }
+        let stereo = diagnostics.bitExactDiagnosticStereo
+        await beginBitExactIngest(
+            label: "\(depth.rawValue)-bit full-scale pattern \(stereo.bitTestLabel)",
+            sourceKind: .synthetic(
+                depth: depth,
+                rateLabel: bitExactSourceRateLabel,
+                stereo: stereo
+            ),
+            duration: EngineDiagnosticModeController.syntheticSafetyCap
+        ) { rate in
+            try SyntheticTapClip.generator(
+                SyntheticTestPatternGenerator(
+                    depth: depth,
+                    sampleRate: rate,
+                    stereo: stereo
+                ),
+                sampleRate: rate
+            )
+        }
+    }
+
+    var bitExactExportSampleRate: Double {
+        LocalDACClock.liveRate(LocalDACClock.liveRate(format.sampleRate, or: music.lastMusicFormat.sampleRate), or: StreamFormat.cdRate)
+    }
+
+    private var bitExactSourceRateLabel: String {
+        StreamFormat.rateLabel(for: bitExactExportSampleRate)
+    }
+
+    var bitExactPathSnapshot: BitExactPathSnapshot {
+        let source = diagnostics.bitExactDiagnosticSource ?? .synthetic(
+            depth: diagnostics.bitExactDiagnosticDepth,
+            rateLabel: bitExactSourceRateLabel,
+            stereo: diagnostics.bitExactDiagnosticStereo
+        )
+        let remain: Int? = if diagnostics.bitExactDiagnosticActive, let ends = diagnostics.bitExactDiagnosticEndsAt {
+            max(0, Int(ceil(ends.timeIntervalSinceNow)))
+        } else {
+            nil
+        }
+        let declined: Bool = devices.dacHALClientKind.isFloat32Declined
+            || devices.dacIntegerClientDeclined
+        return BitExactPathSnapshot(
+            source: source,
+            tapOutWidth: tapIdentifiedWidth,
+            tapQuality: tapQualityLabel,
+            handoffWidth: tapPackedHandoff.width,
+            packedWidth: processHandoff.width,
+            packedRateLabel: format.rateLabel,
+            dspOn: dsp.isUpsamplingEnabled,
+            always24: dsp.always24BitPipe,
+            always24Parked: diagnostics.bitExactDiagnosticActive
+                && diagnostics.bitExactDiagnosticSnapshot?.always24BitPipe == true,
+            showsHTTP: showsHTTPOut,
+            httpSending: showsHTTPOut && telemetry.httpTxRate > 500,
+            showsDAC: showsDAC,
+            auhalWidth: dacAUHALWidth,
+            deviceWidth: devices.dacPhysicalWidth,
+            integerClient: devices.dacHALClientKind.isInteger,
+            integerDeclined: declined,
+            usbVolume: volume.usesHardwareVolume,
+            deviceName: devices.monitorOutputName,
+            remainingSeconds: remain,
+            active: diagnostics.bitExactDiagnosticActive,
+            ingestOn: isStreaming,
+            musicPlaying: music.musicPlaying
+        )
+    }
+
+    private var bitExactPlayFacts: BitExactPlayFacts {
+        BitExactPlayFacts(
+            ingestOn: isStreaming,
+            musicPlaying: music.musicPlaying,
+            holdCause: mixLocalDACHoldCause,
+            isLocalDACMode: isLocalDACMode,
+            localDACLive: output.sourceToSinkLive || output.monitorLive,
+            usbVolume: volume.usesHardwareVolume,
+            integerClient: devices.dacHALClientKind.isInteger,
+            integerDeclined: devices.dacIntegerClientDeclined
+        )
+    }
+
+    var bitExactPlayEnabled: Bool {
+        BitExactPlayGate.mayBegin(bitExactPlayFacts)
+    }
+
+    var bitExactPlayDisabledReason: String {
+        BitExactPlayGate.disabledReason(bitExactPlayFacts)
+    }
+
+    var bitExactDiagnosticHeaderLine: String {
+        bitExactPathSnapshot.diagnosticHeader()
+    }
+
+    var bitExactDiagnosticChainLine: String {
+        bitExactPathSnapshot.diagnosticDACChain()
+    }
+
+    var bitExactDiagnosticPathWarning: Bool {
+        bitExactPathSnapshot.diagnosticHasWarning()
+    }
+
+    func beginBitExactIngest(
+        label: String,
+        sourceKind: BitExactDiagnosticSourceKind,
+        pipeFormat targetPipe: StreamFormat? = nil,
+        duration: TimeInterval = EngineDiagnosticModeController.duration,
+        makeSource: (Double) throws -> SyntheticTapClip
+    ) async {
+        if isPreview {
+            log(.info, "Bit tests skipped in preview")
+            return
+        }
+        if diagnostics.bitExactDiagnosticActive {
+            await endBitExactDiagnostic(rebuildPipe: true, reason: "restart")
+        }
+        if let block = BitExactPlayGate.block(bitExactPlayFacts) {
+            let reason = BitExactPlayGate.reason(block)
+            diagnostics.bitExactDiagnosticLastResult = reason
+            log(.error, reason)
+            return
+        }
+        switch TapLifecycle.action(for: .bitExactDiagnostic, snapshot: tapLifecycleSnapshot()) {
+        case .waitSheet:
+            log(.error, "Bit tests wait for the Allow sheet")
+            return
+        case .create, .recoverIO, .destroy:
+            log(.error, "Bit tests will not mint or Destroy the Music tap")
+            return
+        case .ingestOnly, .reclockInPlace, .none:
+            break
+        }
+
+        let snapshot = EngineDiagnosticSnapshot(
+            dspEnabled: dsp.isUpsamplingEnabled,
+            dspABBypass: dspAB.dspABBypass,
+            toneABBypass: dspAB.dspToneABBypass,
+            toneShaping: dsp.dspTone.isShaping,
+            outputVolume: volume.outputVolume,
+            allowAboveSafety: false,
+            outputMuted: volume.outputMuted,
+            always24BitPipe: dsp.always24BitPipe,
+            always32BitPipe: dsp.always32BitPipe
+        )
+        let lock = EngineDiagnosticModeController.lock(from: snapshot, duration: duration)
+        diagnostics.bitExactDiagnosticSnapshot = snapshot
+        diagnostics.bitExactDiagnosticPipeFormat = format
+        diagnostics.bitExactDiagnosticSourceLabel = label
+        diagnostics.bitExactDiagnosticSource = sourceKind
+        diagnostics.bitExactDiagnosticLastResult = ""
+        diagnostics.bitExactDiagnosticActive = true
+        applyDiagnosticLock(lock)
+        parkAlways24ForDiagnostic(snapshot)
+        parkAlways32ForDiagnostic(snapshot)
+
+        if EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot) {
+            await rebuildPackedPipeNow(
+                reason: "Bit tests diagnostic",
+                rebuildKernel: EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot)
+            )
+        }
+        if let target = targetPipe,
+           !LocalDACClock.rateMatches(format.sampleRate, target.sampleRate)
+           || format.bitDepth != target.bitDepth
+           || format.channels != target.channels {
+            await rebuildDownstreamDepth(target, reason: "Bit tests WAV pipe")
+        }
+        if let depth = sourceKind.syntheticDepth, let stereo = sourceKind.syntheticStereo {
+            diagnostics.bitExactDiagnosticSource = .synthetic(
+                depth: depth,
+                rateLabel: format.rateLabel,
+                stereo: stereo
+            )
+        }
+
+        let rate = LocalDACClock.liveRate(
+            format.sampleRate,
+            or: LocalDACClock.liveRate(music.lastMusicFormat.sampleRate, or: StreamFormat.cdRate)
+        )
+        do {
+            try beginSyntheticTapIngest(makeSource(rate))
+        } catch {
+            diagnostics.bitExactDiagnosticActive = false
+            diagnostics.bitExactDiagnosticEndsAt = nil
+            await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: false)
+            await dsp.restoreDiagnosticPipeFormat(rebuild: false)
+            diagnostics.bitExactDiagnosticSnapshot = nil
+            diagnostics.bitExactDiagnosticLastResult = "Failed to start — \(error.localizedDescription)"
+            log(.error, "Bit tests failed to start: \(error.localizedDescription)")
+            return
+        }
+
+        diagnostics.bitExactDiagnosticEndsAt = Date().addingTimeInterval(lock.duration)
+        log(.stream, "Bit tests — \(label) for \(Int(lock.duration))s. \(bitExactPathSnapshot.diagnosticDACChain()). DSP/PEQ off. \(bitExactPathSnapshot.quantapVerdictSummary()).")
+        let ns = UInt64(lock.duration * 1_000_000_000)
+        diagnostics.bitExactDiagnosticTask?.cancel()
+        diagnostics.bitExactDiagnosticTask = Task { @MainActor [weak self] in
+            // Bit-test length: the deadline is the event.
+            _ = await CancelledWait.sleep(nanoseconds: ns)
+            guard let self, !Task.isCancelled else { return }
+            await endBitExactDiagnostic(rebuildPipe: true, reason: "timeout")
+        }
+    }
+
+    func endBitExactDiagnostic(rebuildPipe: Bool, reason: String) async {
+        diagnostics.bitExactDiagnosticTask?.cancel()
+        diagnostics.bitExactDiagnosticTask = nil
+        guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
+        SourceToSinkDeadlineDoor.endSyntheticTap()
+        let snap = bitExactPathSnapshot
+        diagnostics.bitExactDiagnosticActive = false
+        diagnostics.bitExactDiagnosticEndsAt = nil
+        diagnostics.bitExactDiagnosticLastResult = "\(snap.quantapVerdictSummary()). Ended (\(reason))."
+            + (snap.musicPlaying ? " Source packing restored — Music is back." : "")
+        if let snapshot = diagnostics.bitExactDiagnosticSnapshot {
+            await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: rebuildPipe)
+            diagnostics.bitExactDiagnosticSnapshot = nil
+        }
+        await dsp.restoreDiagnosticPipeFormat(rebuild: rebuildPipe)
+        log(.stream, "Bit tests ended (\(reason)) — DSP, Always-24/32, and volume restored")
+    }
+
+    /// In-memory only. Do not persist UserDefaults / LAN — Stop restores.
+    private func parkAlways24ForDiagnostic(_ snapshot: EngineDiagnosticSnapshot) {
+        guard snapshot.always24BitPipe else { return }
+        dsp.always24BitPipe = false
+        applyRememberedMusicChain()
+    }
+
+    private func parkAlways32ForDiagnostic(_ snapshot: EngineDiagnosticSnapshot) {
+        guard snapshot.always32BitPipe else { return }
+        dsp.always32BitPipe = false
+        applyRememberedMusicChain()
+    }
+
+    private func applyDiagnosticLock(_ lock: EngineDiagnosticLock) {
+        volume.outputVolume = lock.outputVolume
+        volume.outputMuted = lock.outputMuted
+        volume.applyOutputVolume()
+        if dsp.isUpsamplingEnabled != lock.dspEnabled {
+            applyPipeMode(lock.dspEnabled ? .mixTimesL : .mix, reason: "diagnostic lock", persist: false)
+            if !lock.dspEnabled {
+                parkDSPABHearing()
+            }
+        }
+        if lock.toneABBypass, dsp.isUpsamplingEnabled {
+            dspAB.dspToneABBypass = true
+        }
+    }
+}
+
+extension StreamSession {
+    func beginSyntheticTapIngest(_ clip: SyntheticTapClip) throws {
+        guard SourceToSinkDeadlineDoor.beginSyntheticTap(
+            left: clip.left,
+            right: clip.right,
+            sampleRate: clip.format.mSampleRate
+        ) else {
+            throw AudioTapSourceError.osStatus("Synthetic tap", -1)
+        }
+    }
+
+    func resetDiagnosticsPeaks() {
+        TimingGridView.resetPeaks()
+        telemetry.halHealth.ioCyclePeak = telemetry.halHealth.ioCycleUsage
+        telemetry.halHealth.tapOverloads = 0
+        telemetry.halHealth.outputOverloads = 0
+        telemetry.halHealth.renderUnderruns = 0
+        telemetry.halHealth.abnormalStops = 0
+        telemetry.halHealth.droppedIngests = 0
+        telemetry.dspHealth.usagePeak = telemetry.dspHealth.usage
+        chromeHealthMonitor.reset()
+        meterPump.spectrumHealth.reset()
+        MeterPresentHealthMonitor.shared.reset()
+        telemetry.chromeHealth = chromeHealthMonitor.snapshot()
+        telemetry.spectrumHealth = meterPump.spectrumHealth.snapshot()
+        telemetry.meterPresentHealth = MeterPresentHealthMonitor.shared.snapshot()
+        log(.info, "Diagnostics peaks and counters reset")
+    }
+
+    func clearEvents() {
+        diagnostics.events.removeAll()
+    }
+}

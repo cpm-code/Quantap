@@ -1,0 +1,594 @@
+import AppKit
+import AudioToolbox
+import Foundation
+
+enum LocalRendererPlay {
+    static func publishesStopped(halLive: Bool) -> Bool {
+        !halLive
+    }
+}
+
+extension SessionOutputController {
+    func handshakeRendererCaps() async {
+        let dacID = session.devices.selectedMonitorID
+        if session.usesLocalDAC {
+            session.localRenderer.outputDeviceID = dacID
+        }
+        var dac = RendererCapabilities.unknown
+        if session.usesLocalDAC, dacID != 0 {
+            dac = HALMainSignpost.measure("capabilities") { HALAudioDevice.capabilities(of: dacID) }
+        }
+        session.devices.dacCaps = dac
+
+        var advertised = RendererCapabilities.unknown
+        if session.usesRemoteHTTP, let cm = rendererConnectionManagerURL() {
+            let sameRenderer = session.lan.remoteCapsRendererID == session.lan.selectedRenderer?.id
+            if RendererCapabilities.reusesCachedRemoteCaps(
+                sameRenderer: sameRenderer,
+                cachedUnknown: session.lan.advertisedRemoteCaps.isUnknown,
+                pcmRateOpen: session.lan.advertisedRemoteCaps.pcmRateOpen
+            ) {
+                advertised = session.lan.advertisedRemoteCaps
+            } else {
+                do {
+                    advertised = try await ConnectionManager.getProtocolInfo(controlURL: cm)
+                    session.lan.remoteCapsRendererID = session.lan.selectedRenderer?.id
+                } catch {
+                    session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — DSP stays on the Remote renderer, not the Local DAC")
+                }
+            }
+        } else {
+            session.lan.remoteCapsRendererID = nil
+        }
+        session.lan.advertisedRemoteCaps = advertised
+        if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
+            session.lan.remoteCaps = ceiling.capabilities
+        } else {
+            session.lan.remoteCaps = advertised
+        }
+
+        // One published ceiling: Local DAC ∩ remote when both are armed.
+        let ceiling = PipeCeiling.publish(
+            remote: session.lan.remoteCaps,
+            dac: dac,
+            remoteArmed: session.usesRemoteHTTP,
+            localDACArmed: session.usesLocalDAC && dacID != 0,
+            remoteName: session.lan.selectedRenderer?.name,
+            dacName: session.devices.monitorOutputName,
+            previousGeneration: session.output.pipeCeiling.generation
+        )
+        session.output.pipeCeiling = ceiling
+        let pipe = ceiling.caps
+        session.output.rendererCaps = pipe
+        session.output.rendererCapsLabel = pipe.detailLabel
+        session.http.sourceCaps = pipe
+        session.syncLocalDACEndpointPrefs()
+        session.restoreDSPCrossfeedForOutput()
+        // Single reconcile after caps: prefs first, then intent transition, then L pick.
+        let sessionOnBeforeReconcile = session.dsp.isUpsamplingEnabled
+        session.reconcileDSPWithEndpoint()
+        if session.dsp.isUpsamplingEnabled {
+            let reconfigure = quantap_dsp_cold_should_reconfigure_after_reconcile(
+                sessionOnBeforeReconcile ? 1 : 0,
+                session.dsp.isUpsamplingEnabled ? 1 : 0
+            ) != 0
+            session.computeAndApplyDSPMultiplier(for: session.analyser.tapClockFormat(), reconfigure: reconfigure)
+            // Control resolves Auto L from mode + dacMaxRateHz; same-L Source->Sink skips DSP rebuild.
+            session.postControlSession(op: Int32(quantapControlSessionSettings))
+        }
+        if httpSinkIdle {
+            session.log(.stream, httpSinkIdleReason)
+        }
+        session.log(.stream, ceiling.publishLine)
+        session.log(.stream, "Endpoint \(ceiling.ownerLabel) \(pipe.detailLabel) · Local DAC \(dac.isUnknown ? "—" : dac.detailLabel)")
+    }
+
+    func rendererConnectionManagerURL() -> URL? {
+        if session.lan.selectedRenderer?.isLocalRenderer == true || session.lan.selectedRenderer == nil {
+            return session.localRenderer.connectionManagerURL
+        }
+        if let cm = session.lan.selectedRenderer?.connectionManagerURL, cm.scheme != "quantap" {
+            return cm
+        }
+        if let avt = session.lan.selectedRenderer?.controlURL, avt.scheme != "quantap" {
+            let replaced = avt.absoluteString.replacingOccurrences(of: "AVTransport", with: "ConnectionManager")
+            if replaced != avt.absoluteString { return URL(string: replaced) }
+        }
+        return nil
+    }
+
+    func setOutputMode(_ mode: OutputMode) {
+        guard mode != session.lan.outputMode else { return }
+        session.lan.outputMode = mode
+        switch mode {
+        case .localDAC:
+            session.lan.selectRenderer(.localDAC)
+        case .localRenderer:
+            session.lan.selectRenderer(session.localRenderer.device ?? .localRenderer)
+        case .remoteRenderer:
+            if let stored = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey),
+               let match = session.remoteRenderers.first(where: { $0.profileKey == stored }) {
+                session.lan.selectRenderer(match)
+            } else if let remote = session.remoteRenderers.first {
+                session.lan.selectRenderer(remote)
+            } else {
+                session.log(.stream, "Output → Remote renderer — Find remote renderers")
+                session.lan.selectedRenderer = nil
+                let task = Task { [weak session, weak self] in
+                    guard let session, let self else { return }
+                    await handshakeRendererCaps()
+                    session.applyRememberedMusicChain()
+                    if session.isStreaming {
+                        try? await armRendererURI(play: true)
+                    } else {
+                        try? await armRendererURI(play: false)
+                    }
+                }
+                session.teardownBag.storeTask(task, forKey: "armRendererURI")
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    /// Safe under hunt hold while SetURI+Play remain gated until lock.
+    func ensureMediaServerRunning(format: StreamFormat) async throws {
+        try ensureMediaServerNow(format: format)
+    }
+
+    func ensureMediaServerNow(format: StreamFormat) throws {
+        session.hostPipeCommitScratch.flow.mediaStaged = format
+        quantap_pipeline_ensure_media(session.hostPipeCommitCtx())
+        session.hostPipeCommitScratch.flow.mediaStaged = nil
+        guard session.http.port != 0 else {
+            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            throw CaptureError.osStatus("HTTP listen", -1)
+        }
+        session.output.serverReady = true
+    }
+
+    /// Local DAC exclusive starts on Start; hogging at launch snaps Music's mix to 48 kHz off-grid.
+    func armRendererURI(play: Bool) async throws {
+        try armRendererURINow(play: play)
+    }
+
+    func armRendererURINow(play: Bool, skipLocalDACStart: Bool = false, skipLiveWait: Bool = false) throws {
+        session.output.rendererConnected = false
+        let packed = session.format.sampleRate >= StreamFormat.minRate ? session.format : session.http.format
+        attachOutputRings(format: packed.sampleRate >= StreamFormat.minRate ? packed : session.format)
+        guard session.lan.selectedRenderer != nil else {
+            session.lan.dlnaStatus = .serverOnly
+            session.log(.stream, "No output selected")
+            return
+        }
+
+        if session.isLocalDACMode {
+            if session.devices.selectedMonitorID == 0 {
+                session.log(.stream, "No Local DAC — local monitor idle")
+            } else {
+                session.localRenderer.cancelPull()
+                if !skipLocalDACStart, session.output.sourceToSinkDeadline() == nil {
+                    startLocalDACPlaybackNow(play: play)
+                }
+                // Source->Sink owns AUHAL; mark live so Swift does not retry exclusive start.
+                if session.output.sourceToSinkDeadline() != nil {
+                    session.output.rendererConnected = true
+                    session.output.monitorLive = play
+                } else {
+                    session.output.rendererConnected = session.output.sourceToSinkExclusive
+                    session.output.monitorLive = play ? session.output.sourceToSinkLive : session.output.sourceToSinkExclusive
+                }
+                if !play {
+                    session.lan.dlnaStatus = .selected
+                    session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — exclusive at Start")
+                } else if skipLiveWait {
+                    let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
+                    session.lan.dlnaStatus = .playing
+                    session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
+                    session.output.monitorLive = session.output.sourceToSinkLive
+                } else {
+                    let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
+                    session.lan.dlnaStatus = .playing
+                    session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
+                    session.output.monitorLive = session.output.sourceToSinkLive
+                }
+            }
+        } else {
+            session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
+            session.output.monitorLive = false
+        }
+
+        if session.usesLocalRenderer {
+            try armLocalTestRendererNow(play: play)
+        }
+
+        if session.usesRemoteHTTP, !httpSinkIdle, play {
+            Task { @MainActor [weak self] in
+                guard let self, let session else { return }
+                await session.output.playRemoteHTTP()
+                session.output.rendererConnected = session.output.rendererConnected || session.lan.dlnaStatus == .playing
+            }
+        } else if session.usesRemoteHTTP, httpSinkIdle {
+            session.log(.stream, httpSinkIdleReason)
+        }
+
+        if !session.isLocalDACMode, !session.usesLocalRenderer, !session.usesRemoteHTTP {
+            session.lan.dlnaStatus = .serverOnly
+        }
+    }
+
+    func armLocalTestRendererNow(play: Bool) throws {
+        var selected = session.lan.selectedRenderer ?? .localRenderer
+        if let device = session.localRenderer.device {
+            session.lan.selectedRenderer = device
+            selected = device
+        }
+        let url = session.http.loopbackStreamURL
+        guard let url else {
+            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            throw CaptureError.osStatus("HTTP listen", -1)
+        }
+        session.lan.streamURL = url
+        session.lan.dlnaFormat = session.http.format
+        prepareLocalDACSink(format: session.http.format)
+        guard let control = selected.controlURL, control.scheme != "quantap" else {
+            session.lan.dlnaStatus = .noControlURL
+            session.log(.stream, "Renderer has no AVTransport control URL")
+            return
+        }
+        // Never SetURI+Play Mix*L chrome while the rate is unproven.
+        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+            QuantapLog.mixClock(.general, "local renderer SetURI hunt hold — no SetURI+Play", component: .http)
+            if !play {
+                session.lan.dlnaStatus = .selected
+                session.output.monitorLive = session.output.sourceToSinkExclusive
+            }
+            return
+        }
+        session.lan.dlnaStatus = .settingURI
+        session.music.applyDIDLFromKnownTrack()
+        try AVTransport.setURINow(
+            controlURL: control,
+            streamURL: url,
+            format: session.http.format,
+            body: session.http.streamBody,
+            title: session.http.didlTitle,
+            artist: session.http.didlArtist
+        )
+        session.output.rendererConnected = session.output.sourceToSinkExclusive
+        if !play {
+            session.lan.dlnaStatus = .selected
+            session.output.monitorLive = session.output.sourceToSinkExclusive
+            session.log(.stream, "Local renderer exclusive \(session.devices.monitorOutputName) — HAL/GET idle until Start")
+            return
+        }
+        // SetURI SOAP can outlast a repark.
+        guard session.reenterEgressProvenGate(label: "local renderer Play after SetURI") else {
+            session.lan.dlnaStatus = .selected
+            return
+        }
+        session.log(.stream, "DMS \(url.absoluteString) — Play on exclusive \(session.devices.monitorOutputName)")
+        try AVTransport.playNow(controlURL: control)
+        if !session.output.sourceToSinkLive {
+            prepareLocalDACSink(format: session.http.format)
+        }
+        let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
+        session.log(.stream, "Local renderer \(mode) \(session.devices.monitorOutputName) GET \(url.absoluteString)")
+        guard session.output.sourceToSinkLive else {
+            session.lan.dlnaStatus = .failed("Local renderer could not take exclusive control of the output")
+            session.output.monitorLive = false
+            session.log(.error, "Renderer Play did not start HAL on \(session.devices.monitorOutputName)")
+            return
+        }
+        session.lan.dlnaStatus = .playing
+        session.output.monitorLive = true
+    }
+}
+
+enum MusicPlaybackSettings {
+    static let domain = "com.apple.Music"
+
+    static func readPlist() -> [String: Any] {
+        CFPreferencesAppSynchronize(domain as CFString)
+        var merged: [String: Any] = [:]
+        if let any = CFPreferencesCopyMultiple(nil, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] {
+            merged.merge(any) { _, new in new }
+        }
+        if let host = CFPreferencesCopyMultiple(nil, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any] {
+            merged.merge(host) { _, new in new }
+        }
+        return merged
+    }
+
+    static func snapshot(volume: Int? = nil, eqEnabled: Bool? = nil, previous: MusicPlaybackSnapshot? = nil) -> MusicPlaybackSnapshot {
+        MusicPlaybackSnapshot.fromPlist(readPlist())
+            .preservingControls(from: previous)
+            .merging(volume: volume, eqEnabled: eqEnabled)
+    }
+}
+
+extension SessionOutputController {
+    func sourceToSinkDeadline() -> OpaquePointer? {
+        SourceToSinkDeadlineDoor.deadline()
+    }
+
+    func copySourceToSinkSourceChrome(_ chrome: inout QuantapSourceToSinkSourceChrome) -> Bool {
+        quantap_source_to_sink_copy_source_chrome(&chrome) != 0
+    }
+}
+
+extension SessionOutputController {
+    func commandRendererPlay() async {
+        if session.isLocalDACMode {
+            monitorLive = true
+            rendererConnected = true
+            if session.usesRemoteHTTP, !httpSinkIdle {
+                await playRemoteHTTP()
+            }
+            return
+        }
+        guard let selected = session.lan.selectedRenderer else { return }
+        if selected.isLocalRenderer {
+            prepareLocalDACSink(format: session.format)
+            if session.devices.selectedMonitorID == 0 {
+                session.log(.error, "No Local DAC — pick speakers or the DAC under Local DAC")
+                return
+            }
+            if session.usesLoopback, session.devices.selectedMonitorID == session.devices.selectedLoopbackID {
+                session.log(.error, "Local DAC cannot play into \(session.devices.loopbackDeviceName) — pick another output")
+                return
+            }
+        }
+        guard let control = selected.controlURL, control.scheme != "quantap" else {
+            session.lan.dlnaStatus = .noControlURL
+            session.log(.stream, "Renderer has no AVTransport control URL")
+            return
+        }
+        // Never AVTransport Play Mix*L while the rate is unproven.
+        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+            QuantapLog.mixClock(.general, "renderer Play hunt hold — no AVTransport Play", component: .http)
+            return
+        }
+        do {
+            try await AVTransport.play(controlURL: control)
+            if selected.isLocalRenderer {
+                if LocalRendererPlay.publishesStopped(halLive: sourceToSinkLive) {
+                    do {
+                        try await AVTransport.stop(controlURL: control)
+                    } catch {
+                        session.log(.error, "AVTransport Stop after a HAL miss failed: \(error.localizedDescription)")
+                    }
+                    session.lan.dlnaStatus = .stopped
+                    session.log(.error, "Play SOAP returned but Local DAC HAL is not live")
+                    return
+                }
+                let mode = sourceToSinkExclusive ? "exclusive" : "shared"
+                session.lan.dlnaStatus = .playing
+                session.log(.stream, "Local renderer \(mode) \(session.devices.monitorOutputName) via HTTP PCM")
+            } else {
+                session.lan.dlnaStatus = .playing
+            }
+        } catch {
+            session.lan.dlnaStatus = .failed(error.localizedDescription)
+            session.log(.error, "AVTransport Play failed: \(error.localizedDescription)")
+        }
+    }
+
+    func playRemoteHTTP() async {
+        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+            QuantapLog.mixClock(.general, "remote SetURI hunt hold — no SetURI+Play", component: .http)
+            return
+        }
+        guard let selected = session.lan.selectedRenderer, selected.isRemoteRenderer else { return }
+        guard let control = selected.controlURL, control.scheme != "quantap" else {
+            session.lan.dlnaStatus = .noControlURL
+            session.log(.stream, "Renderer has no AVTransport control URL")
+            return
+        }
+        guard let url = session.http.lanStreamURL else {
+            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            return
+        }
+        do {
+            session.music.applyDIDLFromKnownTrack()
+            try await AVTransport.setURI(
+                controlURL: control,
+                streamURL: url,
+                format: session.http.format,
+                body: session.http.streamBody,
+                title: session.http.didlTitle,
+                artist: session.http.didlArtist
+            )
+            // SetURI SOAP can outlast a repark, so re-enter the proven gate.
+            guard session.reenterEgressProvenGate(label: "remote Play after SetURI") else {
+                session.lan.dlnaStatus = .selected
+                return
+            }
+            try await AVTransport.play(controlURL: control)
+            session.lan.dlnaStatus = .playing
+            session.log(.stream, "Remote renderer playing \(url.absoluteString)")
+        } catch {
+            session.lan.dlnaStatus = .failed(error.localizedDescription)
+            session.log(.error, "Remote Play failed: \(error.localizedDescription)")
+        }
+    }
+
+    func fillPipelineHTTP(_ out: UnsafeMutablePointer<QuantapPipelineHTTPFacts>) {
+        let scratch = session.hostPipeCommitScratch
+        let staged = scratch.flow.mediaStaged ?? session.format
+        let control = session.lan.selectedRenderer?.controlURL?.absoluteString ?? ""
+        let stream = (session.http.lanStreamURL ?? session.http.loopbackStreamURL)?.absoluteString ?? ""
+        scratch.upnpAV.note(
+            controlURL: control,
+            streamURL: stream,
+            rate: staged.sampleRate,
+            bits: Int32(staged.bitDepth),
+            channels: Int32(staged.channels),
+            wavBody: session.http.streamBody == .wav ? 1 : 0
+        )
+        out.pointee.port = Int32(session.http.port)
+        out.pointee.matches = (session.http.port != 0 && session.http.format.matches(staged)) ? 1 : 0
+        out.pointee.httpOut = session.usesHTTPOut ? 1 : 0
+        out.pointee.sinkIdle = httpSinkIdle ? 1 : 0
+        out.pointee.streaming = session.enginePlaying ? 1 : 0
+        out.pointee.needsRearm = session.http.streamNeedsRearm(pcmWaiting: httpPCMWaiting) ? 1 : 0
+        out.pointee.localDAC = session.isLocalDACMode ? 1 : 0
+        out.pointee.huntPhase = TrackRateRace.sessionPhase(session.gridHuntState)
+        out.pointee.av = scratch.upnpAV.raw
+        out.pointee.httpServer = session.http.http.serverRaw
+    }
+
+    var httpPCMWaiting: Bool {
+        session.buffer.ingestHasSignal() || session.buffer.bufferedSeconds > quantap_http_idle_rearm_pcm_cushion_seconds()
+    }
+
+    func noteHTTPIdleRearmMusic() {
+        let music = session.music.lastMusicFormat
+        quantap_http_idle_rearm_note_music(music.sampleRate, Int32(music.bitDepth), Int32(music.channels), music.isFloat ? 1 : 0)
+    }
+
+    func refreshHTTPIdleRearmFacts() {
+        _ = session.analyser.remoteHTTPIdleFacts(for: session.music.lastMusicFormat)
+    }
+
+    func bindHTTPIdleRearmPack() {
+        let ring = session.buffer.rawRingPointer()
+        session.httpIdleRearmPack = ring
+        quantap_http_idle_rearm_bind_pack(ring, session.buffer.ringMeter.map { UnsafeMutableRawPointer($0) })
+    }
+
+    nonisolated func unbindHTTPIdleRearmPack(_ ring: UnsafeMutableRawPointer?) {
+        guard let ring else { return }
+        quantap_http_idle_rearm_unbind_pack(ring)
+    }
+
+    func setPlayBindInProgress(_ on: Bool) {
+        session.bindInProgress = on
+        quantap_http_idle_rearm_note_bind(on ? 1 : 0)
+    }
+
+    var tapEgressLeadRate: Double {
+        session.buffer.format.sampleRate
+    }
+}
+
+extension SessionOutputController {
+    @discardableResult
+    func copySourceToSinkDACChrome(_ chrome: inout QuantapSourceToSinkDACChrome) -> Bool {
+        quantap_source_to_sink_copy_dac_chrome(&chrome) != 0
+    }
+
+    func currentSourceToSinkDACChrome() -> QuantapSourceToSinkDACChrome {
+        var chrome = QuantapSourceToSinkDACChrome()
+        _ = copySourceToSinkDACChrome(&chrome)
+        return chrome
+    }
+
+    func sourceToSinkControlLoop() -> OpaquePointer? {
+        SessionExecutionControl.activeLoop.controlLoopRef
+    }
+
+    func sourceToSinkClockIntentCtx() -> UnsafeMutableRawPointer {
+        session.hostPipeCommitCtx()
+    }
+
+    var sourceToSinkLive: Bool {
+        currentSourceToSinkDACChrome().live != 0
+    }
+
+    var sourceToSinkExclusive: Bool {
+        currentSourceToSinkDACChrome().exclusive != 0
+    }
+
+    var sourceToSinkDigitallySilent: Bool {
+        currentSourceToSinkDACChrome().digitallySilent != 0
+    }
+
+    var sourceToSinkHALBusy: Bool {
+        currentSourceToSinkDACChrome().halBusy != 0
+    }
+
+    var sourceToSinkMusicIO: Bool {
+        currentSourceToSinkDACChrome().musicIO != 0
+    }
+
+    var sourceToSinkEgressAccepting: Bool {
+        currentSourceToSinkDACChrome().egressAccepting != 0
+    }
+
+    var sourceToSinkPhysicalHz: Double {
+        currentSourceToSinkDACChrome().physicalHz
+    }
+
+    var sourceToSinkOutputDeviceID: AudioDeviceID {
+        AudioDeviceID(currentSourceToSinkDACChrome().outputDevice)
+    }
+
+    var sourceToSinkHALClientKind: DACHALClientKind {
+        halClientKind(from: currentSourceToSinkDACChrome())
+    }
+
+    func halClientKind(from chrome: QuantapSourceToSinkDACChrome) -> DACHALClientKind {
+        if chrome.clientKind == Int32(quantapDACHALClientInteger) {
+            return .integer(
+                DACIntegerLayout(
+                    planar: false,
+                    containerBytes: Int(chrome.auClientContainerBytes),
+                    bits: Int(chrome.auClientBits),
+                    payloadBits: Int(chrome.auClientBits),
+                    alignedHigh: chrome.auClientAlignedHigh != 0,
+                    channels: 2
+                )
+            )
+        }
+        if chrome.clientKind == Int32(quantapDACHALClientFloat32Declined) {
+            return .float32Declined
+        }
+        if chrome.clientKind == Int32(quantapDACHALClientFloat32) {
+            return .float32
+        }
+        return .idle
+    }
+
+    var sourceToSinkIntegerDeclineReason: String? {
+        integerDeclineReason(from: currentSourceToSinkDACChrome())
+    }
+
+    func integerDeclineReason(from chrome: QuantapSourceToSinkDACChrome) -> String? {
+        guard chrome.integerDeclined != 0 else { return nil }
+        let hz = chrome.integerDeclineRateHz >= StreamFormat.minRate
+            ? String(format: "%.0f Hz", chrome.integerDeclineRateHz)
+            : "unknown rate"
+        return "integer AUHAL declined at \(hz)"
+    }
+
+    var sourceToSinkClientIsInteger: Bool {
+        currentSourceToSinkDACChrome().clientKind == Int32(quantapDACHALClientInteger)
+    }
+
+    func setSourceToSinkEgressAccepting(_ on: Bool) {
+        SourceToSinkDeadlineDoor.setEgressAccepting(on)
+    }
+
+    func setSourceToSinkEgressLead(frames: Int) {
+        SourceToSinkDeadlineDoor.setEgressLead(frames: frames)
+    }
+
+    func logSourceToSinkStatus() {
+        var status = QuantapDACStatus()
+        guard SourceToSinkDeadlineDoor.copyStatus(&status) else { return }
+        if let line = session.sourceToSinkStatusLog.next(status, streaming: session.enginePlaying) {
+            QuantapLog.mixClock(.general, line, component: .dac)
+        }
+    }
+
+    func sourceToSinkToneRate() -> (hz: Double, stale: Bool) {
+        var stale: Int32 = 0
+        let hz = quantap_source_to_sink_tone_rate(&stale)
+        return (hz, stale != 0)
+    }
+
+    func stageSourceToSinkTone(_ blob: UnsafePointer<QuantapToneBlob>, rate: Double) {
+        quantap_source_to_sink_stage_tone(blob, rate)
+    }
+}

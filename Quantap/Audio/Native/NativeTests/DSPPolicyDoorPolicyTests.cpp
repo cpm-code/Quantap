@@ -1,0 +1,263 @@
+#include "NativeTestAssert.hpp"
+#include "DSPPolicyDoor.h"
+#include "DSPPersistedSettingsDoor.h"
+#include "DSPKnobPaintDoor.h"
+#include "DSPKernelDoor.h"
+#include "DSPToneCurveDoor.h"
+#include "UpsamplerDSP.h"
+#include <cmath>
+#include <cstring>
+#include <vector>
+#include "QuantapHannWindow.hpp"
+#include "UpsamplerDSPDesignInternal.hpp"
+
+namespace {
+
+void testPointless() {
+    const int allowed[] = {2, 4, 8, 16};
+    const double rates48[] = {kPCMRate44100, kPCMRate48000};
+    const int depths24[] = {16, 24};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            0, 0, 0, 0, kPCMRate44100, allowed, 4, rates48, 2, nullptr, nullptr, 0,
+            depths24, 2),
+        0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            1, 0, 0, 0, kPCMRate44100, allowed, 4, rates48, 2, nullptr, nullptr, 0,
+            depths24, 2),
+        0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            0, 0, 0, 1, kPCMRate44100, allowed, 4, rates48, 2, nullptr, nullptr, 0,
+            depths24, 2),
+        1);
+
+    const double rates192[] = {
+        kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400, kPCMRate192000};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            0, 0, 0, 0, kPCMRate44100, allowed, 4, rates192, 6, nullptr, nullptr, 0,
+            depths24, 2),
+        0);
+
+    const int depths16[] = {16};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            0, 0, 0, 0, kPCMRate44100, allowed, 4, rates192, 6, nullptr, nullptr, 0,
+            depths16, 1),
+        1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_pointless(
+            0, 1, 1, 0, kPCMRate44100, allowed, 4, nullptr, 0, nullptr, nullptr, 0,
+            depths16, 1),
+        1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_accepts24_any(1, 0, nullptr, 0, nullptr, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_accepts24_any(0, 1, nullptr, 0, nullptr, 0), 0);
+}
+
+void testRenderAndCompatible() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_uses_dual_interpolators(quantapDSPPhaseHybridBands), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_uses_dual_interpolators(quantapDSPPhaseMinimum), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_uses_passband(quantapDSPPhaseMinimum), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_uses_passband(quantapDSPPhaseGaussian), 0);
+
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_applies_spectral_mix(
+            quantapDSPConvolveSpectralMix, quantapDSPPhaseHybridTransient),
+        1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_applies_spectral_mix(quantapDSPConvolveSpectralMix, quantapDSPPhaseMinimum), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_applies_halfband(quantapDSPConvolveHalfband, quantapDSPPhaseMinimum, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_applies_halfband(quantapDSPConvolveHalfband, quantapDSPPhaseHybridBands, 4), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_applies_halfband(quantapDSPConvolveHalfband, quantapDSPPhaseMinimum, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_applies_bandwidth_mix(quantapDSPConvolveBandwidthMix, quantapDSPPhaseMinimum, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_shows_solo_delta(quantapDSPConvolvePolyphase, quantapDSPPhaseHybridBands, 4), 1);
+
+    QuantapDSPRenderMode mode;
+    quantap_dsp_render_mode(
+        quantapDSPPhaseHybridTransient, quantapDSPConvolveSpectralMix, 4, &mode);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.mode, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.phaseTransient, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.spectralMix, 1);
+
+    quantap_dsp_render_mode(
+        quantapDSPPhaseMinimum, quantapDSPConvolveBandwidthMix, 4, &mode);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.mode, 2);
+
+    quantap_dsp_render_mode(
+        quantapDSPPhaseMinimum, quantapDSPConvolveHalfband, 4, &mode);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.mode, 3);
+
+    quantap_dsp_render_mode(
+        quantapDSPPhaseMinimum, quantapDSPConvolvePolyphase, 4, &mode);
+    QUANTAP_NATIVE_EXPECT_EQ(mode.mode, 0);
+
+    int out[4] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_allowed_convolves(quantapDSPPhaseHybridBands, out, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(out[0], quantapDSPConvolvePolyphase);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_allowed_convolves(quantapDSPPhaseHybridTransient, out, 4), 2);
+    QUANTAP_NATIVE_EXPECT_EQ(out[1], quantapDSPConvolveSpectralMix);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_allowed_convolves(quantapDSPPhaseMinimum, out, 4), 3);
+    QUANTAP_NATIVE_EXPECT_EQ(out[2], quantapDSPConvolveBandwidthMix);
+
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_clamp_convolve(
+            quantapDSPConvolveHalfband, quantapDSPPhaseHybridBands),
+        quantapDSPConvolvePolyphase);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_applies(quantapDSPConvolvePolyphase, quantapDSPPhaseMinimum, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_applies(quantapDSPConvolveHalfband, quantapDSPPhaseMinimum, 4), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_passband_applies(quantapDSPPhaseMinimum, quantapDSPConvolveHalfband, 4), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_passband_applies(quantapDSPPhaseMinimum, quantapDSPConvolveBandwidthMix, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_phase_math_applies(quantapDSPPhaseIntermediate, quantapDSPConvolvePolyphase, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_clamp_solo_delta(1, quantapDSPPhaseHybridBands, quantapDSPConvolvePolyphase, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_clamp_solo_delta(1, quantapDSPPhaseMinimum, quantapDSPConvolvePolyphase, 4), 0);
+}
+
+void testOPRAAndKernelCache() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("peak_dip"), quantapDSPTonePeak);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("low_shelf"), quantapDSPToneLowShelf);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("high_shelf"), quantapDSPToneHighShelf);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("high_pass"), quantapDSPToneLowCut);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("low_pass"), quantapDSPToneHighCut);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("band_pass"), quantapDSPToneBandPass);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("band_stop"), quantapDSPToneBandStop);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind("mystery"), -1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_kind(nullptr), -1);
+
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_slope_legal(12), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_opra_slope_legal(7), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_tone_curve_max_band_count(), 256);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_tone_curve_default_slot_count(), 10);
+    QuantapDSPKnobPaint slope{};
+    quantap_dsp_tone_kind_paint(quantapDSPToneLowCut, &slope);
+    QUANTAP_NATIVE_EXPECT_EQ(slope.usesSlope, 1);
+    quantap_dsp_tone_kind_paint(quantapDSPTonePeak, &slope);
+    QUANTAP_NATIVE_EXPECT_EQ(slope.usesSlope, 0);
+
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_cache_cap(), 8);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_cache_put_evict(7, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_cache_put_evict(8, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_cache_put_evict(8, 1), 0);
+}
+
+void testKernelFill() {
+    const int n = 31;
+    const int multiplier = 2;
+    std::vector<double> hann(static_cast<size_t>(n));
+    std::vector<double> filled(static_cast<size_t>(n));
+    quantap_dsp_make_hann_sinc(hann.data(), n, multiplier, 1.0 / multiplier);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_kernel_fill(filled.data(), n, multiplier, quantapDSPPhaseLinear, 0, 0, 0, 0), n);
+    for (int i = 0; i < n; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(filled[static_cast<size_t>(i)], hann[static_cast<size_t>(i)], 1e-12);
+    }
+    std::vector<double> again(static_cast<size_t>(n));
+    quantap_dsp_kernel_fill(again.data(), n, multiplier, quantapDSPPhaseLinear, 0, 0, 0, 0);
+    for (int i = 0; i < n; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(again[static_cast<size_t>(i)], filled[static_cast<size_t>(i)], 1e-12);
+    }
+
+    std::vector<double> apodizing(static_cast<size_t>(n));
+    std::vector<double> relaxed(static_cast<size_t>(n));
+    quantap_dsp_kernel_fill(
+        apodizing.data(), n, multiplier, quantapDSPPhaseApodizing, 2, 1, 1, 0);
+    quantap_dsp_kernel_fill(
+        relaxed.data(), n, multiplier, quantapDSPPhaseLinear, 3, 0, 0, 0);
+    for (int i = 0; i < n; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(
+            apodizing[static_cast<size_t>(i)], relaxed[static_cast<size_t>(i)], 1e-12);
+    }
+
+    std::vector<double> minimum(static_cast<size_t>(n));
+    std::vector<double> maximum(static_cast<size_t>(n));
+    quantap_dsp_kernel_fill(
+        minimum.data(), n, multiplier, quantapDSPPhaseMinimum, 0, 0, 0, 0);
+    quantap_dsp_kernel_fill(
+        maximum.data(), n, multiplier, quantapDSPPhaseMaximum, 0, 0, 0, 0);
+    for (int i = 0; i < n; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(
+            minimum[static_cast<size_t>(i)], maximum[static_cast<size_t>(n - 1 - i)], 1e-12);
+    }
+
+    std::vector<double> gaussianBrick(static_cast<size_t>(n));
+    std::vector<double> gaussianSox(static_cast<size_t>(n));
+    quantap_dsp_kernel_fill(
+        gaussianBrick.data(), n, multiplier, quantapDSPPhaseGaussian, 0, 0, 0, 0);
+    quantap_dsp_kernel_fill(
+        gaussianSox.data(), n, multiplier, quantapDSPPhaseGaussian, 2, 1, 2, 1);
+    for (int i = 0; i < n; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(
+            gaussianBrick[static_cast<size_t>(i)], gaussianSox[static_cast<size_t>(i)], 1e-12);
+    }
+
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_kernel_fill(nullptr, n, multiplier, 0, 0, 0, 0, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_kernel_fill(filled.data(), 2, multiplier, 0, 0, 0, 0, 0), 0);
+}
+
+void testPersistedSettingsRestore() {
+    QuantapDSPPersistedKnobs knobs{};
+    quantap_dsp_persisted_settings_restore(
+        0, 0, 0, 0, 0, 0, nullptr, nullptr, 0, 0, 0, 0,
+        nullptr, nullptr, nullptr, nullptr, &knobs);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.isUpsamplingEnabledFlag, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleMultiplierModeValue, quantapDSPMultiplierModeAuto);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleFilterLengthValue, quantap_dsp_sinc_tap_length_default());
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspPhaseValue, quantapDSPPhaseHybridTransient);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspPassbandValue, quantapDSPPassbandBrickWall);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspAllowImagingFlag, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspDitherValue, quantapDSPDitherHPTPDFShaped);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.prototypeValue, quantapDSPPrototypeKaiser);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.phaseMathValue, quantapDSPPhaseMathSoxLerp);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.hybridSplitValue, quantapDSPHybridSplitHPSS);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.convolveValue, quantapDSPConvolveSpectralMix);
+    quantap_dsp_persisted_settings_restore(
+        1, 1, 1, 1, 1, 16384, "nope", nullptr, 1, 1, 0, 0,
+        nullptr, nullptr, nullptr, nullptr, &knobs);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.isUpsamplingEnabledFlag, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleMultiplierModeValue, quantapDSPMultiplierModeAuto);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleFilterLengthValue, 16384);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspPhaseValue, quantapDSPPhaseHybridTransient);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.dspAllowImagingFlag, 1);
+}
+
+} // namespace
+
+void testColdLaunch() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_cold_multiplier_before_reconcile(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_cold_reconfigure_before_first_handshake(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_cold_should_reconfigure_after_reconcile(1, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_cold_should_reconfigure_after_reconcile(0, 1), 0);
+}
+
+void testHannWeightMatchesOpenCode() {
+    using quantap::dsp::hannWeight;
+    const double denom = 16.0;
+    for (int i = 0; i <= 16; ++i) {
+        const double idx = static_cast<double>(i);
+        const double openM = 0.5 * (1.0 - std::cos(2.0 * M_PI * idx / denom));
+        const double openK = 0.5 * (1.0 - std::cos(2.0 * kDSPPi * idx / denom));
+        QUANTAP_NATIVE_EXPECT_EQ(hannWeight(idx, denom, M_PI), openM);
+        QUANTAP_NATIVE_EXPECT_EQ(hannWeight(idx, denom, kDSPPi), openK);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(hannWeight(0.0, 0.0, M_PI), 1.0);
+}
+
+QUANTAP_NATIVE_BELT_VOID(DSPPolicyDoorPolicyTests) {
+    testPointless();
+    testRenderAndCompatible();
+    testOPRAAndKernelCache();
+    testKernelFill();
+    testColdLaunch();
+    testPersistedSettingsRestore();
+    testHannWeightMatchesOpenCode();
+}

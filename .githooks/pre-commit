@@ -1,0 +1,27 @@
+#!/bin/bash
+# Format staged Native C/C++ and Swift, then re-stage those files.
+# Installed via: ./scripts/install-git-hooks.sh
+set -euo pipefail
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo_root"
+
+files=()
+while IFS= read -r -d '' path; do
+  files+=("$path")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [[ ${#files[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+"$repo_root/scripts/format-sources.sh" "${files[@]}"
+
+existing=()
+for path in "${files[@]}"; do
+  if [[ -f "$path" ]]; then
+    existing+=("$path")
+  fi
+done
+if [[ ${#existing[@]} -gt 0 ]]; then
+  git add -- "${existing[@]}"
+fi

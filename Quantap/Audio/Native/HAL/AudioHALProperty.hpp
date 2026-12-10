@@ -1,0 +1,366 @@
+#pragma once
+
+#include <CoreAudio/AudioHardware.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+#include "QuantapHeap.hpp"
+
+#include <cstdint>
+#include <cmath>
+#include <cstring>
+
+namespace quantap {
+namespace hal {
+
+inline AudioObjectPropertyAddress address(
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
+    return AudioObjectPropertyAddress{selector, scope, element};
+}
+
+inline int hasProperty(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
+    if (object == 0) {
+        return 0;
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
+    return AudioObjectHasProperty(object, &addr) ? 1 : 0;
+}
+
+inline int32_t isPropertySettable(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element,
+    int* out_settable) {
+    if (out_settable == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_settable = 0;
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
+    if (!AudioObjectHasProperty(object, &addr)) {
+        return noErr;
+    }
+    Boolean settable = false;
+    const OSStatus status =
+        AudioObjectIsPropertySettable(object, &addr, &settable);
+    if (status == noErr) {
+        *out_settable = settable ? 1 : 0;
+    }
+    return status;
+}
+
+inline int32_t getPropertyDataSize(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element,
+    uint32_t* out_size) {
+    if (out_size == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_size = 0;
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
+    UInt32 size = 0;
+    const OSStatus status =
+        AudioObjectGetPropertyDataSize(object, &addr, 0, nullptr, &size);
+    if (status == noErr) {
+        *out_size = size;
+    }
+    return status;
+}
+
+inline int32_t getPropertyData(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element,
+    void* out,
+    uint32_t* in_out_byte_size) {
+    if (in_out_byte_size == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
+    UInt32 size = *in_out_byte_size;
+    const OSStatus status =
+        AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, out);
+    if (status == noErr) {
+        *in_out_byte_size = size;
+    }
+    return status;
+}
+
+inline int32_t setPropertyData(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioObjectPropertyElement element,
+    const void* data,
+    uint32_t byte_size) {
+    if (data == nullptr || byte_size == 0) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
+    UInt32 size = byte_size;
+    return AudioObjectSetPropertyData(
+        object, &addr, 0, nullptr, size, const_cast<void*>(data));
+}
+
+inline int32_t deviceStreamChannelCount(
+    AudioObjectID device, AudioObjectPropertyScope scope, int32_t* out_count) {
+    if (out_count == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_count = 0;
+    if (device == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr =
+        address(kAudioDevicePropertyStreamConfiguration, scope);
+    UInt32 size = 0;
+    OSStatus status = AudioObjectGetPropertyDataSize(device, &addr, 0, nullptr, &size);
+    if (status != noErr || size == 0) {
+        return status != noErr ? status : noErr;
+    }
+    QuantapHeapPtr<uint8_t> raw = quantapHeapCalloc<uint8_t>(size);
+    if (raw == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    status = AudioObjectGetPropertyData(device, &addr, 0, nullptr, &size, raw.get());
+    if (status == noErr) {
+        const auto* list = reinterpret_cast<const AudioBufferList*>(raw.get());
+        const auto* buffers = reinterpret_cast<const AudioBuffer*>(list->mBuffers);
+        int total = 0;
+        for (UInt32 i = 0; i < list->mNumberBuffers; ++i) {
+            total += static_cast<int>(buffers[i].mNumberChannels);
+        }
+        *out_count = total;
+    }
+    return status;
+}
+
+template <typename T>
+inline int32_t getPod(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    T* out) {
+    if (out == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope);
+    T value{};
+    UInt32 size = static_cast<UInt32>(sizeof(value)); // NOLINT(bugprone-sizeof-expression)
+    const OSStatus status =
+        AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, &value);
+    if (status == noErr) {
+        *out = value;
+    }
+    return status;
+}
+
+template <typename T>
+inline int32_t setPod(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    const T& value) {
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope);
+    T stored = value;
+    return AudioObjectSetPropertyData(
+        object,
+        &addr,
+        0,
+        nullptr,
+        static_cast<UInt32>(sizeof(stored)),
+        &stored);
+}
+
+inline int32_t getUInt32(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    uint32_t* out) {
+    return getPod(object, selector, scope, out);
+}
+
+inline int32_t setUInt32(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    uint32_t value) {
+    return setPod(object, selector, scope, value);
+}
+
+inline int32_t getASBD(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioStreamBasicDescription* out) {
+    return getPod(object, selector, scope, out);
+}
+
+inline int32_t copyCFString(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    char* out,
+    uint32_t out_cap) {
+    if (out == nullptr || out_cap == 0) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    out[0] = '\0';
+    CFStringRef cfName = nullptr;
+    const int32_t status =
+        getPod(object, selector, kAudioObjectPropertyScopeGlobal, &cfName);
+    if (status != noErr || cfName == nullptr) {
+        return status != noErr ? status
+                               : static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    const Boolean ok = CFStringGetCString(
+        cfName, out, static_cast<CFIndex>(out_cap), kCFStringEncodingUTF8);
+    CFRelease(cfName);
+    if (!ok) {
+        out[0] = '\0';
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    return noErr;
+}
+
+inline int32_t getAudioValueRange(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    Float64* out_min,
+    Float64* out_max) {
+    if (out_min == nullptr || out_max == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    AudioValueRange range{};
+    const int32_t status = getPod(object, selector, scope, &range);
+    if (status == noErr) {
+        *out_min = range.mMinimum;
+        *out_max = range.mMaximum;
+    }
+    return status;
+}
+
+inline int32_t copyObjectIDs(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    uint32_t* out,
+    uint32_t cap,
+    uint32_t* out_count) {
+    if (out_count == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_count = 0;
+    if (cap > 0 && out == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope);
+    UInt32 size = 0;
+    OSStatus status = AudioObjectGetPropertyDataSize(object, &addr, 0, nullptr, &size);
+    if (status != noErr) {
+        return status;
+    }
+    const uint32_t available = size / static_cast<UInt32>(sizeof(AudioObjectID));
+    *out_count = available;
+    if (available == 0 || cap == 0) {
+        return noErr;
+    }
+    const uint32_t n = available < cap ? available : cap;
+    QuantapHeapPtr<AudioObjectID> buf = quantapHeapCalloc<AudioObjectID>(available);
+    if (buf == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    size = static_cast<UInt32>(available * sizeof(AudioObjectID));
+    status = AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, buf.get());
+    if (status == noErr) {
+        for (uint32_t i = 0; i < n; ++i) {
+            out[i] = buf.get()[i];
+        }
+    }
+    return status;
+}
+
+inline int32_t copyAudioValueRanges(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    AudioValueRange* out,
+    uint32_t cap,
+    uint32_t* out_count) {
+    if (out_count == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_count = 0;
+    if (cap > 0 && out == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (object == 0) {
+        return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    AudioObjectPropertyAddress addr = address(selector, scope);
+    UInt32 size = 0;
+    OSStatus status = AudioObjectGetPropertyDataSize(object, &addr, 0, nullptr, &size);
+    if (status != noErr) {
+        return status;
+    }
+    const uint32_t available = size / static_cast<UInt32>(sizeof(AudioValueRange));
+    *out_count = available;
+    if (available == 0 || cap == 0) {
+        return noErr;
+    }
+    const uint32_t n = available < cap ? available : cap;
+    QuantapHeapPtr<AudioValueRange> buf = quantapHeapCalloc<AudioValueRange>(available);
+    if (buf == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    size = static_cast<UInt32>(available * sizeof(AudioValueRange));
+    status = AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, buf.get());
+    if (status == noErr) {
+        for (uint32_t i = 0; i < n; ++i) {
+            out[i] = buf.get()[i];
+        }
+    }
+    return status;
+}
+
+inline void insertRate(double* list, int* n, int cap, double rate, double minRate) {
+    if (!std::isfinite(rate) || n == nullptr || *n >= cap) return;
+    const double rounded = std::round(rate);
+    if (!(rounded >= minRate)) return;
+    for (int i = 0; i < *n; ++i) {
+        if (list[i] == rounded) return;
+    }
+    list[(*n)++] = rounded;
+}
+
+} // namespace hal
+} // namespace quantap
