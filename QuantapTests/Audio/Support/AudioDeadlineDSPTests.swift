@@ -1,10 +1,10 @@
 import AudioToolbox
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 extension AudioDeadlineTests {
-    func testDSPOnRecoversInt32BeforeTheRing() throws {
+    @Test func dSPOnRecoversInt32BeforeTheRing() throws {
         let frames = 4
         var samples = [Float](repeating: 0, count: frames * 2)
         samples[0] = 1 / 32_768
@@ -16,7 +16,7 @@ extension AudioDeadlineTests {
         samples[6] = 7 / 32_768
         samples[7] = -8 / 32_768
         let ring = PCMRingBuffer(format: .dspIngress(sampleRate: StreamFormat.cdRate))
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(
             rate: StreamFormat.cdRate,
@@ -73,13 +73,13 @@ extension AudioDeadlineTests {
                 }
             }
         }
-        XCTAssertEqual(n, byteCount)
-        XCTAssertEqual(got, expect)
+        #expect(n == byteCount)
+        #expect(got == expect)
         let words = got.withUnsafeBytes { raw in
             Array(raw.bindMemory(to: Int32.self))
         }
-        XCTAssertEqual(words[0], 1 << 16)
-        XCTAssertEqual(words[1], Int32(bitPattern: UInt32(UInt16(bitPattern: Int16(-2))) << 16))
+        #expect(words[0] == 1 << 16)
+        #expect(words[1] == Int32(bitPattern: UInt32(UInt16(bitPattern: Int16(-2))) << 16))
         // quantap_dsp_lift_i32: native-cpp-tests (DSPLiftProcessWordsPolicyTests).
 
         var wide = [Float](repeating: 0, count: frames * 2)
@@ -93,22 +93,22 @@ extension AudioDeadlineTests {
         let words24 = got24.withUnsafeBytes { raw in
             Array(raw.bindMemory(to: Int32.self))
         }
-        XCTAssertEqual(n24, byteCount)
-        XCTAssertEqual(words24[0], 3 << 8)
-        XCTAssertEqual(words24[1], Int32(bitPattern: UInt32(bitPattern: Int32(-4)) << 8))
+        #expect(n24 == byteCount)
+        #expect(words24[0] == 3 << 8)
+        #expect(words24[1] == Int32(bitPattern: UInt32(bitPattern: Int32(-4)) << 8))
     }
 
-    func testDSPIngressSourcePacksInt32() throws {
+    @Test func dSPIngressSourcePacksInt32() throws {
         let root = TestSourceLayout.repoRoot()
         let cpp = try quantapDeadlineFamilySource(root: root)
-        XCTAssertFalse(cpp.contains("interleaveFloat"))
-        XCTAssertTrue(cpp.contains("packFloat(path, left, leftStride, right, rightStride, frames, 4, path->packed.get())"))
+        #expect(!(cpp.contains("interleaveFloat")))
+        #expect(cpp.contains("packFloat(path, left, leftStride, right, rightStride, frames, 4, path->packed.get())"))
         let dsp = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/DSP/DSPBlock.cpp"), encoding: .utf8)
-        XCTAssertTrue(dsp.contains("quantap_dsp_block_process_words"))
-        XCTAssertTrue(dsp.contains("quantap_dsp_lift_i32"))
+        #expect(dsp.contains("quantap_dsp_block_process_words"))
+        #expect(dsp.contains("quantap_dsp_lift_i32"))
     }
 
-    func testHTTPReadCopiesFromTheCPlusPlusRing() {
+    @Test func hTTPReadCopiesFromTheCPlusPlusRing() {
         let format = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
         let ring = PCMRingBuffer(capacitySeconds: 1, format: format)
         var samples = [Int16](repeating: 0, count: 4)
@@ -123,24 +123,24 @@ extension AudioDeadlineTests {
         let n = dest.withUnsafeMutableBytes { raw in
             quantap_pcm_ring_read(ring.rawRingPointer(), raw.baseAddress, 16, 4, 2, 16, 0, &peakL, &peakR)
         }
-        XCTAssertEqual(n, 8)
-        XCTAssertEqual(peakL, 0.5, accuracy: 0.001)
-        XCTAssertEqual(peakR, 0.5, accuracy: 0.001)
+        #expect(n == 8)
+        #expect(abs(peakL - 0.5) <= 0.001)
+        #expect(abs(peakR - 0.5) <= 0.001)
         let missing = dest.withUnsafeMutableBytes { raw in
             quantap_pcm_ring_read(nil, raw.baseAddress, 4, 4, 2, 16, 0, nil, nil)
         }
-        XCTAssertEqual(missing, 0)
+        #expect(missing == 0)
         var againL: Float = 1
         var againR: Float = 1
         let empty = dest.withUnsafeMutableBytes { raw in
             quantap_pcm_ring_read(ring.rawRingPointer(), raw.baseAddress, 0, 4, 2, 16, 0, &againL, &againR)
         }
-        XCTAssertEqual(empty, 0)
-        XCTAssertEqual(againL, 0)
-        XCTAssertEqual(againR, 0)
+        #expect(empty == 0)
+        #expect(againL == 0)
+        #expect(againR == 0)
     }
 
-    func testFloatTapFeedsDSPRingWithPackedIngressPeaks() throws {
+    @Test func floatTapFeedsDSPRingWithPackedIngressPeaks() throws {
         let frames = 4
         var samples = [Float](repeating: 0, count: frames * 2)
         samples[0] = 0.5
@@ -148,7 +148,7 @@ extension AudioDeadlineTests {
         samples[2] = 0.25
         samples[3] = -0.25
         let ring = PCMRingBuffer(format: .dspIngress(sampleRate: StreamFormat.cdRate))
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(
             ingressBinding: ring.tapPackBinding(),
@@ -175,11 +175,11 @@ extension AudioDeadlineTests {
         var peakL: Float = 0
         var peakR: Float = 0
         quantap_tap_path_take_ingress_peaks(path, &peakL, &peakR)
-        XCTAssertEqual(peakL, 0.5, accuracy: 0.001)
-        XCTAssertEqual(peakR, 0.5, accuracy: 0.001)
+        #expect(abs(peakL - 0.5) <= 0.001)
+        #expect(abs(peakR - 0.5) <= 0.001)
     }
 
-    func testIntegerTapFeedsTheDSPRing() throws {
+    @Test func integerTapFeedsTheDSPRing() throws {
         let frames = 2
         var samples = [Int16](repeating: 0, count: frames * 2)
         samples[0] = 16_384
@@ -187,7 +187,7 @@ extension AudioDeadlineTests {
         samples[2] = 8_192
         samples[3] = -8_192
         let ring = PCMRingBuffer(format: .dspIngress(sampleRate: StreamFormat.cdRate))
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(
             ingressBinding: ring.tapPackBinding(),
@@ -218,23 +218,23 @@ extension AudioDeadlineTests {
         let n = words.withUnsafeMutableBytes { raw in
             ring.read(into: raw.baseAddress!, maxLength: raw.count)
         }
-        XCTAssertEqual(n, frames * 8)
-        XCTAssertEqual(words[0], Int32(16_384) << 16)
-        XCTAssertEqual(words[1], Int32(bitPattern: UInt32(bitPattern: Int32(-16_384)) << 16))
+        #expect(n == frames * 8)
+        #expect(words[0] == Int32(16_384) << 16)
+        #expect(words[1] == Int32(bitPattern: UInt32(bitPattern: Int32(-16_384)) << 16))
         var peakL: Float = 0
         var peakR: Float = 0
         quantap_tap_path_take_ingress_peaks(path, &peakL, &peakR)
-        XCTAssertEqual(peakL, 0.5, accuracy: 0.001)
-        XCTAssertEqual(peakR, 0.5, accuracy: 0.001)
+        #expect(abs(peakL - 0.5) <= 0.001)
+        #expect(abs(peakR - 0.5) <= 0.001)
     }
 
     /// 24-in-32 is not a 3-byte pipe. DSP off still packs it.
-    func testDSPOffPacksHighAligned24In32IntoThe24BitPipe() throws {
+    @Test func dSPOffPacksHighAligned24In32IntoThe24BitPipe() throws {
         let frames = 2
         var words: [UInt32] = [0x1234_5600, 0x00AB_CDEF, 0x0102_0300, 0x0001_0000]
         let format = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
         let ring = PCMRingBuffer(format: format)
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(
             binding: ring.tapPackBinding(),
@@ -262,13 +262,13 @@ extension AudioDeadlineTests {
         let n = packed.withUnsafeMutableBytes { raw in
             ring.read(into: raw.baseAddress!, maxLength: raw.count)
         }
-        XCTAssertEqual(n, frames * 6)
-        XCTAssertFalse(packed.allSatisfy { $0 == 0 })
+        #expect(n == frames * 6)
+        #expect(!(packed.allSatisfy { $0 == 0 }))
     }
 }
 
 extension AudioDeadlineTests {
-    func testHuntingPlayIsVotedFromThePackThreadGridWithoutASwiftConfirm() throws {
+    @Test func huntingPlayIsVotedFromThePackThreadGridWithoutASwiftConfirm() throws {
         let fx = try TapPathTestHarness(frames: 2_048, rate: 192_000.0)
         let rate = fx.rate
         let path = fx.path
@@ -283,7 +283,7 @@ extension AudioDeadlineTests {
         let push = fx.push
 
         let need = Int(quantap_grid_hunt_play_windows(24))
-        XCTAssertEqual(need, 1, "24 is positive evidence — one dense clean window")
+        #expect(need == 1, "24 is positive evidence — one dense clean window")
         var played = QuantapGridHuntDecision()
         var confirmAtPlay = 0
         var pushes = 0
@@ -298,80 +298,81 @@ extension AudioDeadlineTests {
                 break
             }
             if confirmNow < need {
-                XCTAssertEqual(decision.apply, 0, "no Play before \(need) clean windows on the grid")
+                #expect(decision.apply == 0, "no Play before \(need) clean windows on the grid")
             }
         }
-        XCTAssertEqual(played.action, Int32(quantapGridHuntActionPlay), "grid clean windows Play (pushes=\(pushes))")
-        XCTAssertEqual(played.apply, 1)
-        XCTAssertEqual(played.bits, 24, "bits come from the grid fold, not a Swift sensor")
-        XCTAssertEqual(played.confirm24, Int32(need), "decision carries the grid count")
-        XCTAssertEqual(played.confirm16, 0)
-        XCTAssertGreaterThanOrEqual(confirmAtPlay, need)
-        XCTAssertGreaterThanOrEqual(fx.cadenceSeq, UInt64(need), "at least one close per counted window")
-        XCTAssertEqual(quantap_tap_path_sliding_confirm_bits(path), 24)
+        #expect(played.action == Int32(quantapGridHuntActionPlay), "grid clean windows Play (pushes=\(pushes))")
+        #expect(played.apply == 1)
+        #expect(played.bits == 24, "bits come from the grid fold, not a Swift sensor")
+        #expect(played.confirm24 == Int32(need), "decision carries the grid count")
+        #expect(played.confirm16 == 0)
+        #expect(confirmAtPlay >= need)
+        #expect(fx.cadenceSeq >= UInt64(need), "at least one close per counted window")
+        #expect(quantap_tap_path_sliding_confirm_bits(path) == 24)
     }
 
     /// One real IOProc: the first sample is off unit-dyadic and the rest are
     /// clean. The callback stays Off. The next clean callback paints On.
-    func testOneOffSampleInARealIOProcStaysOffUntilTheNextCleanCallback() throws {
+    @Test func oneOffSampleInARealIOProcStaysOffUntilTheNextCleanCallback() throws {
         let fx = try TapPathTestHarness(frames: 2_048, rate: 192_000.0)
         let good = Float(Double(0x12_3456) / Double(AudioFormatAnalyzer.scale24))
         let path = fx.path
         let push = fx.push
 
         push { i in i == 0 ? 0.001 : good }
-        XCTAssertEqual(quantap_tap_path_ioproc_first_off(path), 0)
-        XCTAssertEqual(quantap_tap_path_sliding_is_off(path), 1)
-        XCTAssertEqual(quantap_tap_path_sliding_is_on(path), 0)
-        XCTAssertEqual(quantap_tap_path_ioproc_saw_off_unit_dyadic(path), 1)
-        XCTAssertTrue(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: true))
+        #expect(quantap_tap_path_ioproc_first_off(path) == 0)
+        #expect(quantap_tap_path_sliding_is_off(path) == 1)
+        #expect(quantap_tap_path_sliding_is_on(path) == 0)
+        #expect(quantap_tap_path_ioproc_saw_off_unit_dyadic(path) == 1)
+        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: true))
 
         push { _ in good }
-        XCTAssertEqual(quantap_tap_path_sliding_is_on(path), 1)
-        XCTAssertEqual(quantap_tap_path_ioproc_first_off(path), -1)
+        #expect(quantap_tap_path_sliding_is_on(path) == 1)
+        #expect(quantap_tap_path_ioproc_first_off(path) == -1)
     }
 
     /// A DAC that stops at 48 kHz caps a 192 kHz file and the hop says SRC.
     /// A DAC that lists 192 kHz keeps the rate, and an off grid there is the hunt.
-    func testEndpointMaxIsSRCAndASupportedRateOffGridIsTheHunt() {
+    @Test func endpointMaxIsSRCAndASupportedRateOffGridIsTheHunt() {
         let file = StreamFormat(sampleRate: 192_000, bitDepth: 24, channels: 2)
         let dac48 = RendererCapabilities.make()
         let capped = file.capped(to: dac48)
-        XCTAssertEqual(capped.sampleRate, StreamFormat.dvdRate)
+        #expect(capped.sampleRate == StreamFormat.dvdRate)
         let limited = capped.sampleRate + 1 < file.sampleRate
-        XCTAssertTrue(limited)
-        XCTAssertEqual(CaptureChrome.qLabel(on: true, limited: limited), "SRC")
+        #expect(limited)
+        #expect(CaptureChrome.qLabel(on: true, limited: limited) == "SRC")
 
         let dac192 = RendererCapabilities.make(rates: [StreamFormat.cdRate, StreamFormat.dvdRate, 96_000, 192_000], bits: [24])
         let kept = file.capped(to: dac192)
-        XCTAssertEqual(kept.sampleRate, 192_000)
-        XCTAssertFalse(kept.sampleRate + 1 < file.sampleRate)
-        XCTAssertEqual(CaptureChrome.qLabel(off: true), "off-grid")
+        #expect(kept.sampleRate == 192_000)
+        #expect(!(kept.sampleRate + 1 < file.sampleRate))
+        #expect(CaptureChrome.qLabel(off: true) == "off-grid")
     }
 
-    func testGridOfDoubleCanReturnInt32ButSourceFloatCannot() {
-        XCTAssertEqual(quantap_grid_of_double(0), Int32(quantapGridInt16))
-        XCTAssertEqual(quantap_grid_of_double(1.0 / 2_147_483_648.0), Int32(quantapGridInt32))
-        XCTAssertEqual(quantap_grid_of_source_float(1.0 / 2_147_483_648.0), Int32(quantapGridOffUnitDyadic))
-        XCTAssertEqual(quantap_grid_of_source_float(1.0 / 8_388_608.0), Int32(quantapGridInt24))
-        XCTAssertEqual(quantap_grid_join(Int32(quantapGridInt16), Int32(quantapGridInt24)), Int32(quantapGridInt24))
+    @Test func gridOfDoubleCanReturnInt32ButSourceFloatCannot() {
+        #expect(quantap_grid_of_double(0) == Int32(quantapGridInt16))
+        #expect(quantap_grid_of_double(1.0 / 2_147_483_648.0) == Int32(quantapGridInt32))
+        #expect(quantap_grid_of_source_float(1.0 / 2_147_483_648.0) == Int32(quantapGridOffUnitDyadic))
+        #expect(quantap_grid_of_source_float(1.0 / 8_388_608.0) == Int32(quantapGridInt24))
+        #expect(quantap_grid_join(Int32(quantapGridInt16), Int32(quantapGridInt24)) == Int32(quantapGridInt24))
     }
 
     /// `dac-status`: the callback publishes why it wrote what it wrote.
-    func testDACStatusNamesPrerollThenPlay() throws {
+    @Test func dACStatusNamesPrerollThenPlay() throws {
         let rate = StreamFormat.cdRate
         // Sticky gate would report HuntGated before preroll; open for status path.
         guard let hunt = quantapTestOpenHuntEgress(rate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let format = StreamFormat(sampleRate: rate, bitDepth: 16, channels: 2)
         let ring = PCMRingBuffer(capacitySeconds: 2, format: format)
         ring.setLiveSeconds(2, fillCeiling: 2)
-        let deadline = try XCTUnwrap(quantap_dac_deadline_create())
+        let deadline = try #require(quantap_dac_deadline_create())
         defer { quantap_dac_deadline_destroy(deadline) }
         var status = QuantapDACStatus()
-        XCTAssertEqual(quantap_dac_deadline_status(deadline, &status), 0, "nothing before the first callback")
+        #expect(quantap_dac_deadline_status(deadline, &status) == 0, "nothing before the first callback")
         quantap_dac_deadline_set_transport(deadline, ring.rawRingPointer(), rate, 2, 4, 0, 2, 16, 0, 1, 1, 0)
         quantap_dac_deadline_snap_gain(deadline, 1)
         var host = [UInt8](repeating: 0, count: 512 * 4)
@@ -387,33 +388,33 @@ extension AudioDeadlineTests {
             }
         }
         render()
-        XCTAssertEqual(quantap_dac_deadline_status(deadline, &status), 1)
-        XCTAssertEqual(status.reason, Int32(quantapDACStatusPreroll))
-        XCTAssertEqual(Int(status.leadFrames), Int(quantap_play_hold_samples(rate)))
-        XCTAssertEqual(status.gotFrames, 0)
-        XCTAssertEqual(status.silentCallbacks, 1)
+        #expect(quantap_dac_deadline_status(deadline, &status) == 1)
+        #expect(status.reason == Int32(quantapDACStatusPreroll))
+        #expect(Int(status.leadFrames) == Int(quantap_play_hold_samples(rate)))
+        #expect(status.gotFrames == 0)
+        #expect(status.silentCallbacks == 1)
         let seed = [UInt8](repeating: 0x11, count: (Int(quantap_play_hold_samples(rate)) + 1_024) * 4)
         seed.withUnsafeBytes { raw in ring.write(bytes: raw.baseAddress!, length: raw.count) }
         render()
         _ = quantap_dac_deadline_status(deadline, &status)
-        XCTAssertEqual(status.reason, Int32(quantapDACStatusPlayed))
-        XCTAssertEqual(status.preRollMet, 1)
-        XCTAssertEqual(status.gotFrames, 512)
-        XCTAssertEqual(status.callbacks, 2)
-        XCTAssertEqual(status.silentCallbacks, 1)
-        XCTAssertEqual(status.halLive, 1)
+        #expect(status.reason == Int32(quantapDACStatusPlayed))
+        #expect(status.preRollMet == 1)
+        #expect(status.gotFrames == 512)
+        #expect(status.callbacks == 2)
+        #expect(status.silentCallbacks == 1)
+        #expect(status.halLive == 1)
         quantap_dac_deadline_set_egress_accepting(deadline, 0)
         render()
         _ = quantap_dac_deadline_status(deadline, &status)
-        XCTAssertEqual(status.reason, Int32(quantapDACStatusEgressClosed))
-        XCTAssertTrue(DACStatusLog.line(status, running: true).hasPrefix("dac-status why=egressClosed run=1"))
-        XCTAssertEqual(status.halFrames, 3 * 512, "running HAL frame total")
-        XCTAssertEqual(status.readFrames, 512, "running ring read total")
+        #expect(status.reason == Int32(quantapDACStatusEgressClosed))
+        #expect(DACStatusLog.line(status, running: true).hasPrefix("dac-status why=egressClosed run=1"))
+        #expect(status.halFrames == 3 * 512, "running HAL frame total")
+        #expect(status.readFrames == 512, "running ring read total")
         let row = DACStatusLog.line(status, running: true, perSecond: (read: StreamFormat.cdRate, hal: 705_600))
-        XCTAssertTrue(row.hasSuffix(" bpf=\(status.bytesPerFrame) ch=\(status.channels) rd/s=44100 hal/s=705600"), row)
+        #expect(row.hasSuffix(" bpf=\(status.bytesPerFrame) ch=\(status.channels) rd/s=44100 hal/s=705600"), "\(row)")
     }
 
-    func testDACFormatMismatchNamesRenderVersusDeviceFields() {
+    @Test func dACFormatMismatchNamesRenderVersusDeviceFields() {
         func asbd(_ hz: Double, float: Bool, bytes: UInt32) -> AudioStreamBasicDescription {
             var a = AudioStreamBasicDescription()
             a.mSampleRate = hz
@@ -428,31 +429,31 @@ extension AudioDeadlineTests {
             ring: nil, sampleRate: StreamFormat.cdRate, channels: 2, bytesPerFrame: 4, clientIsFloat: 1,
             containerBytes: 4, bits: 32, alignedHigh: 0, live: 1, egressAccepting: 1, usbPassthrough: 0
         )
-        XCTAssertEqual(LocalDACClock.dacFormatMismatches(
+        #expect(LocalDACClock.dacFormatMismatches(
             nominal: StreamFormat.cdRate, physical: asbd(StreamFormat.cdRate, float: false, bytes: 4), client: asbd(StreamFormat.cdRate, float: true, bytes: 4),
             xport: xport, ring: ring16, ringFormat: ring16
-        ), [])
+        ) == [])
         // First DSP-on shape: device at Mix×L, render still on the Mix/16-bit transport, DSP ring 32-bit.
         let ring32 = StreamFormat(sampleRate: 705_600, bitDepth: 32, channels: 2)
-        XCTAssertEqual(LocalDACClock.dacFormatMismatches(
+        #expect(LocalDACClock.dacFormatMismatches(
             nominal: 705_600, physical: asbd(705_600, float: false, bytes: 4), client: asbd(StreamFormat.cdRate, float: true, bytes: 4),
             xport: xport, ring: ring32, ringFormat: ring16
-        ), ["nominalR", "physR", "ringR", "ringBpf"])
-        XCTAssertEqual(LocalDACClock.dacFormatText(asbd(705_600, float: false, bytes: 4)), "705600/32b/8B/2ch/int")
-        XCTAssertEqual(LocalDACClock.dacFormatText(nil), "-")
+        ) == ["nominalR", "physR", "ringR", "ringBpf"])
+        #expect(LocalDACClock.dacFormatText(asbd(705_600, float: false, bytes: 4)) == "705600/32b/8B/2ch/int")
+        #expect(LocalDACClock.dacFormatText(nil) == "-")
     }
 
-    func testDACStatusLogNextDeduplicatesWhenIdle() {
+    @Test func dACStatusLogNextDeduplicatesWhenIdle() {
         var log = DACStatusLog()
         var status = QuantapDACStatus()
         status.reason = Int32(quantapDACStatusPlayed)
         status.callbacks = 1
-        XCTAssertNotNil(log.next(status, streaming: false))
+        #expect(log.next(status, streaming: false) != nil)
         // Transition from run=1 to run=0 emits once, then repeated idle state is suppressed.
-        XCTAssertNotNil(log.next(status, streaming: false))
-        XCTAssertNil(log.next(status, streaming: false))
+        #expect(log.next(status, streaming: false) != nil)
+        #expect(log.next(status, streaming: false) == nil)
         // Streaming with advancing callbacks -> emitted.
         status.callbacks = 2
-        XCTAssertNotNil(log.next(status, streaming: true))
+        #expect(log.next(status, streaming: true) != nil)
     }
 }

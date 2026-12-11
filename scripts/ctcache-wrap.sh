@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Optional ctcache (clang-tidy-cache) for scripts/check-cxx-style.sh.
 # Install: brew install ctcache
 # Off by default (see clang_tidy_cache compile-command errors on generated compile DB).
@@ -21,5 +22,6 @@ export CTCACHE_DIR="${CTCACHE_DIR:-${TMPDIR:-/tmp}/quantap-ctcache}"
 mkdir -p "$CTCACHE_DIR"
 # Store stdout so cache hits skip clang-tidy entirely on clean TUs.
 export CTCACHE_SAVE_OUTPUT="${CTCACHE_SAVE_OUTPUT:-1}"
+# shellcheck disable=SC2034
 QUANTAP_CLANG_TIDY=(clang-tidy-cache "$CLANG_TIDY")
 echo "ctcache: CTCACHE_DIR=$CTCACHE_DIR"

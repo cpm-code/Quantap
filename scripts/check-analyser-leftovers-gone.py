@@ -16,7 +16,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
@@ -168,7 +167,7 @@ def stored_fields(block: str, kind: str) -> list[str]:
     names: list[str] = []
     for raw in block.splitlines():
         stripped = raw.strip()
-        if not stripped or stripped.startswith("//") or stripped.startswith("/*"):
+        if not stripped or stripped.startswith(("//", "/*")):
             continue
         if kind == "swift":
             if stripped.startswith("static ") or "{" in raw:

@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Shared TAP fixtures for analyzer tests. Math goldens stay in
 /// `AudioFormatAnalyzerGoldenTests`; LSB/vector contracts in
@@ -135,21 +135,21 @@ enum TapProbeFixtures {
         material: Int,
         zeros: Int,
         considered: Int = 1,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let lsb = Int(word & 0xFF)
         guard let grid = quantap_sliding_grid_create() else {
-            return XCTFail("sliding grid create", file: file, line: line)
+            Issue.record("sliding grid create", sourceLocation: sourceLocation)
+            return
         }
         defer { quantap_sliding_grid_destroy(grid) }
         var sample = floatFromI24(word)
         withUnsafePointer(to: &sample) { ptr in
             quantap_sliding_grid_feed_integer(grid, ptr, 1, nil, 1, 1, 1)
         }
-        XCTAssertEqual(Int(quantap_sliding_grid_depth_material_strays(grid)), material, "feed LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(Int(quantap_sliding_grid_depth_pad_zeros(grid)), zeros, "feed LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(Int(quantap_sliding_grid_depth_pad_considered(grid)), considered, "feed LSB \(lsb)", file: file, line: line)
+        #expect(Int(quantap_sliding_grid_depth_material_strays(grid)) == material, "feed LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(Int(quantap_sliding_grid_depth_pad_zeros(grid)) == zeros, "feed LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(Int(quantap_sliding_grid_depth_pad_considered(grid)) == considered, "feed LSB \(lsb)", sourceLocation: sourceLocation)
 
         var bins = [Int](repeating: 0, count: 256)
         var voteZeros = Int32(0)
@@ -173,11 +173,11 @@ enum TapProbeFixtures {
                 }
             }
         }
-        XCTAssertEqual(Int(voteMaterial), material, "vote LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(Int(voteZeros), zeros, "vote LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(Int(voteConsidered), considered, "vote LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(bins[lsb], material, "vote bin LSB \(lsb)", file: file, line: line)
-        XCTAssertEqual(bins.reduce(0, +), material, "vote hist LSB \(lsb)", file: file, line: line)
+        #expect(Int(voteMaterial) == material, "vote LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(Int(voteZeros) == zeros, "vote LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(Int(voteConsidered) == considered, "vote LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(bins[lsb] == material, "vote bin LSB \(lsb)", sourceLocation: sourceLocation)
+        #expect(bins.reduce(0, +) == material, "vote hist LSB \(lsb)", sourceLocation: sourceLocation)
     }
 
     static func zipChannels<T>(_ left: [T], _ right: [T]) -> [T] {

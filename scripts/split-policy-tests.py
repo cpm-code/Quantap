@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Split *PolicyTests.cpp at mid runner into <Stem>BeltPolicyTests.cpp."""
 from __future__ import annotations
+
 import argparse
 import re
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 def split_file(path: Path) -> tuple[str, str, str] | None:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
-    runner_m = re.search(r"^int (run\w+)\(\) \{", text, re.M)
+    runner_m = re.search(r"^int (run\w+)\(\) \{", text, re.MULTILINE)
     if not runner_m:
         return None
     runner = runner_m.group(1)
@@ -41,7 +43,7 @@ def split_file(path: Path) -> tuple[str, str, str] | None:
         use_ns = False
     def extract(names: set[str]) -> str:
         chunks: list[str] = []
-        for m in re.finditer(r"^void (test\w+)\(\) \{", body, re.M):
+        for m in re.finditer(r"^void (test\w+)\(\) \{", body, re.MULTILINE):
             name = m.group(1)
             if name not in names:
                 continue

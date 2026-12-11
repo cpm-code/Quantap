@@ -1,6 +1,6 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 final class SpectrumPumpHarness {
     var fftN: Int {

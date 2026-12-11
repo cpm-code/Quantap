@@ -1,9 +1,9 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DACGainRampTests {
-    func testFloatInterleavedFillEveryWidthAndMono() {
+    @Test func floatInterleavedFillEveryWidthAndMono() {
         let frames = 4
         let s16: [Int16] = [32_767, -32_768, 100, -100, 0, 1, -1, 2]
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
@@ -11,10 +11,10 @@ extension DACGainRampTests {
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 2, channels: 2, gain: 0.5, gainEnd: 0.5)
             }
             for i in 0..<s16.count {
-                XCTAssertEqual(out[i], Float(Double(s16[i]) * 0.5 / 32_768), "\(i)")
+                #expect(out[i] == Float(Double(s16[i]) * 0.5 / 32_768), "\(i)")
             }
-            XCTAssertEqual(peaks.peakL, 32_767 / 32_768, accuracy: 1e-7)
-            XCTAssertEqual(peaks.peakR, 1)
+            #expect(abs((peaks.peakL) - (32_767 / 32_768)) <= 1e-7)
+            #expect(peaks.peakR == 1)
         }
         let s32: [Int32] = [Int32.max, Int32.min, 65_536, -65_536, 1, -1, 0, 3]
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
@@ -22,10 +22,10 @@ extension DACGainRampTests {
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 4, channels: 2, gain: 1, gainEnd: 1)
             }
             for i in 0..<s32.count {
-                XCTAssertEqual(out[i], Float(Double(s32[i]) / 2_147_483_648), "\(i)")
+                #expect(out[i] == Float(Double(s32[i]) / 2_147_483_648), "\(i)")
             }
-            XCTAssertEqual(peaks.peakL, 1, accuracy: 1e-9, "Int32.max meters as full scale")
-            XCTAssertEqual(peaks.peakR, 1, "Int32.min meters as full scale, no trap")
+            #expect(abs((peaks.peakL) - 1) <= 1e-9, "Int32.max meters as full scale")
+            #expect(peaks.peakR == 1, "Int32.min meters as full scale, no trap")
         }
         let mono: [Int32] = [0x20_0000, -0x20_0000, 0x08_0000, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
@@ -33,23 +33,23 @@ extension DACGainRampTests {
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 1, gainEnd: 1)
             }
             for i in 0..<mono.count {
-                XCTAssertEqual(out[i], Float(mono[i]) / 8_388_608, "\(i)")
+                #expect(out[i] == Float(mono[i]) / 8_388_608, "\(i)")
             }
-            XCTAssertEqual(peaks.peakL, 0.25, accuracy: 1e-7)
-            XCTAssertEqual(peaks.peakR, peaks.peakL)
+            #expect(abs((peaks.peakL) - 0.25) <= 1e-7)
+            #expect(peaks.peakR == peaks.peakL)
         }
         withPlanarFloatABL(frames: frames) { abl, left, right in
             _ = packI24(mono).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 1, gainEnd: 1)
             }
             for i in 0..<mono.count {
-                XCTAssertEqual(left[i], Float(mono[i]) / 8_388_608)
-                XCTAssertEqual(right[i], left[i])
+                #expect(left[i] == Float(mono[i]) / 8_388_608)
+                #expect(right[i] == left[i])
             }
         }
     }
 
-    func testFloatFillSilenceShortSliceAndGuards() {
+    @Test func floatFillSilenceShortSliceAndGuards() {
         let frames = 4
         let words: [Int32] = [0x40_0000, -0x40_0000, 0x10_0000, -0x20_0000, 1, 2, 3, 4]
         let packed = packI24(words)
@@ -58,55 +58,55 @@ extension DACGainRampTests {
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 2, gain: 0, gainEnd: 0)
             }
             for i in 0..<(frames * 2) {
-                XCTAssertEqual(out[i].bitPattern, 0, "\(i) is +0.0")
+                #expect(out[i].bitPattern == 0, "\(i) is +0.0")
             }
-            XCTAssertEqual(peaks.peakL, 0.5, accuracy: 1e-7)
-            XCTAssertEqual(peaks.peakR, 0.5, accuracy: 1e-7)
+            #expect(abs((peaks.peakL) - 0.5) <= 1e-7)
+            #expect(abs((peaks.peakR) - 0.5) <= 1e-7)
         }
         let uneven: [Int32] = [0x40_0000, 0x10_0000, 0, 0, 0, 0, 0, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
             let peaks = packI24(uneven).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 0, gainEnd: 0)
             }
-            XCTAssertEqual(out[0].bitPattern, 0)
-            XCTAssertEqual(peaks.peakL, 0.5, accuracy: 1e-7)
-            XCTAssertEqual(peaks.peakR, Float(0x10_0000) / 8_388_608, accuracy: 1e-7)
+            #expect(out[0].bitPattern == 0)
+            #expect(abs((peaks.peakL) - 0.5) <= 1e-7)
+            #expect(abs((peaks.peakR) - (Float(0x10_0000) / 8_388_608)) <= 1e-7)
         }
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
             let peaks = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: 1, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 1)
             }
-            XCTAssertEqual(out[0], 0.5)
-            XCTAssertEqual(out[1], -0.5)
+            #expect(out[0] == 0.5)
+            #expect(out[1] == -0.5)
             for i in 2..<(frames * 2) {
-                XCTAssertEqual(out[i], 0)
+                #expect(out[i] == 0)
             }
-            XCTAssertEqual(peaks.peakL, 0.5)
+            #expect(peaks.peakL == 0.5)
         }
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
             let none = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: 0, gotFrames: 4, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 1)
             }
-            XCTAssertEqual(none.peakL, 0)
-            XCTAssertEqual(out[0].bitPattern, 0xFFFF_FFFF, "untouched sentinel")
+            #expect(none.peakL == 0)
+            #expect(out[0].bitPattern == 0xFFFF_FFFF, "untouched sentinel")
             let clamped = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: 2, gotFrames: 99, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 1)
             }
-            XCTAssertEqual(clamped.peakL, 0.5)
-            XCTAssertEqual(out[3], Float(-0x20_0000) / 8_388_608)
+            #expect(clamped.peakL == 0.5)
+            #expect(out[3] == Float(-0x20_0000) / 8_388_608)
             let negative = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: 2, gotFrames: -1, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 1)
             }
-            XCTAssertEqual(negative.peakL, 0)
-            XCTAssertEqual(out[0], 0)
+            #expect(negative.peakL == 0)
+            #expect(out[0] == 0)
         }
         var empty = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 0, mData: nil))
         withUnsafeMutablePointer(to: &empty) { ptr in
             let peaks = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: UnsafeMutableAudioBufferListPointer(ptr), packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 1)
             }
-            XCTAssertEqual(peaks.peakL, 0)
-            XCTAssertEqual(peaks.peakR, 0)
+            #expect(peaks.peakL == 0)
+            #expect(peaks.peakR == 0)
         }
     }
 
@@ -250,7 +250,7 @@ extension DACGainRampTests {
 }
 
 extension DACGainRampTests {
-    func testFloatConstantGainOnePassMatchesTheScalarCastOnVectorWidths() {
+    @Test func floatConstantGainOnePassMatchesTheScalarCastOnVectorWidths() {
         func pipePeak(_ word: Int32, full: Double) -> Float {
             if word == Int32.min { return 1 }
             let mag = word < 0 ? -Double(word) : Double(word)
@@ -273,15 +273,15 @@ extension DACGainRampTests {
             for i in 0..<frames {
                 let l = words[i * 2]
                 let r = words[i * 2 + 1]
-                XCTAssertEqual(samples[i * channels], Float(Double(l) * scale), "\(layout) pipe \(pipe) frame \(i) L")
+                #expect(samples[i * channels] == Float(Double(l) * scale), "\(layout) pipe \(pipe) frame \(i) L")
                 if channels >= 2 {
-                    XCTAssertEqual(samples[i * channels + 1], Float(Double(r) * scale), "\(layout) pipe \(pipe) frame \(i) R")
+                    #expect(samples[i * channels + 1] == Float(Double(r) * scale), "\(layout) pipe \(pipe) frame \(i) R")
                 }
                 maxL = max(maxL, pipePeak(l, full: full))
                 maxR = max(maxR, pipePeak(r, full: full))
             }
-            XCTAssertEqual(peaks.peakL, maxL, accuracy: 0, "\(layout) pipe \(pipe) frames \(frames) L")
-            XCTAssertEqual(peaks.peakR, maxR, accuracy: 0, "\(layout) pipe \(pipe) frames \(frames) R")
+            #expect(abs((peaks.peakL) - maxL) <= 0, "\(layout) pipe \(pipe) frames \(frames) L")
+            #expect(abs((peaks.peakR) - maxR) <= 0, "\(layout) pipe \(pipe) frames \(frames) R")
         }
         let widths: [(pipe: Int, full: Double, lo: Int32, hi: Int32)] = [
             (2, 32_768, -32_768, 32_767),

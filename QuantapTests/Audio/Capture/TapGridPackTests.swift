@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Block-grid classify (`TapBlockGrid`): one sample and SIMD block coarsest-wins.
-final class TapGridPackTests: XCTestCase {
+struct TapGridPackTests {
     func f16(_ v: Int) -> Float {
         Float(Int16(truncatingIfNeeded: v)) / 32_768
     }
@@ -23,108 +23,108 @@ final class TapGridPackTests: XCTestCase {
         v.withUnsafeBufferPointer { TapBlockGrid.classify($0.baseAddress!, stride: s, count: v.count / s) }
     }
 
-    func testEveryCaseHasBitsExactnessAndJoinOrder() {
-        XCTAssertEqual(TapBlockGrid.allCases, [.int16, .int24, .int32, .offUnitDyadic])
+    @Test func everyCaseHasBitsExactnessAndJoinOrder() {
+        #expect(TapBlockGrid.allCases == [.int16, .int24, .int32, .offUnitDyadic])
         for c in TapBlockGrid.allCases {
             switch c {
             case .int16:
-                XCTAssertEqual(c.bits, 16)
-                XCTAssertTrue(c.isExact(inPipeBits: 16))
-                XCTAssertTrue(c.isExact(inPipeBits: 24))
-                XCTAssertTrue(c.isExact(inPipeBits: 32))
+                #expect(c.bits == 16)
+                #expect(c.isExact(inPipeBits: 16))
+                #expect(c.isExact(inPipeBits: 24))
+                #expect(c.isExact(inPipeBits: 32))
             case .int24:
-                XCTAssertEqual(c.bits, 24)
-                XCTAssertFalse(c.isExact(inPipeBits: 16))
-                XCTAssertTrue(c.isExact(inPipeBits: 24))
-                XCTAssertTrue(c.isExact(inPipeBits: 32))
+                #expect(c.bits == 24)
+                #expect(!(c.isExact(inPipeBits: 16)))
+                #expect(c.isExact(inPipeBits: 24))
+                #expect(c.isExact(inPipeBits: 32))
             case .int32:
-                XCTAssertEqual(c.bits, 32)
-                XCTAssertFalse(c.isExact(inPipeBits: 16))
-                XCTAssertFalse(c.isExact(inPipeBits: 24))
-                XCTAssertTrue(c.isExact(inPipeBits: 32))
+                #expect(c.bits == 32)
+                #expect(!(c.isExact(inPipeBits: 16)))
+                #expect(!(c.isExact(inPipeBits: 24)))
+                #expect(c.isExact(inPipeBits: 32))
             case .offUnitDyadic:
-                XCTAssertEqual(c.bits, .max)
-                XCTAssertFalse(c.isExact(inPipeBits: 16))
-                XCTAssertFalse(c.isExact(inPipeBits: 24))
-                XCTAssertFalse(c.isExact(inPipeBits: 32))
+                #expect(c.bits == .max)
+                #expect(!(c.isExact(inPipeBits: 16)))
+                #expect(!(c.isExact(inPipeBits: 24)))
+                #expect(!(c.isExact(inPipeBits: 32)))
             }
             for other in TapBlockGrid.allCases {
                 let j = TapBlockGrid.join(c, other)
-                XCTAssertEqual(j, TapBlockGrid.join(other, c), "join is symmetric")
-                XCTAssertEqual(j.bits, max(c.bits, other.bits), "join is the coarser grid")
+                #expect(j == TapBlockGrid.join(other, c), "join is symmetric")
+                #expect(j.bits == max(c.bits, other.bits), "join is the coarser grid")
             }
         }
     }
 
-    func testOneSampleGridOnEveryBoundary() {
-        XCTAssertEqual(TapBlockGrid.of(0), .int16)
-        XCTAssertEqual(TapBlockGrid.of(-0.0), .int16)
-        XCTAssertEqual(TapBlockGrid.of(Double(f16(12_345))), .int16)
-        XCTAssertEqual(TapBlockGrid.of(Double(f16(-32_768))), .int16)
-        XCTAssertEqual(TapBlockGrid.of(1.0), .int16, "+1.0 is 32768: integral, clamps at pack")
-        XCTAssertEqual(TapBlockGrid.of(-1.0), .int16)
-        XCTAssertEqual(TapBlockGrid.of(Double(f24(0x12_3401))), .int24)
-        XCTAssertEqual(TapBlockGrid.of(Double(f24(-1))), .int24)
-        XCTAssertEqual(TapBlockGrid.of(Double(f24(0x7F_FFFF))), .int24)
-        XCTAssertEqual(TapBlockGrid.of(Double(f32(1))), .int32, "integer-word grid can be 32")
-        XCTAssertEqual(TapBlockGrid.of(Double(f32(0x20_0001))), .int32)
-        XCTAssertEqual(TapBlockGrid.of(Double(f32(-0x20_0001))), .int32)
-        XCTAssertEqual(TapBlockGrid.ofSourceFloat(f32(1)), .offUnitDyadic, "float32 source is never 32-bit")
-        XCTAssertEqual(TapBlockGrid.ofSourceFloat(f32(0x20_0001)), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.ofSourceFloat(f32(-0x20_0001)), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.ofSourceFloat(f24(0x12_3401)), .int24)
-        XCTAssertEqual(TapBlockGrid.ofSourceFloat(f16(12_345)), .int16)
-        XCTAssertEqual(TapBlockGrid.of(Double(offUnitDyadicSample)), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(1.0 / 3.0), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(1.0000001), .offUnitDyadic, "past full scale is a clip, never exact")
-        XCTAssertEqual(TapBlockGrid.of(-1.5), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(.nan), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(.infinity), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(-.infinity), .offUnitDyadic)
-        XCTAssertEqual(TapBlockGrid.of(Double(Float.leastNonzeroMagnitude)), .offUnitDyadic, "denormal is below every LSB")
+    @Test func oneSampleGridOnEveryBoundary() {
+        #expect(TapBlockGrid.of(0) == .int16)
+        #expect(TapBlockGrid.of(-0.0) == .int16)
+        #expect(TapBlockGrid.of(Double(f16(12_345))) == .int16)
+        #expect(TapBlockGrid.of(Double(f16(-32_768))) == .int16)
+        #expect(TapBlockGrid.of(1.0) == .int16, "+1.0 is 32768: integral, clamps at pack")
+        #expect(TapBlockGrid.of(-1.0) == .int16)
+        #expect(TapBlockGrid.of(Double(f24(0x12_3401))) == .int24)
+        #expect(TapBlockGrid.of(Double(f24(-1))) == .int24)
+        #expect(TapBlockGrid.of(Double(f24(0x7F_FFFF))) == .int24)
+        #expect(TapBlockGrid.of(Double(f32(1))) == .int32, "integer-word grid can be 32")
+        #expect(TapBlockGrid.of(Double(f32(0x20_0001))) == .int32)
+        #expect(TapBlockGrid.of(Double(f32(-0x20_0001))) == .int32)
+        #expect(TapBlockGrid.ofSourceFloat(f32(1)) == .offUnitDyadic, "float32 source is never 32-bit")
+        #expect(TapBlockGrid.ofSourceFloat(f32(0x20_0001)) == .offUnitDyadic)
+        #expect(TapBlockGrid.ofSourceFloat(f32(-0x20_0001)) == .offUnitDyadic)
+        #expect(TapBlockGrid.ofSourceFloat(f24(0x12_3401)) == .int24)
+        #expect(TapBlockGrid.ofSourceFloat(f16(12_345)) == .int16)
+        #expect(TapBlockGrid.of(Double(offUnitDyadicSample)) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(1.0 / 3.0) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(1.0000001) == .offUnitDyadic, "past full scale is a clip, never exact")
+        #expect(TapBlockGrid.of(-1.5) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(.nan) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(.infinity) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(-.infinity) == .offUnitDyadic)
+        #expect(TapBlockGrid.of(Double(Float.leastNonzeroMagnitude)) == .offUnitDyadic, "denormal is below every LSB")
     }
 
-    func testEmptyOrDegenerateBlockIsTriviallyExact() {
+    @Test func emptyOrDegenerateBlockIsTriviallyExact() {
         let v: [Float] = [offUnitDyadicSample, .nan]
         v.withUnsafeBufferPointer { p in
-            XCTAssertEqual(TapBlockGrid.classify(p.baseAddress!, stride: 1, count: 0), .int16)
-            XCTAssertEqual(TapBlockGrid.classify(p.baseAddress!, stride: 0, count: 2), .int16)
-            XCTAssertEqual(TapBlockGrid.classify(p.baseAddress!, stride: -1, count: 2), .int16)
+            #expect(TapBlockGrid.classify(p.baseAddress!, stride: 1, count: 0) == .int16)
+            #expect(TapBlockGrid.classify(p.baseAddress!, stride: 0, count: 2) == .int16)
+            #expect(TapBlockGrid.classify(p.baseAddress!, stride: -1, count: 2) == .int16)
         }
     }
 
-    func testBlockGridIsTheCoarsestSampleOverBodyAndTail() {
+    @Test func blockGridIsTheCoarsestSampleOverBodyAndTail() {
         // 19 samples: SIMD8 body ×2 + 3-sample tail.
         let base = (0..<19).map { f16($0 * 1_000 - 9_000) }
-        XCTAssertEqual(classify(base), .int16)
+        #expect(classify(base) == .int16)
         for position in [0, 7, 8, 15, 16, 18] {
             var v = base
             v[position] = f24(0x12_3401)
-            XCTAssertEqual(classify(v), .int24, "24-bit stray at \(position)")
+            #expect(classify(v) == .int24, "24-bit stray at \(position)")
             v[position] = f32(0x20_0001)
-            XCTAssertEqual(classify(v), .offUnitDyadic, "float below 24 at \(position) is off unit-dyadic")
+            #expect(classify(v) == .offUnitDyadic, "float below 24 at \(position) is off unit-dyadic")
             v[position] = offUnitDyadicSample
-            XCTAssertEqual(classify(v), .offUnitDyadic, "off unit-dyadic stray at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "off unit-dyadic stray at \(position)")
             v[position] = .nan
-            XCTAssertEqual(classify(v), .offUnitDyadic, "NaN at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "NaN at \(position)")
             v[position] = .infinity
-            XCTAssertEqual(classify(v), .offUnitDyadic, "+inf at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "+inf at \(position)")
             v[position] = -.infinity
-            XCTAssertEqual(classify(v), .offUnitDyadic, "−inf at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "−inf at \(position)")
             v[position] = 1.0000001
-            XCTAssertEqual(classify(v), .offUnitDyadic, "past +1 at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "past +1 at \(position)")
             v[position] = -1.0000001
-            XCTAssertEqual(classify(v), .offUnitDyadic, "past −1 at \(position)")
+            #expect(classify(v) == .offUnitDyadic, "past −1 at \(position)")
             v[position] = 1
-            XCTAssertEqual(classify(v), .int16, "+1.0 at \(position) is still the 16-bit grid")
+            #expect(classify(v) == .int16, "+1.0 at \(position) is still the 16-bit grid")
         }
         // A 24 stray in the body and a 32 stray in the tail: the coarser wins.
         var mixed = base
         mixed[3] = f24(0x10_0001)
         mixed[17] = f32(3)
-        XCTAssertEqual(classify(mixed), .offUnitDyadic, "float below 24 makes the block off unit-dyadic")
+        #expect(classify(mixed) == .offUnitDyadic, "float below 24 makes the block off unit-dyadic")
         // Digital silence is 16-bit material.
-        XCTAssertEqual(classify([Float](repeating: 0, count: 37)), .int16)
+        #expect(classify([Float](repeating: 0, count: 37)) == .int16)
     }
 
     // The SIMD8 body tests 2¹⁵ first and skips 2²³ while the chunk is still
@@ -165,44 +165,38 @@ final class TapGridPackTests: XCTestCase {
         return TapProbeLog.shared.applyDigEffective(packTrace: packTraceArmed && !demote, pcmTrace: pcmTraceArmed && !demote)
     }
 
-    func testDigShouldDemoteMatchesNativeWhileLive() {
-        XCTAssertTrue(
-            TapProbeLog.digShouldDemote(
-                logAmount: .general,
-                packTraceArmed: true,
-                pcmTraceArmed: false,
-                tapPackPathLive: true,
-                keepDigWhileLive: false
-            )
-        )
-        XCTAssertFalse(
-            TapProbeLog.digShouldDemote(
-                logAmount: .general,
-                packTraceArmed: true,
-                pcmTraceArmed: false,
-                tapPackPathLive: true,
-                keepDigWhileLive: true
-            )
-        )
-        XCTAssertTrue(
-            TapProbeLog.digShouldDemote(
-                logAmount: .general,
-                packTraceArmed: false,
-                pcmTraceArmed: true,
-                tapPackPathLive: true,
-                keepDigWhileLive: false
-            )
-        )
+    @Test func digShouldDemoteMatchesNativeWhileLive() {
+        #expect(TapProbeLog.digShouldDemote(
+            logAmount: .general,
+            packTraceArmed: true,
+            pcmTraceArmed: false,
+            tapPackPathLive: true,
+            keepDigWhileLive: false
+        ))
+        #expect(!(TapProbeLog.digShouldDemote(
+            logAmount: .general,
+            packTraceArmed: true,
+            pcmTraceArmed: false,
+            tapPackPathLive: true,
+            keepDigWhileLive: true
+        )))
+        #expect(TapProbeLog.digShouldDemote(
+            logAmount: .general,
+            packTraceArmed: false,
+            pcmTraceArmed: true,
+            tapPackPathLive: true,
+            keepDigWhileLive: false
+        ))
     }
 
-    func testTapPackPathLiveGridPhases() {
-        XCTAssertFalse(tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: .idle))
+    @Test func tapPackPathLiveGridPhases() {
+        #expect(!tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: .idle))
         for phase in GridSessionPhase.allCases where phase != .idle {
-            XCTAssertTrue(tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: phase), "\(phase)")
+            #expect(tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: phase), "\(phase)")
         }
     }
 
-    func testApplyEffectiveDemotesPackAndPCMWhileLive() {
+    @Test func applyEffectiveDemotesPackAndPCMWhileLive() {
         quantap_rt_log_reset_for_tests()
         defer { quantap_rt_log_reset_for_tests() }
         quantap_rt_log_set_pack_trace(true)
@@ -214,9 +208,9 @@ final class TapGridPackTests: XCTestCase {
             tapPackPathLive: true,
             keepDigWhileLive: false
         )
-        XCTAssertTrue(changed)
-        XCTAssertEqual(quantap_rt_log_get_pack_trace(), 0)
-        XCTAssertEqual(quantap_rt_log_get_pcm_trace(), 0)
+        #expect(changed)
+        #expect(quantap_rt_log_get_pack_trace() == 0)
+        #expect(quantap_rt_log_get_pcm_trace() == 0)
         _ = applyEffective(
             logAmount: .general,
             packTraceArmed: true,
@@ -224,7 +218,7 @@ final class TapGridPackTests: XCTestCase {
             tapPackPathLive: true,
             keepDigWhileLive: true
         )
-        XCTAssertNotEqual(quantap_rt_log_get_pack_trace(), 0)
-        XCTAssertNotEqual(quantap_rt_log_get_pcm_trace(), 0)
+        #expect(quantap_rt_log_get_pack_trace() != 0)
+        #expect(quantap_rt_log_get_pcm_trace() != 0)
     }
 }

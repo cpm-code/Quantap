@@ -1,37 +1,34 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class SettingsManagerTests: XCTestCase {
-    func testActionsAreExhaustive() {
-        XCTAssertEqual(Int(quantap_settings_manager_action_count()), SettingsManagerAction.allCases.count)
-        XCTAssertEqual(
-            SettingsManagerAction.allCases,
-            [
-                .resetListeningDefaults,
-                .forgetLocalDAC,
-                .forgetAllLocalDACs,
-                .forgetRemoteRenderer,
-                .forgetAllRemoteRenderers,
-                .clearTrackSampleRateHistory,
-                .clearCurrentTrackSampleRate,
-            ]
-        )
+struct SettingsManagerTests {
+    @Test func actionsAreExhaustive() {
+        #expect(Int(quantap_settings_manager_action_count()) == SettingsManagerAction.allCases.count)
+        #expect(SettingsManagerAction.allCases == [
+            .resetListeningDefaults,
+            .forgetLocalDAC,
+            .forgetAllLocalDACs,
+            .forgetRemoteRenderer,
+            .forgetAllRemoteRenderers,
+            .clearTrackSampleRateHistory,
+            .clearCurrentTrackSampleRate,
+        ])
         for action in SettingsManagerAction.allCases {
-            XCTAssertFalse(SettingsManager.title(for: action).isEmpty, "\(action)")
-            XCTAssertFalse(SettingsManager.help(for: action).isEmpty, "\(action)")
+            #expect(!(SettingsManager.title(for: action).isEmpty), "\(action)")
+            #expect(!(SettingsManager.help(for: action).isEmpty), "\(action)")
         }
-        XCTAssertEqual(SettingsManager.title(for: .clearTrackSampleRateHistory), "Clear track sample-rate history")
-        XCTAssertTrue(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("grid hunt"))
-        XCTAssertFalse(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("Destroy the tap"))
-        XCTAssertTrue(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("Source capture"))
-        XCTAssertEqual(SettingsManager.title(for: .clearCurrentTrackSampleRate), "Forget this track's sample rate")
-        XCTAssertTrue(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("track Music is identifying"))
-        XCTAssertTrue(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("Source capture"))
-        XCTAssertFalse(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("Destroy the tap"))
-        XCTAssertFalse(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("TAP"), "end-user chrome: Source not TAP")
+        #expect(SettingsManager.title(for: .clearTrackSampleRateHistory) == "Clear track sample-rate history")
+        #expect(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("grid hunt"))
+        #expect(!(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("Destroy the tap")))
+        #expect(SettingsManager.help(for: .clearTrackSampleRateHistory).contains("Source capture"))
+        #expect(SettingsManager.title(for: .clearCurrentTrackSampleRate) == "Forget this track's sample rate")
+        #expect(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("track Music is identifying"))
+        #expect(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("Source capture"))
+        #expect(!(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("Destroy the tap")))
+        #expect(!(SettingsManager.help(for: .clearCurrentTrackSampleRate).contains("TAP")), "end-user chrome: Source not TAP")
     }
 
-    func testNeverClearKeysAreDisjointFromListeningAndDeviceMaps() {
+    @Test func neverClearKeysAreDisjointFromListeningAndDeviceMaps() {
         let clearable = Set(SettingsManager.listeningKeys)
             .union(SettingsManager.dashboardExpandedKeys())
             .union([
@@ -44,12 +41,12 @@ final class SettingsManagerTests: XCTestCase {
                 SettingsManager.rendererProfilesKey,
                 SettingsManager.lastRemoteRendererProfileKey,
             ])
-        XCTAssertTrue(SettingsManager.neverClearKeys.isDisjoint(with: clearable), "never-clear keys must not appear in clearable sets")
-        XCTAssertTrue(SettingsManager.neverClearKeys.contains("quantap.processTap.uuid"))
-        XCTAssertTrue(SettingsManager.neverClearKeys.contains("quantap.processTap.aggregateUID"))
+        #expect(SettingsManager.neverClearKeys.isDisjoint(with: clearable), "never-clear keys must not appear in clearable sets")
+        #expect(SettingsManager.neverClearKeys.contains("quantap.processTap.uuid"))
+        #expect(SettingsManager.neverClearKeys.contains("quantap.processTap.aggregateUID"))
     }
 
-    func testResetListeningDefaultsClearsPrefsAndKeepsNeverClear() throws {
+    @Test func resetListeningDefaultsClearsPrefsAndKeepsNeverClear() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -69,74 +66,71 @@ final class SettingsManagerTests: XCTestCase {
         defaults.set(["dac": "hardware"], forKey: "outputVolumeModeByUID")
 
         let result = SettingsManager.apply(.resetListeningDefaults, defaults: defaults)
-        XCTAssertEqual(result.action, .resetListeningDefaults)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertTrue(result.removedKeys.contains("outputVolume"))
-        XCTAssertTrue(result.removedKeys.contains("always24BitPipe"))
-        XCTAssertTrue(result.removedKeys.contains("always32BitPipe"))
-        XCTAssertTrue(result.removedKeys.contains("useTrackSampleRateHistory"))
-        XCTAssertTrue(result.removedKeys.contains("gaplessSameRateLenientGrid"))
-        XCTAssertTrue(result.removedKeys.contains("dashboardPanelOrder"))
-        XCTAssertTrue(result.removedKeys.contains(DashboardPanelID.dsp.storageKey))
-        XCTAssertNil(defaults.object(forKey: "outputVolume"))
-        XCTAssertNil(defaults.object(forKey: "always24BitPipe"))
-        XCTAssertNil(defaults.object(forKey: "always32BitPipe"))
-        XCTAssertNil(defaults.object(forKey: "useTrackSampleRateHistory"))
-        XCTAssertNil(defaults.object(forKey: "gaplessSameRateLenientGrid"))
-        XCTAssertNil(defaults.object(forKey: "dspPhase"))
-        XCTAssertNil(defaults.object(forKey: "dashboardPanelOrder"))
-        XCTAssertNil(defaults.object(forKey: DashboardPanelID.dsp.storageKey))
+        #expect(result.action == .resetListeningDefaults)
+        #expect(result.didMutate)
+        #expect(result.removedKeys.contains("outputVolume"))
+        #expect(result.removedKeys.contains("always24BitPipe"))
+        #expect(result.removedKeys.contains("always32BitPipe"))
+        #expect(result.removedKeys.contains("useTrackSampleRateHistory"))
+        #expect(result.removedKeys.contains("gaplessSameRateLenientGrid"))
+        #expect(result.removedKeys.contains("dashboardPanelOrder"))
+        #expect(result.removedKeys.contains(DashboardPanelID.dsp.storageKey))
+        #expect(defaults.object(forKey: "outputVolume") == nil)
+        #expect(defaults.object(forKey: "always24BitPipe") == nil)
+        #expect(defaults.object(forKey: "always32BitPipe") == nil)
+        #expect(defaults.object(forKey: "useTrackSampleRateHistory") == nil)
+        #expect(defaults.object(forKey: "gaplessSameRateLenientGrid") == nil)
+        #expect(defaults.object(forKey: "dspPhase") == nil)
+        #expect(defaults.object(forKey: "dashboardPanelOrder") == nil)
+        #expect(defaults.object(forKey: DashboardPanelID.dsp.storageKey) == nil)
         // Endpoint maps are forget scopes, not listening reset.
-        XCTAssertNotNil(defaults.data(forKey: "localDACEndpointByUID"))
-        XCTAssertNotNil(defaults.dictionary(forKey: "outputVolumeModeByUID"))
+        #expect(defaults.data(forKey: "localDACEndpointByUID") != nil)
+        #expect(defaults.dictionary(forKey: "outputVolumeModeByUID") != nil)
         for key in SettingsManager.neverClearKeys {
-            XCTAssertEqual(defaults.string(forKey: key), "keep-\(key)", key)
+            #expect(defaults.string(forKey: key) == "keep-\(key)", "\(key)")
         }
 
         let again = SettingsManager.apply(.resetListeningDefaults, defaults: defaults)
-        XCTAssertFalse(again.didMutate)
-        XCTAssertEqual(again.removedKeys, [])
+        #expect(!(again.didMutate))
+        #expect(again.removedKeys == [])
     }
 
-    func testUseTrackSampleRateHistoryListeningKeyDefaultOn() {
-        XCTAssertTrue(SettingsManager.listeningKeys.contains("useTrackSampleRateHistory"))
-        XCTAssertEqual(SetupClearChrome.useHistoryTitle, "Use track sample-rate history")
-        XCTAssertFalse(SetupClearChrome.useHistoryDefault)
-        XCTAssertEqual(SetupClearChrome.useHistoryDefault, TrackRateRace.historyEnabledDefault)
-        XCTAssertTrue(SetupClearChrome.useHistoryHelp.contains("track-rate.sqlite"))
-        XCTAssertTrue(SetupClearChrome.useHistoryHelp.contains("Default off"))
-        XCTAssertTrue(SetupClearChrome.useHistoryHelp.contains("empty DB"))
-        XCTAssertEqual(SetupClearChrome.useHistoryLiveLabel, "Track-rate history")
-        XCTAssertFalse(SetupClearChrome.useHistoryHelp.contains("TAP"))
-        XCTAssertFalse(SetupClearChrome.useHistoryTitle.contains("TAP"))
+    @Test func useTrackSampleRateHistoryListeningKeyDefaultOn() {
+        #expect(SettingsManager.listeningKeys.contains("useTrackSampleRateHistory"))
+        #expect(SetupClearChrome.useHistoryTitle == "Use track sample-rate history")
+        #expect(!(SetupClearChrome.useHistoryDefault))
+        #expect(SetupClearChrome.useHistoryDefault == TrackRateRace.historyEnabledDefault)
+        #expect(SetupClearChrome.useHistoryHelp.contains("track-rate.sqlite"))
+        #expect(SetupClearChrome.useHistoryHelp.contains("Default off"))
+        #expect(SetupClearChrome.useHistoryHelp.contains("empty DB"))
+        #expect(SetupClearChrome.useHistoryLiveLabel == "Track-rate history")
+        #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
+        #expect(!(SetupClearChrome.useHistoryTitle.contains("TAP")))
     }
 
-    func testRetiredGaplessLenientGridKeyIsPurgedNotWritten() throws {
-        XCTAssertFalse(SettingsManager.listeningKeys.contains("gaplessSameRateLenientGrid"))
-        XCTAssertEqual(
-            SettingsManager.retiredListeningKeys,
-            [
-                "srcClearOutWindows",
-                "audioPathRealtimeEnabled",
-                "gaplessSameRateLenientGrid",
-                "gridHuntPostCadenceSettleSamples",
-                "gridHuntPostCadenceSettleSamples.44100",
-                "gridHuntPostCadenceSettleSamples.48000",
-                "gridHuntPostCadenceSettleSamples.88200",
-                "gridHuntPostCadenceSettleSamples.96000",
-                "gridHuntPostCadenceSettleSamples.176400",
-                "gridHuntPostCadenceSettleSamples.192000",
-                "dashboardPanelExpanded.diagDSP",
-                "dashboardPanelExpanded.diagSpectrum",
-                "outputVolumeAllowAboveSafety",
-                "spectrumComparePair",
-                "spectrumTruePeak",
-                "spectrumUnderlay",
-                "spectrumHopSource",
-            ]
-        )
-        XCTAssertFalse(SettingsManager.listeningKeys.contains("gridHuntPostCadenceSettleSamples"))
-        XCTAssertTrue(Set(SettingsManager.retiredListeningKeys).isDisjoint(with: Set(SettingsManager.listeningKeys)))
+    @Test func retiredGaplessLenientGridKeyIsPurgedNotWritten() throws {
+        #expect(!(SettingsManager.listeningKeys.contains("gaplessSameRateLenientGrid")))
+        #expect(SettingsManager.retiredListeningKeys == [
+            "srcClearOutWindows",
+            "audioPathRealtimeEnabled",
+            "gaplessSameRateLenientGrid",
+            "gridHuntPostCadenceSettleSamples",
+            "gridHuntPostCadenceSettleSamples.44100",
+            "gridHuntPostCadenceSettleSamples.48000",
+            "gridHuntPostCadenceSettleSamples.88200",
+            "gridHuntPostCadenceSettleSamples.96000",
+            "gridHuntPostCadenceSettleSamples.176400",
+            "gridHuntPostCadenceSettleSamples.192000",
+            "dashboardPanelExpanded.diagDSP",
+            "dashboardPanelExpanded.diagSpectrum",
+            "outputVolumeAllowAboveSafety",
+            "spectrumComparePair",
+            "spectrumTruePeak",
+            "spectrumUnderlay",
+            "spectrumHopSource",
+        ])
+        #expect(!(SettingsManager.listeningKeys.contains("gridHuntPostCadenceSettleSamples")))
+        #expect(Set(SettingsManager.retiredListeningKeys).isDisjoint(with: Set(SettingsManager.listeningKeys)))
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         for key in SettingsManager.retiredListeningKeys {
@@ -145,32 +139,29 @@ final class SettingsManagerTests: XCTestCase {
         defaults.set("keep", forKey: "useTrackSampleRateHistory")
         StreamSession.purgeRetiredListeningKeys(in: defaults)
         for key in SettingsManager.retiredListeningKeys {
-            XCTAssertNil(defaults.object(forKey: key), key)
+            #expect(defaults.object(forKey: key) == nil, "\(key)")
         }
-        XCTAssertEqual(defaults.string(forKey: "useTrackSampleRateHistory"), "keep")
+        #expect(defaults.string(forKey: "useTrackSampleRateHistory") == "keep")
         StreamSession.purgeRetiredListeningKeys(in: defaults)
-        XCTAssertEqual(defaults.string(forKey: "useTrackSampleRateHistory"), "keep")
+        #expect(defaults.string(forKey: "useTrackSampleRateHistory") == "keep")
         let reset = SettingsManager.apply(.resetListeningDefaults, defaults: defaults)
-        XCTAssertFalse(reset.removedKeys.contains("gaplessSameRateLenientGrid"))
+        #expect(!(reset.removedKeys.contains("gaplessSameRateLenientGrid")))
         for key in SettingsManager.retiredListeningKeys {
-            XCTAssertNil(defaults.object(forKey: key), "reset must not write \(key)")
+            #expect(defaults.object(forKey: key) == nil, "reset must not write \(key)")
         }
     }
 
-    func testForgetLocalDACEmptyUIDIsNoop() throws {
+    @Test func forgetLocalDACEmptyUIDIsNoop() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let rows = LocalDACEndpointRecord.setting([:], uid: "ka3", patch: LocalDACEndpointRecord(wireBits: 24))
         defaults.set(LocalDACEndpointRecord.data(from: rows), forKey: SettingsManager.localDACEndpointKey)
         let result = SettingsManager.apply(.forgetLocalDAC, uid: "", defaults: defaults)
-        XCTAssertEqual(result, .noop(.forgetLocalDAC))
-        XCTAssertEqual(
-            LocalDACEndpointRecord.records(from: defaults.data(forKey: SettingsManager.localDACEndpointKey))["ka3"]?.wireBits,
-            24
-        )
+        #expect(result == .noop(.forgetLocalDAC))
+        #expect(LocalDACEndpointRecord.records(from: defaults.data(forKey: SettingsManager.localDACEndpointKey))["ka3"]?.wireBits == 24)
     }
 
-    func testForgetLocalDACRemovesUIDAcrossStores() throws {
+    @Test func forgetLocalDACRemovesUIDAcrossStores() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -192,27 +183,24 @@ final class SettingsManagerTests: XCTestCase {
         defaults.set(["ka3", "other"], forKey: SettingsManager.ackedUnknownDACKey)
 
         let result = SettingsManager.apply(.forgetLocalDAC, uid: "ka3", defaults: defaults)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertTrue(result.removedKeys.contains(SettingsManager.localDACEndpointKey))
-        XCTAssertTrue(result.removedKeys.contains(SettingsManager.volumeModeByUIDKey))
-        XCTAssertTrue(result.removedKeys.contains(SettingsManager.selectedMonitorUIDKey))
+        #expect(result.didMutate)
+        #expect(result.removedKeys.contains(SettingsManager.localDACEndpointKey))
+        #expect(result.removedKeys.contains(SettingsManager.volumeModeByUIDKey))
+        #expect(result.removedKeys.contains(SettingsManager.selectedMonitorUIDKey))
         let next = LocalDACEndpointRecord.records(from: defaults.data(forKey: SettingsManager.localDACEndpointKey))
-        XCTAssertNil(next["ka3"])
-        XCTAssertEqual(next["ua2"]?.wireBits, 32)
-        XCTAssertEqual(
-            DACVolumeModeStore.strings(from: defaults.dictionary(forKey: SettingsManager.volumeModeByUIDKey)),
-            ["ua2": "software"]
-        )
-        XCTAssertNil(defaults.string(forKey: SettingsManager.selectedMonitorUIDKey))
-        XCTAssertEqual(defaults.stringArray(forKey: SettingsManager.ignoredUnknownDACKey), ["ua2"])
-        XCTAssertNil(defaults.stringArray(forKey: SettingsManager.quietStartUnknownDACKey))
-        XCTAssertEqual(defaults.stringArray(forKey: SettingsManager.ackedUnknownDACKey), ["other"])
+        #expect(next["ka3"] == nil)
+        #expect(next["ua2"]?.wireBits == 32)
+        #expect(DACVolumeModeStore.strings(from: defaults.dictionary(forKey: SettingsManager.volumeModeByUIDKey)) == ["ua2": "software"])
+        #expect(defaults.string(forKey: SettingsManager.selectedMonitorUIDKey) == nil)
+        #expect(defaults.stringArray(forKey: SettingsManager.ignoredUnknownDACKey) == ["ua2"])
+        #expect(defaults.stringArray(forKey: SettingsManager.quietStartUnknownDACKey) == nil)
+        #expect(defaults.stringArray(forKey: SettingsManager.ackedUnknownDACKey) == ["other"])
         for key in SettingsManager.neverClearKeys {
-            XCTAssertEqual(defaults.object(forKey: key) as? Bool, true, key)
+            #expect(defaults.object(forKey: key) as? Bool == true, "\(key)")
         }
     }
 
-    func testForgetAllLocalDACsClearsMaps() throws {
+    @Test func forgetAllLocalDACsClearsMaps() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(Data([9]), forKey: SettingsManager.localDACEndpointKey)
@@ -222,19 +210,19 @@ final class SettingsManagerTests: XCTestCase {
         defaults.set(true, forKey: "quantap.processTap.uuid")
 
         let result = SettingsManager.apply(.forgetAllLocalDACs, defaults: defaults)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertNil(defaults.object(forKey: SettingsManager.localDACEndpointKey))
-        XCTAssertNil(defaults.object(forKey: SettingsManager.volumeModeByUIDKey))
-        XCTAssertNil(defaults.object(forKey: SettingsManager.selectedMonitorUIDKey))
-        XCTAssertNil(defaults.object(forKey: SettingsManager.ignoredUnknownDACKey))
-        XCTAssertEqual(defaults.object(forKey: "quantap.processTap.uuid") as? Bool, true)
+        #expect(result.didMutate)
+        #expect(defaults.object(forKey: SettingsManager.localDACEndpointKey) == nil)
+        #expect(defaults.object(forKey: SettingsManager.volumeModeByUIDKey) == nil)
+        #expect(defaults.object(forKey: SettingsManager.selectedMonitorUIDKey) == nil)
+        #expect(defaults.object(forKey: SettingsManager.ignoredUnknownDACKey) == nil)
+        #expect(defaults.object(forKey: "quantap.processTap.uuid") as? Bool == true)
     }
 
-    func testForgetRemoteRendererBranches() throws {
+    @Test func forgetRemoteRendererBranches() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        XCTAssertEqual(SettingsManager.apply(.forgetRemoteRenderer, profileKey: "", defaults: defaults), .noop(.forgetRemoteRenderer))
+        #expect(SettingsManager.apply(.forgetRemoteRenderer, profileKey: "", defaults: defaults) == .noop(.forgetRemoteRenderer))
 
         let profiles: [String: RendererProfile] = [
             "rendu": RendererProfile(key: "rendu", name: "Rendu"),
@@ -244,17 +232,17 @@ final class SettingsManagerTests: XCTestCase {
         defaults.set("rendu", forKey: SettingsManager.lastRemoteRendererProfileKey)
 
         let one = SettingsManager.apply(.forgetRemoteRenderer, profileKey: "rendu", defaults: defaults)
-        XCTAssertTrue(one.didMutate)
+        #expect(one.didMutate)
         let decoded = try JSONDecoder().decode(
             [String: RendererProfile].self,
-            from: XCTUnwrap(defaults.data(forKey: SettingsManager.rendererProfilesKey))
+            from: #require(defaults.data(forKey: SettingsManager.rendererProfilesKey))
         )
-        XCTAssertNil(decoded["rendu"])
-        XCTAssertEqual(decoded["other"]?.name, "Other")
-        XCTAssertNil(defaults.string(forKey: SettingsManager.lastRemoteRendererProfileKey))
+        #expect(decoded["rendu"] == nil)
+        #expect(decoded["other"]?.name == "Other")
+        #expect(defaults.string(forKey: SettingsManager.lastRemoteRendererProfileKey) == nil)
 
         let all = SettingsManager.apply(.forgetAllRemoteRenderers, defaults: defaults)
-        XCTAssertTrue(all.didMutate)
-        XCTAssertNil(defaults.object(forKey: SettingsManager.rendererProfilesKey))
+        #expect(all.didMutate)
+        #expect(defaults.object(forKey: SettingsManager.rendererProfilesKey) == nil)
     }
 }

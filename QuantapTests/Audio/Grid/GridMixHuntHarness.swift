@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Settles Cadence first, then feeds one Source window of Off IOProcs to trigger leave-lock Step.
 @discardableResult
@@ -8,8 +8,7 @@ func feedLockedSlidingOffDwell(
     sensors: inout QuantapGridHuntSensors,
     lockedHz: Double,
     startSeq: UInt64,
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
 ) -> QuantapGridHuntDecision {
     let pin = Int(quantapTapIOProcFrames)
     let bad = measuredIOProc([Float](repeating: 0.001, count: pin))
@@ -37,13 +36,7 @@ func feedLockedSlidingOffDwell(
         now += 20_000_000
         _ = quantap_grid_hunt_on_window(hunt, sensors)
     }
-    XCTAssertEqual(
-        quantap_grid_hunt_cadence_ready(hunt),
-        1,
-        "locked Off fixture needs Cadence open before the Source window",
-        file: file,
-        line: line
-    )
+    #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "locked Off fixture needs Cadence open before the Source window", sourceLocation: sourceLocation)
     sensors.slidingOff = 1
     sensors.slidingOn = 0
     sensors.ioprocBudget = 64
@@ -60,18 +53,12 @@ func feedLockedSlidingOffDwell(
         sensors.nowNs = now
         d = quantap_grid_hunt_on_window(hunt, sensors)
         if n < need {
-            XCTAssertEqual(d.apply, 0, "locked Off IOProc \(n)/\(need) inside the Source window", file: file, line: line)
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "locked Off waits the Source window", file: file, line: line)
+            #expect(d.apply == 0, "locked Off IOProc \(n)/\(need) inside the Source window", sourceLocation: sourceLocation)
+            #expect(d.action == Int32(quantapGridHuntActionWait), "locked Off waits the Source window", sourceLocation: sourceLocation)
         }
     }
-    XCTAssertEqual(
-        d.action,
-        Int32(quantapGridHuntActionStep),
-        "locked slidingOff must Step after one Source window",
-        file: file,
-        line: line
-    )
-    XCTAssertEqual(d.apply, 1, file: file, line: line)
+    #expect(d.action == Int32(quantapGridHuntActionStep), "locked slidingOff must Step after one Source window", sourceLocation: sourceLocation)
+    #expect(d.apply == 1, sourceLocation: sourceLocation)
     sensors.ioprocBudget = 0
     sensors.ioprocBadCount = 0
     sensors.ioprocFrames = 0
@@ -88,8 +75,7 @@ func quantapFeedParkDirtyLiveWindows(
     startSeq: UInt64,
     count: Int,
     measuredHz: Double? = nil,
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
 ) -> (seq: UInt64, last: QuantapGridHuntDecision) {
     let hz = measuredHz ?? candidateHz
     var seq = startSeq
@@ -104,12 +90,8 @@ func quantapFeedParkDirtyLiveWindows(
             d = quantap_grid_hunt_on_window(hunt, sensors)
         }
         if w < count {
-            XCTAssertNotEqual(
-                d.action, Int32(quantapGridHuntActionStep),
-                "park dirty window \(w)/\(count) must Wait",
-                file: file, line: line
-            )
-            XCTAssertEqual(d.apply, 0, file: file, line: line)
+            #expect(d.action != Int32(quantapGridHuntActionStep), "park dirty window \(w)/\(count) must Wait", sourceLocation: sourceLocation)
+            #expect(d.apply == 0, sourceLocation: sourceLocation)
         }
     }
     return (seq, d)
@@ -145,8 +127,7 @@ func quantapParkDirtyLiveStep(
     startNs: UInt64,
     startSeq: UInt64,
     measuredHz: Double? = nil,
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
 ) -> (seq: UInt64, decision: QuantapGridHuntDecision) {
     let (seq, d) = quantapFeedParkDirtyLiveWindows(
         hunt,
@@ -155,11 +136,10 @@ func quantapParkDirtyLiveStep(
         startSeq: startSeq,
         count: 1,
         measuredHz: measuredHz,
-        file: file,
-        line: line
+        sourceLocation: sourceLocation
     )
-    XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "N-th dirty live window must Step", file: file, line: line)
-    XCTAssertEqual(d.apply, 1, file: file, line: line)
+    #expect(d.action == Int32(quantapGridHuntActionStep), "N-th dirty live window must Step", sourceLocation: sourceLocation)
+    #expect(d.apply == 1, sourceLocation: sourceLocation)
     return (seq, d)
 }
 
@@ -181,8 +161,8 @@ func quantapArmHuntSettled(
         _ = quantap_grid_hunt_on_window(hunt, sensors)
         seq += 1
     }
-    XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1)
-    XCTAssertEqual(quantap_grid_hunt_ioproc_vote_open(hunt, 1), 1)
+    #expect(quantap_grid_hunt_cadence_ready(hunt) == 1)
+    #expect(quantap_grid_hunt_ioproc_vote_open(hunt, 1) == 1)
     return seq
 }
 
@@ -254,11 +234,11 @@ func driveLeaveLockStepAfterProve(
         24
     )
     if armWithFullMask {
-        XCTAssertEqual(quantap_grid_hunt_tried_mask(hunt), full)
+        #expect(quantap_grid_hunt_tried_mask(hunt) == full)
     }
     quantap_grid_hunt_set_proven_rate(hunt, row.lockHz)
     if armWithFullMask {
-        XCTAssertEqual(quantap_grid_hunt_tried_mask(hunt), 0, "Play must clear triedMask so leave-lock can walk from \(row.lockHz)")
+        #expect(quantap_grid_hunt_tried_mask(hunt) == 0, "Play must clear triedMask so leave-lock can walk from \(row.lockHz)")
     } else {
         quantap_grid_hunt_set_tried_mask(hunt, full)
     }
@@ -282,9 +262,9 @@ func driveLeaveLockStepAfterProve(
 final class GridHuntFixture {
     let hunt: OpaquePointer
 
-    init?(file: StaticString = #filePath, line: UInt = #line) {
+    init?(sourceLocation: SourceLocation = #_sourceLocation) {
         guard let ptr = quantap_grid_hunt_create() else {
-            XCTFail("hunt create", file: file, line: line)
+            Issue.record("hunt create", sourceLocation: sourceLocation)
             return nil
         }
         hunt = ptr

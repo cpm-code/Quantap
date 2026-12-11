@@ -1,36 +1,36 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class HALMonitorListTests: XCTestCase {
-    func testKeepsPreviousWhenStillListed() {
+struct HALMonitorListTests {
+    @Test func keepsPreviousWhenStillListed() {
         let devices: [(id: UInt32, uid: String)] = [
             (11, "usb-fiio"),
             (22, "builtin"),
         ]
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 11, devices: devices, preferredUID: "builtin"), 11)
+        #expect(HALMonitorList.resolveID(previous: 11, devices: devices, preferredUID: "builtin") == 11)
     }
 
-    func testFallsBackToStoredUIDAfterUnplug() {
+    @Test func fallsBackToStoredUIDAfterUnplug() {
         let afterUnplug: [(id: UInt32, uid: String)] = [
             (22, "builtin"),
         ]
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 11, devices: afterUnplug, preferredUID: "usb-fiio"), 22)
+        #expect(HALMonitorList.resolveID(previous: 11, devices: afterUnplug, preferredUID: "usb-fiio") == 22)
         let afterReplug: [(id: UInt32, uid: String)] = [
             (33, "usb-fiio"),
             (22, "builtin"),
         ]
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 11, devices: afterReplug, preferredUID: "usb-fiio"), 33)
+        #expect(HALMonitorList.resolveID(previous: 11, devices: afterReplug, preferredUID: "usb-fiio") == 33)
     }
 
-    func testMissingDeviceIsNotSelected() {
+    @Test func missingDeviceIsNotSelected() {
         let devices: [(id: UInt32, uid: String)] = [(22, "builtin")]
-        XCTAssertFalse(HALMonitorList.contains(11, devices: devices))
-        XCTAssertTrue(HALMonitorList.contains(22, devices: devices))
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 11, devices: devices, fallback: 22), 22)
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 11, devices: [], preferredUID: "usb-fiio"), 0)
+        #expect(!(HALMonitorList.contains(11, devices: devices)))
+        #expect(HALMonitorList.contains(22, devices: devices))
+        #expect(HALMonitorList.resolveID(previous: 11, devices: devices, fallback: 22) == 22)
+        #expect(HALMonitorList.resolveID(previous: 11, devices: [], preferredUID: "usb-fiio") == 0)
     }
 
-    func testStoredPreferredUnsafeOutputIsNotUsable() {
+    @Test func storedPreferredUnsafeOutputIsNotUsable() {
         let hdmi = HALAudioDevice(
             previewID: 1,
             name: "HDMI",
@@ -55,20 +55,17 @@ final class HALMonitorListTests: XCTestCase {
             outputChannels: 2,
             availableRates: [StreamFormat.cdRate, 96_000]
         )
-        XCTAssertNil(HALAudioDevice.usablePreferredUID(stored: "hdmi", in: [hdmi, dac]))
-        XCTAssertNil(HALAudioDevice.usablePreferredUID(stored: "airplay", in: [airplay, dac]))
-        XCTAssertEqual(HALAudioDevice.usablePreferredUID(stored: "usb-dac", in: [hdmi, dac]), "usb-dac")
-        XCTAssertEqual(
-            HALAudioDevice.resolvedMonitorID(
-                previous: 0,
-                devices: [hdmi, dac],
-                preferredUID: HALAudioDevice.usablePreferredUID(stored: "hdmi", in: [hdmi, dac])
-            ),
-            dac.id
-        )
+        #expect(HALAudioDevice.usablePreferredUID(stored: "hdmi", in: [hdmi, dac]) == nil)
+        #expect(HALAudioDevice.usablePreferredUID(stored: "airplay", in: [airplay, dac]) == nil)
+        #expect(HALAudioDevice.usablePreferredUID(stored: "usb-dac", in: [hdmi, dac]) == "usb-dac")
+        #expect(HALAudioDevice.resolvedMonitorID(
+            previous: 0,
+            devices: [hdmi, dac],
+            preferredUID: HALAudioDevice.usablePreferredUID(stored: "hdmi", in: [hdmi, dac])
+        ) == dac.id)
     }
 
-    func testResolvedMonitorSkipsAnUnsafeFirstDevice() {
+    @Test func resolvedMonitorSkipsAnUnsafeFirstDevice() {
         let hdmi = HALAudioDevice(
             previewID: 1,
             name: "HDMI",
@@ -93,84 +90,78 @@ final class HALMonitorListTests: XCTestCase {
             outputChannels: 2,
             availableRates: [StreamFormat.cdRate, 96_000]
         )
-        XCTAssertTrue(HALAudioDevice.outputIsUnsafe(hdmi))
-        XCTAssertTrue(HALAudioDevice.outputIsUnsafe(airplay))
-        XCTAssertFalse(HALAudioDevice.outputIsUnsafe(dac))
-        XCTAssertEqual(HALAudioDevice.resolvedMonitorID(previous: 0, devices: [hdmi, dac], preferredUID: nil), dac.id)
-        XCTAssertEqual(HALAudioDevice.resolvedMonitorID(previous: hdmi.id, devices: [hdmi, dac], preferredUID: nil), dac.id)
-        XCTAssertEqual(HALAudioDevice.resolvedMonitorID(previous: airplay.id, devices: [airplay, dac], preferredUID: nil), dac.id)
-        XCTAssertEqual(HALAudioDevice.resolvedMonitorID(previous: dac.id, devices: [hdmi, dac], preferredUID: nil), dac.id)
-        XCTAssertEqual(HALAudioDevice.resolvedMonitorID(previous: 0, devices: [hdmi], preferredUID: nil), 0)
+        #expect(HALAudioDevice.outputIsUnsafe(hdmi))
+        #expect(HALAudioDevice.outputIsUnsafe(airplay))
+        #expect(!(HALAudioDevice.outputIsUnsafe(dac)))
+        #expect(HALAudioDevice.resolvedMonitorID(previous: 0, devices: [hdmi, dac], preferredUID: nil) == dac.id)
+        #expect(HALAudioDevice.resolvedMonitorID(previous: hdmi.id, devices: [hdmi, dac], preferredUID: nil) == dac.id)
+        #expect(HALAudioDevice.resolvedMonitorID(previous: airplay.id, devices: [airplay, dac], preferredUID: nil) == dac.id)
+        #expect(HALAudioDevice.resolvedMonitorID(previous: dac.id, devices: [hdmi, dac], preferredUID: nil) == dac.id)
+        #expect(HALAudioDevice.resolvedMonitorID(previous: 0, devices: [hdmi], preferredUID: nil) == 0)
     }
 
-    func testNewDeviceAppearsAsFirstWhenNothingPreferred() {
+    @Test func newDeviceAppearsAsFirstWhenNothingPreferred() {
         let devices: [(id: UInt32, uid: String)] = [
             (44, "usb-new"),
             (22, "builtin"),
         ]
-        XCTAssertEqual(HALMonitorList.resolveID(previous: 0, devices: devices), 44)
+        #expect(HALMonitorList.resolveID(previous: 0, devices: devices) == 44)
     }
 
-    func testAlertRouteCaptionNamesSystemOutput() {
-        XCTAssertEqual(HALMonitorList.alertRouteCaption(deviceName: "—"), "Alerts on System Output")
-        XCTAssertEqual(
-            HALMonitorList.alertRouteCaption(deviceName: "MacBook Pro Speakers"),
-            "Alerts on System Output (MacBook Pro Speakers)"
-        )
+    @Test func alertRouteCaptionNamesSystemOutput() {
+        #expect(HALMonitorList.alertRouteCaption(deviceName: "—") == "Alerts on System Output")
+        #expect(HALMonitorList.alertRouteCaption(deviceName: "MacBook Pro Speakers") == "Alerts on System Output (MacBook Pro Speakers)")
     }
 
-    func testCaptureKindProcessTapIsMusicOnly() {
-        XCTAssertEqual(CaptureKind.processTap.menuLabel, "Apple Music only")
-        XCTAssertEqual(CaptureKind.processTap.id, CaptureKind.processTap.persistName)
+    @Test func captureKindProcessTapIsMusicOnly() {
+        #expect(CaptureKind.processTap.menuLabel == "Apple Music only")
+        #expect(CaptureKind.processTap.id == CaptureKind.processTap.persistName)
         // `.loopback` remains for Mix HAL AUHAL, not as a capture-source picker.
-        XCTAssertEqual(CaptureKind.allCases, [.processTap, .loopback])
-        XCTAssertEqual(CaptureKind.loopback.id, CaptureKind.loopback.persistName)
+        #expect(CaptureKind.allCases == [.processTap, .loopback])
+        #expect(CaptureKind.loopback.id == CaptureKind.loopback.persistName)
     }
 
-    func testCaptureSourcesAvailableMusicOnly() {
+    @Test func captureSourcesAvailableMusicOnly() {
         let sources = AudioCaptureSource.available()
-        XCTAssertFalse(sources.isEmpty)
-        XCTAssertTrue(sources.allSatisfy(\.isMusic), "product capture lists Music only, not other apps or loopbacks")
-        XCTAssertEqual(sources.count, 1)
-        XCTAssertEqual(AudioCaptureSource.music.id, "app:\(AppleMusicBundle.music.rawValue)")
-        XCTAssertTrue(AudioCaptureSource.music.isMusic)
+        #expect(!(sources.isEmpty))
+        let allSatisfyKeyPath1 = sources.allSatisfy(\.isMusic)
+        #expect(allSatisfyKeyPath1, "product capture lists Music only, not other apps or loopbacks")
+        #expect(sources.count == 1)
+        #expect(AudioCaptureSource.music.id == "app:\(AppleMusicBundle.music.rawValue)")
+        #expect(AudioCaptureSource.music.isMusic)
     }
 
-    func testDACRetargetJobKindAllCases() {
-        XCTAssertEqual(DACRetargetJobKind.allCases, [.deviceList, .dacPick, .pipeRetarget])
+    @Test func dACRetargetJobKindAllCases() {
+        #expect(DACRetargetJobKind.allCases == [.deviceList, .dacPick, .pipeRetarget])
     }
 
-    func testDACRetargetGenerationBumpAdvancesAndWraps() {
+    @Test func dACRetargetGenerationBumpAdvancesAndWraps() {
         var gen: UInt64 = 0
-        XCTAssertEqual(DACRetargetGeneration.bump(&gen), 1)
-        XCTAssertEqual(gen, 1)
-        XCTAssertEqual(DACRetargetGeneration.bump(&gen), 2)
-        XCTAssertEqual(gen, 2)
+        #expect(DACRetargetGeneration.bump(&gen) == 1)
+        #expect(gen == 1)
+        #expect(DACRetargetGeneration.bump(&gen) == 2)
+        #expect(gen == 2)
         gen = .max
-        XCTAssertEqual(DACRetargetGeneration.bump(&gen), 0)
-        XCTAssertEqual(gen, 0)
+        #expect(DACRetargetGeneration.bump(&gen) == 0)
+        #expect(gen == 0)
     }
 
-    func testDACRetargetGenerationShouldAbortEveryBranch() {
+    @Test func dACRetargetGenerationShouldAbortEveryBranch() {
         let gens: [UInt64] = [0, 1, 2, .max]
         for cancelled in [false, true] {
             for job in gens {
                 for current in gens {
-                    XCTAssertEqual(
-                        DACRetargetGeneration.shouldAbort(
-                            jobGeneration: job,
-                            currentGeneration: current,
-                            cancelled: cancelled
-                        ),
-                        cancelled || job != current,
-                        "job=\(job) current=\(current) cancelled=\(cancelled)"
-                    )
+                    #expect(DACRetargetGeneration.shouldAbort(
+                        jobGeneration: job,
+                        currentGeneration: current,
+                        cancelled: cancelled
+                    ) == (cancelled || job != current), "job=\(job) current=\(current) cancelled=\(cancelled)")
                 }
             }
         }
     }
 
-    func testDACRetargetGenerationSupersedesEveryPair() {
+    @Test func dACRetargetGenerationSupersedesEveryPair() {
         for incoming in DACRetargetJobKind.allCases {
             for running in DACRetargetJobKind.allCases {
                 let want: Bool = switch incoming {
@@ -181,18 +172,14 @@ final class HALMonitorListTests: XCTestCase {
                 case .pipeRetarget:
                     running != .deviceList
                 }
-                XCTAssertEqual(
-                    DACRetargetGeneration.supersedes(incoming: incoming, running: running),
-                    want,
-                    "incoming=\(incoming) running=\(running)"
-                )
+                #expect(DACRetargetGeneration.supersedes(incoming: incoming, running: running) == want, "incoming=\(incoming) running=\(running)")
             }
         }
     }
 
-    func testMonitorDeviceRefreshActionEveryBranch() {
+    @Test func monitorDeviceRefreshActionEveryBranch() {
         for action in MonitorDeviceRefreshAction.allCases {
-            XCTAssertEqual(MonitorDeviceRefreshAction(cCode: policyCode(action)), action)
+            #expect(MonitorDeviceRefreshAction(cCode: policyCode(action)) == action)
         }
         func refreshAction(
             previousGone: Bool,
@@ -211,45 +198,33 @@ final class HALMonitorListTests: XCTestCase {
                 )
             )
         }
-        XCTAssertEqual(
-            refreshAction(
-                previousGone: true,
-                uidReappeared: false,
-                usesLocalDAC: false,
-                previousUID: "a",
-                newUID: "b"
-            ),
-            .unplug
-        )
-        XCTAssertEqual(
-            refreshAction(
-                previousGone: true,
-                uidReappeared: true,
-                usesLocalDAC: false,
-                previousUID: "a",
-                newUID: "b"
-            ),
-            .replug
-        )
-        XCTAssertEqual(
-            refreshAction(
-                previousGone: false,
-                uidReappeared: false,
-                usesLocalDAC: true,
-                previousUID: "builtin",
-                newUID: "usb-fiio"
-            ),
-            .preferredAppearHandshake
-        )
-        XCTAssertEqual(
-            refreshAction(
-                previousGone: false,
-                uidReappeared: false,
-                usesLocalDAC: true,
-                previousUID: "usb-fiio",
-                newUID: "usb-fiio"
-            ),
-            .none
-        )
+        #expect(refreshAction(
+            previousGone: true,
+            uidReappeared: false,
+            usesLocalDAC: false,
+            previousUID: "a",
+            newUID: "b"
+        ) == .unplug)
+        #expect(refreshAction(
+            previousGone: true,
+            uidReappeared: true,
+            usesLocalDAC: false,
+            previousUID: "a",
+            newUID: "b"
+        ) == .replug)
+        #expect(refreshAction(
+            previousGone: false,
+            uidReappeared: false,
+            usesLocalDAC: true,
+            previousUID: "builtin",
+            newUID: "usb-fiio"
+        ) == .preferredAppearHandshake)
+        #expect(refreshAction(
+            previousGone: false,
+            uidReappeared: false,
+            usesLocalDAC: true,
+            previousUID: "usb-fiio",
+            newUID: "usb-fiio"
+        ) == .none)
     }
 }

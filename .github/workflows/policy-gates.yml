@@ -40,6 +40,7 @@ jobs:
             "scripts/check-swift-warnings-as-errors.py"
             "scripts/check-host-duty-opcodes.py"
             "scripts/check-swift-c-calls.py"
+            "scripts/cxx-dead-code-report.py"
             "scripts/check-no-source-grep-tests.py"
             "scripts/check-no-partn-peels.py"
             "scripts/check-no-intermediate-swift-peel.py"
@@ -66,4 +67,9 @@ jobs:
           else
             python3 scripts/check-filesplit-caps.py
           fi
+          echo "::endgroup::"
+          echo "::group::scripts/check-scripts-lint.sh"
+          pip install --quiet ruff
+          ./scripts/check-scripts-lint.sh
+          echo "::endgroup::"
           echo "::endgroup::"

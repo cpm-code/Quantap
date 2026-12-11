@@ -1,9 +1,9 @@
 import Accelerate
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPTruePeakLimiterTests {
-    func testEveryLHoldsCeilingAndQuietSineHasNoGR() {
+    @Test func everyLHoldsCeilingAndQuietSineHasNoGR() {
         for L in [2, 4, 8, 16] {
             let s = make(rate: StreamFormat.cdRate, block: 1_024, L: L)
             defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
@@ -22,7 +22,7 @@ extension DSPTruePeakLimiterTests {
                 left[4] = 0
                 right[4] = 0
             }
-            XCTAssertLessThanOrEqual(peak, ceiling + 2e-4, "L=\(L) impulse")
+            #expect(peak <= ceiling + 2e-4, "L=\(L) impulse")
 
             quantap_dsp_true_peak_limiter_state_reset(s)
             let omega = 2 * Double.pi * 440 / StreamFormat.cdRate
@@ -40,14 +40,14 @@ extension DSPTruePeakLimiterTests {
                     }
                 }
             }
-            XCTAssertGreaterThan(quantap_dsp_true_peak_limiter_state_last_gain(s), 0.999, "L=\(L) quiet")
+            #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) > 0.999, "L=\(L) quiet")
             let q = left.map { abs($0) }.max() ?? 0
-            XCTAssertLessThan(q, 0.28, "L=\(L) quiet peak \(q)")
-            XCTAssertGreaterThan(q, 0.18, "L=\(L) quiet peak \(q)")
+            #expect(q < 0.28, "L=\(L) quiet peak \(q)")
+            #expect(q > 0.18, "L=\(L) quiet peak \(q)")
         }
     }
 
-    func testBelowCeilingContinuousSineMatchesDelayedInput() {
+    @Test func belowCeilingContinuousSineMatchesDelayedInput() {
         let rate = StreamFormat.dvdRate
         let block = 2_048
         let s = make(rate: rate, block: block, L: 1)
@@ -74,7 +74,7 @@ extension DSPTruePeakLimiterTests {
             }
             output.append(contentsOf: left)
         }
-        XCTAssertGreaterThan(quantap_dsp_true_peak_limiter_state_last_gain(s), 0.999)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) > 0.999)
         let settle = delay + 512
         var err = 0.0
         var n = 0
@@ -83,11 +83,11 @@ extension DSPTruePeakLimiterTests {
             err = max(err, abs(output[i] - want))
             n += 1
         }
-        XCTAssertGreaterThan(n, 1_000)
-        XCTAssertLessThan(err, 1e-5, "delay identity err \(err) delay=\(delay)")
+        #expect(n > 1_000)
+        #expect(err < 1e-5, "delay identity err \(err) delay=\(delay)")
     }
 
-    func testDCBelowCeilingStaysNearUnity() {
+    @Test func dCBelowCeilingStaysNearUnity() {
         let s = make(rate: StreamFormat.dvdRate, block: 2_048, L: 1)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         var left = [Double](repeating: 0.25, count: 2_048)
@@ -101,13 +101,13 @@ extension DSPTruePeakLimiterTests {
                 }
             }
         }
-        XCTAssertGreaterThan(quantap_dsp_true_peak_limiter_state_last_gain(s), 0.999)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) > 0.999)
         let mean = left.reduce(0, +) / Double(left.count)
-        XCTAssertEqual(mean, 0.25, accuracy: 0.01)
-        XCTAssertLessThan(left.map { abs($0) }.max() ?? 0, 0.28)
+        #expect(abs(mean - 0.25) <= 0.01)
+        #expect(left.map { abs($0) }.max() ?? 0 < 0.28)
     }
 
-    func testChunkedProcessHoldsCeiling() {
+    @Test func chunkedProcessHoldsCeiling() {
         let s = make(rate: StreamFormat.dvdRate, block: 4_096, L: 1)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         var left = [Double](repeating: 1.7, count: 4_096)
@@ -123,10 +123,10 @@ extension DSPTruePeakLimiterTests {
             }
         }
         let peak = zip(left, right).reduce(0.0) { max($0, abs($1.0), abs($1.1)) }
-        XCTAssertLessThanOrEqual(peak, ceiling + 2e-4, "chunked peak \(peak)")
+        #expect(peak <= ceiling + 2e-4, "chunked peak \(peak)")
     }
 
-    func testNonFiniteInputBecomesFiniteUnderCeiling() {
+    @Test func nonFiniteInputBecomesFiniteUnderCeiling() {
         let s = make(rate: StreamFormat.dvdRate, block: 256, L: 1)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         var left = [Double](repeating: 0.1, count: 256)
@@ -140,13 +140,15 @@ extension DSPTruePeakLimiterTests {
                 quantap_dsp_true_peak_limiter_state_process_planar(s, l.baseAddress!, r.baseAddress!, 256)
             }
         }
-        XCTAssertTrue(left.allSatisfy(\.isFinite))
-        XCTAssertTrue(right.allSatisfy(\.isFinite))
+        let allSatisfyKeyPath1 = left.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath1)
+        let allSatisfyKeyPath3 = right.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath3)
         let peak = max(left.map { abs($0) }.max() ?? 0, right.map { abs($0) }.max() ?? 0)
-        XCTAssertLessThanOrEqual(peak, ceiling + 2e-4)
+        #expect(peak <= ceiling + 2e-4)
     }
 
-    func testNonFiniteInputIsOneSilentSampleBitForBit() {
+    @Test func nonFiniteInputIsOneSilentSampleBitForBit() {
         for rate in [StreamFormat.dvdRate, 96_000.0, 192_000.0] {
             let block = 512
             let a = make(rate: rate, block: block, L: 2)
@@ -193,24 +195,24 @@ extension DSPTruePeakLimiterTests {
                         nonFinite += 1
                     }
                 }
-                XCTAssertEqual(quantap_dsp_true_peak_limiter_state_last_gain(a), quantap_dsp_true_peak_limiter_state_last_gain(b), "\(rate) block \(k) gain")
-                XCTAssertEqual(quantap_dsp_true_peak_limiter_state_true_peak_in(a), quantap_dsp_true_peak_limiter_state_true_peak_in(b), "\(rate) block \(k) TP")
+                #expect(quantap_dsp_true_peak_limiter_state_last_gain(a) == quantap_dsp_true_peak_limiter_state_last_gain(b), "\(rate) block \(k) gain")
+                #expect(quantap_dsp_true_peak_limiter_state_true_peak_in(a) == quantap_dsp_true_peak_limiter_state_true_peak_in(b), "\(rate) block \(k) TP")
             }
-            XCTAssertEqual(mismatches, 0, "\(rate): NaN / ±inf must be the same bytes as a zero sample")
-            XCTAssertEqual(nonFinite, 0, "\(rate): output stays finite")
+            #expect(mismatches == 0, "\(rate): NaN / ±inf must be the same bytes as a zero sample")
+            #expect(nonFinite == 0, "\(rate): output stays finite")
         }
     }
 
-    func testPolyphaseCascadeMatchesDenseHalfBandReference() {
+    @Test func polyphaseCascadeMatchesDenseHalfBandReference() {
         for (rate, expectedOS) in [(StreamFormat.dvdRate, 16), (192_000.0, 8), (352_800.0, 4)] {
             let block = 1_024
             let blocks = 6
             let s = make(rate: rate, block: block, L: 2)
             defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
             let os = Int(quantap_dsp_true_peak_limiter_state_oversampling(s))
-            XCTAssertEqual(os, expectedOS, "\(rate)")
+            #expect(os == expectedOS, "\(rate)")
             let stages = Int(quantap_dsp_true_peak_limiter_state_stage_count(s))
-            XCTAssertEqual(1 << stages, os)
+            #expect(1 << stages == os)
             let taps = (0..<stages).map { Int(quantap_dsp_true_peak_limiter_stage_taps(Int32($0))) }
             let lookAhead = Int(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s))
             let cascadeDelay = Int(quantap_dsp_true_peak_limiter_state_cascade_delay_samples(s))
@@ -231,7 +233,7 @@ extension DSPTruePeakLimiterTests {
                         quantap_dsp_true_peak_limiter_state_process_planar(s, l.baseAddress!, r.baseAddress!, Int32(block))
                     }
                 }
-                XCTAssertEqual(quantap_dsp_true_peak_limiter_state_last_gain(s), 1, "\(rate) block \(k) stays under the brick")
+                #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) == 1, "\(rate) block \(k) stays under the brick")
                 for i in 0..<block {
                     out[k * block + i] = chunk[i]
                 }
@@ -246,7 +248,7 @@ extension DSPTruePeakLimiterTests {
                 fraction += Double(taps[k] - 1) / Double(1 << (k + 1))
             }
             let integer = Int(floor(fraction + 1e-9))
-            XCTAssertEqual(integer, cascadeDelay, "\(rate) cascade delay")
+            #expect(integer == cascadeDelay, "\(rate) cascade delay")
             var frac = fraction - Double(integer)
             var phase = [Int](repeating: 0, count: stages)
             for k in 0..<stages {
@@ -272,18 +274,18 @@ extension DSPTruePeakLimiterTests {
                 }
                 cur = dec
             }
-            XCTAssertEqual(cur.count, total)
+            #expect(cur.count == total)
 
             let ring = lookAhead - cascadeDelay
-            XCTAssertGreaterThan(ring, 0)
+            #expect(ring > 0)
             var maxErr = 0.0
             var maxRef = 0.0
             for n in ring..<total {
                 maxErr = max(maxErr, abs(out[n] - cur[n - ring]))
                 maxRef = max(maxRef, abs(cur[n - ring]))
             }
-            XCTAssertGreaterThan(maxRef, 0.1, "\(rate) reference carries signal")
-            XCTAssertLessThan(maxErr, 1e-12, "\(rate) OS \(os): polyphase cascade must be the dense half-band cascade, err \(maxErr)")
+            #expect(maxRef > 0.1, "\(rate) reference carries signal")
+            #expect(maxErr < 1e-12, "\(rate) OS \(os): polyphase cascade must be the dense half-band cascade, err \(maxErr)")
         }
     }
 
@@ -335,18 +337,18 @@ extension DSPTruePeakLimiterTests {
 }
 
 extension DSPTruePeakLimiterTests {
-    func testLookAheadIsMultipleOfLForEveryInterpolator() {
+    @Test func lookAheadIsMultipleOfLForEveryInterpolator() {
         for L in [2, 4, 8, 16] {
             let s = make(rate: StreamFormat.cdRate, block: 2_048, L: L)
             defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
             let tap = Int(quantap_dsp_true_peak_limiter_state_look_ahead_tap_frames(s))
             let out = Int(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s))
-            XCTAssertGreaterThan(tap, 0, "L=\(L)")
-            XCTAssertEqual(out, tap * L, "L=\(L) TAP=\(tap) out=\(out)")
+            #expect(tap > 0, "L=\(L)")
+            #expect(out == tap * L, "L=\(L) TAP=\(tap) out=\(out)")
         }
     }
 
-    func testEachPickerCeilingHoldsAHotImpulse() {
+    @Test func eachPickerCeilingHoldsAHotImpulse() {
         for db in DSPLimitCeiling.allCases.map(\.db) {
             let brick = pow(10.0, db / 20.0)
             let s = make(rate: StreamFormat.dvdRate, block: 4_096, L: 1)
@@ -370,11 +372,11 @@ extension DSPTruePeakLimiterTests {
                 left[8] = 0
                 right[8] = 0
             }
-            XCTAssertLessThanOrEqual(peak, brick + 2e-4, "ceiling \(db) peak \(peak)")
+            #expect(peak <= brick + 2e-4, "ceiling \(db) peak \(peak)")
         }
     }
 
-    func testSetCeilingDbTightensTheBrickWithoutPrepare() {
+    @Test func setCeilingDbTightensTheBrickWithoutPrepare() {
         let s = make(rate: StreamFormat.dvdRate, block: 4_096, L: 1)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         let tight = pow(10.0, -0.3 / 20.0)
@@ -403,10 +405,10 @@ extension DSPTruePeakLimiterTests {
                 peak = max(peak, abs(x))
             }
         }
-        XCTAssertLessThanOrEqual(peak, tight + 2e-4, "after SetCeilingDb peak \(peak)")
+        #expect(peak <= tight + 2e-4, "after SetCeilingDb peak \(peak)")
     }
 
-    func testResetClearsGainReduction() {
+    @Test func resetClearsGainReduction() {
         let s = make(rate: StreamFormat.dvdRate, block: 2_048, L: 1)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         var left = [Double](repeating: 2.0, count: 2_048)
@@ -416,9 +418,9 @@ extension DSPTruePeakLimiterTests {
                 quantap_dsp_true_peak_limiter_state_process_planar(s, l.baseAddress!, r.baseAddress!, 2_048)
             }
         }
-        XCTAssertLessThan(quantap_dsp_true_peak_limiter_state_last_gain(s), 0.9)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) < 0.9)
         quantap_dsp_true_peak_limiter_state_reset(s)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_last_gain(s), 1)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) == 1)
         left = [Double](repeating: 0.2, count: 2_048)
         right = left
         for _ in 0..<8 {
@@ -428,10 +430,10 @@ extension DSPTruePeakLimiterTests {
                 }
             }
         }
-        XCTAssertGreaterThan(quantap_dsp_true_peak_limiter_state_last_gain(s), 0.999)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) > 0.999)
     }
 
-    func testPipelineOffIsZeroTapDelayAndOnIsOnGrid() {
+    @Test func pipelineOffIsZeroTapDelayAndOnIsOnGrid() {
         guard let off = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
@@ -447,14 +449,15 @@ extension DSPTruePeakLimiterTests {
             blockFrames: 256,
             truePeakLimit: true
         ) else {
-            return XCTFail("pipeline")
+            Issue.record("pipeline")
+            return
         }
-        XCTAssertEqual(off.limiterTapDelayFrames, 0)
-        XCTAssertGreaterThan(on.limiterTapDelayFrames, 0)
-        XCTAssertEqual(on.limiterLastGain, 1)
+        #expect(off.limiterTapDelayFrames == 0)
+        #expect(on.limiterTapDelayFrames > 0)
+        #expect(on.limiterLastGain == 1)
     }
 
-    func testPipelinePacksBelowCeilingFor24And32() {
+    @Test func pipelinePacksBelowCeilingFor24And32() {
         for bits in [24, 32] {
             guard let pipe = DSPLivePipeline(
                 phase: .minimum,
@@ -465,7 +468,8 @@ extension DSPTruePeakLimiterTests {
                 truePeakLimit: true,
                 limitCeilingDb: -0.1
             ) else {
-                return XCTFail("pipeline \(bits)")
+                Issue.record("pipeline \(bits)")
+                return
             }
             pipe.outputBits = bits
             var src = [Float](repeating: 0, count: 512)
@@ -488,12 +492,12 @@ extension DSPTruePeakLimiterTests {
                 }
                 peak = max(peak, packedPeak(packed, frames: pipe.outFrames, bits: bits))
             }
-            XCTAssertLessThanOrEqual(peak, ceiling + 4e-4, "\(bits)-bit packed \(peak)")
-            XCTAssertGreaterThan(peak, 0.5)
+            #expect(peak <= ceiling + 4e-4, "\(bits)-bit packed \(peak)")
+            #expect(peak > 0.5)
         }
     }
 
-    func testPipelineAdoptCeilingDbTightensPackedPeak() {
+    @Test func pipelineAdoptCeilingDbTightensPackedPeak() {
         guard let pipe = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
@@ -503,7 +507,8 @@ extension DSPTruePeakLimiterTests {
             truePeakLimit: true,
             limitCeilingDb: -0.05
         ) else {
-            return XCTFail("pipeline")
+            Issue.record("pipeline")
+            return
         }
         let src = [Float](repeating: 1.5, count: 512)
         let words = DSPLiveWordFixtures.words(fromFloat: src, frames: 256)
@@ -526,23 +531,23 @@ extension DSPTruePeakLimiterTests {
             }
             peak = max(peak, packedPeak(packed, frames: pipe.outFrames, bits: 24))
         }
-        XCTAssertLessThanOrEqual(peak, brick + 4e-4, "adopt −0.3 packed \(peak)")
+        #expect(peak <= brick + 4e-4, "adopt −0.3 packed \(peak)")
     }
 
-    func testRendererProfileDecodesMissingCeilingAsDefault() throws {
+    @Test func rendererProfileDecodesMissingCeilingAsDefault() throws {
         let json = Data(#"{"key":"box","name":"Box"}"#.utf8)
         let profile = try JSONDecoder().decode(RendererProfile.self, from: json)
-        XCTAssertEqual(profile.maxDepth, RendererProfile.defaultMaxDepth)
-        XCTAssertEqual(profile.dspOutputBits, DSPOutputDepth.default)
-        XCTAssertEqual(profile.dspLimitCeilingDb, DSPLimitCeiling.default.db, accuracy: 1e-12)
+        #expect(profile.maxDepth == RendererProfile.defaultMaxDepth)
+        #expect(profile.dspOutputBits == DSPOutputDepth.default)
+        #expect(abs((profile.dspLimitCeilingDb) - (DSPLimitCeiling.default.db)) <= 1e-12)
         var hot = profile
         hot.dspLimitCeilingDb = -1.0
         let data = try JSONEncoder().encode(hot)
         let round = try JSONDecoder().decode(RendererProfile.self, from: data)
-        XCTAssertEqual(round.dspLimitCeilingDb, DSPLimitCeiling.dacMargin.db, accuracy: 1e-12)
+        #expect(abs((round.dspLimitCeilingDb) - (DSPLimitCeiling.dacMargin.db)) <= 1e-12)
     }
 
-    func testUnpreparedAndZeroFramesAreIdentity() {
+    @Test func unpreparedAndZeroFramesAreIdentity() {
         let s = quantap_dsp_true_peak_limiter_create()
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         var left = [0.31, -0.22]
@@ -555,65 +560,65 @@ extension DSPTruePeakLimiterTests {
                 quantap_dsp_true_peak_limiter_state_process_planar(s, l.baseAddress!, r.baseAddress!, 0)
             }
         }
-        XCTAssertEqual(left, wantL)
-        XCTAssertEqual(right, wantR)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s), 0)
+        #expect(left == wantL)
+        #expect(right == wantR)
+        #expect(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s) == 0)
     }
 
-    func testReenableRestoresLookAhead() {
+    @Test func reenableRestoresLookAhead() {
         let s = make(rate: StreamFormat.dvdRate, block: 1_024, L: 4)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         let delay = quantap_dsp_true_peak_limiter_state_look_ahead_samples(s)
-        XCTAssertGreaterThan(delay, 0)
+        #expect(delay > 0)
         quantap_dsp_true_peak_limiter_state_set_enabled(s, 0)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s), 0)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_last_gain(s), 1)
+        #expect(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s) == 0)
+        #expect(quantap_dsp_true_peak_limiter_state_last_gain(s) == 1)
         quantap_dsp_true_peak_limiter_state_set_enabled(s, 1)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s), delay)
+        #expect(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s) == delay)
     }
 
-    func testCeilingDbNaNAndPositiveClamp() {
+    @Test func ceilingDbNaNAndPositiveClamp() {
         let s = make()
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), -0.1, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - -0.1) <= 1e-12)
         quantap_dsp_true_peak_limiter_state_set_ceiling_db(s, .nan)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), -0.1, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - -0.1) <= 1e-12)
         quantap_dsp_true_peak_limiter_state_set_ceiling_db(s, .infinity)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), -0.1, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - -0.1) <= 1e-12)
         quantap_dsp_true_peak_limiter_state_set_ceiling_db(s, 12)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), 0, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - 0) <= 1e-12)
         quantap_dsp_true_peak_limiter_state_set_ceiling_db(s, -80)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), -24, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - -24) <= 1e-12)
         quantap_dsp_true_peak_limiter_state_set_ceiling_db(s, -0.05)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_ceiling_db(s), -0.05, accuracy: 1e-12)
+        #expect(abs(quantap_dsp_true_peak_limiter_state_ceiling_db(s) - -0.05) <= 1e-12)
     }
 
-    func testOvershootIsBoundedAndSetRateDoesNotAllocate() {
+    @Test func overshootIsBoundedAndSetRateDoesNotAllocate() {
         let s = make(rate: StreamFormat.cdRate, block: 2_048, L: 2)
         defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
         let over = quantap_dsp_true_peak_limiter_state_overshoot(s)
-        XCTAssertGreaterThanOrEqual(over, 1)
-        XCTAssertLessThanOrEqual(over, 1.25)
+        #expect(over >= 1)
+        #expect(over <= 1.25)
         let d0 = quantap_dsp_true_peak_limiter_state_delay_capacity(s)
         let w0 = quantap_dsp_true_peak_limiter_state_work_capacity(s)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_oversampling(s), 16, "88.2 kHz reads on 16×")
+        #expect(quantap_dsp_true_peak_limiter_state_oversampling(s) == 16, "88.2 kHz reads on 16×")
         quantap_dsp_true_peak_limiter_state_set_rate(s, 192_000, 8)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_oversampling(s), 8, "192 kHz reads on 8×")
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_delay_capacity(s), d0)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_work_capacity(s), w0)
-        XCTAssertEqual(quantap_dsp_true_peak_limiter_state_overshoot(s), over, "one brick margin for every grid")
+        #expect(quantap_dsp_true_peak_limiter_state_oversampling(s) == 8, "192 kHz reads on 8×")
+        #expect(quantap_dsp_true_peak_limiter_state_delay_capacity(s) == d0)
+        #expect(quantap_dsp_true_peak_limiter_state_work_capacity(s) == w0)
+        #expect(quantap_dsp_true_peak_limiter_state_overshoot(s) == over, "one brick margin for every grid")
         let delay = Double(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s)) / 192_000
-        XCTAssertGreaterThan(delay, 0.003)
-        XCTAssertLessThan(delay, 0.025)
+        #expect(delay > 0.003)
+        #expect(delay < 0.025)
     }
 
-    func testLookAheadDurationAtMusicRates() {
+    @Test func lookAheadDurationAtMusicRates() {
         for (rate, L) in [(StreamFormat.cdRate, 1), (StreamFormat.dvdRate, 1), (StreamFormat.cdRate, 4), (96_000.0, 2)] {
             let s = make(rate: rate, block: 2_048, L: L)
             defer { quantap_dsp_true_peak_limiter_state_destroy(s) }
             let sec = Double(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s)) / rate
-            XCTAssertGreaterThan(sec, 0.003, "\(rate) L=\(L)")
-            XCTAssertLessThan(sec, 0.025, "\(rate) L=\(L) \(sec)")
+            #expect(sec > 0.003, "\(rate) L=\(L)")
+            #expect(sec < 0.025, "\(rate) L=\(L) \(sec)")
         }
     }
 }

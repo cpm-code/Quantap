@@ -1,95 +1,95 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class SignalPathSnapshotTests: XCTestCase {
-    func testMockLAllGreenWithTicksDSPOffVolumeDAC() {
+struct SignalPathSnapshotTests {
+    @Test func mockLAllGreenWithTicksDSPOffVolumeDAC() {
         let snap = SignalPathSnapshot.mockL()
         // DSP off → hop omitted (6 hops, no DSP · Off).
-        XCTAssertEqual(snap.hopsList.count, 6)
-        XCTAssertFalse(snap.hopsList.contains(where: { $0.hopID == .dsp }))
+        #expect(snap.hopsList.count == 6)
+        #expect(!(snap.hopsList.contains(where: { $0.hopID == .dsp })))
         for hop in snap.hopsList {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneGreen), hop.label)
-            XCTAssertTrue(hop.showsTick, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneGreen), "\(hop.label)")
+            #expect(hop.showsTick, "\(hop.label)")
         }
-        XCTAssertEqual(snap.hopsList[0].label, "Music")
-        XCTAssertEqual(snap.hopsList[1].detailText, "96 kHz")
-        XCTAssertEqual(snap.hopsList[2].detailText, "bit-perfect")
-        XCTAssertEqual(snap.hopsList[3].detailText, "96 kHz") // egress
-        XCTAssertEqual(snap.hopsList[4].detailText, "DAC · KA3")
-        XCTAssertEqual(snap.hopsList[5].detailText, "DAC")
-        XCTAssertFalse(snap.hopsList[4].detailText.localizedCaseInsensitiveContains("Local DAC"))
-        XCTAssertFalse(snap.hopsList[5].detailText.localizedCaseInsensitiveContains("USB"))
+        #expect(snap.hopsList[0].label == "Music")
+        #expect(snap.hopsList[1].detailText == "96 kHz")
+        #expect(snap.hopsList[2].detailText == "bit-perfect")
+        #expect(snap.hopsList[3].detailText == "96 kHz") // egress
+        #expect(snap.hopsList[4].detailText == "DAC · KA3")
+        #expect(snap.hopsList[5].detailText == "DAC")
+        #expect(!(snap.hopsList[4].detailText.localizedCaseInsensitiveContains("Local DAC")))
+        #expect(!(snap.hopsList[5].detailText.localizedCaseInsensitiveContains("USB")))
     }
 
-    func testMockMHuntingNeutralNoTicks() {
+    @Test func mockMHuntingNeutralNoTicks() {
         let snap = SignalPathSnapshot.mockM()
-        XCTAssertFalse(snap.hopsList.contains(where: { $0.hopID == .dsp }))
+        #expect(!(snap.hopsList.contains(where: { $0.hopID == .dsp })))
         let music = snap.hopsList[0]
-        XCTAssertEqual(music.hopID, .music)
-        XCTAssertEqual(music.tone, Int32(quantapSignalPathToneGreen), "Music hygiene is independent of the hunt")
-        XCTAssertTrue(music.showsTick)
+        #expect(music.hopID == .music)
+        #expect(music.tone == Int32(quantapSignalPathToneGreen), "Music hygiene is independent of the hunt")
+        #expect(music.showsTick)
         for hop in snap.hopsList where hop.hopID != .music {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneNeutral), hop.label)
-            XCTAssertFalse(hop.showsTick, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneNeutral), "\(hop.label)")
+            #expect(!(hop.showsTick), "\(hop.label)")
         }
-        XCTAssertEqual(snap.hopsList[0].detailText, "")
-        XCTAssertEqual(snap.hopsList[1].detailText, "Cadence")
-        XCTAssertEqual(snap.hopsList[2].detailText, "muted · hunting")
-        XCTAssertEqual(snap.hopsList[3].detailText, "—") // egress (DSP omitted)
+        #expect(snap.hopsList[0].detailText == "")
+        #expect(snap.hopsList[1].detailText == "Cadence")
+        #expect(snap.hopsList[2].detailText == "muted · hunting")
+        #expect(snap.hopsList[3].detailText == "—") // egress (DSP omitted)
     }
 
-    func testMockNBlueDSPWithBlueTickNoFIRWording() {
+    @Test func mockNBlueDSPWithBlueTickNoFIRWording() {
         let snap = SignalPathSnapshot.mockN()
         let dsp = snap.hopsList[3]
-        XCTAssertEqual(dsp.tone, Int32(quantapSignalPathToneBlue))
-        XCTAssertTrue(dsp.showsTick)
-        XCTAssertTrue(dsp.isGood)
-        XCTAssertEqual(dsp.detailText, "×4 MQT")
-        XCTAssertFalse(dsp.detailText.localizedCaseInsensitiveContains("FIR"))
-        XCTAssertFalse(dsp.detailText.localizedCaseInsensitiveContains("half-band"))
-        XCTAssertFalse(dsp.detailText.localizedCaseInsensitiveContains("PEQ"))
+        #expect(dsp.tone == Int32(quantapSignalPathToneBlue))
+        #expect(dsp.showsTick)
+        #expect(dsp.isGood)
+        #expect(dsp.detailText == "×4 MQT")
+        #expect(!(dsp.detailText.localizedCaseInsensitiveContains("FIR")))
+        #expect(!(dsp.detailText.localizedCaseInsensitiveContains("half-band")))
+        #expect(!(dsp.detailText.localizedCaseInsensitiveContains("PEQ")))
         // Proven hops stay green with ticks; Volume · DAC green.
         for hop in snap.hopsList where hop.hopID != .dsp {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneGreen), hop.label)
-            XCTAssertTrue(hop.showsTick, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneGreen), "\(hop.label)")
+            #expect(hop.showsTick, "\(hop.label)")
         }
-        XCTAssertEqual(snap.hopsList[2].detailText, "24-bit lock")
-        XCTAssertEqual(snap.hopsList[4].detailText, "384 kHz")
-        XCTAssertEqual(snap.hopsList[6].detailText, "DAC")
+        #expect(snap.hopsList[2].detailText == "24-bit lock")
+        #expect(snap.hopsList[4].detailText == "384 kHz")
+        #expect(snap.hopsList[6].detailText == "DAC")
     }
 
-    func testMockOSoftwareVolumeAmberQuietMarkNoTick() throws {
+    @Test func mockOSoftwareVolumeAmberQuietMarkNoTick() throws {
         let snap = SignalPathSnapshot.mockO()
-        XCTAssertFalse(snap.hopsList.contains(where: { $0.hopID == .dsp }))
-        let volume = try XCTUnwrap(snap.hopsList.first { $0.hopID == .volume })
-        XCTAssertEqual(volume.tone, Int32(quantapSignalPathToneAmber))
-        XCTAssertFalse(volume.showsTick)
-        XCTAssertTrue(volume.showsQuietMark)
-        XCTAssertEqual(volume.detailText, "Software")
-        XCTAssertEqual(volume.label, "Volume · Software")
-        XCTAssertEqual(snap.hopsList[2].tone, Int32(quantapSignalPathToneGreen))
-        XCTAssertEqual(snap.hopsList[2].detailText, "bit-perfect")
+        #expect(!(snap.hopsList.contains(where: { $0.hopID == .dsp })))
+        let volume = try #require(snap.hopsList.first { $0.hopID == .volume })
+        #expect(volume.tone == Int32(quantapSignalPathToneAmber))
+        #expect(!(volume.showsTick))
+        #expect(volume.showsQuietMark)
+        #expect(volume.detailText == "Software")
+        #expect(volume.label == "Volume · Software")
+        #expect(snap.hopsList[2].tone == Int32(quantapSignalPathToneGreen))
+        #expect(snap.hopsList[2].detailText == "bit-perfect")
     }
 
-    func testMockPUnsafeMusicRedNoGreenElsewhere() {
+    @Test func mockPUnsafeMusicRedNoGreenElsewhere() {
         let snap = SignalPathSnapshot.mockP()
-        XCTAssertEqual(snap.hopsList[0].tone, Int32(quantapSignalPathToneRed))
-        XCTAssertFalse(snap.hopsList[0].showsTick)
-        XCTAssertTrue(snap.hopsList[0].detailText.contains("Sound Check"))
+        #expect(snap.hopsList[0].tone == Int32(quantapSignalPathToneRed))
+        #expect(!(snap.hopsList[0].showsTick))
+        #expect(snap.hopsList[0].detailText.contains("Sound Check"))
         for hop in snap.hopsList.dropFirst() {
-            XCTAssertNotEqual(hop.tone, Int32(quantapSignalPathToneGreen), hop.label)
-            XCTAssertFalse(hop.showsTick, hop.label)
+            #expect(hop.tone != Int32(quantapSignalPathToneGreen), "\(hop.label)")
+            #expect(!(hop.showsTick), "\(hop.label)")
         }
     }
 
-    func testSinkDetailNeverLocalDAC() {
-        XCTAssertEqual(SignalPathSnapshot.sinkDetail(deviceName: "FiiO KA3"), "DAC · KA3")
-        XCTAssertEqual(SignalPathSnapshot.sinkDetail(deviceName: "KA3"), "DAC · KA3")
-        XCTAssertEqual(SignalPathSnapshot.sinkDetail(deviceName: "—"), "—")
-        XCTAssertEqual(SignalPathSnapshot.sinkDetail(deviceName: ""), "—")
+    @Test func sinkDetailNeverLocalDAC() {
+        #expect(SignalPathSnapshot.sinkDetail(deviceName: "FiiO KA3") == "DAC · KA3")
+        #expect(SignalPathSnapshot.sinkDetail(deviceName: "KA3") == "DAC · KA3")
+        #expect(SignalPathSnapshot.sinkDetail(deviceName: "—") == "—")
+        #expect(SignalPathSnapshot.sinkDetail(deviceName: "") == "—")
     }
 
-    func testNoPEQInPathChrome() {
+    @Test func noPEQInPathChrome() {
         for snap in [
             SignalPathSnapshot.mockL(),
             .mockM(),
@@ -101,22 +101,19 @@ final class SignalPathSnapshotTests: XCTestCase {
             let hasDSP = snap.hopsList.contains(where: { $0.hopID == .dsp })
             // DSP hop only when on (mockN); off mocks omit it.
             if hasDSP {
-                XCTAssertEqual(ids, SignalPathHopID.allCases)
+                #expect(ids == SignalPathHopID.allCases)
             } else {
-                XCTAssertEqual(ids, SignalPathHopID.allCases.filter { $0 != .dsp })
+                #expect(ids == SignalPathHopID.allCases.filter { $0 != .dsp })
             }
             for hop in snap.hopsList {
-                XCTAssertFalse(hop.label.localizedCaseInsensitiveContains("PEQ"), hop.label)
-                XCTAssertFalse(hop.detailText.localizedCaseInsensitiveContains("Bypass"), hop.detailText)
-                XCTAssertFalse(
-                    hop.detailText.localizedCaseInsensitiveContains("Off") && hop.hopID == .dsp,
-                    "DSP · Off must not appear: \(hop.label)"
-                )
+                #expect(!(hop.label.localizedCaseInsensitiveContains("PEQ")), "\(hop.label)")
+                #expect(!(hop.detailText.localizedCaseInsensitiveContains("Bypass")), "\(hop.detailText)")
+                #expect(!(hop.detailText.localizedCaseInsensitiveContains("Off") && hop.hopID == .dsp), "DSP · Off must not appear: \(hop.label)")
             }
         }
     }
 
-    func testTicksQuietMarkAndIsGoodFollowTone() {
+    @Test func ticksQuietMarkAndIsGoodFollowTone() {
         for snap in [
             SignalPathSnapshot.mockL(),
             .mockM(),
@@ -126,23 +123,19 @@ final class SignalPathSnapshotTests: XCTestCase {
         ] {
             for hop in snap.hopsList {
                 let expectTick = hop.tone == Int32(quantapSignalPathToneGreen) || hop.tone == Int32(quantapSignalPathToneBlue)
-                XCTAssertEqual(hop.showsTick, expectTick, "\(hop.label) tone=\(hop.tone)")
-                XCTAssertEqual(
-                    hop.showsQuietMark,
-                    hop.tone == Int32(quantapSignalPathToneAmber),
-                    "\(hop.label) quietMark tone=\(hop.tone)"
-                )
-                XCTAssertEqual(hop.isGood, expectTick, "\(hop.label) isGood tone=\(hop.tone)")
+                #expect(hop.showsTick == expectTick, "\(hop.label) tone=\(hop.tone)")
+                #expect(hop.showsQuietMark == (hop.tone == Int32(quantapSignalPathToneAmber)), "\(hop.label) quietMark tone=\(hop.tone)")
+                #expect(hop.isGood == expectTick, "\(hop.label) isGood tone=\(hop.tone)")
             }
         }
     }
 
-    func testDSPFilterNameAndStatusDetailNoFIR() {
+    @Test func dSPFilterNameAndStatusDetailNoFIR() {
         let name = SignalPathSnapshot.dspFilterName(matchedPreset: "MQT", convolve: .halfband, phase: .linear, multiplier: 4)
-        XCTAssertEqual(name, "MQT half-band")
-        XCTAssertEqual(SignalPathSnapshot.dspStatusFilterShort(name), "MQT")
-        XCTAssertEqual(SignalPathSnapshot.dspStatusFilterShort("Live"), "Live")
-        XCTAssertEqual(SignalPathSnapshot.dspStatusFilterShort(""), "")
+        #expect(name == "MQT half-band")
+        #expect(SignalPathSnapshot.dspStatusFilterShort(name) == "MQT")
+        #expect(SignalPathSnapshot.dspStatusFilterShort("Live") == "Live")
+        #expect(SignalPathSnapshot.dspStatusFilterShort("") == "")
         for L in [2, 4, 8, 16] {
             let snap = SignalPathSnapshot.make(
                 generation: UInt64(L),
@@ -161,13 +154,13 @@ final class SignalPathSnapshotTests: XCTestCase {
                 volumeIsDAC: true
             )
             let dsp = snap.hopsList[3]
-            XCTAssertEqual(dsp.detailText, "×\(L) MQT", dsp.detailText)
-            XCTAssertFalse(dsp.detailText.localizedCaseInsensitiveContains("FIR"))
-            XCTAssertFalse(dsp.detailText.localizedCaseInsensitiveContains("half-band"))
+            #expect(dsp.detailText == "×\(L) MQT", "\(dsp.detailText)")
+            #expect(!(dsp.detailText.localizedCaseInsensitiveContains("FIR")))
+            #expect(!(dsp.detailText.localizedCaseInsensitiveContains("half-band")))
         }
     }
 
-    func testSoftwareVolumeWhileHuntingStaysNeutral() throws {
+    @Test func softwareVolumeWhileHuntingStaysNeutral() throws {
         let snap = SignalPathSnapshot.make(
             generation: 9,
             hunting: true,
@@ -184,14 +177,14 @@ final class SignalPathSnapshotTests: XCTestCase {
             sinkArmed: true,
             volumeIsDAC: false
         )
-        XCTAssertFalse(snap.hopsList.contains(where: { $0.hopID == .dsp }))
-        let volume = try XCTUnwrap(snap.hopsList.first { $0.hopID == .volume })
-        XCTAssertEqual(volume.tone, Int32(quantapSignalPathToneNeutral))
-        XCTAssertEqual(volume.detailText, "Software")
+        #expect(!(snap.hopsList.contains(where: { $0.hopID == .dsp })))
+        let volume = try #require(snap.hopsList.first { $0.hopID == .volume })
+        #expect(volume.tone == Int32(quantapSignalPathToneNeutral))
+        #expect(volume.detailText == "Software")
     }
 
     @MainActor
-    func testHandingOffIsHuntingInSessionPath() {
+    @Test func handingOffIsHuntingInSessionPath() {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
@@ -203,22 +196,19 @@ final class SignalPathSnapshotTests: XCTestCase {
             let mix = session.signalPathSnapshot.hopsList.first { $0.hopID == .mix }
             let hunting = phase != .playing
             if hunting {
-                XCTAssertEqual(mix?.detailText, "Cadence", "\(phase)")
-                XCTAssertTrue(
-                    session.signalPathSnapshot.hopsList
-                        .filter { $0.hopID != .music }
-                        .allSatisfy { $0.tone != Int32(quantapSignalPathToneGreen) },
-                    "\(phase) must not paint green on hops that still depend on the lock"
-                )
+                #expect(mix?.detailText == "Cadence", "\(phase)")
+                #expect(session.signalPathSnapshot.hopsList
+                    .filter { $0.hopID != .music }
+                    .allSatisfy { $0.tone != Int32(quantapSignalPathToneGreen) }, "\(phase) must not paint green on hops that still depend on the lock")
             } else {
-                XCTAssertNotEqual(mix?.detailText, "Cadence")
+                #expect(mix?.detailText != "Cadence")
             }
         }
         session.isStreaming = false
         for phase in GridSessionPhase.allCases {
             session.gridHuntState = phase
             let mix = session.signalPathSnapshot.hopsList.first { $0.hopID == .mix }
-            XCTAssertNotEqual(mix?.detailText, "Cadence", "stopped \(phase) is parked")
+            #expect(mix?.detailText != "Cadence", "stopped \(phase) is parked")
         }
     }
 }

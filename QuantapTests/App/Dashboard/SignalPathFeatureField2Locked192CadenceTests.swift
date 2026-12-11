@@ -1,42 +1,35 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension SignalPathFeatureTests {
-    func testField2bHuntHopCadenceDarkPausesPack() {
-        XCTAssertTrue(GridSession.cadenceGatesProve(phase: .hunting))
-        XCTAssertTrue(
-            GridSession.cadencePausesPack(
-                phase: .hunting, cadenceAliveAtCandidate: false
-            ),
-            "Mix/TAP hop lag: dark Cadence pauses pack"
-        )
-        XCTAssertFalse(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: true))
+    @Test func field2bHuntHopCadenceDarkPausesPack() {
+        #expect(GridSession.cadenceGatesProve(phase: .hunting))
+        #expect(GridSession.cadencePausesPack(
+            phase: .hunting, cadenceAliveAtCandidate: false
+        ), "Mix/TAP hop lag: dark Cadence pauses pack")
+        #expect(!(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: true)))
         let path = quantap_tap_hunt_grid_path(192_000, 192_000, 0, 1)
-        XCTAssertEqual(path, Int32(quantapTapHuntPathSkip))
-        XCTAssertEqual(quantap_tap_hunt_should_pack(path), 0)
+        #expect(path == Int32(quantapTapHuntPathSkip))
+        #expect(quantap_tap_hunt_should_pack(path) == 0)
     }
 
-    func testField2cLeaveLockOnlyOnGridDirty() {
-        XCTAssertFalse(GridSession.cadenceMayLeaveLock(phase: .playing))
+    @Test func field2cLeaveLockOnlyOnGridDirty() {
+        #expect(!(GridSession.cadenceMayLeaveLock(phase: .playing)))
         let r = GridSession.step(.playing, .rehuntArmed)
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.rehunt))
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.rehunt))
     }
 
-    func testField3bDSPOffRestampBudgetMixNotLive() {
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)), 1)
+    @Test func field3bDSPOffRestampBudgetMixNotLive() {
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1)
         let h = SignalPathFeatureHarness(layout: .streaming)
-        XCTAssertEqual(h.usbSetsForDSPOffToggle(mixLive: false), 1)
-        XCTAssertEqual(h.usbSetsForOffAcrossGenerations(3, mixLive: false), 3, "3 Off gens → 3 Sets when the triple misses")
-        XCTAssertEqual(
-            h.usbSetsForOffAcrossGenerations(3, mixLive: true),
-            h.usbSetsForOffAcrossGenerations(3, mixLive: false),
-            "Off budget stays one program whether or not the triple already matched"
-        )
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)), 0)
+        #expect(h.usbSetsForDSPOffToggle(mixLive: false) == 1)
+        #expect(h.usbSetsForOffAcrossGenerations(3, mixLive: false) == 3, "3 Off gens → 3 Sets when the triple misses")
+        #expect(h.usbSetsForOffAcrossGenerations(3, mixLive: true) == h.usbSetsForOffAcrossGenerations(3, mixLive: false), "Off budget stays one program whether or not the triple already matched")
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
     }
 
-    func testHarnessAPIExposesSessionPathForNextScenario() {
+    @Test func harnessAPIExposesSessionPathForNextScenario() {
         let h = SignalPathFeatureHarness(layout: .idle)
             .givenMixRate(StreamFormat.cdRate)
             .givenPlayingLock()
@@ -46,12 +39,12 @@ extension SignalPathFeatureTests {
             .givenSink(name: "KA3")
         h.whenSyncChrome(sinkName: "KA3")
         // Idle/off path omits DSP hop (6); on path keeps 7.
-        XCTAssertEqual(h.path.hopsList.count, 6)
-        XCTAssertFalse(h.path.hopsList.contains(where: { $0.hopID == .dsp }))
-        XCTAssertTrue(h.session.isPreview, "TEST_HOST session skips Mixer/DAC HAL")
+        #expect(h.path.hopsList.count == 6)
+        #expect(!(h.path.hopsList.contains(where: { $0.hopID == .dsp })))
+        #expect(h.session.isPreview, "TEST_HOST session skips Mixer/DAC HAL")
     }
 
-    func testB3SlidingGridMirrorUnlocksPathGreen() {
+    @Test func b3SlidingGridMirrorUnlocksPathGreen() {
         let h = SignalPathFeatureHarness(layout: .streaming)
             .givenMixRate(mix96)
             .givenHunting()
@@ -65,12 +58,12 @@ extension SignalPathFeatureTests {
         h.givenSlidingOnlySourceChrome()
         h.whenSyncChrome(sinkName: sinkKA3)
 
-        XCTAssertFalse(h.session.captureChrome.showsBitPerfect)
+        #expect(!(h.session.captureChrome.showsBitPerfect))
         let cold = h.path
-        XCTAssertEqual(cold.hopsList[0].hopID, .music)
-        XCTAssertEqual(cold.hopsList[0].tone, Int32(quantapSignalPathToneGreen), "Music hygiene OK while Source climbs")
+        #expect(cold.hopsList[0].hopID == .music)
+        #expect(cold.hopsList[0].tone == Int32(quantapSignalPathToneGreen), "Music hygiene OK while Source climbs")
         for hop in cold.hopsList.dropFirst() {
-            XCTAssertNotEqual(hop.tone, Int32(quantapSignalPathToneGreen), hop.label)
+            #expect(hop.tone != Int32(quantapSignalPathToneGreen), "\(hop.label)")
         }
 
         // Locked hold keeps bit-perfect through silence; the climb ends when
@@ -82,22 +75,19 @@ extension SignalPathFeatureTests {
         _ = h.givenSlidingOnlySourceChrome()
         h.whenSyncChrome(sinkName: sinkKA3)
 
-        XCTAssertTrue(h.session.captureChrome.showsBitPerfect)
+        #expect(h.session.captureChrome.showsBitPerfect)
         let hot = h.path
         for hop in hot.hopsList where hop.hopID != .egress {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneGreen), hop.label)
-            XCTAssertTrue(hop.showsTick, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneGreen), "\(hop.label)")
+            #expect(hop.showsTick, "\(hop.label)")
         }
         assertUnreadEgress(hot)
-        XCTAssertTrue(
-            hot.hopsList[2].detailText == "bit-perfect"
-                || hot.hopsList[2].detailText == "24-bit lock"
-                || hot.hopsList[2].detailText == "bit-direct",
-            "Source proven hop: \(hot.hopsList[2].detailText)"
-        )
+        #expect(hot.hopsList[2].detailText == "bit-perfect"
+            || hot.hopsList[2].detailText == "24-bit lock"
+            || hot.hopsList[2].detailText == "bit-direct", "Source proven hop: \(hot.hopsList[2].detailText)")
     }
 
-    func testStoppedParkedKnownPathIsGreenNotUnknown() async throws {
+    @Test func stoppedParkedKnownPathIsGreenNotUnknown() async throws {
         let h = SignalPathFeatureHarness(layout: .streaming)
             .givenMixRate(mix96)
             .givenPlayingLock()
@@ -112,9 +102,9 @@ extension SignalPathFeatureTests {
         h.session.telemetry.tapSilent = false
 
         let live = h.path
-        XCTAssertTrue(h.session.captureChrome.showsBitPerfect)
+        #expect(h.session.captureChrome.showsBitPerfect)
         for hop in live.hopsList where hop.hopID != .egress {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneGreen), "pre-stop \(hop.label)")
+            #expect(hop.tone == Int32(quantapSignalPathToneGreen), "pre-stop \(hop.label)")
         }
         assertUnreadEgress(live)
 
@@ -128,26 +118,20 @@ extension SignalPathFeatureTests {
 
         // Then: not Cadence / muted · hunting; greens for known park
         let parked = h.path
-        XCTAssertFalse(h.session.isStreaming)
-        XCTAssertFalse(
-            parked.hopsList.contains(where: { $0.detailText == "Cadence" }),
-            "Stop must not paint Mix · Cadence"
-        )
-        XCTAssertFalse(
-            parked.hopsList.contains(where: { $0.detailText == "muted · hunting" }),
-            "Stop must not paint Source · muted · hunting"
-        )
+        #expect(!(h.session.isStreaming))
+        #expect(!(parked.hopsList.contains(where: { $0.detailText == "Cadence" })), "Stop must not paint Mix · Cadence")
+        #expect(!(parked.hopsList.contains(where: { $0.detailText == "muted · hunting" })), "Stop must not paint Source · muted · hunting")
         for hop in parked.hopsList where hop.hopID != .egress {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneGreen), "parked \(hop.label)")
-            XCTAssertFalse(hop.isUnknown, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneGreen), "parked \(hop.label)")
+            #expect(!(hop.isUnknown), "\(hop.label)")
         }
         assertUnreadEgress(parked)
-        let volume = try XCTUnwrap(parked.hopsList.first { $0.hopID == .volume })
-        XCTAssertEqual(volume.detailText, "DAC")
-        XCTAssertEqual(volume.tone, Int32(quantapSignalPathToneGreen))
+        let volume = try #require(parked.hopsList.first { $0.hopID == .volume })
+        #expect(volume.detailText == "DAC")
+        #expect(volume.tone == Int32(quantapSignalPathToneGreen))
     }
 
-    func testStoppedTrulyUnknownStaysGrey() {
+    @Test func stoppedTrulyUnknownStaysGrey() {
         let h = SignalPathFeatureHarness(layout: .idle)
             .givenVolumeDAC()
         h.session.devices.selectedMonitorID = 0
@@ -159,16 +143,16 @@ extension SignalPathFeatureTests {
         h.whenSyncChrome(sinkName: "—")
 
         let path = h.path
-        XCTAssertFalse(h.session.isStreaming)
+        #expect(!(h.session.isStreaming))
         // Music hygiene placeholder may still green; chain hops unknown
         for hop in path.hopsList where hop.hopID != .music {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneNeutral), hop.label)
-            XCTAssertTrue(hop.isUnknown, hop.label)
-            XCTAssertFalse(hop.isDegraded, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneNeutral), "\(hop.label)")
+            #expect(hop.isUnknown, "\(hop.label)")
+            #expect(!(hop.isDegraded), "\(hop.label)")
         }
     }
 
-    func testCaptureChromeReadsHuntCadenceMirrorNotCppLoad() {
+    @Test func captureChromeReadsHuntCadenceMirrorNotCppLoad() {
         let session = StreamSession(preview: .streaming)
         session.gridHuntState = .hunting
         session.captureModel.huntCadenceChrome = MixHuntCadenceSnapshot(
@@ -177,33 +161,31 @@ extension SignalPathFeatureTests {
             gridOffMusicLive: true
         )
         let chrome = session.captureChrome
-        XCTAssertTrue(chrome.huntCadence.huntActive)
-        XCTAssertTrue(chrome.huntCadence.cadenceReady)
-        XCTAssertTrue(chrome.huntCadence.gridOffMusicLive)
+        #expect(chrome.huntCadence.huntActive)
+        #expect(chrome.huntCadence.cadenceReady)
+        #expect(chrome.huntCadence.gridOffMusicLive)
     }
 
-    func testSignalPathDSPOnUsesLivePipelineMirror() {
+    @Test func signalPathDSPOnUsesLivePipelineMirror() {
         let session = StreamSession(preview: .streaming)
         session.dsp.isUpsamplingEnabled = true
         session.captureModel.signalPathDSPLiveAttached = false
-        XCTAssertFalse(session.signalPathDSPOn)
+        #expect(!(session.signalPathDSPOn))
         session.captureModel.signalPathDSPLiveAttached = true
-        XCTAssertTrue(session.signalPathDSPOn)
+        #expect(session.signalPathDSPOn)
     }
 
-    func testRefreshSignalPathChromeUpdatesHeaderSnapshot() {
+    @Test func refreshSignalPathChromeUpdatesHeaderSnapshot() {
         let session = StreamSession(preview: .streaming)
         session.gridHuntState = .playing
         session.telemetry.tapSlidingGridOn = true
         session.telemetry.tapSilent = false
         session.refreshSignalPathChrome()
-        XCTAssertNotEqual(session.captureModel.signalPathChrome.generation, 0)
-        XCTAssertTrue(
-            session.captureModel.signalPathChrome.hopsList.contains { $0.hopID == .source && $0.tone == Int32(quantapSignalPathToneGreen) }
-        )
+        #expect(session.captureModel.signalPathChrome.generation != 0)
+        #expect(session.captureModel.signalPathChrome.hopsList.contains { $0.hopID == .source && $0.tone == Int32(quantapSignalPathToneGreen) })
     }
 
-    func testSecondSignalPathRefreshKeepsTheSameSnapshot() {
+    @Test func secondSignalPathRefreshKeepsTheSameSnapshot() {
         let session = StreamSession(preview: .streaming)
         session.gridHuntState = .playing
         session.telemetry.tapSlidingGridOn = true
@@ -212,26 +194,26 @@ extension SignalPathFeatureTests {
         let generation = session.captureModel.signalPathChrome.generation
         let labels = session.captureModel.signalPathChrome.hopsList.map(\.label)
         session.refreshSignalPathChrome()
-        XCTAssertEqual(session.captureModel.signalPathChrome.generation, generation)
-        XCTAssertEqual(session.captureModel.signalPathChrome.hopsList.map(\.label), labels)
+        #expect(session.captureModel.signalPathChrome.generation == generation)
+        #expect(session.captureModel.signalPathChrome.hopsList.map(\.label) == labels)
         session.devices.monitorOutputName = session.devices.monitorOutputName == "Desk" ? "Speakers" : "Desk"
         session.refreshSignalPathChrome()
-        XCTAssertNotEqual(session.captureModel.signalPathChrome.generation, generation)
+        #expect(session.captureModel.signalPathChrome.generation != generation)
     }
 
-    func testColdLaunchArmedSinkStaysGreyExceptMusic() {
+    @Test func coldLaunchArmedSinkStaysGreyExceptMusic() {
         let h = SignalPathFeatureHarness(layout: .idle)
             .givenVolumeDAC()
             .givenSink(name: sinkKA3)
         h.session.devices.loopbackSampleRate = mix96
         h.whenSyncChrome(sinkName: sinkKA3)
 
-        XCTAssertFalse(h.session.isStreaming)
-        XCTAssertFalse(h.session.gridHunt.signalPathHadProvenLock)
+        #expect(!(h.session.isStreaming))
+        #expect(!(h.session.gridHunt.signalPathHadProvenLock))
         let path = h.path
         for hop in path.hopsList where hop.hopID != .music {
-            XCTAssertEqual(hop.tone, Int32(quantapSignalPathToneNeutral), hop.label)
-            XCTAssertFalse(hop.showsTick, hop.label)
+            #expect(hop.tone == Int32(quantapSignalPathToneNeutral), "\(hop.label)")
+            #expect(!(hop.showsTick), "\(hop.label)")
         }
     }
 }

@@ -1,7 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class GridHuntMusicLiveBeltTests: XCTestCase {
+final class GridHuntMusicLiveBeltTests {
     func huntWaitWindows(at hz: Double) -> Int {
         max(1, Int(quantap_grid_ioproc_count(hz, Int32(quantapIOProcDialHuntWait))))
     }
@@ -15,15 +15,13 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
     var hz = 192_000.0 // belts may set the parked rate first
     let startNs: UInt64 = 1_000_000_000_000
 
-    override func setUp() {
-        super.setUp()
+    init() {
         quantap_grid_hunt_reset_src_clear_out_windows()
     }
 
-    override func tearDown() {
+    deinit {
         quantap_grid_hunt_reset_src_clear_out_windows()
         hz = 192_000
-        super.tearDown()
     }
 
     func sensors(nowNs: UInt64, seq: UInt64, musicIO: Int32) -> QuantapGridHuntSensors {
@@ -64,7 +62,7 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
             _ = quantap_grid_hunt_on_window(hunt, s)
             if quantap_grid_hunt_cadence_ready(hunt) == 1 { return }
         }
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1)
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1)
     }
 
     /// One complete dirty live window (16384 Off frames at the parked rate).
@@ -111,19 +109,16 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
     }
 
     /// Clamp, off-grid Hz, corrupt store, and a UserDefaults round trip.
-    func testSrcClearOutClampsOffGridAndRoundTripsStoredCounts() {
+    @Test func srcClearOutClampsOffGridAndRoundTripsStoredCounts() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         IOProcAllowance.set(hz: 96_000, dial: .huntWait, count: 0)
-        XCTAssertEqual(IOProcAllowance.count(hz: 96_000, dial: .huntWait), IOProcAllowance.minimum(hz: 96_000, dial: .huntWait))
+        #expect(IOProcAllowance.count(hz: 96_000, dial: .huntWait) == IOProcAllowance.minimum(hz: 96_000, dial: .huntWait))
         IOProcAllowance.set(hz: 96_000, dial: .huntWait, count: 99)
-        XCTAssertEqual(IOProcAllowance.count(hz: 96_000, dial: .huntWait), IOProcAllowance.maximum)
+        #expect(IOProcAllowance.count(hz: 96_000, dial: .huntWait) == IOProcAllowance.maximum)
         IOProcAllowance.set(hz: 12_000, dial: .huntWait, count: 9)
-        XCTAssertEqual(IOProcAllowance.count(hz: 12_000, dial: .huntWait), IOProcAllowance.defaultCount(hz: 12_000, dial: .huntWait))
-        XCTAssertEqual(
-            IOProcAllowance.count(hz: 50_000, dial: .cleanLock),
-            IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .cleanLock)
-        )
+        #expect(IOProcAllowance.count(hz: 12_000, dial: .huntWait) == IOProcAllowance.defaultCount(hz: 12_000, dial: .huntWait))
+        #expect(IOProcAllowance.count(hz: 50_000, dial: .cleanLock) == IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .cleanLock))
         let junk: [String: Any] = [
             IOProcAllowance.key(family: .mid, dial: .huntWait): 10,
             IOProcAllowance.key(family: .cd, dial: .huntWait): "nope",
@@ -131,36 +126,28 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
             IOProcAllowance.key(family: .hi, dial: .scrub): 0,
         ]
         IOProcAllowance.applyStored(junk)
-        XCTAssertEqual(IOProcAllowance.count(hz: 96_000, dial: .huntWait), 10)
-        XCTAssertEqual(IOProcAllowance.count(hz: 88_200, dial: .huntWait), 10)
-        XCTAssertEqual(
-            IOProcAllowance.count(hz: StreamFormat.cdRate, dial: .huntWait),
-            IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .huntWait)
-        )
-        XCTAssertEqual(IOProcAllowance.count(hz: 192_000, dial: .scrub), IOProcAllowance.minimum(hz: 192_000, dial: .scrub))
+        #expect(IOProcAllowance.count(hz: 96_000, dial: .huntWait) == 10)
+        #expect(IOProcAllowance.count(hz: 88_200, dial: .huntWait) == 10)
+        #expect(IOProcAllowance.count(hz: StreamFormat.cdRate, dial: .huntWait) == IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .huntWait))
+        #expect(IOProcAllowance.count(hz: 192_000, dial: .scrub) == IOProcAllowance.minimum(hz: 192_000, dial: .scrub))
         IOProcAllowance.applyStored(nil)
-        XCTAssertEqual(IOProcAllowance.count(hz: 96_000, dial: .huntWait), IOProcAllowance.defaultCount(hz: 96_000, dial: .huntWait))
+        #expect(IOProcAllowance.count(hz: 96_000, dial: .huntWait) == IOProcAllowance.defaultCount(hz: 96_000, dial: .huntWait))
         IOProcAllowance.applyStored("corrupt")
-        XCTAssertEqual(
-            IOProcAllowance.count(hz: 176_400, dial: .cleanLock),
-            IOProcAllowance.defaultCount(hz: 176_400, dial: .cleanLock)
-        )
+        #expect(IOProcAllowance.count(hz: 176_400, dial: .cleanLock) == IOProcAllowance.defaultCount(hz: 176_400, dial: .cleanLock))
         let suite = "IOProcAllowance.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else {
-            return XCTFail("UserDefaults suite unavailable")
+            Issue.record("UserDefaults suite unavailable")
+            return
         }
         defer { defaults.removePersistentDomain(forName: suite) }
         IOProcAllowance.set(hz: 176_400, dial: .scrub, count: 20)
         defaults.set(IOProcAllowance.snapshot(), forKey: IOProcAllowance.defaultsKey)
         IOProcAllowance.reset()
-        XCTAssertEqual(IOProcAllowance.count(hz: 192_000, dial: .scrub), IOProcAllowance.defaultCount(hz: 192_000, dial: .scrub))
+        #expect(IOProcAllowance.count(hz: 192_000, dial: .scrub) == IOProcAllowance.defaultCount(hz: 192_000, dial: .scrub))
         IOProcAllowance.applyStored(defaults.dictionary(forKey: IOProcAllowance.defaultsKey))
-        XCTAssertEqual(IOProcAllowance.count(hz: 176_400, dial: .scrub), 20)
-        XCTAssertEqual(IOProcAllowance.count(hz: 192_000, dial: .scrub), 20, "176.4 and 192 share scrub")
-        XCTAssertEqual(
-            IOProcAllowance.count(hz: StreamFormat.cdRate, dial: .scrub),
-            IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .scrub)
-        )
+        #expect(IOProcAllowance.count(hz: 176_400, dial: .scrub) == 20)
+        #expect(IOProcAllowance.count(hz: 192_000, dial: .scrub) == 20, "176.4 and 192 share scrub")
+        #expect(IOProcAllowance.count(hz: StreamFormat.cdRate, dial: .scrub) == IOProcAllowance.defaultCount(hz: StreamFormat.cdRate, dial: .scrub))
     }
 
     /// Last hunt-order rate (all others tried) on dirty data: hunt-wait dirty windows Step
@@ -179,16 +166,16 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
             d = dirtyWindow(hunt, now: &now, seq: &seq)
             if d.action == Int32(quantapGridHuntActionStep) { break }
         }
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "hunt-wait dirty windows Step")
-        XCTAssertLessThan(d.nextHz, 1, "hunt order exhausted")
-        XCTAssertEqual(quantap_grid_hunt_take_apply(hunt).action, Int32(quantapGridHuntActionStep))
+        #expect(d.action == Int32(quantapGridHuntActionStep), "hunt-wait dirty windows Step")
+        #expect(d.nextHz < 1, "hunt order exhausted")
+        #expect(quantap_grid_hunt_take_apply(hunt).action == Int32(quantapGridHuntActionStep))
         quantap_grid_hunt_set_held(hunt) // Swift on nextHz 0
-        XCTAssertEqual(quantap_grid_hunt_state(hunt), Int32(quantapGridHuntStateHeld))
+        #expect(quantap_grid_hunt_state(hunt) == Int32(quantapGridHuntStateHeld))
     }
 
-    func testBelt203HuntingHoverReadsSourceOffGridNotHeld() {
+    @Test func belt203HuntingHoverReadsSourceOffGridNotHeld() {
         hz = 176_400
-        guard let hunt = quantap_grid_hunt_create() else { return XCTFail("hunt create") }
+        guard let hunt = quantap_grid_hunt_create() else { Issue.record("hunt create"); return }
         defer { quantap_grid_hunt_destroy(hunt) }
         var now = startNs
         var seq: UInt64 = 0
@@ -203,51 +190,48 @@ final class GridHuntMusicLiveBeltTests: XCTestCase {
         chrome.slidingOff = true
         chrome.huntCadence = snap
         let help = chrome.qualityHelp(handoff24: false)
-        XCTAssertEqual(help, "Source off-grid")
-        XCTAssertFalse(help.contains("Locked rate held"))
+        #expect(help == "Source off-grid")
+        #expect(!(help.contains("Locked rate held")))
     }
 
     /// DAC phase machine + `GridSession.holdsUntilLock` — hunt egress FSM is native.
-    func testBeltWalkReWalkNeverProgramsDACPlayProgramsOnceAtProvenRate() {
+    @Test func beltWalkReWalkNeverProgramsDACPlayProgramsOnceAtProvenRate() {
         hz = 176_400
         let programmedHz = StreamFormat.cdRate
         var dacPrograms = 0
-        XCTAssertTrue(GridSession.holdsUntilLock(phase: .hunting))
-        XCTAssertTrue(GridSession.holdsUntilLock(phase: .held))
+        #expect(GridSession.holdsUntilLock(phase: .hunting))
+        #expect(GridSession.holdsUntilLock(phase: .held))
         func program(_ provenHz: Double) -> Int {
             DACIOPhaseMachine.clock(.ready, target: programmedHz, want: provenHz) == .program ? 1 : 0
         }
         dacPrograms += program(96_000)
-        XCTAssertEqual(dacPrograms, 1, "Play programs the DAC once at the proven rate")
-        XCTAssertEqual(program(programmedHz), 0, "proven rate already programmed: skip")
+        #expect(dacPrograms == 1, "Play programs the DAC once at the proven rate")
+        #expect(program(programmedHz) == 0, "proven rate already programmed: skip")
     }
 
-    func testBeltHeldPlayCommitNoSetNoColdStartStaysAtParkedRate() {
+    @Test func beltHeldPlayCommitNoSetNoColdStartStaysAtParkedRate() {
         let parkedHz = 192_000.0
-        XCTAssertFalse(GridSession.ownsLockRate(.held), "Held Play is not skipped as a re-lock")
+        #expect(!(GridSession.ownsLockRate(.held)), "Held Play is not skipped as a re-lock")
         for phase in [GridSessionPhase.handingOff, .playing] {
-            XCTAssertTrue(
-                EgressClock.mustForbidColdStart(
-                    ownsLockRate: GridSession.ownsLockRate(phase),
-                    finalEgressHz: parkedHz,
-                    playHz: parkedHz
-                ),
-                "post-commit \(phase) forbids coldStart"
-            )
+            #expect(EgressClock.mustForbidColdStart(
+                ownsLockRate: GridSession.ownsLockRate(phase),
+                finalEgressHz: parkedHz,
+                playHz: parkedHz
+            ), "post-commit \(phase) forbids coldStart")
         }
     }
 
-    func testBeltMidHuntDACSwapOpensNominalNoProgramPlayProgramsOnce() {
+    @Test func beltMidHuntDACSwapOpensNominalNoProgramPlayProgramsOnce() {
         var dacPrograms = 0
         let programmedHz = StreamFormat.cdRate
         let provenHz = 96_000.0
         func program(_ want: Double) -> Int {
             DACIOPhaseMachine.clock(.ready, target: programmedHz, want: want) == .program ? 1 : 0
         }
-        XCTAssertTrue(GridSession.holdsUntilLock(phase: .hunting))
-        XCTAssertEqual(dacPrograms, 0, "swap mid-hunt: 0 DAC programs")
+        #expect(GridSession.holdsUntilLock(phase: .hunting))
+        #expect(dacPrograms == 0, "swap mid-hunt: 0 DAC programs")
         dacPrograms += program(provenHz)
-        XCTAssertEqual(dacPrograms, 1, "Play: exactly 1 program at the proven rate")
-        XCTAssertEqual(program(programmedHz), 0, "already at proven rate: skip")
+        #expect(dacPrograms == 1, "Play: exactly 1 program at the proven rate")
+        #expect(program(programmedHz) == 0, "already at proven rate: skip")
     }
 }

@@ -132,7 +132,7 @@ Peaks fillFloat(
 void silenceBuffersFrom(AudioBufferList* abl, UInt32 first);
 void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int32_t& peakL, int32_t& peakR);
 
-inline Peaks fillMutePeaks(AudioBufferList* abl, int frames, const uint8_t* packed, int got, int pipeBPS) {
+inline Peaks fillMutePeaks(AudioBufferList* abl, int /*frames*/, const uint8_t* packed, int got, int pipeBPS) {
     silenceABL(abl);
     int32_t peakL = 0;
     int32_t peakR = 0;

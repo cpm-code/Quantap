@@ -1,15 +1,16 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPLiveGoldenTests {
-    func testHybridBandsLiveBlockHasNoDropouts() {
+    @Test func hybridBandsLiveBlockHasNoDropouts() {
         guard let pipe = DSPLivePipeline(
             phase: .hybridBands,
             filterLength: liveTaps,
             multiplier: liveL,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live hybrid bands")
+            Issue.record("live hybrid bands")
+            return
         }
         var inL = [Double](repeating: 0, count: liveBlock)
         var inR = [Double](repeating: 0, count: liveBlock)
@@ -24,14 +25,15 @@ extension DSPLiveGoldenTests {
                 n += 1
             }
             render(pipe, inL, inR, &outL, &outR)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath1 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath1)
             stitched.append(contentsOf: outL)
         }
         let warmup = min(stitched.count / 2, (liveTaps + DSPCrossover.defaultTapCount) * liveL)
         let body = Array(stitched.dropFirst(warmup))
-        XCTAssertGreaterThan(body.count, liveBlock * liveL)
+        #expect(body.count > liveBlock * liveL)
         let rms = sqrt(body.reduce(0) { $0 + $1 * $1 } / Double(body.count))
-        XCTAssertGreaterThan(rms, 0.05, "live bands RMS \(rms)")
+        #expect(rms > 0.05, "live bands RMS \(rms)")
         var run = 0
         var maxRun = 0
         for s in body {
@@ -42,10 +44,10 @@ extension DSPLiveGoldenTests {
                 run = 0
             }
         }
-        XCTAssertLessThan(maxRun, 32, "near-zero run \(maxRun) looks like a dropout")
+        #expect(maxRun < 32, "near-zero run \(maxRun) looks like a dropout")
     }
 
-    func testHybridBandsSoloDeltaMatchesTransientAtLiveSize() {
+    @Test func hybridBandsSoloDeltaMatchesTransientAtLiveSize() {
         guard let bands = DSPLivePipeline(
             phase: .hybridBands,
             filterLength: liveTaps,
@@ -65,7 +67,8 @@ extension DSPLiveGoldenTests {
             sampleRate: liveRate,
             soloDelta: false
         ) else {
-            return XCTFail("live bands solo delta alloc")
+            Issue.record("live bands solo delta alloc")
+            return
         }
         var inL = [Double](repeating: 0, count: liveBlock)
         var inR = [Double](repeating: 0, count: liveBlock)
@@ -84,33 +87,25 @@ extension DSPLiveGoldenTests {
             render(bands, inL, inR, &outB, &scratch)
             render(trans, inL, inR, &outT, &scratch)
             render(music, inL, inR, &outM, &scratch)
-            XCTAssertTrue(outB.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath3 = outB.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath3)
             if b < 3 { continue }
             var maxDiff = 0.0
             for i in 0..<outB.count {
                 maxDiff = max(maxDiff, abs(outB[i] - outT[i]))
             }
-            XCTAssertEqual(
-                maxDiff,
-                0,
-                accuracy: 1e-9,
-                "live bands solo delta must match full-signal ringing residual, maxDiff=\(maxDiff)"
-            )
+            #expect(abs(maxDiff - 0) <= 1e-9, "live bands solo delta must match full-signal ringing residual, maxDiff=\(maxDiff)")
             let musicE = outM.reduce(0) { $0 + $1 * $1 }
             let deltaE = outB.reduce(0) { $0 + $1 * $1 }
-            XCTAssertGreaterThan(musicE, 1e-6)
-            XCTAssertLessThan(deltaE, musicE * 0.5, "live solo delta energy \(deltaE) looks like the music \(musicE)")
+            #expect(musicE > 1e-6)
+            #expect(deltaE < musicE * 0.5, "live solo delta energy \(deltaE) looks like the music \(musicE)")
             let peakMusic = outM.map { abs($0) }.max() ?? 0
             let meanDelta = outB.reduce(0, +) / Double(outB.count)
-            XCTAssertLessThan(
-                abs(meanDelta),
-                max(peakMusic * 0.05, 1e-4),
-                "settled sine DC of live solo delta \(meanDelta) looks like the sine"
-            )
+            #expect(abs(meanDelta) < max(peakMusic * 0.05, 1e-4), "settled sine DC of live solo delta \(meanDelta) looks like the sine")
         }
     }
 
-    func testSoloDeltaOnLiveHybridIsNotTheMusic() {
+    @Test func soloDeltaOnLiveHybridIsNotTheMusic() {
         guard let music = DSPLivePipeline(
             phase: .hybridTransient,
             filterLength: liveTaps,
@@ -123,7 +118,8 @@ extension DSPLiveGoldenTests {
             sampleRate: liveRate,
             soloDelta: true
         ) else {
-            return XCTFail("solo delta alloc")
+            Issue.record("solo delta alloc")
+            return
         }
         var inL = [Double](repeating: 0, count: liveBlock)
         var inR = [Double](repeating: 0, count: liveBlock)
@@ -141,13 +137,13 @@ extension DSPLiveGoldenTests {
         }
         let musicE = outM.reduce(0) { $0 + $1 * $1 }
         let deltaE = outD.reduce(0) { $0 + $1 * $1 }
-        XCTAssertGreaterThan(musicE, 1e-8)
-        XCTAssertNotEqual(musicE, deltaE, accuracy: musicE * 0.05)
+        #expect(musicE > 1e-8)
+        #expect(abs(musicE - deltaE) > (musicE * 0.05))
     }
 }
 
 extension DSPLiveGoldenTests {
-    func testTransientDetectorStaysLowOnLoudSettledSine() {
+    @Test func transientDetectorStaysLowOnLoudSettledSine() {
         let sr = liveRate
         let n = liveBlock
         var sine = [Double](repeating: 0, count: n)
@@ -169,11 +165,11 @@ extension DSPLiveGoldenTests {
         }
         let settled = mix.reduce(0, +) / Double(mix.count)
         let peak = mix.max() ?? 0
-        XCTAssertLessThan(settled, 0.05, "loud sine settled mix \(settled)")
-        XCTAssertLessThan(peak, 0.15, "loud sine mix peak \(peak) — detector chatter")
+        #expect(settled < 0.05, "loud sine settled mix \(settled)")
+        #expect(peak < 0.15, "loud sine mix peak \(peak) — detector chatter")
     }
 
-    func testHybridTransientLiveBlockSeamsWithMixHeldOff() {
+    @Test func hybridTransientLiveBlockSeamsWithMixHeldOff() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
             filterLength: liveTaps,
@@ -181,7 +177,8 @@ extension DSPLiveGoldenTests {
             multiplier: liveL,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live hybrid alloc")
+            Issue.record("live hybrid alloc")
+            return
         }
         var input = [Double](repeating: 0, count: liveBlock)
         var outL = [Double](repeating: 0, count: rt.outFrames)
@@ -198,7 +195,8 @@ extension DSPLiveGoldenTests {
                 n += 1
             }
             renderHybrid(rt, input, &outL, &outR, mixTap: mixOff)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath5 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath5)
             if b >= 3 {
                 maxSeam = max(maxSeam, abs(outL[0] - prevTail))
                 for i in 1..<outL.count {
@@ -207,13 +205,13 @@ extension DSPLiveGoldenTests {
             }
             prevTail = outL[outL.count - 1]
         }
-        XCTAssertGreaterThan(maxInterior, 1e-6)
-        XCTAssertLessThan(maxSeam, max(maxInterior * 3, 0.02), "block seam jump \(maxSeam) vs in-block \(maxInterior)")
+        #expect(maxInterior > 1e-6)
+        #expect(maxSeam < max(maxInterior * 3, 0.02), "block seam jump \(maxSeam) vs in-block \(maxInterior)")
     }
 
     /// Forced Source-rate attack ramp, live block. ZOH mix (or TAP-now mix) spikes
     /// the output relative to linear; lerp + delayed mix must not.
-    func testHybridTransientMixRampHasNoZipperSpike() {
+    @Test func hybridTransientMixRampHasNoZipperSpike() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
             filterLength: liveTaps,
@@ -221,12 +219,13 @@ extension DSPLiveGoldenTests {
             multiplier: liveL,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live hybrid alloc")
+            Issue.record("live hybrid alloc")
+            return
         }
-        XCTAssertEqual(rt.blockFrames, liveBlock)
-        XCTAssertEqual(rt.multiplier, liveL)
+        #expect(rt.blockFrames == liveBlock)
+        #expect(rt.multiplier == liveL)
         let linPeak = rt.mixDelayLength
-        XCTAssertGreaterThan(linPeak, liveL)
+        #expect(linPeak > liveL)
 
         var input = [Double](repeating: 0, count: liveBlock)
         var outL = [Double](repeating: 0, count: rt.outFrames)
@@ -252,8 +251,8 @@ extension DSPLiveGoldenTests {
             mixTap[i] = mixState
             maxTapStep = max(maxTapStep, abs(mixState - prev))
         }
-        XCTAssertGreaterThan(maxTapStep, 1e-4)
-        XCTAssertLessThan(maxTapStep, 0.05, "TAP attack must ramp, not jump (\(maxTapStep))")
+        #expect(maxTapStep > 1e-4)
+        #expect(maxTapStep < 0.05, "TAP attack must ramp, not jump (\(maxTapStep))")
 
         for i in 0..<liveBlock {
             input[i] = 0.4 * sin(2.0 * Double.pi * 1_000.0 * Double(n) / liveRate)
@@ -263,11 +262,11 @@ extension DSPLiveGoldenTests {
 
         let delayN = min(linPeak, outL.count)
         let preMix = rt.mixDelayed[0..<delayN].map { abs($0) }.max() ?? 0
-        XCTAssertLessThan(preMix, 0.02, "mix at TAP-now: delayed mix already \(preMix) before linear peak")
+        #expect(preMix < 0.02, "mix at TAP-now: delayed mix already \(preMix) before linear peak")
 
         let rampStart = delayN
         let rampEnd = min(outL.count, rampStart + Int(0.002 * liveRate) * liveL)
-        XCTAssertGreaterThan(rampEnd - rampStart, liveL * 4)
+        #expect(rampEnd - rampStart > liveL * 4)
 
         var maxHy = 0.0
         var maxLin = 0.0
@@ -278,11 +277,11 @@ extension DSPLiveGoldenTests {
             maxMixJump = max(maxMixJump, abs(rt.mixDelayed[i] - rt.mixDelayed[i - 1]))
         }
         let maxZOH = maxTapStep
-        XCTAssertLessThan(maxMixJump, maxZOH * 0.51 + 1e-12, "mix ZOH zipper: Δmix \(maxMixJump) vs TAP step \(maxZOH)")
-        XCTAssertLessThan(maxHy, max(maxLin * 2.5, 0.03), "mix-ramp output spike \(maxHy) vs linear \(maxLin)")
+        #expect(maxMixJump < maxZOH * 0.51 + 1e-12, "mix ZOH zipper: Δmix \(maxMixJump) vs TAP step \(maxZOH)")
+        #expect(maxHy < max(maxLin * 2.5, 0.03), "mix-ramp output spike \(maxHy) vs linear \(maxLin)")
     }
 
-    func testHybridTransientAlignedMinTracksLinearOnSettledSine() {
+    @Test func hybridTransientAlignedMinTracksLinearOnSettledSine() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
             filterLength: liveTaps,
@@ -290,7 +289,8 @@ extension DSPLiveGoldenTests {
             multiplier: liveL,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live hybrid alloc")
+            Issue.record("live hybrid alloc")
+            return
         }
         var input = [Double](repeating: 0, count: liveBlock)
         var outL = [Double](repeating: 0, count: rt.outFrames)
@@ -337,13 +337,9 @@ extension DSPLiveGoldenTests {
                 bestLag = lag
             }
         }
-        XCTAssertEqual(gain, 1.0, accuracy: 0.05, "aligned min gain \(gain) vs linear")
-        XCTAssertLessThan(
-            abs(bestLag),
-            liveL + 1,
-            "peak alignment off by \(bestLag) HR samples (bestRel=\(bestRel), lag0=\(rel), gain=\(gain))"
-        )
-        XCTAssertLessThan(bestRel, 0.08, "best-lag lin vs aligned min RMS \(bestRel) lag=\(bestLag) lag0=\(rel)")
+        #expect(abs(gain - 1.0) <= 0.05, "aligned min gain \(gain) vs linear")
+        #expect(abs(bestLag) < liveL + 1, "peak alignment off by \(bestLag) HR samples (bestRel=\(bestRel), lag0=\(rel), gain=\(gain))")
+        #expect(bestRel < 0.08, "best-lag lin vs aligned min RMS \(bestRel) lag=\(bestLag) lag0=\(rel)")
     }
 
     func renderHybrid(

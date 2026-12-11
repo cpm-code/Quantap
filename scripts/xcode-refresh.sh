@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if ! osascript -e 'tell application "System Events" to (name of processes) contains "Xcode"' | grep -q true; then
+if ! grep -q true < <(osascript -e 'tell application "System Events" to (name of processes) contains "Xcode"'); then
   echo "Xcode is not running. Open Quantap.xcodeproj, then retry." >&2
   exit 1
 fi

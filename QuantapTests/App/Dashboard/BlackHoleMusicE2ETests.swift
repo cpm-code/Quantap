@@ -1,18 +1,28 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 ///
 /// slice-2 status keys (`ownsLockRate`, `lockedHz`).
 ///
 ///
-final class BlackHoleMusicE2ETests: XCTestCase {
-    private var liveMusicE2E: Bool {
+struct BlackHoleMusicE2ETests {
+    private static var liveMusicE2E: Bool {
         ProcessInfo.processInfo.environment["QUANTAP_LIVE_MUSIC_E2E"] == "1"
     }
 
+    /// XCTest skipped the round trip when the off-main Automation probe was not granted. Swift Testing has
+    /// no in-body skip, so the same gate runs as a trait before the body; the body still probes for access.
+    private static var liveMusicAutomationGranted: Bool {
+        guard liveMusicE2E else { return false }
+        let access = MusicAutomationProbe.queue.sync {
+            MusicAutomationProbe.musicAutomationAccess(askUserIfNeeded: true)
+        }
+        return access == .granted
+    }
+
     @MainActor
-    func testE2EStatusPayloadMatchesTheSessionAndSyncWritesWhenArmed() throws {
+    @Test func e2EStatusPayloadMatchesTheSessionAndSyncWritesWhenArmed() throws {
         let session = StreamSession(preview: .idle)
         defer {
             StreamSession.e2eStatusPathOverride = nil
@@ -23,7 +33,7 @@ final class BlackHoleMusicE2ETests: XCTestCase {
             .appendingPathComponent("quantap-e2e-unarmed-\(UUID().uuidString).json")
         StreamSession.e2eStatusPathOverride = nil
         session.writeE2EStatusIfArmed()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: sentinel.path))
+        #expect(!(FileManager.default.fileExists(atPath: sentinel.path)))
 
         session.isStreaming = true
         session.gridLockedHz = 96_000
@@ -31,12 +41,17 @@ final class BlackHoleMusicE2ETests: XCTestCase {
         for phase in GridSessionPhase.allCases {
             session.gridHuntState = phase
             let payload = session.e2eStatusPayload()
-            XCTAssertEqual(payload["gridPhase"] as? String, String(describing: phase), "\(phase)")
-            XCTAssertEqual(payload["ownsLockRate"] as? Bool, GridSession.ownsLockRate(phase), "\(phase)")
-            XCTAssertEqual(payload["lockedHz"] as? Double, 96_000, "\(phase)")
-            XCTAssertEqual(payload["dspOn"] as? Bool, false, "\(phase)")
-            XCTAssertEqual(payload["streaming"] as? Bool, true, "\(phase)")
-            XCTAssertEqual(payload["pathHopIds"] as? [String], session.signalPathSnapshot.hopsList.map(\.hopID.rawValue), "\(phase)")
+            #expect(payload["gridPhase"] as? String == String(describing: phase), "\(phase)")
+            #expect(payload["ownsLockRate"] as? Bool == GridSession.ownsLockRate(phase), "\(phase)")
+            #expect(payload["lockedHz"] as? Double == 96_000, "\(phase)")
+            #expect(payload["dspOn"] as? Bool == false, "\(phase)")
+            #expect(payload["streaming"] as? Bool == true, "\(phase)")
+            #expect(payload["pathHopIds"] as? [String] == session.signalPathSnapshot.hopsList.map(\.hopID.rawValue), "\(phase)")
+            #expect(payload["tapOverloads"] as? Int == 0, "\(phase)")
+            #expect(payload["dacOverloads"] as? Int == 0, "\(phase)")
+            #expect(payload["renderUnderruns"] as? Int == 0, "\(phase)")
+            #expect(payload["abnormalStops"] as? Int == 0, "\(phase)")
+            #expect(payload["tapDrops"] as? Int == 0, "\(phase)")
         }
 
         let url = FileManager.default.temporaryDirectory
@@ -46,17 +61,37 @@ final class BlackHoleMusicE2ETests: XCTestCase {
         session.gridHuntState = .playing
         session.syncCaptureUI()
         let written = try Self.waitForStatusJSON(at: url, phase: "playing")
-        XCTAssertEqual(written["ownsLockRate"] as? Bool, true)
-        XCTAssertEqual(written["lockedHz"] as? Double, 96_000)
-        XCTAssertEqual(written["dspOn"] as? Bool, false)
-        XCTAssertEqual(written["gridPhase"] as? String, "playing")
-        XCTAssertNotNil(written["pathHopIds"] as? [String])
+        #expect(written["ownsLockRate"] as? Bool == true)
+        #expect(written["lockedHz"] as? Double == 96_000)
+        #expect(written["dspOn"] as? Bool == false)
+        #expect(written["gridPhase"] as? String == "playing")
+        #expect(written["pathHopIds"] as? [String] != nil)
+        #expect(written["dacOverloads"] as? Int == 0)
+
+        session.telemetry.halHealth.outputOverloads = 1
+        session.writeE2EStatusIfArmed()
+        let overloaded = try Self.waitForStatusJSON(at: url, key: "dacOverloads", intValue: 1)
+        #expect(overloaded["dacOverloads"] as? Int == 1)
 
         session.gridHuntState = .hunting
         session.syncCaptureUI()
         let hunting = try Self.waitForStatusJSON(at: url, phase: "hunting")
-        XCTAssertEqual(hunting["ownsLockRate"] as? Bool, false)
-        XCTAssertEqual(hunting["gridPhase"] as? String, "hunting")
+        #expect(hunting["ownsLockRate"] as? Bool == false)
+        #expect(hunting["gridPhase"] as? String == "hunting")
+    }
+
+    private static func waitForStatusJSON(at url: URL, key: String, intValue: Int) throws -> [String: Any] {
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if let data = try? Data(contentsOf: url),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               object[key] as? Int == intValue {
+                return object
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        Issue.record("Timed out waiting for \(key)=\(intValue) in \(url.path)")
+        return [:]
     }
 
     private static func waitForStatusJSON(at url: URL, phase: String) throws -> [String: Any] {
@@ -69,27 +104,27 @@ final class BlackHoleMusicE2ETests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 0.02)
         }
-        XCTFail("status JSON did not reach phase \(phase)")
+        Issue.record("status JSON did not reach phase \(phase)")
         return [:]
     }
 
-    func testPauseUnpauseWhileLockedDoesNotRehunt() {
+    @Test func pauseUnpauseWhileLockedDoesNotRehunt() {
         let pause = GridSession.step(.playing, .pause)
-        XCTAssertEqual(pause.phase, .playing)
-        XCTAssertEqual(pause.playingMode, .pauseHold)
-        XCTAssertFalse(pause.effects.contains(.rehunt))
+        #expect(pause.phase == .playing)
+        #expect(pause.playingMode == .pauseHold)
+        #expect(!(pause.effects.contains(.rehunt)))
 
         let ignore = GridSession.step(.playing, .rehuntArmed, mode: .pauseHold)
-        XCTAssertEqual(ignore.phase, .playing)
-        XCTAssertFalse(ignore.effects.contains(.rehunt), "pauseHold ignores rehunt arm")
+        #expect(ignore.phase == .playing)
+        #expect(!(ignore.effects.contains(.rehunt)), "pauseHold ignores rehunt arm")
 
         let unpause = GridSession.step(.playing, .unpause, mode: .pauseHold)
-        XCTAssertEqual(unpause.phase, .playing)
-        XCTAssertEqual(unpause.playingMode, .proven)
-        XCTAssertFalse(unpause.effects.contains(.rehunt))
+        #expect(unpause.phase == .playing)
+        #expect(unpause.playingMode == .proven)
+        #expect(!(unpause.effects.contains(.rehunt)))
     }
 
-    func testPreferredLoopbackIsBlackHoleClass() {
+    @Test func preferredLoopbackIsBlackHoleClass() {
         let rates = [StreamFormat.cdRate, 96_000.0, 192_000.0]
         let bh2 = HALAudioDevice(
             previewID: 101,
@@ -115,44 +150,43 @@ final class BlackHoleMusicE2ETests: XCTestCase {
             outputChannels: 2,
             availableRates: rates
         )
-        XCTAssertTrue(bh2.isLoopbackDriver)
-        XCTAssertTrue(bh2.isPreferredLoopback)
-        XCTAssertTrue(bh16.isLoopbackDriver)
-        XCTAssertFalse(bh16.isPreferredLoopback, "16ch is loopback driver but not preferred Mix dump")
-        XCTAssertFalse(zoom.isLoopbackDriver)
-        XCTAssertTrue(zoom.isExcludedLoopback)
+        #expect(bh2.isLoopbackDriver)
+        #expect(bh2.isPreferredLoopback)
+        #expect(bh16.isLoopbackDriver)
+        #expect(!(bh16.isPreferredLoopback), "16ch is loopback driver but not preferred Mix dump")
+        #expect(!(zoom.isLoopbackDriver))
+        #expect(zoom.isExcludedLoopback)
 
         // Prefer 2ch BlackHole over 16ch even when 16ch is listed first.
         let picked = HALAudioDevice.pickLoopback(from: [bh16, zoom, bh2])
-        XCTAssertEqual(picked?.uid, bh2.uid)
-        XCTAssertEqual(HALAudioDevice.pickLoopback(from: [bh16])?.uid, bh16.uid, "sole BlackHole driver still wins when no 2ch")
-        XCTAssertNil(HALAudioDevice.pickLoopback(from: [zoom].filter(\.isLoopbackDriver)), "Zoom must not be a loopback driver")
-        XCTAssertEqual(HALAudioDevice.pickLoopback(from: [bh2, bh16], rate: 192_000)?.uid, bh2.uid)
+        #expect(picked?.uid == bh2.uid)
+        #expect(HALAudioDevice.pickLoopback(from: [bh16])?.uid == bh16.uid, "sole BlackHole driver still wins when no 2ch")
+        #expect(HALAudioDevice.pickLoopback(from: [zoom].filter(\.isLoopbackDriver)) == nil, "Zoom must not be a loopback driver")
+        #expect(HALAudioDevice.pickLoopback(from: [bh2, bh16], rate: 192_000)?.uid == bh2.uid)
         _ = HALAudioDevice.preferredLoopback()
         _ = HALAudioDevice.loopbacks()
     }
 
-    func testLiveBlackHolePresent() throws {
-        try XCTSkipUnless(liveMusicE2E, "set QUANTAP_LIVE_MUSIC_E2E=1 for live BlackHole / Music")
+    @Test(.enabled(if: liveMusicE2E, "set QUANTAP_LIVE_MUSIC_E2E=1 for live BlackHole / Music"))
+    func liveBlackHolePresent() {
         let loop = HALAudioDevice.preferredLoopback()
         let found = HALAudioDevice.loopbacks().contains {
             $0.isPreferredLoopback || $0.name.localizedCaseInsensitiveContains("BlackHole")
         }
-        XCTAssertTrue(loop != nil || found, "install BlackHole 2ch and set as Sound Output")
+        #expect(loop != nil || found, "install BlackHole 2ch and set as Sound Output")
         if let loop {
-            XCTAssertTrue(loop.isLoopbackDriver, "preferred loopback should be BlackHole-class (\(loop.name))")
+            #expect(loop.isLoopbackDriver, "preferred loopback should be BlackHole-class (\(loop.name))")
         }
     }
 
-    func testLiveMusicPlayPauseRoundTrip() throws {
-        try XCTSkipUnless(liveMusicE2E, "set QUANTAP_LIVE_MUSIC_E2E=1 for live BlackHole / Music")
+    @Test(.enabled(if: liveMusicAutomationGranted, "needs QUANTAP_LIVE_MUSIC_E2E=1 and Automation Quantap → Music granted"))
+    func liveMusicPlayPauseRoundTrip() {
         // Off-main Automation probe (Apple: never on main for consent).
         let access = MusicAutomationProbe.queue.sync {
             MusicAutomationProbe.musicAutomationAccess(askUserIfNeeded: true)
         }
-        try XCTSkipUnless(access == .granted, "grant Automation Quantap → Music (got \(access.name))")
         let before = MusicAutomationProbe.probe(automation: access)
-        XCTAssertTrue(before.available)
+        #expect(before.available)
 
         let pauseOK = MusicAutomationProbe.run("""
         tell application "Music"
@@ -164,12 +198,12 @@ final class BlackHoleMusicE2ETests: XCTestCase {
           end try
         end tell
         """) == "ok"
-        XCTAssertTrue(pauseOK, "Music pause")
+        #expect(pauseOK, "Music pause")
 
         // Brief settle — playerInfo / AppleScript state.
         Thread.sleep(forTimeInterval: 0.5)
         let paused = MusicAutomationProbe.probe(automation: access)
-        XCTAssertFalse(paused.isPlaying, "expected paused")
+        #expect(!(paused.isPlaying), "expected paused")
 
         let playOK = MusicAutomationProbe.run("""
         tell application "Music"
@@ -181,9 +215,9 @@ final class BlackHoleMusicE2ETests: XCTestCase {
           end try
         end tell
         """) == "ok"
-        XCTAssertTrue(playOK, "Music play")
+        #expect(playOK, "Music play")
         Thread.sleep(forTimeInterval: 0.5)
         let playing = MusicAutomationProbe.probe(automation: access)
-        XCTAssertTrue(playing.isPlaying, "expected playing after unpause")
+        #expect(playing.isPlaying, "expected playing after unpause")
     }
 }

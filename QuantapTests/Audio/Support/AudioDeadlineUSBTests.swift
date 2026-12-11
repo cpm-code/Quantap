@@ -1,13 +1,14 @@
 import AudioToolbox
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 extension AudioDeadlineTests {
-    func testUSBPassthroughDoesNotScaleOnTapGapFade() throws {
+    @Test func uSBPassthroughDoesNotScaleOnTapGapFade() throws {
         let rate = StreamFormat.cdRate
         guard let hunt = quantapTestOpenHuntEgress(rate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let format = StreamFormat(sampleRate: rate, bitDepth: 16, channels: 2)
@@ -22,7 +23,7 @@ extension AudioDeadlineTests {
         seed.withUnsafeBytes { raw in
             ring.write(bytes: raw.baseAddress!, length: raw.count)
         }
-        let deadline = try XCTUnwrap(quantap_dac_deadline_create())
+        let deadline = try #require(quantap_dac_deadline_create())
         defer { quantap_dac_deadline_destroy(deadline) }
         quantap_dac_deadline_set_transport(deadline, ring.rawRingPointer(), rate, 2, 4, 0, 2, 16, 0, 1, 1, 0)
         quantap_dac_deadline_reset_preroll(deadline)
@@ -62,17 +63,17 @@ extension AudioDeadlineTests {
         var egressAccepting: Int32 = 0
         var silent: Int32 = 0
         quantap_dac_deadline_gain_snapshot(deadline, &gain, &fade, &egressAccepting, &silent, nil)
-        XCTAssertLessThan(gain, 1, "software TAP-gap fade must scale PCM")
+        #expect(gain < 1, "software TAP-gap fade must scale PCM")
 
         quantap_dac_deadline_set_transport(deadline, ring.rawRingPointer(), rate, 2, 4, 0, 2, 16, 0, 1, 1, 1)
         render(64)
         quantap_dac_deadline_gain_snapshot(deadline, &gain, &fade, &egressAccepting, &silent, nil)
-        XCTAssertEqual(gain, 1, accuracy: 0.0001, "USB passthrough cancels an in-progress gap fade")
+        #expect(abs(gain - 1) <= 0.0001, "USB passthrough cancels an in-progress gap fade")
 
         quantap_dac_deadline_snap_gain(deadline, 0.2)
         render(1)
         quantap_dac_deadline_gain_snapshot(deadline, &gain, &fade, &egressAccepting, &silent, nil)
-        XCTAssertEqual(gain, 0.2, accuracy: 0.0001, "reclock snap stays under USB")
+        #expect(abs(gain - 0.2) <= 0.0001, "reclock snap stays under USB")
 
         quantap_dac_deadline_snap_gain(deadline, 1)
         render(1)
@@ -94,7 +95,7 @@ extension AudioDeadlineTests {
             render(64)
         }
         quantap_dac_deadline_gain_snapshot(deadline, &gain, &fade, &egressAccepting, &silent, nil)
-        XCTAssertEqual(gain, 1, accuracy: 0.0001, "USB TAP-gap starve must not scale")
+        #expect(abs(gain - 1) <= 0.0001, "USB TAP-gap starve must not scale")
 
         seed.withUnsafeBytes { raw in
             ring.write(bytes: raw.baseAddress!, length: raw.count)
@@ -121,15 +122,16 @@ extension AudioDeadlineTests {
                 quantapLocalDACAURender(UnsafeMutableRawPointer(deadline), nil, nil, 0, 2, ptr)
             }
         }
-        XCTAssertEqual(Array(host.prefix(4)), pattern)
+        #expect(Array(host.prefix(4)) == pattern)
     }
 
     /// An explicit fade during a TAP gap sets the level to come back to. A
     /// fade to 0 must not be undone when TAP resumes; a later fade up is.
-    func testExplicitFadeDuringATapGapIsTheLevelAfterResume() throws {
+    @Test func explicitFadeDuringATapGapIsTheLevelAfterResume() throws {
         let rate = StreamFormat.cdRate
         guard let hunt = quantapTestOpenHuntEgress(rate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let format = StreamFormat(sampleRate: rate, bitDepth: 16, channels: 2)
@@ -154,7 +156,7 @@ extension AudioDeadlineTests {
                 }
             }
         }
-        let deadline = try XCTUnwrap(quantap_dac_deadline_create())
+        let deadline = try #require(quantap_dac_deadline_create())
         defer { quantap_dac_deadline_destroy(deadline) }
         quantap_dac_deadline_set_transport(deadline, ring.rawRingPointer(), rate, 2, 4, 0, 2, 16, 0, 1, 1, 0)
         quantap_dac_deadline_reset_preroll(deadline)
@@ -189,7 +191,7 @@ extension AudioDeadlineTests {
         for _ in 0..<6 {
             render(64)
         }
-        XCTAssertLessThan(gain(), 1, "TAP gap fade is running")
+        #expect(gain() < 1, "TAP gap fade is running")
 
         // Fade-out, leftover discard and fade-in span about 16.6k frames at 44.1 kHz.
         func playFed() {
@@ -201,33 +203,33 @@ extension AudioDeadlineTests {
         quantap_dac_deadline_fade(deadline, 0, 64)
         render(64)
         playFed()
-        XCTAssertEqual(gain(), 0, accuracy: 0.0005, "fade to 0 mid-gap stays muted after TAP resumes")
-        XCTAssertTrue(host.allSatisfy { $0 == 0 }, "muted output is digital silence")
+        #expect(abs(gain() - 0) <= 0.0005, "fade to 0 mid-gap stays muted after TAP resumes")
+        #expect(host.allSatisfy { $0 == 0 }, "muted output is digital silence")
 
         quantap_dac_deadline_fade(deadline, 0.5, 64)
         playFed()
-        XCTAssertEqual(gain(), 0.5, accuracy: 0.0005, "a later fade up is the level TAP comes back to")
+        #expect(abs(gain() - 0.5) <= 0.0005, "a later fade up is the level TAP comes back to")
     }
 
-    func testSilenceFoldTripsOnlyAfterAFullWindow() {
+    @Test func silenceFoldTripsOnlyAfterAFullWindow() {
         var acc: Int32 = 0
-        XCTAssertEqual(quantap_silence_fold(&acc, 1, 0, 8_192), 0)
-        XCTAssertEqual(acc, 0)
-        XCTAssertEqual(quantap_silence_fold(&acc, 1, 8_000, 8_192), 0)
-        XCTAssertEqual(acc, 8_000)
-        XCTAssertEqual(quantap_silence_fold(&acc, 1, 192, 8_192), 1)
-        XCTAssertEqual(acc, 0)
+        #expect(quantap_silence_fold(&acc, 1, 0, 8_192) == 0)
+        #expect(acc == 0)
+        #expect(quantap_silence_fold(&acc, 1, 8_000, 8_192) == 0)
+        #expect(acc == 8_000)
+        #expect(quantap_silence_fold(&acc, 1, 192, 8_192) == 1)
+        #expect(acc == 0)
         acc = 100
-        XCTAssertEqual(quantap_silence_fold(&acc, 0, 100, 8_192), 0)
-        XCTAssertEqual(acc, 0)
+        #expect(quantap_silence_fold(&acc, 0, 100, 8_192) == 0)
+        #expect(acc == 0)
     }
 
     /// Gated copyProbe: with a ready slot waiting, a second buffer must not overwrite.
-    func testCopyProbeSkipsWhileAReadySlotWaitsUnlessEager() throws {
+    @Test func copyProbeSkipsWhileAReadySlotWaitsUnlessEager() throws {
         let frames = 32
         var first = [Float](repeating: 0.25, count: frames * 2)
         var second = [Float](repeating: -0.5, count: frames * 2)
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(ingestOn: 0, outBytesPerSample: 0, outChannels: 0, ioStartArmed: 0)
         quantap_tap_path_set_plan(path, &plan)
@@ -243,12 +245,12 @@ extension AudioDeadlineTests {
         let got = scratch.withUnsafeMutableBytes { raw in
             quantap_tap_path_take_probe(path, raw.baseAddress?.assumingMemoryBound(to: UInt8.self), Int32(raw.count), &view)
         }
-        XCTAssertEqual(got, 1)
+        #expect(got == 1)
         let floats = scratch.withUnsafeBytes { raw in
             Array(raw.bindMemory(to: Float.self).prefix(4))
         }
-        XCTAssertEqual(floats[0], 0.25, accuracy: 0, "gated path keeps the first ready slot")
-        XCTAssertEqual(floats[1], 0.25, accuracy: 0)
+        #expect(abs(floats[0] - 0.25) <= 0, "gated path keeps the first ready slot")
+        #expect(abs(floats[1] - 0.25) <= 0)
 
         // Eager fills the second free slot while the first is still ready.
         plan.probeEager = 1
@@ -264,7 +266,7 @@ extension AudioDeadlineTests {
             taken += 1
             lastPeak = max(lastPeak, view.verdict.peakL)
         }
-        XCTAssertEqual(taken, 2, "probeEager must allow both slots to fill")
-        XCTAssertGreaterThan(lastPeak, 0)
+        #expect(taken == 2, "probeEager must allow both slots to fill")
+        #expect(lastPeak > 0)
     }
 }

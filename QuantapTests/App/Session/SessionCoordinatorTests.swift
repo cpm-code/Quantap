@@ -1,10 +1,10 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Pipe / Hunt / DSP / Egress / Fanout coordinator surfaces.
-final class SessionCoordinatorTests: XCTestCase {
+struct SessionCoordinatorTests {
     @MainActor
-    func testLocalDACStartRefusesUnsafeMonitorAndAllowsTheDAC() {
+    @Test func localDACStartRefusesUnsafeMonitorAndAllowsTheDAC() {
         let session = StreamSession(preview: .idle)
         session.lan.outputMode = .localDAC
         session.output.rendererReady = true
@@ -26,107 +26,101 @@ final class SessionCoordinatorTests: XCTestCase {
         )
         session.devices.monitorDevices = [hdmi, dac]
         session.devices.selectedMonitorID = hdmi.id
-        XCTAssertFalse(session.output.canStartTap)
+        #expect(!(session.output.canStartTap))
         session.devices.selectedMonitorID = dac.id
-        XCTAssertTrue(session.output.canStartTap)
+        #expect(session.output.canStartTap)
     }
 
-    func testFourCoordinatorKinds() {
-        XCTAssertEqual(SessionCoordinatorKind.allCases.map(\.rawValue), [
+    @Test func fourCoordinatorKinds() {
+        #expect(SessionCoordinatorKind.allCases.map(\.rawValue) == [
             "pipe", "hunt", "egress", "fanout",
         ])
     }
 
-    func testPipeCoordinatorSurfaces() {
+    @Test func pipeCoordinatorSurfaces() {
         // Concrete membership on PipeCoordinator (not alias tautologies).
-        XCTAssertEqual(PipeCoordinator.intentAPI, "applyPipeMode")
-        XCTAssertTrue(PipeCoordinator.writerFiles.contains("PipeCoordinatorHop.swift"))
-        XCTAssertTrue(PipeCoordinator.writerFiles.contains("PipeCoordinatorCommit.swift"))
-        XCTAssertTrue(PipeCoordinator.writerFiles.contains("PipeCoordinatorReady.swift"))
-        XCTAssertTrue(PipeCoordinator.writerFiles.contains("HostPipeSwiftDispatch.swift"))
-        XCTAssertTrue(PipeCoordinator.applyCallers.contains("DSPCoordinatorSettings.swift"))
-        XCTAssertFalse(PipeCoordinator.applyCallers.contains("MixHuntChrome.swift"))
-        XCTAssertTrue(PipeCoordinator.applyCallers.contains("StreamSessionDiagnostic.swift"))
-        XCTAssertFalse(PipeCoordinator.applyCallers.contains("StreamSessionPipeMode.swift"))
-        XCTAssertTrue(PipeCoordinator.ceilingWriters.contains("SessionOutputControllerRenderer.swift"))
-        XCTAssertEqual(Array(PipeCoordinator.topology), [.tapPack, .dspOrNoop, .egressPack, .fanOut])
+        #expect(PipeCoordinator.intentAPI == "applyPipeMode")
+        #expect(PipeCoordinator.writerFiles.contains("PipeCoordinatorHop.swift"))
+        #expect(PipeCoordinator.writerFiles.contains("PipeCoordinatorCommit.swift"))
+        #expect(PipeCoordinator.writerFiles.contains("PipeCoordinatorReady.swift"))
+        #expect(PipeCoordinator.writerFiles.contains("HostPipeSwiftDispatch.swift"))
+        #expect(PipeCoordinator.applyCallers.contains("DSPCoordinatorSettings.swift"))
+        #expect(!(PipeCoordinator.applyCallers.contains("MixHuntChrome.swift")))
+        #expect(PipeCoordinator.applyCallers.contains("StreamSessionDiagnostic.swift"))
+        #expect(!(PipeCoordinator.applyCallers.contains("StreamSessionPipeMode.swift")))
+        #expect(PipeCoordinator.ceilingWriters.contains("SessionOutputControllerRenderer.swift"))
+        #expect(Array(PipeCoordinator.topology) == [.tapPack, .dspOrNoop, .egressPack, .fanOut])
     }
 
-    func testDSPCoordinatorSurfaces() {
-        XCTAssertEqual(DSPCoordinator.settingsAPI, "applyDSPSettings")
-        XCTAssertEqual(DSPCoordinator.reconcileAPI, "reconcileDSPWithEndpoint")
-        XCTAssertTrue(DSPCoordinator.writerFiles.contains("DSPCoordinatorSettings.swift"))
-        XCTAssertTrue(DSPCoordinator.writerFiles.contains("HostPipeSwiftDispatch.swift"))
-        XCTAssertTrue(DSPCoordinator.writerFiles.contains("DSPCoordinatorEndpoint.swift"))
-        XCTAssertTrue(DSPCoordinator.writerFiles.contains("DSPCoordinatorAB.swift"))
-        XCTAssertTrue(DSPCoordinator.writerFiles.contains("DSPCoordinatorTone.swift"))
-        XCTAssertFalse(DSPCoordinator.writerFiles.contains("StreamSessionHostPipeAlwaysBit.swift"))
-        XCTAssertEqual(DSPCoordinator.pipeIntentFiles, PipeCoordinator.applyCallers.subtracting(["StreamSessionDiagnostic.swift"]))
+    @Test func dSPCoordinatorSurfaces() {
+        #expect(DSPCoordinator.settingsAPI == "applyDSPSettings")
+        #expect(DSPCoordinator.reconcileAPI == "reconcileDSPWithEndpoint")
+        #expect(DSPCoordinator.writerFiles.contains("DSPCoordinatorSettings.swift"))
+        #expect(DSPCoordinator.writerFiles.contains("HostPipeSwiftDispatch.swift"))
+        #expect(DSPCoordinator.writerFiles.contains("DSPCoordinatorEndpoint.swift"))
+        #expect(DSPCoordinator.writerFiles.contains("DSPCoordinatorAB.swift"))
+        #expect(DSPCoordinator.writerFiles.contains("DSPCoordinatorTone.swift"))
+        #expect(!(DSPCoordinator.writerFiles.contains("StreamSessionHostPipeAlwaysBit.swift")))
+        #expect(DSPCoordinator.pipeIntentFiles == PipeCoordinator.applyCallers.subtracting(["StreamSessionDiagnostic.swift"]))
     }
 
-    func testEgressCoordinatorSurfaces() {
+    @Test func egressCoordinatorSurfaces() {
         // Concrete allow-list membership; do not assert alias == alias.
-        XCTAssertEqual(EgressCoordinatorSurface.requestAPI, "requestEgress")
-        XCTAssertEqual(EgressCoordinatorSurface.clockOnlyAPI, "requestEgressClockOnly")
-        XCTAssertTrue(EgressCoordinatorSurface.writerFiles.contains("StreamSessionEgressClock.swift"))
-        XCTAssertTrue(EgressCoordinatorSurface.requestCallers.contains("SessionOutputControllerMonitor.swift"))
-        XCTAssertTrue(EgressCoordinatorSurface.requestCallers.contains("StreamSessionPipeMode.swift"))
-        XCTAssertFalse(EgressCoordinatorSurface.requestCallers.contains("PipeCoordinatorCommit.swift"))
+        #expect(EgressCoordinatorSurface.requestAPI == "requestEgress")
+        #expect(EgressCoordinatorSurface.clockOnlyAPI == "requestEgressClockOnly")
+        #expect(EgressCoordinatorSurface.writerFiles.contains("StreamSessionEgressClock.swift"))
+        #expect(EgressCoordinatorSurface.requestCallers.contains("SessionOutputControllerMonitor.swift"))
+        #expect(EgressCoordinatorSurface.requestCallers.contains("StreamSessionPipeMode.swift"))
+        #expect(!(EgressCoordinatorSurface.requestCallers.contains("PipeCoordinatorCommit.swift")))
     }
 
-    func testFanoutCoordinatorSurfaces() {
-        XCTAssertEqual(FanoutCoordinator.barrierAPI, "wipePlayPathWithBarrier")
-        XCTAssertEqual(FanoutCoordinator.resetBarrierAPI, "resetPlayPathWithBarrier")
-        XCTAssertEqual(FanoutCoordinator.attachAPI, "attachOutputRings")
-        XCTAssertEqual(FanoutCoordinator.playPackResetAPI, "resetPackedRings")
-        XCTAssertEqual(FanoutCoordinator.barrierCallers, Set(["StreamSessionPostLock.swift"]))
-        XCTAssertTrue(FanoutCoordinator.resetBarrierCallers.contains("SessionOutputControllerRings.swift"))
-        XCTAssertTrue(FanoutCoordinator.attachCallers.contains("SessionOutputControllerRings.swift"))
-        XCTAssertTrue(FanoutCoordinator.writerFiles.contains("SessionOutputControllerRings.swift"))
-        XCTAssertTrue(FanoutCoordinator.adoptFormatCallers.contains("SessionDeviceControllerRefresh.swift"))
-        XCTAssertTrue(FanoutCoordinator.adoptFormatCallers.contains("SessionExecutionControlLoop.swift"))
-        XCTAssertTrue(FanoutCoordinator.adoptFormatCallers.contains("PipeCoordinatorHop.swift"))
-        XCTAssertTrue(FanoutCoordinator.dlnaForbiddenDACClockTokens.contains("requestEgress("))
-        XCTAssertTrue(FanoutCoordinator.dlnaForbiddenDACClockTokens.contains("kAudioDevicePropertyNominalSampleRate"))
+    @Test func fanoutCoordinatorSurfaces() {
+        #expect(FanoutCoordinator.barrierAPI == "wipePlayPathWithBarrier")
+        #expect(FanoutCoordinator.resetBarrierAPI == "resetPlayPathWithBarrier")
+        #expect(FanoutCoordinator.attachAPI == "attachOutputRings")
+        #expect(FanoutCoordinator.playPackResetAPI == "resetPackedRings")
+        #expect(FanoutCoordinator.barrierCallers == Set(["StreamSessionPostLock.swift"]))
+        #expect(FanoutCoordinator.resetBarrierCallers.contains("SessionOutputControllerRings.swift"))
+        #expect(FanoutCoordinator.attachCallers.contains("SessionOutputControllerRings.swift"))
+        #expect(FanoutCoordinator.writerFiles.contains("SessionOutputControllerRings.swift"))
+        #expect(FanoutCoordinator.adoptFormatCallers.contains("SessionDeviceControllerRefresh.swift"))
+        #expect(FanoutCoordinator.adoptFormatCallers.contains("SessionExecutionControlLoop.swift"))
+        #expect(FanoutCoordinator.adoptFormatCallers.contains("PipeCoordinatorHop.swift"))
+        #expect(FanoutCoordinator.dlnaForbiddenDACClockTokens.contains("requestEgress("))
+        #expect(FanoutCoordinator.dlnaForbiddenDACClockTokens.contains("kAudioDevicePropertyNominalSampleRate"))
     }
 
-    func testPipeCeilingWritersAreOutputAndChromePreview() {
-        XCTAssertEqual(
-            PipeCoordinator.ceilingWriters,
-            Set([
-                "SessionOutputControllerRenderer.swift",
-                "StreamSessionChromeSyncPreview.swift",
-            ])
-        )
+    @Test func pipeCeilingWritersAreOutputAndChromePreview() {
+        #expect(PipeCoordinator.ceilingWriters == Set([
+            "SessionOutputControllerRenderer.swift",
+            "StreamSessionChromeSyncPreview.swift",
+        ]))
     }
 
-    func testHardCutAbsentOrUsesFanoutBarrier() {
-        XCTAssertEqual(FanoutCoordinator.barrierAPI, "wipePlayPathWithBarrier")
+    @Test func hardCutAbsentOrUsesFanoutBarrier() {
+        #expect(FanoutCoordinator.barrierAPI == "wipePlayPathWithBarrier")
     }
 
-    func testWipeFromFirstOffTakesFanoutBarrier() {
-        XCTAssertEqual(quantap_fanout_off_tail_barrier_before_stop(), 1)
-        XCTAssertEqual(FanoutCoordinator.offTailBarrierBeforeStopPolicy, "quantap_fanout_off_tail_barrier_before_stop")
+    @Test func wipeFromFirstOffTakesFanoutBarrier() {
+        #expect(quantap_fanout_off_tail_barrier_before_stop() == 1)
+        #expect(FanoutCoordinator.offTailBarrierBeforeStopPolicy == "quantap_fanout_off_tail_barrier_before_stop")
     }
 
-    func testLivePackWipeRequiresFanoutBarrierBelt() {
-        XCTAssertEqual(quantap_fanout_live_pack_wipe_requires_barrier(), 1)
-        XCTAssertEqual(FanoutCoordinator.livePackWipeBarrierPolicy, "quantap_fanout_live_pack_wipe_requires_barrier")
-        XCTAssertEqual(FanoutCoordinator.livePackWipeBarrierCheckScript, "scripts/check-fanout-live-pack-wipe-barrier.py")
-        XCTAssertEqual(
-            String(cString: quantap_fanout_live_pack_wipe_barrier_check_script()),
-            FanoutCoordinator.livePackWipeBarrierCheckScript
-        )
+    @Test func livePackWipeRequiresFanoutBarrierBelt() {
+        #expect(quantap_fanout_live_pack_wipe_requires_barrier() == 1)
+        #expect(FanoutCoordinator.livePackWipeBarrierPolicy == "quantap_fanout_live_pack_wipe_requires_barrier")
+        #expect(FanoutCoordinator.livePackWipeBarrierCheckScript == "scripts/check-fanout-live-pack-wipe-barrier.py")
+        #expect(String(cString: quantap_fanout_live_pack_wipe_barrier_check_script()) == FanoutCoordinator.livePackWipeBarrierCheckScript)
     }
 
-    func testDSPLivePipelineAccessRequiresSnapshotBelt() {
-        XCTAssertEqual(quantap_dsp_live_pipeline_access_requires_snapshot(), 1)
-        XCTAssertEqual(DSPCoordinator.livePipelineAccessPolicy, "quantap_dsp_live_pipeline_access_requires_snapshot")
-        XCTAssertEqual(DSPCoordinator.livePipelineAccessCheckScript, "scripts/check-dsp-pipeline-access.py")
-        XCTAssertEqual(String(cString: quantap_dsp_live_pipeline_access_check_script()), DSPCoordinator.livePipelineAccessCheckScript)
+    @Test func dSPLivePipelineAccessRequiresSnapshotBelt() {
+        #expect(quantap_dsp_live_pipeline_access_requires_snapshot() == 1)
+        #expect(DSPCoordinator.livePipelineAccessPolicy == "quantap_dsp_live_pipeline_access_requires_snapshot")
+        #expect(DSPCoordinator.livePipelineAccessCheckScript == "scripts/check-dsp-pipeline-access.py")
+        #expect(String(cString: quantap_dsp_live_pipeline_access_check_script()) == DSPCoordinator.livePipelineAccessCheckScript)
     }
 
-    func testHostPipeRunInlineHopsFromPipeCommitQueueToMainActor() async {
+    @Test func hostPipeRunInlineHopsFromPipeCommitQueueToMainActor() async {
         final class Seen: @unchecked Sendable {
             var ran = 0
             var onMain = false
@@ -143,45 +137,45 @@ final class SessionCoordinatorTests: XCTestCase {
                 continuation.resume()
             }
         }
-        XCTAssertEqual(seen.ran, 1)
-        XCTAssertTrue(seen.onMain)
-        XCTAssertFalse(seen.onFlowQueue)
+        #expect(seen.ran == 1)
+        #expect(seen.onMain)
+        #expect(!(seen.onFlowQueue))
         hostPipeRunInline { seen.ran += 1 }
-        XCTAssertEqual(seen.ran, 2)
+        #expect(seen.ran == 2)
     }
 
     @MainActor
-    func testHostFlowScratchFrameStackAndFormatLogConsume() {
+    @Test func hostFlowScratchFrameStackAndFormatLogConsume() {
         let session = StreamSession(preview: .idle)
         let scratch = session.hostPipeCommitScratch
         scratch.flow.hopActive = true
         scratch.flow.hopReason = "outer"
 
         scratch.pushFlowFrame()
-        XCTAssertTrue(scratch.flow.hopActive)
-        XCTAssertEqual(scratch.flow.hopReason, "outer")
+        #expect(scratch.flow.hopActive)
+        #expect(scratch.flow.hopReason == "outer")
         scratch.flow.hopActive = false
         scratch.flow.hopReason = "inner"
 
         scratch.popFlowFrame()
-        XCTAssertFalse(scratch.flow.hopActive)
-        XCTAssertEqual(scratch.flow.hopReason, "inner")
+        #expect(!(scratch.flow.hopActive))
+        #expect(scratch.flow.hopReason == "inner")
 
         session.hostPipeCommitHandleSetText(slot: Int32(quantapHostTextRebuildReason), text: "DSP L=4 · 176.4 kHz")
-        XCTAssertEqual(scratch.rebuild.reason, "DSP L=4 · 176.4 kHz")
+        #expect(scratch.rebuild.reason == "DSP L=4 · 176.4 kHz")
 
         scratch.cancel.reset()
-        XCTAssertFalse(scratch.cancel.isCancelled)
+        #expect(!(scratch.cancel.isCancelled))
         scratch.cancel.mark(false)
-        XCTAssertFalse(scratch.cancel.isCancelled)
+        #expect(!(scratch.cancel.isCancelled))
         scratch.cancel.mark(true)
-        XCTAssertTrue(scratch.cancel.isCancelled)
+        #expect(scratch.cancel.isCancelled)
         scratch.cancel.reset()
-        XCTAssertFalse(scratch.cancel.isCancelled)
+        #expect(!(scratch.cancel.isCancelled))
     }
 
     @MainActor
-    func testHostPipeSingleHopEffectApplicatorsApplyCoalescedDuties() {
+    @Test func hostPipeSingleHopEffectApplicatorsApplyCoalescedDuties() {
         let session = StreamSession(preview: .idle)
         let scratch = session.hostPipeCommitScratch
 
@@ -195,7 +189,7 @@ final class SessionCoordinatorTests: XCTestCase {
         multEffect.liveMultiplier = 4
         multEffect.duties = UInt32(quantapDSPMultiplierDutyApply | quantapDSPMultiplierDutySyncAB)
         session.applyDSPMultiplierHostEffect(multEffect)
-        XCTAssertEqual(session.dsp.upsampleMultiplier, 4)
+        #expect(session.dsp.upsampleMultiplier == 4)
 
         var commitEffect = QuantapHostEffect()
         commitEffect.action = Int32(quantapPipeCommitHostApplyEffect)
@@ -209,19 +203,41 @@ final class SessionCoordinatorTests: XCTestCase {
             quantapPackedPipeRebuildDutyAssignFormat | quantapPackedPipeRebuildDutySyncUI
         )
         session.applyPackedPipeRebuildHostEffect(rebuildEffect)
-        XCTAssertEqual(session.format, StreamFormat(sampleRate: 96_000, bitDepth: 24, channels: 2))
+        #expect(session.format == StreamFormat(sampleRate: 96_000, bitDepth: 24, channels: 2))
     }
 
     @MainActor
-    func testPlayBindingsAndClockIntentUseRegisteredHostPipeToken() {
+    @Test func playBindingsAndClockIntentUseRegisteredHostPipeToken() {
         let session = StreamSession(preview: .idle)
         let expectedCtx = session.hostPipeCommitCtx()
-        XCTAssertTrue(CBridgeTokenRegistry.lookup(UInt(bitPattern: expectedCtx), as: StreamSession.self) === session)
+        #expect(CBridgeTokenRegistry.lookup(UInt(bitPattern: expectedCtx), as: StreamSession.self) === session)
 
         let bindings = session.makeSessionExecutionPlayBindings()
-        XCTAssertEqual(bindings.engineCtx, expectedCtx)
-        XCTAssertEqual(bindings.hostSession, expectedCtx)
-        XCTAssertNil(bindings.ctx)
-        XCTAssertEqual(session.output.sourceToSinkClockIntentCtx(), expectedCtx)
+        #expect(bindings.engineCtx == expectedCtx)
+        #expect(bindings.hostSession == expectedCtx)
+        #expect(bindings.ctx == nil)
+        #expect(session.output.sourceToSinkClockIntentCtx() == expectedCtx)
+    }
+
+    @MainActor
+    @Test func mixHALListenerTrampolineRunsSafelyOffMainActor() async throws {
+        let session = StreamSession(preview: .idle)
+        defer {
+            session.http.stop()
+            session.isStreaming = false
+        }
+        let ctx = session.hostPipeCommitCtx()
+        let queue = DispatchQueue(label: "test.quantap.mix-hal-listener")
+        await withCheckedContinuation { continuation in
+            queue.async {
+                quantapMixHALListenerTrampoline(ctx, 96_000)
+                continuation.resume()
+            }
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while session.devices.loopbackSampleRate != 96_000, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(session.devices.loopbackSampleRate == 96_000)
     }
 }

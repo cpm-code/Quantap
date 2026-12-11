@@ -1,7 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPToneCrossfadeTests: XCTestCase {
+struct DSPToneCrossfadeTests {
     let fs = StreamFormat.cdRate
     let block = 256
 
@@ -59,55 +59,55 @@ final class DSPToneCrossfadeTests: XCTestCase {
         zip(a, b).reduce(0) { max($0, abs($1.0 - $1.1)) }
     }
 
-    func testCrossfadePolicyTable() {
-        XCTAssertEqual(quantap_tone_crossfade_seconds(), 0.05)
-        XCTAssertEqual(quantap_tone_crossfade_history_seconds(), 0.25)
-        XCTAssertEqual(quantap_tone_crossfade_seconds() * 1_000, 50, accuracy: 1e-9, "prose: 50 ms")
-        XCTAssertEqual(quantap_tone_crossfade_history_seconds() * 1_000, 250, accuracy: 1e-9, "prose: 250 ms")
-        XCTAssertEqual(Int(quantap_tone_crossfade_min_history_frames()), 4_096)
-        XCTAssertEqual(Int(quantap_tone_crossfade_frames(StreamFormat.cdRate)), 2_205)
-        XCTAssertEqual(Int(quantap_tone_crossfade_frames(96_000)), 4_800)
-        XCTAssertEqual(Int(quantap_tone_crossfade_frames(1)), 1, "never a zero-length ramp")
-        XCTAssertEqual(Int(quantap_tone_crossfade_frames(-5)), 1)
-        XCTAssertEqual(Int(quantap_tone_crossfade_history_frames(StreamFormat.cdRate)), 11_025)
-        XCTAssertEqual(Int(quantap_tone_crossfade_history_frames(192_000)), StreamFormat.dvdRateHz)
-        XCTAssertEqual(Int(quantap_tone_crossfade_history_frames(8_000)), 4_096, "floor covers a 2048-tap graphic IR")
-        XCTAssertEqual(quantap_tone_crossfade_weight(0), 0, accuracy: 1e-15)
-        XCTAssertEqual(quantap_tone_crossfade_weight(1), 1, accuracy: 1e-15)
-        XCTAssertEqual(quantap_tone_crossfade_weight(0.5), 0.5, accuracy: 1e-15)
-        XCTAssertEqual(quantap_tone_crossfade_weight(-1), 0, "clamped below")
-        XCTAssertEqual(quantap_tone_crossfade_weight(2), 1, "clamped above")
+    @Test func crossfadePolicyTable() {
+        #expect(quantap_tone_crossfade_seconds() == 0.05)
+        #expect(quantap_tone_crossfade_history_seconds() == 0.25)
+        #expect(abs((quantap_tone_crossfade_seconds() * 1_000) - 50) <= 1e-9, "prose: 50 ms")
+        #expect(abs((quantap_tone_crossfade_history_seconds() * 1_000) - 250) <= 1e-9, "prose: 250 ms")
+        #expect(Int(quantap_tone_crossfade_min_history_frames()) == 4_096)
+        #expect(Int(quantap_tone_crossfade_frames(StreamFormat.cdRate)) == 2_205)
+        #expect(Int(quantap_tone_crossfade_frames(96_000)) == 4_800)
+        #expect(Int(quantap_tone_crossfade_frames(1)) == 1, "never a zero-length ramp")
+        #expect(Int(quantap_tone_crossfade_frames(-5)) == 1)
+        #expect(Int(quantap_tone_crossfade_history_frames(StreamFormat.cdRate)) == 11_025)
+        #expect(Int(quantap_tone_crossfade_history_frames(192_000)) == StreamFormat.dvdRateHz)
+        #expect(Int(quantap_tone_crossfade_history_frames(8_000)) == 4_096, "floor covers a 2048-tap graphic IR")
+        #expect(abs(quantap_tone_crossfade_weight(0) - 0) <= 1e-15)
+        #expect(abs(quantap_tone_crossfade_weight(1) - 1) <= 1e-15)
+        #expect(abs(quantap_tone_crossfade_weight(0.5) - 0.5) <= 1e-15)
+        #expect(quantap_tone_crossfade_weight(-1) == 0, "clamped below")
+        #expect(quantap_tone_crossfade_weight(2) == 1, "clamped above")
         var previous = -1.0
         for i in 0...100 {
             let t = Double(i) / 100
             let w = quantap_tone_crossfade_weight(t)
-            XCTAssertGreaterThanOrEqual(w, previous, "monotone")
-            XCTAssertEqual(w + quantap_tone_crossfade_weight(1 - t), 1, accuracy: 1e-15, "complementary")
+            #expect(w >= previous, "monotone")
+            #expect(abs((w + quantap_tone_crossfade_weight(1 - t)) - 1) <= 1e-15, "complementary")
             previous = w
         }
         // C¹ at both ends: slope → 0.
-        XCTAssertLessThan(quantap_tone_crossfade_weight(0.001) / 0.001, 0.01)
-        XCTAssertLessThan((1 - quantap_tone_crossfade_weight(0.999)) / 0.001, 0.01)
+        #expect(quantap_tone_crossfade_weight(0.001) / 0.001 < 0.01)
+        #expect((1 - quantap_tone_crossfade_weight(0.999)) / 0.001 < 0.01)
     }
 
-    func testColdAdoptIsImmediateAndGolden() {
+    @Test func coldAdoptIsImmediateAndGolden() {
         let eq = DSPParametricEQ(sampleRate: fs)
         let design = DSPToneDesign.make(curve: peak(), sampleRate: fs)
         eq.adopt(design: design)
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1")
-        XCTAssertEqual(eq.crossfadeCount, 0)
+        #expect(!(eq.hasPendingDesign))
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1")
+        #expect(eq.crossfadeCount == 0)
         let reference = DSPParametricEQ(sampleRate: fs, curve: peak())
         let input = sine(start: 0, frames: block)
         let got = run(eq, input)
         let want = run(reference, input)
-        XCTAssertEqual(maxAbsDelta(got.l, want.l), 0, accuracy: 1e-15)
-        XCTAssertEqual(maxAbsDelta(got.r, want.r), 0, accuracy: 1e-15)
-        XCTAssertNotEqual(maxAbsDelta(got.l, input.l), 0, "the peak did something")
+        #expect(abs(maxAbsDelta(got.l, want.l) - 0) <= 1e-15)
+        #expect(abs(maxAbsDelta(got.r, want.r) - 0) <= 1e-15)
+        #expect(maxAbsDelta(got.l, input.l) != 0, "the peak did something")
     }
 
-    func testWarmAdoptIsPendingThenCrossfadesAndSettlesOnTheReference() {
+    @Test func warmAdoptIsPendingThenCrossfadesAndSettlesOnTheReference() {
         let eq = DSPParametricEQ(sampleRate: fs)
         let reference = DSPParametricEQ(sampleRate: fs, curve: peak())
         var pos = 0
@@ -118,22 +118,22 @@ final class DSPToneCrossfadeTests: XCTestCase {
             pos += block
         }
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: fs))
-        XCTAssertTrue(eq.hasPendingDesign, "running audio: the design waits for the DSP thread")
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1", "label reports the target")
-        XCTAssertEqual(eq.curve, peak().clamped(sampleRate: fs))
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 6, accuracy: 0.35, "sketch reports the target")
+        #expect(eq.hasPendingDesign, "running audio: the design waits for the DSP thread")
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1", "label reports the target")
+        #expect(eq.curve == peak().clamped(sampleRate: fs))
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 6) <= 0.35, "sketch reports the target")
 
         let first = sine(start: pos, frames: block)
         let gotFirst = run(eq, first)
         let wantFirst = run(reference, first)
         pos += block
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertTrue(eq.isCrossfading, "2205-frame ramp outlives a 256-frame block")
-        XCTAssertEqual(eq.crossfadeCount, 1)
+        #expect(!(eq.hasPendingDesign))
+        #expect(eq.isCrossfading, "2205-frame ramp outlives a 256-frame block")
+        #expect(eq.crossfadeCount == 1)
         // Start of the ramp is the outgoing (dry) stage: first sample ≈ input.
-        XCTAssertEqual(gotFirst.l[0], first.l[0], accuracy: 1e-6)
-        XCTAssertNotEqual(maxAbsDelta(gotFirst.l, wantFirst.l), 0)
+        #expect(abs((gotFirst.l[0]) - (first.l[0])) <= 1e-6)
+        #expect(maxAbsDelta(gotFirst.l, wantFirst.l) != 0)
 
         let fadeBlocks = Int(quantap_tone_crossfade_frames(fs)) / block + 1
         var got = gotFirst
@@ -144,15 +144,15 @@ final class DSPToneCrossfadeTests: XCTestCase {
             want = run(reference, input)
             pos += block
         }
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1")
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1")
         // Primed from history: after the ramp the output is the reference EQ
         // that ran the peak from the start — not a zero-state restart.
-        XCTAssertEqual(maxAbsDelta(got.l, want.l), 0, accuracy: 1e-9)
-        XCTAssertEqual(maxAbsDelta(got.r, want.r), 0, accuracy: 1e-9)
+        #expect(abs(maxAbsDelta(got.l, want.l) - 0) <= 1e-9)
+        #expect(abs(maxAbsDelta(got.r, want.r) - 0) <= 1e-9)
     }
 
-    func testCrossfadeHasNoStepWhereAHardSwapWouldHaveOne() throws {
+    @Test func crossfadeHasNoStepWhereAHardSwapWouldHaveOne() throws {
         let eq = DSPParametricEQ(sampleRate: fs)
         var pos = 0
         for _ in 0..<8 {
@@ -177,28 +177,28 @@ final class DSPToneCrossfadeTests: XCTestCase {
             maxOutStep = max(maxOutStep, abs(output[i] - output[i - 1]))
             maxInStep = max(maxInStep, abs(input[i] - input[i - 1]))
         }
-        XCTAssertLessThanOrEqual(maxOutStep, maxInStep * 1.02 + 1e-9)
+        #expect(maxOutStep <= maxInStep * 1.02 + 1e-9)
         // And it did arrive at −12 dB.
         let tail = Array(output.suffix(block))
         let tailIn = Array(input.suffix(block))
-        let ratio = try XCTUnwrap(tail.map(abs).max()) / XCTUnwrap(tailIn.map(abs).max())
-        XCTAssertEqual(ratio, pow(10, -12.0 / 20), accuracy: 1e-6)
-        XCTAssertFalse(eq.isCrossfading)
+        let ratio = try #require(tail.map(abs).max()) / #require(tailIn.map(abs).max())
+        #expect(abs(ratio - pow(10, -12.0 / 20)) <= 1e-6)
+        #expect(!(eq.isCrossfading))
     }
 
-    func testSameCurveWhileWarmDoesNotStartACrossfade() {
+    @Test func sameCurveWhileWarmDoesNotStartACrossfade() {
         let eq = DSPParametricEQ(sampleRate: fs, curve: peak())
         run(eq, sine(start: 0, frames: block))
         let before = eq.adoptedDesignCount
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: fs))
-        XCTAssertEqual(eq.adoptedDesignCount, before + 1, "still counted as adopted")
-        XCTAssertFalse(eq.hasPendingDesign, "identical curve: nothing to fade to")
+        #expect(eq.adoptedDesignCount == before + 1, "still counted as adopted")
+        #expect(!(eq.hasPendingDesign), "identical curve: nothing to fade to")
         run(eq, sine(start: block, frames: block))
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.crossfadeCount, 0)
+        #expect(!(eq.isCrossfading))
+        #expect(eq.crossfadeCount == 0)
     }
 
-    func testLatestDesignWinsWhileAFadeIsRunning() {
+    @Test func latestDesignWinsWhileAFadeIsRunning() {
         let eq = DSPParametricEQ(sampleRate: fs)
         var pos = 0
         run(eq, sine(start: pos, frames: block))
@@ -206,107 +206,107 @@ final class DSPToneCrossfadeTests: XCTestCase {
         eq.adopt(design: DSPToneDesign.make(curve: peak(gain: 3), sampleRate: fs))
         run(eq, sine(start: pos, frames: block))
         pos += block
-        XCTAssertTrue(eq.isCrossfading)
+        #expect(eq.isCrossfading)
         // A second and third design arrive mid-fade: only the last survives.
         eq.adopt(design: DSPToneDesign.make(curve: peak(gain: 4), sampleRate: fs))
         eq.adopt(design: DSPToneDesign.make(curve: trim(-6), sampleRate: fs))
-        XCTAssertTrue(eq.hasPendingDesign)
-        XCTAssertEqual(eq.processKind, "trim", "target is the latest")
+        #expect(eq.hasPendingDesign)
+        #expect(eq.processKind == "trim", "target is the latest")
         run(eq, sine(start: pos, frames: block))
         pos += block
-        XCTAssertTrue(eq.isCrossfading, "the running fade is not interrupted")
-        XCTAssertEqual(eq.crossfadeCount, 1)
-        XCTAssertTrue(eq.hasPendingDesign)
+        #expect(eq.isCrossfading, "the running fade is not interrupted")
+        #expect(eq.crossfadeCount == 1)
+        #expect(eq.hasPendingDesign)
         let fadeBlocks = Int(quantap_tone_crossfade_frames(fs)) / block + 1
         for _ in 0..<fadeBlocks {
             run(eq, sine(start: pos, frames: block))
             pos += block
         }
         // Fade 1 finished on one of those blocks and fade 2 began on the next.
-        XCTAssertEqual(eq.crossfadeCount, 2)
-        XCTAssertFalse(eq.hasPendingDesign)
+        #expect(eq.crossfadeCount == 2)
+        #expect(!(eq.hasPendingDesign))
         for _ in 0..<fadeBlocks {
             run(eq, sine(start: pos, frames: block))
             pos += block
         }
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "trim")
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), -6, accuracy: 1e-9)
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "trim")
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - -6) <= 1e-9)
     }
 
-    func testResetLandsThePendingDesignAndGoesCold() {
+    @Test func resetLandsThePendingDesignAndGoesCold() {
         let eq = DSPParametricEQ(sampleRate: fs)
         run(eq, sine(start: 0, frames: block))
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: fs))
-        XCTAssertTrue(eq.hasPendingDesign)
+        #expect(eq.hasPendingDesign)
         eq.reset()
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1")
+        #expect(!(eq.hasPendingDesign))
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1")
         let reference = DSPParametricEQ(sampleRate: fs, curve: peak())
         let input = sine(start: 0, frames: block)
-        XCTAssertEqual(maxAbsDelta(run(eq, input).l, run(reference, input).l), 0, accuracy: 1e-15, "both zero-state")
-        XCTAssertEqual(eq.crossfadeCount, 0)
+        #expect(abs(maxAbsDelta(run(eq, input).l, run(reference, input).l) - 0) <= 1e-15, "both zero-state")
+        #expect(eq.crossfadeCount == 0)
         // Cold again: the next adopt is immediate.
         eq.reset()
         eq.adopt(design: DSPToneDesign.make(curve: trim(-3), sampleRate: fs))
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertEqual(eq.processKind, "trim")
+        #expect(!(eq.hasPendingDesign))
+        #expect(eq.processKind == "trim")
     }
 
-    func testResetMidFadeFinishesTheFade() {
+    @Test func resetMidFadeFinishesTheFade() {
         let eq = DSPParametricEQ(sampleRate: fs)
         run(eq, sine(start: 0, frames: block))
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: fs))
         run(eq, sine(start: block, frames: block))
-        XCTAssertTrue(eq.isCrossfading)
+        #expect(eq.isCrossfading)
         eq.reset()
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1")
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 6, accuracy: 0.35)
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1")
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 6) <= 0.35)
         // Another adopt after reset is immediate and the spare is not aliased
         // to current: a further warm adopt still fades cleanly.
         eq.adopt(design: DSPToneDesign.make(curve: trim(-6), sampleRate: fs))
-        XCTAssertFalse(eq.hasPendingDesign)
+        #expect(!(eq.hasPendingDesign))
         run(eq, sine(start: 0, frames: block))
         eq.adopt(design: DSPToneDesign.make(curve: peak(gain: 2), sampleRate: fs))
         run(eq, sine(start: block, frames: block))
-        XCTAssertTrue(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1")
+        #expect(eq.isCrossfading)
+        #expect(eq.processKind == "sos 1")
         let fadeBlocks = Int(quantap_tone_crossfade_frames(fs)) / block + 1
         var pos = 2 * block
         for _ in 0..<fadeBlocks {
             run(eq, sine(start: pos, frames: block))
             pos += block
         }
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 2, accuracy: 0.35)
+        #expect(!(eq.isCrossfading))
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 2) <= 0.35)
     }
 
-    func testRateMoveRedesignsTheTargetWithoutACrossfade() {
+    @Test func rateMoveRedesignsTheTargetWithoutACrossfade() {
         let eq = DSPParametricEQ(sampleRate: fs)
         run(eq, sine(start: 0, frames: block))
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: fs))
-        XCTAssertTrue(eq.hasPendingDesign)
+        #expect(eq.hasPendingDesign)
         eq.adoptSampleRate(96_000)
-        XCTAssertEqual(eq.designSampleRate, 96_000)
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.processKind, "sos 1", "pending curve moved with the rate")
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 6, accuracy: 0.35)
+        #expect(eq.designSampleRate == 96_000)
+        #expect(!(eq.hasPendingDesign))
+        #expect(!(eq.isCrossfading))
+        #expect(eq.processKind == "sos 1", "pending curve moved with the rate")
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 6) <= 0.35)
         eq.adopt(design: DSPToneDesign.make(curve: trim(-3), sampleRate: 96_000))
-        XCTAssertFalse(eq.hasPendingDesign)
+        #expect(!(eq.hasPendingDesign))
         run(eq, sine(start: 0, frames: block, rate: 96_000))
         eq.adopt(design: DSPToneDesign.make(curve: peak(), sampleRate: StreamFormat.cdRate))
-        XCTAssertTrue(eq.hasPendingDesign)
-        XCTAssertEqual(eq.curve, peak().clamped(sampleRate: 96_000))
+        #expect(eq.hasPendingDesign)
+        #expect(eq.curve == peak().clamped(sampleRate: 96_000))
         eq.adopt(curve: peak(gain: 1), sampleRate: StreamFormat.dvdRate)
-        XCTAssertEqual(eq.designSampleRate, StreamFormat.dvdRate)
-        XCTAssertFalse(eq.hasPendingDesign)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 1, accuracy: 0.35)
+        #expect(eq.designSampleRate == StreamFormat.dvdRate)
+        #expect(!(eq.hasPendingDesign))
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 1) <= 0.35)
     }
 
-    func testGraphicIncomingIsPrimedFromTheLastTapsMinusOneInputs() {
+    @Test func graphicIncomingIsPrimedFromTheLastTapsMinusOneInputs() {
         let eq = DSPParametricEQ(sampleRate: fs)
         let reference = DSPParametricEQ(sampleRate: fs, curve: graphic())
         var pos = 0
@@ -317,7 +317,7 @@ final class DSPToneCrossfadeTests: XCTestCase {
             pos += block
         }
         eq.adopt(design: DSPToneDesign.make(curve: graphic(), sampleRate: fs))
-        XCTAssertEqual(eq.processKind, "graphic 2048")
+        #expect(eq.processKind == "graphic 2048")
         let fadeBlocks = Int(quantap_tone_crossfade_frames(fs)) / block + 2
         var got = (l: [Double](), r: [Double]())
         var want = got
@@ -327,11 +327,11 @@ final class DSPToneCrossfadeTests: XCTestCase {
             want = run(reference, input)
             pos += block
         }
-        XCTAssertFalse(eq.isCrossfading)
-        XCTAssertEqual(eq.crossfadeCount, 1)
+        #expect(!(eq.isCrossfading))
+        #expect(eq.crossfadeCount == 1)
         // Primed EQ convolved taps-1 inputs as one FFT chunk vs blocked reference (~1e-13 delta).
-        XCTAssertEqual(maxAbsDelta(got.l, want.l), 0, accuracy: 1e-11)
-        XCTAssertEqual(maxAbsDelta(got.r, want.r), 0, accuracy: 1e-11)
-        XCTAssertEqual(eq.currentGraphicEngine, .fft, "live graphic path is the FFT engine")
+        #expect(abs(maxAbsDelta(got.l, want.l) - 0) <= 1e-11)
+        #expect(abs(maxAbsDelta(got.r, want.r) - 0) <= 1e-11)
+        #expect(eq.currentGraphicEngine == .fft, "live graphic path is the FFT engine")
     }
 }

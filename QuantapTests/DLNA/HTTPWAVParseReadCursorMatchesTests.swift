@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension HTTPWAVParseTests {
     /// Status line + headers from C++ `HTTPServeDoor` (extras sorted by key).
@@ -12,7 +12,7 @@ extension HTTPWAVParseTests {
         return String(decoding: buf.prefix(Int(max(written, 0))).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    func testResponseHeaderKeepsContentLengthForHEADAndSortsExtras() throws {
+    @Test func responseHeaderKeepsContentLengthForHEADAndSortsExtras() throws {
         let header = Self.header(
             status: 405,
             reason: "Method Not Allowed",
@@ -21,17 +21,17 @@ extension HTTPWAVParseTests {
             close: true,
             extra: ["Allow": QuantapCString.decode(quantap_http_serve_allow_header()), "Accept-Ranges": "none"]
         )
-        XCTAssertTrue(header.hasPrefix("HTTP/1.1 405 Method Not Allowed\r\n"), header)
-        XCTAssertTrue(header.contains("Content-Length: 0\r\n"), header)
-        XCTAssertTrue(header.contains("Connection: close\r\n"), header)
-        XCTAssertTrue(header.hasSuffix("\r\n\r\n"), header)
-        let accept = try XCTUnwrap(header.range(of: "Accept-Ranges:")?.lowerBound)
-        let allow = try XCTUnwrap(header.range(of: "Allow: GET, HEAD, POST\r\n")?.lowerBound)
-        XCTAssertLessThan(accept, allow, "extras are emitted in sorted order")
+        #expect(header.hasPrefix("HTTP/1.1 405 Method Not Allowed\r\n"), "\(header)")
+        #expect(header.contains("Content-Length: 0\r\n"), "\(header)")
+        #expect(header.contains("Connection: close\r\n"), "\(header)")
+        #expect(header.hasSuffix("\r\n\r\n"), "\(header)")
+        let accept = try #require(header.range(of: "Accept-Ranges:")?.lowerBound)
+        let allow = try #require(header.range(of: "Allow: GET, HEAD, POST\r\n")?.lowerBound)
+        #expect(accept < allow, "extras are emitted in sorted order")
 
         let keepAlive = Self.header(status: 200, reason: "OK", contentType: "text/xml", bodyCount: 1_234, close: false, extra: [:])
-        XCTAssertFalse(keepAlive.contains("Connection: close"))
-        XCTAssertTrue(keepAlive.contains("Content-Length: 1234\r\n"), "HEAD advertises the GET length")
+        #expect(!(keepAlive.contains("Connection: close")))
+        #expect(keepAlive.contains("Content-Length: 1234\r\n"), "HEAD advertises the GET length")
     }
 
     func http(
@@ -51,51 +51,6 @@ extension HTTPWAVParseTests {
         var data = Data(text.utf8)
         data.append(body)
         return data
-    }
-
-    func le16(_ value: UInt16) -> [UInt8] {
-        [UInt8(value & 0xFF), UInt8(value >> 8)]
-    }
-
-    func le32(_ value: UInt32) -> [UInt8] {
-        [
-            UInt8(value & 0xFF),
-            UInt8((value >> 8) & 0xFF),
-            UInt8((value >> 16) & 0xFF),
-            UInt8((value >> 24) & 0xFF),
-        ]
-    }
-
-    func chunk(_ id: String, _ payload: Data) -> Data {
-        var data = Data(id.utf8)
-        data.append(contentsOf: le32(UInt32(payload.count)))
-        data.append(payload)
-        if payload.count % 2 == 1 { data.append(0) }
-        return data
-    }
-
-    func riff(_ chunks: [Data]) -> Data {
-        var body = Data()
-        for chunk in chunks {
-            body.append(chunk)
-        }
-        var data = Data("RIFF".utf8)
-        data.append(contentsOf: le32(UInt32(4 + body.count)))
-        data.append(contentsOf: Data("WAVE".utf8))
-        data.append(body)
-        return data
-    }
-
-    func fmtPayload(channels: Int, rate: Int, depth: Int) -> Data {
-        var payload = Data()
-        payload.append(contentsOf: le16(1))
-        payload.append(contentsOf: le16(UInt16(channels)))
-        payload.append(contentsOf: le32(UInt32(rate)))
-        let bytesPerFrame = channels * max(depth / 8, 1)
-        payload.append(contentsOf: le32(UInt32(rate * bytesPerFrame)))
-        payload.append(contentsOf: le16(UInt16(bytesPerFrame)))
-        payload.append(contentsOf: le16(UInt16(depth)))
-        return payload
     }
 }
 

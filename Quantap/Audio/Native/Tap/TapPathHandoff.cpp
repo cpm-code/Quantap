@@ -3,6 +3,7 @@
 #include "QuantapTestHooks.h"
 #include "AudioDeadline.h"
 #include "AudioDeadlineShared.h"
+#include "AudioTimingAcc.hpp"
 #include "TapPathInternal.hpp"
 #include "GridHuntListen.h"
 
@@ -294,11 +295,15 @@ OSStatus quantapTapIOProc(
     HandoffIOScope ioScope(handoff);
     if (handoff->retired.load(std::memory_order_seq_cst) != 0) return noErr;
     const uint64_t t0 = quantap_now_ns();
+    quantap_signpost_tap_begin();
     struct TapIONote {
         QuantapTapHandoff* handoff = nullptr;
         const AudioBufferList* abl = nullptr;
         uint64_t t0 = 0;
-        ~TapIONote() { noteTapIO(handoff, abl, t0, quantap_now_ns()); }
+        ~TapIONote() {
+            quantap_signpost_tap_end();
+            noteTapIO(handoff, abl, t0, quantap_now_ns());
+        }
     } ioNote{handoff, inInputData, t0};
     TapSlot* slot = nullptr;
     for (int i = 0; i < kTapSlots; i++) {

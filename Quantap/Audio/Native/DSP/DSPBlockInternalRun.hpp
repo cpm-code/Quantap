@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioTimingAcc.hpp"
+#include "RTHandoff.hpp"
 
 #include <condition_variable>
 #include <memory>
@@ -110,7 +111,7 @@ struct QuantapDSPRun {
     /// Minimum unread frames retained on `ingressRing` as pre-roll (0 when fanout holds pre-roll).
     std::atomic<int> egressLeadFrames{0};
     std::atomic<int> packedCeiling{0};
-    std::atomic<float> peakL{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<float> peakL{0};
     std::atomic<float> peakR{0};
     std::atomic<float> peakHeldL{0};
     std::atomic<float> peakHeldR{0};
@@ -122,8 +123,8 @@ struct QuantapDSPRun {
         float r = 0;
     };
     MeterWindow meterWindows[kMeterWindowCap]{};
-    std::atomic<uint32_t> meterWrite{0};
-    std::atomic<uint32_t> meterRead{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> meterWrite{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> meterRead{0};
     std::atomic<uint32_t> meterEpoch{0};
     uint32_t meterSeenEpoch = 0;
     std::atomic<int> meterWindowsLive{0};
@@ -144,7 +145,7 @@ struct QuantapDSPRun {
     QuantapDSPBlock* block = nullptr;
     /// `seq_cst` Dekker pair with `compareBusy` so control never retires a compare block in use by the run thread.
     std::atomic<QuantapDSPBlock*> compare{nullptr};
-    std::atomic<int> compareBusy{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> compareBusy{0};
     QuantapWake compareIdle;
     std::atomic<int> compareWaiters{0};
     /// ABA guard so a new block allocated at a retired block's address still triggers reset.
@@ -241,6 +242,7 @@ void quantap_dsp_run_wait_readers(QuantapDSPRun* run);
 void dspRunQuiesceKick(QuantapDSPRun* run);
 void* runMain(void* arg);
 void dspRunApplyHandoffsRT(QuantapDSPRun* run, QuantapDSPBlock* b, bool didReset) QUANTAP_RT;
+int dspRunMeterPop(QuantapDSPRun* run, float* l, float* r);
 void dspRunClearMeterWindows(QuantapDSPRun* run);
 void dspRunAttachTones(QuantapDSPRun* run);
 void dspRunDetachTones(QuantapDSPRun* run);

@@ -19,8 +19,9 @@ void toneEQAdoptBlockFrames(QuantapToneEQ* eq, int blockFrames) {
     if (eq->blockHint == frames && eq->fadeL != nullptr && eq->fadeR != nullptr) {
         return;
     }
-    eq->fadeL = std::make_unique<double[]>(static_cast<size_t>(frames));
-    eq->fadeR = std::make_unique<double[]>(static_cast<size_t>(frames));
+    eq->fadeSlab = std::make_unique<double[]>(static_cast<size_t>(frames) * 2);
+    eq->fadeL = eq->fadeSlab.get();
+    eq->fadeR = eq->fadeSlab.get() + frames;
     eq->blockHint = frames;
 }
 
@@ -210,10 +211,10 @@ void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames)
         int n = remaining > scratch ? scratch : remaining;
         double* L = left + offset;
         double* R = right + offset;
-        memcpy(eq->fadeL.get(), L, (size_t)n * sizeof(double));
-        memcpy(eq->fadeR.get(), R, (size_t)n * sizeof(double));
+        memcpy(eq->fadeL, L, (size_t)n * sizeof(double));
+        memcpy(eq->fadeR, R, (size_t)n * sizeof(double));
         eq->current->process(L, R, n);
-        eq->incoming->process(eq->fadeL.get(), eq->fadeR.get(), n);
+        eq->incoming->process(eq->fadeL, eq->fadeR, n);
         int i = 0;
         while (i < n) {
             const int k = std::min(64, n - i);
@@ -221,8 +222,8 @@ void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames)
             for (int j = 0; j < k; ++j) {
                 w[j] = quantap_tone_crossfade_weight((double)(eq->fadePos + i + j + 1) / total);
             }
-            quantap::mix::lerp(L + i, L + i, eq->fadeL.get() + i, w, k);
-            quantap::mix::lerp(R + i, R + i, eq->fadeR.get() + i, w, k);
+            quantap::mix::lerp(L + i, L + i, eq->fadeL + i, w, k);
+            quantap::mix::lerp(R + i, R + i, eq->fadeR + i, w, k);
             i += k;
         }
         eq->fadePos += n;
@@ -300,10 +301,11 @@ QuantapToneEQ* quantap_tone_eq_create(double sampleRate, int useFFT) {
     auto eq = std::make_unique<QuantapToneEQ>();
     eq->sampleRate = sampleRate > 1 ? sampleRate : 1;
     eq->wantFFT = useFFT != 0;
-    eq->historyL = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
-    eq->historyR = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
-    eq->warmL = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
-    eq->warmR = std::make_unique<double[]>(static_cast<size_t>(kHistCap));
+    eq->histSlab = std::make_unique<double[]>(static_cast<size_t>(kHistCap) * 4);
+    eq->historyL = eq->histSlab.get();
+    eq->historyR = eq->historyL + kHistCap;
+    eq->warmL = eq->historyR + kHistCap;
+    eq->warmR = eq->warmL + kHistCap;
     toneEQAdoptBlockFrames(eq.get(), eq->blockHint);
     eq->restartHistory();
     QuantapToneBlob b = emptyBlob();

@@ -1,9 +1,9 @@
 import AudioToolbox
 @testable import Quantap
-import XCTest
+import Testing
 
-/// Shared feed helpers for TapSlidingGrid XCTest extensions (GridProveMask, TapPath mailbox).
-final class TapSlidingGridTests: XCTestCase {
+/// Shared feed helpers for TapSlidingGrid test extensions (GridProveMask, TapPath mailbox).
+struct TapSlidingGridTests {
     let window = Int(quantap_sliding_grid_window_frames())
 
     func f24(_ word: Int32) -> Float {
@@ -61,17 +61,17 @@ final class TapSlidingGridTests: XCTestCase {
         feedBlock(grid, samples: [Float](repeating: offUnitDyadicShapeBad, count: count), cadenceGood: cadenceGood)
     }
 
-    func testKeepProveReleaseUsesDyOnOnly() {
-        XCTAssertTrue(GridProveMask.mayReleaseKeep(state: .idle, kind: .keep), "armed keep is idle+keep (playing)")
-        XCTAssertTrue(GridProveMask.mayReleaseKeep(state: .proving, kind: .keep))
-        XCTAssertFalse(GridProveMask.mayReleaseKeep(state: .idle, kind: .none))
-        XCTAssertFalse(GridProveMask.mayReleaseKeep(state: .proving, kind: .scrub))
+    @Test func keepProveReleaseUsesDyOnOnly() {
+        #expect(GridProveMask.mayReleaseKeep(state: .idle, kind: .keep), "armed keep is idle+keep (playing)")
+        #expect(GridProveMask.mayReleaseKeep(state: .proving, kind: .keep))
+        #expect(!(GridProveMask.mayReleaseKeep(state: .idle, kind: .none)))
+        #expect(!(GridProveMask.mayReleaseKeep(state: .proving, kind: .scrub)))
     }
 
-    func testGaplessPreFenceArmSkipsGridReset() {
-        XCTAssertTrue(GridProveMask.maySkipGridResetOnArm(gaplessPreFence: true))
-        XCTAssertFalse(GridProveMask.maySkipGridResetOnArm(gaplessPreFence: false))
-        XCTAssertTrue(GridProveMask.mayUseGaplessPreFence(gaplessPreFence: true))
-        XCTAssertFalse(GridProveMask.mayUseGaplessPreFence(gaplessPreFence: false))
+    @Test func gaplessPreFenceArmSkipsGridReset() {
+        #expect(GridProveMask.maySkipGridResetOnArm(gaplessPreFence: true))
+        #expect(!(GridProveMask.maySkipGridResetOnArm(gaplessPreFence: false)))
+        #expect(GridProveMask.mayUseGaplessPreFence(gaplessPreFence: true))
+        #expect(!(GridProveMask.mayUseGaplessPreFence(gaplessPreFence: false)))
     }
 }

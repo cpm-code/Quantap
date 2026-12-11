@@ -1,31 +1,28 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPSettingsTests: XCTestCase {
-    func testStoredFieldsAreExactlyTheInterpolatorKnobs() {
-        XCTAssertEqual(
-            Mirror(reflecting: DSPSettings.default).children.compactMap(\.label),
-            [
-                "isUpsamplingEnabled",
-                "upsampleMultiplierMode",
-                "upsampleMultiplier",
-                "upsampleFilterLength",
-                "dspPhase",
-                "dspPassband",
-                "dspAllowImaging",
-                "dspSoloDelta",
-                "dspDither",
-                "advanced",
-                "limitCeiling",
-            ]
-        )
+struct DSPSettingsTests {
+    @Test func storedFieldsAreExactlyTheInterpolatorKnobs() {
+        #expect(Mirror(reflecting: DSPSettings.default).children.compactMap(\.label) == [
+            "isUpsamplingEnabled",
+            "upsampleMultiplierMode",
+            "upsampleMultiplier",
+            "upsampleFilterLength",
+            "dspPhase",
+            "dspPassband",
+            "dspAllowImaging",
+            "dspSoloDelta",
+            "dspDither",
+            "advanced",
+            "limitCeiling",
+        ])
         let labels = Set(Mirror(reflecting: DSPSettings.default).children.compactMap(\.label))
-        XCTAssertFalse(labels.contains("always24BitPipe"))
-        XCTAssertFalse(labels.contains("dspOutputBits"))
-        XCTAssertFalse(labels.contains("dspTone"))
+        #expect(!(labels.contains("always24BitPipe")))
+        #expect(!(labels.contains("dspOutputBits")))
+        #expect(!(labels.contains("dspTone")))
     }
 
-    func testDefaultMatchesMQTPresetAndRestoredNilKnobs() {
+    @Test func defaultMatchesMQTPresetAndRestoredNilKnobs() {
         let missing = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: nil,
             upsampleMultiplierMode: nil,
@@ -35,30 +32,30 @@ final class DSPSettingsTests: XCTestCase {
             dspAllowImaging: nil,
             dspSoloDelta: nil
         )
-        XCTAssertEqual(DSPSettings.default.knobs, missing)
-        XCTAssertEqual(DSPSettings.default.upsampleMultiplier, 1)
-        XCTAssertEqual(DSPSettings.default.limitCeiling, .default)
-        XCTAssertEqual(DSPSettings.default.clamped(), DSPSettings.default)
-        XCTAssertFalse(DSPSettings.default.isUpsamplingEnabled)
+        #expect(DSPSettings.default.knobs == missing)
+        #expect(DSPSettings.default.upsampleMultiplier == 1)
+        #expect(DSPSettings.default.limitCeiling == .default)
+        #expect(DSPSettings.default.clamped() == DSPSettings.default)
+        #expect(!(DSPSettings.default.isUpsamplingEnabled))
         var enabledDefault = DSPSettings.default
         enabledDefault.isUpsamplingEnabled = true
-        XCTAssertTrue(enabledDefault.matchesPreset(DSPUserConfig.defaultPreset))
-        XCTAssertEqual(DSPSettings.default.upsampleMultiplierMode, .auto)
-        XCTAssertEqual(DSPSettings.default.upsampleFilterLength, DSPSincKernel.TapLength.default)
-        XCTAssertEqual(DSPSettings.default.dspPhase, .hybridTransient)
-        XCTAssertEqual(DSPSettings.default.dspPassband, .brickWall)
-        XCTAssertFalse(DSPSettings.default.dspAllowImaging)
-        XCTAssertFalse(DSPSettings.default.dspSoloDelta)
-        XCTAssertEqual(DSPSettings.default.dspDither, .default)
-        XCTAssertEqual(DSPSettings.default.advanced.prototype, .kaiser)
-        XCTAssertEqual(DSPSettings.default.advanced.phaseMath, .soxLerp)
-        XCTAssertEqual(DSPSettings.default.advanced.hybridSplit, .hpss)
-        XCTAssertEqual(DSPSettings.default.advanced.convolve, .spectralMix)
-        XCTAssertNotEqual(DSPSettings.default.advanced, DSPAdvancedKnobs.default)
-        XCTAssertNotEqual(DSPSettings.default.upsampleMultiplier, DSPLive.defaultMultiplier)
+        #expect(enabledDefault.matchesPreset(DSPUserConfig.defaultPreset))
+        #expect(DSPSettings.default.upsampleMultiplierMode == .auto)
+        #expect(DSPSettings.default.upsampleFilterLength == DSPSincKernel.TapLength.default)
+        #expect(DSPSettings.default.dspPhase == .hybridTransient)
+        #expect(DSPSettings.default.dspPassband == .brickWall)
+        #expect(!(DSPSettings.default.dspAllowImaging))
+        #expect(!(DSPSettings.default.dspSoloDelta))
+        #expect(DSPSettings.default.dspDither == .default)
+        #expect(DSPSettings.default.advanced.prototype == .kaiser)
+        #expect(DSPSettings.default.advanced.phaseMath == .soxLerp)
+        #expect(DSPSettings.default.advanced.hybridSplit == .hpss)
+        #expect(DSPSettings.default.advanced.convolve == .spectralMix)
+        #expect(DSPSettings.default.advanced != DSPAdvancedKnobs.default)
+        #expect(DSPSettings.default.upsampleMultiplier != DSPLive.defaultMultiplier)
     }
 
-    func testInitFromKnobsPreservesAppliedLAndCeiling() {
+    @Test func initFromKnobsPreservesAppliedLAndCeiling() {
         let knobs = DSPPersistedKnobs(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: .times8,
@@ -76,35 +73,35 @@ final class DSPSettingsTests: XCTestCase {
             )
         )
         let settings = DSPSettings(knobs: knobs, upsampleMultiplier: 8, limitCeiling: .tight)
-        XCTAssertEqual(settings.knobs, knobs)
-        XCTAssertEqual(settings.upsampleMultiplier, 8)
-        XCTAssertEqual(settings.limitCeiling, .tight)
-        XCTAssertEqual(settings.clamped(), settings)
+        #expect(settings.knobs == knobs)
+        #expect(settings.upsampleMultiplier == 8)
+        #expect(settings.limitCeiling == .tight)
+        #expect(settings.clamped() == settings)
     }
 
-    func testClampedMultiplierModeStaysTypedAndInvalidLIsNotReResolved() {
+    @Test func clampedMultiplierModeStaysTypedAndInvalidLIsNotReResolved() {
         for mode in DSPMultiplierMode.allCases {
             var settings = DSPSettings.default
             settings.upsampleMultiplierMode = mode
-            XCTAssertEqual(settings.clamped().upsampleMultiplierMode, mode)
+            #expect(settings.clamped().upsampleMultiplierMode == mode)
         }
         for L in [1, 2, 3, 4, 8, 16, 32, Int.max] {
             var settings = DSPSettings.default
             settings.upsampleMultiplier = L
-            XCTAssertEqual(settings.clamped().upsampleMultiplier, L, "legal-or-odd L \(L) is not a caps resolve")
+            #expect(settings.clamped().upsampleMultiplier == L, "legal-or-odd L \(L) is not a caps resolve")
         }
         for L in [Int.min, -8, -1, 0] {
             var settings = DSPSettings.default
             settings.upsampleMultiplier = L
-            XCTAssertEqual(settings.clamped().upsampleMultiplier, 1, "\(L)")
+            #expect(settings.clamped().upsampleMultiplier == 1, "\(L)")
         }
     }
 
-    func testClampedTapLengthEveryAllowedAndEveryInvalidSnap() {
+    @Test func clampedTapLengthEveryAllowedAndEveryInvalidSnap() {
         for taps in DSPSincKernel.TapLength.allowed {
             var settings = DSPSettings.default
             settings.upsampleFilterLength = taps
-            XCTAssertEqual(settings.clamped().upsampleFilterLength, taps)
+            #expect(settings.clamped().upsampleFilterLength == taps)
         }
         let invalid: [(Int, Int)] = [
             (0, DSPSincKernel.TapLength.default),
@@ -119,11 +116,11 @@ final class DSPSettingsTests: XCTestCase {
         for (raw, want) in invalid {
             var settings = DSPSettings.default
             settings.upsampleFilterLength = raw
-            XCTAssertEqual(settings.clamped().upsampleFilterLength, want, "taps \(raw)")
+            #expect(settings.clamped().upsampleFilterLength == want, "taps \(raw)")
         }
     }
 
-    func testClampedConvolveAndSoloEveryPhaseAndStructure() {
+    @Test func clampedConvolveAndSoloEveryPhaseAndStructure() {
         var seenConvolve = Set<DSPConvolve>()
         var seenSoloTrue = false
         var seenSoloFalse = false
@@ -138,7 +135,7 @@ final class DSPSettingsTests: XCTestCase {
                         settings.dspSoloDelta = wantSolo
                         let next = settings.clamped()
                         let expectConv = DSPCompatible.clampConvolve(convolve, phase: phase)
-                        XCTAssertEqual(next.advanced.convolve, expectConv, "\(phase) \(convolve)")
+                        #expect(next.advanced.convolve == expectConv, "\(phase) \(convolve)")
                         seenConvolve.insert(next.advanced.convolve)
                         let expectSolo = DSPCompatible.clampSoloDelta(
                             wantSolo,
@@ -146,67 +143,60 @@ final class DSPSettingsTests: XCTestCase {
                             convolve: expectConv,
                             multiplier: settings.soloClampMultiplier
                         )
-                        XCTAssertEqual(next.dspSoloDelta, expectSolo, "\(phase) \(convolve) L=\(L) solo=\(wantSolo)")
+                        #expect(next.dspSoloDelta == expectSolo, "\(phase) \(convolve) L=\(L) solo=\(wantSolo)")
                         if expectSolo { seenSoloTrue = true } else { seenSoloFalse = true }
                     }
                 }
             }
         }
-        XCTAssertEqual(seenConvolve, Set(DSPConvolve.allCases))
-        XCTAssertTrue(seenSoloTrue)
-        XCTAssertTrue(seenSoloFalse)
-        XCTAssertEqual(DSPCompatible.clampConvolve(.halfband, phase: .hybridBands), .polyphase)
-        XCTAssertEqual(DSPCompatible.clampConvolve(.spectralMix, phase: .hybridTransient), .spectralMix)
-        XCTAssertEqual(DSPCompatible.clampConvolve(.bandwidthMix, phase: .minimum), .bandwidthMix)
+        #expect(seenConvolve == Set(DSPConvolve.allCases))
+        #expect(seenSoloTrue)
+        #expect(seenSoloFalse)
+        #expect(DSPCompatible.clampConvolve(.halfband, phase: .hybridBands) == .polyphase)
+        #expect(DSPCompatible.clampConvolve(.spectralMix, phase: .hybridTransient) == .spectralMix)
+        #expect(DSPCompatible.clampConvolve(.bandwidthMix, phase: .minimum) == .bandwidthMix)
     }
 
-    func testClampedCeilingEveryCaseAndNonFiniteRestore() {
+    @Test func clampedCeilingEveryCaseAndNonFiniteRestore() {
         for ceiling in DSPLimitCeiling.allCases {
             var settings = DSPSettings.default
             settings.limitCeiling = ceiling
-            XCTAssertEqual(settings.clamped().limitCeiling, ceiling)
-            XCTAssertEqual(
-                DSPSettings.fromRestore(
-                    knobs: DSPSettings.default.knobs,
-                    upsampleMultiplier: 1,
-                    ceilingDb: ceiling.db
-                ).limitCeiling,
-                ceiling
-            )
+            #expect(settings.clamped().limitCeiling == ceiling)
+            #expect(DSPSettings.fromRestore(
+                knobs: DSPSettings.default.knobs,
+                upsampleMultiplier: 1,
+                ceilingDb: ceiling.db
+            ).limitCeiling == ceiling)
         }
         let nonFinite: [Double?] = [
             nil, .nan, .infinity, -.infinity,
         ]
         for raw in nonFinite {
-            XCTAssertEqual(
-                DSPSettings.fromRestore(
-                    knobs: DSPSettings.default.knobs,
-                    upsampleMultiplier: 1,
-                    ceilingDb: raw
-                ).limitCeiling,
-                .default,
-                "\(String(describing: raw))"
-            )
+            #expect(DSPSettings.fromRestore(
+                knobs: DSPSettings.default.knobs,
+                upsampleMultiplier: 1,
+                ceilingDb: raw
+            ).limitCeiling == .default, "\(String(describing: raw))")
         }
-        XCTAssertEqual(DSPLimitCeiling.clamped(0), .tight)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-99), .dacMargin)
-        XCTAssertEqual(DSPLimitCeiling.clamped(99), .tight)
-        XCTAssertEqual(DSPLimitCeiling.allCases.count, 3)
+        #expect(DSPLimitCeiling.clamped(0) == .tight)
+        #expect(DSPLimitCeiling.clamped(-99) == .dacMargin)
+        #expect(DSPLimitCeiling.clamped(99) == .tight)
+        #expect(DSPLimitCeiling.allCases.count == 3)
         for other in DSPLimitCeiling.allCases where other != .standard {
             let mid = (DSPLimitCeiling.standard.db + other.db) / 2
-            XCTAssertEqual(DSPLimitCeiling.clamped(mid), .standard, "stored-db midpoint with \(other) keeps the default start")
+            #expect(DSPLimitCeiling.clamped(mid) == .standard, "stored-db midpoint with \(other) keeps the default start")
         }
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.2), .standard, "IEEE −0.2 vs −0.1/−0.3 is a tie — keep default")
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.075), .standard, "IEEE −0.075 vs −0.05/−0.1 is a tie — keep default")
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.06), .tight)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.25), .dacMargin)
+        #expect(DSPLimitCeiling.clamped(-0.2) == .standard, "IEEE −0.2 vs −0.1/−0.3 is a tie — keep default")
+        #expect(DSPLimitCeiling.clamped(-0.075) == .standard, "IEEE −0.075 vs −0.05/−0.1 is a tie — keep default")
+        #expect(DSPLimitCeiling.clamped(-0.06) == .tight)
+        #expect(DSPLimitCeiling.clamped(-0.25) == .dacMargin)
         let towardTight = (DSPLimitCeiling.standard.db + DSPLimitCeiling.tight.db) / 2 + 0.001
-        XCTAssertEqual(DSPLimitCeiling.clamped(towardTight), .tight)
+        #expect(DSPLimitCeiling.clamped(towardTight) == .tight)
         let towardDAC = (DSPLimitCeiling.standard.db + DSPLimitCeiling.dacMargin.db) / 2 - 0.001
-        XCTAssertEqual(DSPLimitCeiling.clamped(towardDAC), .dacMargin)
+        #expect(DSPLimitCeiling.clamped(towardDAC) == .dacMargin)
     }
 
-    func testFromRestoreClampsLAndTapsTogether() {
+    @Test func fromRestoreClampsLAndTapsTogether() {
         let dirty = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 1,
@@ -218,20 +208,20 @@ final class DSPSettingsTests: XCTestCase {
             dspConvolveRaw: "halfband"
         )
         let settings = DSPSettings.fromRestore(knobs: dirty, upsampleMultiplier: 0, ceilingDb: .nan)
-        XCTAssertTrue(settings.isUpsamplingEnabled)
-        XCTAssertEqual(settings.upsampleMultiplierMode, .auto)
-        XCTAssertEqual(settings.upsampleFilterLength, DSPSincKernel.TapLength.k1M)
-        XCTAssertEqual(settings.dspPhase, .hybridBands)
-        XCTAssertEqual(settings.advanced.convolve, .polyphase)
-        XCTAssertTrue(settings.dspSoloDelta, "hybridBands is dual-path — solo stays")
-        XCTAssertEqual(settings.upsampleMultiplier, 1)
-        XCTAssertEqual(settings.limitCeiling, .default)
-        XCTAssertEqual(settings.dspDither, .default, "restore mapping ignores stored dither")
-        XCTAssertEqual(settings.soloClampMultiplier, DSPLive.defaultMultiplier)
+        #expect(settings.isUpsamplingEnabled)
+        #expect(settings.upsampleMultiplierMode == .auto)
+        #expect(settings.upsampleFilterLength == DSPSincKernel.TapLength.k1M)
+        #expect(settings.dspPhase == .hybridBands)
+        #expect(settings.advanced.convolve == .polyphase)
+        #expect(settings.dspSoloDelta, "hybridBands is dual-path — solo stays")
+        #expect(settings.upsampleMultiplier == 1)
+        #expect(settings.limitCeiling == .default)
+        #expect(settings.dspDither == .default, "restore mapping ignores stored dither")
+        #expect(settings.soloClampMultiplier == DSPLive.defaultMultiplier)
     }
 
     @MainActor
-    func testFromRestoreKeepsBandwidthMixSoloWhenAppliedLIsStillOne() {
+    @Test func fromRestoreKeepsBandwidthMixSoloWhenAppliedLIsStillOne() {
         let knobs = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 0,
@@ -242,33 +232,30 @@ final class DSPSettingsTests: XCTestCase {
             dspSoloDelta: true,
             dspConvolveRaw: "bandwidthMix"
         )
-        XCTAssertEqual(knobs.upsampleMultiplierMode, .auto)
-        XCTAssertEqual(knobs.advanced.convolve, .bandwidthMix)
-        XCTAssertTrue(knobs.dspSoloDelta, "restored solo uses Auto design L=4")
-        XCTAssertFalse(
-            DSPCompatible.clampSoloDelta(
-                true,
-                phase: .minimum,
-                convolve: .bandwidthMix,
-                multiplier: 1
-            ),
-            "applied L=1 would drop bandwidth-mix solo — restore must not"
-        )
+        #expect(knobs.upsampleMultiplierMode == .auto)
+        #expect(knobs.advanced.convolve == .bandwidthMix)
+        #expect(knobs.dspSoloDelta, "restored solo uses Auto design L=4")
+        #expect(!(DSPCompatible.clampSoloDelta(
+            true,
+            phase: .minimum,
+            convolve: .bandwidthMix,
+            multiplier: 1
+        )), "applied L=1 would drop bandwidth-mix solo — restore must not")
         let settings = DSPSettings.fromRestore(knobs: knobs, upsampleMultiplier: 1, ceilingDb: nil)
-        XCTAssertEqual(settings.upsampleMultiplier, 1)
-        XCTAssertTrue(settings.dspSoloDelta)
-        XCTAssertEqual(settings.soloClampMultiplier, DSPLive.defaultMultiplier)
-        XCTAssertEqual(settings.advanced.convolve, .bandwidthMix)
+        #expect(settings.upsampleMultiplier == 1)
+        #expect(settings.dspSoloDelta)
+        #expect(settings.soloClampMultiplier == DSPLive.defaultMultiplier)
+        #expect(settings.advanced.convolve == .bandwidthMix)
 
         let session = StreamSession(preview: .idle)
         session.applyDSPSettings(settings)
-        XCTAssertTrue(session.dsp.dspSoloDelta)
-        XCTAssertEqual(session.dsp.upsampleMultiplier, 1)
-        XCTAssertEqual(session.dsp.dspConvolve, .bandwidthMix)
+        #expect(session.dsp.dspSoloDelta)
+        #expect(session.dsp.upsampleMultiplier == 1)
+        #expect(session.dsp.dspConvolve == .bandwidthMix)
     }
 
-    func testSoloClampMultiplierUsesDesignLBelowLiveMinimumAndLiveLAtOrAbove() {
-        XCTAssertEqual(DSPEnableGate.minLiveMultiplier, 2)
+    @Test func soloClampMultiplierUsesDesignLBelowLiveMinimumAndLiveLAtOrAbove() {
+        #expect(DSPEnableGate.minLiveMultiplier == 2)
         for mode in DSPMultiplierMode.allCases {
             var settings = DSPSettings.default
             settings.upsampleMultiplierMode = mode
@@ -277,22 +264,22 @@ final class DSPSettingsTests: XCTestCase {
             settings.dspSoloDelta = true
             for L in [Int.min, -1, 0, 1] {
                 settings.upsampleMultiplier = L
-                XCTAssertEqual(settings.soloClampMultiplier, mode.designMultiplier, "\(mode) L=\(L)")
-                XCTAssertTrue(settings.clamped().dspSoloDelta, "\(mode) L=\(L) bandwidth-mix picker solo")
+                #expect(settings.soloClampMultiplier == mode.designMultiplier, "\(mode) L=\(L)")
+                #expect(settings.clamped().dspSoloDelta, "\(mode) L=\(L) bandwidth-mix picker solo")
             }
             for L in DSPLive.allowedMultipliers {
                 settings.upsampleMultiplier = L
-                XCTAssertEqual(settings.soloClampMultiplier, L, "\(mode) L=\(L)")
-                XCTAssertTrue(settings.clamped().dspSoloDelta, "\(mode) live L=\(L)")
+                #expect(settings.soloClampMultiplier == L, "\(mode) L=\(L)")
+                #expect(settings.clamped().dspSoloDelta, "\(mode) live L=\(L)")
             }
             for L in [3, 5, 7, 32, Int.max] {
                 settings.upsampleMultiplier = L
-                XCTAssertEqual(settings.soloClampMultiplier, L, "\(mode) odd/unlisted live L=\(L) is the interpolator that will run")
+                #expect(settings.soloClampMultiplier == L, "\(mode) odd/unlisted live L=\(L) is the interpolator that will run")
             }
             settings.dspPhase = .gaussian
             settings.advanced.convolve = .polyphase
             settings.upsampleMultiplier = 1
-            XCTAssertFalse(settings.clamped().dspSoloDelta, "\(mode) single-path still clamps solo off")
+            #expect(!(settings.clamped().dspSoloDelta), "\(mode) single-path still clamps solo off")
         }
     }
 }

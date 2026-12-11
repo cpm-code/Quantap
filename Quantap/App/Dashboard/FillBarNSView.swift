@@ -26,21 +26,33 @@ enum FillBarMesh {
         bounds: CGSize,
         scale: Double
     ) -> [VUMeterGPUVertex] {
-        let cLanes = lanes.map { lane in
-            QuantapFillBarLane(
-                fill: lane.fill, peak: lane.peak, showWait: lane.showWait ? 1 : 0,
-                fillColor: meterColor(lane.fillColor), waitColor: meterColor(lane.waitColor), marker: meterColor(lane.marker)
-            )
-        }
         var verts = [VUMeterGPUVertex](
             repeating: VUMeterGPUVertex(),
             count: Int(quantapFillBarVerticesPerLane) * lanes.count
         )
-        let count = verts.withUnsafeMutableBufferPointer { buf in
-            Int(quantap_fill_bar_build(
-                cLanes, Int32(cLanes.count), Double(bounds.width), Double(bounds.height), scale,
-                buf.baseAddress, Int32(buf.count)
-            ))
+        let count = withUnsafeTemporaryAllocation(of: QuantapFillBarLane.self, capacity: lanes.count) { cLanes in
+            for i in lanes.indices {
+                let lane = lanes[i]
+                cLanes[i] = QuantapFillBarLane(
+                    fill: lane.fill,
+                    peak: lane.peak,
+                    showWait: lane.showWait ? 1 : 0,
+                    fillColor: meterColor(lane.fillColor),
+                    waitColor: meterColor(lane.waitColor),
+                    marker: meterColor(lane.marker)
+                )
+            }
+            return verts.withUnsafeMutableBufferPointer { buf in
+                Int(quantap_fill_bar_build(
+                    cLanes.baseAddress,
+                    Int32(lanes.count),
+                    Double(bounds.width),
+                    Double(bounds.height),
+                    scale,
+                    buf.baseAddress,
+                    Int32(buf.count)
+                ))
+            }
         }
         verts.removeSubrange(count...)
         return verts

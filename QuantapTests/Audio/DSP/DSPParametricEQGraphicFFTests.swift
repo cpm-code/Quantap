@@ -1,35 +1,35 @@
 import Accelerate
 import CoreGraphics
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPParametricEQTests {
-    func testGraphicFFTContract() {
+    @Test func graphicFFTContract() {
         let ir = Self.graphicKernel(taps: 2_048, seed: 3)
         let g = ir.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, 2_048, 4_096) }
-        XCTAssertNotNil(g)
+        #expect(g != nil)
         defer { quantap_dsp_tone_graphic_fft_destroy(g) }
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_taps(g), 2_048)
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_block_frames(g), 4_096)
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_size(g), 8_192, "next power of two ≥ 4096 + 2047")
+        #expect(quantap_dsp_tone_graphic_fft_taps(g) == 2_048)
+        #expect(quantap_dsp_tone_graphic_fft_block_frames(g) == 4_096)
+        #expect(quantap_dsp_tone_graphic_fft_size(g) == 8_192, "next power of two ≥ 4096 + 2047")
         let small = ir.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, 2_048, 64) }
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_size(small), 4_096, "64 + 2047 → 4096")
+        #expect(quantap_dsp_tone_graphic_fft_size(small) == 4_096, "64 + 2047 → 4096")
         quantap_dsp_tone_graphic_fft_destroy(small)
         let one = [1.0].withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, 1, 4_096) }
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_size(one), 4_096)
+        #expect(quantap_dsp_tone_graphic_fft_size(one) == 4_096)
         quantap_dsp_tone_graphic_fft_destroy(one)
 
         ir.withUnsafeBufferPointer { irBuf in
-            XCTAssertNil(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, 0, 4_096))
-            XCTAssertNil(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, -3, 4_096))
-            XCTAssertNil(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, 2_048, 0))
-            XCTAssertNotEqual(quantap_dsp_tone_graphic_fft_load(g, irBuf.baseAddress!, 2_048), 0, "same tap count reloads in place")
-            XCTAssertEqual(quantap_dsp_tone_graphic_fft_load(g, irBuf.baseAddress!, 2_047), 0, "other tap count is refused")
-            XCTAssertEqual(quantap_dsp_tone_graphic_fft_load(nil, irBuf.baseAddress!, 2_048), 0)
+            #expect(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, 0, 4_096) == nil)
+            #expect(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, -3, 4_096) == nil)
+            #expect(quantap_dsp_tone_graphic_fft_create(irBuf.baseAddress!, 2_048, 0) == nil)
+            #expect(quantap_dsp_tone_graphic_fft_load(g, irBuf.baseAddress!, 2_048) != 0, "same tap count reloads in place")
+            #expect(quantap_dsp_tone_graphic_fft_load(g, irBuf.baseAddress!, 2_047) == 0, "other tap count is refused")
+            #expect(quantap_dsp_tone_graphic_fft_load(nil, irBuf.baseAddress!, 2_048) == 0)
         }
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_taps(nil), 0)
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_block_frames(nil), 0)
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_size(nil), 0)
+        #expect(quantap_dsp_tone_graphic_fft_taps(nil) == 0)
+        #expect(quantap_dsp_tone_graphic_fft_block_frames(nil) == 0)
+        #expect(quantap_dsp_tone_graphic_fft_size(nil) == 0)
         quantap_dsp_tone_graphic_fft_reset(nil)
         quantap_dsp_tone_graphic_fft_destroy(nil)
 
@@ -49,7 +49,7 @@ extension DSPParametricEQTests {
                 quantap_dsp_tone_graphic_fft_process(g, lp.baseAddress!, rp.baseAddress!, 64)
             }
         }
-        XCTAssertGreaterThan(abs(impulseL[1] - ir[1]), 1e-6, "tail of the loud block still rings")
+        #expect(abs(impulseL[1] - ir[1]) > 1e-6, "tail of the loud block still rings")
 
         quantap_dsp_tone_graphic_fft_reset(g)
         var coldL = [Double](repeating: 0, count: 64)
@@ -62,12 +62,12 @@ extension DSPParametricEQTests {
             }
         }
         for i in 0..<64 {
-            XCTAssertEqual(coldL[i], ir[i], accuracy: 1e-12, "L[\(i)]")
-            XCTAssertEqual(coldR[i], ir[i], accuracy: 1e-12, "R[\(i)]")
+            #expect(abs(coldL[i] - ir[i]) <= 1e-12, "L[\(i)]")
+            #expect(abs(coldR[i] - ir[i]) <= 1e-12, "R[\(i)]")
         }
 
         let halfIR = ir.map { $0 * 0.5 }
-        XCTAssertNotEqual(halfIR.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_load(g, $0.baseAddress!, 2_048) }, 0)
+        #expect(halfIR.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_load(g, $0.baseAddress!, 2_048) } != 0)
         quantap_dsp_tone_graphic_fft_reset(g)
         var reloadL = [Double](repeating: 0, count: 64)
         var reloadR = reloadL
@@ -79,8 +79,8 @@ extension DSPParametricEQTests {
             }
         }
         for i in 0..<64 {
-            XCTAssertEqual(reloadL[i], halfIR[i], accuracy: 1e-12, "L[\(i)]")
-            XCTAssertEqual(reloadR[i], halfIR[i], accuracy: 1e-12, "R[\(i)]")
+            #expect(abs(reloadL[i] - halfIR[i]) <= 1e-12, "L[\(i)]")
+            #expect(abs(reloadR[i] - halfIR[i]) <= 1e-12, "R[\(i)]")
         }
 
         var keep = [Double](repeating: 0.5, count: 8)
@@ -88,78 +88,71 @@ extension DSPParametricEQTests {
             quantap_dsp_tone_graphic_fft_process(g, kp.baseAddress!, kp.baseAddress!, 0)
             quantap_dsp_tone_graphic_fft_process(nil, kp.baseAddress!, kp.baseAddress!, 8)
         }
-        XCTAssertEqual(keep, [Double](repeating: 0.5, count: 8))
+        #expect(keep == [Double](repeating: 0.5, count: 8))
     }
 
-    func testLoopPressureIgnoresStartupThenFlagsOverflow() {
-        XCTAssertFalse(quantap_dsp_loop_pressure_is_pressed(1.2, 3, 4, 1, 0.1, 1.9, 2) != 0, "First DSP blocks / FIR fill")
-        XCTAssertTrue(quantap_dsp_loop_pressure_is_pressed(0.2, 20, 1, 1, 0.2, 0.1, 2) != 0)
-        XCTAssertFalse(
-            quantap_dsp_loop_pressure_is_pressed(
-                0.45,
-                40,
-                54,
-                1,
-                8,
-                0.1,
-                8
-            ) != 0,
-            "Stale design-time DSP-in drops must not orange a 45% session"
-        )
-        XCTAssertTrue(quantap_dsp_loop_pressure_is_pressed(0.9, 20, 0, 0, 0, 0.1, 2) != 0)
-        XCTAssertTrue(quantap_dsp_loop_pressure_is_pressed(0.2, 20, 0, 0, 0, 1.4, 2) != 0, "DSP-in filling toward the cap")
-        XCTAssertFalse(quantap_dsp_loop_pressure_is_pressed(0.4, 40, 0, 0, 0, 0.2, 2) != 0)
+    @Test func loopPressureIgnoresStartupThenFlagsOverflow() {
+        #expect(!(quantap_dsp_loop_pressure_is_pressed(1.2, 3, 4, 1, 0.1, 1.9, 2) != 0), "First DSP blocks / FIR fill")
+        #expect(quantap_dsp_loop_pressure_is_pressed(0.2, 20, 1, 1, 0.2, 0.1, 2) != 0)
+        #expect(!(quantap_dsp_loop_pressure_is_pressed(
+            0.45,
+            40,
+            54,
+            1,
+            8,
+            0.1,
+            8
+        ) != 0), "Stale design-time DSP-in drops must not orange a 45% session")
+        #expect(quantap_dsp_loop_pressure_is_pressed(0.9, 20, 0, 0, 0, 0.1, 2) != 0)
+        #expect(quantap_dsp_loop_pressure_is_pressed(0.2, 20, 0, 0, 0, 1.4, 2) != 0, "DSP-in filling toward the cap")
+        #expect(!(quantap_dsp_loop_pressure_is_pressed(0.4, 40, 0, 0, 0, 0.2, 2) != 0))
     }
 
-    func testStarveGapIgnoresPollStartupAndHealthyRefill() {
+    @Test func starveGapIgnoresPollStartupAndHealthyRefill() {
         let budget = DSPLive.blockBudgetNs(tapRate: StreamFormat.cdRate, blockFrames: 4_096)
-        XCTAssertEqual(budget / 1_000_000, 92.88, accuracy: 0.05)
+        #expect(abs((budget / 1_000_000) - 92.88) <= 0.05)
         var health = DSPLoopHealth()
         health.running = true
         health.blocks = 40
-        XCTAssertEqual(health.overloadLabel, "in budget", "Poll ticks must not appear as wait")
+        #expect(health.overloadLabel == "in budget", "Poll ticks must not appear as wait")
         health.overBudgetBlocks = 111
         health.overflowDrops = 54
-        XCTAssertEqual(health.overloadLabel, "over budget 111 blocks · DSP-in drop 54")
+        #expect(health.overloadLabel == "over budget 111 blocks · DSP-in drop 54")
         health.starvedBlocks = 2
-        XCTAssertEqual(health.overloadLabel, "over budget 111 blocks · DSP-in drop 54 · wait 2 blocks")
+        #expect(health.overloadLabel == "over budget 111 blocks · DSP-in drop 54 · wait 2 blocks")
     }
 
-    func testLoopLoadWarnIgnoresHoldSpikeAndLatchesOnEMA() {
+    @Test func loopLoadWarnIgnoresHoldSpikeAndLatchesOnEMA() {
         let budget = DSPLive.blockBudgetNs(tapRate: StreamFormat.cdRate)
         let liveNs = UInt64(budget * 0.40)
         let holdNs = UInt64(budget * 0.60)
-        XCTAssertEqual(DSPLoopLoadWarn.liveUsage(totalNs: liveNs &+ holdNs, holdNs: holdNs, budgetNs: budget), 0.40, accuracy: 0.02)
-        XCTAssertGreaterThan(
-            min(Double(liveNs &+ holdNs) / budget, 16),
-            DSPLoopLoadWarn.fireAt,
-            "Hold-inclusive usage is the Session spam case"
-        )
+        #expect(abs((DSPLoopLoadWarn.liveUsage(totalNs: liveNs &+ holdNs, holdNs: holdNs, budgetNs: budget)) - 0.40) <= 0.02)
+        #expect(min(Double(liveNs &+ holdNs) / budget, 16) > DSPLoopLoadWarn.fireAt, "Hold-inclusive usage is the Session spam case")
 
         var fire = false
         var warned = false
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.45, blocks: 20, warned: false)
-        XCTAssertFalse(fire, "Hold-only spike must not log when EMA is the live path")
-        XCTAssertFalse(warned)
+        #expect(!fire, "Hold-only spike must not log when EMA is the live path")
+        #expect(!warned)
 
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 3, warned: false)
-        XCTAssertFalse(fire, "FIR fill")
+        #expect(!fire, "FIR fill")
 
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 20, warned: false)
-        XCTAssertTrue(fire)
-        XCTAssertTrue(warned)
+        #expect(fire)
+        #expect(warned)
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 21, warned: warned)
-        XCTAssertFalse(fire, "latched")
+        #expect(!fire, "latched")
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.40, blocks: 22, warned: warned)
-        XCTAssertFalse(fire)
-        XCTAssertFalse(warned)
+        #expect(!fire)
+        #expect(!warned)
         (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 23, warned: warned)
-        XCTAssertTrue(fire)
+        #expect(fire)
     }
 }
 
 extension DSPParametricEQTests {
-    func testToneABBypassKeepsSOSOnContinuousSine() {
+    @Test func toneABBypassKeepsSOSOnContinuousSine() {
         guard let always = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
@@ -173,7 +166,8 @@ extension DSPParametricEQTests {
             sampleRate: StreamFormat.cdRate,
             blockFrames: 256
         ) else {
-            return XCTFail("pipeline")
+            Issue.record("pipeline")
+            return
         }
         var curve = DSPToneCurve.default
         curve.on = true
@@ -210,11 +204,11 @@ extension DSPParametricEQTests {
                 }
             }
         }
-        XCTAssertEqual(toneAB[20], toneAlways[20], accuracy: 1e-5)
-        XCTAssertEqual(toneAB[40], toneAlways[40], accuracy: 1e-5)
+        #expect(abs(toneAB[20] - toneAlways[20]) <= 1e-5)
+        #expect(abs(toneAB[40] - toneAlways[40]) <= 1e-5)
     }
 
-    func testGraphicVdspMatchesScalar() {
+    @Test func graphicVdspMatchesScalar() {
         let taps = 64
         var ir = [Double](repeating: 0, count: taps)
         ir[0] = 1
@@ -288,8 +282,8 @@ extension DSPParametricEQTests {
             }
         }
         for i in 0..<frames {
-            XCTAssertEqual(convL[i], scalarL[i], accuracy: 1e-9, "L[\(i)]")
-            XCTAssertEqual(convR[i], scalarR[i], accuracy: 1e-9, "R[\(i)]")
+            #expect(abs(convL[i] - scalarL[i]) <= 1e-9, "L[\(i)]")
+            #expect(abs(convR[i] - scalarR[i]) <= 1e-9, "R[\(i)]")
         }
     }
 
@@ -355,7 +349,7 @@ extension DSPParametricEQTests {
         var outL = srcL
         var outR = srcR
         let g = ir.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, Int32(taps), Int32(block)) }
-        XCTAssertNotNil(g)
+        #expect(g != nil)
         defer { quantap_dsp_tone_graphic_fft_destroy(g) }
         var pos = 0
         var index = 0
@@ -376,7 +370,7 @@ extension DSPParametricEQTests {
         return worst
     }
 
-    func testGraphicFFTMatchesScalarAcrossEveryChunkPattern() {
+    @Test func graphicFFTMatchesScalarAcrossEveryChunkPattern() {
         let cases: [(taps: Int, block: Int, chunks: [Int], total: Int)] = [
             (2_048, 4_096, [4_096], 4_096 * 6),
             (2_048, 4_096, [7, 100, 2_047, 2_048, 4_096, 1], 30_000),
@@ -389,11 +383,11 @@ extension DSPParametricEQTests {
         ]
         for c in cases {
             let worst = Self.fftGraphicWorstDelta(taps: c.taps, block: c.block, chunks: c.chunks, total: c.total)
-            XCTAssertLessThan(worst, 1e-9, "taps \(c.taps) block \(c.block) chunks \(c.chunks)")
+            #expect(worst < 1e-9, "taps \(c.taps) block \(c.block) chunks \(c.chunks)")
         }
     }
 
-    func testGraphicFFTSingleTapIsAGain() {
+    @Test func graphicFFTSingleTapIsAGain() {
         let ir = [0.37]
         let g = ir.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, 1, 4_096) }
         defer { quantap_dsp_tone_graphic_fft_destroy(g) }
@@ -409,8 +403,8 @@ extension DSPParametricEQTests {
                 quantap_dsp_tone_graphic_fft_process(g, lp.baseAddress!, rp.baseAddress!, 5_000)
             }
         }
-        XCTAssertEqual(l, expectL)
-        XCTAssertEqual(r, expectR)
-        XCTAssertEqual(quantap_dsp_tone_graphic_fft_taps(g), 1)
+        #expect(l == expectL)
+        #expect(r == expectR)
+        #expect(quantap_dsp_tone_graphic_fft_taps(g) == 1)
     }
 }

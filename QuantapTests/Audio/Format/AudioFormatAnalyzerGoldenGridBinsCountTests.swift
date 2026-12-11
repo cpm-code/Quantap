@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension AudioFormatAnalyzerGoldenTests {
-    func testGridBinsCountLocksTailLengthsOnTheCycle() {
+    @Test func gridBinsCountLocksTailLengthsOnTheCycle() {
         // Body of 8 plus a scalar tail. Counts are the exclusive-edge cycle, not a second walk.
         let expect: [(Int, Int, Int, Int, Int, Int)] = [
             (0, 0, 0, 0, 0, 0),
@@ -35,7 +35,7 @@ extension AudioFormatAnalyzerGoldenTests {
         }
     }
 
-    func testGridBinsCountUnalignedPointerLocksTheCycle() {
+    @Test func gridBinsCountUnalignedPointerLocksTheCycle() {
         var padded = [Float](repeating: 0, count: 65)
         let edges: [Float] = [
             0,
@@ -58,16 +58,16 @@ extension AudioFormatAnalyzerGoldenTests {
                 AudioFormatAnalyzer.residualUnitDyadic25Hi,
                 AudioFormatAnalyzer.minHalfResidual
             )
-            XCTAssertEqual(bins.hit, Int(raw.hit))
-            XCTAssertEqual(bins.quarter, Int(raw.quarter))
-            XCTAssertEqual(bins.unitDyadic25, Int(raw.unitDyadic25))
-            XCTAssertEqual(bins.messy, Int(raw.messy))
-            XCTAssertEqual(bins.half, Int(raw.half))
-            XCTAssertEqual(bins, AudioFormatAnalyzer.GridResidualBins(hit: 13, quarter: 13, unitDyadic25: 13, messy: 13, half: 12))
+            #expect(bins.hit == Int(raw.hit))
+            #expect(bins.quarter == Int(raw.quarter))
+            #expect(bins.unitDyadic25 == Int(raw.unitDyadic25))
+            #expect(bins.messy == Int(raw.messy))
+            #expect(bins.half == Int(raw.half))
+            #expect(bins == AudioFormatAnalyzer.GridResidualBins(hit: 13, quarter: 13, unitDyadic25: 13, messy: 13, half: 12))
         }
     }
 
-    func testProbeRatesMatchGridBinsOnCycleResidual() {
+    @Test func probeRatesMatchGridBinsOnCycleResidual() {
         let n = 1_000
         var residual = [Float](repeating: 0, count: n)
         for i in 0..<n {
@@ -92,82 +92,74 @@ extension AudioFormatAnalyzerGoldenTests {
                 AudioFormatAnalyzer.minHalfResidual
             )
         }
-        XCTAssertEqual(bins.hit, Int(raw.hit))
-        XCTAssertEqual(bins, AudioFormatAnalyzer.GridResidualBins(
+        #expect(bins.hit == Int(raw.hit))
+        #expect(bins == AudioFormatAnalyzer.GridResidualBins(
             hit: 200, quarter: 200, unitDyadic25: 200, messy: 200, half: 200
         ))
         let rate = Float(n)
-        XCTAssertEqual(Float(bins.hit) / rate, 0.2)
-        XCTAssertEqual(Float(bins.quarter) / rate, 0.2)
-        XCTAssertEqual(Float(bins.unitDyadic25) / rate, 0.2)
-        XCTAssertEqual(Float(bins.messy) / rate, 0.2)
-        XCTAssertEqual(Float(bins.half) / rate, 0.2)
+        #expect(Float(bins.hit) / rate == 0.2)
+        #expect(Float(bins.quarter) / rate == 0.2)
+        #expect(Float(bins.unitDyadic25) / rate == 0.2)
+        #expect(Float(bins.messy) / rate == 0.2)
+        #expect(Float(bins.half) / rate == 0.2)
     }
 
     /// One audible messy-band residual in an otherwise exact stretch.
     /// The window mean stays under 0.12 and the messy fraction under 8%, which must not report depth on-grid while slide is Off.
-    func testSoftResidualCannotBeSlideOffAndDepthOnGrid() {
+    @Test func softResidualCannotBeSlideOffAndDepthOnGrid() {
         let rates: [Double] = [StreamFormat.cdRate, StreamFormat.dvdRate, 88_200, 96_000, 176_400, 192_000]
         let grid = floatFromI24(0x12_3456)
         let soft = (Float(100_000) + 0.34) / AudioFormatAnalyzer.scale24
         let softResidual = AudioFormatAnalyzer.floatResidual(soft, scale: AudioFormatAnalyzer.scale24)
-        XCTAssertGreaterThanOrEqual(softResidual, AudioFormatAnalyzer.residualUnitDyadic25Hi)
-        XCTAssertLessThan(softResidual, AudioFormatAnalyzer.minHalfResidual)
-        XCTAssertGreaterThan(abs(soft), 1 / AudioFormatAnalyzer.scale16)
-        XCTAssertEqual(AudioFormatAnalyzer.floatResidual(grid, scale: AudioFormatAnalyzer.scale24), 0, accuracy: 1e-5)
+        #expect(softResidual >= AudioFormatAnalyzer.residualUnitDyadic25Hi)
+        #expect(softResidual < AudioFormatAnalyzer.minHalfResidual)
+        #expect(abs(soft) > 1 / AudioFormatAnalyzer.scale16)
+        #expect(abs((AudioFormatAnalyzer.floatResidual(grid, scale: AudioFormatAnalyzer.scale24)) - 0) <= 1e-5)
 
         let wide = AudioFormatAnalyzer(maxSamples: AudioFormatAnalyzer.windowFrames)
         for hz in rates {
             let frames = Int(quantap_grid_depth_window_frames(hz))
             let quantum = Int(quantap_tap_read_quantum(hz))
-            XCTAssertGreaterThan(frames, 0, "window \(hz)")
-            XCTAssertEqual(frames % quantum, 0, "window is whole quanta \(hz)")
+            #expect(frames > 0, "window \(hz)")
+            #expect(frames % quantum == 0, "window is whole quanta \(hz)")
 
             let clean = [Float](repeating: grid, count: frames)
             let cleanSlide = slideVote(clean, hz: hz)
             let cleanProbe = TapProbeFixtures.probe(clean, analyzer: wide)
-            XCTAssertEqual(cleanSlide.off, 0, "clean slide \(hz)")
-            XCTAssertEqual(cleanSlide.hard, 0, "clean hard \(hz)")
-            XCTAssertEqual(cleanProbe.verdict, .onGrid, "clean depth \(hz)")
-            XCTAssertEqual(depthLSBVerdict(clean, quantum: quantum, analyzer: wide), .onGrid, "clean depth-lsb \(hz)")
+            #expect(cleanSlide.off == 0, "clean slide \(hz)")
+            #expect(cleanSlide.hard == 0, "clean hard \(hz)")
+            #expect(cleanProbe.verdict == .onGrid, "clean depth \(hz)")
+            #expect(depthLSBVerdict(clean, quantum: quantum, analyzer: wide) == .onGrid, "clean depth-lsb \(hz)")
 
             var softPCM = clean
             softPCM[frames / 2] = soft
             let slide = slideVote(softPCM, hz: hz)
             let probe = TapProbeFixtures.probe(softPCM, analyzer: wide)
-            XCTAssertEqual(slide.off, 1, "soft slide \(hz)")
-            XCTAssertEqual(slide.hard, 0, "soft is not a hard clip \(hz)")
-            XCTAssertGreaterThanOrEqual(slide.firstErr, AudioFormatAnalyzer.residualUnitDyadic25Hi, "\(hz)")
-            XCTAssertLessThan(slide.firstErr, AudioFormatAnalyzer.minHalfResidual, "\(hz)")
-            XCTAssertLessThan(probe.meanBest, AudioFormatAnalyzer.maxMeanResidual, "mean still under the old cap \(hz)")
-            XCTAssertGreaterThan(probe.messyRate, 0, "the soft sample is in the messy band \(hz)")
-            XCTAssertLessThan(probe.messyRate, AudioFormatAnalyzer.maxShapeMessy, "messy fraction under the old 8% cap \(hz)")
-            XCTAssertNotEqual(probe.verdict, .onGrid, "depth onGrid while slide is Off \(hz)")
-            XCTAssertEqual(
-                AudioFormatAnalyzer.offGridWhy(
-                    meanBest: probe.meanBest,
-                    hitRate: probe.hitRate,
-                    quarterRate: probe.quarterRate,
-                    unitDyadic25Rate: probe.unitDyadic25Rate,
-                    messyRate: probe.messyRate,
-                    halfRate: probe.halfRate,
-                    isFloatTap: true,
-                    floatPCMUnitDyadic: probe.floatPCMUnitDyadic
-                ),
-                "unit-dyadic",
-                "soft miss is the unit-dyadic veto \(hz)"
-            )
-            XCTAssertNotEqual(
-                depthLSBVerdict(softPCM, quantum: quantum, analyzer: wide),
-                .onGrid,
-                "depth-lsb onGrid while slide is Off \(hz)"
-            )
+            #expect(slide.off == 1, "soft slide \(hz)")
+            #expect(slide.hard == 0, "soft is not a hard clip \(hz)")
+            #expect(slide.firstErr >= AudioFormatAnalyzer.residualUnitDyadic25Hi, "\(hz)")
+            #expect(slide.firstErr < AudioFormatAnalyzer.minHalfResidual, "\(hz)")
+            #expect(probe.meanBest < AudioFormatAnalyzer.maxMeanResidual, "mean still under the old cap \(hz)")
+            #expect(probe.messyRate > 0, "the soft sample is in the messy band \(hz)")
+            #expect(probe.messyRate < AudioFormatAnalyzer.maxShapeMessy, "messy fraction under the old 8% cap \(hz)")
+            #expect(probe.verdict != .onGrid, "depth onGrid while slide is Off \(hz)")
+            #expect(AudioFormatAnalyzer.offGridWhy(
+                meanBest: probe.meanBest,
+                hitRate: probe.hitRate,
+                quarterRate: probe.quarterRate,
+                unitDyadic25Rate: probe.unitDyadic25Rate,
+                messyRate: probe.messyRate,
+                halfRate: probe.halfRate,
+                isFloatTap: true,
+                floatPCMUnitDyadic: probe.floatPCMUnitDyadic
+            ) == "unit-dyadic", "soft miss is the unit-dyadic veto \(hz)")
+            #expect(depthLSBVerdict(softPCM, quantum: quantum, analyzer: wide) != .onGrid, "depth-lsb onGrid while slide is Off \(hz)")
         }
     }
 
     func slideVote(_ pcm: [Float], hz: Double) -> (off: Int32, hard: Int32, firstErr: Float) {
         guard let grid = quantap_sliding_grid_create() else {
-            XCTFail("sliding grid")
+            Issue.record("sliding grid")
             return (0, 0, 0)
         }
         defer { quantap_sliding_grid_destroy(grid) }
@@ -216,8 +208,7 @@ extension AudioFormatAnalyzerGoldenTests {
         unitDyadic25: Int = 0,
         messy: Int = 0,
         half: Int = 0,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let want = AudioFormatAnalyzer.GridResidualBins(
             hit: hit, quarter: quarter, unitDyadic25: unitDyadic25, messy: messy, half: half
@@ -231,14 +222,14 @@ extension AudioFormatAnalyzerGoldenTests {
                 AudioFormatAnalyzer.gridResidualBins($0.baseAddress!, count: residual.count)
             }
         }
-        XCTAssertEqual(c, want, file: file, line: line)
+        #expect(c == want, sourceLocation: sourceLocation)
         let raw = rawGridBins(residual)
-        XCTAssertEqual(c.hit, Int(raw.hit), file: file, line: line)
-        XCTAssertEqual(c.quarter, Int(raw.quarter), file: file, line: line)
-        XCTAssertEqual(c.unitDyadic25, Int(raw.unitDyadic25), file: file, line: line)
-        XCTAssertEqual(c.messy, Int(raw.messy), file: file, line: line)
-        XCTAssertEqual(c.half, Int(raw.half), file: file, line: line)
-        XCTAssertEqual(c.hit + c.quarter + c.unitDyadic25 + c.messy + c.half, residual.count, file: file, line: line)
+        #expect(c.hit == Int(raw.hit), sourceLocation: sourceLocation)
+        #expect(c.quarter == Int(raw.quarter), sourceLocation: sourceLocation)
+        #expect(c.unitDyadic25 == Int(raw.unitDyadic25), sourceLocation: sourceLocation)
+        #expect(c.messy == Int(raw.messy), sourceLocation: sourceLocation)
+        #expect(c.half == Int(raw.half), sourceLocation: sourceLocation)
+        #expect(c.hit + c.quarter + c.unitDyadic25 + c.messy + c.half == residual.count, sourceLocation: sourceLocation)
     }
 
     func rawGridBins(_ residual: [Float]) -> QuantapTapGridBins {
@@ -281,14 +272,14 @@ extension AudioFormatAnalyzerGoldenTests {
     func assertRoundTripI16(_ buf: [Float]) {
         for f in buf {
             let i24 = AudioFormatAnalyzer.recoveredInt24(f)
-            XCTAssertEqual(i24 & 0xFF, 0, "expected LSByte 00 for \(f)")
+            #expect(i24 & 0xFF == 0, "expected LSByte 00 for \(f)")
         }
     }
 
     func assertRoundTripI24(_ buf: [Float], _ words: [Int32]) {
-        XCTAssertEqual(buf.count, words.count)
+        #expect(buf.count == words.count)
         for (f, want) in zip(buf, words) {
-            XCTAssertEqual(AudioFormatAnalyzer.recoveredInt24(f), want, "round-trip \(want)")
+            #expect(AudioFormatAnalyzer.recoveredInt24(f) == want, "round-trip \(want)")
         }
     }
 }
@@ -339,92 +330,74 @@ extension AudioFormatAnalyzer {
 }
 
 extension AudioFormatAnalyzerGoldenTests {
-    func testIsOnUnitDyadicWindowRequiresFullUnitDyadicMass() {
-        XCTAssertTrue(
-            AudioFormatAnalyzer.isOnUnitDyadicWindow(
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0,
-                halfRate: 0.37
-            )
-        )
-        XCTAssertFalse(
-            AudioFormatAnalyzer.isOnUnitDyadicWindow(
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.05,
-                halfRate: 0.12
-            )
-        )
-        XCTAssertFalse(
-            AudioFormatAnalyzer.isOnUnitDyadicWindow(
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.26,
-                halfRate: 0.12
-            )
-        )
+    @Test func isOnUnitDyadicWindowRequiresFullUnitDyadicMass() {
+        #expect(AudioFormatAnalyzer.isOnUnitDyadicWindow(
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0,
+            halfRate: 0.37
+        ))
+        #expect(!(AudioFormatAnalyzer.isOnUnitDyadicWindow(
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.05,
+            halfRate: 0.12
+        )))
+        #expect(!(AudioFormatAnalyzer.isOnUnitDyadicWindow(
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.26,
+            halfRate: 0.12
+        )))
     }
 
-    func testOffGridWhyDistinguishesDyMessVol() {
-        XCTAssertEqual(
-            AudioFormatAnalyzer.offGridWhy(
-                meanBest: 0.25,
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.05,
-                halfRate: 0.12,
-                isFloatTap: true,
-                floatPCMUnitDyadic: false
-            ),
-            "unit-dyadic"
-        )
-        XCTAssertEqual(
-            AudioFormatAnalyzer.offGridWhy(
-                meanBest: 0.25,
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.26,
-                halfRate: 0.12,
-                isFloatTap: true,
-                floatPCMUnitDyadic: false
-            ),
-            "mess"
-        )
-        XCTAssertEqual(
-            AudioFormatAnalyzer.offGridWhy(
-                meanBest: 0.18,
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.12,
-                halfRate: 0.25,
-                isFloatTap: true,
-                floatPCMUnitDyadic: false
-            ),
-            "mess"
-        )
-        XCTAssertEqual(
-            AudioFormatAnalyzer.offGridWhy(
-                meanBest: 0.25,
-                hitRate: 0.2,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.26,
-                halfRate: 0.12,
-                isFloatTap: false,
-                floatPCMUnitDyadic: false
-            ),
-            "vol"
-        )
+    @Test func offGridWhyDistinguishesDyMessVol() {
+        #expect(AudioFormatAnalyzer.offGridWhy(
+            meanBest: 0.25,
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.05,
+            halfRate: 0.12,
+            isFloatTap: true,
+            floatPCMUnitDyadic: false
+        ) == "unit-dyadic")
+        #expect(AudioFormatAnalyzer.offGridWhy(
+            meanBest: 0.25,
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.26,
+            halfRate: 0.12,
+            isFloatTap: true,
+            floatPCMUnitDyadic: false
+        ) == "mess")
+        #expect(AudioFormatAnalyzer.offGridWhy(
+            meanBest: 0.18,
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.12,
+            halfRate: 0.25,
+            isFloatTap: true,
+            floatPCMUnitDyadic: false
+        ) == "mess")
+        #expect(AudioFormatAnalyzer.offGridWhy(
+            meanBest: 0.25,
+            hitRate: 0.2,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.26,
+            halfRate: 0.12,
+            isFloatTap: false,
+            floatPCMUnitDyadic: false
+        ) == "vol")
     }
 
-    func testAccumulateFloatPCMUnitDyadicStaysOnGrid() {
+    @Test func accumulateFloatPCMUnitDyadicStaysOnGrid() {
         var a = TapGridProbe.silence
         a.verdict = .onGrid
         a.samples = 4_096
@@ -437,38 +410,34 @@ extension AudioFormatAnalyzerGoldenTests {
         a.tapBitDepth = 24
         let b = a
         a.accumulate(b)
-        XCTAssertEqual(a.verdict, .onGrid)
-        XCTAssertTrue(a.floatPCMUnitDyadic)
+        #expect(a.verdict == .onGrid)
+        #expect(a.floatPCMUnitDyadic)
     }
 
-    func testShapeGridVoteHotChorusVsFader() {
+    @Test func shapeGridVoteHotChorusVsFader() {
         // Last-play false vol: 24m=0.216 dy=1.00 m=0.00.
-        XCTAssertTrue(
-            AudioFormatAnalyzer.isOnGridWindow(
-                meanBest: 0.216,
-                hitRate: 0.50,
-                quarterRate: 0.04,
-                unitDyadic25Rate: 0.08,
-                messyRate: 0,
-                halfRate: 0.38
-            )
-        )
+        #expect(AudioFormatAnalyzer.isOnGridWindow(
+            meanBest: 0.216,
+            hitRate: 0.50,
+            quarterRate: 0.04,
+            unitDyadic25Rate: 0.08,
+            messyRate: 0,
+            halfRate: 0.38
+        ))
         // Real fader: 24m~0.25, messy filled, dy~0.8.
-        XCTAssertFalse(
-            AudioFormatAnalyzer.isOnGridWindow(
-                meanBest: 0.249,
-                hitRate: 0.19,
-                quarterRate: 0.15,
-                unitDyadic25Rate: 0.28,
-                messyRate: 0.26,
-                halfRate: 0.12
-            )
-        )
+        #expect(!(AudioFormatAnalyzer.isOnGridWindow(
+            meanBest: 0.249,
+            hitRate: 0.19,
+            quarterRate: 0.15,
+            unitDyadic25Rate: 0.28,
+            messyRate: 0.26,
+            halfRate: 0.12
+        )))
         // Degenerate single-code volume (golden 0.7022): dy=1 but mean in the fader pile.
-        XCTAssertFalse(AudioFormatAnalyzer.isOnGridWindow(meanBest: 0.296, hitRate: 0, unitDyadic25Rate: 1, halfRate: 0))
+        #expect(!(AudioFormatAnalyzer.isOnGridWindow(meanBest: 0.296, hitRate: 0, unitDyadic25Rate: 1, halfRate: 0)))
     }
 
-    func testProbeSlammedChorusBimodalIsOnGridPerfect24() {
+    @Test func probeSlammedChorusBimodalIsOnGridPerfect24() {
         // 75% exact i24 + 25% one float32 ULP at |f| ≥ 0.5 → residual 0 or ~0.5.
         let halfUlp: Float = 1.0 / 16_777_216.0
         let n = 1_024
@@ -479,23 +448,23 @@ extension AudioFormatAnalyzerGoldenTests {
             buf[i] = (i % 4 == 0) ? clean + halfUlp : clean
         }
         let result = probe(buf)
-        XCTAssertGreaterThanOrEqual(result.meanBest, AudioFormatAnalyzer.maxMeanResidual)
-        XCTAssertLessThan(result.meanBest, AudioFormatAnalyzer.maxBimodalMean)
-        XCTAssertEqual(result.verdict, .onGrid)
-        XCTAssertGreaterThanOrEqual(result.hitRate, AudioFormatAnalyzer.minBimodalHitRate)
-        XCTAssertGreaterThan(result.halfRate, 0.15)
-        XCTAssertGreaterThan(result.padConsidered, 16)
-        XCTAssertGreaterThan(result.padMaterialStrays, 0)
-        XCTAssertEqual(result.tapBitDepth, 24)
+        #expect(result.meanBest >= AudioFormatAnalyzer.maxMeanResidual)
+        #expect(result.meanBest < AudioFormatAnalyzer.maxBimodalMean)
+        #expect(result.verdict == .onGrid)
+        #expect(result.hitRate >= AudioFormatAnalyzer.minBimodalHitRate)
+        #expect(result.halfRate > 0.15)
+        #expect(result.padConsidered > 16)
+        #expect(result.padMaterialStrays > 0)
+        #expect(result.tapBitDepth == 24)
         let depth = AudioFormatAnalyzer.depthVerdict(
             padZeros: result.padZeros,
             padMaterialStrays: result.padMaterialStrays,
             padConsidered: result.padConsidered
         )
-        XCTAssertEqual(depth, .perfect24)
+        #expect(depth == .perfect24)
     }
 
-    func testProbeUnitDyadicULPAtMixedAmplitudesIsOnGrid() {
+    @Test func probeUnitDyadicULPAtMixedAmplitudesIsOnGrid() {
         // Float32 ULP in the 24-bit scaled domain is 0.5 / 0.25 / 0.125 by |f|.
         let n = 1_024
         var buf = [Float](repeating: 0, count: n)
@@ -515,21 +484,21 @@ extension AudioFormatAnalyzerGoldenTests {
             }
         }
         let result = probe(buf)
-        XCTAssertGreaterThanOrEqual(result.meanBest, AudioFormatAnalyzer.maxMeanResidual)
-        XCTAssertLessThan(result.meanBest, AudioFormatAnalyzer.maxBimodalMean)
-        XCTAssertEqual(result.verdict, .onGrid)
-        XCTAssertGreaterThan(result.quarterRate + result.unitDyadic25Rate, 0.20)
-        XCTAssertLessThan(result.messyRate, AudioFormatAnalyzer.maxBimodalMessy)
-        XCTAssertGreaterThanOrEqual(result.unitDyadicMass, AudioFormatAnalyzer.minBimodalMass)
+        #expect(result.meanBest >= AudioFormatAnalyzer.maxMeanResidual)
+        #expect(result.meanBest < AudioFormatAnalyzer.maxBimodalMean)
+        #expect(result.verdict == .onGrid)
+        #expect(result.quarterRate + result.unitDyadic25Rate > 0.20)
+        #expect(result.messyRate < AudioFormatAnalyzer.maxBimodalMessy)
+        #expect(result.unitDyadicMass >= AudioFormatAnalyzer.minBimodalMass)
         let depth = AudioFormatAnalyzer.depthVerdict(
             padZeros: result.padZeros,
             padMaterialStrays: result.padMaterialStrays,
             padConsidered: result.padConsidered
         )
-        XCTAssertEqual(depth, .perfect24)
+        #expect(depth == .perfect24)
     }
 
-    func testAccumulateBimodalHotWindowStaysOnGrid() {
+    @Test func accumulateBimodalHotWindowStaysOnGrid() {
         var a = TapGridProbe.silence
         a.verdict = .offGrid
         a.samples = 4_096
@@ -542,9 +511,9 @@ extension AudioFormatAnalyzerGoldenTests {
         a.tapBitDepth = 24
         let b = a
         a.accumulate(b)
-        XCTAssertEqual(a.meanBest, 0.13, accuracy: 0.0001)
-        XCTAssertEqual(a.verdict, .onGrid)
-        XCTAssertEqual(a.hitRate, 0.74, accuracy: 0.0001)
-        XCTAssertEqual(a.halfRate, 0.26, accuracy: 0.0001)
+        #expect(abs((a.meanBest) - 0.13) <= 0.0001)
+        #expect(a.verdict == .onGrid)
+        #expect(abs((a.hitRate) - 0.74) <= 0.0001)
+        #expect(abs((a.halfRate) - 0.26) <= 0.0001)
     }
 }

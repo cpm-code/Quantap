@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPQuantizerGoldenTests {
-    func testRepeatSetDitherKeepsTheShaperAndAModeChangeRestartsIt() {
+    @Test func repeatSetDitherKeepsTheShaperAndAModeChangeRestartsIt() {
         let half = 64
         let frames = half * 2
         var tone = [Double](repeating: 0, count: frames)
@@ -70,25 +70,17 @@ extension DSPQuantizerGoldenTests {
         let firstRestarted = half * 6..<(half * 6 + 6)
         for seed: UInt32 in [DSPLive.quantizerSeed, 1, 99, 0xDEAD_BEEF, 0xFFFF_FFFF] {
             let once = pack(seed: seed, .none)
-            XCTAssertEqual(once, reference(seed: seed, restartAt: nil), "baseline matches the reference, seed \(seed)")
-            XCTAssertEqual(pack(seed: seed, .repeatSame), once, "setting the current mode keeps the shaper and the LCG, seed \(seed)")
+            #expect(once == reference(seed: seed, restartAt: nil), "baseline matches the reference, seed \(seed)")
+            #expect(pack(seed: seed, .repeatSame) == once, "setting the current mode keeps the shaper and the LCG, seed \(seed)")
             let restarted = pack(seed: seed, .changeAndBack)
-            XCTAssertEqual(
-                restarted,
-                reference(seed: seed, restartAt: half),
-                "a mode change zeroes the shaper state and keeps the LCG, seed \(seed)"
-            )
-            XCTAssertNotEqual(
-                Array(restarted[firstRestarted]),
-                Array(once[firstRestarted]),
-                "a mode change restarts the shaper: first frame after it differs, seed \(seed)"
-            )
+            #expect(restarted == reference(seed: seed, restartAt: half), "a mode change zeroes the shaper state and keeps the LCG, seed \(seed)")
+            #expect(Array(restarted[firstRestarted]) != Array(once[firstRestarted]), "a mode change restarts the shaper: first frame after it differs, seed \(seed)")
         }
     }
 
     /// A NaN through `std::min` / `std::max` would come out as +full scale and pin the noise-shaper history.
     /// Non-finite is silence and the shaper recovers on the next block, in every dither mode.
-    func testCppNonFiniteSamplesAreSilenceNotAClick() {
+    @Test func cppNonFiniteSamplesAreSilenceNotAClick() {
         let dirtyL: [Double] = [.nan, 0.5, .infinity, -.infinity]
         let dirtyR: [Double] = [0.25, .nan, 0, 0]
         let cleanL = dirtyL.map { $0.isFinite ? $0 : 0 }
@@ -99,32 +91,32 @@ extension DSPQuantizerGoldenTests {
             quantap_dsp_quantizer_state_set_dither(cpp, mode.cMode)
             let dirty = pack(into: cpp, wide: false, left: dirtyL, right: dirtyR)
             let clean = pack(mode: mode, wide: false, left: cleanL, right: cleanR)
-            XCTAssertEqual(dirty.bytes, clean.bytes, "\(mode) non-finite matches silence substitution")
-            XCTAssertEqual(dirty.bytes, bytes(vectorHex(Self.dirty24, mode: mode)), "\(mode)")
-            XCTAssertEqual(dirty.peakL, 0.5, "\(mode)")
-            XCTAssertEqual(dirty.peakR, 0.25, "\(mode)")
+            #expect(dirty.bytes == clean.bytes, "\(mode) non-finite matches silence substitution")
+            #expect(dirty.bytes == bytes(vectorHex(Self.dirty24, mode: mode)), "\(mode)")
+            #expect(dirty.peakL == 0.5, "\(mode)")
+            #expect(dirty.peakR == 0.25, "\(mode)")
 
             // Sixty-four NaN frames then silence: the shaper history did not
             // latch, so silence packs as dither-only.
             let nan = [Double](repeating: .nan, count: 64)
             let zero = [Double](repeating: 0, count: 64)
             let washed = pack(into: cpp, wide: false, left: nan, right: nan)
-            XCTAssertEqual(washed.peakL, 0)
-            XCTAssertEqual(washed.peakR, 0)
+            #expect(washed.peakL == 0)
+            #expect(washed.peakR == 0)
             let tail = pack(into: cpp, wide: false, left: zero, right: zero)
             let near = (Int32(-2)...2).map { TapProbeFixtures.storePacked([$0], bits: 24) }
             for i in 0..<64 {
                 let left = Self.channelBytes(tail.bytes, frame: i, channel: 0, bits: 24)
                 let right = Self.channelBytes(tail.bytes, frame: i, channel: 1, bits: 24)
-                XCTAssertTrue(near.contains(left), "\(mode) frame \(i) L")
-                XCTAssertTrue(near.contains(right), "\(mode) frame \(i) R")
+                #expect(near.contains(left), "\(mode) frame \(i) L")
+                #expect(near.contains(right), "\(mode) frame \(i) R")
             }
         }
     }
 
-    func vectorHex(_ table: [DSPDither: String], mode: DSPDither, file: StaticString = #filePath, line: UInt = #line) -> String {
+    func vectorHex(_ table: [DSPDither: String], mode: DSPDither, sourceLocation: SourceLocation = #_sourceLocation) -> String {
         guard let hex = table[mode] else {
-            XCTFail("missing vector \(mode)", file: file, line: line)
+            Issue.record("missing vector \(mode)", sourceLocation: sourceLocation)
             return ""
         }
         return hex
@@ -199,16 +191,9 @@ extension DSPQuantizerGoldenTests {
         code: Int32,
         bits: Int,
         _ message: String,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
-        XCTAssertEqual(
-            Self.channelBytes(bytes, frame: frame, channel: channel, bits: bits),
-            TapProbeFixtures.storePacked([code], bits: bits),
-            message,
-            file: file,
-            line: line
-        )
+        #expect(Self.channelBytes(bytes, frame: frame, channel: channel, bits: bits) == TapProbeFixtures.storePacked([code], bits: bits), "\(message)", sourceLocation: sourceLocation)
     }
 
     /// Same seed and mode as `pack`. The packer stores these codes.

@@ -138,6 +138,15 @@ else
     ./scripts/periphery-report.sh
 fi
 
+if [[ -n "${QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE:-}" ]]; then
+  SECTIONS+=("cxx_dead_code|cxx-dead-code-report.py|SKIPPED|0|")
+  echo "[local-ci] SKIPPED: cxx-dead-code (QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE=1)"
+else
+  export CXX_DEAD_CODE_REPORT="$REPORT_DIR/cxx-dead-code.txt"
+  run_section cxx_dead_code "cxx-dead-code-report.py (report-only)" soft \
+    python3 ./scripts/cxx-dead-code-report.py --report-only --report "$CXX_DEAD_CODE_REPORT"
+fi
+
 sonar_status="IDE-only"
 sonar_detail="SonarQube for IDE / SonarLint has no supported headless whole-project CLI without SonarQube or SonarCloud. Private SonarCloud is paid — not configured. Use the IDE plugin on the Mac host; this local-ci does not invent a Cloud token setup."
 sonar_log="$REPORT_DIR/sonar.log"
@@ -221,6 +230,7 @@ echo "[local-ci] ${sonar_status}: Sonar → ${sonar_log}"
   echo "## Report-only"
   echo
   echo "- Periphery via \`scripts/periphery-report.sh\` (findings / missing binary do not fail). After a test build it uses \`--skip-build\` on \`build/DerivedData-ci\`."
+  echo "- C++ / C-bridge dead-code audit via \`scripts/cxx-dead-code-report.py --report-only\` (writes \`cxx-dead-code.txt\`)."
   echo "- Sonar as above (IDE-only by default)."
   echo
   echo "## Chew next"

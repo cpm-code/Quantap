@@ -1,20 +1,21 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 @MainActor
-final class AnalyserBodyOffNoticeTests: XCTestCase {
-    func testAnalyserBodyOffShowsANoticeNotAnEmptyPane() {
-        XCTAssertEqual(AnalyserBody.resolve(runsFFT: true), .plot)
+struct AnalyserBodyOffNoticeTests {
+    @Test func analyserBodyOffShowsANoticeNotAnEmptyPane() {
+        #expect(AnalyserBody.resolve(runsFFT: true) == .plot)
         guard case .notice(let notice) = AnalyserBody.resolve(runsFFT: false) else {
-            return XCTFail("off must be a notice")
+            Issue.record("off must be a notice")
+            return
         }
-        XCTAssertEqual(notice.text, SpectrumCopy.offStateHelp)
-        XCTAssertEqual(notice.symbol, SpectrumCopy.offStateSymbol)
-        XCTAssertTrue(notice.text.hasPrefix("Analyser is off."))
-        XCTAssertTrue(notice.text.contains("120 Hz pump cadence"))
-        XCTAssertFalse(notice.text.contains("120 Hz FFT"))
-        XCTAssertFalse(notice.text.contains("TAP card"))
-        XCTAssertEqual(notice.symbol, "power")
-        XCTAssertFalse(notice.urgent)
+        #expect(notice.text == SpectrumCopy.offStateHelp)
+        #expect(notice.symbol == SpectrumCopy.offStateSymbol)
+        #expect(notice.text.hasPrefix("Analyser is off."))
+        #expect(notice.text.contains("120 Hz pump cadence"))
+        #expect(!(notice.text.contains("120 Hz FFT")))
+        #expect(!(notice.text.contains("TAP card")))
+        #expect(notice.symbol == "power")
+        #expect(!(notice.urgent))
     }
 }

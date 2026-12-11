@@ -1,9 +1,9 @@
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 /// The native meter meshes must match the Swift meshes they replaced, vertex for vertex and bit for bit.
-final class VUMeterGPUMeshTests: XCTestCase {
+struct VUMeterGPUMeshTests {
     private struct SplitMix {
         var state: UInt64
 
@@ -51,7 +51,7 @@ final class VUMeterGPUMeshTests: XCTestCase {
         rng.next() % 3 == 0 ? rng.pick(Self.levels) : Float(rng.unit() * 1.1)
     }
 
-    func testVUBarsMatchSwiftMesh() {
+    @Test func vUBarsMatchSwiftMesh() {
         var rng = SplitMix(state: 0x51EC_7A01)
         var compared = 0
         for _ in 0..<20_000 {
@@ -68,13 +68,13 @@ final class VUMeterGPUMeshTests: XCTestCase {
                 left: args.left, right: args.right, holdLeft: args.holdLeft, holdRight: args.holdRight,
                 trackL: args.trackL, trackR: args.trackR, scale: args.scale, floor: floor, ceiling: ceiling
             )
-            XCTAssertEqual(bits(native), bits(swift), "\(args) window \(floor)…\(ceiling)")
+            #expect(bits(native) == bits(swift), "\(args) window \(floor)…\(ceiling)")
             compared += swift.count
         }
-        XCTAssertGreaterThan(compared, 50_000)
+        #expect(compared > 50_000)
     }
 
-    func testFillBarsMatchSwiftMesh() {
+    @Test func fillBarsMatchSwiftMesh() {
         var rng = SplitMix(state: 0xF111_BA25)
         let colors: [SIMD4<Float>] = [FillBarMesh.orange, FillBarMesh.teal, FillBarMesh.purple, FillBarMesh.ink, FillBarMesh.orangeWait]
         let fractions: [Double] = [0, -0.0, -0.2, 0.001, 0.5, 0.999, 1, 1.4, .nan, .infinity, -.infinity]
@@ -97,13 +97,13 @@ final class VUMeterGPUMeshTests: XCTestCase {
             let scale = rng.pick(Self.scales)
             let native = FillBarMesh.triangles(lanes: lanes, bounds: bounds, scale: scale)
             let swift = FillBarMesh.swiftTriangles(lanes: lanes, bounds: bounds, scale: scale)
-            XCTAssertEqual(bits(native), bits(swift), "\(lanes) \(bounds) \(scale)")
+            #expect(bits(native) == bits(swift), "\(lanes) \(bounds) \(scale)")
             compared += swift.count
         }
-        XCTAssertGreaterThan(compared, 50_000)
+        #expect(compared > 50_000)
     }
 
-    func testBallisticsMatchSwiftMeter() {
+    @Test func ballisticsMatchSwiftMeter() {
         var rng = SplitMix(state: 0xBA11_1571)
         let dts: [Double] = [0, 1.0 / 120, 1.0 / 60, 0.05, 0.3, 2, -0.01, .nan, .infinity]
         var steps = 0
@@ -117,17 +117,17 @@ final class VUMeterGPUMeshTests: XCTestCase {
                 let instant = level(&rng)
                 VUMeterGPUMesh.ballisticsStep(&native, instant: instant, dt: dt, now: now)
                 SwiftMeterBallistics.step(&swift, instant: instant, dt: dt, now: now)
-                XCTAssertEqual(native.level.bitPattern, swift.level.bitPattern, "level at \(instant) dt \(dt)")
-                XCTAssertEqual(native.hold.bitPattern, swift.hold.bitPattern, "hold at \(instant) dt \(dt)")
-                XCTAssertEqual(native.holdUntil.bitPattern, swift.holdUntil.bitPattern)
+                #expect(native.level.bitPattern == swift.level.bitPattern, "level at \(instant) dt \(dt)")
+                #expect(native.hold.bitPattern == swift.hold.bitPattern, "hold at \(instant) dt \(dt)")
+                #expect(native.holdUntil.bitPattern == swift.holdUntil.bitPattern)
                 if native.level.bitPattern != swift.level.bitPattern { return }
                 steps += 1
             }
         }
-        XCTAssertEqual(steps, 80_000)
+        #expect(steps == 80_000)
     }
 
-    func testWriteFillsCallerBufferAndClipsToCapacity() {
+    @Test func writeFillsCallerBufferAndClipsToCapacity() {
         let input = QuantapVUMeterBarsIn(
             left: 0.5, right: 0.9, holdLeft: 0.7, holdRight: 1,
             trackL: VUMeterGPUMesh.Track(x: 0, y: 0, width: 120, height: 6),
@@ -138,14 +138,14 @@ final class VUMeterGPUMeshTests: XCTestCase {
             left: 0.5, right: 0.9, holdLeft: 0.7, holdRight: 1,
             trackL: input.trackL, trackR: input.trackR, scale: 2
         )
-        XCTAssertGreaterThanOrEqual(full.count, 12)
+        #expect(full.count >= 12)
         let stride = MemoryLayout<VUMeterGPUVertex>.stride
         let raw = UnsafeMutableRawPointer.allocate(byteCount: 24 * stride, alignment: 16)
         defer { raw.deallocate() }
-        XCTAssertEqual(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 24 * stride), full.count)
+        #expect(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 24 * stride) == full.count)
         let written = UnsafeBufferPointer(start: raw.assumingMemoryBound(to: VUMeterGPUVertex.self), count: full.count)
-        XCTAssertEqual(Array(written), full)
-        XCTAssertLessThanOrEqual(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 6 * stride + 1), 6)
-        XCTAssertEqual(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 0), 0)
+        #expect(Array(written) == full)
+        #expect(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 6 * stride + 1) <= 6)
+        #expect(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 0) == 0)
     }
 }

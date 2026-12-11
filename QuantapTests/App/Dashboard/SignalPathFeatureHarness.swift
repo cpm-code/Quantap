@@ -1,6 +1,6 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 @MainActor
 final class SignalPathFeatureHarness {
@@ -182,10 +182,9 @@ final class SignalPathFeatureHarness {
 
     func whenFeedIOProcUntilSourceProven(
         maxIOProcs: Int = 64,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
-        let ptr = try XCTUnwrap(handoff, "call whenArmTapIOProc first", file: file, line: line)
+        let ptr = try #require(handoff, "call whenArmTapIOProc first", sourceLocation: sourceLocation)
         var proved = false
         for _ in 0..<maxIOProcs {
             pushGridIOProc(handoff: ptr)
@@ -195,16 +194,11 @@ final class SignalPathFeatureHarness {
                 break
             }
         }
-        XCTAssertTrue(
-            proved,
-            "IOProc must climb slidingOn so CaptureChrome.showsBitPerfect (got slidingOn=\(session.telemetry.tapSlidingGridOn) silent=\(session.telemetry.tapSilent) payload=\(session.captureModel.tapPayloadKind) grid=\(session.gridHuntState))",
-            file: file,
-            line: line
-        )
+        #expect(proved, "IOProc must climb slidingOn so CaptureChrome.showsBitPerfect (got slidingOn=\(session.telemetry.tapSlidingGridOn) silent=\(session.telemetry.tapSilent) payload=\(session.captureModel.tapPayloadKind) grid=\(session.gridHuntState))", sourceLocation: sourceLocation)
     }
 
-    func whenFeedIOProcPacks(_ count: Int, file: StaticString = #filePath, line: UInt = #line) throws {
-        let ptr = try XCTUnwrap(handoff, "call whenArmTapIOProc first", file: file, line: line)
+    func whenFeedIOProcPacks(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let ptr = try #require(handoff, "call whenArmTapIOProc first", sourceLocation: sourceLocation)
         for _ in 0..<count {
             pushGridIOProc(handoff: ptr)
             session.syncCaptureUI()
@@ -306,7 +300,7 @@ final class SignalPathFeatureHarness {
                     nil,
                     UnsafeMutableRawPointer(handoff)
                 )
-                XCTAssertEqual(status, noErr, "quantapTapIOProc")
+                #expect(status == noErr, "quantapTapIOProc")
             }
         }
         // Drain so prove/chrome reads cannot race the pack thread.

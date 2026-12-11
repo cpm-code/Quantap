@@ -1,26 +1,26 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// LSB vote and PCM-trace dumps on the live C entries.
 /// Separate from goldens so grid/depth locks stay in `AudioFormatAnalyzerGoldenTests`.
-final class AudioFormatAnalyzerLSBTests: XCTestCase {
-    func testVectorLSBMatchesRecoveredInt24On16Grid() {
+struct AudioFormatAnalyzerLSBTests {
+    @Test func vectorLSBMatchesRecoveredInt24On16Grid() {
         let codes: [Int16] = [
             -12_345, -8_000, -256, 1, 2, 128, 256, 1_000, 12_345, 20_000,
             100, 200, 300, 400, 500, 600, 700, 800, 900, 1_100,
         ]
         let buf = codes.map { floatFromI16($0) }
         for f in buf {
-            XCTAssertEqual(AudioFormatAnalyzer.recoveredInt24(f) & 0xFF, 0)
+            #expect(AudioFormatAnalyzer.recoveredInt24(f) & 0xFF == 0)
         }
         let result = probe(buf)
-        XCTAssertEqual(result.verdict, .onGrid)
-        XCTAssertEqual(result.padMaterialStrays, 0)
-        XCTAssertEqual(result.padZeros, result.padConsidered)
-        XCTAssertEqual(result.tapBitDepth, 16)
+        #expect(result.verdict == .onGrid)
+        #expect(result.padMaterialStrays == 0)
+        #expect(result.padZeros == result.padConsidered)
+        #expect(result.tapBitDepth == 16)
     }
 
-    func testVectorLSBSeesOddIndexMaterial() {
+    @Test func vectorLSBSeesOddIndexMaterial() {
         let n = 1_024
         var buf = [Float](repeating: 0, count: n)
         for i in 0..<n {
@@ -31,55 +31,55 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
             }
         }
         let result = probe(buf, maxSamples: n)
-        XCTAssertEqual(result.verdict, .onGrid)
-        XCTAssertEqual(result.samples, n)
-        XCTAssertEqual(result.padMaterialStrays, n / 2)
-        XCTAssertEqual(result.padZeros, n / 2)
-        XCTAssertEqual(result.tapBitDepth, 24)
+        #expect(result.verdict == .onGrid)
+        #expect(result.samples == n)
+        #expect(result.padMaterialStrays == n / 2)
+        #expect(result.padZeros == n / 2)
+        #expect(result.tapBitDepth == 24)
         let depth = AudioFormatAnalyzer.depthVerdict(
             padZeros: result.padZeros,
             padMaterialStrays: result.padMaterialStrays,
             padConsidered: result.padConsidered
         )
-        XCTAssertEqual(depth, .perfect24)
+        #expect(depth == .perfect24)
     }
 
-    func testLargeBufferClean16AndVolumeKeepVerdicts() {
+    @Test func largeBufferClean16AndVolumeKeepVerdicts() {
         let n = 2_048
         let clean = [Float](repeating: floatFromI16(12_345), count: n)
         let cleanProbe = probe(clean, maxSamples: n)
-        XCTAssertEqual(cleanProbe.verdict, .onGrid)
-        XCTAssertEqual(cleanProbe.padRate, 1)
-        XCTAssertEqual(cleanProbe.padMaterialStrays, 0)
-        XCTAssertEqual(cleanProbe.tapBitDepth, 16)
-        XCTAssertEqual(cleanProbe.samples, n)
+        #expect(cleanProbe.verdict == .onGrid)
+        #expect(cleanProbe.padRate == 1)
+        #expect(cleanProbe.padMaterialStrays == 0)
+        #expect(cleanProbe.tapBitDepth == 16)
+        #expect(cleanProbe.samples == n)
 
         let scaled = floatFromI16(12_345) * 0.7022
         let volume = [Float](repeating: scaled, count: n)
         let volumeProbe = probe(volume, maxSamples: n)
-        XCTAssertEqual(volumeProbe.verdict, .offGrid)
-        XCTAssertEqual(volumeProbe.tapBitDepth, 24)
-        XCTAssertEqual(volumeProbe.padConsidered, 0)
+        #expect(volumeProbe.verdict == .offGrid)
+        #expect(volumeProbe.tapBitDepth == 24)
+        #expect(volumeProbe.padConsidered == 0)
     }
 
-    func testLargeBufferNative24StaysDepth24() {
+    @Test func largeBufferNative24StaysDepth24() {
         let n = 1_024
         let word: Int32 = 0x00_1234
         TapProbeFixtures.assertFeedAndVoteGridLSB(word: word, material: 1, zeros: 0)
         let buf = [Float](repeating: floatFromI24(word), count: n)
         let result = probe(buf, maxSamples: n)
-        XCTAssertEqual(result.verdict, .onGrid)
-        XCTAssertEqual(result.padMaterialStrays, n)
-        XCTAssertEqual(result.tapBitDepth, 24)
+        #expect(result.verdict == .onGrid)
+        #expect(result.padMaterialStrays == n)
+        #expect(result.tapBitDepth == 24)
         let depth = AudioFormatAnalyzer.depthVerdict(
             padZeros: result.padZeros,
             padMaterialStrays: result.padMaterialStrays,
             padConsidered: result.padConsidered
         )
-        XCTAssertEqual(depth, .perfect24)
+        #expect(depth == .perfect24)
     }
 
-    func testInterleavedStrideLSBUsesEveryFrame() {
+    @Test func interleavedStrideLSBUsesEveryFrame() {
         // stride 2: left = pad-00 16, right = material 24. Must see the right channel.
         let frames = 64
         var interleaved = [Float](repeating: 0, count: frames * 2)
@@ -92,21 +92,21 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
                 buffer: ptr.baseAddress!, stride: 2, count: frames
             )
         }
-        XCTAssertEqual(left.verdict, .onGrid)
-        XCTAssertEqual(left.padMaterialStrays, 0)
-        XCTAssertEqual(left.tapBitDepth, 16)
+        #expect(left.verdict == .onGrid)
+        #expect(left.padMaterialStrays == 0)
+        #expect(left.tapBitDepth == 16)
 
         let right = interleaved.withUnsafeBufferPointer { ptr in
             AudioFormatAnalyzer(maxSamples: frames).probe(
                 buffer: ptr.baseAddress! + 1, stride: 2, count: frames
             )
         }
-        XCTAssertEqual(right.verdict, .onGrid)
-        XCTAssertEqual(right.padMaterialStrays, frames)
-        XCTAssertEqual(right.tapBitDepth, 24)
+        #expect(right.verdict == .onGrid)
+        #expect(right.padMaterialStrays == frames)
+        #expect(right.tapBitDepth == 24)
     }
 
-    func testCollectWorstMissesFromProbeKeepsTheHotFrame() throws {
+    @Test func collectWorstMissesFromProbeKeepsTheHotFrame() throws {
         let clean = floatFromI16(1_000)
         var buf = [Float](repeating: clean, count: 64)
         // 0.87 × this word is exact code 222720 (residual 0); the miss walk skips it.
@@ -134,17 +134,17 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
                 bestCh: &bestCh
             )
         }
-        let hotIndex = try XCTUnwrap(bestE.indices.max { bestE[$0] < bestE[$1] })
-        XCTAssertEqual(bestFr[hotIndex], 17)
-        XCTAssertEqual(bestCh[hotIndex], 0)
-        XCTAssertEqual(bestF[hotIndex], buf[17])
-        XCTAssertGreaterThan(bestE[hotIndex], 0)
+        let hotIndex = try #require(bestE.indices.max { bestE[$0] < bestE[$1] })
+        #expect(bestFr[hotIndex] == 17)
+        #expect(bestCh[hotIndex] == 0)
+        #expect(bestF[hotIndex] == buf[17])
+        #expect(bestE[hotIndex] > 0)
         for index in bestE.indices where index != hotIndex {
-            XCTAssertGreaterThan(bestE[hotIndex], bestE[index])
+            #expect(bestE[hotIndex] > bestE[index])
         }
     }
 
-    func testCollectWorstMaterialLSBFromProbeLocksMaterialBytes() {
+    @Test func collectWorstMaterialLSBFromProbeLocksMaterialBytes() {
         let n = 32
         var buf = [Float](repeating: floatFromI16(1_000), count: n)
         let placed: [(Int, Int32)] = [
@@ -181,17 +181,17 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
             )
         }
         let kept = zip(bestLSB, bestFr).filter { $0.0 != 0 }
-        XCTAssertEqual(kept.map(\.0).sorted(by: >), [0x70, 0x40, 0x10])
-        XCTAssertEqual(kept.map(\.1).sorted(), [3, 8, 15])
-        XCTAssertEqual(bestLSB.filter { $0 == 0 }.count, 2)
+        #expect(kept.map(\.0).sorted(by: >) == [0x70, 0x40, 0x10])
+        #expect(kept.map(\.1).sorted() == [3, 8, 15])
+        #expect(bestLSB.filter { $0 == 0 }.count == 2)
         for i in 0..<5 where bestLSB[i] != 0 {
-            XCTAssertEqual(bestCh[i], 2)
-            XCTAssertEqual(bestW[i], quantap_tap_recovered_int24(bestF[i]))
-            XCTAssertEqual(bestE[i], Double(quantap_tap_float_residual(bestF[i], AudioFormatAnalyzer.scale24)))
+            #expect(bestCh[i] == 2)
+            #expect(bestW[i] == quantap_tap_recovered_int24(bestF[i]))
+            #expect(bestE[i] == Double(quantap_tap_float_residual(bestF[i], AudioFormatAnalyzer.scale24)))
         }
     }
 
-    func testLSBZeroStatsLocksTheMixedWindow() {
+    @Test func lSBZeroStatsLocksTheMixedWindow() {
         let n = 1_024
         var fixed = [Int32](repeating: 0, count: n)
         var residual = [Float](repeating: 0, count: n)
@@ -257,13 +257,13 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
             }
         }
         // Every sample is tested: near-silent and off-grid samples count too.
-        XCTAssertEqual(shell.zeros, 128)
-        XCTAssertEqual(shell.material, 768)
-        XCTAssertEqual(shell.considered, 1_024)
-        XCTAssertEqual(shell.zeros, Int(rawZeros))
-        XCTAssertEqual(shell.material, Int(rawMaterial))
-        XCTAssertEqual(shell.considered, Int(rawConsidered))
-        XCTAssertEqual(shellBins, rawBins)
+        #expect(shell.zeros == 128)
+        #expect(shell.material == 768)
+        #expect(shell.considered == 1_024)
+        #expect(shell.zeros == Int(rawZeros))
+        #expect(shell.material == Int(rawMaterial))
+        #expect(shell.considered == Int(rawConsidered))
+        #expect(shellBins == rawBins)
         var expect = [Int](repeating: 0, count: 256)
         let filled = [
             23: 10, 31: 10, 0x20: 128, 0x28: 128, 39: 9, 47: 9, 0x30: 128,
@@ -274,10 +274,10 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
         for (index, count) in filled {
             expect[index] = count
         }
-        XCTAssertEqual(shellBins, expect)
+        #expect(shellBins == expect)
     }
 
-    func testLSBZeroStatsCountZeroAndNegativeMaterialWord() {
+    @Test func lSBZeroStatsCountZeroAndNegativeMaterialWord() {
         var bins = [Int](repeating: -1, count: 256)
         let empty = bins.withUnsafeMutableBufferPointer { slot in
             [Int32(1)].withUnsafeBufferPointer { fixed in
@@ -291,9 +291,9 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(empty.zeros, 0)
-        XCTAssertEqual(empty.material, 0)
-        XCTAssertEqual(empty.considered, 0)
+        #expect(empty.zeros == 0)
+        #expect(empty.material == 0)
+        #expect(empty.considered == 0)
 
         let fixed: [Int32] = [-300, -40, 1_000 << 8]
         let residual: [Float] = [0, 0, 0.5]
@@ -310,12 +310,12 @@ final class AudioFormatAnalyzerLSBTests: XCTestCase {
             }
         }
         // Near-silent -40 and the off-grid word count as material too.
-        XCTAssertEqual(stats.zeros, 0)
-        XCTAssertEqual(stats.material, 3)
-        XCTAssertEqual(stats.considered, 3)
-        XCTAssertEqual(bins[0xD4], 1)
-        XCTAssertEqual(bins[0xD8], 1)
-        XCTAssertEqual(bins[0x00], 1)
-        XCTAssertEqual(bins.reduce(0, +), 3)
+        #expect(stats.zeros == 0)
+        #expect(stats.material == 3)
+        #expect(stats.considered == 3)
+        #expect(bins[0xD4] == 1)
+        #expect(bins[0xD8] == 1)
+        #expect(bins[0x00] == 1)
+        #expect(bins.reduce(0, +) == 3)
     }
 }

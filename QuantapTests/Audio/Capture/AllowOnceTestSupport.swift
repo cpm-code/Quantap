@@ -2,7 +2,7 @@ import AVFoundation
 import CoreAudio
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 enum AllowOnce {
     enum Grant: Equatable, Sendable, CaseIterable {

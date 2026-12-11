@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension AudioFormatAnalyzerLSBTests {
-    func testCollectWorstMissesLocksInsertion() {
+    @Test func collectWorstMissesLocksInsertion() {
         let residual: [Float] = [0.01, 0.90, 0.20, 0.50, 0.05, 0.70]
         let fixed: [Int32] = [1, 2, 3, 4, 5, 6]
         let floats: [Float] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
@@ -32,11 +32,11 @@ extension AudioFormatAnalyzerLSBTests {
                 }
             }
         }
-        XCTAssertEqual(bestE, [Double(Float(0.50)), Double(Float(0.90)), Double(Float(0.70))])
-        XCTAssertEqual(bestW, [4, 2, 6])
-        XCTAssertEqual(bestF, [0.4, 0.2, 0.6])
-        XCTAssertEqual(bestFr, [1, 0, 2])
-        XCTAssertEqual(bestCh, [1, 1, 1])
+        #expect(bestE == [Double(Float(0.50)), Double(Float(0.90)), Double(Float(0.70))])
+        #expect(bestW == [4, 2, 6])
+        #expect(bestF == [0.4, 0.2, 0.6])
+        #expect(bestFr == [1, 0, 2])
+        #expect(bestCh == [1, 1, 1])
 
         bestE = [Double](repeating: -1, count: 3)
         residual.withUnsafeBufferPointer { r in
@@ -60,8 +60,8 @@ extension AudioFormatAnalyzerLSBTests {
                 }
             }
         }
-        XCTAssertEqual(bestFr, [3, 1, 5])
-        XCTAssertEqual(bestCh, [3, 3, 3])
+        #expect(bestFr == [3, 1, 5])
+        #expect(bestCh == [3, 3, 3])
 
         // A tie does not replace. A zero residual does not enter.
         let tieResidual: [Float] = [0, 0.4, 0.4]
@@ -107,12 +107,12 @@ extension AudioFormatAnalyzerLSBTests {
                 }
             }
         }
-        XCTAssertEqual(tieE, [Double(Float(0.4))])
-        XCTAssertEqual(tieW, [10])
-        XCTAssertEqual(tieFr, [1])
+        #expect(tieE == [Double(Float(0.4))])
+        #expect(tieW == [10])
+        #expect(tieFr == [1])
     }
 
-    func testCollectWorstMaterialLSBLocksInsertion() {
+    @Test func collectWorstMaterialLSBLocksInsertion() {
         let fixed: [Int32] = [
             (1_000 << 8) | 0x10,
             (1_000 << 8) | 0x7F,
@@ -149,12 +149,12 @@ extension AudioFormatAnalyzerLSBTests {
                 )
             }
         }
-        XCTAssertEqual(bestLSB, [0xFD, 127, 64])
-        XCTAssertEqual(bestW, [fixed[7], fixed[1], fixed[4]])
-        XCTAssertEqual(bestFr, [7, 1, 4])
-        XCTAssertEqual(bestCh, [0, 0, 0])
+        #expect(bestLSB == [0xFD, 127, 64])
+        #expect(bestW == [fixed[7], fixed[1], fixed[4]])
+        #expect(bestFr == [7, 1, 4])
+        #expect(bestCh == [0, 0, 0])
         for i in 0..<3 {
-            XCTAssertEqual(bestE[i], Double(quantap_tap_float_residual(bestF[i], AudioFormatAnalyzer.scale24)))
+            #expect(bestE[i] == Double(quantap_tap_float_residual(bestF[i], AudioFormatAnalyzer.scale24)))
         }
 
         bestLSB = [Int](repeating: 0, count: 3)
@@ -177,11 +177,11 @@ extension AudioFormatAnalyzerLSBTests {
                 )
             }
         }
-        XCTAssertEqual(bestFr, [3, 0, 2])
-        XCTAssertEqual(bestCh, [1, 1, 0])
+        #expect(bestFr == [3, 0, 2])
+        #expect(bestCh == [1, 1, 0])
     }
 
-    func testKnownPeakMatchesFreshMaxMagnitude() {
+    @Test func knownPeakMatchesFreshMaxMagnitude() {
         let buf: [Float] = [-12_345, 1, 256, 20_000].map { floatFromI16($0) }
         let host = AudioFormatAnalyzer(maxSamples: buf.count)
         let a = buf.withUnsafeBufferPointer { host.probe(buffer: $0.baseAddress!, count: buf.count) }
@@ -189,23 +189,23 @@ extension AudioFormatAnalyzerLSBTests {
         let b = buf.withUnsafeBufferPointer {
             host.probe(buffer: $0.baseAddress!, count: buf.count, knownPeak: peak)
         }
-        XCTAssertEqual(a.verdict, .onGrid)
-        XCTAssertEqual(a.verdict, b.verdict)
-        XCTAssertEqual(a.tapBitDepth, b.tapBitDepth)
-        XCTAssertEqual(a.tapBitDepth, 16)
+        #expect(a.verdict == .onGrid)
+        #expect(a.verdict == b.verdict)
+        #expect(a.tapBitDepth == b.tapBitDepth)
+        #expect(a.tapBitDepth == 16)
     }
 
-    func testTapDumpDataSetSlotFillsFixedSlots() {
+    @Test func tapDumpDataSetSlotFillsFixedSlots() {
         var data = TapDumpData.empty
         let sample = TapProbeSample(frame: 9, channel: 1, float: 0.25, int24: 42, err: 0.001, lsb: 42)
         data.setSlot(0, sample)
         data.setSlot(4, sample)
         data.count = 5
-        XCTAssertEqual(data.s0.frame, 9)
-        XCTAssertEqual(data.s4.lsb, 42)
-        XCTAssertEqual(data.array.count, 5)
+        #expect(data.s0.frame == 9)
+        #expect(data.s4.lsb == 42)
+        #expect(data.array.count == 5)
         data.setSlot(99, sample)
-        XCTAssertEqual(data.s1.frame, 0)
+        #expect(data.s1.frame == 0)
     }
 
     func probe(_ buffer: [Float], maxSamples: Int? = nil) -> TapGridProbe {

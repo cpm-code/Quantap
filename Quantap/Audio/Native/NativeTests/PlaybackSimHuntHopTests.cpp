@@ -17,7 +17,6 @@ namespace spt = quantap::sourcesink::session_path_test;
 constexpr double k96 = 96000.0;
 constexpr double k192 = 192000.0;
 constexpr double k441 = kPCMRate44100;
-constexpr uint64_t kSteadyNs = 1000 * kMs;
 constexpr uint64_t kAfterNs = 1500 * kMs;
 constexpr uint64_t kPausedEnterNs = 300 * kMs;
 constexpr double kI2BoundSec = 0.5;
@@ -345,7 +344,7 @@ void testH4KickedTo441AtTopRungLocks441() {
     World w(cfg);
     QUANTAP_NATIVE_EXPECT(w.startHunting());
     const uint64_t huntStart = w.now();
-    w.runUntil(huntStart + kHuntWindowNs, [&w] {
+    w.runUntil(huntStart + kHuntWindowNs, [] {
         double mix = 0;
         return quantap_mix_hal_get_nominal_sample_rate(spt::kMix, &mix) == noErr &&
                quantap_hal_rate_matches(mix, k192) != 0; }, true, false);

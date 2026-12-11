@@ -1,50 +1,50 @@
 import Foundation
 import os
 @testable import Quantap
-import XCTest
+import Testing
 
-final class CBridgeTokenRegistryTests: XCTestCase {
+struct CBridgeTokenRegistryTests {
     private final class AlphaTarget {}
     private final class BetaTarget {}
 
-    func testTokenAllocationTypeCheckedLookupAndWeakAutoExpiry() throws {
+    @Test func tokenAllocationTypeCheckedLookupAndWeakAutoExpiry() throws {
         var alpha: AlphaTarget? = AlphaTarget()
         let beta = BetaTarget()
 
-        let alphaToken = try CBridgeTokenRegistry.register(XCTUnwrap(alpha))
+        let alphaToken = try CBridgeTokenRegistry.register(#require(alpha))
         let betaToken = CBridgeTokenRegistry.allocate()
         CBridgeTokenRegistry.bind(betaToken, to: beta)
 
-        XCTAssertNotEqual(alphaToken, 0)
-        XCTAssertNotEqual(betaToken, 0)
-        XCTAssertNotEqual(alphaToken, betaToken)
-        XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(alphaToken))
-        XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(betaToken))
+        #expect(alphaToken != 0)
+        #expect(betaToken != 0)
+        #expect(alphaToken != betaToken)
+        #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(alphaToken)))
+        #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(betaToken)))
 
         let alphaCtx = CBridgeTokenRegistry.rawContext(alphaToken)
         let betaCtx = CBridgeTokenRegistry.rawContext(betaToken)
 
         // Exact type match succeeds; mismatched type, zero, and nil return nil safely.
-        XCTAssertTrue(CBridgeTokenRegistry.lookup(alphaCtx, as: AlphaTarget.self) === alpha)
-        XCTAssertNil(CBridgeTokenRegistry.lookup(alphaCtx, as: BetaTarget.self))
-        XCTAssertTrue(CBridgeTokenRegistry.lookup(betaCtx, as: BetaTarget.self) === beta)
-        XCTAssertNil(CBridgeTokenRegistry.lookup(0, as: AlphaTarget.self))
-        XCTAssertNil(CBridgeTokenRegistry.lookup(nil, as: AlphaTarget.self))
+        #expect(CBridgeTokenRegistry.lookup(alphaCtx, as: AlphaTarget.self) === alpha)
+        #expect(CBridgeTokenRegistry.lookup(alphaCtx, as: BetaTarget.self) == nil)
+        #expect(CBridgeTokenRegistry.lookup(betaCtx, as: BetaTarget.self) === beta)
+        #expect(CBridgeTokenRegistry.lookup(0, as: AlphaTarget.self) == nil)
+        #expect(CBridgeTokenRegistry.lookup(nil, as: AlphaTarget.self) == nil)
         CBridgeTokenRegistry.bind(0, to: beta)
         CBridgeTokenRegistry.unregister(0)
 
         // Dropping the last strong reference weakens the slot automatically even before unregister.
         alpha = nil
-        XCTAssertNil(CBridgeTokenRegistry.lookup(alphaCtx, as: AlphaTarget.self))
+        #expect(CBridgeTokenRegistry.lookup(alphaCtx, as: AlphaTarget.self) == nil)
         CBridgeTokenRegistry.unregister(alphaToken)
 
         // Explicit unregister clears a still-live object immediately.
         CBridgeTokenRegistry.unregister(betaToken)
-        XCTAssertNil(CBridgeTokenRegistry.lookup(betaCtx, as: BetaTarget.self))
+        #expect(CBridgeTokenRegistry.lookup(betaCtx, as: BetaTarget.self) == nil)
     }
 
     @MainActor
-    func testNonManualSessionExecutionControlDeallocatesWithoutRetainCycleLeak() async {
+    @Test func nonManualSessionExecutionControlDeallocatesWithoutRetainCycleLeak() async {
         weak var weakControl: SessionExecutionControl?
         weak var weakLoop: SessionExecutionControlLoop?
 
@@ -57,16 +57,16 @@ final class CBridgeTokenRegistryTests: XCTestCase {
             var wakePlan = QuantapGridHuntApplyWakePlan()
             wakePlan.count = 1
             wakePlan.ops.0 = Int32(quantapGridHuntApplyWakeOpTickProveRelease)
-            XCTAssertTrue(run.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: wakePlan))
+            #expect(run.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: wakePlan))
             let status = await control.step(run)
-            XCTAssertEqual(status, Int32(quantapSessionExecRunFinished))
+            #expect(status == Int32(quantapSessionExecRunFinished))
         }
 
-        XCTAssertNil(weakControl, "Non-manual SessionExecutionControl must not leak via setMainNotify")
-        XCTAssertNil(weakLoop, "SessionExecutionControlLoop must deallocate and stop its worker thread")
+        #expect(weakControl == nil, "Non-manual SessionExecutionControl must not leak via setMainNotify")
+        #expect(weakLoop == nil, "SessionExecutionControlLoop must deallocate and stop its worker thread")
     }
 
-    func testBridgedSubsystemsExerciseTokenCallbacksAndDeallocateCleanly() async throws {
+    @Test func bridgedSubsystemsExerciseTokenCallbacksAndDeallocateCleanly() async throws {
         weak var weakGate: ReclockGate?
         weak var weakWatcher: HALDeviceWatcher?
         weak var weakTiny: TinyHTTPServer?
@@ -83,7 +83,7 @@ final class CBridgeTokenRegistryTests: XCTestCase {
             weakGate = gate
             gate.onIngestChanged = { enabled in gateEvents.withLock { $0.append(enabled) } }
             gate.setStreaming(true)
-            XCTAssertTrue(gate.markReadyUnchecked(generation: 0))
+            #expect(gate.markReadyUnchecked(generation: 0))
             gate.disableIngest()
             gate.parkMatching()
 
@@ -123,14 +123,14 @@ final class CBridgeTokenRegistryTests: XCTestCase {
             pump.stop()
         }
 
-        XCTAssertEqual(gateEvents.withLock { $0 }, [true, false])
-        XCTAssertNil(weakGate)
-        XCTAssertNil(weakWatcher)
-        XCTAssertNil(weakTiny)
-        XCTAssertNil(weakPCM)
-        XCTAssertNil(weakRenderer)
-        XCTAssertNil(weakAdvertiser)
-        XCTAssertNil(weakBrowser)
-        XCTAssertNil(weakPump)
+        #expect(gateEvents.withLock { $0 } == [true, false])
+        #expect(weakGate == nil)
+        #expect(weakWatcher == nil)
+        #expect(weakTiny == nil)
+        #expect(weakPCM == nil)
+        #expect(weakRenderer == nil)
+        #expect(weakAdvertiser == nil)
+        #expect(weakBrowser == nil)
+        #expect(weakPump == nil)
     }
 }

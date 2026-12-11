@@ -1,73 +1,60 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 /// HAL-plan table, mix-dump Set gate, and app call-site lock.
 /// Does not Start Core Audio or mint TCC.
-final class MixClockContractTests: XCTestCase {
-    func testMusicMixDumpIsLoopbackNotTapAggregate() {
+struct MixClockContractTests {
+    @Test func musicMixDumpIsLoopbackNotTapAggregate() {
         let loopback: UInt32 = 1
         let output: UInt32 = 2
         let tap: UInt32 = 3
         let localDAC: UInt32 = 4
 
-        XCTAssertTrue(
-            isMusicMixDump(
-                device: loopback,
-                loopbackID: loopback,
-                musicSharesLocalDAC: false,
-                outputDeviceID: output,
-                tapAggregateID: tap
-            )
-        )
-        XCTAssertFalse(
-            isMusicMixDump(
-                device: tap,
-                loopbackID: loopback,
-                musicSharesLocalDAC: false,
-                outputDeviceID: output,
-                tapAggregateID: tap
-            ),
-            "TAP aggregate NominalSampleRate is TAP identity, not mix clock"
-        )
-        XCTAssertTrue(
-            isMixDumpDevice(
-                device: tap,
-                loopbackID: loopback,
-                musicSharesLocalDAC: false,
-                outputDeviceID: output,
-                tapAggregateID: tap,
-                localDACClockDeviceID: localDAC,
-                processTapCapture: true
-            )
-        )
-        XCTAssertTrue(
-            isMusicMixDump(
-                device: output,
-                loopbackID: 0,
-                musicSharesLocalDAC: true,
-                outputDeviceID: output,
-                tapAggregateID: tap
-            )
-        )
-        XCTAssertFalse(
-            isMusicMixDump(
-                device: tap,
-                loopbackID: 0,
-                musicSharesLocalDAC: true,
-                outputDeviceID: output,
-                tapAggregateID: tap
-            )
-        )
-        XCTAssertFalse(
-            isMusicMixDump(
-                device: 0,
-                loopbackID: loopback,
-                musicSharesLocalDAC: false,
-                outputDeviceID: output,
-                tapAggregateID: tap
-            )
-        )
+        #expect(isMusicMixDump(
+            device: loopback,
+            loopbackID: loopback,
+            musicSharesLocalDAC: false,
+            outputDeviceID: output,
+            tapAggregateID: tap
+        ))
+        #expect(!isMusicMixDump(
+            device: tap,
+            loopbackID: loopback,
+            musicSharesLocalDAC: false,
+            outputDeviceID: output,
+            tapAggregateID: tap
+        ), "TAP aggregate NominalSampleRate is TAP identity, not mix clock")
+        #expect(isMixDumpDevice(
+            device: tap,
+            loopbackID: loopback,
+            musicSharesLocalDAC: false,
+            outputDeviceID: output,
+            tapAggregateID: tap,
+            localDACClockDeviceID: localDAC,
+            processTapCapture: true
+        ))
+        #expect(isMusicMixDump(
+            device: output,
+            loopbackID: 0,
+            musicSharesLocalDAC: true,
+            outputDeviceID: output,
+            tapAggregateID: tap
+        ))
+        #expect(!isMusicMixDump(
+            device: tap,
+            loopbackID: 0,
+            musicSharesLocalDAC: true,
+            outputDeviceID: output,
+            tapAggregateID: tap
+        ))
+        #expect(!isMusicMixDump(
+            device: 0,
+            loopbackID: loopback,
+            musicSharesLocalDAC: false,
+            outputDeviceID: output,
+            tapAggregateID: tap
+        ))
     }
 }
 

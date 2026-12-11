@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPABHoldTests {
-    func testHoldPackRepeatsEachTapFrameLTimesInt32() {
+    @Test func holdPackRepeatsEachTapFrameLTimesInt32() {
         let tap: [Float] = [
             0.5, -0.25,
             0.125, 0,
@@ -13,14 +13,14 @@ extension DSPABHoldTests {
                 DSPLivePipeline.packHold32(interleavedTap: src.baseAddress!, tapFrames: 2, multiplier: 4, packed: dest.baseAddress!)
             }
         }
-        XCTAssertEqual(peaks.peakL, 0.5, accuracy: 0.0001)
-        XCTAssertEqual(peaks.peakR, 0.25, accuracy: 0.0001)
+        #expect(abs((peaks.peakL) - 0.5) <= 0.0001)
+        #expect(abs((peaks.peakR) - 0.25) <= 0.0001)
         func wide(_ sample: Float) -> Int32 {
             Int32(bitPattern: UInt32(bitPattern: DSPLivePipeline.floatToInt24(sample)) << 8)
         }
         let first = [wide(0.5), wide(-0.25)]
         let second = [wide(0.125), wide(0)]
-        XCTAssertNotEqual(TapProbeFixtures.storePacked(first, bits: 32), TapProbeFixtures.storePacked(second, bits: 32))
+        #expect(TapProbeFixtures.storePacked(first, bits: 32) != TapProbeFixtures.storePacked(second, bits: 32))
         for i in 0..<4 {
             assertHoldFrame(packed, frame: i, codes: first, bits: 32, "copy \(i)")
         }
@@ -29,7 +29,7 @@ extension DSPABHoldTests {
         }
     }
 
-    func testHoldTapDeltaIsZeroForCopiesInt32() {
+    @Test func holdTapDeltaIsZeroForCopiesInt32() {
         let tap: [Float] = [
             0.5, -0.25,
             0.125, 0,
@@ -50,20 +50,21 @@ extension DSPABHoldTests {
                 DSPLivePipeline.packed32HoldTapDelta(p.baseAddress!, interleavedTap: src.baseAddress!, tapFrames: 2, multiplier: 4)
             }
         }
-        XCTAssertEqual(delta, 0)
+        #expect(delta == 0)
     }
 
-    func testSineHoldDiffersFromLiveInterpolatorInt32() {
+    @Test func sineHoldDiffersFromLiveInterpolatorInt32() {
         guard let pipe = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
             multiplier: 4,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("live pipeline")
+            Issue.record("live pipeline")
+            return
         }
         pipe.outputBits = 32
-        XCTAssertEqual(pipe.packedBytes, pipe.outFrames * 8)
+        #expect(pipe.packedBytes == pipe.outFrames * 8)
         var tap = [Float](repeating: 0, count: pipe.blockFrames * 2)
         let omega = 2 * Double.pi * 1_000 / StreamFormat.cdRate
         for i in 0..<pipe.blockFrames {
@@ -96,7 +97,7 @@ extension DSPABHoldTests {
                 DSPLivePipeline.packed32MaxAbsDelta(f.baseAddress!, h.baseAddress!, frames: pipe.outFrames)
             }
         }
-        XCTAssertGreaterThan(delta, 0.05, "1 kHz at 4× int32: Hold must not equal the interpolator (Δ=\(delta))")
+        #expect(delta > 0.05, "1 kHz at 4× int32: Hold must not equal the interpolator (Δ=\(delta))")
     }
 
     func assertHoldFrame(
@@ -105,23 +106,16 @@ extension DSPABHoldTests {
         codes: [Int32],
         bits: Int,
         _ message: String,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let bpp = bits >= 32 ? 4 : 3
         let width = bpp * codes.count
         let start = frame * width
-        XCTAssertEqual(
-            Array(packed[start..<(start + width)]),
-            TapProbeFixtures.storePacked(codes, bits: bits),
-            message,
-            file: file,
-            line: line
-        )
+        #expect(Array(packed[start..<(start + width)]) == TapProbeFixtures.storePacked(codes, bits: bits), "\(message)", sourceLocation: sourceLocation)
     }
 
     /// Hold is the TAP int24 word itself: a `× 8_388_607` pack is 1 LSB short of `n / 2²³` above ~0.75 and at the top of the grid.
-    func testHoldPackIsTheTapWordAcrossTheGrid() {
+    @Test func holdPackIsTheTapWordAcrossTheGrid() {
         let words: [Int32] = [1, -1, 4_194_304, 6_291_456, 8_388_606, 8_388_607, -8_388_608, 0]
         var tap = [Float](repeating: 0, count: words.count * 2)
         for (i, n) in words.enumerated() {
@@ -145,20 +139,21 @@ extension DSPABHoldTests {
                 assertHoldFrame(packed, frame: i * 2 + k, codes: [n, mirrored], bits: 24, "\(n) copy \(k)")
             }
         }
-        XCTAssertEqual(DSPLivePipeline.floatToInt24(.nan), 0)
-        XCTAssertEqual(DSPLivePipeline.floatToInt24(2), 8_388_607)
-        XCTAssertEqual(DSPLivePipeline.floatToInt24(-2), -8_388_608)
+        #expect(DSPLivePipeline.floatToInt24(.nan) == 0)
+        #expect(DSPLivePipeline.floatToInt24(2) == 8_388_607)
+        #expect(DSPLivePipeline.floatToInt24(-2) == -8_388_608)
     }
 }
 
 /// Identity first. Timing is a budget tripwire, not a race against scalar.
 extension DSPABHoldTests {
-    func testSixteenKTapBlockStaysFiniteUnderBudget() {
+    @Test func sixteenKTapBlockStaysFiniteUnderBudget() {
         let taps = DSPSincKernel.TapLength.k16
         let block = DSPLive.blockFrames
         let L = DSPLive.defaultMultiplier
         guard let interp = quantap_interpolator_create(taps, block, L) else {
-            return XCTFail("interpolator alloc")
+            Issue.record("interpolator alloc")
+            return
         }
         defer { quantap_interpolator_destroy(interp) }
         let kernel = DSPSincKernel.make(length: taps, multiplier: L, phase: .minimum)
@@ -175,8 +170,9 @@ extension DSPABHoldTests {
                 quantap_interpolator_process(interp, src.baseAddress!, dest.baseAddress!)
             }
         }
-        XCTAssertTrue(output.allSatisfy(\.isFinite))
-        XCTAssertGreaterThan(output.map { abs($0) }.max() ?? 0, 1e-6)
+        let allSatisfyKeyPath1 = output.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath1)
+        #expect(output.map { abs($0) }.max() ?? 0 > 1e-6)
 
         let budget = DSPLive.blockBudgetNs(tapRate: StreamFormat.cdRate) * 8
         let t0 = DispatchTime.now().uptimeNanoseconds
@@ -186,16 +182,18 @@ extension DSPABHoldTests {
             }
         }
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds &- t0)
-        XCTAssertTrue(output.allSatisfy(\.isFinite))
-        XCTAssertLessThan(elapsed, budget, "16k process \(elapsed) ns vs \(budget)")
+        let allSatisfyKeyPath3 = output.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath3)
+        #expect(elapsed < budget, "16k process \(elapsed) ns vs \(budget)")
     }
 
-    func testOneMegTapBlockStaysFiniteUnderLooseBudget() {
+    @Test func oneMegTapBlockStaysFiniteUnderLooseBudget() {
         let taps = DSPSincKernel.TapLength.default
         let block = DSPLive.blockFrames
         let L = DSPLive.defaultMultiplier
         guard let interp = quantap_interpolator_create(taps, block, L) else {
-            return XCTFail("1M interpolator alloc")
+            Issue.record("1M interpolator alloc")
+            return
         }
         defer { quantap_interpolator_destroy(interp) }
         let kernel = DSPSincKernel.make(length: taps, multiplier: L, phase: .minimum)
@@ -213,8 +211,9 @@ extension DSPABHoldTests {
             }
         }
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds &- t0)
-        XCTAssertTrue(output.allSatisfy(\.isFinite))
-        XCTAssertGreaterThan(output.map { abs($0) }.max() ?? 0, 0)
-        XCTAssertLessThan(elapsed, budget, "1M process \(elapsed) ns vs \(budget)")
+        let allSatisfyKeyPath5 = output.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath5)
+        #expect(output.map { abs($0) }.max() ?? 0 > 0)
+        #expect(elapsed < budget, "1M process \(elapsed) ns vs \(budget)")
     }
 }

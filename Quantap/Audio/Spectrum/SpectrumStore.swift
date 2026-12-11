@@ -34,11 +34,14 @@ struct SpectrumLane: Sendable, Equatable {
     }
 }
 
-final nonisolated class SpectrumStore: @unchecked Sendable {
-    private let cpp: OpaquePointer
+final nonisolated class SpectrumStore: Sendable {
+    private let cppBox: UncheckedSendableBox<OpaquePointer>
+    private var cpp: OpaquePointer {
+        cppBox.value
+    }
 
     init() {
-        cpp = quantap_spectrum_store_create()
+        cppBox = UncheckedSendableBox(quantap_spectrum_store_create())
     }
 
     deinit {
@@ -85,6 +88,10 @@ final nonisolated class SpectrumStore: @unchecked Sendable {
     func snapshot() -> SpectrumFrame {
         var fresh = SpectrumFrame.silent
         return pullFrame(present: nil, recycling: &fresh)
+    }
+
+    func refreshSnapshot(_ existing: inout SpectrumFrame) {
+        existing = pullFrame(present: nil, recycling: &existing)
     }
 
     private func buildTraceRaw(

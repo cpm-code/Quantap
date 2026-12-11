@@ -1,6 +1,6 @@
 import CoreGraphics
 @testable import Quantap
-import XCTest
+import Testing
 
 enum ToneInterpExport {
     struct Row {

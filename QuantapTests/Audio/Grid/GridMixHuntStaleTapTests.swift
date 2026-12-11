@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension GridMixHuntTests {
-    func testStalePreviousMixTapNativeResetsSettle() {
+    @Test func stalePreviousMixTapNativeResetsSettle() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 95_000_000_000
@@ -10,19 +10,19 @@ extension GridMixHuntTests {
         let tried48 = quantap_grid_hunt_mask_insert(0, StreamFormat.dvdRate)
         fx.arm(candidateHz: StreamFormat.cdRate, packHz: StreamFormat.dvdRate, triedMask: tried48, startNs: startNs, candidateBits: 24)
         var seq = armHuntSettled(hunt, candidateHz: StreamFormat.cdRate, startNs: startNs)
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1)
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1)
         // stale previous Mix ASBD
         var sensors = QuantapGridHuntSensors.fixture(measuredHz: StreamFormat.cdRate, packHz: StreamFormat.dvdRate, tapHz: StreamFormat.dvdRate, musicIO: 1, absorb: 1, slidingOff: 1, modified24: 1, nowNs: startNs + 40_000_000)
         seq += 1
         sensors.cadenceSeq = seq
         let d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1, "stale tapNative must not reset settle (#655 Mix measure)")
-        XCTAssertNotEqual(d.why, Int32(quantapGridHuntWhyWrongHz), "stale tried tapNative is not a jump")
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "stale tapNative must not reset settle (#655 Mix measure)")
+        #expect(d.why != Int32(quantapGridHuntWhyWrongHz), "stale tried tapNative is not a jump")
     }
 
     /// After Mix hop Swift clears tapHuntNativeHz (unset=match). Cadence at
     /// candidate + unset tapNative must settle and Off→Step despite pack lag.
-    func testUnsetTapNativeAllowsSettleAndOffStepDespitePackLag() {
+    @Test func unsetTapNativeAllowsSettleAndOffStepDespitePackLag() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 96_000_000_000
@@ -34,7 +34,7 @@ extension GridMixHuntTests {
             startNs: startNs,
             startSeq: seq
         )
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1)
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1)
         let bad = measuredIOProc([Float](repeating: 0.001, count: Int(quantapTapIOProcFrames)))
         let procs = Int(quantap_hunt_preroll_samples(StreamFormat.cdRate)) / Int(quantapTapIOProcFrames)
         // pack still catching up; tapHz cleared on Mix hop
@@ -48,12 +48,12 @@ extension GridMixHuntTests {
                 break
             }
         }
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "unset tapNative + pack lag must still Off→Step after Cadence")
-        XCTAssertEqual(d.apply, 1)
-        XCTAssertGreaterThan(d.nextHz, 0)
+        #expect(d.action == Int32(quantapGridHuntActionStep), "unset tapNative + pack lag must still Off→Step after Cadence")
+        #expect(d.apply == 1)
+        #expect(d.nextHz > 0)
     }
 
-    func testOffIoprocPreRollStepsWhenPackMatches() {
+    @Test func offIoprocPreRollStepsWhenPackMatches() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 92_000_000_000
@@ -68,13 +68,13 @@ extension GridMixHuntTests {
         _ = procs
         sensors.cadenceSeq = seq
         let stepped = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(stepped.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(stepped.apply, 1, "hunting Off after grace Steps when pack matches")
-        XCTAssertEqual(stepped.shouldReject, 1)
+        #expect(stepped.action == Int32(quantapGridHuntActionStep))
+        #expect(stepped.apply == 1, "hunting Off after grace Steps when pack matches")
+        #expect(stepped.shouldReject == 1)
     }
 
     /// Play still locks when pack matches and depth folds after Cadence.
-    func testPlayAfterPackMatchesStillWorks() {
+    @Test func playAfterPackMatchesStillWorks() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 93_000_000_000
@@ -86,13 +86,13 @@ extension GridMixHuntTests {
         seq += 1
         sensors.cadenceSeq = seq
         let d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionPlay))
-        XCTAssertEqual(d.apply, 1)
-        XCTAssertEqual(d.bits, 24)
-        XCTAssertEqual(d.packHz, 192_000, accuracy: 0.5)
+        #expect(d.action == Int32(quantapGridHuntActionPlay))
+        #expect(d.apply == 1)
+        #expect(d.bits == 24)
+        #expect(abs((d.packHz) - 192_000) <= 0.5)
     }
 
-    func testLockedPauseSlideModAtLockMustNotSlidingOffRehunt() {
+    @Test func lockedPauseSlideModAtLockMustNotSlidingOffRehunt() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
@@ -100,59 +100,59 @@ extension GridMixHuntTests {
         let startNs: UInt64 = 25_000_000_000
         sensors.nowNs = startNs
         sensors.cadenceSeq = 1
-        XCTAssertFalse(GridSession.isPauseOrSilent(silent: false, musicIO: true), "mod+slide=off with musicIO is not pause-class")
+        #expect(!(GridSession.isPauseOrSilent(silent: false, musicIO: true)), "mod+slide=off with musicIO is not pause-class")
         let d = feedLockedSlidingOffDwell(hunt, sensors: &sensors, lockedHz: StreamFormat.cdRate, startSeq: 1)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1, "sustained mod+slide=off at lock must Step")
-        XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1, "sustained mod+slide=off at lock must Step")
+        #expect(d.state == Int32(quantapGridHuntStateHunting))
     }
 
-    func testHuntEgressStaysSilentUntilOpenAfterProven() {
+    @Test func huntEgressStaysSilentUntilOpenAfterProven() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         // Reset process-wide gate leftover from prior tests.
         quantap_grid_hunt_disarm(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "disarm sticky-closes")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "disarm sticky-closes")
         fx.arm(candidateHz: StreamFormat.cdRate, startNs: 1, armCadenceSeq: 1, candidateBits: 24)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "arm closes egress")
-        XCTAssertEqual(quantap_audio_locked_hz(), 0, accuracy: 0.1)
+        #expect(quantap_audio_hunt_egress_gated() == 1, "arm closes egress")
+        #expect(abs(quantap_audio_locked_hz() - 0) <= 0.1)
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
-        XCTAssertEqual(quantap_audio_locked_hz(), StreamFormat.cdRate, accuracy: 0.1)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "proven publishes lock but must not open DAC before post-lock unmute")
+        #expect(abs(quantap_audio_locked_hz() - (StreamFormat.cdRate)) <= 0.1)
+        #expect(quantap_audio_hunt_egress_gated() == 1, "proven publishes lock but must not open DAC before post-lock unmute")
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "open_egress opens DAC gate")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "open_egress opens DAC gate")
         quantap_grid_hunt_silence_egress(hunt)
-        XCTAssertEqual(quantap_audio_locked_hz(), StreamFormat.cdRate, accuracy: 0.1, "silence keeps lock Hz for reopen")
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "silence closes gate")
+        #expect(abs(quantap_audio_locked_hz() - (StreamFormat.cdRate)) <= 0.1, "silence keeps lock Hz for reopen")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "silence closes gate")
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "open_egress reopens while lock Hz published")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "open_egress reopens while lock Hz published")
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0)
+        #expect(quantap_audio_hunt_egress_gated() == 0)
         // Duplicate Play must not re-call set_proven while open (would sticky-close mid-play).
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "re-proven after open must re-close")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "re-proven after open must re-close")
         quantap_grid_hunt_disarm(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "disarm sticky-closes")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "disarm sticky-closes")
     }
 }
 
 extension GridMixHuntTests {
-    func testDisarmStickyClosesEgressGate() {
+    @Test func disarmStickyClosesEgressGate() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_disarm(hunt)
         fx.arm(candidateHz: 96_000, startNs: 1, armCadenceSeq: 1, candidateBits: 24)
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "open")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "open")
         quantap_grid_hunt_disarm(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "disarm sticky-closes (source hold)")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "disarm sticky-closes (source hold)")
         quantap_grid_hunt_silence_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "silence after sticky disarm stays closed")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "silence after sticky disarm stays closed")
     }
 
-    func testLockedFirstOffDoesNotGateUntilSourceCommit() {
+    @Test func lockedFirstOffDoesNotGateUntilSourceCommit() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_disarm(hunt)
@@ -160,7 +160,7 @@ extension GridMixHuntTests {
         let pin = Int(quantapTapIOProcFrames)
         quantap_grid_hunt_set_proven_rate(hunt, locked)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "playing: gate open")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "playing: gate open")
         let startNs: UInt64 = 40_000_000_000
         var seq = quantapArmHuntSettled(hunt, candidateHz: locked, startNs: startNs)
         let bad = measuredIOProc([Float](repeating: 0.001, count: pin))
@@ -170,8 +170,8 @@ extension GridMixHuntTests {
         seq += 1
         sensors.cadenceSeq = seq
         let first = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(first.apply, 0, "first locked Off is not leave-lock")
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "raw Off must not gate DAC")
+        #expect(first.apply == 0, "first locked Off is not leave-lock")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "raw Off must not gate DAC")
         sensors.ioprocBadCount = 0
         sensors.ioprocFirstOff = -1
         sensors.slidingOff = 0
@@ -179,7 +179,7 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = seq
         sensors.nowNs = startNs + 20_000_000
         _ = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "clean: still open")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "clean: still open")
         sensors.ioprocBadCount = bad.count
         sensors.ioprocFirstOff = bad.first
         var stepped = QuantapGridHuntDecision()
@@ -189,13 +189,13 @@ extension GridMixHuntTests {
             sensors.nowNs = startNs + UInt64(n) * 30_000_000
             stepped = quantap_grid_hunt_on_window(hunt, sensors)
             if n < need {
-                XCTAssertEqual(stepped.apply, 0, "IOProc \(n) inside the Source window")
-                XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "Off \(n): no gate before commit")
+                #expect(stepped.apply == 0, "IOProc \(n) inside the Source window")
+                #expect(quantap_audio_hunt_egress_gated() == 0, "Off \(n): no gate before commit")
             }
         }
-        XCTAssertEqual(stepped.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(stepped.apply, 1)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "committed leave-lock gates DAC")
+        #expect(stepped.action == Int32(quantapGridHuntActionStep))
+        #expect(stepped.apply == 1)
+        #expect(quantap_audio_hunt_egress_gated() == 1, "committed leave-lock gates DAC")
         quantap_grid_hunt_disarm(hunt)
     }
 }

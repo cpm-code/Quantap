@@ -1,16 +1,8 @@
 import AVFoundation
 @testable import Quantap
-import XCTest
+import Testing
 
 enum AudioTestHelpers {
-    static func withFloatABL<T>(
-        samples: inout [Float],
-        channels: UInt32 = 2,
-        _ body: (UnsafeMutablePointer<AudioBufferList>) -> T
-    ) -> T {
-        withInterleavedABL(samples: &samples, channels: channels, body)
-    }
-
     static func withInterleavedABL<S, T>(
         samples: inout [S],
         channels: UInt32 = 2,
@@ -38,74 +30,6 @@ enum AudioTestHelpers {
         withInterleavedABL(samples: &samples, channels: channels) { abl in
             quantap_tap_path_on_buffer(path, abl, timeNs)
         }
-    }
-
-    static func withBytesABL<T>(
-        bytes: inout [UInt8],
-        channels: UInt32 = 2,
-        _ body: (UnsafeMutablePointer<AudioBufferList>) -> T
-    ) -> T {
-        bytes.withUnsafeMutableBufferPointer { buf in
-            var abl = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(
-                    mNumberChannels: channels,
-                    mDataByteSize: UInt32(buf.count),
-                    mData: buf.baseAddress
-                )
-            )
-            return body(&abl)
-        }
-    }
-
-    static func withPlanarFloatABL<T>(
-        left: inout [Float],
-        right: inout [Float],
-        _ body: (UnsafeMutablePointer<AudioBufferList>) -> T
-    ) -> T {
-        left.withUnsafeMutableBufferPointer { lBuf in
-            right.withUnsafeMutableBufferPointer { rBuf in
-                let raw = UnsafeMutablePointer<AudioBufferList>.allocate(capacity: 2)
-                defer { raw.deallocate() }
-                raw.pointee.mNumberBuffers = 2
-                let bufs = UnsafeMutableAudioBufferListPointer(raw)
-                bufs[0] = AudioBuffer(
-                    mNumberChannels: 1,
-                    mDataByteSize: UInt32(lBuf.count * MemoryLayout<Float>.stride),
-                    mData: lBuf.baseAddress
-                )
-                bufs[1] = AudioBuffer(
-                    mNumberChannels: 1,
-                    mDataByteSize: UInt32(rBuf.count * MemoryLayout<Float>.stride),
-                    mData: rBuf.baseAddress
-                )
-                return body(raw)
-            }
-        }
-    }
-
-    static func makeTapPathPlan(
-        ingestOn: Int32 = 1,
-        isFloat: Int32 = 1,
-        containerBytes: Int32 = 4,
-        channels: Int32 = 2,
-        bits: Int32 = 32,
-        rate: Double = 48_000,
-        alignedHigh: Int32 = 1,
-        planar: Int32 = 0
-    ) -> QuantapTapPathPlan {
-        var plan = QuantapTapPathPlan()
-        plan.ingestOn = ingestOn
-        plan.isFloat = isFloat
-        plan.containerBytes = containerBytes
-        plan.channels = channels
-        plan.bits = bits
-        plan.mixRate = rate
-        plan.tapRate = rate
-        plan.outRate = rate
-        plan.alignedHigh = alignedHigh
-        plan.planar = planar
-        return plan
     }
 }
 
@@ -226,25 +150,6 @@ extension GridMixHunt {
             gridMayAbsorb: absorb,
             dedupedSameRateRepark: deduped,
             depthFoldedBits: bits
-        )
-    }
-
-    static func skipWhy(
-        _ hz: Double,
-        measured: Double? = nil,
-        lost: Bool = false,
-        silent: Bool = false,
-        absorb: Bool = true,
-        musicIO: Bool = true,
-        offGrid: Bool = false
-    ) -> GridMixHuntSkipReason? {
-        skipPlayReason(
-            cadence: TapCadenceSnapshot(measuredHz: measured ?? hz, lost: lost),
-            silent: silent,
-            candidateHz: hz,
-            gridMayAbsorb: absorb,
-            musicIO: musicIO,
-            offGrid: offGrid
         )
     }
 }
@@ -548,28 +453,6 @@ extension SpectrumPlotPaint {
             chromeTapNyquist: cTap,
             chromeOverlayNyquist: cOverlay,
             chromeSourceOutBits: cBits
-        )
-    }
-}
-
-extension HALAudioDevice {
-    static func make(
-        id: AudioObjectID = 1,
-        name: String = "DAC",
-        uid: String = "uid",
-        inCh: Int = 0,
-        outCh: Int = 2,
-        rates: [Double] = [],
-        transport: UInt32? = nil
-    ) -> HALAudioDevice {
-        HALAudioDevice(
-            id: id,
-            name: name,
-            uid: uid,
-            inputChannels: inCh,
-            outputChannels: outCh,
-            availableRates: rates,
-            cachedTransportType: transport
         )
     }
 }

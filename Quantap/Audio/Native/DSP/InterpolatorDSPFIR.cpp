@@ -2,6 +2,7 @@
 #include "InterpolatorDSP.hpp"
 #include "InterpolatorDSP.h"
 #include "QuantapWake.hpp"
+#include "RTHandoff.hpp"
 #include <atomic>
 #include <memory>
 #include <new>
@@ -27,11 +28,11 @@ struct FIRFanout {
     std::atomic<int> threadLive[kFIRWorkers]{};
     QuantapWake go[kFIRWorkers];
     QuantapWake done;
-    std::atomic<int> live{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> live{0};
     std::atomic<int> stop{0};
     std::atomic<int> claimed{0};
     FIRLane lane[kFIRLanes]{};
-    std::atomic<int> posted[kFIRLanes]{};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> posted[kFIRLanes]{};
 };
 
 std::atomic<FIRFanout*> held{nullptr};

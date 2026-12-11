@@ -256,9 +256,6 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
     var fixed: [Int32]
     var lsbBins: [Int]
     private(set) var lastProbeCount = 0
-    private(set) var lastResidualNanoseconds: UInt64 = 0
-    private(set) var lastLSBNanoseconds: UInt64 = 0
-    private(set) var lastProbeNanoseconds: UInt64 = 0
 
     init(maxSamples: Int) {
         capacity = max(maxSamples, 64)
@@ -270,9 +267,6 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
     }
 
     func probe(buffer: UnsafePointer<Float>, stride: Int = 1, count: Int, knownPeak: Float? = nil, isFloatTap: Bool = true) -> TapGridProbe {
-        lastResidualNanoseconds = 0
-        lastLSBNanoseconds = 0
-        lastProbeNanoseconds = 0
         lastProbeCount = 0
         var verdict = QuantapGridVerdict()
         let havePeak = knownPeak == nil ? 0 : 1
@@ -289,9 +283,6 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
             }
         }
         lastProbeCount = Int(verdict.examined)
-        lastResidualNanoseconds = verdict.residualNs
-        lastLSBNanoseconds = verdict.lsbNs
-        lastProbeNanoseconds = verdict.probeNs
         return TapGridProbe(grid: verdict)
     }
 

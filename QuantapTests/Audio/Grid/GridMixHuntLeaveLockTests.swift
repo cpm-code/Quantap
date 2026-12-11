@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 private let leaveLockRows: [LeaveLockRateRow] = [
     LeaveLockRateRow(
@@ -30,76 +30,59 @@ private let leaveLockRows: [LeaveLockRateRow] = [
 ]
 
 extension GridMixHuntTests {
-    func testLeaveLockAfterProveAt44100StepsToward96() {
+    @Test func leaveLockAfterProveAt44100StepsToward96() {
         assertLeaveLockAfterProve(leaveLockRows[0])
     }
 
-    func testLeaveLockAt44100StaleFullMaskRefreshesToward96() {
+    @Test func leaveLockAt44100StaleFullMaskRefreshesToward96() {
         assertLeaveLockStaleMask(leaveLockRows[0])
     }
 
-    func testLeaveLockAfterProveAt48000StepsToward88200() {
+    @Test func leaveLockAfterProveAt48000StepsToward88200() {
         assertLeaveLockAfterProve(leaveLockRows[1])
     }
 
-    func testLeaveLockAt48000StaleFullMaskRefreshesToward88200() {
+    @Test func leaveLockAt48000StaleFullMaskRefreshesToward88200() {
         assertLeaveLockStaleMask(leaveLockRows[1])
     }
 
-    func testLeaveLockAfterProveAt88200StepsToward96000() {
+    @Test func leaveLockAfterProveAt88200StepsToward96000() {
         assertLeaveLockAfterProve(leaveLockRows[2])
     }
 
-    func testLeaveLockAt88200StaleFullMaskRefreshesToward96000() {
+    @Test func leaveLockAt88200StaleFullMaskRefreshesToward96000() {
         assertLeaveLockStaleMask(leaveLockRows[2])
     }
 
-    func testLeaveLockAfterProveAt96000StepsToward176400() {
+    @Test func leaveLockAfterProveAt96000StepsToward176400() {
         assertLeaveLockAfterProve(leaveLockRows[3])
     }
 
-    func testLeaveLockAt96000StaleFullMaskRefreshesToward176400() {
+    @Test func leaveLockAt96000StaleFullMaskRefreshesToward176400() {
         assertLeaveLockStaleMask(leaveLockRows[3])
     }
 
-    func testLeaveLockAfterProveAt176400StepsToward192000() {
+    @Test func leaveLockAfterProveAt176400StepsToward192000() {
         assertLeaveLockAfterProve(leaveLockRows[4])
     }
 
-    func testLeaveLockAt176400StaleFullMaskRefreshesToward192000() {
+    @Test func leaveLockAt176400StaleFullMaskRefreshesToward192000() {
         assertLeaveLockStaleMask(leaveLockRows[4])
     }
 
-    func assertLeaveLockAfterProve(_ row: LeaveLockRateRow, file: StaticString = #filePath, line: UInt = #line) {
+    func assertLeaveLockAfterProve(_ row: LeaveLockRateRow, sourceLocation: SourceLocation = #_sourceLocation) {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let decision = driveLeaveLockStepAfterProve(hunt: hunt, row: row, armWithFullMask: true)
-        XCTAssertEqual(
-            decision.action,
-            Int32(quantapGridHuntActionStep),
-            "locked Off after prove at \(row.lockHz) must leave-lock Step (not Held)",
-            file: file,
-            line: line
-        )
-        XCTAssertEqual(decision.apply, 1, file: file, line: line)
-        XCTAssertEqual(decision.nextHz, row.nextHz, accuracy: 0.5, file: file, line: line)
-        XCTAssertNotEqual(decision.action, Int32(quantapGridHuntActionHeld), row.stuckMessage, file: file, line: line)
+        #expect(decision.action == Int32(quantapGridHuntActionStep), "locked Off after prove at \(row.lockHz) must leave-lock Step (not Held)", sourceLocation: sourceLocation)
+        #expect(decision.apply == 1, sourceLocation: sourceLocation)
+        #expect(abs((decision.nextHz) - (row.nextHz)) <= 0.5, sourceLocation: sourceLocation)
+        #expect(decision.action != Int32(quantapGridHuntActionHeld), "\(row.stuckMessage)", sourceLocation: sourceLocation)
     }
 
-    func assertLeaveLockStaleMask(_ row: LeaveLockRateRow, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertNil(
-            GridMixHunt.nextCandidate(after: row.lockHz, tried: GridSession.huntRates),
-            "full denylist at \(row.lockHz) exhausts without refresh",
-            file: file,
-            line: line
-        )
-        XCTAssertEqual(
-            GridMixHunt.nextCandidate(after: row.lockHz, tried: [row.lockHz]) ?? -1,
-            row.nextHz,
-            accuracy: 0.5,
-            file: file,
-            line: line
-        )
+    func assertLeaveLockStaleMask(_ row: LeaveLockRateRow, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(GridMixHunt.nextCandidate(after: row.lockHz, tried: GridSession.huntRates) == nil, "full denylist at \(row.lockHz) exhausts without refresh", sourceLocation: sourceLocation)
+        #expect(abs((GridMixHunt.nextCandidate(after: row.lockHz, tried: [row.lockHz]) ?? -1) - (row.nextHz)) <= 0.5, sourceLocation: sourceLocation)
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let staleRow = LeaveLockRateRow(
@@ -110,26 +93,14 @@ extension GridMixHuntTests {
             stuckMessage: row.stuckMessage
         )
         let decision = driveLeaveLockStepAfterProve(hunt: hunt, row: staleRow, armWithFullMask: false)
-        XCTAssertEqual(
-            decision.action,
-            Int32(quantapGridHuntActionStep),
-            "locked Off@\(row.lockHz) with stale full mask must refresh and Step (not Held)",
-            file: file,
-            line: line
-        )
-        XCTAssertEqual(decision.nextHz, row.nextHz, accuracy: 0.5, file: file, line: line)
+        #expect(decision.action == Int32(quantapGridHuntActionStep), "locked Off@\(row.lockHz) with stale full mask must refresh and Step (not Held)", sourceLocation: sourceLocation)
+        #expect(abs((decision.nextHz) - (row.nextHz)) <= 0.5, sourceLocation: sourceLocation)
         quantap_grid_hunt_set_held(hunt)
-        XCTAssertEqual(
-            quantap_grid_hunt_tried_mask(hunt),
-            0,
-            "Held must clear triedMask so resume is not immediately exhausted",
-            file: file,
-            line: line
-        )
+        #expect(quantap_grid_hunt_tried_mask(hunt) == 0, "Held must clear triedMask so resume is not immediately exhausted", sourceLocation: sourceLocation)
     }
 
     /// take_apply then Swift defer must not drop leave-lock: requeue restores pending.
-    func testLeaveLockStepRequeueSurvivesMixInFlightDefer() {
+    @Test func leaveLockStepRequeueSurvivesMixInFlightDefer() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let row = LeaveLockRateRow(
@@ -138,21 +109,21 @@ extension GridMixHuntTests {
             stuckMessage: ""
         )
         let decision = driveLeaveLockStepAfterProve(hunt: hunt, row: row, armWithFullMask: false)
-        XCTAssertEqual(decision.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(decision.apply, 1)
-        XCTAssertEqual(quantap_grid_hunt_apply_pending(hunt), 1)
+        #expect(decision.action == Int32(quantapGridHuntActionStep))
+        #expect(decision.apply == 1)
+        #expect(quantap_grid_hunt_apply_pending(hunt) == 1)
         let taken = quantap_grid_hunt_take_apply(hunt)
-        XCTAssertEqual(taken.apply, 1)
-        XCTAssertEqual(quantap_grid_hunt_apply_pending(hunt), 0, "take clears pending")
+        #expect(taken.apply == 1)
+        #expect(quantap_grid_hunt_apply_pending(hunt) == 0, "take clears pending")
         quantap_grid_hunt_requeue_apply(hunt, taken)
-        XCTAssertEqual(quantap_grid_hunt_apply_pending(hunt), 1, "requeue restores pending")
+        #expect(quantap_grid_hunt_apply_pending(hunt) == 1, "requeue restores pending")
         let again = quantap_grid_hunt_take_apply(hunt)
-        XCTAssertEqual(again.apply, 1)
-        XCTAssertEqual(again.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(again.nextHz, taken.nextHz, accuracy: 0.5)
+        #expect(again.apply == 1)
+        #expect(again.action == Int32(quantapGridHuntActionStep))
+        #expect(abs((again.nextHz) - (taken.nextHz)) <= 0.5)
     }
 
-    func testFieldMoneyWalkKeepsSteppingUntilPlayAt192() {
+    @Test func fieldMoneyWalkKeepsSteppingUntilPlayAt192() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let trueRate = 192_000.0
@@ -166,7 +137,7 @@ extension GridMixHuntTests {
             visited.append(cand)
             fx.arm(candidateHz: cand, triedMask: tried, startNs: ns, candidateBits: 24)
             seq = quantapArmHuntSettled(hunt, candidateHz: cand, startNs: ns, startSeq: seq)
-            XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1, "Cadence must open at \(cand) before prove (hop \(hop))")
+            #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "Cadence must open at \(cand) before prove (hop \(hop))")
 
             if abs(cand - trueRate) < 1 {
                 var sensors = QuantapGridHuntSensors.fixture(measuredHz: trueRate, packHz: trueRate, tapHz: trueRate, musicIO: 1, absorb: 1, slidingOn: 1, confirm24: 1, packBits: 24, candidateBits: 24, depthFoldedBits: 24, ioprocBudget: 32, ioprocFrames: Int32(quantapGridHuntCadenceWindowSamples), ioprocFirstOff: -1)
@@ -175,14 +146,11 @@ extension GridMixHuntTests {
                 sensors.cadenceSeq = seq
                 sensors.nowNs = ns + 50_000_000
                 let play = quantap_grid_hunt_on_window(hunt, sensors)
-                XCTAssertEqual(
-                    play.action, Int32(quantapGridHuntActionPlay),
-                    "BP @192 must Play — got action=\(play.action) why=\(play.why)"
-                )
-                XCTAssertEqual(play.apply, 1)
-                XCTAssertEqual(play.mayPlay, 1)
-                XCTAssertTrue(visited.contains(where: { abs($0 - StreamFormat.cdRate) < 1 }))
-                XCTAssertGreaterThan(visited.count, 1, "must have Stepped off 44.1 before Play @192 (visited \(visited))")
+                #expect(play.action == Int32(quantapGridHuntActionPlay), "BP @192 must Play — got action=\(play.action) why=\(play.why)")
+                #expect(play.apply == 1)
+                #expect(play.mayPlay == 1)
+                #expect(visited.contains(where: { abs($0 - StreamFormat.cdRate) < 1 }))
+                #expect(visited.count > 1, "must have Stepped off 44.1 before Play @192 (visited \(visited))")
                 return
             }
 
@@ -207,21 +175,21 @@ extension GridMixHuntTests {
                 sensors.cadenceSeq = seq
                 sensors.nowNs = ns + UInt64(n) * 40_000_000
                 d = quantap_grid_hunt_on_window(hunt, sensors)
-                XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "\(cand) prove Wait \(n)/\(stepNeed)")
-                XCTAssertEqual(d.apply, 0)
-                XCTAssertNotEqual(d.action, Int32(quantapGridHuntActionPlay))
+                #expect(d.action == Int32(quantapGridHuntActionWait), "\(cand) prove Wait \(n)/\(stepNeed)")
+                #expect(d.apply == 0)
+                #expect(d.action != Int32(quantapGridHuntActionPlay))
             }
             seq += 1
             sensors.cadenceSeq = seq
             sensors.nowNs = ns + UInt64(stepNeed) * 40_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "\(cand) full prove non-BP must Step")
-            XCTAssertEqual(d.apply, 1)
-            XCTAssertGreaterThan(d.nextHz, 0)
+            #expect(d.action == Int32(quantapGridHuntActionStep), "\(cand) full prove non-BP must Step")
+            #expect(d.apply == 1)
+            #expect(d.nextHz > 0)
             tried = quantap_grid_hunt_tried_mask(hunt)
             cand = d.nextHz
             ns += 1_000_000_000
         }
-        XCTFail("exhausted hunt ladder without Play @192 — visited \(visited) last=\(cand)")
+        Issue.record("exhausted hunt ladder without Play @192 — visited \(visited) last=\(cand)")
     }
 }

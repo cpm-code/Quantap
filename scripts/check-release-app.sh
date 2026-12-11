@@ -14,39 +14,39 @@ if [[ -e "$app/Contents/embedded.provisionprofile" || -e "$app/Contents/embedded
   echo "release app contains a provisioning profile" >&2
   exit 1
 fi
-if find "$app" \( -name '*.mobileprovision' -o -name '*.provisionprofile' \) -print | grep -q .; then
+if grep -q . < <(find "$app" \( -name '*.mobileprovision' -o -name '*.provisionprofile' \) -print); then
   echo "release app contains a provisioning profile" >&2
   exit 1
 fi
 
 sig="$(codesign -dv --verbose=4 "$app" 2>&1 || true)"
-printf '%s\n' "$sig" | grep -q 'Signature=adhoc' || {
+grep -q 'Signature=adhoc' <<<"$sig" || {
   echo "release app is not ad-hoc signed" >&2
   exit 1
 }
-printf '%s\n' "$sig" | grep -q 'TeamIdentifier=not set' || {
+grep -q 'TeamIdentifier=not set' <<<"$sig" || {
   echo "release app has a Team ID" >&2
   exit 1
 }
-if printf '%s\n' "$sig" | grep -q 'Authority='; then
+if grep -q 'Authority=' <<<"$sig"; then
   echo "release app is signed with a certificate" >&2
   exit 1
 fi
 codesign --verify --strict --verbose=2 "$app"
 
 ents="$(codesign -d --entitlements :- "$app" 2>/dev/null || true)"
-if printf '%s\n' "$ents" | grep -q 'com.apple.developer.team-identifier'; then
+if grep -q 'com.apple.developer.team-identifier' <<<"$ents"; then
   echo "release app entitlements name a team" >&2
   exit 1
 fi
-if printf '%s\n' "$ents" | grep -q 'com.apple.security.get-task-allow'; then
+if grep -q 'com.apple.security.get-task-allow' <<<"$ents"; then
   echo "release app allows a debugger to attach" >&2
   exit 1
 fi
 if [[ -d "$app/Contents/Frameworks" ]] && \
-   find "$app/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print -quit | grep -q . && \
-   printf '%s\n' "$sig" | grep -q 'flags=.*runtime'; then
-  if ! printf '%s\n' "$ents" | grep -q 'com.apple.security.cs.disable-library-validation'; then
+   grep -q . < <(find "$app/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print -quit) && \
+   grep -q 'flags=.*runtime' <<<"$sig"; then
+  if ! grep -q 'com.apple.security.cs.disable-library-validation' <<<"$ents"; then
     echo "release app uses hardened runtime with embedded ad-hoc frameworks without disable-library-validation" >&2
     exit 1
   fi

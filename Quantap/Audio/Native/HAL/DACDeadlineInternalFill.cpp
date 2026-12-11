@@ -314,11 +314,13 @@ bool spliceFormatOf(const Transport& t, quantap::pcm::SpliceFormat& f) QUANTAP_R
 
 OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint64_t outNs) QUANTAP_RT {
     const uint64_t t0 = quantap_now_ns();
+    quantap_signpost_dac_begin();
     struct DACRenderNote {
         QuantapDACDeadline* deadline;
         UInt32 inFrames;
         uint64_t t0;
         ~DACRenderNote() QUANTAP_RT {
+            quantap_signpost_dac_end();
             const uint64_t t1 = quantap_now_ns();
             const Transport& tr = deadline->transport;
             uint64_t stages[kTStCount] = {};

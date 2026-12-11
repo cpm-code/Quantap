@@ -73,15 +73,19 @@ HPSSDSP::HPSSDSP(int blockFrames) {
     mOlaP.assign(static_cast<size_t>(mFFTN), 0.0);
     mOutH.assign(static_cast<size_t>(mFFTN + mMaxFrames), 0.0);
     mOutP.assign(static_cast<size_t>(mFFTN + mMaxFrames), 0.0);
-    mRe.assign(static_cast<size_t>(mFFTN), 0.0);
-    mIm.assign(static_cast<size_t>(mFFTN), 0.0);
+    const int half = mFFTN / 2;
+    mTime.assign(static_cast<size_t>(mFFTN), 0.0);
+    mTimeH.assign(static_cast<size_t>(mFFTN), 0.0);
+    mTimeP.assign(static_cast<size_t>(mFFTN), 0.0);
+    mRe.assign(static_cast<size_t>(half), 0.0);
+    mIm.assign(static_cast<size_t>(half), 0.0);
     mMag.assign(static_cast<size_t>(mBins), 0.0);
     mHarm.assign(static_cast<size_t>(mBins), 0.0);
     mPerc.assign(static_cast<size_t>(mBins), 0.0);
-    mHr.assign(static_cast<size_t>(mFFTN), 0.0);
-    mHi.assign(static_cast<size_t>(mFFTN), 0.0);
-    mPr.assign(static_cast<size_t>(mFFTN), 0.0);
-    mPi.assign(static_cast<size_t>(mFFTN), 0.0);
+    mHr.assign(static_cast<size_t>(half), 0.0);
+    mHi.assign(static_cast<size_t>(half), 0.0);
+    mPr.assign(static_cast<size_t>(half), 0.0);
+    mPi.assign(static_cast<size_t>(half), 0.0);
 }
 
 HPSSDSP::~HPSSDSP() {
@@ -178,14 +182,27 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         std::memmove(mInHist.data(), mInHist.data() + h, static_cast<size_t>(n - h) * sizeof(double));
     }
     std::memcpy(mInHist.data() + (n - h), samples, static_cast<size_t>(h) * sizeof(double));
-    vDSP_vmulD(mInHist.data(), 1, mWindow.data(), 1, mRe.data(), 1, static_cast<vDSP_Length>(n));
-    vDSP_vclrD(mIm.data(), 1, static_cast<vDSP_Length>(n));
+    vDSP_vmulD(mInHist.data(), 1, mWindow.data(), 1, mTime.data(), 1, static_cast<vDSP_Length>(n));
     if (!mSetup) {
         return 0.0;
     }
     DSPDoubleSplitComplex spec{mRe.data(), mIm.data()};
-    vDSP_fft_zipD(mSetup, &spec, 1, mLog2n, kFFTDirection_Forward);
-    vDSP_zvabsD(&spec, 1, mMag.data(), 1, static_cast<vDSP_Length>(half + 1));
+    vDSP_ctozD(
+        reinterpret_cast<const DSPDoubleComplex*>(mTime.data()),
+        2,
+        &spec,
+        1,
+        static_cast<vDSP_Length>(half));
+    vDSP_fft_zripD(mSetup, &spec, 1, mLog2n, kFFTDirection_Forward);
+    const double halfScale = 0.5;
+    vDSP_vsmulD(mRe.data(), 1, &halfScale, mRe.data(), 1, static_cast<vDSP_Length>(half));
+    vDSP_vsmulD(mIm.data(), 1, &halfScale, mIm.data(), 1, static_cast<vDSP_Length>(half));
+    mMag[0] = std::fabs(mRe[0]);
+    mMag[static_cast<size_t>(half)] = std::fabs(mIm[0]);
+    if (half > 1) {
+        DSPDoubleSplitComplex midSpec{mRe.data() + 1, mIm.data() + 1};
+        vDSP_zvabsD(&midSpec, 1, mMag.data() + 1, 1, static_cast<vDSP_Length>(half - 1));
+    }
     // Harmonic axis: swap one value per bin in sorted kHistory ring.
     const bool evict = mHistFilled == kHistory;
     for (int k = 0; k <= half; ++k) {
@@ -239,10 +256,13 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         eH += e * mh;
         eP += e * mp;
         if (reconstruct) {
-            mHr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mh;
-            mHi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mh;
-            mPr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mp;
-            mPi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mp;
+            if (k == 0) {
+                mHr[0] = mRe[0] * mh;
+                mPr[0] = mRe[0] * mp;
+            } else {
+                mHi[0] = mIm[0] * mh;
+                mPi[0] = mIm[0] * mp;
+            }
         }
     };
     doEdgeBin(0);
@@ -274,11 +294,6 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
             vst1q_f64(mHi.data() + k, hi);
             vst1q_f64(mPr.data() + k, pr);
             vst1q_f64(mPi.data() + k, pi);
-            const int mir = n - k - 1;
-            vst1q_f64(mHr.data() + mir, vextq_f64(hr, hr, 1));
-            vst1q_f64(mHi.data() + mir, vnegq_f64(vextq_f64(hi, hi, 1)));
-            vst1q_f64(mPr.data() + mir, vextq_f64(pr, pr, 1));
-            vst1q_f64(mPi.data() + mir, vnegq_f64(vextq_f64(pi, pi, 1)));
         }
     }
     eH += vgetq_lane_f64(vEH, 0) + vgetq_lane_f64(vEH, 1);
@@ -297,10 +312,6 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
             mHi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mh;
             mPr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mp;
             mPi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mp;
-            mHr[static_cast<size_t>(n - k)] = mHr[static_cast<size_t>(k)];
-            mHi[static_cast<size_t>(n - k)] = -mHi[static_cast<size_t>(k)];
-            mPr[static_cast<size_t>(n - k)] = mPr[static_cast<size_t>(k)];
-            mPi[static_cast<size_t>(n - k)] = -mPi[static_cast<size_t>(k)];
         }
     }
     if (half > 0) {
@@ -308,17 +319,17 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
     }
     const double hopMix = eP / (eH + eP + 1e-18);
     if (reconstruct) {
-        mHi[0] = 0.0;
-        mPi[0] = 0.0;
-        mHi[static_cast<size_t>(half)] = 0.0;
-        mPi[static_cast<size_t>(half)] = 0.0;
         const double inv = 1.0 / static_cast<double>(n);
         quantap_hpss_inverse_pair(
-            mSetup, mSetupP, mLog2n, mHr.data(), mHi.data(), mPr.data(), mPi.data(), n);
+            mSetup, mSetupP, mLog2n, mHr.data(), mHi.data(), mPr.data(), mPi.data(), half);
+        DSPDoubleSplitComplex hSpec{mHr.data(), mHi.data()};
+        DSPDoubleSplitComplex pSpec{mPr.data(), mPi.data()};
+        vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(mTimeH.data()), 2, static_cast<vDSP_Length>(half));
+        vDSP_ztocD(&pSpec, 1, reinterpret_cast<DSPDoubleComplex*>(mTimeP.data()), 2, static_cast<vDSP_Length>(half));
         // vDSP_vsmaD matches -O3 FMA overlap-add to the bit.
         const vDSP_Length nAll = static_cast<vDSP_Length>(n);
-        vDSP_vsmaD(mHr.data(), 1, &inv, mOlaH.data(), 1, mOlaH.data(), 1, nAll);
-        vDSP_vsmaD(mPr.data(), 1, &inv, mOlaP.data(), 1, mOlaP.data(), 1, nAll);
+        vDSP_vsmaD(mTimeH.data(), 1, &inv, mOlaH.data(), 1, mOlaH.data(), 1, nAll);
+        vDSP_vsmaD(mTimeP.data(), 1, &inv, mOlaP.data(), 1, mOlaP.data(), 1, nAll);
         const int cap = static_cast<int>(mOutH.size());
         if (mOutCount < 0 || mOutCount + h > cap) {
             mOutCount = 0;

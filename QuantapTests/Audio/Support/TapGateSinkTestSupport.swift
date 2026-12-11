@@ -1,7 +1,7 @@
 import AudioToolbox
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 final class TapGateSink: @unchecked Sendable {
     var gated: Set<UInt8> = []
@@ -73,14 +73,9 @@ func quantapTestOpenHuntEgress(_ hz: Double = StreamFormat.cdRate) -> OpaquePoin
 }
 
 extension AudioDeadlineTests {
-    func testStreamFormatCapDepthAndCapRateForwardMatchesC() {
-        XCTAssertEqual(StreamFormat.capDepth(24, to: [16, 32]), 16, "Swift forward matches C")
-        XCTAssertEqual(
-            StreamFormat.capRate(StreamFormat.cdRate, to: [7_999]),
-            StreamFormat.cdRate,
-            accuracy: 0.5,
-            "Swift capRate forward matches C when list is empty after filter"
-        )
+    @Test func streamFormatCapDepthAndCapRateForwardMatchesC() {
+        #expect(StreamFormat.capDepth(24, to: [16, 32]) == 16, "Swift forward matches C")
+        #expect(abs((StreamFormat.capRate(StreamFormat.cdRate, to: [7_999])) - (StreamFormat.cdRate)) <= 0.5, "Swift capRate forward matches C when list is empty after filter")
     }
 
     // TAP egress hold (pause class + seek scrub): native-cpp-tests (TapPathEgressHoldPolicyTests).
@@ -199,8 +194,8 @@ final class TapPathTestHarness {
         let format = StreamFormat(sampleRate: rate, bitDepth: bitDepth, channels: 2)
         ring = PCMRingBuffer(format: format)
         ring.setLiveSeconds(2)
-        path = try XCTUnwrap(quantap_tap_path_create())
-        hunt = try XCTUnwrap(quantap_grid_hunt_create())
+        path = try #require(quantap_tap_path_create())
+        hunt = try #require(quantap_grid_hunt_create())
         cadenceWord = UnsafeMutablePointer<UInt64>.allocate(capacity: 1)
         cadenceWord.initialize(to: 0)
         periodNs = UInt64((Double(frames) / rate) * 1_000_000_000.0)
@@ -245,8 +240,8 @@ final class TapPathTestHarness {
             push { _ in good }
             callbacks += 1
             let decision = pending()
-            XCTAssertEqual(decision.apply, 0, "\(label) settle callback \(callbacks) must not apply")
-            XCTAssertLessThan(callbacks, 40, "\(label) cadence did not settle")
+            #expect(decision.apply == 0, "\(label) settle callback \(callbacks) must not apply")
+            #expect(callbacks < 40, "\(label) cadence did not settle")
         }
         return callbacks
     }

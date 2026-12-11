@@ -1,7 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class HALMonitorPickTests: XCTestCase {
+struct HALMonitorPickTests {
     private func device(
         _ id: UInt32,
         _ name: String,
@@ -18,7 +18,7 @@ final class HALMonitorPickTests: XCTestCase {
         )
     }
 
-    func testPickableMonitorsOmitDisplayAndWireless() {
+    @Test func pickableMonitorsOmitDisplayAndWireless() {
         let hdmi = device(0xE50B_0001, "HDMI")
         let hdmiLower = device(0xE50B_0002, "hdmi")
         let displayPort = device(0xE50B_0003, "DisplayPort")
@@ -36,21 +36,21 @@ final class HALMonitorPickTests: XCTestCase {
             virtual, silent, loop, dac, speakers,
         ]
         for refused in [hdmi, hdmiLower, displayPort, airplay, airplayUpper, bluetooth, airpods] {
-            XCTAssertFalse(HALAudioDevice.mayPickAsMonitor(refused), refused.name)
-            XCTAssertTrue(HALAudioDevice.outputIsUnsafe(refused), refused.name)
+            #expect(!(HALAudioDevice.mayPickAsMonitor(refused)), "\(refused.name)")
+            #expect(HALAudioDevice.outputIsUnsafe(refused), "\(refused.name)")
         }
-        XCTAssertTrue(HALAudioDevice.mayPickAsMonitor(dac))
-        XCTAssertFalse(HALAudioDevice.outputIsUnsafe(dac))
-        XCTAssertTrue(HALAudioDevice.mayPickAsMonitor(speakers))
-        XCTAssertTrue(HALAudioDevice.outputIsUnsafe(speakers))
-        XCTAssertEqual(HALAudioDevice.pickableMonitors(from: pool).map(\.id), [speakers.id, dac.id])
-        XCTAssertEqual(HALAudioDevice.pickableMonitors(from: pool, excluding: speakers.id).map(\.id), [dac.id])
-        XCTAssertTrue(HALAudioDevice.pickableMonitors(from: [hdmi, airplay, bluetooth]).isEmpty)
-        XCTAssertTrue(HALAudioDevice.pickableMonitors(from: [dac], excluding: dac.id).isEmpty)
+        #expect(HALAudioDevice.mayPickAsMonitor(dac))
+        #expect(!(HALAudioDevice.outputIsUnsafe(dac)))
+        #expect(HALAudioDevice.mayPickAsMonitor(speakers))
+        #expect(HALAudioDevice.outputIsUnsafe(speakers))
+        #expect(HALAudioDevice.pickableMonitors(from: pool).map(\.id) == [speakers.id, dac.id])
+        #expect(HALAudioDevice.pickableMonitors(from: pool, excluding: speakers.id).map(\.id) == [dac.id])
+        #expect(HALAudioDevice.pickableMonitors(from: [hdmi, airplay, bluetooth]).isEmpty)
+        #expect(HALAudioDevice.pickableMonitors(from: [dac], excluding: dac.id).isEmpty)
     }
 
     @MainActor
-    func testSetMonitorOutputRefusesDisplayAndWirelessWithoutRetarget() {
+    @Test func setMonitorOutputRefusesDisplayAndWirelessWithoutRetarget() {
         let session = StreamSession(preview: .idle)
         let dac = device(0xE50B_010B, "USB DAC")
         let speakers = device(0xE50B_010C, "MacBook Pro Speakers")
@@ -64,7 +64,7 @@ final class HALMonitorPickTests: XCTestCase {
         session.devices.selectedMonitorID = dac.id
         session.devices.monitorOutputName = dac.displayName
         session.volume.userChoseHardware = true
-        XCTAssertEqual(session.devices.listedMonitorDevices.map(\.id), [dac.id, speakers.id])
+        #expect(session.devices.listedMonitorDevices.map(\.id) == [dac.id, speakers.id])
 
         session.devices.setMonitorOutput(0)
         session.devices.setMonitorOutput(dac.id)
@@ -72,30 +72,30 @@ final class HALMonitorPickTests: XCTestCase {
         for device in refused {
             session.devices.setMonitorOutput(device.id)
             session.devices.applyMonitorOutputSelection(device.id)
-            XCTAssertEqual(session.devices.selectedMonitorID, dac.id, device.name)
-            XCTAssertEqual(session.devices.monitorOutputName, dac.displayName, device.name)
-            XCTAssertTrue(session.volume.userChoseHardware, device.name)
+            #expect(session.devices.selectedMonitorID == dac.id, "\(device.name)")
+            #expect(session.devices.monitorOutputName == dac.displayName, "\(device.name)")
+            #expect(session.volume.userChoseHardware, "\(device.name)")
         }
 
         session.devices.captureKind = .loopback
         session.devices.selectedLoopbackID = speakers.id
         session.devices.setMonitorOutput(speakers.id)
-        XCTAssertEqual(session.devices.selectedMonitorID, dac.id)
+        #expect(session.devices.selectedMonitorID == dac.id)
 
         session.devices.captureKind = .processTap
         session.devices.setMonitorOutput(speakers.id)
-        XCTAssertEqual(session.devices.selectedMonitorID, speakers.id)
-        XCTAssertEqual(session.devices.monitorOutputName, speakers.displayName)
-        XCTAssertFalse(session.volume.userChoseHardware)
+        #expect(session.devices.selectedMonitorID == speakers.id)
+        #expect(session.devices.monitorOutputName == speakers.displayName)
+        #expect(!(session.volume.userChoseHardware))
 
         session.volume.userChoseHardware = true
         session.devices.setMonitorOutput(dac.id)
-        XCTAssertEqual(session.devices.selectedMonitorID, dac.id)
-        XCTAssertEqual(session.devices.monitorOutputName, dac.displayName)
-        XCTAssertFalse(session.volume.userChoseHardware)
+        #expect(session.devices.selectedMonitorID == dac.id)
+        #expect(session.devices.monitorOutputName == dac.displayName)
+        #expect(!(session.volume.userChoseHardware))
     }
 
-    func testCachedUSBTransportResolvesWithoutLiveHALObjectID() {
+    @Test func cachedUSBTransportResolvesWithoutLiveHALObjectID() {
         var usbDAC = HALAudioDevice(
             previewID: 999_999,
             name: "FiiO KA3",
@@ -105,9 +105,9 @@ final class HALMonitorPickTests: XCTestCase {
             availableRates: [44_100, 96_000]
         )
         usbDAC.cachedTransportType = kAudioDeviceTransportTypeUSB
-        XCTAssertTrue(usbDAC.isUSBTransport)
-        XCTAssertTrue(usbDAC.looksLikeExternalDAC)
-        XCTAssertFalse(usbDAC.volumeProfile.isUnknown)
-        XCTAssertTrue(HALAudioDevice.mayPickAsMonitor(usbDAC))
+        #expect(usbDAC.isUSBTransport)
+        #expect(usbDAC.looksLikeExternalDAC)
+        #expect(!(usbDAC.volumeProfile.isUnknown))
+        #expect(HALAudioDevice.mayPickAsMonitor(usbDAC))
     }
 }

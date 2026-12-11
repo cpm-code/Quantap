@@ -390,6 +390,7 @@
 		7CA0DCD6E46DFA726B944244 /* DSPToneCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4042A2E35E64A22C1CB8E5F2 /* DSPToneCurve.swift */; };
 		7CEA6B158DD251166DC9EBCE /* StreamSessionDSPRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 174864770F8A4ADCA8FD0D50 /* StreamSessionDSPRestore.swift */; };
 		7D46CCB2523513F48C44D13F /* HPSSOverlap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FC2C9FFC248CF4E8C1247A8B /* HPSSOverlap.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
+		7DAB5C6F97ACD376022C9173 /* DSPBlockRunMeterWindows.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 397B85E5E34638E3FAF386BC /* DSPBlockRunMeterWindows.cpp */; };
 		7DB14A08BA8A84FB2E2FE3E8 /* AudioFormatAnalyzerPackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132F0C5C17E9383F97249FB2 /* AudioFormatAnalyzerPackTests.swift */; };
 		7DCAD3F793DF1532FCF64425 /* StreamSessionHostPipeCommit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7681A22E5CBE997A6598DC80 /* StreamSessionHostPipeCommit.swift */; };
 		7E1DCF957E24C55DDAD94458 /* ChromeHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = C977DF086B0C56E2C7D02B54 /* ChromeHealth.swift */; };
@@ -526,6 +527,7 @@
 		AC67C3042E4388DFF8CFE207 /* HALMonitorListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C9F62D8BC2DDA0992A2A402 /* HALMonitorListTests.swift */; };
 		ACABE5B61CD2E3C2C7D75F88 /* PlayPathDoor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 697E97699B54032F2FCBEB09 /* PlayPathDoor.cpp */; };
 		ACB9CDCAD0EF3311062D2AE0 /* TestSourceLayoutTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */; };
+		A2A9E27EA886F132DF28011F /* TestingExpectationTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */; };
 		AD11C2E5CA6135597B03698A /* SpectrumFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC2BD5D1741E1C0C752C887 /* SpectrumFrame.swift */; };
 		AD1A831B9A56F746C8F2D345 /* SignalPathFeatureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A4061E74580D59643916553 /* SignalPathFeatureTests.swift */; };
 		ADD876F981F7AD1858CEB6BA /* SpectrumFFTMeter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B45C1DD7EFB374A51D52BA57 /* SpectrumFFTMeter.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
@@ -993,6 +995,7 @@
 		37526A0E2A191AEF450D7C6F /* ClockDomainUnderrunTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockDomainUnderrunTestSupport.swift; sourceTree = "<group>"; };
 		377B3792A4AA1381B751364B /* PCMRateConverterOutputCapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCMRateConverterOutputCapTests.swift; sourceTree = "<group>"; };
 		37C6A4C79CFA5A512FF448FF /* GridProveMaskBranchDTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridProveMaskBranchDTests.swift; sourceTree = "<group>"; };
+		397B85E5E34638E3FAF386BC /* DSPBlockRunMeterWindows.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPBlockRunMeterWindows.cpp; sourceTree = "<group>"; };
 		39D219E97337B8C902B4EA04 /* DSPToneGoldenVicanekHighCutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPToneGoldenVicanekHighCutTests.swift; sourceTree = "<group>"; };
 		3A134135EDB19376E923E069 /* DeviceWatchDoor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DeviceWatchDoor.cpp; sourceTree = "<group>"; };
 		3A34D430772B71A56940F1B6 /* DashboardKeyPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardKeyPolicy.swift; sourceTree = "<group>"; };
@@ -1568,6 +1571,7 @@
 		FB6CFF4EE1B8020647383354 /* PackedPipeDepth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackedPipeDepth.swift; sourceTree = "<group>"; };
 		FBBC917E648736922F801F3A /* DSPToneGraphicFFT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPToneGraphicFFT.cpp; sourceTree = "<group>"; };
 		FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSourceLayoutTestSupport.swift; sourceTree = "<group>"; };
+		B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestingExpectationTestSupport.swift; sourceTree = "<group>"; };
 		FC12474FE47357D8E53C26C3 /* LockedBoundedCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockedBoundedCacheTests.swift; sourceTree = "<group>"; };
 		FC1D08B4A04BD9070A08C5D3 /* EgressRateDoorSession.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = EgressRateDoorSession.cpp; sourceTree = "<group>"; };
 		FC2C9FFC248CF4E8C1247A8B /* HPSSOverlap.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HPSSOverlap.cpp; sourceTree = "<group>"; };
@@ -2707,6 +2711,7 @@
 				40479B92DB13E27CAE3AB419 /* DSPBlockOneX.cpp */,
 				F6EA1BD554F5B9AE67D458DC /* DSPBlockRun.cpp */,
 				422E8E43F546E958935B1FE4 /* DSPBlockRunDSPRun.cpp */,
+				397B85E5E34638E3FAF386BC /* DSPBlockRunMeterWindows.cpp */,
 				B3E28E58A70BCF05FE30F7F3 /* DSPBlockToneEQ.cpp */,
 				E60FEB212FB27A0F1F7897BC /* DSPBlockToneMailbox.cpp */,
 				DE06D82654085D183B446078 /* DSPComboCopyDoor.cpp */,
@@ -2807,6 +2812,7 @@
 				5A4AB19A689210EA0870FD85 /* SharedPrimitivesIsLiveRateTests.swift */,
 				94D31C7429845DE9DE35DA3D /* SharedPrimitivesTests.swift */,
 				FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */,
+				B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -3242,6 +3248,7 @@
 				5A16D79BAA810C2304E7EC01 /* TapProbeTestSupport.swift in Sources */,
 				4C4BCE6E14654DF2F815C000 /* TapSlidingGridTests.swift in Sources */,
 				ACB9CDCAD0EF3311062D2AE0 /* TestSourceLayoutTestSupport.swift in Sources */,
+				A2A9E27EA886F132DF28011F /* TestingExpectationTestSupport.swift in Sources */,
 				E42D8BBF0C90AB08111D94D8 /* ToneInterpExportTestSupport.swift in Sources */,
 				710A0BBF80051C691DA08014 /* TrackRateLookupRaceLatencyTests.swift in Sources */,
 				0EEEDDE0EF44137B98083899 /* TrackRateLookupStoreIdentityTests.swift in Sources */,
@@ -3315,6 +3322,7 @@
 				77BD27D57042569964FD59A0 /* DSPBlockOneX.cpp in Sources */,
 				C0E9BFAF9D3F66BE598E98C4 /* DSPBlockRun.cpp in Sources */,
 				1412F80FC469CBD6DFE5F2FE /* DSPBlockRunDSPRun.cpp in Sources */,
+				7DAB5C6F97ACD376022C9173 /* DSPBlockRunMeterWindows.cpp in Sources */,
 				CF37A5A02AB422B50125841F /* DSPBlockToneEQ.cpp in Sources */,
 				943C1E56E2A1D337BF427E5D /* DSPBlockToneMailbox.cpp in Sources */,
 				6702EDA220B052B2C2BF91C3 /* DSPComboCopyDoor.cpp in Sources */,
@@ -3918,7 +3926,7 @@
 					"-weak_framework",
 					FoundationModels,
 				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Xfrontend -disable-dynamic-actor-isolation -Werror ActorIsolatedCall";
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Werror ActorIsolatedCall";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -3965,7 +3973,7 @@
 					"-weak_framework",
 					FoundationModels,
 				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Xfrontend -disable-dynamic-actor-isolation -Werror ActorIsolatedCall";
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Werror ActorIsolatedCall";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
@@ -4062,7 +4070,7 @@
 					"-weak_framework",
 					FoundationModels,
 				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Xfrontend -disable-dynamic-actor-isolation -Werror ActorIsolatedCall";
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Werror ActorIsolatedCall";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
@@ -4143,7 +4151,7 @@
 					"-weak_framework",
 					FoundationModels,
 				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Xfrontend -disable-dynamic-actor-isolation -Werror ActorIsolatedCall";
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels -Werror ActorIsolatedCall";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

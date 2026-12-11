@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPHybridGoldenTests {
-    func testHybridBandsSoloDeltaMatchesFullSignalNotCrossover() {
+    @Test func hybridBandsSoloDeltaMatchesFullSignalNotCrossover() {
         let taps = 255
         let block = DSPLive.blockFrames
         let l = 2
@@ -26,13 +26,15 @@ extension DSPHybridGoldenTests {
             multiplier: l,
             sampleRate: sr
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
 
         let linK = DSPSincKernel.make(length: taps, multiplier: l)
         let minK = DSPSincKernel.makeLive(length: taps, multiplier: l)
         guard let splitLin = quantap_interpolator_create(taps, block, l), let splitMin = quantap_interpolator_create(taps, block, l) else {
-            return XCTFail("split-path alloc")
+            Issue.record("split-path alloc")
+            return
         }
         defer { quantap_interpolator_destroy(splitLin) }
         defer { quantap_interpolator_destroy(splitMin) }
@@ -85,7 +87,8 @@ extension DSPHybridGoldenTests {
             for i in 0..<outN {
                 splitDelta[i] = splitLinOut[i] - splitAligned[i]
             }
-            XCTAssertTrue(bandsD.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath1 = bandsD.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath1)
             if b < warmup { continue }
 
             var matchTrans = 0.0
@@ -94,25 +97,16 @@ extension DSPHybridGoldenTests {
                 matchTrans = max(matchTrans, abs(bandsD[i] - transD[i]))
                 matchSplit = max(matchSplit, abs(bandsD[i] - splitDelta[i]))
             }
-            XCTAssertEqual(
-                matchTrans,
-                0,
-                accuracy: 1e-9,
-                "bands solo delta must match full-signal ringing residual (vs transients), maxDiff=\(matchTrans)"
-            )
-            XCTAssertGreaterThan(matchSplit, 1e-3, "bands-with-split delta should not equal full-signal delta (maxDiff=\(matchSplit))")
+            #expect(abs(matchTrans - 0) <= 1e-9, "bands solo delta must match full-signal ringing residual (vs transients), maxDiff=\(matchTrans)")
+            #expect(matchSplit > 1e-3, "bands-with-split delta should not equal full-signal delta (maxDiff=\(matchSplit))")
 
             let musicE = musicO.reduce(0) { $0 + $1 * $1 }
             let deltaE = bandsD.reduce(0) { $0 + $1 * $1 }
-            XCTAssertGreaterThan(musicE, 1e-6)
-            XCTAssertLessThan(deltaE, musicE * 0.5, "solo delta energy \(deltaE) looks like complementary music \(musicE)")
+            #expect(musicE > 1e-6)
+            #expect(deltaE < musicE * 0.5, "solo delta energy \(deltaE) looks like complementary music \(musicE)")
             let peakMusic = musicO.map { abs($0) }.max() ?? 0
             let meanDelta = bandsD.reduce(0, +) / Double(outN)
-            XCTAssertLessThan(
-                abs(meanDelta),
-                max(peakMusic * 0.05, 1e-4),
-                "settled sine DC of solo delta \(meanDelta) looks like the sine"
-            )
+            #expect(abs(meanDelta) < max(peakMusic * 0.05, 1e-4), "settled sine DC of solo delta \(meanDelta) looks like the sine")
         }
     }
 
@@ -120,7 +114,7 @@ extension DSPHybridGoldenTests {
     /// interpolators still held N/2 of previous audio. Hold is 40 ms; at 1M taps
     /// that is long gone before the aligned impulse arrives. Tiny 31-tap goldens
     /// have hold >> delay, so they stay green. This fixture flips it: hold << D.
-    func testHybridTransientMixWaitsForLinearGroupDelay() {
+    @Test func hybridTransientMixWaitsForLinearGroupDelay() {
         let taps = 2_047
         let block = 64
         let l = 2
@@ -129,7 +123,7 @@ extension DSPHybridGoldenTests {
         let linPeak = DSPSincKernel.peakIndex(linK)
         let holdTap = max(1, Int(0.040 * sr))
         let holdHR = holdTap * l
-        XCTAssertGreaterThan(linPeak, holdHR, "fixture must have D > hold so TAP-now mix would miss the impulse")
+        #expect(linPeak > holdHR, "fixture must have D > hold so TAP-now mix would miss the impulse")
 
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
@@ -138,11 +132,13 @@ extension DSPHybridGoldenTests {
             multiplier: l,
             sampleRate: sr
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
-        XCTAssertEqual(rt.mixDelayLength, linPeak)
+        #expect(rt.mixDelayLength == linPeak)
         guard let linDSP = quantap_interpolator_create(taps, block, l) else {
-            return XCTFail("linear alloc")
+            Issue.record("linear alloc")
+            return
         }
         defer { quantap_interpolator_destroy(linDSP) }
         quantap_interpolator_load_kernel(linDSP, linK, taps)
@@ -173,37 +169,29 @@ extension DSPHybridGoldenTests {
             }
             renderHybrid(rt, input, &hyL, &hyR)
             quantap_interpolator_process(linDSP, input, &linOut)
-            XCTAssertTrue(hyL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath3 = hyL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath3)
             hybrid.append(contentsOf: hyL)
             linear.append(contentsOf: linOut)
         }
 
         let clickHR = clickBlock * block * l
-        XCTAssertGreaterThan(clickHR, holdHR)
+        #expect(clickHR > holdHR)
         let windowPre = (clickHR - holdHR)..<clickHR
         let windowA = clickHR..<(clickHR + holdHR)
         let windowBStart = clickHR + linPeak
         let windowB = windowBStart..<(windowBStart + min(holdHR / 2, 256))
-        XCTAssertLessThan(windowA.upperBound, windowB.lowerBound)
-        XCTAssertLessThan(windowB.upperBound, hybrid.count)
+        #expect(windowA.upperBound < windowB.lowerBound)
+        #expect(windowB.upperBound < hybrid.count)
 
         let errPre = rmsDiff(hybrid, linear, windowPre)
         let errA = rmsDiff(hybrid, linear, windowA)
         let errB = rmsDiff(hybrid, linear, windowB)
-        XCTAssertEqual(
-            errA,
-            errPre,
-            accuracy: max(errPre * 0.5, 1e-5),
-            "mix applied at TAP-now: hybrid left linear right after the click (errA=\(errA) vs pre \(errPre))"
-        )
-        XCTAssertGreaterThan(
-            errB,
-            max(errPre, 1e-6) * 20,
-            "mix never reached the aligned impulse: hybrid stayed linear at D (errB=\(errB), pre \(errPre))"
-        )
+        #expect(abs(errA - errPre) <= max(errPre * 0.5, 1e-5), "mix applied at TAP-now: hybrid left linear right after the click (errA=\(errA) vs pre \(errPre))")
+        #expect(errB > max(errPre, 1e-6) * 20, "mix never reached the aligned impulse: hybrid stayed linear at D (errB=\(errB), pre \(errPre))")
     }
 
-    func testHybridClickSketchStaysLinearInWait() {
+    @Test func hybridClickSketchStaysLinearInWait() {
         let n = 129
         let lin = DSPSincKernel.make(length: n, multiplier: 4, phase: .linear)
         let minp = DSPSincKernel.make(length: n, multiplier: 4, phase: .minimum)
@@ -219,24 +207,26 @@ extension DSPHybridGoldenTests {
         }
         let mix = DSPSincKernel.delayedClickMix(length: n, peakIndex: peak)
         let combined = DSPSincKernel.clickCombined(linear: lin, alignedMin: aligned)
-        XCTAssertEqual(mix.count, n)
-        XCTAssertEqual(combined.count, n)
-        XCTAssertTrue(mix.allSatisfy(\.isFinite))
-        XCTAssertTrue(combined.allSatisfy(\.isFinite))
+        #expect(mix.count == n)
+        #expect(combined.count == n)
+        let allSatisfyKeyPath5 = mix.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath5)
+        let allSatisfyKeyPath7 = combined.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath7)
 
         let waitEnd = max(peak / 2, 1)
         let waitMix = mix[0..<waitEnd].max() ?? 1
-        XCTAssertLessThan(waitMix, 0.2, "pre-echo mix should stay linear")
-        XCTAssertGreaterThan(mix[peak], 0.5, "click mix should be high at the peak")
+        #expect(waitMix < 0.2, "pre-echo mix should stay linear")
+        #expect(mix[peak] > 0.5, "click mix should be high at the peak")
 
         let wait = 0..<waitEnd
         let hit = peak..<min(peak + 8, n)
         let waitLin = rmsDiff(combined, lin, wait)
         let waitMin = rmsDiff(combined, aligned, wait)
-        XCTAssertLessThan(waitLin, waitMin, "wait should follow linear, not min-phase")
+        #expect(waitLin < waitMin, "wait should follow linear, not min-phase")
         let hitMin = rmsDiff(combined, aligned, hit)
         let hitLin = rmsDiff(combined, lin, hit)
-        XCTAssertLessThan(hitMin, hitLin, "hit should lean min-phase, not linear")
+        #expect(hitMin < hitLin, "hit should lean min-phase, not linear")
     }
 
     func rmsDiff(_ a: [Double], _ b: [Double], _ range: Range<Int>) -> Double {
@@ -290,7 +280,7 @@ extension DSPHybridGoldenTests {
 }
 
 extension DSPHybridGoldenTests {
-    func testTransientDetectorStaysLowOnSineAndRisesOnImpulse() {
+    @Test func transientDetectorStaysLowOnSineAndRisesOnImpulse() {
         let sr = StreamFormat.cdRate
         let n = 2_048
         var sine = [Double](repeating: 0, count: n)
@@ -309,7 +299,7 @@ extension DSPHybridGoldenTests {
             }
         }
         let settled = mix.suffix(256).reduce(0, +) / 256.0
-        XCTAssertLessThan(settled, 0.25, "settled mix \(settled)")
+        #expect(settled < 0.25, "settled mix \(settled)")
 
         var click = sine
         let clickIndex = 100
@@ -320,23 +310,23 @@ extension DSPHybridGoldenTests {
             }
         }
         let peakMix = mix[clickIndex..<(clickIndex + 200)].max() ?? 0
-        XCTAssertGreaterThan(peakMix, 0.5, "peakMix \(peakMix)")
-        XCTAssertLessThan(mix[clickIndex], 0.15, "mix jumped 0→\(mix[clickIndex]) in one TAP sample (attack missing before upsample)")
-        XCTAssertGreaterThan(mix[clickIndex], 0.001)
+        #expect(peakMix > 0.5, "peakMix \(peakMix)")
+        #expect(mix[clickIndex] < 0.15, "mix jumped 0→\(mix[clickIndex]) in one TAP sample (attack missing before upsample)")
+        #expect(mix[clickIndex] > 0.001)
     }
 
-    func testHybridRuntimeAlignsMinPhasePeakToLinear() {
+    @Test func hybridRuntimeAlignsMinPhasePeakToLinear() {
         let n = 31
         let m = 2
         let lin = DSPSincKernel.make(length: n, multiplier: m)
         let minp = DSPSincKernel.makeLive(length: n, multiplier: m)
         let d = DSPSincKernel.peakIndex(lin) - DSPSincKernel.peakIndex(minp)
-        XCTAssertGreaterThan(d, 0)
-        XCTAssertEqual(DSPSincKernel.peakIndex(lin), (n - 1) / 2)
-        XCTAssertLessThan(DSPSincKernel.peakIndex(minp), 8)
+        #expect(d > 0)
+        #expect(DSPSincKernel.peakIndex(lin) == (n - 1) / 2)
+        #expect(DSPSincKernel.peakIndex(minp) < 8)
     }
 
-    func testHybridRuntimeProducesAudioAndDelta() {
+    @Test func hybridRuntimeProducesAudioAndDelta() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
             filterLength: 31,
@@ -344,7 +334,8 @@ extension DSPHybridGoldenTests {
             multiplier: 2,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         var input = [Double](repeating: 0, count: 16)
         for i in 0..<16 {
@@ -368,8 +359,8 @@ extension DSPHybridGoldenTests {
                 }
             }
         }
-        XCTAssertTrue(outL.contains { abs($0) > 1e-6 })
-        XCTAssertGreaterThanOrEqual(peak, 0)
+        #expect(outL.contains { abs($0) > 1e-6 })
+        #expect(peak >= 0)
 
         let deltaPeak = input.withUnsafeBufferPointer { l in
             input.withUnsafeBufferPointer { r in
@@ -386,10 +377,10 @@ extension DSPHybridGoldenTests {
                 }
             }
         }
-        XCTAssertGreaterThan(deltaPeak, 0)
+        #expect(deltaPeak > 0)
     }
 
-    func testHybridBandsRuntimeSumsWithoutNaN() {
+    @Test func hybridBandsRuntimeSumsWithoutNaN() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridBands,
             filterLength: 31,
@@ -397,7 +388,8 @@ extension DSPHybridGoldenTests {
             multiplier: 2,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         let input = [Double](repeating: 0.25, count: 16)
         var outL = [Double](repeating: 0, count: 32)
@@ -417,19 +409,21 @@ extension DSPHybridGoldenTests {
                 }
             }
         }
-        XCTAssertTrue(outL.allSatisfy(\.isFinite))
-        XCTAssertTrue(outR.allSatisfy(\.isFinite))
+        let allSatisfyKeyPath9 = outL.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath9)
+        let allSatisfyKeyPath11 = outR.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath11)
     }
 
-    func testDualInterpolatorPhasesAreNotSingleKernel() {
-        XCTAssertTrue(DSPPhase.hybridBands.usesDualInterpolators)
-        XCTAssertTrue(DSPPhase.hybridTransient.usesDualInterpolators)
-        XCTAssertFalse(DSPPhase.minimum.usesDualInterpolators)
-        XCTAssertEqual(DSPPhase.singleKernelCases.count, 8)
-        XCTAssertEqual(DSPPhase.allCases.count, 10)
+    @Test func dualInterpolatorPhasesAreNotSingleKernel() {
+        #expect(DSPPhase.hybridBands.usesDualInterpolators)
+        #expect(DSPPhase.hybridTransient.usesDualInterpolators)
+        #expect(!(DSPPhase.minimum.usesDualInterpolators))
+        #expect(DSPPhase.singleKernelCases.count == 8)
+        #expect(DSPPhase.allCases.count == 10)
     }
 
-    func testAlignmentDelayIsHighRatePeakDifference() {
+    @Test func alignmentDelayIsHighRatePeakDifference() {
         let n = 255
         let m = 2
         guard let rt = DSPHybridRuntime(
@@ -439,18 +433,19 @@ extension DSPHybridGoldenTests {
             multiplier: m,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         let lin = DSPSincKernel.make(length: n, multiplier: m)
         let minp = DSPSincKernel.makeLive(length: n, multiplier: m)
         let want = max(0, DSPSincKernel.peakIndex(lin) - DSPSincKernel.peakIndex(minp))
-        XCTAssertEqual(rt.alignmentDelay, want)
-        XCTAssertEqual(rt.mixDelayLength, DSPSincKernel.peakIndex(lin))
-        XCTAssertGreaterThan(rt.alignmentDelay, 40)
-        XCTAssertEqual(DSPSincKernel.peakIndex(lin), (n - 1) / 2)
+        #expect(rt.alignmentDelay == want)
+        #expect(rt.mixDelayLength == DSPSincKernel.peakIndex(lin))
+        #expect(rt.alignmentDelay > 40)
+        #expect(DSPSincKernel.peakIndex(lin) == (n - 1) / 2)
     }
 
-    func testHybridBandsMultiBlockSineHasNoDropouts() {
+    @Test func hybridBandsMultiBlockSineHasNoDropouts() {
         let taps = 255
         let block = 64
         let l = 2
@@ -461,7 +456,8 @@ extension DSPHybridGoldenTests {
             multiplier: l,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         let blocks = 24
         var input = [Double](repeating: 0, count: block)
@@ -476,14 +472,15 @@ extension DSPHybridGoldenTests {
                 n += 1
             }
             renderHybrid(rt, input, &outL, &outR)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite), "NaN/Inf in hybrid bands")
+            let allSatisfyKeyPath13 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath13, "NaN/Inf in hybrid bands")
             stitched.append(contentsOf: outL)
         }
         let warmup = min(stitched.count / 2, (taps + DSPCrossover.defaultTapCount) * l)
         let body = Array(stitched.dropFirst(warmup))
-        XCTAssertGreaterThan(body.count, block * l)
+        #expect(body.count > block * l)
         let rms = sqrt(body.reduce(0) { $0 + $1 * $1 } / Double(body.count))
-        XCTAssertGreaterThan(rms, 0.05, "settled RMS \(rms)")
+        #expect(rms > 0.05, "settled RMS \(rms)")
         var run = 0
         var maxRun = 0
         for s in body {
@@ -494,7 +491,7 @@ extension DSPHybridGoldenTests {
                 run = 0
             }
         }
-        XCTAssertLessThan(maxRun, 12, "near-zero run \(maxRun) looks like a dropout")
+        #expect(maxRun < 12, "near-zero run \(maxRun) looks like a dropout")
         let hop = block * l
         var rmses: [Double] = []
         var idx = warmup
@@ -503,14 +500,14 @@ extension DSPHybridGoldenTests {
             rmses.append(sqrt(slice.reduce(0) { $0 + $1 * $1 } / Double(hop)))
             idx += hop
         }
-        XCTAssertGreaterThan(rmses.count, 3)
+        #expect(rmses.count > 3)
         let mean = rmses.reduce(0, +) / Double(rmses.count)
         for r in rmses {
-            XCTAssertEqual(r, mean, accuracy: max(mean * 0.25, 1e-3), "block RMS jumped \(r) vs \(mean)")
+            #expect(abs(r - mean) <= max(mean * 0.25, 1e-3), "block RMS jumped \(r) vs \(mean)")
         }
     }
 
-    func testHybridBandsImpulseHasSingleAlignedArrival() throws {
+    @Test func hybridBandsImpulseHasSingleAlignedArrival() throws {
         let taps = 255
         let block = 64
         let l = 2
@@ -521,7 +518,8 @@ extension DSPHybridGoldenTests {
             multiplier: l,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         var input = [Double](repeating: 0, count: block)
         input[0] = 1
@@ -533,13 +531,14 @@ extension DSPHybridGoldenTests {
                 input = [Double](repeating: 0, count: block)
             }
             renderHybrid(rt, input, &outL, &outR)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath15 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath15)
             all.append(contentsOf: outL)
         }
         let peak = all.enumerated().max(by: { abs($0.element) < abs($1.element) })
-        XCTAssertNotNil(peak)
-        XCTAssertGreaterThan(try abs(XCTUnwrap(peak?.element)), 0.08)
-        let thresh = try max(0.12, abs(XCTUnwrap(peak?.element)) * 0.35)
+        #expect(peak != nil)
+        #expect(try abs(#require(peak?.element)) > 0.08)
+        let thresh = try max(0.12, abs(#require(peak?.element)) * 0.35)
         var peaks: [Int] = []
         for i in 1..<(all.count - 1) {
             let a = abs(all[i])
@@ -547,16 +546,12 @@ extension DSPHybridGoldenTests {
                 peaks.append(i)
             }
         }
-        XCTAssertFalse(peaks.isEmpty, "no aligned arrival")
-        let span = try XCTUnwrap(peaks.max()) - XCTUnwrap(peaks.min())
-        XCTAssertLessThan(
-            span,
-            max(rt.alignmentDelay / 2, 16),
-            "low/high arrivals split by \(span) (D=\(rt.alignmentDelay)) — delay domain wrong or hole"
-        )
+        #expect(!(peaks.isEmpty), "no aligned arrival")
+        let span = try #require(peaks.max()) - #require(peaks.min())
+        #expect(span < max(rt.alignmentDelay / 2, 16), "low/high arrivals split by \(span) (D=\(rt.alignmentDelay)) — delay domain wrong or hole")
     }
 
-    func testHybridTransientMultiBlockSineIsContinuous() {
+    @Test func hybridTransientMultiBlockSineIsContinuous() {
         guard let rt = DSPHybridRuntime(
             phase: .hybridTransient,
             filterLength: 255,
@@ -564,7 +559,8 @@ extension DSPHybridGoldenTests {
             multiplier: 2,
             sampleRate: StreamFormat.cdRate
         ) else {
-            return XCTFail("hybrid alloc")
+            Issue.record("hybrid alloc")
+            return
         }
         var input = [Double](repeating: 0, count: 64)
         var outL = [Double](repeating: 0, count: 128)
@@ -576,15 +572,16 @@ extension DSPHybridGoldenTests {
                 input[i] = 0.4 * sin(2.0 * Double.pi * 440.0 * Double(b * 64 + i) / StreamFormat.cdRate)
             }
             renderHybrid(rt, input, &outL, &outR)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath17 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath17)
             if b >= 4 {
                 let jump = abs(outL[0] - prevTail)
                 let step = abs(outL[1] - outL[0])
-                XCTAssertLessThan(jump, max(8 * step, 0.05), "block boundary discontinuity")
+                #expect(jump < max(8 * step, 0.05), "block boundary discontinuity")
                 checked = true
             }
             prevTail = outL[outL.count - 1]
         }
-        XCTAssertTrue(checked)
+        #expect(checked)
     }
 }

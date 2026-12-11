@@ -1,106 +1,94 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension SpectrumAlignBinTests {
-    func testImagesAboveMixNyquistKeepsPipeDensity() {
+    @Test func imagesAboveMixNyquistKeepsPipeDensity() {
         let mixBin = SpectrumDisplayBinning.mixBinHz(sampleRate: StreamFormat.dvdRate, fftSize: 4_096)
         let hpp = SpectrumDisplayBinning.hzPerPixel(fMin: 20, fMax: 100_000, pixels: 800)
-        XCTAssertFalse(
-            SpectrumDisplayBinning.shouldCollapseToMix(
-                hzPerPixel: max(hpp, mixBin * 2),
-                mixBinHz: mixBin,
-                mixNyquist: 24_000,
-                fMax: 100_000
-            )
-        )
+        #expect(!(SpectrumDisplayBinning.shouldCollapseToMix(
+            hzPerPixel: max(hpp, mixBin * 2),
+            mixBinHz: mixBin,
+            mixNyquist: 24_000,
+            fMax: 100_000
+        )))
     }
 
-    func testFullZoomSharesMixPassbandKeepsPipeGeometry() {
+    @Test func fullZoomSharesMixPassbandKeepsPipeGeometry() {
         let mixBin = SpectrumDisplayBinning.mixBinHz(sampleRate: StreamFormat.dvdRate, fftSize: 32_768)
         let hpp = SpectrumDisplayBinning.hzPerPixel(fMin: 20, fMax: 100_000, pixels: 800)
-        XCTAssertTrue(
-            SpectrumDisplayBinning.shouldShareMixPassband(
-                hzPerPixel: max(hpp, mixBin),
-                mixBinHz: mixBin,
-                mixNyquist: 24_000,
-                fMin: 20,
-                fMax: 100_000
-            )
-        )
-        XCTAssertFalse(
-            SpectrumDisplayBinning.shouldShareMixPassband(
-                hzPerPixel: max(hpp, mixBin),
-                mixBinHz: mixBin,
-                mixNyquist: 24_000,
-                fMin: 24_000,
-                fMax: 100_000
-            )
-        )
+        #expect(SpectrumDisplayBinning.shouldShareMixPassband(
+            hzPerPixel: max(hpp, mixBin),
+            mixBinHz: mixBin,
+            mixNyquist: 24_000,
+            fMin: 20,
+            fMax: 100_000
+        ))
+        #expect(!(SpectrumDisplayBinning.shouldShareMixPassband(
+            hzPerPixel: max(hpp, mixBin),
+            mixBinHz: mixBin,
+            mixNyquist: 24_000,
+            fMin: 24_000,
+            fMax: 100_000
+        )))
     }
 
-    func testDisplayLaneCollapsesPipeOntoMixGrid() {
+    @Test func displayLaneCollapsesPipeOntoMixGrid() {
         let pipeBins = [Float](repeating: -12, count: 65)
         let mixBins = [Float](repeating: -6, count: 16_385)
         let pipe = SpectrumLane(db: pipeBins, dbSecondary: [], sampleRate: 192_000, fftSize: 128)
         let mix = SpectrumLane(db: mixBins, dbSecondary: [], sampleRate: StreamFormat.dvdRate, fftSize: 32_768)
         let collapsed = SpectrumDisplayBinning.displayLane(pipe: pipe, mix: mix, fMin: 20, fMax: 20_000, pixels: 800)
-        XCTAssertEqual(collapsed.sampleRate, mix.sampleRate, accuracy: 0.5)
-        XCTAssertEqual(collapsed.fftSize, mix.fftSize)
-        XCTAssertEqual(collapsed.db.count, mix.fftSize / 2 + 1)
+        #expect(abs((collapsed.sampleRate) - (mix.sampleRate)) <= 0.5)
+        #expect(collapsed.fftSize == mix.fftSize)
+        #expect(collapsed.db.count == mix.fftSize / 2 + 1)
 
         let native = SpectrumDisplayBinning.displayLane(pipe: pipe, mix: mix, fMin: 1_000, fMax: 1_020, pixels: 800)
-        XCTAssertEqual(native.sampleRate, pipe.sampleRate, accuracy: 0.5)
-        XCTAssertEqual(native.fftSize, pipe.fftSize)
-        XCTAssertEqual(native.db.count, pipe.db.count)
+        #expect(abs((native.sampleRate) - (pipe.sampleRate)) <= 0.5)
+        #expect(native.fftSize == pipe.fftSize)
+        #expect(native.db.count == pipe.db.count)
 
         let full = SpectrumDisplayBinning.displayLane(pipe: pipe, mix: mix, fMin: 20, fMax: 100_000, pixels: 800)
-        XCTAssertEqual(full.sampleRate, pipe.sampleRate, accuracy: 0.5)
-        XCTAssertEqual(full.fftSize, pipe.fftSize)
-        XCTAssertEqual(full.db.count, pipe.db.count)
+        #expect(abs((full.sampleRate) - (pipe.sampleRate)) <= 0.5)
+        #expect(full.fftSize == pipe.fftSize)
+        #expect(full.db.count == pipe.db.count)
     }
 
-    func testHoldOutputAlignedUsesZeroDelayLag() {
-        XCTAssertEqual(
-            SpectrumLRebin.holdEndMatchingPipeLag(
-                holdHead: 100_000,
-                pipeHead: 400_000,
-                pipeEnd: 400_000,
-                stride: 4,
-                tapDelayFrames: 0
-            ),
-            100_000
-        )
-        XCTAssertEqual(
-            SpectrumLRebin.holdEndMatchingPipeLag(
-                holdHead: 100_000,
-                pipeHead: 400_000,
-                pipeEnd: 400_000 - 1_024,
-                stride: 4,
-                tapDelayFrames: 0
-            ),
-            100_000 - 256
-        )
+    @Test func holdOutputAlignedUsesZeroDelayLag() {
+        #expect(SpectrumLRebin.holdEndMatchingPipeLag(
+            holdHead: 100_000,
+            pipeHead: 400_000,
+            pipeEnd: 400_000,
+            stride: 4,
+            tapDelayFrames: 0
+        ) == 100_000)
+        #expect(SpectrumLRebin.holdEndMatchingPipeLag(
+            holdHead: 100_000,
+            pipeHead: 400_000,
+            pipeEnd: 400_000 - 1_024,
+            stride: 4,
+            tapDelayFrames: 0
+        ) == 100_000 - 256)
     }
 
-    func testSourceWantFramesMatchesShapedShortenedDuration() {
+    @Test func sourceWantFramesMatchesShapedShortenedDuration() {
         let tapFFT = 32_768
         for L in [1, 2, 4, 8, 16] {
             let want = SpectrumLRebin.sourceFrames(tapFFT: tapFFT, stride: L) / L
-            XCTAssertEqual(want, tapFFT, "L=\(L)")
+            #expect(want == tapFFT, "L=\(L)")
         }
     }
 
-    func testStrideFromLiveRatesPrefersPipeOverTapRatio() {
-        XCTAssertEqual(SpectrumLRebin.stride(pipeRate: 705_600, tapRate: StreamFormat.cdRate, multiplier: 4), 16)
-        XCTAssertEqual(SpectrumLRebin.stride(pipeRate: 176_400, tapRate: StreamFormat.cdRate, multiplier: 16), 4)
-        XCTAssertEqual(SpectrumLRebin.stride(pipeRate: 0, tapRate: StreamFormat.cdRate, multiplier: 8), 8)
+    @Test func strideFromLiveRatesPrefersPipeOverTapRatio() {
+        #expect(SpectrumLRebin.stride(pipeRate: 705_600, tapRate: StreamFormat.cdRate, multiplier: 4) == 16)
+        #expect(SpectrumLRebin.stride(pipeRate: 176_400, tapRate: StreamFormat.cdRate, multiplier: 16) == 4)
+        #expect(SpectrumLRebin.stride(pipeRate: 0, tapRate: StreamFormat.cdRate, multiplier: 8) == 8)
     }
 
-    func testHoldZOHExpandFillsFFTForEveryLegalL() {
+    @Test func holdZOHExpandFillsFFTForEveryLegalL() {
         let fftN = 8_192
         for L in [2, 4, 8, 16] {
             let taps = Int(quantap_spectrum_hold_tap_frames_for_fft(Int32(fftN), Int32(L)))
-            XCTAssertEqual(taps * L, fftN, "L=\(L)")
+            #expect(taps * L == fftN, "L=\(L)")
             let tap = [Float](repeating: 0.25, count: taps * 2)
             var dest = [Float](repeating: 0, count: fftN * 2)
             let wrote = dest.withUnsafeMutableBufferPointer { d -> Int in
@@ -111,19 +99,15 @@ extension SpectrumAlignBinTests {
                     ))
                 }
             }
-            XCTAssertEqual(wrote, fftN, "L=\(L)")
-            XCTAssertEqual(
-                quantap_spectrum_hold_dsp_sample_rate(StreamFormat.dvdRate, Int32(L), StreamFormat.isLiveRate(StreamFormat.dvdRate) ? 1 : 0),
-                StreamFormat.dvdRate * Double(L),
-                accuracy: 0
-            )
+            #expect(wrote == fftN, "L=\(L)")
+            #expect(abs(quantap_spectrum_hold_dsp_sample_rate(StreamFormat.dvdRate, Int32(L), StreamFormat.isLiveRate(StreamFormat.dvdRate) ? 1 : 0) - (StreamFormat.dvdRate * Double(L))) <= 0)
         }
     }
 
-    func testGPULanesKeepHoldNativeNotMixCollapsed() {
+    @Test func gPULanesKeepHoldNativeNotMixCollapsed() {
         var mode = SpectrumMode.default
         mode.legend = SpectrumLegend()
-        XCTAssertTrue(mode.shows(.bypassHold))
+        #expect(mode.shows(.bypassHold))
         let mixBins = [Float](repeating: -6, count: 1_025)
         let pipeBins = [Float](repeating: -12, count: 4_097)
         let holdBins = [Float](repeating: -9, count: 4_097)
@@ -135,20 +119,20 @@ extension SpectrumAlignBinTests {
         frame.dspPipeSampleRate = 192_000
         let lanes = SpectrumGPUTrace.lanes(frame: frame, mode: mode, deltaPlot: false, fMin: 20, fMax: 100_000, pixels: 800)
         let holdLanes = lanes.filter { $0.color == SpectrumGPUMesh.purple }
-        XCTAssertEqual(holdLanes.count, 1, "one purple Hold lane")
+        #expect(holdLanes.count == 1, "one purple Hold lane")
         guard let hold = holdLanes.first else { return }
-        XCTAssertEqual(hold.sampleRate, 192_000, accuracy: 0.5)
-        XCTAssertEqual(hold.fftSize, 8_192)
-        XCTAssertEqual(hold.bins.count, holdBins.count)
+        #expect(abs((hold.sampleRate) - 192_000) <= 0.5)
+        #expect(hold.fftSize == 8_192)
+        #expect(hold.bins.count == holdBins.count)
     }
 
-    func testPassbandMixSharedUsesMixBinsNotPipeRoundTrip() {
+    @Test func passbandMixSharedUsesMixBinsNotPipeRoundTrip() {
         let pipe = SpectrumLane(db: [-6, -6, -6, -3, -3], dbSecondary: [], sampleRate: 192_000, fftSize: 8)
         let mix = SpectrumLane(db: [-40, -40, -40], dbSecondary: [], sampleRate: StreamFormat.dvdRate, fftSize: 4)
         let shared = pipe.passbandMixShared(onto: mix)
-        XCTAssertEqual(shared.sampleRate, 192_000, accuracy: 0.5)
-        XCTAssertEqual(Double(shared.db[0]), -40, accuracy: 1.5)
-        XCTAssertEqual(Double(shared.db[4]), -3, accuracy: 0.5)
+        #expect(abs((shared.sampleRate) - 192_000) <= 0.5)
+        #expect(abs(Double(shared.db[0]) - -40) <= 1.5)
+        #expect(abs(Double(shared.db[4]) - -3) <= 0.5)
         let images = SpectrumDisplayBinning.shapedDisplayLane(
             shaped: mix,
             shapedPipe: pipe,
@@ -157,10 +141,10 @@ extension SpectrumAlignBinTests {
             fMax: 96_000,
             pixels: 400
         )
-        XCTAssertEqual(images.sampleRate, 192_000, accuracy: 0.5)
+        #expect(abs((images.sampleRate) - 192_000) <= 0.5)
     }
 
-    func testShapedDisplayLaneMatchesPipeZoomCollapseAndNativeRules() {
+    @Test func shapedDisplayLaneMatchesPipeZoomCollapseAndNativeRules() {
         let pipeBins = [Float](repeating: -18, count: 65) // 128/2+1
         let shapedMixBins = [Float](repeating: -18, count: 16_385) // 32768/2+1
         let mixBins = [Float](repeating: -6, count: 16_385)
@@ -176,8 +160,8 @@ extension SpectrumAlignBinTests {
             fMax: 20_000,
             pixels: 800
         )
-        XCTAssertEqual(collapsed.sampleRate, StreamFormat.dvdRate, accuracy: 0.5)
-        XCTAssertEqual(collapsed.fftSize, 32_768)
+        #expect(abs((collapsed.sampleRate) - (StreamFormat.dvdRate)) <= 0.5)
+        #expect(collapsed.fftSize == 32_768)
 
         let deep = SpectrumDisplayBinning.shapedDisplayLane(
             shaped: shapedMix,
@@ -187,8 +171,8 @@ extension SpectrumAlignBinTests {
             fMax: 1_020,
             pixels: 800
         )
-        XCTAssertEqual(deep.sampleRate, 192_000, accuracy: 0.5)
-        XCTAssertEqual(deep.fftSize, 128)
+        #expect(abs((deep.sampleRate) - 192_000) <= 0.5)
+        #expect(deep.fftSize == 128)
 
         let full = SpectrumDisplayBinning.shapedDisplayLane(
             shaped: shapedMix,
@@ -198,9 +182,9 @@ extension SpectrumAlignBinTests {
             fMax: 96_000,
             pixels: 800
         )
-        XCTAssertEqual(full.sampleRate, 192_000, accuracy: 0.5)
-        XCTAssertEqual(full.fftSize, 128)
-        XCTAssertEqual(Double(full.db[0]), -18, accuracy: 0.5)
+        #expect(abs((full.sampleRate) - 192_000) <= 0.5)
+        #expect(full.fftSize == 128)
+        #expect(abs(Double(full.db[0]) - -18) <= 0.5)
 
         let fromMix = SpectrumDisplayBinning.shapedDisplayLane(
             shaped: .silent,
@@ -210,7 +194,7 @@ extension SpectrumAlignBinTests {
             fMax: 96_000,
             pixels: 800
         )
-        XCTAssertEqual(Double(fromMix.db[0]), -6, accuracy: 0.5)
+        #expect(abs(Double(fromMix.db[0]) - -6) <= 0.5)
         let pipeEmpty = SpectrumDisplayBinning.shapedDisplayLane(
             shaped: shapedMix,
             shapedPipe: .silent,
@@ -219,10 +203,10 @@ extension SpectrumAlignBinTests {
             fMax: 96_000,
             pixels: 800
         )
-        XCTAssertEqual(pipeEmpty.sampleRate, StreamFormat.dvdRate, accuracy: 0.5)
+        #expect(abs((pipeEmpty.sampleRate) - (StreamFormat.dvdRate)) <= 0.5)
     }
 
-    func testGPULanesPreserveDSPPassbandShapeInsteadOfOverwritingWithSource() {
+    @Test func gPULanesPreserveDSPPassbandShapeInsteadOfOverwritingWithSource() {
         var mode = SpectrumMode.default
         mode.legend = SpectrumLegend()
         let tapBins = [Float](repeating: -6, count: 1_025) // 2048 @ 48k
@@ -234,10 +218,10 @@ extension SpectrumAlignBinTests {
         frame.dspPipeSampleRate = 192_000
         let lanes = SpectrumGPUTrace.lanes(frame: frame, mode: mode, deltaPlot: false, fMin: 20, fMax: 96_000, pixels: 800)
         let dspLane = lanes.first { $0.color == SpectrumGPUMesh.teal || $0.color == SpectrumGPUMesh.tealSolid }
-        XCTAssertNotNil(dspLane)
+        #expect(dspLane != nil)
         if let dspLane {
-            XCTAssertEqual(dspLane.sampleRate, 192_000, accuracy: 0.5)
-            XCTAssertEqual(Double(dspLane.bins[10]), -15, accuracy: 0.5)
+            #expect(abs((dspLane.sampleRate) - 192_000) <= 0.5)
+            #expect(abs(Double(dspLane.bins[10]) - -15) <= 0.5)
         }
     }
 }

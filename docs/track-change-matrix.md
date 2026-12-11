@@ -4,7 +4,7 @@
 
 **Scope:** one table for “switch track while playing” (Soft Ready: soft-ride keep-unproven + modified cold leave). Detail: [`grid-hunt-e2e.md`](grid-hunt-e2e.md), [`grid-session-state-machine.md`](grid-session-state-machine.md), [Track rate lookup](#track-rate-lookup), [`field-checklist.md`](field-checklist.md).
 
-**How to read.** Each row is a field case. **Path** is the live product outcome. **Code** and **Tests** are tip owners — not fiction. A cell with no XCTest/native belt says **no test yet**.
+**How to read.** Each row is a field case. **Path** is the live product outcome. **Code** and **Tests** are tip owners — not fiction. A cell with no Swift Testing/native belt says **no test yet**.
 
 **Source of truth while playing (rate).** `playerInfo` notify has **no timing guarantee** and, while lock-owned, **never reparks** — identity + optional seed only. **Leave / hunt** while locked comes from TAP/grid: **pack@lock**, live **cadence ±2%**, keep-prove Leave/Drop, and hard leave after play_hold. **Preferred** for soft-ride Leave is Music **file** seed, then stashed park seed, then DB (`TrackRateRace.softRideLeavePreferredHz` / `softKeepStashParkSeedHz`). Detail: [Track rate lookup](#track-rate-lookup), session SM cadence duties.
 

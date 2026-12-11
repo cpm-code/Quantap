@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension GridMixHuntTests {
-    func testHuntIgnoresStalePostLockProve() {
+    @Test func huntIgnoresStalePostLockProve() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 80_000_000_000
@@ -18,10 +18,10 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(i)
             sensors.nowNs = startNs + UInt64(i) * 50_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "pre-lock prove window \(i)")
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "window \(i)")
+            #expect(d.apply == 0, "pre-lock prove window \(i)")
+            #expect(d.action == Int32(quantapGridHuntActionWait), "window \(i)")
         }
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1, "Cadence must advance while stale prove is armed")
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "Cadence must advance while stale prove is armed")
         sensors.slidingOn = 1
         sensors.modified24 = 0
         sensors.depthFoldedBits = 24
@@ -30,31 +30,31 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 3
         sensors.nowNs = startNs + 300_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionPlay))
-        XCTAssertEqual(d.apply, 1, "stale prove must not block hunt play")
-        XCTAssertEqual(d.bits, 24)
+        #expect(d.action == Int32(quantapGridHuntActionPlay))
+        #expect(d.apply == 1, "stale prove must not block hunt play")
+        #expect(d.bits == 24)
     }
 
-    func testHuntPhasePauseDistinctFromLockedPause() {
+    @Test func huntPhasePauseDistinctFromLockedPause() {
         let huntPause = GridSession.step(.hunting, .pause)
-        XCTAssertEqual(huntPause.phase, .hunting)
-        XCTAssertEqual(huntPause.playingMode, .proven)
-        XCTAssertFalse(huntPause.playingMode == .pauseHold)
+        #expect(huntPause.phase == .hunting)
+        #expect(huntPause.playingMode == .proven)
+        #expect(!(huntPause.playingMode == .pauseHold))
 
         let lockedPause = GridSession.step(.playing, .pause)
-        XCTAssertEqual(lockedPause.playingMode, .pauseHold)
+        #expect(lockedPause.playingMode == .pauseHold)
     }
 
-    func testLockedPauseAndUnpauseMustNotRehunt() {
+    @Test func lockedPauseAndUnpauseMustNotRehunt() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let lockNs: UInt64 = 5_000_000_000
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
         var sensors = QuantapGridHuntSensors.fixture(measuredHz: StreamFormat.cdRate, packHz: StreamFormat.cdRate, musicIO: 1, absorb: 1, confirm16: Int32(gridFull), nowNs: lockNs, cadenceSeq: 1)
         var d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait))
-        XCTAssertEqual(d.apply, 0)
-        XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+        #expect(d.action == Int32(quantapGridHuntActionWait))
+        #expect(d.apply == 0)
+        #expect(d.state == Int32(quantapGridHuntStateHunting))
 
         sensors.musicIO = 0
         sensors.modified24 = 1
@@ -64,9 +64,9 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(i + 1)
             sensors.nowNs = lockNs + UInt64(i) * 200_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "pause window \(i)")
-            XCTAssertEqual(d.apply, 0, "pause window \(i) must not rehunt")
-            XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting), "pause \(i)")
+            #expect(d.action == Int32(quantapGridHuntActionWait), "pause window \(i)")
+            #expect(d.apply == 0, "pause window \(i) must not rehunt")
+            #expect(d.state == Int32(quantapGridHuntStateHunting), "pause \(i)")
         }
 
         sensors.musicIO = 1
@@ -75,8 +75,8 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(10 + i)
             sensors.nowNs = lockNs + 2_000_000_000 + UInt64(i) * 200_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "silent window \(i) must not rehunt")
-            XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+            #expect(d.apply == 0, "silent window \(i) must not rehunt")
+            #expect(d.state == Int32(quantapGridHuntStateHunting))
         }
 
         sensors.silent = 0
@@ -88,8 +88,8 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(20 + i)
             sensors.nowNs = unpauseNs + UInt64(i) * 100_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "unpause mod+confirm0 window \(i) must not rehunt while locked")
-            XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+            #expect(d.apply == 0, "unpause mod+confirm0 window \(i) must not rehunt while locked")
+            #expect(d.state == Int32(quantapGridHuntStateHunting))
         }
 
         sensors.measuredHz = StreamFormat.cdRate
@@ -101,8 +101,8 @@ extension GridMixHuntTests {
         d = feedLockedSlidingOffDwell(
             hunt, sensors: &sensors, lockedHz: StreamFormat.cdRate, startSeq: 30
         )
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1, "sustained unit-dyadic off at pack≈lock must step")
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1, "sustained unit-dyadic off at pack≈lock must step")
         _ = quantap_grid_hunt_take_apply(hunt)
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
 
@@ -113,9 +113,9 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 51
         sensors.nowNs = unpauseNs + 750_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1, "measured away from lock Steps (#655)")
-        XCTAssertEqual(d.nextHz, 96_000, accuracy: 0.5)
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1, "measured away from lock Steps (#655)")
+        #expect(abs((d.nextHz) - 96_000) <= 0.5)
         _ = quantap_grid_hunt_take_apply(hunt)
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
 
@@ -126,11 +126,11 @@ extension GridMixHuntTests {
         d = feedLockedSlidingOffDwell(
             hunt, sensors: &sensors, lockedHz: StreamFormat.cdRate, startSeq: 69
         )
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1)
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1)
     }
 
-    func testLockedSustainedGridDropMustRehunt() {
+    @Test func lockedSustainedGridDropMustRehunt() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
@@ -147,9 +147,9 @@ extension GridMixHuntTests {
         d = feedLockedSlidingOffDwell(
             hunt, sensors: &sensors, lockedHz: 96_000, startSeq: 1
         )
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1, "sustained unit-dyadic off at pack≈lock must Step")
-        XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1, "sustained unit-dyadic off at pack≈lock must Step")
+        #expect(d.state == Int32(quantapGridHuntStateHunting))
 
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         sensors.packHz = StreamFormat.cdRate
@@ -157,8 +157,8 @@ extension GridMixHuntTests {
         d = feedLockedSlidingOffDwell(
             hunt, sensors: &sensors, lockedHz: 96_000, startSeq: 20
         )
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "sustained pack≠lock unit-dyadic off must Step")
-        XCTAssertEqual(d.apply, 1)
+        #expect(d.action == Int32(quantapGridHuntActionStep), "sustained pack≠lock unit-dyadic off must Step")
+        #expect(d.apply == 1)
 
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         sensors.measuredHz = StreamFormat.cdRate
@@ -170,12 +170,12 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 101
         sensors.nowNs = startNs + 5_050_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(d.apply, 1, "measured away from lock Steps (#655)")
-        XCTAssertEqual(d.nextHz, StreamFormat.cdRate, accuracy: 0.5)
+        #expect(d.action == Int32(quantapGridHuntActionStep))
+        #expect(d.apply == 1, "measured away from lock Steps (#655)")
+        #expect(abs((d.nextHz) - (StreamFormat.cdRate)) <= 0.5)
     }
 
-    func testLockedSeedMismatchMustNotRehunt() {
+    @Test func lockedSeedMismatchMustNotRehunt() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_set_proven_rate(hunt, 192_000)
@@ -186,8 +186,8 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(i)
             sensors.nowNs = startNs + UInt64(i) * 50_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "seed≠lock alone must not rehunt (\(i))")
-            XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+            #expect(d.apply == 0, "seed≠lock alone must not rehunt (\(i))")
+            #expect(d.state == Int32(quantapGridHuntStateHunting))
         }
 
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
@@ -201,8 +201,8 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(20 + i)
             sensors.nowNs = startNs + 2_000_000_000 + UInt64(i) * 50_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "matching seed pre-sustain \(i)")
-            XCTAssertEqual(d.state, Int32(quantapGridHuntStateHunting))
+            #expect(d.apply == 0, "matching seed pre-sustain \(i)")
+            #expect(d.state == Int32(quantapGridHuntStateHunting))
         }
 
         quantap_grid_hunt_set_proven_rate(hunt, 192_000)
@@ -212,13 +212,13 @@ extension GridMixHuntTests {
             sensors.cadenceSeq = UInt64(40 + i)
             sensors.nowNs = startNs + 4_000_000_000 + UInt64(i) * 50_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.apply, 0, "no-seed pre-sustain \(i) must not rehunt")
+            #expect(d.apply == 0, "no-seed pre-sustain \(i) must not rehunt")
         }
     }
 }
 
 extension GridMixHuntTests {
-    func testCppListenVoteLockAndModifiedStep() {
+    @Test func cppListenVoteLockAndModifiedStep() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         let startNs: UInt64 = 1_000_000_000
@@ -226,10 +226,10 @@ extension GridMixHuntTests {
         fx.arm(candidateHz: StreamFormat.cdRate, startNs: startNs, armCadenceSeq: armSeq)
         var sensors = QuantapGridHuntSensors.fixture(measuredHz: StreamFormat.cdRate, packHz: StreamFormat.cdRate, tapHz: StreamFormat.cdRate, musicIO: 1, absorb: 1, nowNs: startNs + 421_000_000, cadenceSeq: 1, tapPeak: 1)
         var d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.mayPlay, 0, "pre-settle must not lock")
-        XCTAssertEqual(d.apply, 0)
+        #expect(d.mayPlay == 0, "pre-settle must not lock")
+        #expect(d.apply == 0)
         let lockSeq = armHuntSettled(hunt, candidateHz: StreamFormat.cdRate, startNs: startNs + 842_000_000, startSeq: 2)
-        XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1)
+        #expect(quantap_grid_hunt_cadence_ready(hunt) == 1)
         sensors.slidingOff = 0
         sensors.slidingOn = 1
         sensors.depthFoldedBits = 16
@@ -242,10 +242,10 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = lockSeq
         sensors.nowNs = startNs + 842_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionPlay))
-        XCTAssertEqual(d.apply, 1)
-        XCTAssertEqual(d.bits, 16)
-        XCTAssertEqual(d.armCadenceSeq, armSeq)
+        #expect(d.action == Int32(quantapGridHuntActionPlay))
+        #expect(d.apply == 1)
+        #expect(d.bits == 16)
+        #expect(d.armCadenceSeq == armSeq)
         _ = quantap_grid_hunt_take_apply(hunt)
 
         let stepArmNs: UInt64 = startNs + 2_000_000_000
@@ -281,20 +281,20 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 1
         sensors.nowNs = stepArmNs + 335_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "empty window 1")
-        XCTAssertEqual(d.apply, 0, "empty window 1")
-        XCTAssertEqual(d.stepWindowBudget, 0, "miss leash removed — probe budget stays 0")
+        #expect(d.action == Int32(quantapGridHuntActionWait), "empty window 1")
+        #expect(d.apply == 0, "empty window 1")
+        #expect(d.stepWindowBudget == 0, "miss leash removed — probe budget stays 0")
         let emptySeq = armHuntSettled(hunt, candidateHz: StreamFormat.dvdRate, startNs: stepArmNs + 670_000_000, startSeq: 2)
         sensors.cadenceSeq = emptySeq
         sensors.nowNs = stepArmNs + 1_005_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "empty after Cadence waits")
-        XCTAssertEqual(d.apply, 0, "empty after Cadence waits")
-        XCTAssertEqual(d.armCadenceSeq, stepArmSeq)
+        #expect(d.action == Int32(quantapGridHuntActionWait), "empty after Cadence waits")
+        #expect(d.apply == 0, "empty after Cadence waits")
+        #expect(d.armCadenceSeq == stepArmSeq)
 
         let earlyArmNs: UInt64 = stepArmNs + 5_000_000_000
         fx.arm(candidateHz: 96_000, packHz: StreamFormat.cdRate, startNs: earlyArmNs, armCadenceSeq: 70)
-        XCTAssertEqual(quantap_grid_hunt_seen_cadence_gap(hunt), 0)
+        #expect(quantap_grid_hunt_seen_cadence_gap(hunt) == 0)
         sensors.measuredHz = 88_200
         sensors.lost = 0
         sensors.silent = 0
@@ -306,13 +306,13 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 1
         sensors.nowNs = earlyArmNs + 200_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "wrongHz Steps to measured Cadence (#655)")
-        XCTAssertEqual(d.apply, 1)
-        XCTAssertEqual(d.nextHz, 88_200, accuracy: 0.5)
-        XCTAssertEqual(d.mayPlay, 0)
-        XCTAssertEqual(d.seenCadenceGap, 0)
-        XCTAssertEqual(d.why, Int32(quantapGridHuntWhyWrongHz))
-        XCTAssertEqual(d.aliveWindows, 0)
+        #expect(d.action == Int32(quantapGridHuntActionStep), "wrongHz Steps to measured Cadence (#655)")
+        #expect(d.apply == 1)
+        #expect(abs((d.nextHz) - 88_200) <= 0.5)
+        #expect(d.mayPlay == 0)
+        #expect(d.seenCadenceGap == 0)
+        #expect(d.why == Int32(quantapGridHuntWhyWrongHz))
+        #expect(d.aliveWindows == 0)
 
         sensors.lost = 1
         sensors.measuredHz = 0
@@ -321,9 +321,9 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 2
         sensors.nowNs = earlyArmNs + 250_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(quantap_grid_hunt_seen_cadence_gap(hunt), 1)
-        XCTAssertEqual(d.seenCadenceGap, 1)
-        XCTAssertEqual(d.why, Int32(quantapGridHuntWhyNone), "cadence-lost wait omits skip why")
+        #expect(quantap_grid_hunt_seen_cadence_gap(hunt) == 1)
+        #expect(d.seenCadenceGap == 1)
+        #expect(d.why == Int32(quantapGridHuntWhyNone), "cadence-lost wait omits skip why")
 
         sensors.lost = 0
         sensors.measuredHz = 88_200
@@ -333,19 +333,19 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 3
         sensors.nowNs = earlyArmNs + 400_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "post-gap wrongHz still waits")
-        XCTAssertEqual(d.mayPlay, 0)
-        XCTAssertEqual(d.why, Int32(quantapGridHuntWhyNone))
-        XCTAssertEqual(d.aliveWindows, 0, "wrongHz must not burn alive")
+        #expect(d.action == Int32(quantapGridHuntActionWait), "post-gap wrongHz still waits")
+        #expect(d.mayPlay == 0)
+        #expect(d.why == Int32(quantapGridHuntWhyNone))
+        #expect(d.aliveWindows == 0, "wrongHz must not burn alive")
 
         sensors.modified24 = 1
         sensors.confirm24 = 0
         sensors.cadenceSeq = 4
         sensors.nowNs = earlyArmNs + 450_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "wrongHz+mod waits")
-        XCTAssertEqual(d.shouldReject, 0)
-        XCTAssertEqual(d.why, Int32(quantapGridHuntWhyNone))
+        #expect(d.action == Int32(quantapGridHuntActionWait), "wrongHz+mod waits")
+        #expect(d.shouldReject == 0)
+        #expect(d.why == Int32(quantapGridHuntWhyNone))
 
         let dwellArmNs: UInt64 = earlyArmNs + 5_000_000_000
         quantap_grid_hunt_arm(
@@ -372,8 +372,8 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = 1
         sensors.nowNs = dwellArmNs + 200_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait))
-        XCTAssertEqual(d.shouldReject, 0, "pre-settle must not step")
+        #expect(d.action == Int32(quantapGridHuntActionWait))
+        #expect(d.shouldReject == 0, "pre-settle must not step")
         var stepSeq = armHuntSettled(hunt, candidateHz: 96_000, startNs: dwellArmNs + 250_000_000, startSeq: 2)
         stepSeq = burnHuntingOffGrace(
             hunt,
@@ -388,8 +388,8 @@ extension GridMixHuntTests {
         sensors.nowNs = dwellArmNs + 250_000_000
         quantapFillOffPin(&sensors)
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "off unit-dyadic steps")
-        XCTAssertEqual(d.shouldReject, 1)
+        #expect(d.action == Int32(quantapGridHuntActionStep), "off unit-dyadic steps")
+        #expect(d.shouldReject == 1)
         _ = quantap_grid_hunt_take_apply(hunt)
 
         let lagArmNs: UInt64 = dwellArmNs + 2_000_000_000
@@ -428,25 +428,17 @@ extension GridMixHuntTests {
         quantapFillCleanLock(&sensors, hz: StreamFormat.cdRate)
         sensors.cadenceSeq = lagSeq
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionPlay))
-        XCTAssertTrue(d.mayPlay != 0)
-        XCTAssertEqual(d.bits, 24)
+        #expect(d.action == Int32(quantapGridHuntActionPlay))
+        #expect(d.mayPlay != 0)
+        #expect(d.bits == 24)
         _ = quantap_grid_hunt_take_apply(hunt)
 
-        XCTAssertEqual(
-            quantap_grid_hunt_should_reject_after_alive(
-                StreamFormat.dvdRate, 0, StreamFormat.dvdRate, 0, 1
-            ),
-            0,
-            "at-candidate with absorb never rejects — step is slidingOff only"
-        )
-        XCTAssertEqual(
-            quantap_grid_hunt_should_reject_after_alive(
-                StreamFormat.dvdRate, 0, StreamFormat.dvdRate, 0, 0
-            ),
-            1,
-            "Start-hog park rejects"
-        )
+        #expect(quantap_grid_hunt_should_reject_after_alive(
+            StreamFormat.dvdRate, 0, StreamFormat.dvdRate, 0, 1
+        ) == 0, "at-candidate with absorb never rejects — step is slidingOff only")
+        #expect(quantap_grid_hunt_should_reject_after_alive(
+            StreamFormat.dvdRate, 0, StreamFormat.dvdRate, 0, 0
+        ) == 1, "Start-hog park rejects")
 
         let missArmNs: UInt64 = lagArmNs + 2_000_000_000
         fx.arm(candidateHz: StreamFormat.dvdRate, startNs: missArmNs, armCadenceSeq: 90)
@@ -468,7 +460,7 @@ extension GridMixHuntTests {
         sensors.cadenceSeq = missSeq
         sensors.nowNs = missArmNs + 335_000_000
         d = quantap_grid_hunt_on_window(hunt, sensors)
-        XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "empty after Cadence waits")
-        XCTAssertEqual(d.apply, 0, "empty after Cadence waits")
+        #expect(d.action == Int32(quantapGridHuntActionWait), "empty after Cadence waits")
+        #expect(d.apply == 0, "empty after Cadence waits")
     }
 }

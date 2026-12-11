@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Matrix classifier — C++ `quantap_grid_hunt_disruption_locked_class` only (no app Swift policy).
-final class GridHuntDisruptionPolicyTests: XCTestCase {
+struct GridHuntDisruptionPolicyTests {
     private func lockedClass(
         packAtLock: Bool,
         cadenceOutside: Bool,
@@ -21,71 +21,63 @@ final class GridHuntDisruptionPolicyTests: XCTestCase {
         )
     }
 
-    func testLockedClassMatchesMatrixTransientRow() {
-        XCTAssertEqual(lockedClass(packAtLock: true, cadenceOutside: true, playReady: false, preferredDisagrees: false), 0)
+    @Test func lockedClassMatchesMatrixTransientRow() {
+        #expect(lockedClass(packAtLock: true, cadenceOutside: true, playReady: false, preferredDisagrees: false) == 0)
     }
 
-    func testLockedClassWrongClockWhenPackMissesLock() {
-        XCTAssertEqual(lockedClass(packAtLock: false, cadenceOutside: false, playReady: false, preferredDisagrees: false), 1)
+    @Test func lockedClassWrongClockWhenPackMissesLock() {
+        #expect(lockedClass(packAtLock: false, cadenceOutside: false, playReady: false, preferredDisagrees: false) == 1)
     }
 
-    func testLockedClassWrongClockWhenPlayReadyAndCadenceOut() {
-        XCTAssertEqual(lockedClass(packAtLock: true, cadenceOutside: true, playReady: true, preferredDisagrees: false), 1)
+    @Test func lockedClassWrongClockWhenPlayReadyAndCadenceOut() {
+        #expect(lockedClass(packAtLock: true, cadenceOutside: true, playReady: true, preferredDisagrees: false) == 1)
     }
 
-    func testLockedClassWrongClockWhenPreferredDisagrees() {
-        XCTAssertEqual(lockedClass(packAtLock: true, cadenceOutside: false, playReady: true, preferredDisagrees: true), 1)
+    @Test func lockedClassWrongClockWhenPreferredDisagrees() {
+        #expect(lockedClass(packAtLock: true, cadenceOutside: false, playReady: true, preferredDisagrees: true) == 1)
     }
 }
 
 extension MixClockContractTests {
-    func testLocalDACHoldCauseNoBoolSetter() {
+    @Test func localDACHoldCauseNoBoolSetter() {
         for cause in [LocalDACHoldCause.startHog, .keepProve] {
             var snap = CaptureChrome.default
             snap.holdCause = cause
-            XCTAssertEqual(snap.holdCause, cause, "\(cause) must survive holdCause assign")
-            XCTAssertTrue(snap.localDACHolding)
+            #expect(snap.holdCause == cause, "\(cause) must survive holdCause assign")
+            #expect(snap.localDACHolding)
         }
     }
 
     /// Local DAC Play Physical: no Nominal in the same call.
-    func testDACOutputClockNominalGatePeelContract() {
-        XCTAssertTrue(LocalDACClock.defersNominalSetToAfterDeviceRateWait(wrotePhysical: true))
-        XCTAssertFalse(LocalDACClock.defersNominalSetToAfterDeviceRateWait(wrotePhysical: false))
-        XCTAssertFalse(
-            LocalDACClock.maySetNominalInSameCallAsPhysicalWrite(
-                wrotePhysical: true,
-                currentNominal: StreamFormat.dvdRate,
-                target: 96_000
-            )
-        )
-        XCTAssertTrue(
-            LocalDACClock.maySetNominalInSameCallAsPhysicalWrite(
-                wrotePhysical: false,
-                currentNominal: StreamFormat.dvdRate,
-                target: 96_000
-            )
-        )
-        XCTAssertFalse(LocalDACClock.maySetNominal(currentNominal: 96_000, target: 96_000))
-        XCTAssertTrue(LocalDACClock.maySetNominal(currentNominal: StreamFormat.dvdRate, target: 96_000))
+    @Test func dACOutputClockNominalGatePeelContract() {
+        #expect(LocalDACClock.defersNominalSetToAfterDeviceRateWait(wrotePhysical: true))
+        #expect(!(LocalDACClock.defersNominalSetToAfterDeviceRateWait(wrotePhysical: false)))
+        #expect(!(LocalDACClock.maySetNominalInSameCallAsPhysicalWrite(
+            wrotePhysical: true,
+            currentNominal: StreamFormat.dvdRate,
+            target: 96_000
+        )))
+        #expect(LocalDACClock.maySetNominalInSameCallAsPhysicalWrite(
+            wrotePhysical: false,
+            currentNominal: StreamFormat.dvdRate,
+            target: 96_000
+        ))
+        #expect(!(LocalDACClock.maySetNominal(currentNominal: 96_000, target: 96_000)))
+        #expect(LocalDACClock.maySetNominal(currentNominal: StreamFormat.dvdRate, target: 96_000))
     }
 
     /// Stale Nominal Get after Physical settle: no second Set.
-    func testDACOutputClockNominalGateSkipsAfterWaitWhenPhysicalAtWant() {
-        XCTAssertFalse(
-            LocalDACClock.maySetNominalAfterDeviceRateWait(
-                currentNominal: StreamFormat.dvdRate,
-                target: 96_000,
-                physicalRate: 96_000
-            )
-        )
-        XCTAssertTrue(
-            LocalDACClock.maySetNominalAfterDeviceRateWait(
-                currentNominal: StreamFormat.dvdRate,
-                target: 96_000,
-                physicalRate: nil
-            )
-        )
-        XCTAssertFalse(LocalDACClock.maySetNominalAfterDeviceRateWait(currentNominal: 96_000, target: 96_000, physicalRate: 96_000))
+    @Test func dACOutputClockNominalGateSkipsAfterWaitWhenPhysicalAtWant() {
+        #expect(!(LocalDACClock.maySetNominalAfterDeviceRateWait(
+            currentNominal: StreamFormat.dvdRate,
+            target: 96_000,
+            physicalRate: 96_000
+        )))
+        #expect(LocalDACClock.maySetNominalAfterDeviceRateWait(
+            currentNominal: StreamFormat.dvdRate,
+            target: 96_000,
+            physicalRate: nil
+        ))
+        #expect(!(LocalDACClock.maySetNominalAfterDeviceRateWait(currentNominal: 96_000, target: 96_000, physicalRate: 96_000)))
     }
 }

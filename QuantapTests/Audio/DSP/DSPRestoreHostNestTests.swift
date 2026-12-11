@@ -1,10 +1,10 @@
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 @MainActor
-final class DSPRestoreHostNestTests: XCTestCase {
-    func testRestoreDSPAdoptsStoredSettingsThroughTheNestedFlow() {
+struct DSPRestoreHostNestTests {
+    @Test func restoreDSPAdoptsStoredSettingsThroughTheNestedFlow() {
         let defaults = UserDefaults.standard
         let keys = [
             StreamSession.isUpsamplingEnabledKey,
@@ -34,12 +34,12 @@ final class DSPRestoreHostNestTests: XCTestCase {
         session.dsp.isUpsamplingEnabled = false
         session.dsp.upsampleFilterLength = DSPSincKernel.TapLength.default
         session.restoreDSP()
-        XCTAssertTrue(session.dsp.isUpsamplingEnabled)
-        XCTAssertEqual(session.dsp.upsampleFilterLength, DSPSincKernel.TapLength.k64)
-        XCTAssertTrue(session.dspSettings.isUpsamplingEnabled)
-        XCTAssertEqual(session.dspSettings.upsampleFilterLength, DSPSincKernel.TapLength.k64)
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.upsampleFilterLength == DSPSincKernel.TapLength.k64)
+        #expect(session.dspSettings.isUpsamplingEnabled)
+        #expect(session.dspSettings.upsampleFilterLength == DSPSincKernel.TapLength.k64)
         session.restoreDSP()
-        XCTAssertTrue(session.dsp.isUpsamplingEnabled)
-        XCTAssertEqual(session.dsp.upsampleFilterLength, DSPSincKernel.TapLength.k64)
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.upsampleFilterLength == DSPSincKernel.TapLength.k64)
     }
 }

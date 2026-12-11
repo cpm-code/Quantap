@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "AudioTimingAcc.hpp"
 #include "DSPBlockLane.hpp"
 #include "DSPLoopPressureDoor.h"
 #include "LivePipelineDoor.h"
@@ -195,8 +196,10 @@ void* runMain(void* arg) {
         const int leavingHold = run->lane == 2;
         const int meterTap = quantap_dsp_run_meter_tap_wanted(
             chromeOn, hearingHold, leavingHold);
+        quantap_signpost_dsp_begin();
         quantap_dsp_block_process_words(
             b, words, packed, meterTap ? tone : nullptr, toneABBypass, &nanos, &pL, &pR);
+        quantap_signpost_dsp_end();
         // Drop in-flight output if a reset arrived mid-block so pre-wipe audio is not emitted.
         if (run->reset.load(std::memory_order_acquire)) continue;
         int frames = b->outFrames;

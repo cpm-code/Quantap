@@ -218,10 +218,11 @@ HuntOrder defaultOrder() {
     return o;
 }
 
-// Control writes (set / reset); pack and control read.
+// File-scope storage avoids __cxa_guard_acquire (pthread_mutex_lock) on the RT path.
+Seqlock<HuntOrder> huntOrderStorage(defaultOrder());
+
 Seqlock<HuntOrder>& huntOrder() {
-    static Seqlock<HuntOrder> order(defaultOrder());
-    return order;
+    return huntOrderStorage;
 }
 
 /// Bounded read; falls back to default order on concurrent write.

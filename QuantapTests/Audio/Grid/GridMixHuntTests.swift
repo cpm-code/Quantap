@@ -1,9 +1,14 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class GridMixHuntTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
+@MainActor
+final class GridMixHuntTests {
+    init() {
+        IOProcAllowance.reset()
+        _ = GridHuntOrder.apply(preset: .production, custom: GridHuntOrder.productionRates)
+    }
+
+    deinit {
         IOProcAllowance.reset()
         _ = GridHuntOrder.apply(preset: .production, custom: GridHuntOrder.productionRates)
     }

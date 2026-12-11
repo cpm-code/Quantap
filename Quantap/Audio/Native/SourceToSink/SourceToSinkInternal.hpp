@@ -201,7 +201,11 @@ struct Slot {
     float vuPeakR = 0.f;
     int vuEmptyR = 0;
     QuantapLivePipelineKernelSnap dspKernel{};
-    QuantapSourceToSinkLiveRun dspLive{.limitCeilingDb = -1.0};
+    QuantapSourceToSinkLiveRun dspLive = [] {
+        QuantapSourceToSinkLiveRun r{};
+        r.limitCeilingDb = -1.0;
+        return r;
+    }();
     int32_t dspKernelStaged = 0;
     uint64_t lastMusicIOProbeNs = 0;
     uint64_t lastSilentNudgeNs = 0;

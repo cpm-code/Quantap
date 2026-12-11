@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-final class TrackRateStore: @unchecked Sendable {
+final class TrackRateStore: Sendable {
     static let fileName = "track-rate.sqlite"
     static let lookupLatencyP99BudgetMs: Double = 5.0
     private static let asyncWriteQueue = DispatchQueue(label: "com.quantap.track-rate-store.write", qos: .utility)
@@ -13,7 +13,10 @@ final class TrackRateStore: @unchecked Sendable {
 
     static let shared = TrackRateStore(url: defaultURL())
 
-    private let handle: OpaquePointer?
+    private let handleBox: UncheckedSendableBox<OpaquePointer?>
+    private var handle: OpaquePointer? {
+        handleBox.value
+    }
 
     static func defaultURL() -> URL {
         QuantapPaths.applicationSupportDirectory()
@@ -21,7 +24,7 @@ final class TrackRateStore: @unchecked Sendable {
     }
 
     init(url: URL) {
-        handle = url.path.withCString { quantap_track_rate_store_create($0) }
+        handleBox = UncheckedSendableBox(url.path.withCString { quantap_track_rate_store_create($0) })
     }
 
     deinit {

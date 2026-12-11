@@ -1,16 +1,16 @@
 import AudioToolbox
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 extension AudioDeadlineTests {
-    func testLockedPreRollFollowsRealTapIOProcs() throws {
+    @Test func lockedPreRollFollowsRealTapIOProcs() throws {
         let frames = 2_048
         let rate = 192_000.0
         let window = Int(quantapGridHuntCadenceWindowSamples)
         let procs = Int(quantap_hunt_preroll_samples(rate)) / frames
-        XCTAssertEqual(procs, 17)
-        XCTAssertEqual(window / frames, 8)
+        #expect(procs == 17)
+        #expect(window / frames == 8)
         let fx = try TapPathTestHarness(frames: frames, rate: rate)
         quantap_grid_hunt_set_proven_rate(fx.hunt, rate)
         quantap_tap_path_set_grid_hunt(fx.path, fx.hunt, &fx.cadenceSeq, nil, nil)
@@ -26,41 +26,41 @@ extension AudioDeadlineTests {
 
         fx.waitUntilTheVoteIsOpen("lock", good: good)
         push { _ in good }
-        XCTAssertEqual(pending().apply, 0, "clean audio does not step")
+        #expect(pending().apply == 0, "clean audio does not step")
 
         push { _ in 0.001 }
-        XCTAssertEqual(quantap_tap_path_ioproc_first_off(path), 0)
-        XCTAssertEqual(quantap_tap_path_sliding_is_off(path), 1)
-        XCTAssertEqual(quantap_tap_path_ioproc_saw_off_unit_dyadic(path), 1)
-        XCTAssertTrue(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: quantap_tap_path_ioproc_saw_off_unit_dyadic(path) != 0))
-        XCTAssertEqual(CaptureChrome.qLabel(off: true), "off-grid", "one off IOProc paints off-grid data on the Source hop")
-        XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 1)
-        XCTAssertEqual(pending().apply, 0, "one bad IOProc stays inside the Source window")
+        #expect(quantap_tap_path_ioproc_first_off(path) == 0)
+        #expect(quantap_tap_path_sliding_is_off(path) == 1)
+        #expect(quantap_tap_path_ioproc_saw_off_unit_dyadic(path) == 1)
+        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: quantap_tap_path_ioproc_saw_off_unit_dyadic(path) != 0))
+        #expect(CaptureChrome.qLabel(off: true) == "off-grid", "one off IOProc paints off-grid data on the Source hop")
+        #expect(quantap_grid_hunt_pre_roll_open(hunt) == 1)
+        #expect(pending().apply == 0, "one bad IOProc stays inside the Source window")
 
         push { _ in good }
-        XCTAssertEqual(quantap_tap_path_sliding_is_on(path), 1)
-        XCTAssertEqual(quantap_tap_path_ioproc_first_off(path), -1)
-        XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 0)
-        XCTAssertEqual(pending().apply, 0, "a clean IOProc recovers")
+        #expect(quantap_tap_path_sliding_is_on(path) == 1)
+        #expect(quantap_tap_path_ioproc_first_off(path) == -1)
+        #expect(quantap_grid_hunt_pre_roll_open(hunt) == 0)
+        #expect(pending().apply == 0, "a clean IOProc recovers")
 
         let kept = ring.availableBytes
         let marker = 64
         let need = Int(quantap_grid_hunt_allowance_scrub_units(rate))
-        XCTAssertGreaterThanOrEqual(need, 2, "locked same-rate Off needs a multi-IOProc allowance")
+        #expect(need >= 2, "locked same-rate Off needs a multi-IOProc allowance")
         push { i in i < marker ? good : 0.001 }
-        XCTAssertEqual(quantap_tap_path_ioproc_first_off(path), Int32(marker))
-        XCTAssertEqual(pending().apply, 0)
+        #expect(quantap_tap_path_ioproc_first_off(path) == Int32(marker))
+        #expect(pending().apply == 0)
         for n in 1..<(need - 1) {
             push { _ in 0.001 }
-            XCTAssertEqual(pending().apply, 0, "bad IOProc \(n + 1) is still inside the scrub allowance")
+            #expect(pending().apply == 0, "bad IOProc \(n + 1) is still inside the scrub allowance")
         }
         push { _ in 0.001 }
         let stepped = pending()
-        XCTAssertEqual(stepped.action, Int32(quantapGridHuntActionStep))
-        XCTAssertEqual(stepped.apply, 1)
-        XCTAssertEqual(Int(stepped.cutFrames), need * frames)
+        #expect(stepped.action == Int32(quantapGridHuntActionStep))
+        #expect(stepped.apply == 1)
+        #expect(Int(stepped.cutFrames) == need * frames)
         ring.discardNewest(frames: Int(stepped.cutFrames))
-        XCTAssertEqual(ring.availableBytes, kept, "allowance cut is the credited Off callbacks")
+        #expect(ring.availableBytes == kept, "allowance cut is the credited Off callbacks")
 
         quantap_grid_hunt_arm(
             hunt,
@@ -72,8 +72,8 @@ extension AudioDeadlineTests {
             fx.cadenceSeq,
             24
         )
-        XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 0, "leave-lock does not stick srcBlock")
-        XCTAssertEqual(quantap_tap_path_sliding_confirm_windows(path), 0, "the Off run zeroed the grid's clean-window count")
+        #expect(quantap_grid_hunt_pre_roll_open(hunt) == 0, "leave-lock does not stick srcBlock")
+        #expect(quantap_tap_path_sliding_confirm_windows(path) == 0, "the Off run zeroed the grid's clean-window count")
         let cleanNeed = max(1, Int(quantap_grid_ioproc_count(rate, Int32(quantapIOProcDialClean))))
         var cleanSinceArm = 0
         var played = QuantapGridHuntDecision()
@@ -83,16 +83,12 @@ extension AudioDeadlineTests {
             cleanSinceArm += 1
             let decision = pending()
             if decision.apply != 0 {
-                XCTAssertEqual(
-                    decision.action,
-                    Int32(quantapGridHuntActionPlay),
-                    "after step settle callback \(cleanSinceArm) must not Step"
-                )
+                #expect(decision.action == Int32(quantapGridHuntActionPlay), "after step settle callback \(cleanSinceArm) must not Step")
                 played = decision
                 playedAt = cleanSinceArm
                 break
             }
-            XCTAssertLessThan(cleanSinceArm, 40, "after step cadence did not settle")
+            #expect(cleanSinceArm < 40, "after step cadence did not settle")
         }
         if playedAt < 0 {
             for _ in 0..<(procs * 4) {
@@ -106,26 +102,26 @@ extension AudioDeadlineTests {
                 }
             }
         }
-        XCTAssertEqual(played.action, Int32(quantapGridHuntActionPlay), "clean windows on the grid Play")
-        XCTAssertEqual(played.apply, 1)
-        XCTAssertEqual(played.bits, 24, "bits come from the grid fold")
-        XCTAssertGreaterThanOrEqual(playedAt, 1, "Play follows Cadence")
-        XCTAssertLessThan(playedAt, procs, "SRC pre-roll is not the Play bar (clean dial \(cleanNeed))")
+        #expect(played.action == Int32(quantapGridHuntActionPlay), "clean windows on the grid Play")
+        #expect(played.apply == 1)
+        #expect(played.bits == 24, "bits come from the grid fold")
+        #expect(playedAt >= 1, "Play follows Cadence")
+        #expect(playedAt < procs, "SRC pre-roll is not the Play bar (clean dial \(cleanNeed))")
         let confirmed = Int(quantap_tap_path_sliding_confirm_windows(path))
         if confirmed > 0 {
-            XCTAssertEqual(quantap_tap_path_sliding_confirm_bits(path), 24)
+            #expect(quantap_tap_path_sliding_confirm_bits(path) == 24)
         }
-        XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 0)
+        #expect(quantap_grid_hunt_pre_roll_open(hunt) == 0)
     }
 
     /// Advance mid-window with clean IOProcs first so a cadence close lands during the Off run.
-    func testCadenceCloseStillBumpsSeqWhenAnOffListenAlreadyVotedOnThatCallback() throws {
+    @Test func cadenceCloseStillBumpsSeqWhenAnOffListenAlreadyVotedOnThatCallback() throws {
         let frames = 2_048
         let rate = 192_000.0
         let window = Int(quantapGridHuntCadenceWindowSamples)
         let hops = Int(quantapGridHuntCadenceHopsPerWindow)
-        XCTAssertEqual(window / frames, hops)
-        XCTAssertGreaterThan(hops, 4, "mid-window Off must leave room before Source commit")
+        #expect(window / frames == hops)
+        #expect(hops > 4, "mid-window Off must leave room before Source commit")
         let fx = try TapPathTestHarness(frames: frames, rate: rate)
         quantap_grid_hunt_set_proven_rate(fx.hunt, rate)
         quantap_tap_path_set_grid_hunt(fx.path, fx.hunt, &fx.cadenceSeq, nil, nil)
@@ -138,35 +134,35 @@ extension AudioDeadlineTests {
         let hunt = fx.hunt
         fx.waitUntilTheVoteIsOpen("pre-close", good: good)
         let seqAtVoteOpen = fx.cadenceSeq
-        XCTAssertGreaterThan(seqAtVoteOpen, 0, "settle closed at least one window")
+        #expect(seqAtVoteOpen > 0, "settle closed at least one window")
 
         let mid = hops / 2
         for _ in 1...mid {
             push { _ in good }
-            XCTAssertEqual(quantap_grid_hunt_take_apply(hunt).apply, 0, "mid-window clean must not apply")
+            #expect(quantap_grid_hunt_take_apply(hunt).apply == 0, "mid-window clean must not apply")
         }
         let offCount = hops - mid
-        XCTAssertLessThan(offCount * frames, window, "Off run stays inside the Source window")
+        #expect(offCount * frames < window, "Off run stays inside the Source window")
         for n in 1...offCount {
             push { _ in 0.001 }
-            XCTAssertEqual(quantap_tap_path_sliding_is_off(path), 1, "Off callback \(n)")
-            XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 1, "Off run \(n) is inside the Source window")
-            XCTAssertEqual(quantap_grid_hunt_take_apply(hunt).apply, 0, "Off callback \(n) must not Step")
+            #expect(quantap_tap_path_sliding_is_off(path) == 1, "Off callback \(n)")
+            #expect(quantap_grid_hunt_pre_roll_open(hunt) == 1, "Off run \(n) is inside the Source window")
+            #expect(quantap_grid_hunt_take_apply(hunt).apply == 0, "Off callback \(n) must not Step")
         }
-        XCTAssertGreaterThan(fx.cadenceSeq, seqAtVoteOpen, "a cadence window closed during the Off run must still bump the seq")
+        #expect(fx.cadenceSeq > seqAtVoteOpen, "a cadence window closed during the Off run must still bump the seq")
         let last = quantap_grid_hunt_last_decision(hunt)
-        XCTAssertGreaterThanOrEqual(last.cadenceHz, rate * 0.98, "the Off listens read the window the close just published")
+        #expect(last.cadenceHz >= rate * 0.98, "the Off listens read the window the close just published")
 
         push { _ in good }
-        XCTAssertEqual(quantap_tap_path_sliding_is_on(path), 1)
-        XCTAssertEqual(quantap_grid_hunt_pre_roll_open(hunt), 0, "a clean IOProc recovers")
-        XCTAssertEqual(quantap_grid_hunt_take_apply(hunt).apply, 0)
+        #expect(quantap_tap_path_sliding_is_on(path) == 1)
+        #expect(quantap_grid_hunt_pre_roll_open(hunt) == 0, "a clean IOProc recovers")
+        #expect(quantap_grid_hunt_take_apply(hunt).apply == 0)
     }
 }
 
 extension AudioDeadlineTests {
-    func testLoopbackRenderRefusesAMissingUnitOrOversizeSlice() throws {
-        let pull = try XCTUnwrap(quantap_loopback_pull_create())
+    @Test func loopbackRenderRefusesAMissingUnitOrOversizeSlice() throws {
+        let pull = try #require(quantap_loopback_pull_create())
         defer { quantap_loopback_pull_destroy(pull) }
         var pcm = [UInt8](repeating: 0, count: 16)
         pcm.withUnsafeMutableBytes { raw in
@@ -180,90 +176,74 @@ extension AudioDeadlineTests {
             )
             withUnsafeMutablePointer(to: &io) { ptr in
                 quantap_loopback_pull_bind(pull, nil, ptr, 1, 2, 1, 8, Int32(raw.count), nil)
-                XCTAssertEqual(
-                    quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil),
-                    kAudio_ParamError,
-                    "unit is required before the size check"
-                )
+                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil) == kAudio_ParamError, "unit is required before the size check")
                 let unit = AudioUnit.allocate(capacity: 1)
                 defer { unit.deallocate() }
                 quantap_loopback_pull_bind(pull, unit, ptr, 1, 2, 0, 8, Int32(raw.count), nil)
-                XCTAssertEqual(
-                    quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil),
-                    kAudio_ParamError,
-                    "planar channel count must not exceed the bound buffer count"
-                )
+                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil) == kAudio_ParamError, "planar channel count must not exceed the bound buffer count")
                 quantap_loopback_pull_bind(pull, unit, ptr, 1, 2, 1, 8, Int32(raw.count), nil)
-                XCTAssertEqual(
-                    quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil),
-                    kAudio_ParamError,
-                    "a slice larger than the preallocated ABL must be refused"
-                )
+                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil) == kAudio_ParamError, "a slice larger than the preallocated ABL must be refused")
                 quantap_loopback_pull_bind(pull, unit, ptr, 0, 2, 1, 8, 0, nil)
-                XCTAssertEqual(
-                    quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil),
-                    kAudio_ParamError,
-                    "zero bufferCount leaves no capacity"
-                )
+                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil) == kAudio_ParamError, "zero bufferCount leaves no capacity")
             }
         }
     }
 
-    func testHandoffPacksInCaptureOrderWhenASlotFreesMidPack() throws {
+    @Test func handoffPacksInCaptureOrderWhenASlotFreesMidPack() throws {
         let sink = TapGateSink()
         sink.gated = [0, 1]
         let handoff = try makeGateHandoff(sink)
         defer { quantap_tap_handoff_destroy(handoff) }
         pushTapBuffer(handoff, first: 0)
-        XCTAssertTrue(sink.waitEntered(), "pack thread never entered #0")
+        #expect(sink.waitEntered(), "pack thread never entered #0")
         pushTapBuffer(handoff, first: 1)
         sink.resumeOne()
-        XCTAssertTrue(sink.waitEntered(), "pack thread never entered #1")
+        #expect(sink.waitEntered(), "pack thread never entered #1")
         pushTapBuffer(handoff, first: 2)
         pushTapBuffer(handoff, first: 3)
         sink.resumeOne()
-        XCTAssertTrue(sink.waitSeen(4))
+        #expect(sink.waitSeen(4))
         quantap_tap_handoff_drain(handoff)
-        XCTAssertEqual(sink.seen, [0, 1, 2, 3], "TAP blocks must pack in capture order")
+        #expect(sink.seen == [0, 1, 2, 3], "TAP blocks must pack in capture order")
     }
 
-    func testEarlyProbeReleaseDoesNotHandThePackingSlotBackToTheIOProc() throws {
+    @Test func earlyProbeReleaseDoesNotHandThePackingSlotBackToTheIOProc() throws {
         let sink = TapGateSink()
         sink.gated = [0]
         sink.borrowOn = 0
         let handoff = try makeGateHandoff(sink)
         defer { quantap_tap_handoff_destroy(handoff) }
         pushTapBuffer(handoff, first: 0)
-        XCTAssertTrue(sink.waitEntered(), "pack thread never entered #0")
-        XCTAssertGreaterThanOrEqual(sink.borrowedSlot, 0)
+        #expect(sink.waitEntered(), "pack thread never entered #0")
+        #expect(sink.borrowedSlot >= 0)
         quantap_tap_handoff_release_borrow(handoff, sink.borrowedSlot)
         pushTapBuffer(handoff, first: 1)
         sink.resumeOne()
-        XCTAssertTrue(sink.waitSeen(2), "the buffer that raced the early release was lost")
-        XCTAssertTrue(sink.intactAfterRelease, "IOProc overwrote PCM the pack thread was still reading")
-        XCTAssertEqual(sink.seen.count, 2, "an extra buffer was packed")
+        #expect(sink.waitSeen(2), "the buffer that raced the early release was lost")
+        #expect(sink.intactAfterRelease, "IOProc overwrote PCM the pack thread was still reading")
+        #expect(sink.seen.count == 2, "an extra buffer was packed")
         quantap_tap_handoff_drain(handoff)
-        XCTAssertEqual(sink.seen, [0, 1])
-        XCTAssertEqual(quantap_tap_handoff_probe_holds(handoff), 0)
+        #expect(sink.seen == [0, 1])
+        #expect(quantap_tap_handoff_probe_holds(handoff) == 0)
     }
 
-    func testProbeBorrowHeldPastThePackKeepsTheSlotUntilReleased() throws {
+    @Test func probeBorrowHeldPastThePackKeepsTheSlotUntilReleased() throws {
         let sink = TapGateSink()
         sink.borrowOn = 0
         let handoff = try makeGateHandoff(sink)
         defer { quantap_tap_handoff_destroy(handoff) }
         pushTapBuffer(handoff, first: 0)
-        XCTAssertTrue(sink.waitSeen(1))
+        #expect(sink.waitSeen(1))
         quantap_tap_handoff_drain(handoff)
-        XCTAssertGreaterThanOrEqual(sink.borrowedSlot, 0)
-        XCTAssertEqual(quantap_tap_handoff_probe_holds(handoff), 1, "borrow outlives the pack")
+        #expect(sink.borrowedSlot >= 0)
+        #expect(quantap_tap_handoff_probe_holds(handoff) == 1, "borrow outlives the pack")
         quantap_tap_handoff_release_borrow(handoff, sink.borrowedSlot)
-        XCTAssertEqual(quantap_tap_handoff_probe_holds(handoff), 0, "last release empties the slot")
-        XCTAssertEqual(quantap_tap_handoff_borrow_packing(handoff), -1, "no slot is packing outside the callback")
+        #expect(quantap_tap_handoff_probe_holds(handoff) == 0, "last release empties the slot")
+        #expect(quantap_tap_handoff_borrow_packing(handoff) == -1, "no slot is packing outside the callback")
     }
 
     func makeGateHandoff(_ sink: TapGateSink) throws -> OpaquePointer {
-        let handoff = try XCTUnwrap(
+        let handoff = try #require(
             quantap_tap_handoff_create(
                 unsafeBitCast(
                     quantapTestTapGateIngestPtr,
@@ -286,11 +266,11 @@ extension AudioDeadlineTests {
             let status = withUnsafePointer(to: &io) { ptr in
                 quantapTapIOProc(0, nil, ptr, nil, nil, nil, UnsafeMutableRawPointer(handoff))
             }
-            XCTAssertEqual(status, noErr)
+            #expect(status == noErr)
         }
     }
 
-    func testLivePathPackMatchesTheSwiftPacker() throws {
+    @Test func livePathPackMatchesTheSwiftPacker() throws {
         let frames = 8
         var samples = [Float](repeating: 0, count: frames * 2)
         for i in 0..<frames {
@@ -299,7 +279,7 @@ extension AudioDeadlineTests {
         }
         let format = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
         let ring = PCMRingBuffer(format: format)
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         var plan = QuantapTapPathPlan.standard(binding: ring.tapPackBinding(), rate: StreamFormat.cdRate, musicClock: 1)
         quantap_tap_path_set_plan(path, &plan)
@@ -349,12 +329,12 @@ extension AudioDeadlineTests {
                 }
             }
         }
-        XCTAssertEqual(n, frames * 6)
-        XCTAssertEqual(Array(got.prefix(n)), expect)
+        #expect(n == frames * 6)
+        #expect(Array(got.prefix(n)) == expect)
     }
 
     /// hop==1 dual-write vs aliased single-write must leave identical egress bytes.
-    func testNoopHopAliasMatchesDualWriteEgress() throws {
+    @Test func noopHopAliasMatchesDualWriteEgress() throws {
         let frames = 16
         var samples = [Float](repeating: 0, count: frames * 2)
         for i in 0..<frames {
@@ -362,7 +342,7 @@ extension AudioDeadlineTests {
             samples[i * 2 + 1] = Float(-(i + 1)) / 32_768
         }
         let format = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
-        let path = try XCTUnwrap(quantap_tap_path_create())
+        let path = try #require(quantap_tap_path_create())
         defer { quantap_tap_path_destroy(path) }
         let byteCount = frames * 6
 
@@ -387,7 +367,7 @@ extension AudioDeadlineTests {
             let n = got.withUnsafeMutableBytes { raw in
                 packed.read(into: raw.baseAddress!, maxLength: byteCount)
             }
-            XCTAssertEqual(n, byteCount)
+            #expect(n == byteCount)
             return Array(got.prefix(n))
         }
 
@@ -400,11 +380,11 @@ extension AudioDeadlineTests {
         let ingressN = ingressBytes.withUnsafeMutableBytes { raw in
             dualIngress.read(into: raw.baseAddress!, maxLength: byteCount)
         }
-        XCTAssertEqual(ingressN, byteCount)
-        XCTAssertEqual(dualBytes, Array(ingressBytes.prefix(ingressN)), "dual-write Mix ingress must match egress")
+        #expect(ingressN == byteCount)
+        #expect(dualBytes == Array(ingressBytes.prefix(ingressN)), "dual-write Mix ingress must match egress")
 
         let aliasRing = PCMRingBuffer(format: format)
         let aliasBytes = pushNoop(dsp: aliasRing, packed: aliasRing, alias: true)
-        XCTAssertEqual(dualBytes, aliasBytes, "aliased hop==1 egress must be bit-identical to dual-write")
+        #expect(dualBytes == aliasBytes, "aliased hop==1 egress must be bit-identical to dual-write")
     }
 }

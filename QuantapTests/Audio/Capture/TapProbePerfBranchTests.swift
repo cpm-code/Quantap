@@ -1,10 +1,10 @@
 import Accelerate
 @testable import Quantap
 import simd
-import XCTest
+import Testing
 
 extension TapProbePerfTests {
-    func testSlidingGridClassifySIMDMatchesScalarThenFaster() {
+    @Test func slidingGridClassifySIMDMatchesScalarThenFaster() {
         let n = frames * 2
         let block = (0..<n).map { i in
             Float(Int32(i % 200) * 0x10001 + 1) / 8_388_608
@@ -17,10 +17,10 @@ extension TapProbePerfTests {
                 scalarKinds[i] = quantap_grid_sample_rate_kind_float(p[i])
             }
             simdKinds.withUnsafeMutableBufferPointer { kinds in
-                guard let out = kinds.baseAddress else { return XCTFail("kinds") }
+                guard let out = kinds.baseAddress else { Issue.record("kinds"); return }
                 quantap_grid_sample_rate_kinds_float(p, Int32(n), out)
             }
-            XCTAssertEqual(simdKinds, scalarKinds)
+            #expect(simdKinds == scalarKinds)
 
             var scalarSink = 0
             var simdSink = 0
@@ -38,7 +38,7 @@ extension TapProbePerfTests {
                     simdSink &+= kinds.reduce(0) { $0 + Int($1) }
                 }
             }
-            XCTAssertEqual(scalarSink, simdSink)
+            #expect(scalarSink == simdSink)
             #if DEBUG
             let opt = "Debug -Onone Swift / -O3 C"
             #else
@@ -50,7 +50,7 @@ extension TapProbePerfTests {
                 nanos: [scalarNs, simdNs]
             )
             #if !DEBUG
-            XCTAssertLessThan(simdNs, scalarNs)
+            #expect(simdNs < scalarNs)
             #endif
         }
     }
@@ -58,7 +58,7 @@ extension TapProbePerfTests {
     /// `TapBlockGrid.classify` tests 2¹⁵ first and skips 2²³ while the
     /// chunk is still 16-bit exact. A float that misses 2²³ is modified, not
     /// int32. Verdict must match that rule on 16 / 24 / below-24 / off material.
-    func testClassifyFinestFirstMatchesAllThreeThenFaster() {
+    @Test func classifyFinestFirstMatchesAllThreeThenFaster() {
         let n = frames * 2
         let block16 = (0..<n).map { Float(Int16(truncatingIfNeeded: $0 * 37 - 9_000)) / 32_768 }
         let block24 = (0..<n).map { Float(Int32($0 % 100) * 0x10001 + 1) / 8_388_608 }
@@ -72,7 +72,7 @@ extension TapProbePerfTests {
         for (name, block) in [("16", block16), ("24", block24), ("32", block32), ("off", blockOff), ("mixed", mixed)] {
             block.withUnsafeBufferPointer { buf in
                 let p = buf.baseAddress!
-                XCTAssertEqual(TapBlockGrid.classify(p, stride: 1, count: n), classifyAllThree(p, count: n), name)
+                #expect(TapBlockGrid.classify(p, stride: 1, count: n) == classifyAllThree(p, count: n), "\(name)")
             }
         }
 
@@ -86,7 +86,7 @@ extension TapProbePerfTests {
             let refNs = time(repeat: callbacks) {
                 refSink &+= classifyAllThree(p, count: n).bits
             }
-            XCTAssertEqual(liveSink, refSink)
+            #expect(liveSink == refSink)
             report(
                 "TapBlockGrid.classify 16-bit 1024-sample (1s)",
                 names: ["all three per chunk", "finest first"],

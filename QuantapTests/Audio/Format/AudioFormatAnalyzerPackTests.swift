@@ -1,33 +1,33 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Live `quantap_tap_convert_int16` / `quantap_tap_convert_int24`. Dest is contiguous.
 /// Zip is `quantap_tap_pack_float`. 24-in-32 place is `quantap_tap_pack_int32_shift`.
-final class AudioFormatAnalyzerPackTests: XCTestCase {
-    func testConvertInt16RecoversExact16Codes() {
+final class AudioFormatAnalyzerPackTests {
+    @Test func convertInt16RecoversExact16Codes() {
         let codes: [Int16] = [
             -32_767, -12_345, -256, -1, 0, 1, 2, 128, 256, 1_000, 12_345, 32_767,
         ]
         let floats = codes.map { TapProbeFixtures.floatFromI16($0) }
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(floats), codes)
+        #expect(TapProbeFixtures.liveConvertInt16(floats) == codes)
     }
 
-    func testConvertWritesContiguousAndPackZipsInt16() {
+    @Test func convertWritesContiguousAndPackZipsInt16() {
         let frames = 8
         let leftCodes = (0..<frames).map { Int16(100 + $0) }
         let rightCodes = (0..<frames).map { Int16(200 + $0) }
         let left = leftCodes.map { TapProbeFixtures.floatFromI16($0) }
         let right = rightCodes.map { TapProbeFixtures.floatFromI16($0) }
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(left), leftCodes)
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(right), rightCodes)
+        #expect(TapProbeFixtures.liveConvertInt16(left) == leftCodes)
+        #expect(TapProbeFixtures.liveConvertInt16(right) == rightCodes)
 
         var interleaved = [Float](repeating: 0, count: frames * 2)
         for i in 0..<frames {
             interleaved[i * 2] = left[i]
             interleaved[i * 2 + 1] = right[i]
         }
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(interleaved, offset: 0, stride: 2, count: frames), leftCodes)
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(interleaved, offset: 1, stride: 2, count: frames), rightCodes)
+        #expect(TapProbeFixtures.liveConvertInt16(interleaved, offset: 0, stride: 2, count: frames) == leftCodes)
+        #expect(TapProbeFixtures.liveConvertInt16(interleaved, offset: 1, stride: 2, count: frames) == rightCodes)
 
         var packed = [UInt8](repeating: 0, count: frames * 4)
         var scratch = [Float](repeating: 0, count: frames)
@@ -50,7 +50,8 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
                                           let p16R = b.baseAddress,
                                           let p32L = c.baseAddress,
                                           let p32R = d.baseAddress else {
-                                        return XCTFail("pack planes")
+                                        Issue.record("pack planes")
+                                        return
                                     }
                                     quantap_tap_pack_float(
                                         src.baseAddress, 2,
@@ -72,13 +73,13 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
             codes.append(Int32(leftCodes[i]))
             codes.append(Int32(rightCodes[i]))
         }
-        XCTAssertEqual(packed, TapProbeFixtures.storePacked(codes, bits: 16))
-        XCTAssertEqual(state, 0x5EED_A11D, "exact 16 does not draw")
-        XCTAssertEqual(i16L, leftCodes)
-        XCTAssertEqual(i16R, rightCodes)
+        #expect(packed == TapProbeFixtures.storePacked(codes, bits: 16))
+        #expect(state == 0x5EED_A11D, "exact 16 does not draw")
+        #expect(i16L == leftCodes)
+        #expect(i16R == rightCodes)
     }
 
-    func testExactInt16ConvertMatchesInt24WithClearLowByte() {
+    @Test func exactInt16ConvertMatchesInt24WithClearLowByte() {
         let codes: [Int16] = [
             -32_768, -32_767, -12_345, -256, -1, 0, 1, 128, 256, 1_000, 12_345, 32_767,
         ]
@@ -86,12 +87,12 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
         let i16 = TapProbeFixtures.liveConvertInt16(floats)
         let i24 = TapProbeFixtures.liveConvertInt24(floats)
         for i in codes.indices {
-            XCTAssertEqual(i16[i], codes[i], "quantap_tap_convert_int16 \(codes[i])")
-            XCTAssertEqual(i24[i], Int32(codes[i]) << 8, "code \(codes[i]) i24=\(i24[i])")
+            #expect(i16[i] == codes[i], "quantap_tap_convert_int16 \(codes[i])")
+            #expect(i24[i] == Int32(codes[i]) << 8, "code \(codes[i]) i24=\(i24[i])")
         }
     }
 
-    func testConvertClampsFullScale() {
+    @Test func convertClampsFullScale() {
         var pos: Float = 1
         var neg: Float = -1
         var scratch: Float = 0
@@ -99,17 +100,17 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
         var outN: Int16 = 0
         quantap_tap_convert_int16(&pos, 1, 1, &scratch, &outP)
         quantap_tap_convert_int16(&neg, 1, 1, &scratch, &outN)
-        XCTAssertEqual(outP, 32_767)
-        XCTAssertEqual(outN, -32_768)
+        #expect(outP == 32_767)
+        #expect(outN == -32_768)
         var out24P: Int32 = 0
         var out24N: Int32 = 0
         quantap_tap_convert_int24(&pos, 1, 1, &scratch, &out24P)
         quantap_tap_convert_int24(&neg, 1, 1, &scratch, &out24N)
-        XCTAssertEqual(out24P, 8_388_607)
-        XCTAssertEqual(out24N, -8_388_608)
+        #expect(out24P == 8_388_607)
+        #expect(out24N == -8_388_608)
     }
 
-    func testConvertRejectsEmptyStrideAndNull() {
+    @Test func convertRejectsEmptyStrideAndNull() {
         var src: Float = 0.25
         var scratch: Float = 3
         var dest16: Int16 = 9
@@ -120,26 +121,26 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
         quantap_tap_convert_int16(nil, 1, 1, &scratch, &dest16)
         quantap_tap_convert_int16(&src, 1, 1, nil, &dest16)
         quantap_tap_convert_int16(&src, 1, 1, &scratch, nil)
-        XCTAssertEqual(dest16, 9)
+        #expect(dest16 == 9)
         quantap_tap_convert_int24(&src, 0, 4, &scratch, &dest24)
         quantap_tap_convert_int24(&src, 1, 0, &scratch, &dest24)
         quantap_tap_convert_int24(nil, 1, 1, &scratch, &dest24)
         quantap_tap_convert_int24(&src, 1, 1, nil, &dest24)
         quantap_tap_convert_int24(&src, 1, 1, &scratch, nil)
-        XCTAssertEqual(dest24, 9)
+        #expect(dest24 == 9)
         var shift = [UInt8](repeating: 0xAA, count: 8)
         shift.withUnsafeMutableBufferPointer { buf in
             quantap_tap_pack_int32_shift(nil, nil, 1, 0, buf.baseAddress)
             quantap_tap_pack_int32_shift(nil, nil, 0, 1, buf.baseAddress)
         }
-        XCTAssertEqual(shift, [UInt8](repeating: 0xAA, count: 8))
+        #expect(shift == [UInt8](repeating: 0xAA, count: 8))
         quantap_tap_convert_int16(&src, 1, 1, &scratch, &dest16)
-        XCTAssertNotEqual(dest16, 9)
+        #expect(dest16 != 9)
     }
 
     /// Floats whose 24-bit low byte is 00, 01, 02, FE, or FF are within two
     /// steps of a 16-bit code. The live convert recovers that code.
-    func testULPResidualsRoundBackToTheOriginalInt16() {
+    @Test func uLPResidualsRoundBackToTheOriginalInt16() {
         let codes: [Int16] = [
             -32_767, -12_345, -256, -2, -1, 0, 1, 2, 256, 1_000, 12_345, 32_767,
         ]
@@ -150,17 +151,14 @@ final class AudioFormatAnalyzerPackTests: XCTestCase {
             for delta in deltas {
                 let word = (Int32(code) << 8) + delta
                 let lsb = Int(word & 0xFF)
-                XCTAssertTrue(
-                    lsb == 0 || lsb == 1 || lsb == 2 || lsb == 0xFE || lsb == 0xFF,
-                    "code \(code) delta \(delta) low byte \(lsb)"
-                )
+                #expect(lsb == 0 || lsb == 1 || lsb == 2 || lsb == 0xFE || lsb == 0xFF, "code \(code) delta \(delta) low byte \(lsb)")
                 let f = TapProbeFixtures.floatFromI24(word)
-                XCTAssertEqual(AudioFormatAnalyzer.recoveredInt24(f), word, "float keeps the residual, code \(code) delta \(delta)")
+                #expect(AudioFormatAnalyzer.recoveredInt24(f) == word, "float keeps the residual, code \(code) delta \(delta)")
                 floats.append(f)
                 expect.append(code)
             }
         }
-        XCTAssertEqual(TapProbeFixtures.liveConvertInt16(floats), expect)
+        #expect(TapProbeFixtures.liveConvertInt16(floats) == expect)
     }
 }
 

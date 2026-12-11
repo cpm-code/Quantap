@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Float fixture → TAP grid words (left-justified int32) for live
 /// `processWords`. Default place is int24 (`quantap_tap_pack_int32_shift`),
@@ -54,13 +54,13 @@ enum DSPLiveWordFixtures {
     }
 }
 
-final class DSPLiveWordEntryTests: XCTestCase {
-    func testWordFixturePlaceIsCaseIterable() {
-        XCTAssertEqual(DSPLiveWordFixtures.Place.allCases.count, 2)
-        XCTAssertEqual(Set(DSPLiveWordFixtures.Place.allCases), [.int16, .int24])
+struct DSPLiveWordEntryTests {
+    @Test func wordFixturePlaceIsCaseIterable() {
+        #expect(DSPLiveWordFixtures.Place.allCases.count == 2)
+        #expect(Set(DSPLiveWordFixtures.Place.allCases) == [.int16, .int24])
     }
 
-    func testWordsLeftJustifyInt16AndInt24() {
+    @Test func wordsLeftJustifyInt16AndInt24() {
         let src: [Float] = [
             Float(12_345) / 32_768,
             Float(-2) / 32_768,
@@ -68,56 +68,50 @@ final class DSPLiveWordEntryTests: XCTestCase {
             Float(-4) / 8_388_608,
         ]
         let w16 = DSPLiveWordFixtures.words(fromFloat: src, frames: 2, place: .int16)
-        XCTAssertEqual(w16[0], 12_345 << 16)
-        XCTAssertEqual(w16[1], Int32(bitPattern: UInt32(UInt16(bitPattern: Int16(-2))) << 16))
+        #expect(w16[0] == 12_345 << 16)
+        #expect(w16[1] == Int32(bitPattern: UInt32(UInt16(bitPattern: Int16(-2))) << 16))
 
         let w24 = DSPLiveWordFixtures.words(fromFloat: Array(src[2...]), frames: 1, place: .int24)
-        XCTAssertEqual(w24[0], 3 << 8)
-        XCTAssertEqual(w24[1], Int32(bitPattern: UInt32(bitPattern: Int32(-4)) << 8))
+        #expect(w24[0] == 3 << 8)
+        #expect(w24[1] == Int32(bitPattern: UInt32(bitPattern: Int32(-4)) << 8))
     }
 
     // processWords lift / int24 widen parity: native-cpp-tests (DSPLiftProcessWordsPolicyTests).
 }
 
 extension DSPKernelGoldenTests {
-    func testDSPUserConfigRoundTripAndMatching() {
+    @Test func dSPUserConfigRoundTripAndMatching() {
         let config = DSPUserConfig.make()
-        XCTAssertTrue(
-            config.matches(
-                isUpsamplingEnabled: true,
-                upsampleMultiplierMode: 4,
-                taps: 16_384,
-                phase: .minimum,
-                passband: .sox,
-                allowImaging: false
-            )
-        )
-        XCTAssertFalse(
-            config.matches(
-                isUpsamplingEnabled: false,
-                upsampleMultiplierMode: 4,
-                taps: 16_384,
-                phase: .minimum,
-                passband: .sox,
-                allowImaging: false
-            )
-        )
-        XCTAssertFalse(
-            config.matches(
-                isUpsamplingEnabled: true,
-                upsampleMultiplierMode: 0,
-                taps: 16_384,
-                phase: .minimum,
-                passband: .sox,
-                allowImaging: false
-            )
-        )
+        #expect(config.matches(
+            isUpsamplingEnabled: true,
+            upsampleMultiplierMode: 4,
+            taps: 16_384,
+            phase: .minimum,
+            passband: .sox,
+            allowImaging: false
+        ))
+        #expect(!(config.matches(
+            isUpsamplingEnabled: false,
+            upsampleMultiplierMode: 4,
+            taps: 16_384,
+            phase: .minimum,
+            passband: .sox,
+            allowImaging: false
+        )))
+        #expect(!(config.matches(
+            isUpsamplingEnabled: true,
+            upsampleMultiplierMode: 0,
+            taps: 16_384,
+            phase: .minimum,
+            passband: .sox,
+            allowImaging: false
+        )))
         let data = DSPUserConfig.encodeList([config])
-        XCTAssertNotNil(data)
+        #expect(data != nil)
         let decoded = DSPUserConfig.decodeList(from: data)
-        XCTAssertEqual(decoded, [config])
-        XCTAssertEqual(DSPUserConfig.decodeList(from: nil), [])
-        XCTAssertEqual(DSPUserConfig.decodeList(from: Data("not-json".utf8)), [])
+        #expect(decoded == [config])
+        #expect(DSPUserConfig.decodeList(from: nil) == [])
+        #expect(DSPUserConfig.decodeList(from: Data("not-json".utf8)) == [])
     }
 }
 

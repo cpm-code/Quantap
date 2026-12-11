@@ -45,7 +45,8 @@ final class SessionDeviceController {
     var dacCaps = RendererCapabilities.unknown
 
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
-    @ObservationIgnored private var dacCardRefreshInFlight = false
+    @ObservationIgnored private let dacCardRefreshInFlight = OSAllocatedUnfairLock(initialState: false)
+    @ObservationIgnored private let dacCardLinesCache = OSAllocatedUnfairLock<(deviceID: AudioObjectID, lines: QuantapDACCardLines)?>(initialState: nil)
     @ObservationIgnored private var availableRatesCache: (id: AudioObjectID, rates: [Double], label: String)?
     @ObservationIgnored private static let halCardQueue = DispatchQueue(label: "com.quantap.dac-card-hal", qos: .utility)
     var deviceListGeneration: UInt64 = 0
@@ -167,25 +168,50 @@ final class SessionDeviceController {
             if !dacCardDriftText.isEmpty { dacCardDriftText = "" }
             if !dacCardBufferText.isEmpty { dacCardBufferText = "" }
             if dacCardSyncWarn { dacCardSyncWarn = false }
+            dacCardLinesCache.withLock { $0 = nil }
             return
         }
-        guard !dacCardRefreshInFlight else { return }
-        dacCardRefreshInFlight = true
+        let started = dacCardRefreshInFlight.withLock { busy in
+            if busy { return false }
+            busy = true
+            return true
+        }
+        guard started else { return }
         let deviceID = selectedMonitorID
         let uid = monitorUID(for: deviceID)
+        let inFlight = dacCardRefreshInFlight
+        let cache = dacCardLinesCache
         Self.halCardQueue.async { [weak self] in
             var lines = QuantapDACCardLines()
             _ = uid.withCString { uidPtr in
                 quantap_dac_card_copy(deviceID, uidPtr, &lines)
+            }
+            let snapshot = lines
+            let unchanged = cache.withLock { cached in
+                if let cached, cached.deviceID == deviceID {
+                    var lhs = cached.lines
+                    var rhs = snapshot
+                    let same = withUnsafeBytes(of: &lhs) { lRaw in
+                        withUnsafeBytes(of: &rhs) { rRaw in
+                            lRaw.count == rRaw.count && memcmp(lRaw.baseAddress!, rRaw.baseAddress!, lRaw.count) == 0
+                        }
+                    }
+                    if same { return true }
+                }
+                cached = (deviceID, snapshot)
+                return false
+            }
+            if unchanged {
+                inFlight.withLock { $0 = false }
+                return
             }
             let mode = quantapBridgedFixedCString(lines.mode)
             let drift = quantapBridgedFixedCString(lines.drift)
             let buffer = quantapBridgedFixedCString(lines.buffer)
             let warn = lines.warnSync != 0
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.dacCardRefreshInFlight = false
-                guard self.selectedMonitorID == deviceID else { return }
+                inFlight.withLock { $0 = false }
+                guard let self, self.selectedMonitorID == deviceID else { return }
                 if self.dacCardModeText != mode { self.dacCardModeText = mode }
                 if self.dacCardDriftText != drift { self.dacCardDriftText = drift }
                 if self.dacCardBufferText != buffer { self.dacCardBufferText = buffer }

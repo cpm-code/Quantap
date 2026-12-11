@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class PipeModeTests: XCTestCase {
-    func testEgressRateParameterized() {
+struct PipeModeTests {
+    @Test func egressRateParameterized() {
         struct Case {
             let mix: Double
             let L: Int
@@ -19,11 +19,11 @@ final class PipeModeTests: XCTestCase {
             .init(mix: -1, L: 16, target: .mixTimesL, expect: 0, label: "negative mix → 0"),
         ]
         for c in cases {
-            XCTAssertEqual(PipeModeEgress.rate(mixHz: c.mix, multiplier: c.L, target: c.target), c.expect, accuracy: 0.5, c.label)
+            #expect(abs((PipeModeEgress.rate(mixHz: c.mix, multiplier: c.L, target: c.target)) - (c.expect)) <= 0.5, "\(c.label)")
         }
     }
 
-    func testAllMatchParameterized() {
+    @Test func allMatchParameterized() {
         struct Case {
             let pack, ring, usb, client: Double
             let expect: Bool
@@ -43,63 +43,52 @@ final class PipeModeTests: XCTestCase {
             .init(pack: 96_000, ring: 96_000, usb: 96_002, client: 96_000, expect: false, label: "2 Hz USB miss"),
         ]
         for c in cases {
-            XCTAssertEqual(PipeModeEgress.allMatch(pack: c.pack, ring: c.ring, usb: c.usb, client: c.client), c.expect, c.label)
+            #expect(PipeModeEgress.allMatch(pack: c.pack, ring: c.ring, usb: c.usb, client: c.client) == c.expect, "\(c.label)")
             // Same helper Ready publish calls. Mismatches pass trap: false so
             // the Debug assertion does not abort the suite.
-            XCTAssertEqual(
-                PipeModeEgress.debugFailUnlessAllMatch(
-                    pack: c.pack, ring: c.ring, usb: c.usb, client: c.client, trap: false
-                ),
-                c.expect,
-                "helper \(c.label)"
-            )
+            #expect(PipeModeEgress.debugFailUnlessAllMatch(
+                pack: c.pack, ring: c.ring, usb: c.usb, client: c.client, trap: false
+            ) == c.expect, "helper \(c.label)")
             if c.expect {
-                XCTAssertTrue(
-                    PipeModeEgress.debugFailUnlessAllMatch(
-                        pack: c.pack, ring: c.ring, usb: c.usb, client: c.client
-                    ),
-                    "trap path \(c.label)"
-                )
+                #expect(PipeModeEgress.debugFailUnlessAllMatch(
+                    pack: c.pack, ring: c.ring, usb: c.usb, client: c.client
+                ), "trap path \(c.label)")
             }
         }
         // ratesMatch edge: <1 Hz matches; exactly 1 Hz does not.
-        XCTAssertTrue(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_000.999))
-        XCTAssertFalse(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_001))
-        XCTAssertFalse(PipeModeEgress.ratesMatch(.nan, StreamFormat.dvdRate))
-        XCTAssertFalse(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, .infinity))
-        XCTAssertTrue(PipeModeEgress.isDSPRateHop(pack: 705_600, ring: 705_600, usb: StreamFormat.cdRate, client: StreamFormat.cdRate))
-        XCTAssertFalse(
-            PipeModeEgress.isDSPRateHop(pack: StreamFormat.dvdRate, ring: StreamFormat.dvdRate, usb: StreamFormat.cdRate, client: StreamFormat.cdRate)
-        )
-        XCTAssertFalse(
-            PipeModeEgress.debugFailUnlessAllMatch(
-                pack: 705_600, ring: 705_600, usb: StreamFormat.cdRate, client: StreamFormat.cdRate
-            )
-        )
+        #expect(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_000.999))
+        #expect(!(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_001)))
+        #expect(!(PipeModeEgress.ratesMatch(.nan, StreamFormat.dvdRate)))
+        #expect(!(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, .infinity)))
+        #expect(PipeModeEgress.isDSPRateHop(pack: 705_600, ring: 705_600, usb: StreamFormat.cdRate, client: StreamFormat.cdRate))
+        #expect(!(PipeModeEgress.isDSPRateHop(pack: StreamFormat.dvdRate, ring: StreamFormat.dvdRate, usb: StreamFormat.cdRate, client: StreamFormat.cdRate)))
+        #expect(!(PipeModeEgress.debugFailUnlessAllMatch(
+            pack: 705_600, ring: 705_600, usb: StreamFormat.cdRate, client: StreamFormat.cdRate
+        )))
 
-        XCTAssertFalse(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: 0))
-        XCTAssertFalse(PipeModeEgress.shouldAssertReadyQuad(usb: -1, client: 0))
-        XCTAssertFalse(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: -1))
-        XCTAssertTrue(PipeModeEgress.shouldAssertReadyQuad(usb: StreamFormat.cdRate, client: 0))
-        XCTAssertTrue(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: StreamFormat.cdRate))
-        XCTAssertTrue(PipeModeEgress.shouldAssertReadyQuad(usb: StreamFormat.cdRate, client: StreamFormat.cdRate))
+        #expect(!(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: 0)))
+        #expect(!(PipeModeEgress.shouldAssertReadyQuad(usb: -1, client: 0)))
+        #expect(!(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: -1)))
+        #expect(PipeModeEgress.shouldAssertReadyQuad(usb: StreamFormat.cdRate, client: 0))
+        #expect(PipeModeEgress.shouldAssertReadyQuad(usb: 0, client: StreamFormat.cdRate))
+        #expect(PipeModeEgress.shouldAssertReadyQuad(usb: StreamFormat.cdRate, client: StreamFormat.cdRate))
     }
 
-    func testTargetReadyAndTransitioningStates() {
-        XCTAssertEqual(PipeModeTarget.mix.readyState, .mixReady)
-        XCTAssertEqual(PipeModeTarget.mixTimesL.readyState, .mixTimesLReady)
-        XCTAssertEqual(PipeModeTarget.mix.transitioningState, .transitioningOff)
-        XCTAssertEqual(PipeModeTarget.mixTimesL.transitioningState, .transitioningOn)
-        XCTAssertTrue(PipeModeTarget.mixTimesL.wantsDSPOn)
-        XCTAssertFalse(PipeModeTarget.mix.wantsDSPOn)
-        XCTAssertTrue(PipeModeState.mixReady.isReady)
-        XCTAssertTrue(PipeModeState.mixTimesLReady.isReady)
-        XCTAssertFalse(PipeModeState.transitioningOn.isReady)
-        XCTAssertTrue(PipeModeState.mixTimesLReady.isDSPOnReady)
-        XCTAssertFalse(PipeModeState.mixReady.isDSPOnReady)
+    @Test func targetReadyAndTransitioningStates() {
+        #expect(PipeModeTarget.mix.readyState == .mixReady)
+        #expect(PipeModeTarget.mixTimesL.readyState == .mixTimesLReady)
+        #expect(PipeModeTarget.mix.transitioningState == .transitioningOff)
+        #expect(PipeModeTarget.mixTimesL.transitioningState == .transitioningOn)
+        #expect(PipeModeTarget.mixTimesL.wantsDSPOn)
+        #expect(!(PipeModeTarget.mix.wantsDSPOn))
+        #expect(PipeModeState.mixReady.isReady)
+        #expect(PipeModeState.mixTimesLReady.isReady)
+        #expect(!(PipeModeState.transitioningOn.isReady))
+        #expect(PipeModeState.mixTimesLReady.isDSPOnReady)
+        #expect(!(PipeModeState.mixReady.isDSPOnReady))
     }
 
-    func testMayCommitOnAndPrepareParameterized() {
+    @Test func mayCommitOnAndPrepareParameterized() {
         struct Case {
             let job: UInt64
             let current: UInt64
@@ -121,68 +110,55 @@ final class PipeModeTests: XCTestCase {
                   label: "Off prepare blocked while session on"),
         ]
         for c in cases {
-            XCTAssertEqual(
-                DSPPipeGeneration.mayCommitOn(
-                    jobGeneration: c.job,
-                    currentGeneration: c.current,
-                    sessionDSPOn: c.sessionOn
-                ),
-                c.onOK,
-                "mayCommitOn: \(c.label)"
-            )
-            XCTAssertEqual(
-                DSPPipeGeneration.mayCommitPrepare(
-                    jobGeneration: c.job,
-                    currentGeneration: c.current,
-                    sessionDSPOn: c.sessionOn
-                ),
-                c.prepareOK,
-                "mayCommitPrepare: \(c.label)"
-            )
+            #expect(DSPPipeGeneration.mayCommitOn(
+                jobGeneration: c.job,
+                currentGeneration: c.current,
+                sessionDSPOn: c.sessionOn
+            ) == c.onOK, "mayCommitOn: \(c.label)")
+            #expect(DSPPipeGeneration.mayCommitPrepare(
+                jobGeneration: c.job,
+                currentGeneration: c.current,
+                sessionDSPOn: c.sessionOn
+            ) == c.prepareOK, "mayCommitPrepare: \(c.label)")
         }
     }
 
     /// Source confirm → configure → DAC Ready held → open.
     /// A held lock at the Source rate does not seek Music.
-    func testPipeModeReadyHandoffSequenceLocked() {
-        XCTAssertEqual(PipeModeReadyHandoff.steps, [.waitSourceRate, .configure, .waitDACReadyHeld, .playZeroWipeOpen])
-        XCTAssertTrue(
-            PipeModeReadyHandoff.sourceRateConfirmed(
-                ownsLockRate: true,
-                lockedHz: StreamFormat.cdRate,
-                cadenceMatchesLocked: true
-            )
-        )
-        XCTAssertFalse(
-            PipeModeReadyHandoff.sourceRateConfirmed(
-                ownsLockRate: false,
-                lockedHz: StreamFormat.cdRate,
-                cadenceMatchesLocked: true
-            ),
-            "hunting must not claim Source confirmed"
-        )
-        XCTAssertFalse(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: false), "must not send to DSP before Source confirms")
-        XCTAssertTrue(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: true))
-        XCTAssertTrue(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: false))
-        XCTAssertFalse(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: true))
-        XCTAssertFalse(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: false), "must not open before Play-0 flush")
-        XCTAssertFalse(PipeModeReadyHandoff.mayOpen(dacReady: false, playZeroWipeDone: true), "must not open before DAC Ready")
-        XCTAssertTrue(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: true))
+    @Test func pipeModeReadyHandoffSequenceLocked() {
+        #expect(PipeModeReadyHandoff.steps == [.waitSourceRate, .configure, .waitDACReadyHeld, .playZeroWipeOpen])
+        #expect(PipeModeReadyHandoff.sourceRateConfirmed(
+            ownsLockRate: true,
+            lockedHz: StreamFormat.cdRate,
+            cadenceMatchesLocked: true
+        ))
+        #expect(!(PipeModeReadyHandoff.sourceRateConfirmed(
+            ownsLockRate: false,
+            lockedHz: StreamFormat.cdRate,
+            cadenceMatchesLocked: true
+        )), "hunting must not claim Source confirmed")
+        #expect(!(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: false)), "must not send to DSP before Source confirms")
+        #expect(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: true))
+        #expect(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: false))
+        #expect(!(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: true)))
+        #expect(!(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: false)), "must not open before Play-0 flush")
+        #expect(!(PipeModeReadyHandoff.mayOpen(dacReady: false, playZeroWipeDone: true)), "must not open before DAC Ready")
+        #expect(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: true))
 
         var done: Set<PipeModeReadyHandoff.Step> = []
-        XCTAssertTrue(PipeModeReadyHandoff.mayPerform(.waitSourceRate, completed: done))
-        XCTAssertFalse(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true))
+        #expect(PipeModeReadyHandoff.mayPerform(.waitSourceRate, completed: done))
+        #expect(!(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true)))
         done.insert(.waitSourceRate)
-        XCTAssertFalse(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: false))
-        XCTAssertTrue(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true))
+        #expect(!(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: false)))
+        #expect(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true))
         done.insert(.configure)
-        XCTAssertTrue(PipeModeReadyHandoff.mayPerform(.waitDACReadyHeld, completed: done))
+        #expect(PipeModeReadyHandoff.mayPerform(.waitDACReadyHeld, completed: done))
         done.insert(.waitDACReadyHeld)
-        XCTAssertFalse(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: false))
-        XCTAssertTrue(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: true))
+        #expect(!(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: false)))
+        #expect(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: true))
     }
 
-    func testStreamingOnDefersSessionFlagAndClockArmUntilSourceConfirms() {
+    @Test func streamingOnDefersSessionFlagAndClockArmUntilSourceConfirms() {
         struct Case {
             let turningOn: Bool
             let streaming: Bool
@@ -209,38 +185,25 @@ final class PipeModeTests: XCTestCase {
                   label: "preview idle Off flips immediately"),
         ]
         for c in cases {
-            XCTAssertEqual(
-                PipeModeReadyHandoff.armsSessionBeforeSourceConfirm(
-                    turningOn: c.turningOn,
-                    streaming: c.streaming,
-                    preview: c.preview
-                ),
-                c.expect,
-                c.label
-            )
+            #expect(PipeModeReadyHandoff.armsSessionBeforeSourceConfirm(
+                turningOn: c.turningOn,
+                streaming: c.streaming,
+                preview: c.preview
+            ) == c.expect, "\(c.label)")
         }
     }
 
-    func testColdLaunchOneReconcilePolicy() {
-        XCTAssertFalse(
-            quantap_dsp_cold_multiplier_before_reconcile() != 0,
-            "handshake must reconcile before multiplier (no clamp→restore race)"
-        )
-        XCTAssertFalse(
-            quantap_dsp_cold_reconfigure_before_first_handshake() != 0,
-            "init must not Task reconfigureDSP before first handshake"
-        )
-        XCTAssertTrue(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1) != 0, "keep-on may warm FIR after reconcile")
-        XCTAssertFalse(
-            quantap_dsp_cold_should_reconfigure_after_reconcile(0, 1) != 0,
-            "restore-on: applyPipeMode owns rebuild — no second reconfigure"
-        )
-        XCTAssertFalse(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 0) != 0, "clamp-off: applyPipeMode owns Off prepare")
-        XCTAssertFalse(quantap_dsp_cold_should_reconfigure_after_reconcile(0, 0) != 0)
+    @Test func coldLaunchOneReconcilePolicy() {
+        #expect(!(quantap_dsp_cold_multiplier_before_reconcile() != 0), "handshake must reconcile before multiplier (no clamp→restore race)")
+        #expect(!(quantap_dsp_cold_reconfigure_before_first_handshake() != 0), "init must not Task reconfigureDSP before first handshake")
+        #expect(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1) != 0, "keep-on may warm FIR after reconcile")
+        #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(0, 1) != 0), "restore-on: applyPipeMode owns rebuild — no second reconfigure")
+        #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 0) != 0), "clamp-off: applyPipeMode owns Off prepare")
+        #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(0, 0) != 0))
     }
 
     /// PipeMode prepare logs from the control loop, outside the post-lock pump.
-    func testMixLogWithoutAPostLockPumpDoesNotTrap() {
+    @Test func mixLogWithoutAPostLockPumpDoesNotTrap() {
         var anchor = 0
         let line = "pipe-commit defer usb"
         withUnsafeMutablePointer(to: &anchor) { ptr in

@@ -16,9 +16,10 @@ from __future__ import annotations
 import re
 import sys
 
-from gate_lib import iter_tree_files, rel_posix, run_gate_main, strip_cpp_preserve_offsets as strip_offsets
+from gate_lib import iter_tree_files, rel_posix, run_gate_main
+from gate_lib import strip_cpp_preserve_offsets as strip_offsets
 
-VOID_PARAM = re.compile(r"^[ \t]*\(void\)([A-Za-z_][A-Za-z0-9_]*)[ \t]*;[ \t]*$", re.M)
+VOID_PARAM = re.compile(r"^[ \t]*\(void\)([A-Za-z_][A-Za-z0-9_]*)[ \t]*;[ \t]*$", re.MULTILINE)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TYPE_WORDS = {
     "const", "volatile", "unsigned", "signed", "int", "long", "short", "char",

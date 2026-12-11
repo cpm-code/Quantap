@@ -80,18 +80,6 @@ void quantap_session_execution_reopen_downstream_after_proven_gate(
 #include "ReclockState.h"
 #include "SessionExecutionRunContext.h"
 
-inline const QuantapSessionExecutionPlayBindings* _Nullable quantapSessionExecutionResolvePlayBindings(
-    const QuantapSessionExecutionRunContext* _Nullable run_ctx,
-    const QuantapSessionExecutionPlayBindings* _Nullable bindings) {
-    if (bindings != nullptr) {
-        return bindings;
-    }
-    if (run_ctx != nullptr && run_ctx->playBindings != nullptr) {
-        return run_ctx->playBindings;
-    }
-    return nullptr;
-}
-
 inline QuantapReclockBox* _Nullable quantapSessionExecutionPlayReclockBox(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings) {
     return bindings != nullptr ? static_cast<QuantapReclockBox*>(bindings->reclockBox) : nullptr;
@@ -110,22 +98,6 @@ inline void quantapSessionExecutionDisablePlayPathIngest(
     if (bindings->disableIngest != nullptr) {
         bindings->disableIngest(bindings->ctx);
     }
-}
-
-inline const QuantapSessionExecutionPlayBindings* _Nullable quantapSessionExecutionResolvePlayBindingsOrPublished(
-    const QuantapSessionExecutionRunContext* _Nullable run_ctx,
-    const QuantapSessionExecutionPlayBindings* _Nullable bindings) {
-    const QuantapSessionExecutionPlayBindings* resolved =
-        quantapSessionExecutionResolvePlayBindings(run_ctx, bindings);
-    if (resolved != nullptr) {
-        return resolved;
-    }
-    static thread_local QuantapSessionExecutionPlayBindings published{};
-    published = QuantapSessionExecutionPlayBindings{};
-    if (quantap_play_path_copy(&published) != 0) {
-        return &published;
-    }
-    return nullptr;
 }
 
 #endif /* __cplusplus */

@@ -1,9 +1,9 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 @MainActor
-final class SettingsManagerListeningKeysTests: XCTestCase {
-    func testListeningKeysMatchStreamSessionConstants() {
+struct SettingsManagerListeningKeysTests {
+    @Test func listeningKeysMatchStreamSessionConstants() {
         let keys: [(String, String)] = [
             (StreamSession.outputVolumeKey, "outputVolume"),
             (StreamSession.outputVolumeAnalogDbKey, "outputVolumeAnalogDb"),
@@ -69,22 +69,22 @@ final class SettingsManagerListeningKeysTests: XCTestCase {
             (StreamSession.bitExactLastWAVPathKey, "bitExactLastWAVPath"),
         ]
         for (symbol, value) in keys {
-            XCTAssertEqual(symbol, value)
-            XCTAssertTrue(SettingsManager.listeningKeys.contains(symbol), "listeningKeys missing \(value)")
+            #expect(symbol == value)
+            #expect(SettingsManager.listeningKeys.contains(symbol), "listeningKeys missing \(value)")
         }
-        XCTAssertEqual(StreamSession.outputVolumeAllowAboveSafetyKey, "outputVolumeAllowAboveSafety")
-        XCTAssertTrue(SettingsManager.retiredListeningKeys.contains(StreamSession.outputVolumeAllowAboveSafetyKey))
-        XCTAssertFalse(SettingsManager.listeningKeys.contains(StreamSession.outputVolumeAllowAboveSafetyKey))
-        XCTAssertEqual(StreamSession.localDACEndpointByUIDKey, "localDACEndpointByUID")
-        XCTAssertEqual(StreamSession.outputVolumeModeByUIDKey, "outputVolumeModeByUID")
-        XCTAssertEqual(StreamSession.selectedMonitorUIDKey, "selectedMonitorUID")
-        XCTAssertEqual(StreamSession.rendererProfilesKey, "rendererProfiles")
-        XCTAssertEqual(StreamSession.lastRemoteRendererProfileKey, "lastLANProfileKey")
-        XCTAssertEqual(SettingsManager.localDACEndpointKey, StreamSession.localDACEndpointByUIDKey)
-        XCTAssertEqual(SettingsManager.volumeModeByUIDKey, StreamSession.outputVolumeModeByUIDKey)
-        XCTAssertEqual(SettingsManager.selectedMonitorUIDKey, StreamSession.selectedMonitorUIDKey)
-        XCTAssertEqual(SettingsManager.rendererProfilesKey, StreamSession.rendererProfilesKey)
-        XCTAssertEqual(SettingsManager.lastRemoteRendererProfileKey, StreamSession.lastRemoteRendererProfileKey)
-        XCTAssertEqual(Set(SettingsManager.dashboardExpandedKeys()), Set(DashboardPanelID.allCases.map(\.storageKey)))
+        #expect(StreamSession.outputVolumeAllowAboveSafetyKey == "outputVolumeAllowAboveSafety")
+        #expect(SettingsManager.retiredListeningKeys.contains(StreamSession.outputVolumeAllowAboveSafetyKey))
+        #expect(!(SettingsManager.listeningKeys.contains(StreamSession.outputVolumeAllowAboveSafetyKey)))
+        #expect(StreamSession.localDACEndpointByUIDKey == "localDACEndpointByUID")
+        #expect(StreamSession.outputVolumeModeByUIDKey == "outputVolumeModeByUID")
+        #expect(StreamSession.selectedMonitorUIDKey == "selectedMonitorUID")
+        #expect(StreamSession.rendererProfilesKey == "rendererProfiles")
+        #expect(StreamSession.lastRemoteRendererProfileKey == "lastLANProfileKey")
+        #expect(SettingsManager.localDACEndpointKey == StreamSession.localDACEndpointByUIDKey)
+        #expect(SettingsManager.volumeModeByUIDKey == StreamSession.outputVolumeModeByUIDKey)
+        #expect(SettingsManager.selectedMonitorUIDKey == StreamSession.selectedMonitorUIDKey)
+        #expect(SettingsManager.rendererProfilesKey == StreamSession.rendererProfilesKey)
+        #expect(SettingsManager.lastRemoteRendererProfileKey == StreamSession.lastRemoteRendererProfileKey)
+        #expect(Set(SettingsManager.dashboardExpandedKeys()) == Set(DashboardPanelID.allCases.map(\.storageKey)))
     }
 }

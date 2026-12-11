@@ -31,7 +31,7 @@ def main() -> int:
         r"isa = XCBuildConfiguration;\s*(?:baseConfigurationReference = [^;]+;\s*)?"
         r"buildSettings = \{.*?\};\s*name = [^;]+;",
         text,
-        flags=re.S,
+        flags=re.DOTALL,
     )
     errors: list[str] = []
     if len(blocks) < 6:

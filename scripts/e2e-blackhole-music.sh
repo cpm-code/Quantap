@@ -26,12 +26,32 @@
 #
 # Usage:
 #   ./scripts/e2e-blackhole-music.sh
-# QUANTAP_E2E_STATUS_PATH=/tmp/quantap-e2e-status.json./scripts/e2e-blackhole-music.sh
-# QUANTAP_E2E_LOCK_TIMEOUT=120./scripts/e2e-blackhole-music.sh
+#   ./scripts/e2e-blackhole-music.sh --soak 600
+# QUANTAP_E2E_STATUS_PATH=/tmp/quantap-e2e-status.json ./scripts/e2e-blackhole-music.sh
+# QUANTAP_E2E_LOCK_TIMEOUT=120 ./scripts/e2e-blackhole-music.sh
 #
 # CI: not-CI (Music AppleEvents + live TAP). Companion contracts in
 # QuantapTests/BlackHoleMusicE2ETests. See docs/testing.md § BlackHole + Music.
 set -euo pipefail
+
+SOAK_SECONDS="${QUANTAP_E2E_SOAK_SECONDS:-0}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --soak)
+      [[ $# -ge 2 ]] || { echo "FAIL: --soak requires seconds" >&2; exit 2; }
+      SOAK_SECONDS="$2"
+      shift 2
+      ;;
+    --soak=*)
+      SOAK_SECONDS="${1#--soak=}"
+      shift
+      ;;
+    *)
+      echo "FAIL: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
 
 STATUS_PATH="${QUANTAP_E2E_STATUS_PATH:-/tmp/quantap-e2e-status.json}"
 LOCK_TIMEOUT="${QUANTAP_E2E_LOCK_TIMEOUT:-90}"
@@ -93,6 +113,12 @@ status_field() {
   python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get('$key'); print('' if v is None else v)" <<<"$(read_status)"
 }
 
+status_int() {
+  local v
+  v="$(status_field "$1")"
+  printf '%d\n' "${v:-0}"
+}
+
 status_hop_ids() {
   python3 -c "import json,sys; d=json.load(sys.stdin); print(','.join(d.get('pathHopIds') or []))" <<<"$(read_status)"
 }
@@ -131,13 +157,13 @@ if ! pgrep -xq Quantap && ! pgrep -xq "Quantap.debug"; then
 fi
 
 # BlackHole present (HAL name / driver)
-if ! system_profiler SPAudioDataType 2>/dev/null | grep -qi 'BlackHole'; then
+if ! grep -qi 'BlackHole' < <(system_profiler SPAudioDataType 2>/dev/null); then
   fail "BlackHole not found — brew install --cask blackhole-2ch (reboot), set as Sound Output"
 fi
 info "BlackHole present"
 
 # Prefer default output = BlackHole (warn only if not — Quantap may still Mix Set)
-if system_profiler SPAudioDataType 2>/dev/null | grep -A2 'BlackHole 2ch:' | grep -q 'Default Output Device: Yes'; then
+if grep -q 'Default Output Device: Yes' < <(system_profiler SPAudioDataType 2>/dev/null | grep -A2 'BlackHole 2ch:'); then
   info "BlackHole 2ch is Default Output"
 else
   info "WARN: BlackHole 2ch is not Default Output — set System Settings → Sound → Output"
@@ -184,9 +210,9 @@ labels="$(status_hop_labels)"
 if [[ "$dsp_on" == "True" || "$dsp_on" == "true" || "$dsp_on" == "1" ]]; then
   fail "DSP is on (dspOn=$dsp_on) — turn DSP off for this slice (expect hop omitted)"
 fi
-echo "$hops" | grep -qw dsp && fail "DSP hop present in pathHopIds ($hops) — off must omit (no DSP Off)"
-echo "$labels" | grep -qi 'DSP Off' && fail "status labels contain DSP Off: $labels"
-echo "$labels" | grep -qi 'DSP · Off' && fail "status labels contain DSP · Off: $labels"
+grep -qw dsp <<<"$hops" && fail "DSP hop present in pathHopIds ($hops) — off must omit (no DSP Off)"
+grep -qi 'DSP Off' <<<"$labels" && fail "status labels contain DSP Off: $labels"
+grep -qi 'DSP · Off' <<<"$labels" && fail "status labels contain DSP · Off: $labels"
 pass "DSP off omits DSP hop (pathHopIds=$hops)"
 
 # Assert 3: pause / unpause does not rehunt
@@ -236,7 +262,7 @@ hops2="$(status_hop_ids)"
 if [[ "$dsp_on2" == "True" || "$dsp_on2" == "true" || "$dsp_on2" == "1" ]]; then
   fail "slice 2: DSP turned on mid-run (dspOn=$dsp_on2) — leave Off for this soak"
 fi
-echo "$hops2" | grep -qw dsp && fail "slice 2: DSP hop reappeared ($hops2)"
+grep -qw dsp <<<"$hops2" && fail "slice 2: DSP hop reappeared ($hops2)"
 pass "slice 2 DSP still omitted (pathHopIds=$hops2)"
 
 echo
@@ -244,4 +270,41 @@ pass "BlackHole + Music E2E slices 1–2 OK"
 echo "  track: $(music_track)"
 echo "  lockedHz: $(status_field lockedHz)  ownsLockRate: $(status_field ownsLockRate)  mix: $(status_field mixName)"
 echo "  path: $(status_hop_labels)"
+
+if (( SOAK_SECONDS > 0 )); then
+  info "Soak: monitoring for ${SOAK_SECONDS}s (0 DAC/Source overloads, 0 underruns, 0 abnormal stops, 0 TAP drops)…"
+  base_tap="$(status_int tapOverloads)"
+  base_dac="$(status_int dacOverloads)"
+  base_underrun="$(status_int renderUnderruns)"
+  base_stop="$(status_int abnormalStops)"
+  base_drop="$(status_int tapDrops)"
+  soak_start="$(date +%s)"
+  while true; do
+    now="$(date +%s)"
+    elapsed=$((now - soak_start))
+    if (( elapsed >= SOAK_SECONDS )); then
+      break
+    fi
+    if ! pgrep -xq Quantap && ! pgrep -xq "Quantap.debug" && ! pgrep -q -f '/Quantap\.app/Contents/MacOS/Quantap'; then
+      fail "soak: Quantap exited after ${elapsed}s"
+    fi
+    phase_now="$(status_field gridPhase)"
+    [[ "$phase_now" == "playing" ]] || fail "soak (${elapsed}s): gridPhase=$phase_now (want playing)"
+    hz_now="$(status_field lockedHz)"
+    python3 -c "import sys; hz=float(sys.argv[1] or 0); sys.exit(0 if hz >= 8000 else 1)" "$hz_now" \
+      || fail "soak (${elapsed}s): lockedHz=$hz_now (lost live lock)"
+    d_tap=$(($(status_int tapOverloads) - base_tap))
+    d_dac=$(($(status_int dacOverloads) - base_dac))
+    d_underrun=$(($(status_int renderUnderruns) - base_underrun))
+    d_stop=$(($(status_int abnormalStops) - base_stop))
+    d_drop=$(($(status_int tapDrops) - base_drop))
+    if (( d_tap > 0 || d_dac > 0 || d_underrun > 0 || d_stop > 0 || d_drop > 0 )); then
+      fail "soak (${elapsed}s): audio health regression (tapOverloads+$d_tap dacOverloads+$d_dac renderUnderruns+$d_underrun abnormalStops+$d_stop tapDrops+$d_drop)"
+    fi
+    sleep 5
+  done
+  rss_mb="$(ps -o rss= -p "$(pgrep -x Quantap | head -n 1)" 2>/dev/null | awk '{printf "%.1f", $1/1024}' || echo "?")"
+  pass "Soak OK (${SOAK_SECONDS}s, 0 overloads, 0 underruns, 0 abnormal stops, 0 TAP drops, RSS ${rss_mb} MB)"
+fi
+
 echo "  Field note: locked album Cadence blink (#8b) — watch phase stays playing / lockedHz stable."

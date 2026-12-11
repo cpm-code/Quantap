@@ -16,9 +16,8 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from pathlib import Path
 
-from gate_lib import ROOT, rel_posix
+from gate_lib import ROOT
 
 TESTS = ROOT / "QuantapTests"
 DOCS = ROOT / "docs" / "testing.md"

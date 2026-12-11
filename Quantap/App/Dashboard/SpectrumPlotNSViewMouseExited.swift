@@ -93,6 +93,7 @@ extension SpectrumPlotNSView {
 
 @MainActor
 enum SpectrumPlotClock {
+    private static var lastPresentHop: UInt64?
     private static var pendingMeterVsyncSchedule: [SpectrumPlotNSView] = []
     private(set) static var sharedVsyncPresentCount = 0
     private(set) static var lastSharedVsyncTarget: CFTimeInterval = 0
@@ -164,11 +165,12 @@ enum SpectrumPlotClock {
         wrapTransaction: Bool
     ) {
         var storeSynced = false
+        var syncedHop: UInt64?
         var firstVisible: SpectrumPlotNSView?
         for plot in plots where plot.shouldPaint {
             if !storeSynced {
                 storeSynced = true
-                _ = plot.store?.presentTick(targetHostSeconds: targetHostSeconds)
+                syncedHop = plot.store?.presentTick(targetHostSeconds: targetHostSeconds)
                 if wrapTransaction {
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -182,20 +184,23 @@ enum SpectrumPlotClock {
         }
         if wrapTransaction {
             for plot in plots where plot.shouldPaint {
-                plot.scheduleMetalTrace(force: false)
+                plot.scheduleMetalTrace(force: false, presentHop: syncedHop)
                 plot.revealChromeAfterPresent()
                 if plot.isSelectingRange {
                     plot.needsDisplay = true
                 }
             }
         } else {
+            lastPresentHop = syncedHop
             pendingMeterVsyncSchedule = firstVisible != nil ? plots.filter(\.shouldPaint) : []
         }
     }
 
     private static func scheduleAfterPresent(_ plots: [SpectrumPlotNSView]) {
+        let presentHop = lastPresentHop
+        lastPresentHop = nil
         for plot in plots {
-            plot.scheduleMetalTrace(force: false)
+            plot.scheduleMetalTrace(force: false, presentHop: presentHop)
             plot.revealChromeAfterPresent()
             if plot.isSelectingRange {
                 plot.needsDisplay = true

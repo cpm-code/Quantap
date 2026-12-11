@@ -1,30 +1,30 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension SettingsManagerTests {
-    func testLocalDACEndpointRecordForgetAndClearAll() {
+    @Test func localDACEndpointRecordForgetAndClearAll() {
         var rows = LocalDACEndpointRecord.setting([:], uid: "ka3", patch: LocalDACEndpointRecord(wireBits: 24))
         rows = LocalDACEndpointRecord.setting(
             rows,
             uid: "ua2",
             patch: LocalDACEndpointRecord(wireBits: 32)
         )
-        XCTAssertEqual(LocalDACEndpointRecord.forget(rows, uid: ""), rows)
+        #expect(LocalDACEndpointRecord.forget(rows, uid: "") == rows)
         let one = LocalDACEndpointRecord.forget(rows, uid: "ka3")
-        XCTAssertNil(one["ka3"])
-        XCTAssertEqual(one["ua2"]?.wireBits, 32)
-        XCTAssertEqual(LocalDACEndpointRecord.clearAll(rows), [:])
-        XCTAssertEqual(LocalDACEndpointRecord.clearAll([:]), [:])
+        #expect(one["ka3"] == nil)
+        #expect(one["ua2"]?.wireBits == 32)
+        #expect(LocalDACEndpointRecord.clearAll(rows) == [:])
+        #expect(LocalDACEndpointRecord.clearAll([:]) == [:])
     }
 
-    func testDACVolumeModeStoreForgetAndClearAll() {
+    @Test func dACVolumeModeStoreForgetAndClearAll() {
         let modes = ["ka3": "hardware", "ua2": "software"]
-        XCTAssertEqual(DACVolumeModeStore.forget(modes, uid: ""), modes)
-        XCTAssertEqual(DACVolumeModeStore.forget(modes, uid: "ka3"), ["ua2": "software"])
-        XCTAssertEqual(DACVolumeModeStore.clearAll(modes), [:])
+        #expect(DACVolumeModeStore.forget(modes, uid: "") == modes)
+        #expect(DACVolumeModeStore.forget(modes, uid: "ka3") == ["ua2": "software"])
+        #expect(DACVolumeModeStore.clearAll(modes) == [:])
     }
 
-    func testClearTrackSampleRateHistoryWipesStoreAndLeavesDefaults() throws {
+    @Test func clearTrackSampleRateHistoryWipesStoreAndLeavesDefaults() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         for key in SettingsManager.neverClearKeys {
@@ -38,28 +38,28 @@ extension SettingsManagerTests {
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let store = TrackRateStore(url: temp.appendingPathComponent(TrackRateStore.fileName))
-        let id = try XCTUnwrap(TrackRateIdentity.make(persistentID: "clear-me", trackKey: nil))
-        XCTAssertTrue(store.remember(id, rate: .hz96000))
-        XCTAssertEqual(store.lookup(id), .hz96000)
+        let id = try #require(TrackRateIdentity.make(persistentID: "clear-me", trackKey: nil))
+        #expect(store.remember(id, rate: .hz96000))
+        #expect(store.lookup(id) == .hz96000)
 
         let result = SettingsManager.apply(.clearTrackSampleRateHistory, defaults: defaults, trackRateStore: store)
-        XCTAssertEqual(result.action, .clearTrackSampleRateHistory)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertEqual(result.removedKeys, [TrackRateStore.fileName])
-        XCTAssertNil(store.lookup(id), "rows wiped")
-        XCTAssertEqual(defaults.double(forKey: "outputVolume"), 0.5, "UserDefaults untouched")
-        XCTAssertNotNil(defaults.data(forKey: SettingsManager.localDACEndpointKey))
+        #expect(result.action == .clearTrackSampleRateHistory)
+        #expect(result.didMutate)
+        #expect(result.removedKeys == [TrackRateStore.fileName])
+        #expect(store.lookup(id) == nil, "rows wiped")
+        #expect(defaults.double(forKey: "outputVolume") == 0.5, "UserDefaults untouched")
+        #expect(defaults.data(forKey: SettingsManager.localDACEndpointKey) != nil)
         for key in SettingsManager.neverClearKeys {
-            XCTAssertEqual(defaults.string(forKey: key), "keep-\(key)", key)
+            #expect(defaults.string(forKey: key) == "keep-\(key)", "\(key)")
         }
 
         let emptyAgain = SettingsManager.apply(.clearTrackSampleRateHistory, defaults: defaults, trackRateStore: store)
-        XCTAssertTrue(emptyAgain.didMutate, "empty DB clear still succeeds")
-        XCTAssertEqual(emptyAgain.removedKeys, [TrackRateStore.fileName])
-        XCTAssertNil(store.lookup(id))
+        #expect(emptyAgain.didMutate, "empty DB clear still succeeds")
+        #expect(emptyAgain.removedKeys == [TrackRateStore.fileName])
+        #expect(store.lookup(id) == nil)
     }
 
-    func testClearTrackSampleRateHistoryMissingFileSucceeds() throws {
+    @Test func clearTrackSampleRateHistoryMissingFileSucceeds() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let temp = FileManager.default.temporaryDirectory
@@ -67,15 +67,15 @@ extension SettingsManagerTests {
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let url = temp.appendingPathComponent(TrackRateStore.fileName)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        #expect(!(FileManager.default.fileExists(atPath: url.path)))
         let store = TrackRateStore(url: url)
         let result = SettingsManager.apply(.clearTrackSampleRateHistory, defaults: defaults, trackRateStore: store)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertEqual(result.removedKeys, [TrackRateStore.fileName])
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "missing file must not create a DB on clear")
+        #expect(result.didMutate)
+        #expect(result.removedKeys == [TrackRateStore.fileName])
+        #expect(!(FileManager.default.fileExists(atPath: url.path)), "missing file must not create a DB on clear")
     }
 
-    func testClearCurrentTrackSampleRatePresentAbsentInvalid() throws {
+    @Test func clearCurrentTrackSampleRatePresentAbsentInvalid() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(0.5, forKey: "outputVolume")
@@ -85,10 +85,10 @@ extension SettingsManagerTests {
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let store = TrackRateStore(url: temp.appendingPathComponent(TrackRateStore.fileName))
-        let keep = try XCTUnwrap(TrackRateIdentity.make(persistentID: "keep-me", trackKey: nil))
-        let drop = try XCTUnwrap(TrackRateIdentity.make(persistentID: "drop-me", trackKey: nil))
-        XCTAssertTrue(store.remember(keep, rate: .hz44100))
-        XCTAssertTrue(store.remember(drop, rate: .hz96000))
+        let keep = try #require(TrackRateIdentity.make(persistentID: "keep-me", trackKey: nil))
+        let drop = try #require(TrackRateIdentity.make(persistentID: "drop-me", trackKey: nil))
+        #expect(store.remember(keep, rate: .hz44100))
+        #expect(store.remember(drop, rate: .hz96000))
 
         let invalid = SettingsManager.apply(
             .clearCurrentTrackSampleRate,
@@ -96,8 +96,8 @@ extension SettingsManagerTests {
             defaults: defaults,
             trackRateStore: store
         )
-        XCTAssertEqual(invalid, .noop(.clearCurrentTrackSampleRate))
-        XCTAssertEqual(store.lookup(drop), .hz96000, "nil identity must not wipe rows")
+        #expect(invalid == .noop(.clearCurrentTrackSampleRate))
+        #expect(store.lookup(drop) == .hz96000, "nil identity must not wipe rows")
 
         let present = SettingsManager.apply(
             .clearCurrentTrackSampleRate,
@@ -105,12 +105,12 @@ extension SettingsManagerTests {
             defaults: defaults,
             trackRateStore: store
         )
-        XCTAssertEqual(present.action, .clearCurrentTrackSampleRate)
-        XCTAssertTrue(present.didMutate)
-        XCTAssertEqual(present.removedKeys, ["\(TrackRateStore.fileName):pid"])
-        XCTAssertNil(store.lookup(drop), "current TrackId row removed")
-        XCTAssertEqual(store.lookup(keep), .hz44100, "other tracks stay")
-        XCTAssertEqual(defaults.double(forKey: "outputVolume"), 0.5)
+        #expect(present.action == .clearCurrentTrackSampleRate)
+        #expect(present.didMutate)
+        #expect(present.removedKeys == ["\(TrackRateStore.fileName):pid"])
+        #expect(store.lookup(drop) == nil, "current TrackId row removed")
+        #expect(store.lookup(keep) == .hz44100, "other tracks stay")
+        #expect(defaults.double(forKey: "outputVolume") == 0.5)
 
         let absent = SettingsManager.apply(
             .clearCurrentTrackSampleRate,
@@ -118,22 +118,22 @@ extension SettingsManagerTests {
             defaults: defaults,
             trackRateStore: store
         )
-        XCTAssertTrue(absent.didMutate, "absent row still succeeds")
-        XCTAssertEqual(absent.removedKeys, ["\(TrackRateStore.fileName):pid"])
-        XCTAssertNil(store.lookup(drop))
-        XCTAssertEqual(store.lookup(keep), .hz44100)
+        #expect(absent.didMutate, "absent row still succeeds")
+        #expect(absent.removedKeys == ["\(TrackRateStore.fileName):pid"])
+        #expect(store.lookup(drop) == nil)
+        #expect(store.lookup(keep) == .hz44100)
 
-        let tk = try XCTUnwrap(
+        let tk = try #require(
             TrackRateIdentity.make(persistentID: nil, trackKey: "Band\u{1e}Song")
         )
-        XCTAssertTrue(store.remember(tk, rate: .hz192000))
+        #expect(store.remember(tk, rate: .hz192000))
         let tkClear = SettingsManager.apply(.clearCurrentTrackSampleRate, trackIdentity: tk, defaults: defaults, trackRateStore: store)
-        XCTAssertEqual(tkClear.removedKeys, ["\(TrackRateStore.fileName):tk"])
-        XCTAssertNil(store.lookup(tk))
-        XCTAssertEqual(store.lookup(keep), .hz44100)
+        #expect(tkClear.removedKeys == ["\(TrackRateStore.fileName):tk"])
+        #expect(store.lookup(tk) == nil)
+        #expect(store.lookup(keep) == .hz44100)
     }
 
-    func testClearCurrentTrackSampleRateMissingFileSucceeds() throws {
+    @Test func clearCurrentTrackSampleRateMissingFileSucceeds() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let temp = FileManager.default.temporaryDirectory
@@ -145,16 +145,16 @@ extension SettingsManagerTests {
         defer { try? FileManager.default.removeItem(at: temp) }
         let url = temp.appendingPathComponent(TrackRateStore.fileName)
         let store = TrackRateStore(url: url)
-        let id = try XCTUnwrap(TrackRateIdentity.make(persistentID: "ghost", trackKey: nil))
+        let id = try #require(TrackRateIdentity.make(persistentID: "ghost", trackKey: nil))
         let result = SettingsManager.apply(.clearCurrentTrackSampleRate, trackIdentity: id, defaults: defaults, trackRateStore: store)
-        XCTAssertTrue(result.didMutate)
-        XCTAssertEqual(result.removedKeys, ["\(TrackRateStore.fileName):pid"])
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "missing file must not create a DB on single-key remove")
+        #expect(result.didMutate)
+        #expect(result.removedKeys == ["\(TrackRateStore.fileName):pid"])
+        #expect(!(FileManager.default.fileExists(atPath: url.path)), "missing file must not create a DB on single-key remove")
     }
 
-    func testSettingsLiveChromeLinesAndGates() {
-        XCTAssertEqual(SettingsManagerChrome.title, "Settings")
-        XCTAssertFalse(SettingsManagerChrome.overview.isEmpty)
+    @Test func settingsLiveChromeLinesAndGates() {
+        #expect(SettingsManagerChrome.title == "Settings")
+        #expect(!(SettingsManagerChrome.overview.isEmpty))
         let empty = SettingsLiveFacts(
             musicLabel: nil,
             tapLabel: nil,
@@ -174,19 +174,19 @@ extension SettingsManagerTests {
             hasTrackIdentity: false
         )
         let lines = SettingsManagerChrome.liveLines(empty)
-        XCTAssertEqual(lines.count, 11)
-        XCTAssertTrue(lines.contains("Music  —"))
-        XCTAssertTrue(lines.contains("Source  —"))
-        XCTAssertFalse(lines.contains(where: { $0.hasPrefix("TAP  ") }))
-        XCTAssertTrue(lines.contains("DSP  Off"))
-        XCTAssertTrue(lines.contains("Always-24  Off"))
-        XCTAssertTrue(lines.contains("Always-32  Off"))
-        XCTAssertTrue(lines.contains("Track-rate history  On"))
-        XCTAssertTrue(lines.contains("Volume  Software · 80%"))
-        XCTAssertTrue(lines.contains("DAC  —"))
-        XCTAssertFalse(SettingsManagerChrome.canForgetCurrentDAC(empty))
-        XCTAssertFalse(SettingsManagerChrome.canForgetCurrentRemote(empty))
-        XCTAssertFalse(SettingsManagerChrome.canForgetCurrentTrackRate(empty))
+        #expect(lines.count == 11)
+        #expect(lines.contains("Music  —"))
+        #expect(lines.contains("Source  —"))
+        #expect(!(lines.contains(where: { $0.hasPrefix("TAP  ") })))
+        #expect(lines.contains("DSP  Off"))
+        #expect(lines.contains("Always-24  Off"))
+        #expect(lines.contains("Always-32  Off"))
+        #expect(lines.contains("Track-rate history  On"))
+        #expect(lines.contains("Volume  Software · 80%"))
+        #expect(lines.contains("DAC  —"))
+        #expect(!(SettingsManagerChrome.canForgetCurrentDAC(empty)))
+        #expect(!(SettingsManagerChrome.canForgetCurrentRemote(empty)))
+        #expect(!(SettingsManagerChrome.canForgetCurrentTrackRate(empty)))
 
         let live = SettingsLiveFacts(
             musicLabel: "44.1 kHz / 24-bit",
@@ -207,44 +207,42 @@ extension SettingsManagerTests {
             hasTrackIdentity: true
         )
         let on = SettingsManagerChrome.liveLines(live)
-        XCTAssertTrue(on.contains("Music  44.1 kHz / 24-bit"))
-        XCTAssertTrue(on.contains("DSP  On · 4×"))
-        XCTAssertTrue(on.contains("Always-24  On"))
-        XCTAssertTrue(on.contains("Always-32  Off"))
-        XCTAssertTrue(on.contains("Track-rate history  Off"))
-        XCTAssertTrue(on.contains("DAC  KA3"))
-        XCTAssertTrue(SettingsManagerChrome.canForgetCurrentDAC(live))
-        XCTAssertTrue(SettingsManagerChrome.canForgetCurrentRemote(live))
-        XCTAssertTrue(SettingsManagerChrome.canForgetCurrentTrackRate(live))
-        XCTAssertFalse(
-            SettingsManagerChrome.canForgetCurrentDAC(
-                SettingsLiveFacts(
-                    musicLabel: nil, tapLabel: nil, wireLabel: "Auto", handoffLabel: "Auto",
-                    always24: false, always32: false, useTrackSampleRateHistory: true,
-                    dspEnabled: false, dspMultiplierLabel: "Auto",
-                    volumeModeLabel: "Software", volumePercent: 80, dacName: "x",
-                    dacUID: "", outputModeLabel: "Local DAC", remoteProfileKey: "",
-                    hasTrackIdentity: false
-                )
+        #expect(on.contains("Music  44.1 kHz / 24-bit"))
+        #expect(on.contains("DSP  On · 4×"))
+        #expect(on.contains("Always-24  On"))
+        #expect(on.contains("Always-32  Off"))
+        #expect(on.contains("Track-rate history  Off"))
+        #expect(on.contains("DAC  KA3"))
+        #expect(SettingsManagerChrome.canForgetCurrentDAC(live))
+        #expect(SettingsManagerChrome.canForgetCurrentRemote(live))
+        #expect(SettingsManagerChrome.canForgetCurrentTrackRate(live))
+        #expect(!(SettingsManagerChrome.canForgetCurrentDAC(
+            SettingsLiveFacts(
+                musicLabel: nil, tapLabel: nil, wireLabel: "Auto", handoffLabel: "Auto",
+                always24: false, always32: false, useTrackSampleRateHistory: true,
+                dspEnabled: false, dspMultiplierLabel: "Auto",
+                volumeModeLabel: "Software", volumePercent: 80, dacName: "x",
+                dacUID: "", outputModeLabel: "Local DAC", remoteProfileKey: "",
+                hasTrackIdentity: false
             )
-        )
+        )))
     }
 
     static func freshDefaults() throws -> (UserDefaults, String) {
         let suite = "settings-manager-tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         return (defaults, suite)
     }
 }
 
 extension SettingsManagerTests {
-    func testSettingsManagerSessionEffectsUseNativeDoor() {
+    @Test func settingsManagerSessionEffectsUseNativeDoor() {
         let reset = testSettingsManagerPlan(action: .resetListeningDefaults, uid: "", profileKey: "", hasTrackIdentity: false)
-        XCTAssertEqual(reset.sessionEffects, Int32(quantapSettingsManagerSessionReloadListeningDefaults))
+        #expect(reset.sessionEffects == Int32(quantapSettingsManagerSessionReloadListeningDefaults))
 
         let forgetDAC = testSettingsManagerPlan(action: .forgetLocalDAC, uid: "ka3", profileKey: "", hasTrackIdentity: false)
-        XCTAssertEqual(forgetDAC.sessionEffects, 0)
+        #expect(forgetDAC.sessionEffects == 0)
 
         let forgetRemote = testSettingsManagerPlan(
             action: .forgetRemoteRenderer,
@@ -252,10 +250,10 @@ extension SettingsManagerTests {
             profileKey: "rendu",
             hasTrackIdentity: false
         )
-        XCTAssertEqual(forgetRemote.sessionEffects, Int32(quantapSettingsManagerSessionLoadRendererProfiles))
+        #expect(forgetRemote.sessionEffects == Int32(quantapSettingsManagerSessionLoadRendererProfiles))
 
         let clearAll = testSettingsManagerPlan(action: .clearTrackSampleRateHistory, uid: "", profileKey: "", hasTrackIdentity: false)
-        XCTAssertEqual(clearAll.sessionEffects, Int32(quantapSettingsManagerSessionClearGridHuntPendingLock))
+        #expect(clearAll.sessionEffects == Int32(quantapSettingsManagerSessionClearGridHuntPendingLock))
 
         let clearTrackOff = testSettingsManagerPlan(
             action: .clearCurrentTrackSampleRate,
@@ -263,7 +261,7 @@ extension SettingsManagerTests {
             profileKey: "",
             hasTrackIdentity: false
         )
-        XCTAssertEqual(clearTrackOff.sessionEffects, 0)
+        #expect(clearTrackOff.sessionEffects == 0)
 
         let clearTrackOn = testSettingsManagerPlan(
             action: .clearCurrentTrackSampleRate,
@@ -271,37 +269,37 @@ extension SettingsManagerTests {
             profileKey: "",
             hasTrackIdentity: true
         )
-        XCTAssertEqual(clearTrackOn.sessionEffects, Int32(quantapSettingsManagerSessionClearGridHuntPendingLock))
+        #expect(clearTrackOn.sessionEffects == Int32(quantapSettingsManagerSessionClearGridHuntPendingLock))
     }
 
-    func testEndpointRecordCrossfeedRoundTripsPerOutput() {
+    @Test func endpointRecordCrossfeedRoundTripsPerOutput() {
         var rows = LocalDACEndpointRecord.setting([:], uid: "hp", patch: LocalDACEndpointRecord(wireBits: 24))
         rows = LocalDACEndpointRecord.setting(rows, uid: "hp", patch: LocalDACEndpointRecord(crossfeedCode: 7))
         rows = LocalDACEndpointRecord.setting(rows, uid: "spk", patch: LocalDACEndpointRecord(wireBits: 32))
         let back = LocalDACEndpointRecord.records(from: LocalDACEndpointRecord.data(from: rows))
-        XCTAssertEqual(back["hp"]?.crossfeedCode, 7)
-        XCTAssertEqual(back["hp"]?.wireBits, 24)
-        XCTAssertNil(back["spk"]?.crossfeedCode)
-        XCTAssertEqual(back, rows)
-        XCTAssertFalse(LocalDACEndpointRecord(crossfeedCode: 0).isEmpty)
-        XCTAssertNotEqual(LocalDACEndpointRecord(crossfeedCode: 1), LocalDACEndpointRecord(crossfeedCode: 2))
+        #expect(back["hp"]?.crossfeedCode == 7)
+        #expect(back["hp"]?.wireBits == 24)
+        #expect(back["spk"]?.crossfeedCode == nil)
+        #expect(back == rows)
+        #expect(!(LocalDACEndpointRecord(crossfeedCode: 0).isEmpty))
+        #expect(LocalDACEndpointRecord(crossfeedCode: 1) != LocalDACEndpointRecord(crossfeedCode: 2))
     }
 
-    func testEndpointRecordWithoutCrossfeedKeyRestoresOff() throws {
-        let old = try XCTUnwrap(#"{"hp":{"wireBits":24,"dspEnabled":true}}"#.data(using: .utf8))
+    @Test func endpointRecordWithoutCrossfeedKeyRestoresOff() throws {
+        let old = try #require(#"{"hp":{"wireBits":24,"dspEnabled":true}}"#.data(using: .utf8))
         let rows = LocalDACEndpointRecord.records(from: old)
-        XCTAssertNil(rows["hp"]?.crossfeedCode)
-        XCTAssertEqual(quantap_crossfeed_restore_code(rows["hp"]?.crossfeedCode == nil ? 0 : 1, 0), 0)
+        #expect(rows["hp"]?.crossfeedCode == nil)
+        #expect(quantap_crossfeed_restore_code(rows["hp"]?.crossfeedCode == nil ? 0 : 1, 0) == 0)
     }
 
-    func testCrossfeedCodeHelpers() {
-        XCTAssertEqual(DSPCrossfeedCode.make(preset: 3, bassCentre: true), 7)
-        XCTAssertEqual(DSPCrossfeedCode.make(preset: 0, bassCentre: true), 0)
-        XCTAssertEqual(DSPCrossfeedCode.preset(6), 2)
-        XCTAssertTrue(DSPCrossfeedCode.bassCentre(5))
-        XCTAssertFalse(DSPCrossfeedCode.bassCentre(4))
-        XCTAssertEqual(DSPCrossfeedCode.presets.map(\.label), ["Off", "Subtle", "Natural", "Wide"])
-        XCTAssertEqual(DSPCrossfeedCode.presets.map(\.code), [0, 1, 2, 3])
+    @Test func crossfeedCodeHelpers() {
+        #expect(DSPCrossfeedCode.make(preset: 3, bassCentre: true) == 7)
+        #expect(DSPCrossfeedCode.make(preset: 0, bassCentre: true) == 0)
+        #expect(DSPCrossfeedCode.preset(6) == 2)
+        #expect(DSPCrossfeedCode.bassCentre(5))
+        #expect(!(DSPCrossfeedCode.bassCentre(4)))
+        #expect(DSPCrossfeedCode.presets.map(\.label) == ["Off", "Subtle", "Natural", "Wide"])
+        #expect(DSPCrossfeedCode.presets.map(\.code) == [0, 1, 2, 3])
     }
 }
 

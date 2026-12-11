@@ -197,7 +197,7 @@ extension TrackInsightView {
 
     func albumStrip(_ frames: [MusicInsightImage]) -> some View {
         let layout = TrackInsightAlbumChrome.stripLayout(count: frames.count, cardWidth: albumStripWidth)
-        let row = HStack(spacing: layout.spacing) {
+        let row = LazyHStack(spacing: layout.spacing) {
             if layout.leadingInset > 0 {
                 Color.clear.frame(width: layout.leadingInset)
             }

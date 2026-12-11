@@ -15,10 +15,14 @@ struct ReclockSnapshot: Equatable, Sendable {
     static let contended = ReclockSnapshot(phase: .reclocking, generation: .max, targetRate: 0)
 }
 
-final nonisolated class ReclockGate: @unchecked Sendable {
-    let box: OpaquePointer
+final nonisolated class ReclockGate: Sendable {
+    private let boxHandle: UncheckedSendableBox<OpaquePointer>
     private let callbackToken: UInt
     private let ingestCallback = Mutex<(@Sendable (Bool) -> Void)?>(nil)
+
+    var box: OpaquePointer {
+        boxHandle.value
+    }
 
     var onIngestChanged: (@Sendable (Bool) -> Void)? {
         get { ingestCallback.withLock { $0 } }
@@ -28,7 +32,9 @@ final nonisolated class ReclockGate: @unchecked Sendable {
     init() {
         let token = CBridgeTokenRegistry.allocate()
         callbackToken = token
-        box = quantap_reclock_box_create(Self.ingestThunk, CBridgeTokenRegistry.rawContext(token))
+        boxHandle = UncheckedSendableBox(
+            quantap_reclock_box_create(Self.ingestThunk, CBridgeTokenRegistry.rawContext(token))
+        )
         CBridgeTokenRegistry.bind(token, to: self)
     }
 

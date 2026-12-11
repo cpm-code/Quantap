@@ -209,8 +209,4 @@ extension SessionLANController {
     func mergeRenderers(_ discovered: [DLNARenderer]) {
         mergeRenderers(discovered, localDevice: session.localRenderer.device)
     }
-
-    func startLANPathMonitor() {
-        startLANPathMonitor(isPreview: session.isPreview)
-    }
 }

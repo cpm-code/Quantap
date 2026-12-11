@@ -338,6 +338,14 @@ double quantap_timing_device_safety_ms(double dacHz);
 /// HAL processor overload on the TAP aggregate (`tap` 1) or the DAC device (`tap` 0).
 void quantap_timing_note_skip(int tap) QUANTAP_RT;
 void quantap_timing_note_underrun(void) QUANTAP_RT;
+void quantap_signpost_tap_begin(void) QUANTAP_RT;
+void quantap_signpost_tap_end(void) QUANTAP_RT;
+void quantap_signpost_dsp_begin(void) QUANTAP_RT;
+void quantap_signpost_dsp_end(void) QUANTAP_RT;
+void quantap_signpost_dac_begin(void) QUANTAP_RT;
+void quantap_signpost_dac_end(void) QUANTAP_RT;
+void quantap_signpost_event_underrun(void) QUANTAP_RT;
+void quantap_signpost_event_overload(int tap) QUANTAP_RT;
 void quantap_timing_health_listen(uint32_t id, int tap);
 void quantap_timing_health_detach(uint32_t id);
 void quantap_timing_health_detach_all(void);

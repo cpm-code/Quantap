@@ -272,8 +272,4 @@ extension SessionLANController {
     func loadRendererProfiles() {
         loadRendererProfiles(defaults: .standard)
     }
-
-    func persistRendererProfiles() {
-        persistRendererProfiles(isPreview: session.isPreview)
-    }
 }

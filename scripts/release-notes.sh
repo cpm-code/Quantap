@@ -30,6 +30,9 @@ if [[ ! -f "$xcconfig" ]]; then
   exit 1
 fi
 
+version=""
+maturity=""
+# shellcheck disable=SC2154
 eval "$(python3 - "$xcconfig" <<'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()

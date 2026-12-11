@@ -51,7 +51,7 @@ Quantap/
 
 QuantapCore/       pure-Swift framework (`LockedBoundedCache`,
                    `QuantapCorePanelOrder`, `QuantapCoreWAV`)
-QuantapCoreTests/  hostless XCTest suite for `QuantapCore`
+QuantapCoreTests/  hostless Swift Testing suite for `QuantapCore`
 project.yml        XcodeGen spec (`./scripts/generate-xcodeproj.sh`)
 ```
 

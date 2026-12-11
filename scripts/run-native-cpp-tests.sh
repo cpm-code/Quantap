@@ -33,8 +33,12 @@ COV_BUILD=0
 if [[ "${QUANTAP_NATIVE_COV:-0}" == "1" ]]; then
   COV_BUILD=1
 fi
-if [[ "$ASAN_BUILD" -eq 1 && "$TSAN_BUILD" -eq 1 ]]; then
-  echo "error: QUANTAP_NATIVE_ASAN=1 and QUANTAP_NATIVE_TSAN=1 are mutually exclusive" >&2
+RTSAN_BUILD=0
+if [[ "${QUANTAP_NATIVE_RTSAN:-0}" == "1" ]]; then
+  RTSAN_BUILD=1
+fi
+if [[ "$((ASAN_BUILD + TSAN_BUILD + RTSAN_BUILD))" -gt 1 ]]; then
+  echo "error: QUANTAP_NATIVE_ASAN=1, QUANTAP_NATIVE_TSAN=1, and QUANTAP_NATIVE_RTSAN=1 are mutually exclusive" >&2
   exit 1
 fi
 
@@ -49,6 +53,8 @@ elif [[ "$TSAN_BUILD" -eq 1 ]]; then
   OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-tsan}"
 elif [[ "$COV_BUILD" -eq 1 ]]; then
   OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-cov}"
+elif [[ "$RTSAN_BUILD" -eq 1 ]]; then
+  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-rtsan}"
 else
   OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests}"
 fi
@@ -70,7 +76,7 @@ for _sub in "${NATIVE_SUBDIRS[@]}"; do
 done
 
 CXXFLAGS=(
-  -std="$CXX_STD" -O2 -fno-fast-math -DDEBUG=1 -DQUANTAP_TEST_HOOKS=1 -MMD -MP
+  -std="$CXX_STD" -O2 -fno-fast-math -Wall -Wextra -Werror -DDEBUG=1 -DQUANTAP_TEST_HOOKS=1 -MMD -MP
   -isysroot "$SDK"
   "${NATIVE_INC_FLAGS[@]}"
   -I"$NATIVE_TESTS"
@@ -83,8 +89,8 @@ LDFLAGS=(
   -lsqlite3
 )
 if [[ "$ASAN_BUILD" -eq 1 ]]; then
-  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_ASAN_BUILD=1 -fsanitize=address,undefined -fno-sanitize-recover=all)
-  LDFLAGS+=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_ASAN_BUILD=1 "-fsanitize=address,undefined" -fno-sanitize-recover=all)
+  LDFLAGS+=("-fsanitize=address,undefined" -fno-sanitize-recover=all)
 fi
 if [[ "$TSAN_BUILD" -eq 1 ]]; then
   CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_TSAN_BUILD=1 -fsanitize=thread)
@@ -94,14 +100,25 @@ if [[ "$COV_BUILD" -eq 1 ]]; then
   CXXFLAGS+=(-O1 -g -fprofile-instr-generate -fcoverage-mapping)
   LDFLAGS+=(-fprofile-instr-generate -fcoverage-mapping)
 fi
+TARGET_CLANGXX="$APPLE_CLANGXX"
+if [[ "$RTSAN_BUILD" -eq 1 ]]; then
+  LLVM_PREFIX="$(brew --prefix llvm 2>/dev/null || true)"
+  RTSAN_CLANGXX="$LLVM_PREFIX/bin/clang++"
+  if [[ -z "$LLVM_PREFIX" || ! -x "$RTSAN_CLANGXX" ]]; then
+    echo "error: QUANTAP_NATIVE_RTSAN=1 requires Homebrew llvm (clang++ not found)" >&2
+    exit 1
+  fi
+  TARGET_CLANGXX="$RTSAN_CLANGXX"
+  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_RTSAN_BUILD=1 -fsanitize=realtime)
+  LDFLAGS+=(-fsanitize=realtime)
+fi
 
 # shellcheck source=ccache-wrap.sh
 source "$(dirname "$0")/ccache-wrap.sh"
-# Keep optional ccache, but always invoke Apple clang++ (never PATH clang++).
 if [[ "${QUANTAP_CLANGXX[0]:-}" == "ccache" ]]; then
-  QUANTAP_CLANGXX=(ccache "$APPLE_CLANGXX")
+  QUANTAP_CLANGXX=(ccache "$TARGET_CLANGXX")
 else
-  QUANTAP_CLANGXX=("$APPLE_CLANGXX")
+  QUANTAP_CLANGXX=("$TARGET_CLANGXX")
 fi
 CLANGXX=("${QUANTAP_CLANGXX[@]}")
 echo "native-cpp-tests: compiler=${CLANGXX[*]}"
@@ -322,11 +339,47 @@ if [[ -n "$_filter" ]]; then
   done
 fi
 if [[ "$_deadline_phase" == "only" ]]; then
-  quantap_wait_for_stage 1 "deadline belts" || \
-    echo "native-cpp-tests: deadline belts starting with the machine still busy" >&2
-  echo "native-cpp-tests: deadline belts, serial"
-  "$BIN" "$@"
-  _st=$?
+  if [[ "$#" -gt 0 || -n "$_filter" || "${QUANTAP_NATIVE_DEADLINE_SERIAL:-0}" == "1" ]]; then
+    quantap_wait_for_stage 1 "deadline belts" || \
+      echo "native-cpp-tests: deadline belts starting with the machine still busy" >&2
+    echo "native-cpp-tests: deadline belts, serial"
+    "$BIN" "$@"
+    _st=$?
+  else
+    _sim_width="$QUANTAP_TEST_SAFE_WIDTH"
+    if [[ "$_sim_width" -gt 3 ]]; then
+      _sim_width=3
+    fi
+    if [[ "$_sim_width" -lt 1 ]]; then
+      _sim_width=1
+    fi
+    quantap_wait_for_stage "$_sim_width" "deadline PlaybackSim shards" || \
+      echo "native-cpp-tests: PlaybackSim shards starting with the machine still busy" >&2
+    echo "native-cpp-tests: PlaybackSim belts (${_sim_width} shards)"
+    _st=0
+    _pids=()
+    _logs=()
+    for (( _i=0; _i<_sim_width; _i++ )); do
+      _shard_log="$OUT_DIR/deadline-sim-${_i}.log"
+      _logs+=("$_shard_log")
+      QUANTAP_NATIVE_DEADLINE_PHASE="" QUANTAP_NATIVE_TEST_FILTER=PlaybackSim "$BIN" --shard "${_i}/${_sim_width}" >"$_shard_log" 2>&1 &
+      _pids+=("$!")
+    done
+    for (( _j=0; _j<${#_pids[@]}; _j++ )); do
+      if ! wait "${_pids[_j]}"; then
+        _st=1
+        echo "---- native-cpp-tests PlaybackSim shard ${_j}/${_sim_width} FAILED ----" >&2
+        cat "${_logs[_j]}" >&2
+      fi
+    done
+    if [[ "$_st" -eq 0 ]]; then
+      quantap_wait_for_stage 1 "deadline CPU belts" || \
+        echo "native-cpp-tests: CPU deadline belts starting with the machine still busy" >&2
+      echo "native-cpp-tests: CPU deadline belts, serial"
+      QUANTAP_NATIVE_TEST_FILTER="DSPCPUHeadroomTests|DSPFullPathHighRatePerfTests|DSPToneGraphicRateTests" "$BIN"
+      _st=$?
+    fi
+  fi
 elif [[ "$#" -gt 0 || "$PARTITION" -eq 1 ]]; then
   echo "native-cpp-tests: running 1 process (safe width ${QUANTAP_TEST_SAFE_WIDTH})"
   "$BIN" "$@"

@@ -1,9 +1,9 @@
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPAdvancedGoldenTests {
-    func testHybridHPSSIsNotComplementaryAndHalfbandFallsBack() {
+    @Test func hybridHPSSIsNotComplementaryAndHalfbandFallsBack() {
         let n = 31
         let block = 32
         let m = 2
@@ -67,12 +67,13 @@ extension DSPAdvancedGoldenTests {
                     )
                 )
             else {
-                return XCTFail("hybrid pair \(phase)")
+                Issue.record("hybrid pair \(phase)")
+                return
             }
-            XCTAssertFalse(xo.spectralMix)
-            XCTAssertFalse(hpss.spectralMix)
-            XCTAssertFalse(half.spectralMix)
-            XCTAssertFalse(bw.spectralMix)
+            #expect(!(xo.spectralMix))
+            #expect(!(hpss.spectralMix))
+            #expect(!(half.spectralMix))
+            #expect(!(bw.spectralMix))
             var a = [Double](repeating: 0, count: block * m)
             var b = [Double](repeating: 0, count: block * m)
             var c = [Double](repeating: 0, count: block * m)
@@ -85,15 +86,15 @@ extension DSPAdvancedGoldenTests {
             renderHybrid(hpss, input, &c, &d, soloDelta: false)
             renderHybrid(half, input, &e, &f, soloDelta: false)
             renderHybrid(bw, input, &g, &h, soloDelta: false)
-            XCTAssertTrue(kernelsDiffer(a, c, tol: 1e-12), "HPSS vs complementary \(phase)")
-            XCTAssertEqual(a, e, "halfband must not change hybrid \(phase)")
-            XCTAssertEqual(b, f)
-            XCTAssertEqual(a, g, "bandwidth mix must not change hybrid \(phase)")
-            XCTAssertEqual(b, h)
+            #expect(kernelsDiffer(a, c, tol: 1e-12), "HPSS vs complementary \(phase)")
+            #expect(a == e, "halfband must not change hybrid \(phase)")
+            #expect(b == f)
+            #expect(a == g, "bandwidth mix must not change hybrid \(phase)")
+            #expect(b == h)
         }
     }
 
-    func testSpectralMixMatchesTwoInterpolatorsAcrossBlocksAndPartitioned() {
+    @Test func spectralMixMatchesTwoInterpolatorsAcrossBlocksAndPartitioned() {
         let cases: [(taps: Int, block: Int, L: Int)] = [
             (32, 64, 2),
             (256, 64, 2),
@@ -107,7 +108,8 @@ extension DSPAdvancedGoldenTests {
                 let a = quantap_interpolator_create(spec.taps, spec.block, spec.L),
                 let b = quantap_interpolator_create(spec.taps, spec.block, spec.L)
             else {
-                return XCTFail("alloc \(spec)")
+                Issue.record("alloc \(spec)")
+                return
             }
             defer { quantap_interpolator_destroy(dual) }
             defer { quantap_interpolator_destroy(a) }
@@ -137,14 +139,14 @@ extension DSPAdvancedGoldenTests {
                     }
                 }
                 for i in 0..<(spec.block * spec.L) {
-                    XCTAssertEqual(outLin[i], refLin[i], accuracy: 1e-9, "\(spec) lin b\(blockIndex) \(i)")
-                    XCTAssertEqual(outMin[i], refMin[i], accuracy: 1e-9, "\(spec) min b\(blockIndex) \(i)")
+                    #expect(abs(outLin[i] - refLin[i]) <= 1e-9, "\(spec) lin b\(blockIndex) \(i)")
+                    #expect(abs(outMin[i] - refMin[i]) <= 1e-9, "\(spec) min b\(blockIndex) \(i)")
                 }
             }
         }
     }
 
-    func testSpectralMixHybridMatchesQuadOnSameTapInput() {
+    @Test func spectralMixHybridMatchesQuadOnSameTapInput() {
         let n = 31
         let block = 16
         let m = 2
@@ -172,10 +174,11 @@ extension DSPAdvancedGoldenTests {
                 sampleRate: StreamFormat.cdRate
             )
         else {
-            return XCTFail("hybrid mix")
+            Issue.record("hybrid mix")
+            return
         }
-        XCTAssertTrue(mix.spectralMix)
-        XCTAssertFalse(quad.spectralMix)
+        #expect(mix.spectralMix)
+        #expect(!(quad.spectralMix))
         var a = [Double](repeating: 0, count: block * m)
         var b = [Double](repeating: 0, count: block * m)
         var c = [Double](repeating: 0, count: block * m)
@@ -183,52 +186,50 @@ extension DSPAdvancedGoldenTests {
         renderHybrid(mix, input, &a, &b, soloDelta: false)
         renderHybrid(quad, input, &c, &d, soloDelta: false)
         for i in 0..<(block * m) {
-            XCTAssertEqual(a[i], c[i], accuracy: 1e-9, "mix vs quad \(i)")
-            XCTAssertEqual(b[i], d[i], accuracy: 1e-9, "mix vs quad R \(i)")
+            #expect(abs(a[i] - c[i]) <= 1e-9, "mix vs quad \(i)")
+            #expect(abs(b[i] - d[i]) <= 1e-9, "mix vs quad R \(i)")
         }
     }
 
-    func testBandwidthMixPairIsMinPhaseBrickAndWiderCutoff() {
+    @Test func bandwidthMixPairIsMinPhaseBrickAndWiderCutoff() {
         let n = 255
         let m = 4
         let pair = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m)
         let brickLive = DSPSincKernel.makeLive(length: n, multiplier: m)
         let wideLive = DSPSincKernel.makeLive(length: n, multiplier: m, passband: .relaxed)
-        XCTAssertEqual(pair.brick.count, n)
-        XCTAssertEqual(pair.wide.count, n)
-        XCTAssertTrue(pair.brick.allSatisfy(\.isFinite))
-        XCTAssertTrue(pair.wide.allSatisfy(\.isFinite))
-        XCTAssertEqual(pair.brick.reduce(0, +), brickLive.reduce(0, +), accuracy: 1e-9)
-        XCTAssertEqual(pair.wide.reduce(0, +), wideLive.reduce(0, +), accuracy: 1e-9)
+        #expect(pair.brick.count == n)
+        #expect(pair.wide.count == n)
+        let allSatisfyKeyPath1 = pair.brick.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath1)
+        let allSatisfyKeyPath3 = pair.wide.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath3)
+        #expect(abs((pair.brick.reduce(0, +)) - (brickLive.reduce(0, +))) <= 1e-9)
+        #expect(abs((pair.wide.reduce(0, +)) - (wideLive.reduce(0, +))) <= 1e-9)
         for i in 0..<n {
-            XCTAssertEqual(pair.brick[i], brickLive[i], accuracy: 1e-12, "brick \(i)")
-            XCTAssertEqual(pair.wide[i], wideLive[i], accuracy: 1e-12, "wide \(i)")
+            #expect(abs((pair.brick[i]) - brickLive[i]) <= 1e-12, "brick \(i)")
+            #expect(abs((pair.wide[i]) - wideLive[i]) <= 1e-12, "wide \(i)")
         }
-        XCTAssertTrue(kernelsDiffer(pair.brick, pair.wide, tol: 1e-12))
+        #expect(kernelsDiffer(pair.brick, pair.wide, tol: 1e-12))
         let peakB = DSPSincKernel.peakIndex(pair.brick)
         let peakW = DSPSincKernel.peakIndex(pair.wide)
-        XCTAssertLessThan(peakB, n / 4)
-        XCTAssertLessThan(peakW, n / 4)
-        XCTAssertLessThan(abs(peakB - peakW), 16)
+        #expect(peakB < n / 4)
+        #expect(peakW < n / 4)
+        #expect(abs(peakB - peakW) < 16)
         let fftN = 2_048
         let fNyquist = 0.5 / Double(m)
         let k = Int((0.95 * fNyquist) * Double(fftN))
         let brickLin = DSPSincKernel.make(length: n, multiplier: m, passband: .brickWall)
         let wideLin = DSPSincKernel.make(length: n, multiplier: m, passband: .relaxed)
-        XCTAssertLessThan(
-            dftMag(wideLin, k: k, fftN: fftN),
-            dftMag(brickLin, k: k, fftN: fftN),
-            "90% cutoff should be lower at 0.95 of original Nyquist"
-        )
+        #expect(dftMag(wideLin, k: k, fftN: fftN) < dftMag(brickLin, k: k, fftN: fftN), "90% cutoff should be lower at 0.95 of original Nyquist")
         let same = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m, passband: .relaxed)
-        XCTAssertEqual(same.brick, same.wide)
+        #expect(same.brick == same.wide)
         let kaiser = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m, prototype: .kaiser)
-        XCTAssertTrue(kernelsDiffer(kaiser.brick, pair.brick, tol: 1e-12))
-        XCTAssertTrue(kernelsDiffer(kaiser.wide, pair.wide, tol: 1e-12))
-        XCTAssertNil(DSPBandwidthMixRuntime(filterLength: n, blockFrames: 16, multiplier: 1, sampleRate: StreamFormat.cdRate))
+        #expect(kernelsDiffer(kaiser.brick, pair.brick, tol: 1e-12))
+        #expect(kernelsDiffer(kaiser.wide, pair.wide, tol: 1e-12))
+        #expect(DSPBandwidthMixRuntime(filterLength: n, blockFrames: 16, multiplier: 1, sampleRate: StreamFormat.cdRate) == nil)
     }
 
-    func testBandwidthMixMixZeroMatchesBrickAndMixOneIsWider() {
+    @Test func bandwidthMixMixZeroMatchesBrickAndMixOneIsWider() {
         let n = 31
         let block = 32
         let m = 2
@@ -239,12 +240,13 @@ extension DSPAdvancedGoldenTests {
             let brickUp = quantap_interpolator_create(n, block, m),
             let wideUp = quantap_interpolator_create(n, block, m)
         else {
-            return XCTFail("bandwidth alloc")
+            Issue.record("bandwidth alloc")
+            return
         }
         defer { quantap_interpolator_destroy(brickUp) }
         defer { quantap_interpolator_destroy(wideUp) }
-        XCTAssertLessThan(rt.alignmentDelay, n / 2)
-        XCTAssertLessThan(rt.mixDelayLength, n / 4)
+        #expect(rt.alignmentDelay < n / 2)
+        #expect(rt.mixDelayLength < n / 4)
         let pair = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m)
         quantap_interpolator_load_kernel(brickUp, pair.brick, n)
         quantap_interpolator_load_kernel(wideUp, pair.wide, n)
@@ -272,8 +274,8 @@ extension DSPAdvancedGoldenTests {
             }
         }
         for i in 0..<(block * m) {
-            XCTAssertEqual(out0L[i], refBrick[i], accuracy: 1e-9, "mix0 L \(i)")
-            XCTAssertEqual(out0R[i], refBrick[i], accuracy: 1e-9, "mix0 R \(i)")
+            #expect(abs(out0L[i] - refBrick[i]) <= 1e-9, "mix0 L \(i)")
+            #expect(abs(out0R[i] - refBrick[i]) <= 1e-9, "mix0 R \(i)")
         }
         rt.reset()
         quantap_interpolator_reset(brickUp)
@@ -302,13 +304,13 @@ extension DSPAdvancedGoldenTests {
             }
         }
         for i in 0..<(block * m) {
-            XCTAssertEqual(out1L[i], alignedWide[i], accuracy: 1e-9, "mix1 L \(i)")
-            XCTAssertEqual(out1R[i], alignedWide[i], accuracy: 1e-9, "mix1 R \(i)")
+            #expect(abs(out1L[i] - alignedWide[i]) <= 1e-9, "mix1 L \(i)")
+            #expect(abs(out1R[i] - alignedWide[i]) <= 1e-9, "mix1 R \(i)")
         }
-        XCTAssertTrue(kernelsDiffer(out0L, out1L, tol: 1e-12), "mix 0 vs 1")
+        #expect(kernelsDiffer(out0L, out1L, tol: 1e-12), "mix 0 vs 1")
         rt.reset()
         renderBandwidth(rt, input, &outHL, &outHR, mix: mixHalf)
-        XCTAssertTrue(kernelsDiffer(outHL, out0L, tol: 1e-12), "0.5 vs 0")
-        XCTAssertTrue(kernelsDiffer(outHL, out1L, tol: 1e-12), "0.5 vs 1")
+        #expect(kernelsDiffer(outHL, out0L, tol: 1e-12), "0.5 vs 0")
+        #expect(kernelsDiffer(outHL, out1L, tol: 1e-12), "0.5 vs 1")
     }
 }

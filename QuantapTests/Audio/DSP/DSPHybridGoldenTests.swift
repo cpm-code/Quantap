@@ -1,11 +1,11 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPHybridGoldenTests: XCTestCase {
-    func testCrossoverIsComplementaryOnImpulse() {
+struct DSPHybridGoldenTests {
+    @Test func crossoverIsComplementaryOnImpulse() {
         let xo = DSPCrossover(sampleRate: StreamFormat.cdRate, frequency: 5_000, tapCount: 31)
-        XCTAssertEqual(xo.delay, 15)
-        XCTAssertEqual(xo.taps.reduce(0, +), 1.0, accuracy: 1e-12)
+        #expect(xo.delay == 15)
+        #expect(abs((xo.taps.reduce(0, +)) - 1.0) <= 1e-12)
         var input = [Double](repeating: 0, count: 64)
         input[0] = 1
         var low = [Double](repeating: 0, count: 64)
@@ -19,12 +19,12 @@ final class DSPHybridGoldenTests: XCTestCase {
         }
         for i in 0..<64 {
             let delayed = i == xo.delay ? 1.0 : 0.0
-            XCTAssertEqual(low[i] + high[i], delayed, accuracy: 1e-12, "complementary at \(i)")
+            #expect(abs((low[i] + high[i]) - delayed) <= 1e-12, "complementary at \(i)")
         }
-        XCTAssertEqual(low[xo.delay], xo.taps[xo.delay], accuracy: 1e-12)
+        #expect(abs(low[xo.delay] - (xo.taps[xo.delay])) <= 1e-12)
     }
 
-    func testCrossoverSendsDCToLowAndNyquistToHigh() {
+    @Test func crossoverSendsDCToLowAndNyquistToHigh() {
         let xo = DSPCrossover(sampleRate: StreamFormat.cdRate, frequency: 5_000, tapCount: 63)
         let n = 256
         let dc = [Double](repeating: 1, count: n)
@@ -40,8 +40,8 @@ final class DSPHybridGoldenTests: XCTestCase {
         }
         let settledLow = low.suffix(n / 2).reduce(0, +) / Double(n / 2)
         let settledHigh = high.suffix(n / 2).reduce(0, +) / Double(n / 2)
-        XCTAssertEqual(settledLow, 1.0, accuracy: 2e-2)
-        XCTAssertEqual(settledHigh, 0.0, accuracy: 2e-2)
+        #expect(abs(settledLow - 1.0) <= 2e-2)
+        #expect(abs(settledHigh - 0.0) <= 2e-2)
 
         let xo2 = DSPCrossover(sampleRate: StreamFormat.cdRate, frequency: 5_000, tapCount: 63)
         var nyquist = [Double](repeating: 0, count: n)
@@ -58,10 +58,10 @@ final class DSPHybridGoldenTests: XCTestCase {
         }
         let lowE = low.suffix(n / 2).map { $0 * $0 }.reduce(0, +)
         let highE = high.suffix(n / 2).map { $0 * $0 }.reduce(0, +)
-        XCTAssertGreaterThan(highE, lowE * 4)
+        #expect(highE > lowE * 4)
     }
 
-    func testIntegerDelayShiftsImpulse() {
+    @Test func integerDelayShiftsImpulse() {
         let delay = DSPIntegerDelay(length: 3)
         var input = [Double](repeating: 0, count: 8)
         input[0] = 0.5
@@ -71,10 +71,10 @@ final class DSPHybridGoldenTests: XCTestCase {
                 delay.process(input: inP.baseAddress!, output: outP.baseAddress!, frames: 8)
             }
         }
-        XCTAssertEqual(output, [0, 0, 0, 0.5, 0, 0, 0, 0])
+        #expect(output == [0, 0, 0, 0.5, 0, 0, 0, 0])
     }
 
-    func testIntegerDelayZeroIsCopy() {
+    @Test func integerDelayZeroIsCopy() {
         let delay = DSPIntegerDelay(length: 0)
         let input = [1.0, -2.0, 3.0]
         var output = [Double](repeating: 0, count: 3)
@@ -83,10 +83,10 @@ final class DSPHybridGoldenTests: XCTestCase {
                 delay.process(input: inP.baseAddress!, output: outP.baseAddress!, frames: 3)
             }
         }
-        XCTAssertEqual(output, input)
+        #expect(output == input)
     }
 
-    func testIntegerDelayLongerThanBlockStitchesImpulse() {
+    @Test func integerDelayLongerThanBlockStitchesImpulse() {
         let d = 1_000
         let delay = DSPIntegerDelay(length: d)
         let block = 64
@@ -108,11 +108,11 @@ final class DSPHybridGoldenTests: XCTestCase {
             }
             all.append(contentsOf: output)
         }
-        XCTAssertEqual(all[d], 1.0, accuracy: 0)
-        XCTAssertEqual(all.filter { $0 != 0 }.count, 1)
+        #expect(abs(all[d] - 1.0) <= 0)
+        #expect(all.filter { $0 != 0 }.count == 1)
     }
 
-    func testCrossoverComplementaryAcrossBlocks() {
+    @Test func crossoverComplementaryAcrossBlocks() {
         let xo = DSPCrossover(sampleRate: StreamFormat.cdRate, frequency: 5_000, tapCount: 31)
         var input = [Double](repeating: 0, count: 8)
         input[0] = 1
@@ -136,13 +136,13 @@ final class DSPHybridGoldenTests: XCTestCase {
                 recon.append(low[i] + high[i])
             }
         }
-        XCTAssertEqual(recon[xo.delay], 1.0, accuracy: 1e-12)
+        #expect(abs(recon[xo.delay] - 1.0) <= 1e-12)
         for (i, y) in recon.enumerated() where i != xo.delay {
-            XCTAssertEqual(y, 0, accuracy: 1e-12, "leak at \(i)")
+            #expect(abs(y - 0) <= 1e-12, "leak at \(i)")
         }
     }
 
-    func testMixHoldEndpointsAndMidpoint() {
+    @Test func mixHoldEndpointsAndMidpoint() {
         let lin = [Double](repeating: 2.0, count: 8)
         let alt = [Double](repeating: 8.0, count: 8)
         let mix0 = [0.0, 0.0, 0.0, 0.0]
@@ -165,7 +165,7 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, [Double](repeating: 2.0, count: 8))
+        #expect(out == [Double](repeating: 2.0, count: 8))
         lin.withUnsafeBufferPointer { l in
             alt.withUnsafeBufferPointer { a in
                 mix1.withUnsafeBufferPointer { m in
@@ -182,7 +182,7 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, [Double](repeating: 8.0, count: 8))
+        #expect(out == [Double](repeating: 8.0, count: 8))
         lin.withUnsafeBufferPointer { l in
             alt.withUnsafeBufferPointer { a in
                 mixH.withUnsafeBufferPointer { m in
@@ -199,10 +199,10 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, [Double](repeating: 5.0, count: 8))
+        #expect(out == [Double](repeating: 5.0, count: 8))
     }
 
-    func testMixPerSampleEndpoints() {
+    @Test func mixPerSampleEndpoints() {
         let lin = [1.0, 2.0, 3.0, 4.0]
         let alt = [5.0, 6.0, 7.0, 8.0]
         var out = [Double](repeating: 0, count: 4)
@@ -224,7 +224,7 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, lin)
+        #expect(out == lin)
         lin.withUnsafeBufferPointer { l in
             alt.withUnsafeBufferPointer { a in
                 mix1.withUnsafeBufferPointer { m in
@@ -240,7 +240,7 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, alt)
+        #expect(out == alt)
         lin.withUnsafeBufferPointer { l in
             alt.withUnsafeBufferPointer { a in
                 mixH.withUnsafeBufferPointer { m in
@@ -256,13 +256,13 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out[0], 2.0, accuracy: 1e-15)
-        XCTAssertEqual(out[1], 4.0, accuracy: 1e-15)
-        XCTAssertEqual(out[2], 6.0, accuracy: 1e-15)
-        XCTAssertEqual(out[3], 8.0, accuracy: 1e-15)
+        #expect(abs(out[0] - 2.0) <= 1e-15)
+        #expect(abs(out[1] - 4.0) <= 1e-15)
+        #expect(abs(out[2] - 6.0) <= 1e-15)
+        #expect(abs(out[3] - 8.0) <= 1e-15)
     }
 
-    func testHoldTapToHighRate() {
+    @Test func testHoldTapToHighRate() {
         let tap = [0.0, 0.5, 1.0]
         var out = [Double](repeating: 0, count: 6)
         tap.withUnsafeBufferPointer { t in
@@ -270,10 +270,10 @@ final class DSPHybridGoldenTests: XCTestCase {
                 DSPSincKernel.holdTapToHighRate(tap: t.baseAddress!, tapFrames: 3, multiplier: 2, out: o.baseAddress!)
             }
         }
-        XCTAssertEqual(out, [0.0, 0.0, 0.5, 0.5, 1.0, 1.0])
+        #expect(out == [0.0, 0.0, 0.5, 0.5, 1.0, 1.0])
     }
 
-    func testLerpTapToHighRateIsContinuousAcrossTaps() {
+    @Test func lerpTapToHighRateIsContinuousAcrossTaps() {
         let tap = [0.0, 1.0]
         var out = [Double](repeating: 0, count: 8)
         let last = tap.withUnsafeBufferPointer { t in
@@ -281,22 +281,22 @@ final class DSPHybridGoldenTests: XCTestCase {
                 DSPSincKernel.lerpTapToHighRate(tap: t.baseAddress!, tapFrames: 2, multiplier: 4, prevTap: 0.0, out: o.baseAddress!)
             }
         }
-        XCTAssertEqual(last, 1.0)
-        XCTAssertEqual(out[0], 0.0, accuracy: 1e-15)
-        XCTAssertEqual(out[3], 0.0, accuracy: 1e-15)
-        XCTAssertEqual(out[4], 0.25, accuracy: 1e-15)
-        XCTAssertEqual(out[5], 0.50, accuracy: 1e-15)
-        XCTAssertEqual(out[6], 0.75, accuracy: 1e-15)
-        XCTAssertEqual(out[7], 1.00, accuracy: 1e-15)
+        #expect(last == 1.0)
+        #expect(abs(out[0] - 0.0) <= 1e-15)
+        #expect(abs(out[3] - 0.0) <= 1e-15)
+        #expect(abs(out[4] - 0.25) <= 1e-15)
+        #expect(abs(out[5] - 0.50) <= 1e-15)
+        #expect(abs(out[6] - 0.75) <= 1e-15)
+        #expect(abs(out[7] - 1.00) <= 1e-15)
         for i in 1..<out.count {
-            XCTAssertLessThan(abs(out[i] - out[i - 1]), 0.26, "ZOH stair at \(i): \(out[i - 1]) → \(out[i])")
+            #expect(abs(out[i] - out[i - 1]) < 0.26, "ZOH stair at \(i): \(out[i - 1]) → \(out[i])")
         }
     }
 
-    func testIntegerDelayWrapWhenBlockExceedsLength() {
+    @Test func integerDelayWrapWhenBlockExceedsLength() {
         let d = 8_191
         let frames = DSPLive.blockFrames * DSPLive.defaultMultiplier
-        XCTAssertGreaterThan(frames, d)
+        #expect(frames > d)
         let delay = DSPIntegerDelay(length: d)
         var input = [Double](repeating: 0, count: frames)
         var output = [Double](repeating: 0, count: frames)
@@ -317,13 +317,13 @@ final class DSPHybridGoldenTests: XCTestCase {
             if b >= 2 {
                 let jump = abs(output[0] - prevTail)
                 let step = abs(output[1] - output[0])
-                XCTAssertLessThan(jump, max(8 * step, 1e-9), "delay wrap seam")
+                #expect(jump < max(8 * step, 1e-9), "delay wrap seam")
             }
             prevTail = output[frames - 1]
         }
     }
 
-    func testDeltaPeakAndWrite() {
+    @Test func deltaPeakAndWrite() {
         let a = [0.0, 1.0, -0.5]
         let b = [0.0, 0.25, 0.5]
         var out = [Double](repeating: 0, count: 3)
@@ -334,8 +334,8 @@ final class DSPHybridGoldenTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(out, [0.0, 0.75, -1.0])
-        XCTAssertEqual(peak, 1.0, accuracy: 1e-15)
+        #expect(out == [0.0, 0.75, -1.0])
+        #expect(abs(peak - 1.0) <= 1e-15)
     }
 
     // Hybrid: bands music splits at 5 kHz; Solo delta must still be

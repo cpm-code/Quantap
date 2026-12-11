@@ -100,8 +100,8 @@ Details on test targets, harnesses, and how to add tests: [`docs/testing.md`](do
 | --- | --- |
 | `Quantap/` | Main macOS app (SwiftUI + `Audio/Native` C++23 DSP/HAL/control) — [`docs/source-layout.md`](docs/source-layout.md) |
 | `QuantapCore/` | Pure-Swift core types and policies (`LockedBoundedCache`, `QuantapCoreDisplayMode`, `QuantapCorePanelOrder`, `QuantapCoreWAV`) |
-| `QuantapTests/` | App-hosted XCTest suite mirroring `Quantap/` domains |
-| `QuantapCoreTests/` | Hostless XCTest suite for `QuantapCore` |
+| `QuantapTests/` | App-hosted Swift Testing suite mirroring `Quantap/` domains |
+| `QuantapCoreTests/` | Hostless Swift Testing suite for `QuantapCore` |
 | `project.yml` | Declarative XcodeGen spec for `Quantap`, `QuantapCore`, `QuantapTests`, and `QuantapCoreTests` |
 | `architecture.md` | Normative overview (Design A, stages, module map, clocks, threads, Allow-once) |
 | `Quantap/Audio/Native/Support/PolicyTables.cpp` | Allow-once matrix (`quantap_allow_once_permits` / `requires`) and core policy tables |

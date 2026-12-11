@@ -23,10 +23,15 @@ from __future__ import annotations
 import re
 import sys
 
-from gate_lib import run_gate_main
-from pathlib import Path
+from gate_lib import (
+    ROOT,
+    rel_posix,
+    run_gate_main,
+    swift_skip_comment,
+    swift_skip_string,
+    swift_strip_comments_preserve_strings,
+)
 
-from gate_lib import ROOT, rel_posix, swift_skip_comment, swift_skip_string, swift_strip_comments_preserve_strings
 TEST_ROOT = ROOT / "QuantapTests"
 
 # path, function name. Do not add a row.
@@ -124,8 +129,10 @@ def scan_text(path: str, text: str) -> list[str]:
     found_tests = sum(1 for name, _, _ in funcs if name.startswith("test"))
     if found_tests < declared:
         return [
-            f"source-grep: {path}: lexer found {found_tests} test funcs, "
-            f"source declares {declared}. Fail closed."
+            (
+                f"source-grep: {path}: lexer found {found_tests} test funcs, "
+                f"source declares {declared}. Fail closed."
+            )
         ]
     messages: list[str] = []
     for name, body, line in funcs:

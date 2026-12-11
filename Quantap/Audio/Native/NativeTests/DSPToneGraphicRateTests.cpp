@@ -135,7 +135,7 @@ void testLongTapsStayOnFFTUnderBudget() {
     QuantapDSPToneGraphicFFT* fft = quantap_dsp_tone_graphic_fft_create(ir.data(), (int)ir.size(), kBlockFrames);
     QUANTAP_NATIVE_EXPECT(fft != nullptr);
     if (fft == nullptr) return;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_tone_graphic_fft_size(fft), 65'536);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_tone_graphic_fft_size(fft), 8'192);
     std::vector<double> left((size_t)kBlockFrames);
     std::vector<double> right((size_t)kBlockFrames);
     std::vector<double> samples;

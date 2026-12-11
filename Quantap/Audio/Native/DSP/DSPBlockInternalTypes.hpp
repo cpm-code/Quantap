@@ -53,6 +53,18 @@ struct DelayLine {
             left -= chunk;
         }
     }
+    void pushOnly(const double* input, int frames) {
+        if (length <= 0) return;
+        int left = frames, inOff = 0;
+        while (left > 0) {
+            int chunk = std::min(left, length - w);
+            memcpy(buf.data() + w, input + inOff, (size_t)chunk * sizeof(double));
+            w += chunk;
+            if (w == length) w = 0;
+            inOff += chunk;
+            left -= chunk;
+        }
+    }
 };
 
 struct Crossover {
@@ -219,7 +231,8 @@ struct QuantapCascade {
     std::vector<InterpolatorDSP*> left, right;
     std::vector<std::unique_ptr<InterpolatorDSP>> owned;
     std::vector<int> frames;
-    std::vector<std::vector<double>> bufL, bufR;
+    std::vector<double> bufL, bufR;
+    std::vector<size_t> bufOffset;
 };
 
 struct QuantapDSPBlock {

@@ -153,7 +153,10 @@ QuantapHybrid* quantap_hybrid_assemble(
     if (taps < 3) return nullptr;
     try {
         const std::vector<double> linK = designLinear(taps, L, passbandCode, allowImaging, prototype);
-        const std::vector<double> minK = designLive(taps, L, passbandCode, allowImaging, prototype);
+        std::vector<double> minK = linK;
+        if (static_cast<int>(minK.size()) >= 3) {
+            quantap_dsp_make_minimum_phase(minK.data(), static_cast<long>(minK.size()));
+        }
         const int linPeak = peakIndexOf(linK);
         const int minPeak = peakIndexOf(minK);
         const int align = std::max(0, linPeak - minPeak);
@@ -293,13 +296,13 @@ QuantapCascade* quantap_cascade_assemble(
         c->right.reserve(static_cast<size_t>(stages));
         c->owned.reserve(static_cast<size_t>(stages) * 2);
         c->frames.resize(static_cast<size_t>(stages));
-        c->bufL.resize(static_cast<size_t>(stages));
-        c->bufR.resize(static_cast<size_t>(stages));
+        c->bufOffset.resize(static_cast<size_t>(stages));
+        const int taps = std::max(filterLength, 3);
+        const std::vector<double> k = designHalfband(taps, prototype);
+        const int nTaps = static_cast<int>(k.size());
+        size_t totalBufFrames = 0;
         int frames = frames0;
         for (int stage = 0; stage < stages; stage++) {
-            const int taps = std::max(filterLength, 3);
-            const std::vector<double> k = designHalfband(taps, prototype);
-            const int nTaps = static_cast<int>(k.size());
             auto lo = std::make_unique<InterpolatorDSP>(nTaps, frames, 2);
             auto ro = std::make_unique<InterpolatorDSP>(nTaps, frames, 2);
             lo->loadKernel(k.data(), nTaps);
@@ -309,10 +312,12 @@ QuantapCascade* quantap_cascade_assemble(
             c->owned.push_back(std::move(lo));
             c->owned.push_back(std::move(ro));
             c->frames[static_cast<size_t>(stage)] = frames;
+            c->bufOffset[static_cast<size_t>(stage)] = totalBufFrames;
             frames *= 2;
-            c->bufL[static_cast<size_t>(stage)].assign(static_cast<size_t>(frames), 0.0);
-            c->bufR[static_cast<size_t>(stage)].assign(static_cast<size_t>(frames), 0.0);
+            totalBufFrames += static_cast<size_t>(frames);
         }
+        c->bufL.assign(totalBufFrames, 0.0);
+        c->bufR.assign(totalBufFrames, 0.0);
         if (stagesOut != nullptr) *stagesOut = stages;
         return c.release();
     } catch (...) {

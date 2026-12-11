@@ -9,6 +9,7 @@
 #include <new>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 
 namespace {
 
@@ -42,18 +43,39 @@ class TrackRateStore {
     }
 
     bool lookup(int64_t key, int64_t* outRate) {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (!openAndPrepareLocked() || mSelect == nullptr) {
-            return false;
+        {
+            std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+            const auto it = mCache.find(key);
+            if (it != mCache.end()) {
+                if (it->second < 0) {
+                    return false;
+                }
+                if (outRate != nullptr) {
+                    *outRate = it->second;
+                }
+                return true;
+            }
         }
-        sqlite3_reset(mSelect);
-        sqlite3_clear_bindings(mSelect);
-        sqlite3_bind_int64(mSelect, 1, key);
-        const bool hit = sqlite3_step(mSelect) == SQLITE_ROW;
+        int64_t foundRate = -1;
+        bool hit = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (!openAndPrepareLocked() || mSelect == nullptr) {
+                return false;
+            }
+            sqlite3_reset(mSelect);
+            sqlite3_clear_bindings(mSelect);
+            sqlite3_bind_int64(mSelect, 1, key);
+            hit = sqlite3_step(mSelect) == SQLITE_ROW;
+            if (hit) {
+                foundRate = sqlite3_column_int64(mSelect, 0);
+            }
+            sqlite3_reset(mSelect);
+        }
         if (hit && outRate != nullptr) {
-            *outRate = sqlite3_column_int64(mSelect, 0);
+            *outRate = foundRate;
         }
-        sqlite3_reset(mSelect);
+        cacheStore(key, hit ? foundRate : -1);
         return hit;
     }
 
@@ -61,44 +83,65 @@ class TrackRateStore {
         if (rate < kRateMin || rate > kRateMax) {
             return false;
         }
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (!openAndPrepareLocked() || mUpsert == nullptr) {
-            return false;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (!openAndPrepareLocked() || mUpsert == nullptr) {
+                return false;
+            }
+            sqlite3_reset(mUpsert);
+            sqlite3_clear_bindings(mUpsert);
+            sqlite3_bind_int64(mUpsert, 1, key);
+            sqlite3_bind_int64(mUpsert, 2, rate);
+            ok = sqlite3_step(mUpsert) == SQLITE_DONE;
+            sqlite3_reset(mUpsert);
         }
-        sqlite3_reset(mUpsert);
-        sqlite3_clear_bindings(mUpsert);
-        sqlite3_bind_int64(mUpsert, 1, key);
-        sqlite3_bind_int64(mUpsert, 2, rate);
-        const bool ok = sqlite3_step(mUpsert) == SQLITE_DONE;
-        sqlite3_reset(mUpsert);
+        if (ok) {
+            cacheStore(key, rate);
+        }
         return ok;
     }
 
     bool remove(int64_t key) {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (mDB == nullptr && !fileExists()) {
-            return true;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (mDB == nullptr && !fileExists()) {
+                cacheStore(key, -1);
+                return true;
+            }
+            if (!openAndPrepareLocked() || mDelete == nullptr) {
+                return false;
+            }
+            sqlite3_reset(mDelete);
+            sqlite3_clear_bindings(mDelete);
+            sqlite3_bind_int64(mDelete, 1, key);
+            ok = sqlite3_step(mDelete) == SQLITE_DONE;
+            sqlite3_reset(mDelete);
         }
-        if (!openAndPrepareLocked() || mDelete == nullptr) {
-            return false;
+        if (ok) {
+            cacheStore(key, -1);
         }
-        sqlite3_reset(mDelete);
-        sqlite3_clear_bindings(mDelete);
-        sqlite3_bind_int64(mDelete, 1, key);
-        const bool ok = sqlite3_step(mDelete) == SQLITE_DONE;
-        sqlite3_reset(mDelete);
         return ok;
     }
 
     bool clearAll() {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (mDB == nullptr && !fileExists()) {
-            return true;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (mDB == nullptr && !fileExists()) {
+                ok = true;
+            } else if (!openAndPrepareLocked()) {
+                return false;
+            } else {
+                ok = execLocked("DELETE FROM track_rate;");
+            }
         }
-        if (!openAndPrepareLocked()) {
-            return false;
+        if (ok) {
+            std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+            mCache.clear();
         }
-        return execLocked("DELETE FROM track_rate;");
+        return ok;
     }
 
   private:
@@ -279,6 +322,16 @@ class TrackRateStore {
         return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB;
     }
 
+    void cacheStore(int64_t key, int64_t value) {
+        std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+        if (mCache.size() >= 4096 && mCache.find(key) == mCache.end()) {
+            mCache.clear();
+        }
+        mCache[key] = value;
+    }
+
+    std::mutex mCacheMutex;
+    std::unordered_map<int64_t, int64_t> mCache;
     std::mutex mMutex;
     std::string mPath;
     sqlite3* mDB = nullptr;

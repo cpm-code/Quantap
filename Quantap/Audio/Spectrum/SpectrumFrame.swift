@@ -282,7 +282,11 @@ struct HALAudioDevice: Identifiable, Hashable, Equatable, Sendable {
     }
 
     static func loopbacks() -> [HALAudioDevice] {
-        all().filter { $0.isLoopback && !$0.isExcludedLoopback }.sorted { a, b in
+        loopbacks(from: all())
+    }
+
+    static func loopbacks(from devices: [HALAudioDevice]) -> [HALAudioDevice] {
+        devices.filter { $0.isLoopback && !$0.isExcludedLoopback }.sorted { a, b in
             let ra = quantap_hal_loopback_sort_rank(a.isPreferredLoopback ? 1 : 0, a.isLoopbackDriver ? 1 : 0)
             let rb = quantap_hal_loopback_sort_rank(b.isPreferredLoopback ? 1 : 0, b.isLoopbackDriver ? 1 : 0)
             if ra != rb { return ra < rb }

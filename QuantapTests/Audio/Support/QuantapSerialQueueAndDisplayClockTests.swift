@@ -1,50 +1,51 @@
 import AppKit
 @testable import Quantap
 import QuartzCore
-import XCTest
+import Testing
 
-final class QuantapSerialQueueAndDisplayClockTests: XCTestCase {
+struct QuantapSerialQueueAndDisplayClockTests {
     private enum SampleError: Error, Equatable {
         case boom
     }
 
-    func testQuantapSerialQueuePerInstanceIdentityAndReentrancy() throws {
+    @Test func quantapSerialQueuePerInstanceIdentityAndReentrancy() {
         let queueA = DispatchQueue.quantapSerial(label: "com.quantap.test.serial.a", qos: .userInitiated)
         let queueB = DispatchQueue.quantapSerial(label: "com.quantap.test.serial.b", qos: .utility)
 
-        XCTAssertFalse(queueA.isCurrentQuantapSerial)
-        XCTAssertFalse(queueB.isCurrentQuantapSerial)
+        #expect(!(queueA.isCurrentQuantapSerial))
+        #expect(!(queueB.isCurrentQuantapSerial))
 
         // Two distinct instances of `TinyHTTPServer` must never alias `isOnQueue` across each other!
         let serverA = TinyHTTPServer(label: "com.quantap.test.http.a")
         let serverB = TinyHTTPServer(label: "com.quantap.test.http.b")
         serverA.queue.sync {
-            XCTAssertTrue(serverA.isOnQueue)
-            XCTAssertFalse(serverB.isOnQueue)
+            #expect(serverA.isOnQueue)
+            #expect(!(serverB.isOnQueue))
         }
 
         // Off-queue + nested reentrant `syncReentrant` + nested `drainReentrant` must never deadlock.
         let result = queueA.syncReentrant { () -> Int in
-            XCTAssertTrue(queueA.isCurrentQuantapSerial)
-            XCTAssertFalse(queueB.isCurrentQuantapSerial)
+            #expect(queueA.isCurrentQuantapSerial)
+            #expect(!(queueB.isCurrentQuantapSerial))
             queueA.drainReentrant()
             return queueA.syncReentrant {
-                XCTAssertTrue(queueA.isCurrentQuantapSerial)
+                #expect(queueA.isCurrentQuantapSerial)
                 return 42
             }
         }
-        XCTAssertEqual(result, 42)
+        #expect(result == 42)
         queueA.drainReentrant()
 
-        XCTAssertThrowsError(try queueA.syncReentrant {
-            throw SampleError.boom
-        }) { error in
-            XCTAssertEqual(error as? SampleError, .boom)
+        let error = #expect(throws: (any Error).self) {
+            try queueA.syncReentrant {
+                throw SampleError.boom
+            }
         }
+        #expect(error as? SampleError == .boom)
     }
 
     @MainActor
-    func testPreviewSessionDoesNotClobberLiveUSBChainWatchAndTokenRoutesCleanly() {
+    @Test func previewSessionDoesNotClobberLiveUSBChainWatchAndTokenRoutesCleanly() {
         var callbackCount = 0
         let token = CBridgeTokenRegistry.allocate()
         final class WatchProbe {}
@@ -83,11 +84,11 @@ final class QuantapSerialQueueAndDisplayClockTests: XCTestCase {
         preview.output.refreshUSBChainForSelectedMonitor()
         quantap_usb_chain_watch_test_fire()
         callbackCount = counter.count
-        XCTAssertEqual(callbackCount, 1)
+        #expect(callbackCount == 1)
     }
 
     @MainActor
-    func testDisplayLinkViewClockHostFailoverWindowMovePauseAndTick() {
+    @Test func displayLinkViewClockHostFailoverWindowMovePauseAndTick() {
         var resets = 0
         var pauseTransitions: [(Bool, Bool)] = []
         var tickedCounts: [Int] = []
@@ -136,63 +137,63 @@ final class QuantapSerialQueueAndDisplayClockTests: XCTestCase {
         activeFlags[ObjectIdentifier(viewB)] = true
 
         clock.add(viewA)
-        XCTAssertEqual(clock.count, 1)
-        XCTAssertTrue(clock.currentHost === viewA)
-        XCTAssertFalse(clock.isPaused)
+        #expect(clock.count == 1)
+        #expect(clock.currentHost === viewA)
+        #expect(!(clock.isPaused))
 
         clock.add(viewB)
-        XCTAssertEqual(clock.count, 2)
-        XCTAssertTrue(clock.currentHost === viewA)
+        #expect(clock.count == 2)
+        #expect(clock.currentHost === viewA)
 
         // Removing the host view fails over cleanly to sibling `viewB`.
         clock.remove(viewA)
-        XCTAssertEqual(clock.count, 1)
-        XCTAssertTrue(clock.currentHost === viewB)
+        #expect(clock.count == 1)
+        #expect(clock.currentHost === viewB)
 
         // Moving `viewB` to `win2` and re-adding re-attaches the display clock to `win2`.
         viewB.removeFromSuperview()
         content2.addSubview(viewB)
         clock.add(viewB)
-        XCTAssertTrue(clock.currentHost === viewB)
+        #expect(clock.currentHost === viewB)
 
         // Changing the preferred rate updates the live vsync wait without re-attaching.
         desiredHertz = 30
         clock.updateRunning()
-        XCTAssertEqual(clock.appliedHertz, 30)
+        #expect(clock.appliedHertz == 30)
 
         desiredHertz = 60
         clock.syncFrameRateToScreen()
-        XCTAssertEqual(clock.appliedHertz, 60)
+        #expect(clock.appliedHertz == 60)
 
         // Inactive views pause the link; becoming active again unpauses and fires `onPauseChanged`.
         activeFlags[ObjectIdentifier(viewB)] = false
         clock.updateRunning()
-        XCTAssertTrue(clock.isPaused)
-        XCTAssertEqual(clock.appliedHertz, 0)
+        #expect(clock.isPaused)
+        #expect(clock.appliedHertz == 0)
 
         activeFlags[ObjectIdentifier(viewB)] = true
         clock.updateRunning()
-        XCTAssertFalse(clock.isPaused)
-        XCTAssertEqual(clock.appliedHertz, 60)
-        XCTAssertTrue(pauseTransitions.contains(where: { $0.0 == true && $0.1 == false }))
+        #expect(!(clock.isPaused))
+        #expect(clock.appliedHertz == 60)
+        #expect(pauseTransitions.contains(where: { $0.0 == true && $0.1 == false }))
 
         simulatedAppHidden = true
         clock.updateRunning()
-        XCTAssertTrue(clock.isPaused)
+        #expect(clock.isPaused)
         simulatedAppHidden = false
         clock.updateRunning()
-        XCTAssertFalse(clock.isPaused)
+        #expect(!(clock.isPaused))
 
         clock.tick(duration: 1.0 / 60.0, targetTimestamp: 10.0)
-        XCTAssertEqual(tickedCounts, [1])
+        #expect(tickedCounts == [1])
 
         clock.pauseLink()
-        XCTAssertTrue(clock.isPaused)
+        #expect(clock.isPaused)
 
         clock.remove(viewB)
-        XCTAssertEqual(clock.count, 0)
-        XCTAssertNil(clock.currentHost)
-        XCTAssertGreaterThan(resets, 0)
+        #expect(clock.count == 0)
+        #expect(clock.currentHost == nil)
+        #expect(resets > 0)
 
         // Pause the shared vsync wait first. The test host can already have
         // live meters ticking with real host times; a synthetic target of 12
@@ -204,40 +205,40 @@ final class QuantapSerialQueueAndDisplayClockTests: XCTestCase {
         let before = SpectrumPlotClock.sharedVsyncPresentCount
         let fillBefore = FillBarClock.sharedVsyncPresentCount
         LiveMeterClock.tick(duration: 1.0 / 60.0, targetTimestamp: target)
-        XCTAssertEqual(SpectrumPlotClock.sharedVsyncPresentCount, before + 1)
-        XCTAssertEqual(SpectrumPlotClock.lastSharedVsyncTarget, target)
-        XCTAssertEqual(FillBarClock.sharedVsyncPresentCount, fillBefore + 1)
-        XCTAssertEqual(FillBarClock.lastSharedVsyncTarget, target)
+        #expect(SpectrumPlotClock.sharedVsyncPresentCount == before + 1)
+        #expect(SpectrumPlotClock.lastSharedVsyncTarget == target)
+        #expect(FillBarClock.sharedVsyncPresentCount == fillBefore + 1)
+        #expect(FillBarClock.lastSharedVsyncTarget == target)
         FillBarClock.tick()
         SpectrumPlotClock.tick(targetHostSeconds: target + 1.0)
     }
 
     @MainActor
-    func testMeterFrameSecondsAndPumpVisibility() {
+    @Test func meterFrameSecondsAndPumpVisibility() {
         let sixtieth = 1.0 / 60.0
         let previous = 8.0
         let target = 8.0 + sixtieth
-        XCTAssertEqual(VUMeterGPUMesh.frameSeconds(previousTarget: previous, target: target, duration: 0), target - previous)
-        XCTAssertEqual(VUMeterGPUMesh.frameSeconds(previousTarget: 0, target: 0, duration: sixtieth), sixtieth)
-        XCTAssertFalse(SpectrumPlotPaint.intervalIsUncapped(sixtieth, preferredHertz: 60))
-        XCTAssertTrue(SpectrumPlotPaint.intervalIsUncapped(0.001, preferredHertz: 60))
-        XCTAssertEqual(SpectrumPlotPaint.displayLinkCallbackAction(onScreen: false), quantapDisplayLinkStop)
-        XCTAssertEqual(SpectrumPlotPaint.displayLinkCallbackAction(onScreen: true), quantapDisplayLinkFallback)
-        XCTAssertEqual(SpectrumPlotPaint.displayClockSource(onScreen: false), Int(quantapDisplayClockSourceNone))
-        XCTAssertEqual(SpectrumPlotPaint.displayClockSource(onScreen: true), Int(quantapDisplayClockSourceVsyncWait))
-        XCTAssertNotEqual(SpectrumPlotPaint.displayClockSource(onScreen: true), Int(quantapDisplayClockSourceDisplayLink))
-        XCTAssertFalse(SpectrumPlotPaint.intervalIsUncapped(1.0 / 120.0, preferredHertz: 120))
-        XCTAssertEqual(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 120), 120)
-        XCTAssertEqual(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 60), 60)
-        XCTAssertEqual(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 0), 120)
-        XCTAssertTrue(SessionChromeCadence.meterPumpShouldRun(
+        #expect(VUMeterGPUMesh.frameSeconds(previousTarget: previous, target: target, duration: 0) == target - previous)
+        #expect(VUMeterGPUMesh.frameSeconds(previousTarget: 0, target: 0, duration: sixtieth) == sixtieth)
+        #expect(!(SpectrumPlotPaint.intervalIsUncapped(sixtieth, preferredHertz: 60)))
+        #expect(SpectrumPlotPaint.intervalIsUncapped(0.001, preferredHertz: 60))
+        #expect(SpectrumPlotPaint.displayLinkCallbackAction(onScreen: false) == quantapDisplayLinkStop)
+        #expect(SpectrumPlotPaint.displayLinkCallbackAction(onScreen: true) == quantapDisplayLinkFallback)
+        #expect(SpectrumPlotPaint.displayClockSource(onScreen: false) == Int(quantapDisplayClockSourceNone))
+        #expect(SpectrumPlotPaint.displayClockSource(onScreen: true) == Int(quantapDisplayClockSourceVsyncWait))
+        #expect(SpectrumPlotPaint.displayClockSource(onScreen: true) != Int(quantapDisplayClockSourceDisplayLink))
+        #expect(!(SpectrumPlotPaint.intervalIsUncapped(1.0 / 120.0, preferredHertz: 120)))
+        #expect(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 120) == 120)
+        #expect(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 60) == 60)
+        #expect(SpectrumPlotPaint.displayLinkFallbackHertz(preferredHertz: 0) == 120)
+        #expect(SessionChromeCadence.meterPumpShouldRun(
             streamingOrMonitoring: true, appHidden: false, anyWindowVisible: true
         ))
-        XCTAssertFalse(SessionChromeCadence.meterPumpShouldRun(
+        #expect(!(SessionChromeCadence.meterPumpShouldRun(
             streamingOrMonitoring: true, appHidden: true, anyWindowVisible: true
-        ))
-        XCTAssertFalse(SessionChromeCadence.meterPumpShouldRun(
+        )))
+        #expect(!(SessionChromeCadence.meterPumpShouldRun(
             streamingOrMonitoring: true, appHidden: false, anyWindowVisible: false
-        ))
+        )))
     }
 }

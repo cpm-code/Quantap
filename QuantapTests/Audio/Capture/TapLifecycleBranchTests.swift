@@ -1,31 +1,31 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension TapLifecycleTests {
-    func testMusicQuitDestroys() {
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: true)), .none)
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: true, armed: true)), .none)
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: false)), .destroy)
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: false, armed: true)), .none)
+    @Test func musicQuitDestroys() {
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: true)) == .none)
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: true, armed: true)) == .none)
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: false)) == .destroy)
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: snap(tap: true, io: true, music: false, armed: true)) == .none)
         var reclockBlip = snap(tap: true, io: true, music: false, armed: true)
         reclockBlip.reclocking = true
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: reclockBlip), .none)
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: reclockBlip) == .none)
         var mintedGone = snap(mic: true, music: true)
         mintedGone.tccMinted = true
-        XCTAssertEqual(TapLifecycle.action(for: .install, snapshot: mintedGone), .none)
-        XCTAssertNotEqual(TapLifecycle.action(for: .install, snapshot: mintedGone), .create)
-        XCTAssertEqual(TapLifecycle.action(for: .processTeardown, snapshot: snap(tap: true)), .destroy)
-        XCTAssertEqual(TapLifecycle.action(for: .musicQuit, snapshot: snap()), .none)
+        #expect(TapLifecycle.action(for: .install, snapshot: mintedGone) == .none)
+        #expect(TapLifecycle.action(for: .install, snapshot: mintedGone) != .create)
+        #expect(TapLifecycle.action(for: .processTeardown, snapshot: snap(tap: true)) == .destroy)
+        #expect(TapLifecycle.action(for: .musicQuit, snapshot: snap()) == .none)
     }
 
-    func testPlayingSourceBadgeStaysPlaying() {
+    @Test func playingSourceBadgeStaysPlaying() {
         for phase in SessionPhase.allCases {
-            XCTAssertEqual(SessionPhase.playingSourceBadge(), .playing, "play latch stays Playing from \(phase)")
+            #expect(SessionPhase.playingSourceBadge() == .playing, "play latch stays Playing from \(phase)")
         }
-        XCTAssertEqual(SessionPhase.playingSourceBadge().badgeTitle, "Playing")
+        #expect(SessionPhase.playingSourceBadge().badgeTitle == "Playing")
     }
 
-    func testSessionPhaseRepairLeavesPreparingWhenNotStreaming() {
+    @Test func sessionPhaseRepairLeavesPreparingWhenNotStreaming() {
         for phase in SessionPhase.allCases {
             for streaming in [false, true] {
                 for monitoring in [false, true] {
@@ -35,50 +35,41 @@ extension TapLifecycleTests {
                         phase: phase
                     )
                     guard phase == .preparing else {
-                        XCTAssertNil(target, "non-preparing stays put phase=\(phase)")
+                        #expect(target == nil, "non-preparing stays put phase=\(phase)")
                         continue
                     }
                     if streaming {
-                        XCTAssertNil(target, "streaming keeps Preparing")
+                        #expect(target == nil, "streaming keeps Preparing")
                     } else {
-                        XCTAssertEqual(target, monitoring ? .monitoring : .idle, "preparing clears when ingest off mon=\(monitoring)")
+                        #expect(target == (monitoring ? .monitoring : .idle), "preparing clears when ingest off mon=\(monitoring)")
                     }
                 }
             }
         }
     }
 
-    func testSessionPhaseRepairMonitoringLockClearsPreparing() {
-        XCTAssertEqual(
-            SessionPhaseRepair.leavePreparingWhenNotStreaming(
-                isStreaming: false,
-                isMonitoring: true,
-                phase: .preparing
-            ),
-            .monitoring
-        )
+    @Test func sessionPhaseRepairMonitoringLockClearsPreparing() {
+        #expect(SessionPhaseRepair.leavePreparingWhenNotStreaming(
+            isStreaming: false,
+            isMonitoring: true,
+            phase: .preparing
+        ) == .monitoring)
     }
 
-    func testInstalledAndRunningInstallIsNoOp() {
-        XCTAssertEqual(TapLifecycle.action(for: .install, snapshot: snap(tap: true, io: true)), .none)
+    @Test func installedAndRunningInstallIsNoOp() {
+        #expect(TapLifecycle.action(for: .install, snapshot: snap(tap: true, io: true)) == .none)
     }
 
-    func testEveryEventAndSnapshotIsALockedAction() {
-        XCTAssertEqual(
-            TapLifecycleEvent.allCases,
-            [
-                .install, .mixRateSwitch, .dspPipeChange, .bitExactDiagnostic, .nativeDepth,
-                .startIngest, .stopIngest, .tapIOStopped, .musicQuit, .processTeardown,
-            ]
-        )
-        XCTAssertEqual(
-            TapLifecycleAction.allCases,
-            [
-                .create, .waitSheet, .recoverIO, .reclockInPlace, .ingestOnly, .destroy, .none,
-            ]
-        )
-        XCTAssertEqual(MusicAutomationEvent.allCases, [.sessionStart, .mixRateSwitch, .becomeActive, .musicLaunch, .musicQuit])
-        XCTAssertEqual(MusicAutomationAction.allCases, [.skip, .dropTap])
+    @Test func everyEventAndSnapshotIsALockedAction() {
+        #expect(TapLifecycleEvent.allCases == [
+            .install, .mixRateSwitch, .dspPipeChange, .bitExactDiagnostic, .nativeDepth,
+            .startIngest, .stopIngest, .tapIOStopped, .musicQuit, .processTeardown,
+        ])
+        #expect(TapLifecycleAction.allCases == [
+            .create, .waitSheet, .recoverIO, .reclockInPlace, .ingestOnly, .destroy, .none,
+        ])
+        #expect(MusicAutomationEvent.allCases == [.sessionStart, .mixRateSwitch, .becomeActive, .musicLaunch, .musicQuit])
+        #expect(MusicAutomationAction.allCases == [.skip, .dropTap])
 
         let busy = snap(busy: true, mic: true, music: true)
         var mintedEmpty = snap(mic: true, music: true)
@@ -108,11 +99,7 @@ extension TapLifecycleTests {
         ]
         for (label, snapshot) in snapshots {
             for event in TapLifecycleEvent.allCases {
-                XCTAssertEqual(
-                    TapLifecycle.action(for: event, snapshot: snapshot),
-                    expectedAction(for: event, snapshot: snapshot),
-                    "\(label) \(event)"
-                )
+                #expect(TapLifecycle.action(for: event, snapshot: snapshot) == expectedAction(for: event, snapshot: snapshot), "\(label) \(event)")
             }
         }
 
@@ -125,7 +112,7 @@ extension TapLifecycleTests {
                 case .musicQuit:
                     live ? .skip : .dropTap
                 }
-                XCTAssertEqual(MusicAutomation.action(for: event, snapshot: snapshot), want, "\(event) live=\(live)")
+                #expect(MusicAutomation.action(for: event, snapshot: snapshot) == want, "\(event) live=\(live)")
             }
         }
     }

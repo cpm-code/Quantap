@@ -1,15 +1,15 @@
 import AudioToolbox
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Runs when a USB output is plugged in. Skips on a machine with none, so CI stays green.
 /// Reads the device census and the current physical format, then runs the unity integer
 /// DAC fill at that format. Does not Set Nominal, move System Default, or start IO.
-final class LiveDACCapabilitiesTests: XCTestCase {
-    func testPluggedUSBOutputCensusAndUnityFill() throws {
+struct LiveDACCapabilitiesTests {
+    @Test(.enabled(if: !pluggedUSBOutputs().isEmpty, "no USB output plugged in — live DAC census is not CI"))
+    func pluggedUSBOutputCensusAndUnityFill() {
         let dacs = Self.pluggedUSBOutputs()
-        try XCTSkipUnless(!dacs.isEmpty, "no USB output plugged in — live DAC census is not CI")
         for dac in dacs {
             assertCensus(dac)
             assertUnityFill(dac)
@@ -18,59 +18,53 @@ final class LiveDACCapabilitiesTests: XCTestCase {
 
     private func assertCensus(_ dac: HALAudioDevice) {
         let caps = HALAudioDevice.capabilities(of: dac.id)
-        XCTAssertFalse(caps.isUnknown, "\(dac.name) listed no integer PCM modes")
-        XCTAssertGreaterThanOrEqual(caps.channels, 2, dac.name)
-        XCTAssertEqual(caps.channels, max(dac.outputChannels, 2), dac.name)
-        XCTAssertFalse(caps.modes.isEmpty, dac.name)
-        XCTAssertEqual(caps.rates, caps.rates.sorted(), dac.name)
-        XCTAssertEqual(caps.bitDepths, caps.bitDepths.sorted(), dac.name)
-        XCTAssertEqual(Set(caps.bitDepths), Set(caps.modes.map(\.bitDepth)), dac.name)
+        #expect(!(caps.isUnknown), "\(dac.name) listed no integer PCM modes")
+        #expect(caps.channels >= 2, "\(dac.name)")
+        #expect(caps.channels == max(dac.outputChannels, 2), "\(dac.name)")
+        #expect(!(caps.modes.isEmpty), "\(dac.name)")
+        #expect(caps.rates == caps.rates.sorted(), "\(dac.name)")
+        #expect(caps.bitDepths == caps.bitDepths.sorted(), "\(dac.name)")
+        #expect(Set(caps.bitDepths) == Set(caps.modes.map(\.bitDepth)), "\(dac.name)")
         for mode in caps.modes {
-            XCTAssertGreaterThanOrEqual(mode.sampleRate, StreamFormat.minRate, dac.name)
-            XCTAssertTrue([16, 24, 32].contains(mode.bitDepth), "\(dac.name) depth \(mode.bitDepth)")
-            XCTAssertFalse(mode.isFloat, dac.name)
+            #expect(mode.sampleRate >= StreamFormat.minRate, "\(dac.name)")
+            #expect([16, 24, 32].contains(mode.bitDepth), "\(dac.name) depth \(mode.bitDepth)")
+            #expect(!(mode.isFloat), "\(dac.name)")
             let live = StreamFormat.live(sampleRate: mode.sampleRate, bitDepth: mode.bitDepth, channels: caps.channels)
-            XCTAssertTrue(LocalDACClock.rateMatches(live.sampleRate, mode.sampleRate), dac.name)
-            XCTAssertEqual(live.bitDepth, mode.bitDepth, dac.name)
+            #expect(LocalDACClock.rateMatches(live.sampleRate, mode.sampleRate), "\(dac.name)")
+            #expect(live.bitDepth == mode.bitDepth, "\(dac.name)")
         }
         for pair in zip(caps.modes, caps.modes.dropFirst()) {
             let ordered = LocalDACClock.rateMatches(pair.0.sampleRate, pair.1.sampleRate)
                 ? pair.0.bitDepth <= pair.1.bitDepth
                 : pair.0.sampleRate < pair.1.sampleRate
-            XCTAssertTrue(ordered, dac.name)
+            #expect(ordered, "\(dac.name)")
         }
         for depth in caps.bitDepths {
             for rate in StreamFormat.usbPCMRates {
-                XCTAssertTrue(
-                    caps.modes.contains {
-                        LocalDACClock.rateMatches($0.sampleRate, rate) && $0.bitDepth == depth
-                    },
-                    "\(dac.name) missing \(Int(rate)) Hz \(depth)-bit"
-                )
+                #expect(caps.modes.contains {
+                    LocalDACClock.rateMatches($0.sampleRate, rate) && $0.bitDepth == depth
+                }, "\(dac.name) missing \(Int(rate)) Hz \(depth)-bit")
             }
         }
         if let nominal = HALAudioDevice.currentNominalRate(dac.id) {
             let listed = caps.rates.contains { LocalDACClock.rateMatches($0, nominal) }
                 || HALAudioDevice.nominalRates(dac.id).contains { LocalDACClock.rateMatches($0, nominal) }
-            XCTAssertTrue(listed, "\(dac.name) nominal \(nominal)")
+            #expect(listed, "\(dac.name) nominal \(nominal)")
         }
     }
 
     private func assertUnityFill(_ dac: HALAudioDevice) {
         let streams = HALAudioDevice.mixHALCopyStreamIDs(dac.id, scope: kAudioDevicePropertyScopeOutput)
-        XCTAssertFalse(streams.isEmpty, dac.name)
+        #expect(!(streams.isEmpty), "\(dac.name)")
         var physical = QuantapPhysicalASBD()
         let status = quantap_usb_get_stream_physical_format(streams[0], &physical)
-        XCTAssertEqual(status, noErr, dac.name)
+        #expect(status == noErr, "\(dac.name)")
         let asbd = Self.asbd(physical)
         if let nominal = HALAudioDevice.currentNominalRate(dac.id), asbd.mSampleRate >= StreamFormat.minRate {
-            XCTAssertTrue(
-                DACIntegerFill.physicalMatchesClientRate(asbd, clock: nominal),
-                "\(dac.name) physical \(asbd.mSampleRate) nominal \(nominal)"
-            )
+            #expect(DACIntegerFill.physicalMatchesClientRate(asbd, clock: nominal), "\(dac.name) physical \(asbd.mSampleRate) nominal \(nominal)")
         }
         if let layout = DACIntegerFill.layout(from: asbd) {
-            XCTAssertFalse(DACIntegerFill.clientCandidates(physical: asbd, rate: asbd.mSampleRate).isEmpty, dac.name)
+            #expect(!(DACIntegerFill.clientCandidates(physical: asbd, rate: asbd.mSampleRate).isEmpty), "\(dac.name)")
             fillUnity(layout, label: dac.name)
             return
         }
@@ -80,7 +74,7 @@ final class LiveDACCapabilitiesTests: XCTestCase {
     }
 
     private func fillUnity(_ layout: DACIntegerLayout, label: String) {
-        XCTAssertTrue((2...4).contains(layout.containerBytes), "\(label) container \(layout.containerBytes)")
+        #expect((2...4).contains(layout.containerBytes), "\(label) container \(layout.containerBytes)")
         let stereo = DACIntegerLayout.make(container: layout.containerBytes, bits: layout.bits, payload: layout.payloadBits, alignedHigh: layout.alignedHigh)
         assertFill(Self.samples(bytes: stereo.containerBytes), pipeBytes: stereo.containerBytes, layout: stereo, label: label)
         if Self.widensSixteen(stereo) {
@@ -108,17 +102,13 @@ final class LiveDACCapabilitiesTests: XCTestCase {
             let shift = pipeBytes == layout.containerBytes ? 0 : (layout.containerBytes == 3 ? 8 : 16)
             if shift == 0, DACIntegerFill.unityCopiesPackedBytes(pipeBPS: pipeBytes, layout: layout) {
                 let out = Array(UnsafeBufferPointer(start: dest, count: packed.count))
-                XCTAssertEqual(out, packed, label)
+                #expect(out == packed, "\(label)")
             }
             for index in samples.indices {
-                XCTAssertEqual(
-                    DACIntegerFill.readClient(dest, index: index, layout: layout),
-                    samples[index] << shift,
-                    "\(label) sample \(index)"
-                )
+                #expect(DACIntegerFill.readClient(dest, index: index, layout: layout) == samples[index] << shift, "\(label) sample \(index)")
             }
-            XCTAssertGreaterThan(peaks.peakL, 0, label)
-            XCTAssertGreaterThan(peaks.peakR, 0, label)
+            #expect(peaks.peakL > 0, "\(label)")
+            #expect(peaks.peakR > 0, "\(label)")
         }
     }
 

@@ -1,5 +1,4 @@
 import AppKit
-import QuantapCore
 import SwiftUI
 
 @main

@@ -1,42 +1,38 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Goldens against the live DSP block: 4096 TAP frames, picker tap lengths,
 /// default 4×, 44.1 kHz. Formula-level 31-tap tests stay in the other files.
-final class DSPLiveGoldenTests: XCTestCase {
+struct DSPLiveGoldenTests {
     let liveTaps = DSPSincKernel.TapLength.allowed[0]
     let liveBlock = DSPLive.blockFrames
     let liveL = DSPLive.defaultMultiplier
     let liveRate = DSPLive.fallbackRate
 
-    func testLiveConstantsAreTheProductionKnobs() {
-        XCTAssertEqual(DSPLive.blockFrames, 4_096)
-        XCTAssertEqual(DSPLive.defaultMultiplier, 4)
-        XCTAssertEqual(DSPLive.allowedMultipliers, [2, 4, 8, 16])
-        XCTAssertEqual(DSPLive.fallbackRate, StreamFormat.cdRate)
-        XCTAssertEqual(DSPLive.quantizerSeed, 0x1234_5678)
-        XCTAssertEqual(DSPLive.budgetTapRate(StreamFormat.minRate), StreamFormat.minRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(7_999), DSPLive.fallbackRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(0), DSPLive.fallbackRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(-1), DSPLive.fallbackRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(StreamFormat.cdRate), StreamFormat.cdRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(.infinity), .infinity)
-        XCTAssertEqual(DSPLive.budgetTapRate(-.infinity), DSPLive.fallbackRate)
-        XCTAssertEqual(DSPLive.budgetTapRate(.nan), DSPLive.fallbackRate)
-        XCTAssertEqual(
-            DSPLive.blockBudgetNs(tapRate: StreamFormat.minRate),
-            Double(DSPLive.blockFrames) / StreamFormat.minRate * 1_000_000_000,
-            accuracy: 1
-        )
-        XCTAssertEqual(DSPSincKernel.TapLength.allowed, [16_384, 32_768, 65_536, 131_072, 262_144, 1_048_576])
-        XCTAssertEqual(DSPSincKernel.TapLength.default, 1_048_576)
-        XCTAssertEqual(DSPPhase.default, .minimum)
+    @Test func liveConstantsAreTheProductionKnobs() {
+        #expect(DSPLive.blockFrames == 4_096)
+        #expect(DSPLive.defaultMultiplier == 4)
+        #expect(DSPLive.allowedMultipliers == [2, 4, 8, 16])
+        #expect(DSPLive.fallbackRate == StreamFormat.cdRate)
+        #expect(DSPLive.quantizerSeed == 0x1234_5678)
+        #expect(DSPLive.budgetTapRate(StreamFormat.minRate) == StreamFormat.minRate)
+        #expect(DSPLive.budgetTapRate(7_999) == DSPLive.fallbackRate)
+        #expect(DSPLive.budgetTapRate(0) == DSPLive.fallbackRate)
+        #expect(DSPLive.budgetTapRate(-1) == DSPLive.fallbackRate)
+        #expect(DSPLive.budgetTapRate(StreamFormat.cdRate) == StreamFormat.cdRate)
+        #expect(DSPLive.budgetTapRate(.infinity) == .infinity)
+        #expect(DSPLive.budgetTapRate(-.infinity) == DSPLive.fallbackRate)
+        #expect(DSPLive.budgetTapRate(.nan) == DSPLive.fallbackRate)
+        #expect(abs((DSPLive.blockBudgetNs(tapRate: StreamFormat.minRate)) - (Double(DSPLive.blockFrames) / StreamFormat.minRate * 1_000_000_000)) <= 1)
+        #expect(DSPSincKernel.TapLength.allowed == [16_384, 32_768, 65_536, 131_072, 262_144, 1_048_576])
+        #expect(DSPSincKernel.TapLength.default == 1_048_576)
+        #expect(DSPPhase.default == .minimum)
         let budget176 = DSPLive.blockBudgetNs(tapRate: 176_400)
-        XCTAssertEqual(budget176, Double(DSPLive.blockFrames) / 176_400 * 1_000_000_000, accuracy: 1)
-        XCTAssertEqual(budget176 / 1_000_000, 23.22, accuracy: 0.05)
+        #expect(abs(budget176 - (Double(DSPLive.blockFrames) / 176_400 * 1_000_000_000)) <= 1)
+        #expect(abs((budget176 / 1_000_000) - 23.22) <= 0.05)
     }
 
-    func testEveryKernelProcessesALiveBlock() {
+    @Test func everyKernelProcessesALiveBlock() {
         for phase in DSPPhase.allCases {
             guard let pipe = DSPLivePipeline(
                 phase: phase,
@@ -44,13 +40,14 @@ final class DSPLiveGoldenTests: XCTestCase {
                 multiplier: liveL,
                 sampleRate: liveRate
             ) else {
-                return XCTFail("live pipeline alloc \(phase)")
+                Issue.record("live pipeline alloc \(phase)")
+                return
             }
-            XCTAssertEqual(pipe.blockFrames, liveBlock, "\(phase)")
-            XCTAssertEqual(pipe.filterLength, liveTaps, "\(phase)")
-            XCTAssertEqual(pipe.multiplier, liveL, "\(phase)")
-            XCTAssertEqual(pipe.outFrames, liveBlock * liveL, "\(phase)")
-            XCTAssertEqual(pipe.packedBytes, liveBlock * liveL * 6, "\(phase)")
+            #expect(pipe.blockFrames == liveBlock, "\(phase)")
+            #expect(pipe.filterLength == liveTaps, "\(phase)")
+            #expect(pipe.multiplier == liveL, "\(phase)")
+            #expect(pipe.outFrames == liveBlock * liveL, "\(phase)")
+            #expect(pipe.packedBytes == liveBlock * liveL * 6, "\(phase)")
 
             var interleaved = [Float](repeating: 0, count: liveBlock * 2)
             var packed = [UInt8](repeating: 0, count: pipe.packedBytes)
@@ -65,8 +62,8 @@ final class DSPLiveGoldenTests: XCTestCase {
                     pipe.processWords(src.baseAddress!, packed24: dest.baseAddress!)
                 }
             }
-            XCTAssertTrue(packed.contains { $0 != 0 }, "\(phase) packed silence")
-            XCTAssertTrue(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(phase) peak")
+            #expect(packed.contains { $0 != 0 }, "\(phase) packed silence")
+            #expect(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(phase) peak")
             if phase == .minimum {
                 var nanos = DSPBlockNanos()
                 _ = words.withUnsafeBufferPointer { src in
@@ -74,14 +71,14 @@ final class DSPLiveGoldenTests: XCTestCase {
                         pipe.processWords(src.baseAddress!, packed24: dest.baseAddress!, nanos: &nanos)
                     }
                 }
-                XCTAssertGreaterThan(nanos.render, 0)
-                XCTAssertGreaterThan(nanos.limit, 0)
-                XCTAssertGreaterThan(nanos.pack, 0)
+                #expect(nanos.render > 0)
+                #expect(nanos.limit > 0)
+                #expect(nanos.pack > 0)
             }
         }
     }
 
-    func testDefaultMinPhaseAtEveryAllowedTapLength() {
+    @Test func defaultMinPhaseAtEveryAllowedTapLength() {
         for taps in DSPSincKernel.TapLength.allowed {
             guard let pipe = DSPLivePipeline(
                 phase: .minimum,
@@ -89,10 +86,11 @@ final class DSPLiveGoldenTests: XCTestCase {
                 multiplier: liveL,
                 sampleRate: liveRate
             ) else {
-                return XCTFail("default kernel alloc \(taps)")
+                Issue.record("default kernel alloc \(taps)")
+                return
             }
-            XCTAssertEqual(pipe.filterLength, taps)
-            XCTAssertEqual(pipe.blockFrames, liveBlock)
+            #expect(pipe.filterLength == taps)
+            #expect(pipe.blockFrames == liveBlock)
             var inL = [Double](repeating: 0, count: liveBlock)
             var inR = [Double](repeating: 0, count: liveBlock)
             var outL = [Double](repeating: 0, count: pipe.outFrames)
@@ -106,21 +104,23 @@ final class DSPLiveGoldenTests: XCTestCase {
                     inR[i] = s
                 }
                 render(pipe, inL, inR, &outL, &outR)
-                XCTAssertTrue(outL.allSatisfy(\.isFinite), "NaN at \(taps) taps")
+                let allSatisfyKeyPath1 = outL.allSatisfy(\.isFinite)
+                #expect(allSatisfyKeyPath1, "NaN at \(taps) taps")
                 energy += outL.reduce(0) { $0 + $1 * $1 }
             }
-            XCTAssertGreaterThan(energy, 1e-6, "no energy at \(taps) taps")
+            #expect(energy > 1e-6, "no energy at \(taps) taps")
         }
     }
 
-    func testLiveMinPhaseSineIsContinuousAcrossBlocks() {
+    @Test func liveMinPhaseSineIsContinuousAcrossBlocks() {
         guard let pipe = DSPLivePipeline(
             phase: .minimum,
             filterLength: liveTaps,
             multiplier: liveL,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live min-phase alloc")
+            Issue.record("live min-phase alloc")
+            return
         }
         var inL = [Double](repeating: 0, count: liveBlock)
         var inR = [Double](repeating: 0, count: liveBlock)
@@ -135,19 +135,20 @@ final class DSPLiveGoldenTests: XCTestCase {
                 inR[i] = inL[i]
             }
             render(pipe, inL, inR, &outL, &outR)
-            XCTAssertTrue(outL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath3 = outL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath3)
             if b >= 2 {
                 let jump = abs(outL[0] - prevTail)
                 let step = abs(outL[1] - outL[0])
-                XCTAssertLessThan(jump, max(8 * step, 0.08), "live block boundary")
+                #expect(jump < max(8 * step, 0.08), "live block boundary")
                 checked = true
             }
             prevTail = outL[outL.count - 1]
         }
-        XCTAssertTrue(checked)
+        #expect(checked)
     }
 
-    func testLiveDefaultMultiplierAndTwoTimesPackInt24() {
+    @Test func liveDefaultMultiplierAndTwoTimesPackInt24() {
         for L in [2, DSPLive.defaultMultiplier] {
             guard let pipe = DSPLivePipeline(
                 phase: .minimum,
@@ -155,7 +156,8 @@ final class DSPLiveGoldenTests: XCTestCase {
                 multiplier: L,
                 sampleRate: liveRate
             ) else {
-                return XCTFail("pack alloc \(L)x")
+                Issue.record("pack alloc \(L)x")
+                return
             }
             let interleaved = [Float](repeating: 0.1, count: liveBlock * 2)
             let words = DSPLiveWordFixtures.words(fromFloat: interleaved, frames: liveBlock)
@@ -165,12 +167,12 @@ final class DSPLiveGoldenTests: XCTestCase {
                     pipe.processWords(src.baseAddress!, packed24: dest.baseAddress!)
                 }
             }
-            XCTAssertEqual(packed.count, liveBlock * L * 6)
-            XCTAssertTrue(packed.contains { $0 != 0 })
+            #expect(packed.count == liveBlock * L * 6)
+            #expect(packed.contains { $0 != 0 })
         }
     }
 
-    func testLiveAdvancedKnobBranchesProcessABlock() {
+    @Test func liveAdvancedKnobBranchesProcessABlock() {
         let branches: [(DSPPhase, DSPAdvancedKnobs)] = [
             (
                 .minimum,
@@ -236,10 +238,11 @@ final class DSPLiveGoldenTests: XCTestCase {
                 sampleRate: liveRate,
                 knobs: knobs
             ) else {
-                return XCTFail("live \(phase) \(knobs)")
+                Issue.record("live \(phase) \(knobs)")
+                return
             }
-            XCTAssertEqual(pipe.knobs, knobs, "\(phase)")
-            XCTAssertEqual(pipe.outFrames, liveBlock * liveL, "\(phase)")
+            #expect(pipe.knobs == knobs, "\(phase)")
+            #expect(pipe.outFrames == liveBlock * liveL, "\(phase)")
             var packed = [UInt8](repeating: 0, count: pipe.packedBytes)
             let words = DSPLiveWordFixtures.words(fromFloat: interleaved, frames: liveBlock)
             let peaks = words.withUnsafeBufferPointer { src in
@@ -247,13 +250,13 @@ final class DSPLiveGoldenTests: XCTestCase {
                     pipe.processWords(src.baseAddress!, packed24: dest.baseAddress!)
                 }
             }
-            XCTAssertTrue(packed.contains { $0 != 0 }, "\(phase) \(knobs.convolve) silence")
-            XCTAssertTrue(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(phase)")
+            #expect(packed.contains { $0 != 0 }, "\(phase) \(knobs.convolve) silence")
+            #expect(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(phase)")
         }
     }
 
     /// Same relationship as 1M live: hold (40 ms) << linear group delay.
-    func testHybridTransientMixAtLiveBlockAndRate() {
+    @Test func hybridTransientMixAtLiveBlockAndRate() {
         let taps = liveTaps
         let L = 2
         guard let pipe = DSPLivePipeline(
@@ -262,17 +265,19 @@ final class DSPLiveGoldenTests: XCTestCase {
             multiplier: L,
             sampleRate: liveRate
         ) else {
-            return XCTFail("live hybrid transient")
+            Issue.record("live hybrid transient")
+            return
         }
         let linK = DSPSincKernel.make(length: taps, multiplier: L)
         let linPeak = DSPSincKernel.peakIndex(linK)
         let holdTap = max(1, Int(0.040 * liveRate))
         let holdHR = holdTap * L
-        XCTAssertGreaterThan(linPeak, holdHR, "live fixture must keep D > hold (\(linPeak) vs \(holdHR))")
-        XCTAssertEqual(pipe.blockFrames, liveBlock)
+        #expect(linPeak > holdHR, "live fixture must keep D > hold (\(linPeak) vs \(holdHR))")
+        #expect(pipe.blockFrames == liveBlock)
 
         guard let linDSP = quantap_interpolator_create(taps, liveBlock, L) else {
-            return XCTFail("linear reference")
+            Issue.record("linear reference")
+            return
         }
         defer { quantap_interpolator_destroy(linDSP) }
         quantap_interpolator_load_kernel(linDSP, linK, taps)
@@ -303,23 +308,24 @@ final class DSPLiveGoldenTests: XCTestCase {
             }
             render(pipe, input, input, &hyL, &hyR)
             quantap_interpolator_process(linDSP, input, &linOut)
-            XCTAssertTrue(hyL.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath5 = hyL.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath5)
             hybrid.append(contentsOf: hyL)
             linear.append(contentsOf: linOut)
         }
 
         let clickHR = clickBlock * liveBlock * L
-        XCTAssertGreaterThan(clickHR, holdHR)
+        #expect(clickHR > holdHR)
         let windowPre = (clickHR - holdHR)..<clickHR
         let windowA = clickHR..<(clickHR + holdHR)
         let windowB = (clickHR + linPeak)..<(clickHR + linPeak + min(holdHR / 2, 256))
-        XCTAssertLessThan(windowA.upperBound, windowB.lowerBound)
-        XCTAssertLessThan(windowB.upperBound, hybrid.count)
+        #expect(windowA.upperBound < windowB.lowerBound)
+        #expect(windowB.upperBound < hybrid.count)
 
         let errPre = rmsDiff(hybrid, linear, windowPre)
         let errA = rmsDiff(hybrid, linear, windowA)
         let errB = rmsDiff(hybrid, linear, windowB)
-        XCTAssertEqual(errA, errPre, accuracy: max(errPre * 0.5, 1e-5), "TAP-now mix: errA=\(errA) vs pre \(errPre)")
-        XCTAssertGreaterThan(errB, max(errPre, 1e-6) * 20, "mix missed aligned hit: errB=\(errB) pre=\(errPre)")
+        #expect(abs(errA - errPre) <= max(errPre * 0.5, 1e-5), "TAP-now mix: errA=\(errA) vs pre \(errPre)")
+        #expect(errB > max(errPre, 1e-6) * 20, "mix missed aligned hit: errB=\(errB) pre=\(errPre)")
     }
 }

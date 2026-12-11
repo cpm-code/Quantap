@@ -76,38 +76,61 @@ extern "C" QuantapDSPToneGraphicFFT* quantap_dsp_tone_graphic_fft_create(const d
     if (!g) return nullptr;
     g->taps = taps;
     g->block = blockFrames;
-    // The FFT holds block + taps − 1 so the linear convolution does not wrap.
-    const int need = std::max(blockFrames + taps - 1, 2);
-    int log2n = 1;
-    while (log2n < 30 && (1 << log2n) < need) ++log2n;
-    if (log2n >= 30 || (1 << log2n) < need) return nullptr;
-    g->log2n = log2n;
-    g->n = 1 << log2n;
+    const bool isPow2Block = blockFrames >= 256 && (blockFrames & (blockFrames - 1)) == 0;
+    g->partitioned = isPow2Block && taps > 2 * blockFrames;
+    if (g->partitioned) {
+        g->numParts = (taps + blockFrames - 1) / blockFrames;
+        g->n = 2 * blockFrames;
+        int log2n = 1;
+        while ((1 << log2n) < g->n) ++log2n;
+        g->log2n = log2n;
+    } else {
+        g->numParts = 1;
+        // The FFT holds block + taps − 1 so the linear convolution does not wrap.
+        const int need = std::max(blockFrames + taps - 1, 2);
+        int log2n = 1;
+        while (log2n < 30 && (1 << log2n) < need) ++log2n;
+        if (log2n >= 30 || (1 << log2n) < need) return nullptr;
+        g->log2n = log2n;
+        g->n = 1 << log2n;
+    }
     g->half = g->n / 2;
     if (taps > 1) {
-        g->channel[0].setup = vDSP_create_fftsetupD(static_cast<vDSP_Length>(log2n), kFFTRadix2);
+        g->channel[0].setup = vDSP_create_fftsetupD(static_cast<vDSP_Length>(g->log2n), kFFTRadix2);
         if (g->channel[0].setup == nullptr) return nullptr;
 #if QUANTAP_TEST_HOOKS
         if (gFailRightGraphicSetup == 0)
 #endif
-            g->channel[1].setup = vDSP_create_fftsetupD(static_cast<vDSP_Length>(log2n), kFFTRadix2);
+            g->channel[1].setup = vDSP_create_fftsetupD(static_cast<vDSP_Length>(g->log2n), kFFTRadix2);
         if (g->channel[1].setup == nullptr) return nullptr;
     }
     try {
         const auto half = static_cast<size_t>(g->half);
         const auto width = static_cast<size_t>(g->n);
-        g->kernelRe.assign(half, 0.0);
-        g->kernelIm.assign(half, 0.0);
+        const auto parts = static_cast<size_t>(g->numParts);
+        g->kernelRe.assign(half * parts, 0.0);
+        g->kernelIm.assign(half * parts, 0.0);
         g->channel[0].specRe.assign(half, 0.0);
         g->channel[0].specIm.assign(half, 0.0);
         g->channel[0].padded.assign(width, 0.0);
+        if (g->partitioned) {
+            g->channel[0].fdlRe.assign(half * parts, 0.0);
+            g->channel[0].fdlIm.assign(half * parts, 0.0);
+            g->channel[0].partInput.assign(width, 0.0);
+        }
         if (taps > 1) {
             g->channel[1].specRe.assign(half, 0.0);
             g->channel[1].specIm.assign(half, 0.0);
             g->channel[1].padded.assign(width, 0.0);
+            if (g->partitioned) {
+                g->channel[1].fdlRe.assign(half * parts, 0.0);
+                g->channel[1].fdlIm.assign(half * parts, 0.0);
+                g->channel[1].partInput.assign(width, 0.0);
+            }
         }
-        g->tailL.assign(static_cast<size_t>(std::max(taps - 1, 0)), 0.0);
-        g->tailR.assign(static_cast<size_t>(std::max(taps - 1, 0)), 0.0);
+        const size_t tailN = g->partitioned ? static_cast<size_t>(blockFrames) : static_cast<size_t>(std::max(taps - 1, 0));
+        g->tailL.assign(tailN, 0.0);
+        g->tailR.assign(tailN, 0.0);
     } catch (...) {
         return nullptr;
     }

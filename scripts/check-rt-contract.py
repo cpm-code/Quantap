@@ -29,7 +29,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gate_lib import ROOT, baseline_rows_skip_hash_comments, strip_cpp_preserve_offsets as strip
+from gate_lib import ROOT, baseline_rows_skip_hash_comments
+from gate_lib import strip_cpp_preserve_offsets as strip
+
 NATIVE = ROOT / "Quantap" / "Audio" / "Native"
 BASELINE = ROOT / "scripts" / "rt-contract-baseline.txt"
 # Play-path entries that must be QUANTAP_RT roots. DSP process_words is not

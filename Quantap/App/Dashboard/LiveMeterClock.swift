@@ -18,13 +18,18 @@ enum LiveMeterClock {
             guard !list.isEmpty else { return }
             let store = list.first?.store
             let frame = store?.takeDisplayFrame() ?? .silent
+            let primaryWindow = list.first?.window
+            let primaryOnScreen = DashboardWindowVisibility.isOnScreen(primaryWindow)
+            let isMeterVisible: (LiveHopMeterNSView) -> Bool = { meter in
+                meter.window === primaryWindow ? primaryOnScreen : DashboardWindowVisibility.isOnScreen(meter.window)
+            }
             let dacLive: (l: Float, r: Float)? = if let store,
-                                                    list.contains(where: { $0.hop == .dac && DashboardWindowVisibility.isOnScreen($0.window) }) {
+                                                    list.contains(where: { $0.hop == .dac && isMeterVisible($0) }) {
                 store.takeLiveDAC()
             } else {
                 nil
             }
-            for meter in list where DashboardWindowVisibility.isOnScreen(meter.window) {
+            for meter in list where isMeterVisible(meter) {
                 meter.applyMeterFrame(frame, dacLive: dacLive, dt: dt, now: now)
             }
             SpectrumPlotClock.presentAlongsideMeters(targetHostSeconds: now)

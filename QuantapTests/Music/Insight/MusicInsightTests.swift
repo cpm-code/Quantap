@@ -1,63 +1,60 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class MusicInsightTests: XCTestCase {
+struct MusicInsightTests {
     let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence")
 
-    func testRequestPrefersArtistAndTitleAndRejectsThePreviewLine() {
+    @Test func requestPrefersArtistAndTitleAndRejectsThePreviewLine() {
         let made = MusicInsightQuery.request(artist: "  Adele ", title: " Hello ", cardLine: "Other — Song")
-        XCTAssertEqual(made, MusicInsightQuery.Request(artist: "Adele", title: "Hello"))
-        XCTAssertNil(MusicInsightQuery.request(
+        #expect(made == MusicInsightQuery.Request(artist: "Adele", title: "Hello"))
+        #expect(MusicInsightQuery.request(
             artist: "Apple Music",
             title: "Hi-Res Lossless preview",
             cardLine: "Apple Music — Hi-Res Lossless preview"
-        ))
-        XCTAssertNil(MusicInsightQuery.request(artist: " ", title: " ", cardLine: " — "))
-        XCTAssertNil(MusicInsightQuery.request(artist: "", title: "Only", cardLine: ""))
-        XCTAssertNil(MusicInsightQuery.request(artist: "", title: "", cardLine: "—"))
-        XCTAssertNil(MusicInsightQuery.request(artist: "", title: "", cardLine: "No separator"))
-        XCTAssertNil(MusicInsightQuery.request(artist: "", title: "", cardLine: " — Title"))
-        XCTAssertNil(MusicInsightQuery.request(artist: "", title: "", cardLine: "Artist — "))
+        ) == nil)
+        #expect(MusicInsightQuery.request(artist: " ", title: " ", cardLine: " — ") == nil)
+        #expect(MusicInsightQuery.request(artist: "", title: "Only", cardLine: "") == nil)
+        #expect(MusicInsightQuery.request(artist: "", title: "", cardLine: "—") == nil)
+        #expect(MusicInsightQuery.request(artist: "", title: "", cardLine: "No separator") == nil)
+        #expect(MusicInsightQuery.request(artist: "", title: "", cardLine: " — Title") == nil)
+        #expect(MusicInsightQuery.request(artist: "", title: "", cardLine: "Artist — ") == nil)
         let split = MusicInsightQuery.request(artist: "", title: "", cardLine: "Adele — Hello — Live")
-        XCTAssertEqual(split, MusicInsightQuery.Request(artist: "Adele", title: "Hello — Live"))
-        XCTAssertNil(MusicInsightQuery.parseCardLine("Apple Music — Hi-Res Lossless preview"))
+        #expect(split == MusicInsightQuery.Request(artist: "Adele", title: "Hello — Live"))
+        #expect(MusicInsightQuery.parseCardLine("Apple Music — Hi-Res Lossless preview") == nil)
     }
 
-    func testNormalizedMatchFoldsCasePunctuationAndParentheticals() {
-        XCTAssertTrue(MusicInsightQuery.same("Café (Remastered)", "cafe"))
-        XCTAssertTrue(MusicInsightQuery.same("Hello!", "hello"))
-        XCTAssertFalse(MusicInsightQuery.same("Hello", "Goodbye"))
-        XCTAssertFalse(MusicInsightQuery.same("   ", "   "))
-        XCTAssertFalse(MusicInsightQuery.same("", "Hello"))
-        XCTAssertEqual(MusicInsightQuery.cacheKey(query), "the weeknd|echoes of silence|")
-        XCTAssertTrue(MusicInsightQuery.same("Come Together (Remastered)", "Come Together"))
+    @Test func normalizedMatchFoldsCasePunctuationAndParentheticals() {
+        #expect(MusicInsightQuery.same("Café (Remastered)", "cafe"))
+        #expect(MusicInsightQuery.same("Hello!", "hello"))
+        #expect(!(MusicInsightQuery.same("Hello", "Goodbye")))
+        #expect(!(MusicInsightQuery.same("   ", "   ")))
+        #expect(!(MusicInsightQuery.same("", "Hello")))
+        #expect(MusicInsightQuery.cacheKey(query) == "the weeknd|echoes of silence|")
+        #expect(MusicInsightQuery.same("Come Together (Remastered)", "Come Together"))
         let remaster = MusicInsightQuery.Request(artist: "The Beatles", title: "Come Together (Remastered)")
-        XCTAssertEqual(remaster.lookupTitle, "Come Together")
-        XCTAssertEqual(remaster.title, "Come Together (Remastered)")
-        XCTAssertFalse(MusicInsightEndpoint.itunesSearch(remaster, country: "US")?.absoluteString.contains("Remastered") == true)
+        #expect(remaster.lookupTitle == "Come Together")
+        #expect(remaster.title == "Come Together (Remastered)")
+        #expect(!(MusicInsightEndpoint.itunesSearch(remaster, country: "US")?.absoluteString.contains("Remastered") == true))
         let albumRemaster = MusicInsightQuery.Request(
             artist: "The Beatles",
             title: "Come Together",
             album: "Abbey Road (2019 Remaster)"
         )
-        XCTAssertEqual(albumRemaster.album, "Abbey Road (2019 Remaster)")
-        XCTAssertEqual(albumRemaster.lookupAlbum, "Abbey Road")
+        #expect(albumRemaster.album == "Abbey Road (2019 Remaster)")
+        #expect(albumRemaster.lookupAlbum == "Abbey Road")
         let made = MusicInsightQuery.request(
             artist: "The Beatles",
             title: "Come Together",
             cardLine: "",
             album: "  Abbey Road (Deluxe Edition)  "
         )
-        XCTAssertEqual(made?.album, "Abbey Road (Deluxe Edition)")
-        XCTAssertEqual(made?.lookupAlbum, "Abbey Road")
-        XCTAssertEqual(MusicInsightQuery.Request(artist: "A", title: "B", album: "").lookupAlbum, "")
-        XCTAssertEqual(
-            MusicInsightQuery.Request(artist: "A", title: "B", album: "Untitled (How Does It Feel)").lookupAlbum,
-            "Untitled (How Does It Feel)"
-        )
+        #expect(made?.album == "Abbey Road (Deluxe Edition)")
+        #expect(made?.lookupAlbum == "Abbey Road")
+        #expect(MusicInsightQuery.Request(artist: "A", title: "B", album: "").lookupAlbum == "")
+        #expect(MusicInsightQuery.Request(artist: "A", title: "B", album: "Untitled (How Does It Feel)").lookupAlbum == "Untitled (How Does It Feel)")
     }
 
-    func testSearchTitleStripsVersionTagsAndKeepsRealParentheticals() throws {
+    @Test func searchTitleStripsVersionTagsAndKeepsRealParentheticals() throws {
         let cases: [(raw: String, want: String)] = [
             ("Take On Me (2015 Remastered Version)", "Take On Me"),
             ("Come Together (Remastered)", "Come Together"),
@@ -106,158 +103,137 @@ final class MusicInsightTests: XCTestCase {
             ("   ", ""),
         ]
         for entry in cases {
-            XCTAssertEqual(MusicInsightQuery.searchTitle(entry.raw), entry.want, "searchTitle(\(entry.raw))")
+            #expect(MusicInsightQuery.searchTitle(entry.raw) == entry.want, "searchTitle(\(entry.raw))")
         }
 
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("2015 Remastered Version"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Remastered"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Remastered 2015"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Deluxe Edition"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Live"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("2015"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("50th anniversary"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("50th Anniversary"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Dolby Atmos"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Dolby Atmos mix"))
-        XCTAssertTrue(MusicInsightQuery.isVersionTag("Spatial Audio"))
-        XCTAssertTrue(MusicInsightQuery.isVersionSuffix("Live"))
-        XCTAssertTrue(MusicInsightQuery.isVersionSuffix("2015 Remaster"))
-        XCTAssertTrue(MusicInsightQuery.isVersionSuffix("50th Anniversary"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("How Does It Feel"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("Don't Fear"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("What a Beautiful World"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("Alive"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("Atmosphere"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag(" "))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag(""))
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Breathe (In the Air) (Dolby Atmos)"), "Breathe (In the Air)")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("The Dark Side of the Moon 50th Anniversary"), "The Dark Side of the Moon")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Anniversary Song"), "Anniversary Song")
+        #expect(MusicInsightQuery.isVersionTag("2015 Remastered Version"))
+        #expect(MusicInsightQuery.isVersionTag("Remastered"))
+        #expect(MusicInsightQuery.isVersionTag("Remastered 2015"))
+        #expect(MusicInsightQuery.isVersionTag("Deluxe Edition"))
+        #expect(MusicInsightQuery.isVersionTag("Live"))
+        #expect(MusicInsightQuery.isVersionTag("2015"))
+        #expect(MusicInsightQuery.isVersionTag("50th anniversary"))
+        #expect(MusicInsightQuery.isVersionTag("50th Anniversary"))
+        #expect(MusicInsightQuery.isVersionTag("Dolby Atmos"))
+        #expect(MusicInsightQuery.isVersionTag("Dolby Atmos mix"))
+        #expect(MusicInsightQuery.isVersionTag("Spatial Audio"))
+        #expect(MusicInsightQuery.isVersionSuffix("Live"))
+        #expect(MusicInsightQuery.isVersionSuffix("2015 Remaster"))
+        #expect(MusicInsightQuery.isVersionSuffix("50th Anniversary"))
+        #expect(!(MusicInsightQuery.isVersionTag("How Does It Feel")))
+        #expect(!(MusicInsightQuery.isVersionTag("Don't Fear")))
+        #expect(!(MusicInsightQuery.isVersionTag("What a Beautiful World")))
+        #expect(!(MusicInsightQuery.isVersionTag("Alive")))
+        #expect(!(MusicInsightQuery.isVersionTag("Atmosphere")))
+        #expect(!(MusicInsightQuery.isVersionTag(" ")))
+        #expect(!(MusicInsightQuery.isVersionTag("")))
+        #expect(MusicInsightQuery.searchTitle("Breathe (In the Air) (Dolby Atmos)") == "Breathe (In the Air)")
+        #expect(MusicInsightQuery.searchTitle("The Dark Side of the Moon 50th Anniversary") == "The Dark Side of the Moon")
+        #expect(MusicInsightQuery.searchTitle("Anniversary Song") == "Anniversary Song")
         let dsotm = MusicInsightQuery.Request(
             artist: "Pink Floyd",
             title: "Breathe (In the Air)",
             album: "The Dark Side of the Moon (50th anniversary) [Remastered]"
         )
-        XCTAssertEqual(dsotm.album, "The Dark Side of the Moon (50th anniversary) [Remastered]")
-        XCTAssertEqual(dsotm.lookupAlbum, "The Dark Side of the Moon")
-        XCTAssertTrue(MusicInsightQuery.same(
+        #expect(dsotm.album == "The Dark Side of the Moon (50th anniversary) [Remastered]")
+        #expect(dsotm.lookupAlbum == "The Dark Side of the Moon")
+        #expect(MusicInsightQuery.same(
             "The Dark Side of the Moon",
             "The Dark Side of the Moon (50th anniversary) [Remastered]"
         ))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("feat. Beyoncé"))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("ft. Drake"))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("featuring Adele"))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("Feat. Someone"))
-        XCTAssertFalse(MusicInsightQuery.isFeaturingTag("How Does It Feel"))
-        XCTAssertFalse(MusicInsightQuery.isFeaturingTag("feature film"))
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Hello feat. Beyoncé"), "Hello")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Hello"), "Hello")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Untitled (How Does It Feel)"), "Untitled (How Does It Feel)")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Take On Me (2015 Remastered Version)"), "Take On Me")
+        #expect(MusicInsightQuery.isFeaturingTag("feat. Beyoncé"))
+        #expect(MusicInsightQuery.isFeaturingTag("ft. Drake"))
+        #expect(MusicInsightQuery.isFeaturingTag("featuring Adele"))
+        #expect(MusicInsightQuery.isFeaturingTag("Feat. Someone"))
+        #expect(!(MusicInsightQuery.isFeaturingTag("How Does It Feel")))
+        #expect(!(MusicInsightQuery.isFeaturingTag("feature film")))
+        #expect(MusicInsightQuery.searchTitle("Hello feat. Beyoncé") == "Hello")
+        #expect(MusicInsightQuery.searchTitle("Hello") == "Hello")
+        #expect(MusicInsightQuery.searchTitle("Untitled (How Does It Feel)") == "Untitled (How Does It Feel)")
+        #expect(MusicInsightQuery.searchTitle("Take On Me (2015 Remastered Version)") == "Take On Me")
 
         let aha = MusicInsightQuery.Request(artist: "a-ha", title: "Take On Me (2015 Remastered Version)")
-        XCTAssertEqual(aha.title, "Take On Me (2015 Remastered Version)")
-        XCTAssertEqual(aha.lookupTitle, "Take On Me")
+        #expect(aha.title == "Take On Me (2015 Remastered Version)")
+        #expect(aha.lookupTitle == "Take On Me")
         let dangelo = MusicInsightQuery.Request(artist: "D'Angelo", title: "Untitled (How Does It Feel)")
-        XCTAssertEqual(dangelo.lookupTitle, "Untitled (How Does It Feel)")
+        #expect(dangelo.lookupTitle == "Untitled (How Does It Feel)")
         let ahaURL = MusicInsightEndpoint.itunesSearch(aha, country: "US")
-        let ahaTerm = try URLComponents(url: XCTUnwrap(ahaURL), resolvingAgainstBaseURL: false)?
+        let ahaTerm = try URLComponents(url: #require(ahaURL), resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "term" })?.value
-        XCTAssertEqual(ahaTerm, "a-ha Take On Me")
+        #expect(ahaTerm == "a-ha Take On Me")
         let keepURL = MusicInsightEndpoint.itunesSearch(dangelo, country: "US")
-        let keepTerm = try URLComponents(url: XCTUnwrap(keepURL), resolvingAgainstBaseURL: false)?
+        let keepTerm = try URLComponents(url: #require(keepURL), resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "term" })?.value
-        XCTAssertEqual(keepTerm, "D'Angelo Untitled (How Does It Feel)")
+        #expect(keepTerm == "D'Angelo Untitled (How Does It Feel)")
         let wiki = MusicInsightEndpoint.wikipediaSearch(aha, userAgent: "Quantap/test")
-        XCTAssertEqual(
-            try URLComponents(url: XCTUnwrap(wiki?.url), resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "search" })?.value,
-            "a-ha Take On Me"
-        )
+        #expect(try URLComponents(url: #require(wiki?.url), resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "search" })?.value == "a-ha Take On Me")
         let audio = MusicInsightEndpoint.audioDBTrack(aha)
-        XCTAssertEqual(
-            try URLComponents(url: XCTUnwrap(audio), resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "t" })?.value,
-            "Take On Me"
-        )
+        #expect(try URLComponents(url: #require(audio), resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "t" })?.value == "Take On Me")
     }
 
-    func testCardCoverUsesTheAppleCatalogImage() async {
+    @Test func cardCoverUsesTheAppleCatalogImage() async {
         let cover = await MusicInsightClient.cover(query, country: "US") { _ in
             MusicInsightHTTP(status: 200, body: Data(#"""
             {"results":[{"artistName":"The Weeknd","trackName":"Echoes of Silence","collectionName":"Trilogy","artworkUrl100":"https://example.com/100x100bb.jpg"}]}
             """#.utf8))
         }
-        XCTAssertEqual(cover?.absoluteString, "https://example.com/1000x1000bb.jpg")
+        #expect(cover?.absoluteString == "https://example.com/1000x1000bb.jpg")
         let missed = await MusicInsightClient.cover(query, country: "US") { _ in .failed }
-        XCTAssertNil(missed)
+        #expect(missed == nil)
     }
 
-    func testArtworkURLsPreferTheAppleCatalogThenTheArchive() {
+    @Test func artworkURLsPreferTheAppleCatalogThenTheArchive() {
         let small = "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"
         let large = MusicInsightArtwork.itunesDisplayURL(small)
-        XCTAssertEqual(large?.absoluteString, "https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg")
-        XCTAssertEqual(MusicInsightArtwork.itunesDisplaySide, "1000x1000bb")
-        XCTAssertNil(MusicInsightArtwork.itunesDisplayURL("  "))
-        XCTAssertNil(MusicInsightArtwork.itunesDisplayURL("javascript:alert(1)"))
-        XCTAssertNil(MusicInsightArtwork.httpURL("https://"))
-        XCTAssertEqual(
-            MusicInsightArtwork.itunesDisplayURL("https://example.com/already.jpg")?.absoluteString,
-            "https://example.com/already.jpg"
-        )
-        XCTAssertEqual(
-            MusicInsightArtwork.httpURL("http://coverartarchive.org/front.jpg")?.absoluteString,
-            "https://coverartarchive.org/front.jpg"
-        )
-        XCTAssertEqual(
-            MusicInsightArtwork.httpURL("//upload.wikimedia.org/photo.jpg")?.absoluteString,
-            "https://upload.wikimedia.org/photo.jpg"
-        )
+        #expect(large?.absoluteString == "https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg")
+        #expect(MusicInsightArtwork.itunesDisplaySide == "1000x1000bb")
+        #expect(MusicInsightArtwork.itunesDisplayURL("  ") == nil)
+        #expect(MusicInsightArtwork.itunesDisplayURL("javascript:alert(1)") == nil)
+        #expect(MusicInsightArtwork.httpURL("https://") == nil)
+        #expect(MusicInsightArtwork.itunesDisplayURL("https://example.com/already.jpg")?.absoluteString == "https://example.com/already.jpg")
+        #expect(MusicInsightArtwork.httpURL("http://coverartarchive.org/front.jpg")?.absoluteString == "https://coverartarchive.org/front.jpg")
+        #expect(MusicInsightArtwork.httpURL("//upload.wikimedia.org/photo.jpg")?.absoluteString == "https://upload.wikimedia.org/photo.jpg")
         let group = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
-        XCTAssertEqual(
-            MusicInsightArtwork.archiveFront(releaseGroupID: group.uppercased())?.absoluteString,
-            "https://coverartarchive.org/release-group/\(group)/front-1200"
-        )
-        XCTAssertEqual(
-            MusicInsightArtwork.archiveList(releaseGroupID: group.uppercased())?.absoluteString,
-            "https://coverartarchive.org/release-group/\(group)"
-        )
-        XCTAssertNil(MusicInsightArtwork.archiveFront(releaseGroupID: "not-an-id"))
-        XCTAssertNil(MusicInsightArtwork.archiveFront(releaseGroupID: " "))
-        XCTAssertNil(MusicInsightArtwork.archiveList(releaseGroupID: "not-an-id"))
+        #expect(MusicInsightArtwork.archiveFront(releaseGroupID: group.uppercased())?.absoluteString == "https://coverartarchive.org/release-group/\(group)/front-1200")
+        #expect(MusicInsightArtwork.archiveList(releaseGroupID: group.uppercased())?.absoluteString == "https://coverartarchive.org/release-group/\(group)")
+        #expect(MusicInsightArtwork.archiveFront(releaseGroupID: "not-an-id") == nil)
+        #expect(MusicInsightArtwork.archiveFront(releaseGroupID: " ") == nil)
+        #expect(MusicInsightArtwork.archiveList(releaseGroupID: "not-an-id") == nil)
         let itunes = URL(string: "https://example.com/itunes.jpg")
         let archive = URL(string: "https://example.com/archive.jpg")
         let audio = URL(string: "https://example.com/audio.jpg")
-        XCTAssertEqual(MusicInsightArtwork.cover(itunes: itunes, archive: archive, audioDB: audio), itunes)
-        XCTAssertEqual(MusicInsightArtwork.cover(itunes: nil, archive: archive, audioDB: audio), archive)
-        XCTAssertEqual(MusicInsightArtwork.cover(itunes: nil, archive: nil, audioDB: audio), audio)
-        XCTAssertNil(MusicInsightArtwork.cover(itunes: nil, archive: nil, audioDB: nil))
+        #expect(MusicInsightArtwork.cover(itunes: itunes, archive: archive, audioDB: audio) == itunes)
+        #expect(MusicInsightArtwork.cover(itunes: nil, archive: archive, audioDB: audio) == archive)
+        #expect(MusicInsightArtwork.cover(itunes: nil, archive: nil, audioDB: audio) == audio)
+        #expect(MusicInsightArtwork.cover(itunes: nil, archive: nil, audioDB: nil) == nil)
     }
 
-    func testGalleryDedupesAndOrdersCoverBeforeFanart() throws {
-        let itunes = try XCTUnwrap(URL(string: "https://example.com/itunes.jpg"))
+    @Test func galleryDedupesAndOrdersCoverBeforeFanart() throws {
+        let itunes = try #require(URL(string: "https://example.com/itunes.jpg"))
         let front = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://example.com/front.jpg")),
+            url: #require(URL(string: "https://example.com/front.jpg")),
             role: .cover,
             source: .musicBrainz
         )
         let back = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://example.com/back.jpg")),
+            url: #require(URL(string: "https://example.com/back.jpg")),
             role: .back,
             source: .musicBrainz
         )
         let fanart = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://example.com/fan.jpg")),
+            url: #require(URL(string: "https://example.com/fan.jpg")),
             role: .fanart,
             source: .audioDB
         )
         let wiki = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://example.com/wiki.jpg")),
+            url: #require(URL(string: "https://example.com/wiki.jpg")),
             role: .photo,
             source: .wikipedia
         )
         let dup = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://example.com/itunes.jpg")),
+            url: #require(URL(string: "https://example.com/itunes.jpg")),
             role: .cover,
             source: .deezer
         )
@@ -268,20 +244,20 @@ final class MusicInsightTests: XCTestCase {
             wikipedia: [wiki],
             deezer: [dup]
         )
-        XCTAssertEqual(gallery.map(\.url.absoluteString), [
+        #expect(gallery.map(\.url.absoluteString) == [
             "https://example.com/itunes.jpg",
             "https://example.com/front.jpg",
             "https://example.com/back.jpg",
             "https://example.com/fan.jpg",
             "https://example.com/wiki.jpg",
         ])
-        XCTAssertEqual(gallery.first?.source, .itunes, "exact URL dup keeps higher-ranked Apple source")
-        XCTAssertEqual(MusicInsightArtwork.preferredCover(from: gallery), itunes)
-        XCTAssertEqual(MusicInsightArtwork.preferredFanart(from: gallery)?.absoluteString, "https://example.com/fan.jpg")
-        XCTAssertNil(MusicInsightArtwork.preferredFanart(from: [front, back]))
-        XCTAssertEqual(MusicInsightArtwork.preferredCover(from: [back, fanart]), back.url)
+        #expect(gallery.first?.source == .itunes, "exact URL dup keeps higher-ranked Apple source")
+        #expect(MusicInsightArtwork.preferredCover(from: gallery) == itunes)
+        #expect(MusicInsightArtwork.preferredFanart(from: gallery)?.absoluteString == "https://example.com/fan.jpg")
+        #expect(MusicInsightArtwork.preferredFanart(from: [front, back]) == nil)
+        #expect(MusicInsightArtwork.preferredCover(from: [back, fanart]) == back.url)
         for role in MusicInsightImageRole.allCases {
-            XCTAssertFalse(role.label.isEmpty, role.persistName)
+            #expect(!(role.label.isEmpty), "\(role.persistName)")
         }
     }
 
@@ -291,67 +267,67 @@ final class MusicInsightTests: XCTestCase {
 
     // Notes Version / Pressing / Credits — Wall vs Pulse title collide; empty beats wrong.
 
-    func testArtGateKeepsPackagingOnlyForTheQueryAlbum() throws {
-        XCTAssertTrue(MusicInsightArtGate.isPackaging(.cover))
-        XCTAssertTrue(MusicInsightArtGate.isPackaging(.medium))
-        XCTAssertFalse(MusicInsightArtGate.isPackaging(.fanart))
-        XCTAssertFalse(MusicInsightArtGate.isPackaging(.photo))
-        let url = try XCTUnwrap(URL(string: "https://example.com/a.jpg"))
+    @Test func artGateKeepsPackagingOnlyForTheQueryAlbum() throws {
+        #expect(MusicInsightArtGate.isPackaging(.cover))
+        #expect(MusicInsightArtGate.isPackaging(.medium))
+        #expect(!(MusicInsightArtGate.isPackaging(.fanart)))
+        #expect(!(MusicInsightArtGate.isPackaging(.photo)))
+        let url = try #require(URL(string: "https://example.com/a.jpg"))
         let fanart = MusicInsightImage(url: url, role: .fanart, source: .audioDB)
-        XCTAssertTrue(MusicInsightArtGate.accepts(fanart, queryAlbum: "The Wall"))
+        #expect(MusicInsightArtGate.accepts(fanart, queryAlbum: "The Wall"))
         let unbound = MusicInsightImage(url: url, role: .cover, source: .itunes)
-        XCTAssertTrue(MusicInsightArtGate.accepts(unbound, queryAlbum: ""))
-        XCTAssertFalse(MusicInsightArtGate.accepts(unbound, queryAlbum: "The Wall"))
+        #expect(MusicInsightArtGate.accepts(unbound, queryAlbum: ""))
+        #expect(!(MusicInsightArtGate.accepts(unbound, queryAlbum: "The Wall")))
         let wall = MusicInsightImage(url: url, role: .cover, source: .itunes, releaseAlbum: "The Wall")
-        XCTAssertTrue(MusicInsightArtGate.accepts(wall, queryAlbum: "the wall (2011 remaster)"))
-        XCTAssertFalse(MusicInsightArtGate.accepts(wall, queryAlbum: "Pulse"))
-        XCTAssertEqual(MusicInsightImageRole.medium.label, "Disc")
+        #expect(MusicInsightArtGate.accepts(wall, queryAlbum: "the wall (2011 remaster)"))
+        #expect(!(MusicInsightArtGate.accepts(wall, queryAlbum: "Pulse")))
+        #expect(MusicInsightImageRole.medium.label == "Disc")
     }
 
-    func testCleanedAlbumAndFeaturingTags() {
-        XCTAssertEqual(MusicInsightQuery.cleanedAlbum(""), "")
-        XCTAssertEqual(MusicInsightQuery.cleanedAlbum(" \u{2014} "), "")
-        XCTAssertEqual(MusicInsightQuery.cleanedAlbum(" Wall "), "Wall")
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("feat. Someone"))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("ft Someone"))
-        XCTAssertTrue(MusicInsightQuery.isFeaturingTag("Featuring Someone"))
-        XCTAssertFalse(MusicInsightQuery.isFeaturingTag("featured artist"))
-        XCTAssertFalse(MusicInsightQuery.isFeaturingTag("album title"))
-        XCTAssertTrue(MusicInsightQuery.isVersionSuffix("Live"))
-        XCTAssertTrue(MusicInsightQuery.isVersionSuffix("feat. X"))
-        XCTAssertFalse(MusicInsightQuery.isVersionTag("20155 songs"))
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Hey Jude - 2015 Remaster"), "Hey Jude")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Thriller 25th Anniversary Edition"), "Thriller")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Song (feat. Guest) [Live]"), "Song")
-        XCTAssertEqual(MusicInsightQuery.searchTitle("Café \u{2013} Mono"), "Café")
+    @Test func cleanedAlbumAndFeaturingTags() {
+        #expect(MusicInsightQuery.cleanedAlbum("") == "")
+        #expect(MusicInsightQuery.cleanedAlbum(" \u{2014} ") == "")
+        #expect(MusicInsightQuery.cleanedAlbum(" Wall ") == "Wall")
+        #expect(MusicInsightQuery.isFeaturingTag("feat. Someone"))
+        #expect(MusicInsightQuery.isFeaturingTag("ft Someone"))
+        #expect(MusicInsightQuery.isFeaturingTag("Featuring Someone"))
+        #expect(!(MusicInsightQuery.isFeaturingTag("featured artist")))
+        #expect(!(MusicInsightQuery.isFeaturingTag("album title")))
+        #expect(MusicInsightQuery.isVersionSuffix("Live"))
+        #expect(MusicInsightQuery.isVersionSuffix("feat. X"))
+        #expect(!(MusicInsightQuery.isVersionTag("20155 songs")))
+        #expect(MusicInsightQuery.searchTitle("Hey Jude - 2015 Remaster") == "Hey Jude")
+        #expect(MusicInsightQuery.searchTitle("Thriller 25th Anniversary Edition") == "Thriller")
+        #expect(MusicInsightQuery.searchTitle("Song (feat. Guest) [Live]") == "Song")
+        #expect(MusicInsightQuery.searchTitle("Café \u{2013} Mono") == "Café")
     }
 
-    func testLoadDoorGates() {
-        XCTAssertTrue(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: true))
-        XCTAssertFalse(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: false))
-        XCTAssertTrue(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: true))
-        XCTAssertFalse(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: false))
-        XCTAssertTrue(MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: true))
-        XCTAssertTrue(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: true))
-        XCTAssertFalse(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: false))
-        XCTAssertTrue(MusicInsightLoadDoor.wikipediaAlbumAcceptsSummary(albumsSame: true))
-        XCTAssertTrue(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: true))
-        XCTAssertFalse(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: false))
-        XCTAssertTrue(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: true, hasApiKeyQuery: false))
-        XCTAssertTrue(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: true))
-        XCTAssertFalse(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: false))
+    @Test func loadDoorGates() {
+        #expect(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: true))
+        #expect(!(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: false)))
+        #expect(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: true))
+        #expect(!(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: false)))
+        #expect(MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: true))
+        #expect(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: true))
+        #expect(!(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: false)))
+        #expect(MusicInsightLoadDoor.wikipediaAlbumAcceptsSummary(albumsSame: true))
+        #expect(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: true))
+        #expect(!(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: false)))
+        #expect(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: true, hasApiKeyQuery: false))
+        #expect(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: true))
+        #expect(!(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: false)))
     }
 
-    func testCreditMergeDedupesFoldedNamesAndKeepsCommas() {
+    @Test func creditMergeDedupesFoldedNamesAndKeepsCommas() {
         let lines = MusicInsightCreditMerge.lines(
             apple: [(.producer, "Crosby, Stills & Nash"), (.songwriter, "Roger Waters")],
             brainz: [(.songwriter, " roger waters "), (.songwriter, "David Gilmour"), (.vocals, " ")]
         )
-        XCTAssertEqual(lines.map(\.kind), [.songwriter, .producer])
-        XCTAssertEqual(lines.first?.names, ["Roger Waters", "David Gilmour"])
-        XCTAssertEqual(lines.last?.names, ["Crosby, Stills & Nash"])
-        XCTAssertEqual(lines.first?.line, "Songwriter \u{2014} Roger Waters, David Gilmour")
-        XCTAssertTrue(MusicInsightCreditMerge.hasWriting(lines))
-        XCTAssertFalse(MusicInsightCreditMerge.hasWriting(Array(lines.dropFirst())))
+        #expect(lines.map(\.kind) == [.songwriter, .producer])
+        #expect(lines.first?.names == ["Roger Waters", "David Gilmour"])
+        #expect(lines.last?.names == ["Crosby, Stills & Nash"])
+        #expect(lines.first?.line == "Songwriter \u{2014} Roger Waters, David Gilmour")
+        #expect(MusicInsightCreditMerge.hasWriting(lines))
+        #expect(!(MusicInsightCreditMerge.hasWriting(Array(lines.dropFirst()))))
     }
 }

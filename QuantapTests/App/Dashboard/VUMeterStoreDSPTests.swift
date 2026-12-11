@@ -1,63 +1,63 @@
 @testable import Quantap
 import SwiftUI
-import XCTest
+import Testing
 
 extension VUMeterStoreTests {
-    func testHiddenVUDotIsOffAtZeroAndSilence() {
-        XCTAssertEqual(VUHiddenDot.tone(left: 0, right: 0), .off)
-        XCTAssertEqual(VUHiddenDot.tone(left: VUMeterGPUMesh.meterSilence, right: 0), .off)
-        XCTAssertEqual(VUHiddenDot.tone(left: .nan, right: -.infinity), .off)
-        XCTAssertEqual(VUHiddenDot.tone(left: -1, right: -0.5), .off)
-        XCTAssertEqual(VUHiddenDot.tone(left: .infinity, right: 0), .off)
+    @Test func hiddenVUDotIsOffAtZeroAndSilence() {
+        #expect(VUHiddenDot.tone(left: 0, right: 0) == .off)
+        #expect(VUHiddenDot.tone(left: VUMeterGPUMesh.meterSilence, right: 0) == .off)
+        #expect(VUHiddenDot.tone(left: .nan, right: -.infinity) == .off)
+        #expect(VUHiddenDot.tone(left: -1, right: -0.5) == .off)
+        #expect(VUHiddenDot.tone(left: .infinity, right: 0) == .off)
     }
 
-    func testHiddenVUDotTakesTheMeterToneOfTheHotterChannel() {
+    @Test func hiddenVUDotTakesTheMeterToneOfTheHotterChannel() {
         let levels: [Float] = [0.0001, 0.001, 0.01, 0.1, 0.25, 0.49, 0.5, 0.51, 0.8, 0.8912, 0.8913, 0.9, 1]
         for level in levels {
             let meter = VUMeterGPUTone.tone(db: LevelMeterScale.db(from: level))
-            XCTAssertEqual(VUHiddenDot.tone(left: level, right: 0), .lit(meter), "L \(level)")
-            XCTAssertEqual(VUHiddenDot.tone(left: 0, right: level), .lit(meter), "R \(level)")
+            #expect(VUHiddenDot.tone(left: level, right: 0) == .lit(meter), "L \(level)")
+            #expect(VUHiddenDot.tone(left: 0, right: level) == .lit(meter), "R \(level)")
         }
         // −6 / −1 dBFS boundaries are the bar's own thresholds.
-        XCTAssertEqual(VUHiddenDot.tone(left: 0.1, right: 0), .lit(.green))
-        XCTAssertEqual(VUHiddenDot.tone(left: 0.6, right: 0), .lit(.orange))
-        XCTAssertEqual(VUHiddenDot.tone(left: 0.95, right: 0), .lit(.red))
-        XCTAssertEqual(VUHiddenDot.tone(left: 0.1, right: 0.95), .lit(.red))
-        XCTAssertEqual(VUHiddenDot.tone(left: 0.6, right: 0.1), .lit(.orange))
+        #expect(VUHiddenDot.tone(left: 0.1, right: 0) == .lit(.green))
+        #expect(VUHiddenDot.tone(left: 0.6, right: 0) == .lit(.orange))
+        #expect(VUHiddenDot.tone(left: 0.95, right: 0) == .lit(.red))
+        #expect(VUHiddenDot.tone(left: 0.1, right: 0.95) == .lit(.red))
+        #expect(VUHiddenDot.tone(left: 0.6, right: 0.1) == .lit(.orange))
     }
 
-    func testHiddenVUDotColourIsTheBarColour() {
-        XCTAssertEqual(VUMeterGPUTone.green.systemColor, .systemGreen)
-        XCTAssertEqual(VUMeterGPUTone.orange.systemColor, .systemOrange)
-        XCTAssertEqual(VUMeterGPUTone.red.systemColor, .systemRed)
+    @Test func hiddenVUDotColourIsTheBarColour() {
+        #expect(VUMeterGPUTone.green.systemColor == .systemGreen)
+        #expect(VUMeterGPUTone.orange.systemColor == .systemOrange)
+        #expect(VUMeterGPUTone.red.systemColor == .systemRed)
         let layer = VUHiddenDotLayer()
-        XCTAssertEqual(layer.opacity, 0)
+        #expect(layer.opacity == 0)
         layer.apply(.lit(.orange))
-        XCTAssertEqual(layer.shown, .lit(.orange))
-        XCTAssertEqual(layer.opacity, VUHiddenDot.litOpacity)
-        XCTAssertEqual(layer.backgroundColor, NSColor.systemOrange.cgColor)
+        #expect(layer.shown == .lit(.orange))
+        #expect(layer.opacity == VUHiddenDot.litOpacity)
+        #expect(layer.backgroundColor == NSColor.systemOrange.cgColor)
         layer.apply(.off)
-        XCTAssertEqual(layer.shown, .off)
-        XCTAssertEqual(layer.opacity, 0)
+        #expect(layer.shown == .off)
+        #expect(layer.opacity == 0)
     }
 
     @MainActor
-    func testHiddenVUDotShowsOnTheHiddenCardInTheMeterColour() throws {
+    @Test func hiddenVUDotShowsOnTheHiddenCardInTheMeterColour() throws {
         let session = StreamSession(preview: .streaming)
         let status = StageStatusView(session: session)
         for meterHidden in [false, true] {
             session.hopCards.hiddenStageMeters = meterHidden ? [.tap] : []
             session.hopCards.collapsedHopCards = []
-            XCTAssertEqual(status.stageMeterDot(.tap) != nil, meterHidden, "card shown: dot only while VU hidden")
+            #expect((status.stageMeterDot(.tap) != nil) == meterHidden, "card shown: dot only while VU hidden")
             session.hopCards.collapsedHopCards = [.tap]
-            XCTAssertNotNil(status.stageMeterDot(.tap), "card hidden, VU \(meterHidden ? "hidden" : "shown")")
+            #expect(status.stageMeterDot(.tap) != nil, "card hidden, VU \(meterHidden ? "hidden" : "shown")")
         }
         session.hopCards.hiddenStageMeters = []
         session.hopCards.collapsedHopCards = []
 
         for metersOn in [true, false] {
             for (level, tone) in [(Float(0), nil), (0.1, VUMeterGPUTone.green), (0.6, .orange), (0.95, .red)] {
-                XCTAssertEqual(VUHiddenDot.tone(left: level, right: 0), tone.map { .lit($0) } ?? .off)
+                #expect(VUHiddenDot.tone(left: level, right: 0) == tone.map { .lit($0) } ?? .off)
                 let card = StageCard(
                     title: "Source",
                     systemImage: DashboardSymbol.tap,
@@ -74,9 +74,9 @@ extension VUMeterStoreTests {
                 for other in VUMeterGPUTone.allCases {
                     let label = "VU \(metersOn ? "shown" : "hidden"), level \(level), \(other)"
                     if other == tone {
-                        XCTAssertGreaterThanOrEqual(counts[other, default: 0], 8, label)
+                        #expect(counts[other, default: 0] >= 8, "\(label)")
                     } else {
-                        XCTAssertEqual(counts[other, default: 0], 0, label)
+                        #expect(counts[other, default: 0] == 0, "\(label)")
                     }
                 }
             }
@@ -99,7 +99,7 @@ extension VUMeterStoreTests {
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         host.display()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         window.close()
         let targets: [(VUMeterGPUTone, NSColor)] = [
@@ -144,7 +144,7 @@ extension VUMeterStoreTests {
         quantap_vu_meter_gather_tick(&tick)
     }
 
-    func testLiveDSPLaneShowsTheDSPOutputAndClearsWhenOff() {
+    @Test func liveDSPLaneShowsTheDSPOutputAndClearsWhenOff() {
         let store = VUMeterStore()
         let rows: [(tap: Float, dsp: Float, on: Bool, want: Float)] = [
             (0.2, 0.6, true, 0.6),
@@ -165,17 +165,17 @@ extension VUMeterStoreTests {
         for row in rows {
             gatherDSPTick(store, tap: row.tap, dsp: row.dsp, dspOn: row.on)
             let frame = store.takeDisplayFrame()
-            XCTAssertEqual(frame.dsp.l, row.want, "\(row)")
-            XCTAssertEqual(frame.dsp.r, row.want, "\(row)")
+            #expect(frame.dsp.l == row.want, "\(row)")
+            #expect(frame.dsp.r == row.want, "\(row)")
             if row.tap.isFinite {
-                XCTAssertEqual(frame.tap.l, row.tap, "\(row)")
+                #expect(frame.tap.l == row.tap, "\(row)")
             }
         }
     }
 
     /// 120 Hz meter ticks read by 60 and 120 Hz displays: the DSP spike reaches both, and the
     /// ballistics (real dt) end on the same level and hold.
-    func testLiveDSPLaneBallisticsMatchAt60And120Hz() {
+    @Test func liveDSPLaneBallisticsMatchAt60And120Hz() {
         let ticks: [(tap: Float, dsp: Float)] = Array(repeating: (0.1, 0.3), count: 24)
             + [(0.1, 0.95)]
             + Array(repeating: (0.1, 0), count: 47)
@@ -198,11 +198,11 @@ extension VUMeterStoreTests {
             }
             results[displayHz] = (seen, channel)
         }
-        let slow = try? XCTUnwrap(results[60])
-        let fast = try? XCTUnwrap(results[120])
-        XCTAssertEqual(slow?.seen, 0.95)
-        XCTAssertEqual(fast?.seen, 0.95)
-        XCTAssertEqual(slow?.channel.level ?? -1, fast?.channel.level ?? 1, accuracy: 1e-3)
-        XCTAssertEqual(slow?.channel.hold ?? -1, fast?.channel.hold ?? 1, accuracy: 1e-3)
+        let slow = results[60]
+        let fast = results[120]
+        #expect(slow?.seen == 0.95)
+        #expect(fast?.seen == 0.95)
+        #expect(abs((slow?.channel.level ?? -1) - (fast?.channel.level ?? 1)) <= 1e-3)
+        #expect(abs((slow?.channel.hold ?? -1) - (fast?.channel.hold ?? 1)) <= 1e-3)
     }
 }

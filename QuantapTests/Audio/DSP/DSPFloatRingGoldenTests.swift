@@ -1,45 +1,45 @@
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Locks the DSP input ring to interleaved Float32 stereo (8 bytes/frame).
 /// Packed int32 uses the same 8-byte frame with `isFloat == false`.
-final class DSPFloatRingGoldenTests: XCTestCase {
-    func testPublicInitAllowsInteger32() {
+final class DSPFloatRingGoldenTests {
+    @Test func publicInitAllowsInteger32() {
         let packed = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 32, channels: 2)
-        XCTAssertEqual(packed.bitDepth, 32)
-        XCTAssertFalse(packed.isFloat)
-        XCTAssertEqual(packed.bytesPerFrame, 8)
+        #expect(packed.bitDepth == 32)
+        #expect(!(packed.isFloat))
+        #expect(packed.bytesPerFrame == 8)
     }
 
-    func testPublicInitStillClampsOddDepthsTo16Or24() {
-        XCTAssertEqual(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 20, channels: 2).bitDepth, 16)
-        XCTAssertEqual(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2).bitDepth, 24)
+    @Test func publicInitStillClampsOddDepthsTo16Or24() {
+        #expect(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 20, channels: 2).bitDepth == 16)
+        #expect(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2).bitDepth == 24)
     }
 
-    func testDSPIngressIsPackedInt32() {
+    @Test func dSPIngressIsPackedInt32() {
         let format = StreamFormat.dspIngress(sampleRate: 96_000)
-        XCTAssertEqual(format.bitDepth, 32)
-        XCTAssertFalse(format.isFloat)
-        XCTAssertEqual(format.channels, 2)
-        XCTAssertEqual(format.bytesPerFrame, 8)
-        XCTAssertEqual(format.sampleRate, 96_000, accuracy: 0.5)
-        XCTAssertFalse(format.matches(.dspFloat32(sampleRate: 96_000)))
+        #expect(format.bitDepth == 32)
+        #expect(!(format.isFloat))
+        #expect(format.channels == 2)
+        #expect(format.bytesPerFrame == 8)
+        #expect(abs((format.sampleRate) - 96_000) <= 0.5)
+        #expect(!(format.matches(.dspFloat32(sampleRate: 96_000))))
     }
 
-    func testDSPFloat32RingIsEightByteStereo() {
+    @Test func dSPFloat32RingIsEightByteStereo() {
         let format = StreamFormat.dspFloat32(sampleRate: StreamFormat.cdRate)
-        XCTAssertEqual(format.bitDepth, 32)
-        XCTAssertTrue(format.isFloat)
-        XCTAssertEqual(format.channels, 2)
-        XCTAssertEqual(format.bytesPerFrame, 8)
-        XCTAssertEqual(format.sampleRate, StreamFormat.cdRate, accuracy: 0.5)
-        XCTAssertFalse(format.matches(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 32, channels: 2)))
+        #expect(format.bitDepth == 32)
+        #expect(format.isFloat)
+        #expect(format.channels == 2)
+        #expect(format.bytesPerFrame == 8)
+        #expect(abs((format.sampleRate) - (StreamFormat.cdRate)) <= 0.5)
+        #expect(!(format.matches(StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 32, channels: 2))))
     }
 
-    func testPackedInt32MeterIsNotFloat() {
+    @Test func packedInt32MeterIsNotFloat() {
         let packed = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 32, channels: 2)
-        XCTAssertFalse(packed.isFloat)
+        #expect(!(packed.isFloat))
         let ring = PCMRingBuffer(capacitySeconds: 1, format: packed)
         var word = Int32(0x4000_0000).littleEndian
         var bytes = [UInt8](repeating: 0, count: 8)
@@ -51,26 +51,28 @@ final class DSPFloatRingGoldenTests: XCTestCase {
         }
         bytes.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else {
-                return XCTFail("no pointer")
+                Issue.record("no pointer")
+                return
             }
             ring.write(bytes: base, length: 8)
         }
         let peaks = ring.takeIngestPeaks()
-        XCTAssertEqual(peaks.peakL, 0.5, accuracy: 0.001)
-        XCTAssertEqual(peaks.peakR, 0, accuracy: 0.001)
-        XCTAssertLessThan(peaks.peakL, 1.5, "float decode of 0x40000000 is 2.0")
+        #expect(abs((peaks.peakL) - 0.5) <= 0.001)
+        #expect(abs((peaks.peakR) - 0) <= 0.001)
+        #expect(peaks.peakL < 1.5, "float decode of 0x40000000 is 2.0")
     }
 
-    func testFloat32StereoRoundTripIsNotSixByteAligned() {
+    @Test func float32StereoRoundTripIsNotSixByteAligned() {
         let ring = PCMRingBuffer(capacitySeconds: 1, format: .dspFloat32(sampleRate: StreamFormat.cdRate))
-        XCTAssertEqual(ring.format.bytesPerFrame, 8)
+        #expect(ring.format.bytesPerFrame == 8)
 
         let frames: [Float] = [0.5, -0.25, 1.0, 0.125]
         let byteCount = frames.count * MemoryLayout<Float>.size
-        XCTAssertEqual(byteCount, 16)
+        #expect(byteCount == 16)
         frames.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else {
-                return XCTFail("no pointer")
+                Issue.record("no pointer")
+                return
             }
             ring.write(bytes: base, length: byteCount, peakL: 1, peakR: 0.25)
         }
@@ -80,14 +82,14 @@ final class DSPFloatRingGoldenTests: XCTestCase {
             guard let base = dest.baseAddress else { return 0 }
             return ring.read(into: base, maxLength: byteCount)
         }
-        XCTAssertEqual(read, 16, "6-byte 24-bit stride would drop or split float frames")
-        XCTAssertEqual(out[0], 0.5, accuracy: 1e-7)
-        XCTAssertEqual(out[1], -0.25, accuracy: 1e-7)
-        XCTAssertEqual(out[2], 1.0, accuracy: 1e-7)
-        XCTAssertEqual(out[3], 0.125, accuracy: 1e-7)
+        #expect(read == 16, "6-byte 24-bit stride would drop or split float frames")
+        #expect(abs(out[0] - 0.5) <= 1e-7)
+        #expect(abs(out[1] - -0.25) <= 1e-7)
+        #expect(abs(out[2] - 1.0) <= 1e-7)
+        #expect(abs(out[3] - 0.125) <= 1e-7)
     }
 
-    func testParkWritesDoNotCountOverflowWithoutConsumer() {
+    @Test func parkWritesDoNotCountOverflowWithoutConsumer() {
         let ring = PCMRingBuffer(capacitySeconds: 0.05, format: .dspFloat32(sampleRate: StreamFormat.cdRate))
         ring.setMode(.hold)
         let frames = [Float](repeating: 0.1, count: 2_048)
@@ -97,13 +99,13 @@ final class DSPFloatRingGoldenTests: XCTestCase {
                 ring.write(bytes: raw.baseAddress!, length: bytes, peakL: 0.1, peakR: 0.1)
             }
         }
-        XCTAssertGreaterThan(ring.overflowDropCount, 0)
+        #expect(ring.overflowDropCount > 0)
         ring.clearOverflowCount()
-        XCTAssertEqual(ring.overflowDropCount, 0)
+        #expect(ring.overflowDropCount == 0)
         frames.withUnsafeBytes { raw in
             ring.write(bytes: raw.baseAddress!, length: bytes, peakL: 0.1, peakR: 0.1, countOverflow: false)
         }
-        XCTAssertEqual(ring.overflowDropCount, 0)
+        #expect(ring.overflowDropCount == 0)
     }
 }
 

@@ -14,12 +14,12 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import sys
 import tempfile
 from pathlib import Path
 
-from gate_lib import ROOT, rel_posix, run_gate_main
+from gate_lib import ROOT, run_gate_main
+
 AUDIO = ROOT / "Quantap" / "Audio"
 
 BANNED = "NSLock"

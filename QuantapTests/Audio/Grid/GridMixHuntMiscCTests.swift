@@ -1,13 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension GridMixHuntTests {
-    override func tearDown() {
-        IOProcAllowance.reset()
-        _ = GridHuntOrder.apply(preset: .production, custom: GridHuntOrder.productionRates)
-        super.tearDown()
-    }
-
     var gridFull: Int {
         AudioFormatAnalyzer.confirmWindows
     }
@@ -120,23 +114,19 @@ extension GridMixHuntTests {
         }
     }
 
-    func testOnOffGridUserModelMapsToLegacyFSM() {
+    @Test func onOffGridUserModelMapsToLegacyFSM() {
         quantap_grid_hunt_reset_order()
         for phase in [GridMixHuntState.idle, .hunting, .held] {
-            XCTAssertFalse(GridSession.ownsLockRate(phase), "\(phase) = off → hunt")
+            #expect(!(GridSession.ownsLockRate(phase)), "\(phase) = off → hunt")
         }
         for phase in [GridMixHuntState.playing, .handingOff] {
-            XCTAssertTrue(GridSession.ownsLockRate(phase), "\(phase) = on → no hunt")
+            #expect(GridSession.ownsLockRate(phase), "\(phase) = on → no hunt")
         }
-        XCTAssertEqual(GridSession.startHz(dbHz: nil), GridSession.huntOrderFirstHz, "off parks at gHuntOrder[0]")
-        XCTAssertEqual(
-            GridSession.parkSkip(.playing, park: 96_000, locked: 96_000, cand: 96_000, mix: 96_000, armed: false),
-            .preserveLock,
-            "on straight-in skips hunt park"
-        )
+        #expect(GridSession.startHz(dbHz: nil) == GridSession.huntOrderFirstHz, "off parks at gHuntOrder[0]")
+        #expect(GridSession.parkSkip(.playing, park: 96_000, locked: 96_000, cand: 96_000, mix: 96_000, armed: false) == .preserveLock, "on straight-in skips hunt park")
     }
 
-    func testScrubProvingMapsToProvingSameRate() {
+    @Test func scrubProvingMapsToProvingSameRate() {
         var snap = TapHopChromeSnapshot(
             huntCadence: .inactive,
             streaming: true,
@@ -147,12 +137,12 @@ extension GridMixHuntTests {
             slidingBuilding: false,
             scrubProving: true
         )
-        XCTAssertEqual(MixHuntChrome.sourcePlaybackGate(snap), .provingSameRate)
+        #expect(MixHuntChrome.sourcePlaybackGate(snap) == .provingSameRate)
         snap.scrubProving = false
-        XCTAssertNil(MixHuntChrome.sourcePlaybackGate(snap))
+        #expect(MixHuntChrome.sourcePlaybackGate(snap) == nil)
     }
 
-    func testGridOffMusicLiveMapsToReclockingWhenUnlocked() {
+    @Test func gridOffMusicLiveMapsToReclockingWhenUnlocked() {
         let snap = TapHopChromeSnapshot(
             huntCadence: MixHuntCadenceSnapshot(
                 huntActive: true,
@@ -166,10 +156,10 @@ extension GridMixHuntTests {
             slidingOff: true,
             slidingBuilding: false
         )
-        XCTAssertEqual(MixHuntChrome.sourcePlaybackGate(snap), .reclocking)
+        #expect(MixHuntChrome.sourcePlaybackGate(snap) == .reclocking)
     }
 
-    func testQueen44100At176400StepsAfterDyadicCheck() {
+    @Test func queen44100At176400StepsAfterDyadicCheck() {
         withGridHunt { hunt in
             let startNs: UInt64 = 179_000_000_000
             let tried = quantap_grid_hunt_mask_insert(0, 96_000)
@@ -185,27 +175,27 @@ extension GridMixHuntTests {
                 sensors.cadenceSeq = seq
                 sensors.nowNs = startNs + UInt64(n) * 40_000_000
                 d = quantap_grid_hunt_on_window(hunt, sensors)
-                XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "window \(n)")
-                XCTAssertEqual(d.mayPlay, 0)
+                #expect(d.action == Int32(quantapGridHuntActionWait), "window \(n)")
+                #expect(d.mayPlay == 0)
             }
             seq += 1
             sensors.cadenceSeq = seq
             sensors.nowNs = startNs + UInt64(proveNeed) * 40_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "176.4 not dyadic → Step")
-            XCTAssertEqual(d.apply, 1)
-            XCTAssertEqual(d.mayPlay, 0)
-            XCTAssertEqual(d.nextHz, 192_000, accuracy: 0.5, "untried upward before wrap")
+            #expect(d.action == Int32(quantapGridHuntActionStep), "176.4 not dyadic → Step")
+            #expect(d.apply == 1)
+            #expect(d.mayPlay == 0)
+            #expect(abs((d.nextHz) - 192_000) <= 0.5, "untried upward before wrap")
         }
     }
 
-    func testHuntingMusicIOZeroCadenceReadyThenLiveSteps() {
+    @Test func huntingMusicIOZeroCadenceReadyThenLiveSteps() {
         withGridHunt { hunt in
             let startNs: UInt64 = 183_000_000_000
             let tried = quantap_grid_hunt_mask_insert(0, 176_400)
             quantap_grid_hunt_arm(hunt, Int32(quantapGridHuntStateHunting), 192_000, 192_000, tried, startNs, 0, 24)
             var seq = driveCadenceTightSettle(hunt: hunt, hz: 192_000, packBits: 24, startNs: startNs, musicIO: 0)
-            XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1, "cad at cand + musicIO=0 must still settle while hunting")
+            #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "cad at cand + musicIO=0 must still settle while hunting")
             let proveNeed = Int(quantap_grid_ioproc_count(192_000, Int32(quantapIOProcDialHuntWait)))
             var sensors = huntingArmedSensors(
                 measuredHz: 192_000,
@@ -229,7 +219,7 @@ extension GridMixHuntTests {
                 nsStep: 30_000_000,
                 message: { "post-settle musicIO=0 Wait \($0) (no Step)" }
             )
-            XCTAssertEqual(quantap_grid_hunt_cadence_ready(hunt), 1, "musicIO=0 Wait must keep settle open")
+            #expect(quantap_grid_hunt_cadence_ready(hunt) == 1, "musicIO=0 Wait must keep settle open")
             sensors.musicIO = 1
             quantapFillOffPin(&sensors)
             let liveNeed = Int(quantap_grid_ioproc_count(192_000, Int32(quantapIOProcDialHuntWait)))
@@ -238,211 +228,152 @@ extension GridMixHuntTests {
                 sensors.cadenceSeq = seq
                 sensors.nowNs = startNs + UInt64(proveNeed + n) * 30_000_000
                 d = quantap_grid_hunt_on_window(hunt, sensors)
-                XCTAssertEqual(d.action, Int32(quantapGridHuntActionWait), "live prove Wait \(n)/\(liveNeed)")
-                XCTAssertEqual(d.mayPlay, 0)
-                XCTAssertEqual(d.apply, 0)
+                #expect(d.action == Int32(quantapGridHuntActionWait), "live prove Wait \(n)/\(liveNeed)")
+                #expect(d.mayPlay == 0)
+                #expect(d.apply == 0)
             }
             seq += 1
             sensors.cadenceSeq = seq
             sensors.nowNs = startNs + UInt64(liveNeed * 2) * 30_000_000
             d = quantap_grid_hunt_on_window(hunt, sensors)
-            XCTAssertEqual(d.action, Int32(quantapGridHuntActionStep), "live off IOProcs after the hunt-wait → Step")
-            XCTAssertEqual(d.apply, 1)
-            XCTAssertEqual(d.mayPlay, 0)
-            XCTAssertEqual(d.nextHz, 96_000, accuracy: 0.5)
+            #expect(d.action == Int32(quantapGridHuntActionStep), "live off IOProcs after the hunt-wait → Step")
+            #expect(d.apply == 1)
+            #expect(d.mayPlay == 0)
+            #expect(abs((d.nextHz) - 96_000) <= 0.5)
         }
     }
 }
 
 extension GridMixHuntTests {
-    func testMixHuntPackGateMatchesHzAndDepth() {
-        XCTAssertTrue(quantap_mix_hunt_pack_matches(96_000, Int32(24), 96_000, Int32(24)) != 0)
-        XCTAssertTrue(quantap_mix_hunt_pack_matches(StreamFormat.cdRate, Int32(16), StreamFormat.cdRate, Int32(16)) != 0)
-        XCTAssertFalse(
-            quantap_mix_hunt_pack_matches(StreamFormat.cdRate, Int32(24), 96_000, Int32(24)) != 0,
-            "field #116: pack rate lag"
-        )
-        XCTAssertFalse(quantap_mix_hunt_pack_matches(96_000, Int32(24), StreamFormat.cdRate, Int32(16)) != 0)
-        XCTAssertFalse(quantap_mix_hunt_pack_matches(96_000, Int32(16), 96_000, Int32(24)) != 0, "depth lag holds restamp")
-        XCTAssertFalse(quantap_mix_hunt_pack_matches(0, Int32(24), 96_000, Int32(24)) != 0)
-        XCTAssertFalse(quantap_mix_hunt_pack_matches(7_999, Int32(24), 96_000, Int32(24)) != 0)
-        XCTAssertEqual(Int(quantap_mix_hunt_pack_grid_bits(Int32(32))), 24)
-        XCTAssertEqual(Int(quantap_mix_hunt_pack_grid_bits(Int32(24))), 24)
-        XCTAssertEqual(Int(quantap_mix_hunt_pack_grid_bits(Int32(16))), 16)
-        XCTAssertEqual(Int(quantap_mix_hunt_pack_grid_bits(Int32(8))), 0)
-        XCTAssertEqual(
-            quantap_mix_hunt_pack_live_hz(96_000, StreamFormat.cdRate, 176_400, true ? 1 : 0),
-            96_000,
-            accuracy: 0.5,
-            "hunt vote pack wins over ingress / egress / requested stamp"
-        )
-        XCTAssertEqual(
-            quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, 176_400, true ? 1 : 0),
-            StreamFormat.cdRate,
-            accuracy: 0.5,
-            "DSP-on without hunt pack uses Mix ingress, not Mix×L egress"
-        )
-        XCTAssertEqual(
-            quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, StreamFormat.cdRate, false ? 1 : 0),
-            StreamFormat.cdRate,
-            accuracy: 0.5
-        )
-        XCTAssertEqual(quantap_mix_hunt_pack_live_hz(0, 0, StreamFormat.dvdRate, true ? 1 : 0), StreamFormat.dvdRate, accuracy: 0.5)
-        XCTAssertEqual(
-            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-                tapCadenceMatches: true,
-                cadenceLost: false,
-                measuredHz: 96_000
-            ), packMatch: false),
-            .holdMuted,
-            "cadence match + pack lag must not USB restamp"
-        )
-        XCTAssertEqual(
-            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-                tapCadenceMatches: true,
-                cadenceLost: false,
-                measuredHz: 96_000
-            ), pipeMatch: false, dacRendering: false, silent: true),
-            .restampOutput
-        )
+    @Test func mixHuntPackGateMatchesHzAndDepth() {
+        #expect(quantap_mix_hunt_pack_matches(96_000, Int32(24), 96_000, Int32(24)) != 0)
+        #expect(quantap_mix_hunt_pack_matches(StreamFormat.cdRate, Int32(16), StreamFormat.cdRate, Int32(16)) != 0)
+        #expect(!(quantap_mix_hunt_pack_matches(StreamFormat.cdRate, Int32(24), 96_000, Int32(24)) != 0), "field #116: pack rate lag")
+        #expect(!(quantap_mix_hunt_pack_matches(96_000, Int32(24), StreamFormat.cdRate, Int32(16)) != 0))
+        #expect(!(quantap_mix_hunt_pack_matches(96_000, Int32(16), 96_000, Int32(24)) != 0), "depth lag holds restamp")
+        #expect(!(quantap_mix_hunt_pack_matches(0, Int32(24), 96_000, Int32(24)) != 0))
+        #expect(!(quantap_mix_hunt_pack_matches(7_999, Int32(24), 96_000, Int32(24)) != 0))
+        #expect(Int(quantap_mix_hunt_pack_grid_bits(Int32(32))) == 24)
+        #expect(Int(quantap_mix_hunt_pack_grid_bits(Int32(24))) == 24)
+        #expect(Int(quantap_mix_hunt_pack_grid_bits(Int32(16))) == 16)
+        #expect(Int(quantap_mix_hunt_pack_grid_bits(Int32(8))) == 0)
+        #expect(abs(quantap_mix_hunt_pack_live_hz(96_000, StreamFormat.cdRate, 176_400, true ? 1 : 0) - 96_000) <= 0.5, "hunt vote pack wins over ingress / egress / requested stamp")
+        #expect(abs(quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, 176_400, true ? 1 : 0) - (StreamFormat.cdRate)) <= 0.5, "DSP-on without hunt pack uses Mix ingress, not Mix×L egress")
+        #expect(abs(quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, StreamFormat.cdRate, false ? 1 : 0) - (StreamFormat.cdRate)) <= 0.5)
+        #expect(abs(quantap_mix_hunt_pack_live_hz(0, 0, StreamFormat.dvdRate, true ? 1 : 0) - (StreamFormat.dvdRate)) <= 0.5)
+        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
+            tapCadenceMatches: true,
+            cadenceLost: false,
+            measuredHz: 96_000
+        ), packMatch: false) == .holdMuted, "cadence match + pack lag must not USB restamp")
+        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
+            tapCadenceMatches: true,
+            cadenceLost: false,
+            measuredHz: 96_000
+        ), pipeMatch: false, dacRendering: false, silent: true) == .restampOutput)
     }
 
-    func testResumeFromHeldNeedsDeliveringTap() {
+    @Test func resumeFromHeldNeedsDeliveringTap() {
         let alive = TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false)
         let lost = TapCadenceSnapshot(measuredHz: 0, lost: true)
-        XCTAssertTrue(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: alive, silent: false))
-        XCTAssertFalse(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: alive, silent: true))
-        XCTAssertFalse(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: lost, silent: false))
+        #expect(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: alive, silent: false))
+        #expect(!(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: alive, silent: true)))
+        #expect(!(GridMixHunt.shouldResumeFromHeld(state: .held, cadence: lost, silent: false)))
         for state in [GridMixHuntState.idle, .hunting, .playing] {
-            XCTAssertFalse(GridMixHunt.shouldResumeFromHeld(state: state, cadence: alive, silent: false), "\(state)")
+            #expect(!(GridMixHunt.shouldResumeFromHeld(state: state, cadence: alive, silent: false)), "\(state)")
         }
     }
 
-    func testMayLockRequiresSlidingOnDepthAndAbsorb() {
+    @Test func mayLockRequiresSlidingOnDepthAndAbsorb() {
         let alive = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false)
         let lost = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: true)
         let wrong = TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false)
 
-        XCTAssertTrue(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 16
-            )
-        )
-        XCTAssertTrue(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 24
-            )
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: lost,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 16
-            )
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: wrong,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 16
-            ),
-            "wrongHz must not lock — wait for cadence on candidate"
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: wrong,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: false,
-                depthFoldedBits: 16
-            ),
-            "wrongHz without absorb must not lock"
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: true,
-                silent: true,
-                gridMayAbsorb: true,
-                depthFoldedBits: 16
-            )
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: false,
-                depthFoldedBits: 16
-            ),
-            "Start-hog park must not lock"
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: false,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 24
-            ),
-            "slidingOff must not lock"
-        )
-        XCTAssertFalse(
-            GridMixHunt.mayPlay(
-                candidateHz: StreamFormat.cdRate,
-                cadence: alive,
-                slidingOn: true,
-                silent: false,
-                gridMayAbsorb: true,
-                depthFoldedBits: 0
-            ),
-            "unresolved depth must not lock"
-        )
+        #expect(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 16
+        ))
+        #expect(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 24
+        ))
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: lost,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 16
+        )))
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: wrong,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 16
+        )), "wrongHz must not lock — wait for cadence on candidate")
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: wrong,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: false,
+            depthFoldedBits: 16
+        )), "wrongHz without absorb must not lock")
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: true,
+            silent: true,
+            gridMayAbsorb: true,
+            depthFoldedBits: 16
+        )))
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: false,
+            depthFoldedBits: 16
+        )), "Start-hog park must not lock")
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: false,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 24
+        )), "slidingOff must not lock")
+        #expect(!(GridMixHunt.mayPlay(
+            candidateHz: StreamFormat.cdRate,
+            cadence: alive,
+            slidingOn: true,
+            silent: false,
+            gridMayAbsorb: true,
+            depthFoldedBits: 0
+        )), "unresolved depth must not lock")
     }
 
-    func testHuntMayAbsorbSettleVsHogAndLeftoverPack() {
+    @Test func huntMayAbsorbSettleVsHogAndLeftoverPack() {
         let atCand = TapCadenceSnapshot(measuredHz: 96_000, lost: false)
         let stale88 = TapCadenceSnapshot(measuredHz: 88_200, lost: false)
         let leftover44 = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false)
         let hog48 = TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false)
         let lost = TapCadenceSnapshot(measuredHz: 88_200, lost: true)
-        XCTAssertTrue(
-            GridSession.huntMayAbsorb(cadence: atCand, candidateHz: 96_000, packHz: StreamFormat.cdRate),
-            "cadence at candidate absorbs"
-        )
-        XCTAssertTrue(
-            GridSession.huntMayAbsorb(cadence: stale88, candidateHz: 96_000, packHz: StreamFormat.cdRate),
-            "pack-lag settle: measured matches neither → early grid vote"
-        )
-        XCTAssertFalse(
-            GridSession.huntMayAbsorb(cadence: leftover44, candidateHz: 96_000, packHz: StreamFormat.cdRate),
-            "leftover TAP at old pack Hz is mute/drop — not hunt settle absorb"
-        )
-        XCTAssertFalse(
-            GridSession.huntMayAbsorb(cadence: hog48, candidateHz: StreamFormat.cdRate, packHz: StreamFormat.cdRate),
-            "Start-hog pack==cand must not settle-absorb wrongHz"
-        )
-        XCTAssertFalse(GridSession.huntMayAbsorb(cadence: lost, candidateHz: 96_000, packHz: StreamFormat.cdRate))
+        #expect(GridSession.huntMayAbsorb(cadence: atCand, candidateHz: 96_000, packHz: StreamFormat.cdRate), "cadence at candidate absorbs")
+        #expect(GridSession.huntMayAbsorb(cadence: stale88, candidateHz: 96_000, packHz: StreamFormat.cdRate), "pack-lag settle: measured matches neither → early grid vote")
+        #expect(!(GridSession.huntMayAbsorb(cadence: leftover44, candidateHz: 96_000, packHz: StreamFormat.cdRate)), "leftover TAP at old pack Hz is mute/drop — not hunt settle absorb")
+        #expect(!(GridSession.huntMayAbsorb(cadence: hog48, candidateHz: StreamFormat.cdRate, packHz: StreamFormat.cdRate)), "Start-hog pack==cand must not settle-absorb wrongHz")
+        #expect(!(GridSession.huntMayAbsorb(cadence: lost, candidateHz: 96_000, packHz: StreamFormat.cdRate)))
         // Walk matrix: settle absorb only when pack lags and measured ≠ pack|cand.
         for cand in GridSession.huntRates {
             for pack in GridSession.huntRates {
@@ -453,20 +384,20 @@ extension GridMixHuntTests {
                     let atP = quantap_tap_pack_cadence_allows(measured, pack, 0) != 0
                     let packLag = abs(pack - cand) >= 1
                     if atC {
-                        XCTAssertTrue(want, "atCand pack=\(pack) cand=\(cand) m=\(measured)")
+                        #expect(want, "atCand pack=\(pack) cand=\(cand) m=\(measured)")
                     } else if packLag, !atP {
-                        XCTAssertTrue(want, "settle pack=\(pack) cand=\(cand) m=\(measured)")
+                        #expect(want, "settle pack=\(pack) cand=\(cand) m=\(measured)")
                     } else {
-                        XCTAssertFalse(want, "no-absorb pack=\(pack) cand=\(cand) m=\(measured)")
+                        #expect(!want, "no-absorb pack=\(pack) cand=\(cand) m=\(measured)")
                     }
                 }
             }
         }
     }
 
-    func testRehuntOnDrop() {
-        XCTAssertTrue(huntShouldRehunt(state: .playing, packProvesWrong: true))
-        XCTAssertFalse(huntShouldRehunt(state: .playing, packProvesWrong: false), "cadence match is not a rehunt; only a grid drop is")
-        XCTAssertFalse(huntShouldRehunt(state: .hunting, packProvesWrong: true))
+    @Test func rehuntOnDrop() {
+        #expect(huntShouldRehunt(state: .playing, packProvesWrong: true))
+        #expect(!huntShouldRehunt(state: .playing, packProvesWrong: false), "cadence match is not a rehunt; only a grid drop is")
+        #expect(!huntShouldRehunt(state: .hunting, packProvesWrong: true))
     }
 }

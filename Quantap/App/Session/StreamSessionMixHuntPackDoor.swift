@@ -1,5 +1,16 @@
 import Foundation
 
+let quantapMixHALListenerTrampoline: @convention(c) (UnsafeMutableRawPointer?, Double) -> Void = { ctx, hz in
+    guard let ctx else { return }
+    let token = UInt(bitPattern: ctx)
+    Task { @MainActor in
+        guard let session = CBridgeTokenRegistry.lookup(token, as: StreamSession.self) else { return }
+        if hz >= StreamFormat.minRate {
+            session.devices.loopbackSampleRate = hz
+        }
+    }
+}
+
 extension StreamSession {
     var gridHuntParkJobInFlight: Bool {
         get { quantap_hunt_pack_park_live_in_flight() != 0 }
@@ -55,16 +66,7 @@ extension StreamSession {
         _ = quantap_mix_hal_listener_install(
             loopback,
             loop,
-            { ctx, hz in
-                guard let ctx else { return }
-                let token = UInt(bitPattern: ctx)
-                Task { @MainActor in
-                    guard let session = CBridgeTokenRegistry.lookup(token, as: StreamSession.self) else { return }
-                    if hz >= StreamFormat.minRate {
-                        session.devices.loopbackSampleRate = hz
-                    }
-                }
-            },
+            quantapMixHALListenerTrampoline,
             hostPipeCommitCtx()
         )
     }

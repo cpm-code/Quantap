@@ -36,6 +36,7 @@ extension SessionAnalyserModel {
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let session = self?.session else { return }
+                if NSApp.isHidden, !session.isStreaming { return }
                 session.analyser.syncMeterPump()
                 session.analyser.logDACStatus()
                 if LiveScroll.allowsLayout {

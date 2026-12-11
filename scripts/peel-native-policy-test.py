@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Split an over-cap NativeTests *PolicyTests.cpp into two TUs at mid test list."""
 from __future__ import annotations
+
 import argparse
 import re
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 def split_file(path: Path, suffix: str) -> tuple[Path, str, str] | None:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
-    runner_m = re.search(r"^int (run\w+)\(\)", text, re.M)
+    runner_m = re.search(r"^int (run\w+)\(\)", text, re.MULTILINE)
     if not runner_m:
         return None
     runner = runner_m.group(1)
@@ -32,14 +34,14 @@ def split_file(path: Path, suffix: str) -> tuple[Path, str, str] | None:
     header = "\n".join(lines[:ns_start])
     test_lines = lines[ns_start + 1 : ns_end]
     body = "\n".join(test_lines)
-    test_names = re.findall(r"^void (test\w+)\(\)", body, re.M)
+    test_names = re.findall(r"^void (test\w+)\(\)", body, re.MULTILINE)
     if not test_names:
         return None
     first_set = set(first_calls)
     second_set = set(second_calls)
     def extract_tests(names: set[str]) -> str:
         chunks: list[str] = []
-        for m in re.finditer(r"^void (test\w+)\(\) \{\n", body, re.M):
+        for m in re.finditer(r"^void (test\w+)\(\) \{\n", body, re.MULTILINE):
             name = m.group(1)
             if name not in names:
                 continue
@@ -67,13 +69,6 @@ def split_file(path: Path, suffix: str) -> tuple[Path, str, str] | None:
     )
     stem = path.stem
     peer = path.with_name(f"{stem}{suffix}.cpp")
-    part_a_file = (
-        header
-        + "\n\nnamespace {\n\n"
-        + part_a
-        + "\n\n} // namespace\n\n"
-        + runner_a
-    )
     part_b_file = header + "\n\nnamespace {\n\n" + part_b + "\n\n} // namespace\n\n" + runner_b
     path.write_text(
         header

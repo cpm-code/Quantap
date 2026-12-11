@@ -41,12 +41,12 @@ bool ControlLoop::isLoopThread() const {
 
 ControlLoop::ControlLoop(Mode mode, HALPort& hal, Clock& clock, int32_t threadPolicy)
     : mMode(mode),
+      mThreadPolicy(threadPolicy == quantapControlThreadUserInteractive ? ThreadPolicy::kUserInteractive
+                                                                        : ThreadPolicy::kSoftRT),
       mHAL(hal),
       mClock(clock),
       mMixClock(hal, clock),
-      mDAC(hal, clock),
-      mThreadPolicy(threadPolicy == quantapControlThreadUserInteractive ? ThreadPolicy::kUserInteractive
-                                                                        : ThreadPolicy::kSoftRT) {
+      mDAC(hal, clock) {
     mMixClock.setSystemOutputRoute(&mDAC.systemOutput());
     mDAC.setServiceWake([](void* ctx) { static_cast<ControlLoop*>(ctx)->wake(); }, this);
     mWake = dispatch_semaphore_create(0);

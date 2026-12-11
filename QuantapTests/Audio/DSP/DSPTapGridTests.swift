@@ -1,15 +1,15 @@
 import Accelerate
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Source-rate widen into the live pipeline: on-grid recover matches DSP-off pack;
 /// off-grid / faded 16-bit keeps CATap float.
-final class DSPTapGridTests: XCTestCase {
+struct DSPTapGridTests {
     let frames = 64
     let taps = DSPSincKernel.TapLength.allowed[0]
 
-    func testIdentifiedHoldsInt24RecoverAcross16And24Votes() {
+    @Test func identifiedHoldsInt24RecoverAcross16And24Votes() {
         let confirms = [Int.min, -1, 0, 1, 5, 6, 7, Int.max]
         let flags = [false, true]
         var seenGrid: Set<DSPTapGrid> = []
@@ -32,13 +32,9 @@ final class DSPTapGridTests: XCTestCase {
                             } else {
                                 .float32
                             }
-                            XCTAssertEqual(
-                                grid,
-                                wantGrid,
-                                "silent=\(silent) mod=\(modified) gridConfirm=\(gridConfirm) 16=\(isInt16) 24=\(isInt24)"
-                            )
-                            XCTAssertEqual(handoff.grid, wantGrid)
-                            XCTAssertEqual(handoff.ingest, wantIngest)
+                            #expect(grid == wantGrid, "silent=\(silent) mod=\(modified) gridConfirm=\(gridConfirm) 16=\(isInt16) 24=\(isInt24)")
+                            #expect(handoff.grid == wantGrid)
+                            #expect(handoff.ingest == wantIngest)
                             seenGrid.insert(wantGrid)
                             seenHandoff.insert("\(handoff.ingest)-\(handoff.grid)")
                         }
@@ -46,60 +42,37 @@ final class DSPTapGridTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(seenGrid, [.float, .int24])
-        XCTAssertEqual(
-            TapHandoff.identified(
-                modified: false, isInt16: true, isInt24: false
-            ),
-            TapHandoff(ingestCode: Int32(quantapHopWidthInt16), gridCode: Int32(DSPTapGrid.int24.rawValue)),
-            "INT16 chrome, INT24 DSP recover — 16→24 must not snap grid"
-        )
-        XCTAssertEqual(TapHandoff.identified(modified: false, isInt16: false, isInt24: true), .int24)
-        XCTAssertEqual(
-            TapHandoff.identified(
-                modified: false, isInt16: true, isInt24: false
-            ).grid,
-            .int24,
-            "track-gap zeros keep INT24 recover"
-        )
-        XCTAssertEqual(
-            TapHandoff.identified(
-                modified: true, isInt16: false, isInt24: true
-            ),
-            TapHandoff(ingestCode: Int32(quantapHopWidthFloat32), gridCode: Int32(DSPTapGrid.int24.rawValue)),
-            "join mess is float chrome, leftover INT24 recover"
-        )
-        XCTAssertEqual(TapHandoff.identified(modified: true, isInt16: true, isInt24: true).grid, .int24)
-        XCTAssertEqual(
-            TapHandoff.identified(
-                modified: true, isInt16: false, isInt24: false
-            ),
-            TapHandoff(ingestCode: Int32(quantapHopWidthFloat32), gridCode: Int32(DSPTapGrid.int24.rawValue)),
-            "join mess without leftover 16/24 flags still holds INT24 recover"
-        )
-        XCTAssertEqual(
-            TapHandoff.identified(
-                modified: false, isInt16: false, isInt24: false
-            ),
-            .catap,
-            "unknown before the first on-grid window stays float"
-        )
-        XCTAssertEqual(DSPTapGrid.float.hopWidth, .float32)
-        XCTAssertEqual(DSPTapGrid.int16.hopWidth, .int16)
-        XCTAssertEqual(DSPTapGrid.int24.hopWidth, .int24)
-        XCTAssertEqual(
-            HopWidth.tapIdentified(modified: false, nativeBits: 16),
-            TapHandoff.identified(
-                modified: false, isInt16: true, isInt24: false
-            ).ingest
-        )
-        XCTAssertFalse(seenHandoff.isEmpty)
-        XCTAssertEqual(DSPTapGrid.allCases.count, 3)
-        XCTAssertEqual(Set(DSPTapGrid.allCases), [.float, .int16, .int24])
+        #expect(seenGrid == [.float, .int24])
+        #expect(TapHandoff.identified(
+            modified: false, isInt16: true, isInt24: false
+        ) == TapHandoff(ingestCode: Int32(quantapHopWidthInt16), gridCode: Int32(DSPTapGrid.int24.rawValue)), "INT16 chrome, INT24 DSP recover — 16→24 must not snap grid")
+        #expect(TapHandoff.identified(modified: false, isInt16: false, isInt24: true) == .int24)
+        #expect(TapHandoff.identified(
+            modified: false, isInt16: true, isInt24: false
+        ).grid == .int24, "track-gap zeros keep INT24 recover")
+        #expect(TapHandoff.identified(
+            modified: true, isInt16: false, isInt24: true
+        ) == TapHandoff(ingestCode: Int32(quantapHopWidthFloat32), gridCode: Int32(DSPTapGrid.int24.rawValue)), "join mess is float chrome, leftover INT24 recover")
+        #expect(TapHandoff.identified(modified: true, isInt16: true, isInt24: true).grid == .int24)
+        #expect(TapHandoff.identified(
+            modified: true, isInt16: false, isInt24: false
+        ) == TapHandoff(ingestCode: Int32(quantapHopWidthFloat32), gridCode: Int32(DSPTapGrid.int24.rawValue)), "join mess without leftover 16/24 flags still holds INT24 recover")
+        #expect(TapHandoff.identified(
+            modified: false, isInt16: false, isInt24: false
+        ) == .catap, "unknown before the first on-grid window stays float")
+        #expect(DSPTapGrid.float.hopWidth == .float32)
+        #expect(DSPTapGrid.int16.hopWidth == .int16)
+        #expect(DSPTapGrid.int24.hopWidth == .int24)
+        #expect(HopWidth.tapIdentified(modified: false, nativeBits: 16) == TapHandoff.identified(
+            modified: false, isInt16: true, isInt24: false
+        ).ingest)
+        #expect(!(seenHandoff.isEmpty))
+        #expect(DSPTapGrid.allCases.count == 3)
+        #expect(Set(DSPTapGrid.allCases) == [.float, .int16, .int24])
     }
 
-    func testFloatGridPackedMatchesDefaultWiden() {
-        guard let pipe = makePipe() else { return XCTFail("pipeline") }
+    @Test func floatGridPackedMatchesDefaultWiden() {
+        guard let pipe = makePipe() else { Issue.record("pipeline"); return }
         var src = [Float](repeating: 0, count: frames * 2)
         for i in 0..<frames {
             let s = Float(0.2 * sin(2.0 * Double.pi * Double(i) / Double(frames)))
@@ -113,17 +86,17 @@ final class DSPTapGridTests: XCTestCase {
                 _ = pipe.processInterleavedFloat32(p.baseAddress!, packed24: da.baseAddress!)
             }
         }
-        guard let pipeB = makePipe() else { return XCTFail("pipeline B") }
+        guard let pipeB = makePipe() else { Issue.record("pipeline B"); return }
         src.withUnsafeBufferPointer { p in
             b.withUnsafeMutableBufferPointer { db in
                 _ = pipeB.processInterleavedFloat32(p.baseAddress!, packed24: db.baseAddress!, grid: .float)
             }
         }
-        XCTAssertEqual(a, b)
+        #expect(a == b)
     }
 
-    func testInt16SnapRemovesNoiseAndIdentityToneTapMatchesGrid() {
-        guard let pipe = makePipe() else { return XCTFail("pipeline") }
+    @Test func int16SnapRemovesNoiseAndIdentityToneTapMatchesGrid() {
+        guard let pipe = makePipe() else { Issue.record("pipeline"); return }
         let word: Int16 = 12_345
         let clean = TapProbeFixtures.floatFromI16(word)
         var src = [Float](repeating: 0, count: frames * 2)
@@ -136,8 +109,8 @@ final class DSPTapGridTests: XCTestCase {
         widen(src, frames: frames, grid: .int16, left: &left, right: &right)
         let want = Double(word) / Double(AudioFormatAnalyzer.scale16)
         for i in 0..<frames {
-            XCTAssertEqual(left[i].bitPattern, want.bitPattern, "L[\(i)]")
-            XCTAssertEqual(right[i].bitPattern, want.bitPattern, "R[\(i)]")
+            #expect(left[i].bitPattern == want.bitPattern, "L[\(i)]")
+            #expect(right[i].bitPattern == want.bitPattern, "R[\(i)]")
         }
 
         var packed = [UInt8](repeating: 0, count: pipe.packedBytes)
@@ -151,12 +124,12 @@ final class DSPTapGridTests: XCTestCase {
         }
         let toneWant = Float(want)
         for i in 0..<frames {
-            XCTAssertEqual(tone[i * 2], toneWant, accuracy: 1e-7)
-            XCTAssertEqual(tone[i * 2 + 1], toneWant, accuracy: 1e-7)
+            #expect(abs(tone[i * 2] - toneWant) <= 1e-7)
+            #expect(abs(tone[i * 2 + 1] - toneWant) <= 1e-7)
         }
     }
 
-    func testInt24SnapMatchesDSPOffConvertAndClearsHalfULP() {
+    @Test func int24SnapMatchesDSPOffConvertAndClearsHalfULP() {
         let word: Int32 = 0x0050_0000
         let clean = TapProbeFixtures.floatFromI24(word)
         let halfUlp: Float = 1.0 / 16_777_216.0
@@ -166,21 +139,21 @@ final class DSPTapGridTests: XCTestCase {
             src[i * 2 + 1] = clean
         }
         let recovered = TapProbeFixtures.liveConvertInt24(src, offset: 0, stride: 2, count: frames)
-        XCTAssertEqual(recovered, [Int32](repeating: word, count: frames))
+        #expect(recovered == [Int32](repeating: word, count: frames))
 
         var left = [Double](repeating: 0, count: frames)
         var right = [Double](repeating: 0, count: frames)
         widen(src, frames: frames, grid: .int24, left: &left, right: &right)
         let want = Double(word) / Double(AudioFormatAnalyzer.scale24)
         let dirtyFloat = Double(clean + halfUlp)
-        XCTAssertNotEqual(dirtyFloat, want, accuracy: 0)
+        #expect(abs(dirtyFloat - want) > 0)
         for i in 0..<frames {
-            XCTAssertEqual(left[i], want, accuracy: 0, "L[\(i)] must be TAP word, not float32")
-            XCTAssertEqual(right[i], want, accuracy: 0, "R[\(i)]")
+            #expect(abs(left[i] - want) <= 0, "L[\(i)] must be TAP word, not float32")
+            #expect(abs(right[i] - want) <= 0, "R[\(i)]")
         }
     }
 
-    func testFloatGridKeepsFaded16Bit() {
+    @Test func floatGridKeepsFaded16Bit() {
         let word: Int16 = 12_345
         let faded = TapProbeFixtures.floatFromI16(word) * 0.87
         var src = [Float](repeating: 0, count: frames * 2)
@@ -192,16 +165,16 @@ final class DSPTapGridTests: XCTestCase {
         var right = [Double](repeating: 0, count: frames)
         widen(src, frames: frames, grid: .float, left: &left, right: &right)
         let grid16 = Double(word) / Double(AudioFormatAnalyzer.scale16)
-        XCTAssertGreaterThan(abs(left[0] - grid16), 1e-4)
+        #expect(abs(left[0] - grid16) > 1e-4)
         let scaled = left[0] * Double(AudioFormatAnalyzer.scale16)
-        XCTAssertGreaterThan(abs(scaled - scaled.rounded()), 1e-3)
+        #expect(abs(scaled - scaled.rounded()) > 1e-3)
 
         var snapped = [Double](repeating: 0, count: frames)
         widen(src, frames: frames, grid: .int16, left: &snapped, right: &right)
-        XCTAssertNotEqual(snapped[0], left[0], accuracy: 1e-9)
+        #expect(abs(snapped[0] - left[0]) > 1e-9)
     }
 
-    func testInt16OnGridThroughInt24MatchesInt16Grid() {
+    @Test func int16OnGridThroughInt24MatchesInt16Grid() {
         let word: Int16 = 12_345
         let clean = TapProbeFixtures.floatFromI16(word)
         var src = [Float](repeating: 0, count: frames * 2)
@@ -216,8 +189,8 @@ final class DSPTapGridTests: XCTestCase {
         widen(src, frames: frames, grid: .int24, left: &as24, right: &right)
         let want = Double(word) / Double(AudioFormatAnalyzer.scale16)
         for i in 0..<frames {
-            XCTAssertEqual(as16[i], want, accuracy: 0, "int16[\(i)]")
-            XCTAssertEqual(as24[i], want, accuracy: 0, "int24[\(i)] must match 16-bit on-grid")
+            #expect(abs(as16[i] - want) <= 0, "int16[\(i)]")
+            #expect(abs(as24[i] - want) <= 0, "int24[\(i)] must match 16-bit on-grid")
         }
     }
 
@@ -262,7 +235,7 @@ final class DSPTapGridTests: XCTestCase {
 }
 
 extension DSPTapGridTests {
-    func testInt16GridScaleMatchesFloat32DetourToTheBit() {
+    @Test func int16GridScaleMatchesFloat32DetourToTheBit() {
         let n = 65_536
         var words = [Int16](repeating: 0, count: n)
         for i in 0..<n {
@@ -292,15 +265,15 @@ extension DSPTapGridTests {
         for i in 0..<n {
             let word = Int16(bitPattern: UInt16(truncatingIfNeeded: i))
             let exact = Double(word) / Double(AudioFormatAnalyzer.scale16)
-            XCTAssertEqual(direct[i].bitPattern, viaFloat[i].bitPattern, "detour \(word)")
-            XCTAssertEqual(direct[i].bitPattern, exact.bitPattern, "exact \(word)")
+            #expect(direct[i].bitPattern == viaFloat[i].bitPattern, "detour \(word)")
+            #expect(direct[i].bitPattern == exact.bitPattern, "exact \(word)")
         }
     }
 
     /// `vDSP_vsmaD` is one IEEE fma — the contraction -O3 applies to
     /// `acc[i] += ht * lag[i]` in the DSP C++ files. A split multiply then
     /// add is a different rounding (1 ulp). Clip is a select.
-    func testVDSPFusedMultiplyAddAndClipMatchScalarBits() {
+    @Test func vDSPFusedMultiplyAddAndClipMatchScalarBits() {
         let n = 256
         var acc = [Double](repeating: 0, count: n)
         var lag = [Double](repeating: 0, count: n)
@@ -322,7 +295,7 @@ extension DSPTapGridTests {
             }
         }
         for i in 0..<n {
-            XCTAssertEqual(acc[i].bitPattern, scalar[i].bitPattern, "vsma \(i)")
+            #expect(acc[i].bitPattern == scalar[i].bitPattern, "vsma \(i)")
         }
         // 0.1 × 0.1 + −0.01 splits: the fused result is not the rounded product added on.
         var splitAcc = [-0.01]
@@ -334,8 +307,8 @@ extension DSPTapGridTests {
                 vDSP_vsmaD(l.baseAddress!, 1, &splitHt, a.baseAddress!, 1, a.baseAddress!, 1, 1)
             }
         }
-        XCTAssertEqual(splitAcc[0].bitPattern, fma(0.1, 0.1, -0.01).bitPattern)
-        XCTAssertNotEqual(splitAcc[0].bitPattern, split.bitPattern)
+        #expect(splitAcc[0].bitPattern == fma(0.1, 0.1, -0.01).bitPattern)
+        #expect(splitAcc[0].bitPattern != split.bitPattern)
 
         var samples = (0..<n).map { Double($0) / Double(n) * 3 - 1.5 }
         samples[0] = 0.9
@@ -351,7 +324,7 @@ extension DSPTapGridTests {
             vDSP_vclipD(p.baseAddress!, 1, &loVar, &hiVar, p.baseAddress!, 1, vDSP_Length(n))
         }
         for i in 0..<n {
-            XCTAssertEqual(samples[i].bitPattern, clipped[i].bitPattern, "clip \(i)")
+            #expect(samples[i].bitPattern == clipped[i].bitPattern, "clip \(i)")
         }
     }
 }

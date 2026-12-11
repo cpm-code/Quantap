@@ -1,50 +1,50 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension MusicInsightTests {
-    func testArtworkDedupeKeepsBestQualityAndCollapsesURLIdentity() throws {
-        XCTAssertEqual(MusicInsightArtworkSourceRank.allCases.map(\.rawValue), [0, 2, 4, 5, 7, 8, -1])
-        XCTAssertEqual(MusicInsightArtworkSourceRank.allCases.count, MusicInsightSource.allCases.count)
+    @Test func artworkDedupeKeepsBestQualityAndCollapsesURLIdentity() throws {
+        #expect(MusicInsightArtworkSourceRank.allCases.map(\.rawValue) == [0, 2, 4, 5, 7, 8, -1])
+        #expect(MusicInsightArtworkSourceRank.allCases.count == MusicInsightSource.allCases.count)
         for source in MusicInsightSource.allCases {
             _ = MusicInsightArtworkSourceRank(source)
         }
-        XCTAssertEqual(MusicInsightArtworkSourceRank(.itunes).rawValue, 8)
-        XCTAssertEqual(MusicInsightArtworkSourceRank(.onDevice).rawValue, 0)
-        XCTAssertEqual(MusicInsightArtworkSourceRank(.grokipedia).rawValue, -1)
-        XCTAssertLessThan(MusicInsightArtworkSourceRank(.grokipedia).rawValue, MusicInsightArtworkSourceRank(.onDevice).rawValue)
-        XCTAssertEqual(MusicInsightArtworkRoleRank.allCases.map(\.rawValue), [0, 1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(MusicInsightArtworkRoleRank.allCases.count, MusicInsightImageRole.allCases.count)
+        #expect(MusicInsightArtworkSourceRank(.itunes).rawValue == 8)
+        #expect(MusicInsightArtworkSourceRank(.onDevice).rawValue == 0)
+        #expect(MusicInsightArtworkSourceRank(.grokipedia).rawValue == -1)
+        #expect(MusicInsightArtworkSourceRank(.grokipedia).rawValue < MusicInsightArtworkSourceRank(.onDevice).rawValue)
+        #expect(MusicInsightArtworkRoleRank.allCases.map(\.rawValue) == [0, 1, 2, 3, 4, 5, 6])
+        #expect(MusicInsightArtworkRoleRank.allCases.count == MusicInsightImageRole.allCases.count)
         for role in MusicInsightImageRole.allCases {
             _ = MusicInsightArtworkRoleRank(role)
         }
-        XCTAssertEqual(MusicInsightArtworkRoleRank(.cover).rawValue, 6)
-        XCTAssertEqual(MusicInsightArtworkRoleRank(.fanart).rawValue, 0)
+        #expect(MusicInsightArtworkRoleRank(.cover).rawValue == 6)
+        #expect(MusicInsightArtworkRoleRank(.fanart).rawValue == 0)
 
-        let smallApple = try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg"))
-        let largeApple = try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/image/thumb/Music/1000x1000bb.jpg"))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: smallApple), MusicInsightArtwork.identityKey(for: largeApple))
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(smallApple), 100)
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(largeApple), 1_000)
+        let smallApple = try #require(URL(string: "https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg"))
+        let largeApple = try #require(URL(string: "https://is1-ssl.mzstatic.com/image/thumb/Music/1000x1000bb.jpg"))
+        #expect(MusicInsightArtwork.identityKey(for: smallApple) == MusicInsightArtwork.identityKey(for: largeApple))
+        #expect(MusicInsightArtwork.urlImpliedSide(smallApple) == 100)
+        #expect(MusicInsightArtwork.urlImpliedSide(largeApple) == 1_000)
 
-        let caaFront = try XCTUnwrap(URL(string: "https://coverartarchive.org/release/1/front.jpg"))
-        let caa1200 = try XCTUnwrap(URL(string: "https://coverartarchive.org/release/1/front-1200.jpg"))
-        let caa500 = try XCTUnwrap(URL(string: "https://coverartarchive.org/release/1/front-500.jpg"))
-        let caaProbe = try XCTUnwrap(URL(string: "https://coverartarchive.org/release-group/cc197bad-dc9c-440d-a5b5-d52ba2e14234/front-1200"))
-        let caaProbeJpg = try XCTUnwrap(URL(string: "https://coverartarchive.org/release-group/cc197bad-dc9c-440d-a5b5-d52ba2e14234/front-1200.jpg"))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: caaFront), MusicInsightArtwork.identityKey(for: caa1200))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: caa500), MusicInsightArtwork.identityKey(for: caa1200))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: caaProbe), MusicInsightArtwork.identityKey(for: caaProbeJpg))
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(caa1200), 1_200)
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(caa500), 500)
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(caaProbe), 1_200)
+        let caaFront = try #require(URL(string: "https://coverartarchive.org/release/1/front.jpg"))
+        let caa1200 = try #require(URL(string: "https://coverartarchive.org/release/1/front-1200.jpg"))
+        let caa500 = try #require(URL(string: "https://coverartarchive.org/release/1/front-500.jpg"))
+        let caaProbe = try #require(URL(string: "https://coverartarchive.org/release-group/cc197bad-dc9c-440d-a5b5-d52ba2e14234/front-1200"))
+        let caaProbeJpg = try #require(URL(string: "https://coverartarchive.org/release-group/cc197bad-dc9c-440d-a5b5-d52ba2e14234/front-1200.jpg"))
+        #expect(MusicInsightArtwork.identityKey(for: caaFront) == MusicInsightArtwork.identityKey(for: caa1200))
+        #expect(MusicInsightArtwork.identityKey(for: caa500) == MusicInsightArtwork.identityKey(for: caa1200))
+        #expect(MusicInsightArtwork.identityKey(for: caaProbe) == MusicInsightArtwork.identityKey(for: caaProbeJpg))
+        #expect(MusicInsightArtwork.urlImpliedSide(caa1200) == 1_200)
+        #expect(MusicInsightArtwork.urlImpliedSide(caa500) == 500)
+        #expect(MusicInsightArtwork.urlImpliedSide(caaProbe) == 1_200)
 
-        let thumb = try XCTUnwrap(URL(string: "https://www.theaudiodb.com/images/media/album/thumb/abc.jpg"))
-        let thumbHQ = try XCTUnwrap(URL(string: "https://theaudiodb.com/images/media/album/thumbhq/abc.jpg"))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: thumb), MusicInsightArtwork.identityKey(for: thumbHQ))
-        XCTAssertEqual(MusicInsightArtwork.urlImpliedSide(thumbHQ), 1_000)
+        let thumb = try #require(URL(string: "https://www.theaudiodb.com/images/media/album/thumb/abc.jpg"))
+        let thumbHQ = try #require(URL(string: "https://theaudiodb.com/images/media/album/thumbhq/abc.jpg"))
+        #expect(MusicInsightArtwork.identityKey(for: thumb) == MusicInsightArtwork.identityKey(for: thumbHQ))
+        #expect(MusicInsightArtwork.urlImpliedSide(thumbHQ) == 1_000)
 
-        let deezerCover = try XCTUnwrap(URL(string: "https://cdn-images.dzcdn.net/images/cover/primary.jpg"))
-        XCTAssertNotEqual(MusicInsightArtwork.identityKey(for: largeApple), MusicInsightArtwork.identityKey(for: deezerCover))
+        let deezerCover = try #require(URL(string: "https://cdn-images.dzcdn.net/images/cover/primary.jpg"))
+        #expect(MusicInsightArtwork.identityKey(for: largeApple) != MusicInsightArtwork.identityKey(for: deezerCover))
 
         let kept = MusicInsightArtwork.dedupeKeepingBest([
             MusicInsightImage(url: smallApple, role: .cover, source: .itunes),
@@ -55,7 +55,7 @@ extension MusicInsightTests {
             MusicInsightImage(url: thumbHQ, role: .cover, source: .audioDB),
             MusicInsightImage(url: deezerCover, role: .cover, source: .deezer),
         ])
-        XCTAssertEqual(kept.map(\.url.absoluteString), [
+        #expect(kept.map(\.url.absoluteString) == [
             largeApple.absoluteString,
             caa1200.absoluteString,
             thumbHQ.absoluteString,
@@ -63,88 +63,88 @@ extension MusicInsightTests {
         ])
 
         let samePathApple = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/art/SIZEbb.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/art/SIZEbb.jpg")),
             role: .cover,
             source: .itunes
         )
         let samePathDeezer = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/art/SIZEbb.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/art/SIZEbb.jpg")),
             role: .photo,
             source: .deezer
         )
         let sourceWin = MusicInsightArtwork.dedupeKeepingBest([samePathDeezer, samePathApple])
-        XCTAssertEqual(sourceWin.count, 1)
-        XCTAssertEqual(sourceWin[0].source, .itunes)
-        XCTAssertEqual(sourceWin[0].role, .cover)
+        #expect(sourceWin.count == 1)
+        #expect(sourceWin[0].source == .itunes)
+        #expect(sourceWin[0].role == .cover)
 
         let coverRole = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/same.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/same.jpg")),
             role: .cover,
             source: .deezer
         )
         let photoRole = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/same.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/same.jpg")),
             role: .photo,
             source: .deezer
         )
         let roleWin = MusicInsightArtwork.dedupeKeepingBest([photoRole, coverRole])
-        XCTAssertEqual(roleWin.count, 1)
-        XCTAssertEqual(roleWin[0].role, .cover)
+        #expect(roleWin.count == 1)
+        #expect(roleWin[0].role == .cover)
 
         let tinyToken = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/100x100bb.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/100x100bb.jpg")),
             role: .cover,
             source: .itunes
         )
         let bigPixels = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/100x100bb.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/100x100bb.jpg")),
             role: .cover,
             source: .deezer,
             pixelWidth: 1_400,
             pixelHeight: 1_400
         )
         let pixelWin = MusicInsightArtwork.dedupeKeepingBest([tinyToken, bigPixels])
-        XCTAssertEqual(pixelWin.count, 1)
-        XCTAssertEqual(pixelWin[0].source, .deezer)
-        XCTAssertEqual(pixelWin[0].pixelWidth, 1_400)
+        #expect(pixelWin.count == 1)
+        #expect(pixelWin[0].source == .deezer)
+        #expect(pixelWin[0].pixelWidth == 1_400)
 
         let jpeg = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/pack.jpg")),
+            url: #require(URL(string: "https://cdn.example.com/pack.jpg")),
             role: .cover,
             source: .musicBrainz
         )
         let png = try MusicInsightImage(
-            url: XCTUnwrap(URL(string: "https://cdn.example.com/pack.png")),
+            url: #require(URL(string: "https://cdn.example.com/pack.png")),
             role: .cover,
             source: .musicBrainz
         )
         let formats = MusicInsightArtwork.dedupeKeepingBest([jpeg, png])
-        XCTAssertEqual(formats.count, 2)
-        XCTAssertTrue(MusicInsightArtwork.prefers(png, to: jpeg))
-        XCTAssertFalse(MusicInsightArtwork.prefers(jpeg, to: png))
-        XCTAssertEqual(MusicInsightArtwork.formatBonus(png.url), 2)
-        XCTAssertEqual(MusicInsightArtwork.formatBonus(jpeg.url), 0)
-        XCTAssertEqual(try MusicInsightArtwork.formatBonus(XCTUnwrap(URL(string: "https://cdn.example.com/a.webp"))), 1)
+        #expect(formats.count == 2)
+        #expect(MusicInsightArtwork.prefers(png, to: jpeg))
+        #expect(!(MusicInsightArtwork.prefers(jpeg, to: png)))
+        #expect(MusicInsightArtwork.formatBonus(png.url) == 2)
+        #expect(MusicInsightArtwork.formatBonus(jpeg.url) == 0)
+        #expect(try MusicInsightArtwork.formatBonus(#require(URL(string: "https://cdn.example.com/a.webp"))) == 1)
 
-        XCTAssertEqual(MusicInsightArtwork.dedupeKeepingBest([]), [])
-        XCTAssertEqual(MusicInsightArtwork.gallery(
+        #expect(MusicInsightArtwork.dedupeKeepingBest([]) == [])
+        #expect(MusicInsightArtwork.gallery(
             itunes: nil, archive: [], audioDB: [], wikipedia: []
-        ), [])
+        ) == [])
 
-        let base = try XCTUnwrap(URL(string: "https://cdn.example.com/art.jpg"))
-        let withQuery = try XCTUnwrap(URL(string: "https://cdn.example.com/art.jpg?x=1"))
-        let withWww = try XCTUnwrap(URL(string: "https://www.cdn.example.com/art.jpg"))
-        let withSlash = try XCTUnwrap(URL(string: "https://cdn.example.com/art.jpg/"))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: base), MusicInsightArtwork.identityKey(for: withQuery))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: base), MusicInsightArtwork.identityKey(for: withWww))
-        XCTAssertEqual(MusicInsightArtwork.identityKey(for: base), MusicInsightArtwork.identityKey(for: withSlash))
+        let base = try #require(URL(string: "https://cdn.example.com/art.jpg"))
+        let withQuery = try #require(URL(string: "https://cdn.example.com/art.jpg?x=1"))
+        let withWww = try #require(URL(string: "https://www.cdn.example.com/art.jpg"))
+        let withSlash = try #require(URL(string: "https://cdn.example.com/art.jpg/"))
+        #expect(MusicInsightArtwork.identityKey(for: base) == MusicInsightArtwork.identityKey(for: withQuery))
+        #expect(MusicInsightArtwork.identityKey(for: base) == MusicInsightArtwork.identityKey(for: withWww))
+        #expect(MusicInsightArtwork.identityKey(for: base) == MusicInsightArtwork.identityKey(for: withSlash))
 
         let hover = MusicInsightImage(url: deezerCover, role: .cover, source: .deezer)
-        XCTAssertEqual(TrackInsightAlbumChrome.sourceHover(for: hover), "Cover · Deezer")
-        XCTAssertEqual(TrackInsightAlbumChrome.sourceHover(for: hover), TrackInsightAlbumChrome.caption(for: hover))
+        #expect(TrackInsightAlbumChrome.sourceHover(for: hover) == "Cover · Deezer")
+        #expect(TrackInsightAlbumChrome.sourceHover(for: hover) == TrackInsightAlbumChrome.caption(for: hover))
     }
 
-    func testCoverArtArchiveParsePrefers1200AndMapsRoles() {
+    @Test func coverArtArchiveParsePrefers1200AndMapsRoles() {
         let data = Data(#"""
         {"images":[
           {"front":true,"types":["Front"],"image":"http://coverartarchive.org/release/1/front.jpg",
@@ -158,28 +158,28 @@ extension MusicInsightTests {
         ]}
         """#.utf8)
         let images = CoverArtArchiveParse.images(from: data)
-        XCTAssertEqual(images.count, 6)
-        XCTAssertEqual(images[0].role, .cover)
-        XCTAssertEqual(images[0].url.absoluteString, "https://coverartarchive.org/release/1/front-1200.jpg")
-        XCTAssertEqual(images[1].role, .back)
-        XCTAssertEqual(images[2].role, .booklet)
-        XCTAssertEqual(images[3].role, .spine)
-        XCTAssertEqual(images[4].role, .medium)
-        XCTAssertEqual(images[5].role, .photo)
-        XCTAssertEqual(CoverArtArchiveParse.images(from: Data()), [])
-        XCTAssertEqual(CoverArtArchiveParse.images(from: Data(#"{"images":null}"#.utf8)), [])
-        XCTAssertEqual(CoverArtArchiveParse.maxImages, 12)
+        #expect(images.count == 6)
+        #expect(images[0].role == .cover)
+        #expect(images[0].url.absoluteString == "https://coverartarchive.org/release/1/front-1200.jpg")
+        #expect(images[1].role == .back)
+        #expect(images[2].role == .booklet)
+        #expect(images[3].role == .spine)
+        #expect(images[4].role == .medium)
+        #expect(images[5].role == .photo)
+        #expect(CoverArtArchiveParse.images(from: Data()) == [])
+        #expect(CoverArtArchiveParse.images(from: Data(#"{"images":null}"#.utf8)) == [])
+        #expect(CoverArtArchiveParse.maxImages == 12)
         var many = "{\"images\":["
         many += (0..<CoverArtArchiveParse.maxImages + 3).map { i in
             "{\"front\":false,\"types\":[\"Other\"],\"image\":\"https://example.com/\(i).jpg\",\"thumbnails\":{}}"
         }.joined(separator: ",")
         many += "]}"
-        XCTAssertEqual(CoverArtArchiveParse.images(from: Data(many.utf8)).count, CoverArtArchiveParse.maxImages)
+        #expect(CoverArtArchiveParse.images(from: Data(many.utf8)).count == CoverArtArchiveParse.maxImages)
     }
 }
 
 extension MusicInsightTests {
-    func testArtworkHonestyOmitsWrongAlbumPackagingForWallVsPulse() {
+    @Test func artworkHonestyOmitsWrongAlbumPackagingForWallVsPulse() {
         let wallAlbum = "The Wall"
         let pulseAlbum = AudioDBAlbum(
             title: "Pulse",
@@ -203,11 +203,8 @@ extension MusicInsightTests {
             album: pulseAlbum,
             queryAlbum: wallAlbum
         )
-        XCTAssertFalse(
-            frames.contains { $0.role == .cover || $0.role == .medium || $0.role == .spine },
-            "Pulse packaging must not appear while The Wall is playing"
-        )
-        XCTAssertEqual(frames.filter { $0.role == .fanart }.count, 1)
+        #expect(!(frames.contains { $0.role == .cover || $0.role == .medium || $0.role == .spine }), "Pulse packaging must not appear while The Wall is playing")
+        #expect(frames.filter { $0.role == .fanart }.count == 1)
 
         let matching = AudioDBParse.images(
             track: AudioDBTrack(albumID: "1", album: "The Wall", description: "", thumb: ""),
@@ -221,32 +218,32 @@ extension MusicInsightTests {
             ),
             queryAlbum: wallAlbum
         )
-        XCTAssertTrue(matching.contains { $0.role == .cover && $0.url.absoluteString.contains("wall.jpg") })
-        XCTAssertTrue(matching.contains { $0.role == .medium })
-        XCTAssertEqual(MusicInsightArtGate.generation, "notes3-fanart-deezer")
+        #expect(matching.contains { $0.role == .cover && $0.url.absoluteString.contains("wall.jpg") })
+        #expect(matching.contains { $0.role == .medium })
+        #expect(MusicInsightArtGate.generation == "notes3-fanart-deezer")
     }
 
-    func testTrackNotePromptUsesTheReportedAlbumAndRefusesAGuess() {
+    @Test func trackNotePromptUsesTheReportedAlbumAndRefusesAGuess() {
         let named = TrackNote.prompt(artist: "The Beatles", title: "Come Together", album: " Abbey Road ")
-        XCTAssertTrue(named.contains("the song 'Come Together' by 'The Beatles'"))
-        XCTAssertTrue(named.contains("album 'Abbey Road'"))
-        XCTAssertTrue(named.contains("Do not substitute a different release."))
-        XCTAssertTrue(named.contains("Leave a fact out rather than guess."))
-        XCTAssertTrue(named.contains("set isWellKnown to false"))
-        XCTAssertTrue(named.contains("could not create details"))
-        XCTAssertTrue(named.contains("not that the track lacks published history"))
-        XCTAssertFalse(named.contains("Not enough published history"))
-        XCTAssertFalse(named.contains("Abbey Road "))
+        #expect(named.contains("the song 'Come Together' by 'The Beatles'"))
+        #expect(named.contains("album 'Abbey Road'"))
+        #expect(named.contains("Do not substitute a different release."))
+        #expect(named.contains("Leave a fact out rather than guess."))
+        #expect(named.contains("set isWellKnown to false"))
+        #expect(named.contains("could not create details"))
+        #expect(named.contains("not that the track lacks published history"))
+        #expect(!(named.contains("Not enough published history")))
+        #expect(!(named.contains("Abbey Road ")))
         for album in ["", "  ", "—"] {
             let open = TrackNote.prompt(artist: "A \"Live\"", title: "B", album: album)
-            XCTAssertTrue(open.contains("The album name was not reported."), album)
-            XCTAssertTrue(open.contains("Do not guess which album"), album)
-            XCTAssertTrue(open.contains("A \"Live\""), album)
-            XCTAssertFalse(open.contains("Abbey Road"), album)
+            #expect(open.contains("The album name was not reported."), "\(album)")
+            #expect(open.contains("Do not guess which album"), "\(album)")
+            #expect(open.contains("A \"Live\""), "\(album)")
+            #expect(!(open.contains("Abbey Road")), "\(album)")
         }
     }
 
-    func testTrackNoteParseRequiresTheFieldsAndClipsLongText() {
+    @Test func trackNoteParseRequiresTheFieldsAndClipsLongText() {
         let story = String(repeating: "a", count: 601)
         let note = TrackNote.parse(fields: [
             "trackStory": " \(story) ",
@@ -255,25 +252,25 @@ extension MusicInsightTests {
             "genre": "Rock",
             "isWellKnown": true,
         ])
-        XCTAssertEqual(note?.storyText, String(repeating: "a", count: 600) + "…")
-        XCTAssertEqual(note?.albumText, "Side two.")
-        XCTAssertEqual(note?.factText, "")
-        XCTAssertEqual(note?.genreText, "Rock")
-        XCTAssertEqual(note?.wellKnown, true)
-        XCTAssertEqual(TrackNote.clip(String(repeating: "b", count: 600)), String(repeating: "b", count: 600))
-        XCTAssertEqual(TrackNote.clip("abc  def", limit: 5), "abc…")
-        XCTAssertNil(TrackNote.parse(fields: ["trackStory": "A", "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": 1]))
-        XCTAssertNil(TrackNote.parse(fields: ["trackStory": "A", "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": "true"]))
-        XCTAssertNil(TrackNote.parse(fields: ["albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": true]))
-        XCTAssertNil(TrackNote.parse(fields: ["trackStory": 1, "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": true]))
-        XCTAssertNil(TrackNote.string(1))
-        XCTAssertNil(TrackNote.jsonBool(1))
-        XCTAssertNil(TrackNote.jsonBool("true"))
-        XCTAssertEqual(TrackNote.jsonBool(true), true)
-        XCTAssertEqual(TrackNote.jsonBool(false), false)
+        #expect(note?.storyText == String(repeating: "a", count: 600) + "…")
+        #expect(note?.albumText == "Side two.")
+        #expect(note?.factText == "")
+        #expect(note?.genreText == "Rock")
+        #expect(note?.wellKnown == true)
+        #expect(TrackNote.clip(String(repeating: "b", count: 600)) == String(repeating: "b", count: 600))
+        #expect(TrackNote.clip("abc  def", limit: 5) == "abc…")
+        #expect(TrackNote.parse(fields: ["trackStory": "A", "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": 1]) == nil)
+        #expect(TrackNote.parse(fields: ["trackStory": "A", "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": "true"]) == nil)
+        #expect(TrackNote.parse(fields: ["albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": true]) == nil)
+        #expect(TrackNote.parse(fields: ["trackStory": 1, "albumContext": "B", "funFact": "C", "genre": "D", "isWellKnown": true]) == nil)
+        #expect(TrackNote.string(1) == nil)
+        #expect(TrackNote.jsonBool(1) == nil)
+        #expect(TrackNote.jsonBool("true") == nil)
+        #expect(TrackNote.jsonBool(true) == true)
+        #expect(TrackNote.jsonBool(false) == false)
     }
 
-    func testTrackNoteHidesAnUnsureNoteAndCreditsAppleIntelligence() {
+    @Test func trackNoteHidesAnUnsureNoteAndCreditsAppleIntelligence() {
         let invented = TrackNote.make(
             trackStory: "Recorded at a secret session.",
             albumContext: "Their fourth album.",
@@ -282,38 +279,38 @@ extension MusicInsightTests {
             isWellKnown: false
         )
         let hidden = TrackNoteCopy.text(invented)
-        XCTAssertEqual(hidden, "\(TrackNoteCopy.uncertain)\n\nJazz")
-        XCTAssertFalse(hidden.contains("secret session"))
-        XCTAssertFalse(hidden.contains("number one"))
+        #expect(hidden == "\(TrackNoteCopy.uncertain)\n\nJazz")
+        #expect(!(hidden.contains("secret session")))
+        #expect(!(hidden.contains("number one")))
         let noGenre = TrackNote.make(trackStory: "Invented.", albumContext: "", funFact: "", genre: "  ", isWellKnown: false)
-        XCTAssertEqual(TrackNoteCopy.text(noGenre), TrackNoteCopy.uncertain)
+        #expect(TrackNoteCopy.text(noGenre) == TrackNoteCopy.uncertain)
         let known = TrackNote.make(trackStory: "Written by Lennon.", albumContext: "Side two.", funFact: "", genre: "Rock", isWellKnown: true)
-        XCTAssertEqual(TrackNoteCopy.text(known), "Written by Lennon.\n\nSide two.\n\nRock")
+        #expect(TrackNoteCopy.text(known) == "Written by Lennon.\n\nSide two.\n\nRock")
         let empty = TrackNote.make(trackStory: " ", albumContext: "", funFact: "", genre: "", isWellKnown: true)
-        XCTAssertEqual(TrackNoteCopy.text(empty), "")
-        XCTAssertEqual(TrackNoteCopy.credit([], noteShown: false), "")
-        XCTAssertEqual(TrackNoteCopy.credit([.itunes], noteShown: false), MusicInsightSource.itunes.rawValue)
-        XCTAssertEqual(TrackNoteCopy.credit([.itunes], noteShown: true), "\(MusicInsightSource.itunes.rawValue) · Apple Intelligence")
-        XCTAssertEqual(TrackNoteCopy.credit([], noteShown: true), "Apple Intelligence")
-        XCTAssertEqual(MusicInsightSource.onDevice.rawValue, TrackNoteCopy.sectionTitle)
-        XCTAssertFalse(TrackNoteCopy.loading.isEmpty)
-        XCTAssertFalse(TrackNoteCopy.unavailable.isEmpty)
-        XCTAssertFalse(TrackNoteCopy.missed.isEmpty)
-        XCTAssertEqual(MusicInsightURLFetch.timeoutInterval(60), 12)
-        XCTAssertEqual(MusicInsightURLFetch.timeoutInterval(61), 12)
-        XCTAssertEqual(MusicInsightURLFetch.timeoutInterval(59), 59)
-        XCTAssertEqual(MusicInsightURLFetch.timeoutInterval(12), 12)
-        XCTAssertEqual(MusicInsightURLFetch.timeoutInterval(0), 0)
+        #expect(TrackNoteCopy.text(empty) == "")
+        #expect(TrackNoteCopy.credit([], noteShown: false) == "")
+        #expect(TrackNoteCopy.credit([.itunes], noteShown: false) == MusicInsightSource.itunes.rawValue)
+        #expect(TrackNoteCopy.credit([.itunes], noteShown: true) == "\(MusicInsightSource.itunes.rawValue) · Apple Intelligence")
+        #expect(TrackNoteCopy.credit([], noteShown: true) == "Apple Intelligence")
+        #expect(MusicInsightSource.onDevice.rawValue == TrackNoteCopy.sectionTitle)
+        #expect(!(TrackNoteCopy.loading.isEmpty))
+        #expect(!(TrackNoteCopy.unavailable.isEmpty))
+        #expect(!(TrackNoteCopy.missed.isEmpty))
+        #expect(MusicInsightURLFetch.timeoutInterval(60) == 12)
+        #expect(MusicInsightURLFetch.timeoutInterval(61) == 12)
+        #expect(MusicInsightURLFetch.timeoutInterval(59) == 59)
+        #expect(MusicInsightURLFetch.timeoutInterval(12) == 12)
+        #expect(MusicInsightURLFetch.timeoutInterval(0) == 0)
     }
 
-    func testTrackNoteCopyLocksHonestHistoryFailWordingOnEveryBranch() {
-        XCTAssertEqual(TrackNoteCopy.uncertain, "Could not create details for this track.")
-        XCTAssertEqual(TrackNoteCopy.missed, "Could not write a note for this track.")
-        XCTAssertFalse(TrackNoteCopy.uncertain.localizedCaseInsensitiveContains("published history"))
-        XCTAssertFalse(TrackNoteCopy.missed.localizedCaseInsensitiveContains("published history"))
-        XCTAssertFalse(TrackNoteCopy.uncertain.localizedCaseInsensitiveContains("not enough"))
-        XCTAssertFalse(TrackNoteCopy.loading.localizedCaseInsensitiveContains("published history"))
-        XCTAssertFalse(TrackNoteCopy.unavailable.localizedCaseInsensitiveContains("published history"))
+    @Test func trackNoteCopyLocksHonestHistoryFailWordingOnEveryBranch() {
+        #expect(TrackNoteCopy.uncertain == "Could not create details for this track.")
+        #expect(TrackNoteCopy.missed == "Could not write a note for this track.")
+        #expect(!(TrackNoteCopy.uncertain.localizedCaseInsensitiveContains("published history")))
+        #expect(!(TrackNoteCopy.missed.localizedCaseInsensitiveContains("published history")))
+        #expect(!(TrackNoteCopy.uncertain.localizedCaseInsensitiveContains("not enough")))
+        #expect(!(TrackNoteCopy.loading.localizedCaseInsensitiveContains("published history")))
+        #expect(!(TrackNoteCopy.unavailable.localizedCaseInsensitiveContains("published history")))
 
         let knownFull = TrackNote.make(
             trackStory: "Written in 1967.",
@@ -322,11 +319,11 @@ extension MusicInsightTests {
             genre: "Rock",
             isWellKnown: true
         )
-        XCTAssertEqual(TrackNoteCopy.text(knownFull), "Written in 1967.\n\nSide two.\n\nLive staple.\n\nRock")
+        #expect(TrackNoteCopy.text(knownFull) == "Written in 1967.\n\nSide two.\n\nLive staple.\n\nRock")
         let knownStoryOnly = TrackNote.make(trackStory: "A ballad.", albumContext: " ", funFact: "", genre: "", isWellKnown: true)
-        XCTAssertEqual(TrackNoteCopy.text(knownStoryOnly), "A ballad.")
+        #expect(TrackNoteCopy.text(knownStoryOnly) == "A ballad.")
         let knownBlank = TrackNote.make(trackStory: "", albumContext: "  ", funFact: "\n", genre: "", isWellKnown: true)
-        XCTAssertEqual(TrackNoteCopy.text(knownBlank), "")
+        #expect(TrackNoteCopy.text(knownBlank) == "")
 
         let unsureWithGenre = TrackNote.make(
             trackStory: "Invented studio lore.",
@@ -336,11 +333,11 @@ extension MusicInsightTests {
             isWellKnown: false
         )
         let unsureText = TrackNoteCopy.text(unsureWithGenre)
-        XCTAssertEqual(unsureText, "\(TrackNoteCopy.uncertain)\n\nPop")
-        XCTAssertFalse(unsureText.contains("Invented"))
-        XCTAssertFalse(unsureText.contains("Wrong album"))
-        XCTAssertFalse(unsureText.contains("Fake chart"))
-        XCTAssertFalse(unsureText.localizedCaseInsensitiveContains("published history"))
+        #expect(unsureText == "\(TrackNoteCopy.uncertain)\n\nPop")
+        #expect(!(unsureText.contains("Invented")))
+        #expect(!(unsureText.contains("Wrong album")))
+        #expect(!(unsureText.contains("Fake chart")))
+        #expect(!(unsureText.localizedCaseInsensitiveContains("published history")))
 
         let unsureNoGenre = TrackNote.make(
             trackStory: "Invented.",
@@ -349,86 +346,83 @@ extension MusicInsightTests {
             genre: "   ",
             isWellKnown: false
         )
-        XCTAssertEqual(TrackNoteCopy.text(unsureNoGenre), TrackNoteCopy.uncertain)
+        #expect(TrackNoteCopy.text(unsureNoGenre) == TrackNoteCopy.uncertain)
 
         let unsureEmptyBodies = TrackNote.make(trackStory: "", albumContext: "", funFact: "", genre: "", isWellKnown: false)
-        XCTAssertEqual(TrackNoteCopy.text(unsureEmptyBodies), TrackNoteCopy.uncertain)
+        #expect(TrackNoteCopy.text(unsureEmptyBodies) == TrackNoteCopy.uncertain)
 
         let popularUnsure = TrackNote.make(trackStory: "", albumContext: "", funFact: "", genre: "Pop", isWellKnown: false)
         let popularLine = TrackNoteCopy.text(popularUnsure)
-        XCTAssertEqual(popularLine, "\(TrackNoteCopy.uncertain)\n\nPop")
-        XCTAssertTrue(popularLine.hasPrefix("Could not create details"))
-        XCTAssertFalse(popularLine.localizedCaseInsensitiveContains("not enough published"))
+        #expect(popularLine == "\(TrackNoteCopy.uncertain)\n\nPop")
+        #expect(popularLine.hasPrefix("Could not create details"))
+        #expect(!(popularLine.localizedCaseInsensitiveContains("not enough published")))
 
         for chrome in TrackNoteChrome.allCases {
             let line = TrackNoteCopy.line(for: chrome)
             switch chrome {
             case .idle, .note:
-                XCTAssertNil(line, chrome.rawValue)
+                #expect(line == nil, "\(chrome.rawValue)")
             case .loading:
-                XCTAssertEqual(line, TrackNoteCopy.loading)
+                #expect(line == TrackNoteCopy.loading)
             case .unavailable:
-                XCTAssertEqual(line, TrackNoteCopy.unavailable)
-                XCTAssertFalse((line ?? "").localizedCaseInsensitiveContains("published history"))
+                #expect(line == TrackNoteCopy.unavailable)
+                #expect(!((line ?? "").localizedCaseInsensitiveContains("published history")))
             case .missed:
-                XCTAssertEqual(line, TrackNoteCopy.missed)
-                XCTAssertFalse((line ?? "").localizedCaseInsensitiveContains("published history"))
+                #expect(line == TrackNoteCopy.missed)
+                #expect(!((line ?? "").localizedCaseInsensitiveContains("published history")))
             case .saveFailed:
-                XCTAssertEqual(line, TrackNoteCopy.saveFailed)
-                XCTAssertFalse((line ?? "").localizedCaseInsensitiveContains("published history"))
+                #expect(line == TrackNoteCopy.saveFailed)
+                #expect(!((line ?? "").localizedCaseInsensitiveContains("published history")))
             }
         }
 
         let prompt = TrackNote.prompt(artist: "Adele", title: "Hello", album: "25")
-        XCTAssertTrue(prompt.contains("could not create details"))
-        XCTAssertTrue(prompt.contains("not that the track lacks published history"))
-        XCTAssertTrue(OnDeviceNoteCopy.instructions.contains("could not create details"))
-        XCTAssertTrue(OnDeviceNoteCopy.instructions.contains("not that the track lacks published history"))
-        XCTAssertFalse(prompt.localizedCaseInsensitiveContains("Not enough published history"))
-        XCTAssertFalse(OnDeviceNoteCopy.instructions.localizedCaseInsensitiveContains("Not enough published history"))
+        #expect(prompt.contains("could not create details"))
+        #expect(prompt.contains("not that the track lacks published history"))
+        #expect(OnDeviceNoteCopy.instructions.contains("could not create details"))
+        #expect(OnDeviceNoteCopy.instructions.contains("not that the track lacks published history"))
+        #expect(!(prompt.localizedCaseInsensitiveContains("Not enough published history")))
+        #expect(!(OnDeviceNoteCopy.instructions.localizedCaseInsensitiveContains("Not enough published history")))
     }
 
-    func testTrackNoteChromeEnumeratesEveryOutcomeAndLocksCopy() {
-        XCTAssertEqual(
-            TrackNoteChrome.allCases.map(\.rawValue),
-            ["idle", "loading", "unavailable", "missed", "saveFailed", "note"]
-        )
+    @Test func trackNoteChromeEnumeratesEveryOutcomeAndLocksCopy() {
+        #expect(TrackNoteChrome.allCases.map(\.rawValue) == ["idle", "loading", "unavailable", "missed", "saveFailed", "note"])
         for chrome in TrackNoteChrome.allCases {
             switch chrome {
             case .idle:
-                XCTAssertNil(TrackNoteCopy.line(for: chrome))
-                XCTAssertEqual(TrackNotePhase.idle.chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == nil)
+                #expect(TrackNotePhase.idle.chrome == chrome)
             case .loading:
-                XCTAssertEqual(TrackNoteCopy.line(for: chrome), TrackNoteCopy.loading)
-                XCTAssertEqual(TrackNotePhase.loading.chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == TrackNoteCopy.loading)
+                #expect(TrackNotePhase.loading.chrome == chrome)
             case .unavailable:
-                XCTAssertEqual(TrackNoteCopy.line(for: chrome), TrackNoteCopy.unavailable)
-                XCTAssertEqual(TrackNotePhase.unavailable.chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == TrackNoteCopy.unavailable)
+                #expect(TrackNotePhase.unavailable.chrome == chrome)
             case .missed:
-                XCTAssertEqual(TrackNoteCopy.line(for: chrome), TrackNoteCopy.missed)
-                XCTAssertEqual(TrackNotePhase.missed.chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == TrackNoteCopy.missed)
+                #expect(TrackNotePhase.missed.chrome == chrome)
             case .saveFailed:
-                XCTAssertEqual(TrackNoteCopy.line(for: chrome), TrackNoteCopy.saveFailed)
-                XCTAssertEqual(TrackNotePhase.saveFailed(TrackNoteCopy.saveFailed).chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == TrackNoteCopy.saveFailed)
+                #expect(TrackNotePhase.saveFailed(TrackNoteCopy.saveFailed).chrome == chrome)
             case .note:
-                XCTAssertNil(TrackNoteCopy.line(for: chrome))
-                XCTAssertEqual(TrackNotePhase.note("body").chrome, chrome)
+                #expect(TrackNoteCopy.line(for: chrome) == nil)
+                #expect(TrackNotePhase.note("body").chrome == chrome)
             }
         }
-        XCTAssertFalse(TrackNoteState().missed)
-        XCTAssertTrue(TrackNoteState(query: nil, phase: .missed).missed)
-        XCTAssertFalse(TrackNoteState(query: nil, phase: .unavailable).missed)
-        XCTAssertFalse(TrackNoteState(query: nil, phase: .note("x")).missed)
-        XCTAssertFalse(TrackNoteState(query: nil, phase: .loading).missed)
+        #expect(!(TrackNoteState().missed))
+        #expect(TrackNoteState(query: nil, phase: .missed).missed)
+        #expect(!(TrackNoteState(query: nil, phase: .unavailable).missed))
+        #expect(!(TrackNoteState(query: nil, phase: .note("x")).missed))
+        #expect(!(TrackNoteState(query: nil, phase: .loading).missed))
     }
 
-    func testMusicInsightFeedbackCacheCoherenceDirectDefaultsSyncAndMaxEventsCap() {
+    @Test func musicInsightFeedbackCacheCoherenceDirectDefaultsSyncAndMaxEventsCap() {
         MusicInsightFeedback.reset()
         defer { MusicInsightFeedback.reset() }
 
         let req = MusicInsightQuery.Request(artist: "Radiohead", title: "Everything In Its Right Place", album: "Kid A")
-        XCTAssertEqual(MusicInsightFeedback.visibilityFilter(query: req).hiddenItems, [])
-        XCTAssertEqual(MusicInsightFeedback.visibilityFilter(query: req).suppressedSources, [])
+        #expect(MusicInsightFeedback.visibilityFilter(query: req).hiddenItems == [])
+        #expect(MusicInsightFeedback.visibilityFilter(query: req).suppressedSources == [])
 
         var store = MusicInsightFeedback.Store()
         for idx in 0..<(MusicInsightFeedback.maxEvents + 44) {
@@ -448,51 +442,51 @@ extension MusicInsightTests {
         }
         MusicInsightFeedback.save(store)
         let loaded = MusicInsightFeedback.load()
-        XCTAssertEqual(loaded.events.count, MusicInsightFeedback.maxEvents)
-        XCTAssertEqual(loaded.events.first?.id, "ev-44")
-        XCTAssertEqual(loaded.events.last?.id, "ev-\(MusicInsightFeedback.maxEvents + 43)")
+        #expect(loaded.events.count == MusicInsightFeedback.maxEvents)
+        #expect(loaded.events.first?.id == "ev-44")
+        #expect(loaded.events.last?.id == "ev-\(MusicInsightFeedback.maxEvents + 43)")
         // Repeated load hits in-memory rawData match.
-        XCTAssertEqual(MusicInsightFeedback.load(), loaded)
+        #expect(MusicInsightFeedback.load() == loaded)
 
         // Direct UserDefaults mutation invalidates cached rawData cleanly.
         UserDefaults.standard.removeObject(forKey: MusicInsightFeedback.defaultsKey)
-        XCTAssertEqual(MusicInsightFeedback.load(), MusicInsightFeedback.Store())
+        #expect(MusicInsightFeedback.load() == MusicInsightFeedback.Store())
     }
 
     @MainActor
-    func testTransportMissIsNotCachedAndACompletedMissIs() async {
+    @Test func transportMissIsNotCachedAndACompletedMissIs() async {
         MusicInsightMemory.reset()
         defer { MusicInsightMemory.reset() }
-        XCTAssertFalse(MusicInsightLoadDoor.cachesCompletedMiss([]))
-        XCTAssertFalse(MusicInsightLoadDoor.cachesCompletedMiss([.failed]))
-        XCTAssertFalse(MusicInsightLoadDoor.persists(.transport(artist: "Adele", title: "Hello")))
-        XCTAssertTrue(MusicInsightLoadDoor.persists(.unavailable(artist: "Adele", title: "Hello")))
+        #expect(!(MusicInsightLoadDoor.cachesCompletedMiss([])))
+        #expect(!(MusicInsightLoadDoor.cachesCompletedMiss([.failed])))
+        #expect(!(MusicInsightLoadDoor.persists(.transport(artist: "Adele", title: "Hello"))))
+        #expect(MusicInsightLoadDoor.persists(.unavailable(artist: "Adele", title: "Hello")))
         let failed = await MusicInsightClient.load(query, country: "US", userAgent: "Quantap") { _ in .failed }
-        XCTAssertFalse(MusicInsightLoadDoor.persists(failed))
+        #expect(!(MusicInsightLoadDoor.persists(failed)))
         MusicInsightMemory.insert(failed, query: query)
-        XCTAssertNil(MusicInsightMemory.load(for: query))
+        #expect(MusicInsightMemory.load(for: query) == nil)
         let again = MusicInsightFollow.begin(phase: .idle, query: query, cached: nil)
-        XCTAssertTrue(again.fetch)
+        #expect(again.fetch)
         let painted = MusicInsightFollow.begin(
             phase: .idle,
             query: query,
             cached: .transport(artist: query.artist, title: query.title)
         )
-        XCTAssertEqual(painted.0, .unavailable(artist: query.artist, title: query.title))
-        XCTAssertTrue(painted.fetch)
+        #expect(painted.0 == .unavailable(artist: query.artist, title: query.title))
+        #expect(painted.fetch)
         let empty = Data("{}".utf8)
         let miss = await MusicInsightClient.load(query, country: "US", userAgent: "Quantap") { _ in
             MusicInsightHTTP(status: 200, body: empty)
         }
         guard case .unavailable = miss else {
-            XCTFail("a non-empty 200 body is a completed miss")
+            Issue.record("a non-empty 200 body is a completed miss")
             return
         }
-        XCTAssertTrue(MusicInsightLoadDoor.persists(miss))
-        XCTAssertTrue(MusicInsightLoadDoor.cachesCompletedMiss([MusicInsightHTTP(status: 200, body: empty)]))
+        #expect(MusicInsightLoadDoor.persists(miss))
+        #expect(MusicInsightLoadDoor.cachesCompletedMiss([MusicInsightHTTP(status: 200, body: empty)]))
     }
 
-    func testNoteWriteFailureIsNotAStoredNote() throws {
+    @Test func noteWriteFailureIsNotAStoredNote() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -501,18 +495,18 @@ extension MusicInsightTests {
             TrackNote(trackStory: "A ballad.", albumContext: "", funFact: "", genre: "", isWellKnown: true),
             key: "k"
         )
-        XCTAssertFalse(TrackNoteFile.write(cache, to: dir))
+        #expect(!(TrackNoteFile.write(cache, to: dir)))
         let file = dir.appendingPathComponent("notes.json")
-        XCTAssertTrue(TrackNoteFile.write(cache, to: file))
-        XCTAssertEqual(TrackNoteFile.read(file).get("k")?.trackStory, "A ballad.")
+        #expect(TrackNoteFile.write(cache, to: file))
+        #expect(TrackNoteFile.read(file).get("k")?.trackStory == "A ballad.")
         let applied = TrackNoteState(query: nil, phase: .note("kept"))
         let failed = trackNotePhaseAfterSave(applied, stored: true, wrote: false)
-        XCTAssertEqual(failed.phase, .saveFailed(TrackNoteCopy.saveFailed))
-        XCTAssertEqual(trackNotePhaseAfterSave(applied, stored: true, wrote: true).phase, applied.phase)
-        XCTAssertEqual(trackNotePhaseAfterSave(applied, stored: false, wrote: false).phase, applied.phase)
+        #expect(failed.phase == .saveFailed(TrackNoteCopy.saveFailed))
+        #expect(trackNotePhaseAfterSave(applied, stored: true, wrote: true).phase == applied.phase)
+        #expect(trackNotePhaseAfterSave(applied, stored: false, wrote: false).phase == applied.phase)
     }
 
-    func testNoteReadLeavesTheCaller() async {
+    @Test func noteReadLeavesTheCaller() async {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = dir.appendingPathComponent("notes.json")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -521,13 +515,13 @@ extension MusicInsightTests {
             TrackNote(trackStory: "A ballad.", albumContext: "", funFact: "", genre: "", isWellKnown: true),
             key: "k"
         )
-        XCTAssertTrue(TrackNoteFile.write(cache, to: file))
+        #expect(TrackNoteFile.write(cache, to: file))
         let loaded = await TrackNoteFile.readOffCaller(file)
-        XCTAssertEqual(loaded.get("k")?.trackStory, "A ballad.")
+        #expect(loaded.get("k")?.trackStory == "A ballad.")
     }
 
-    func testLocalRendererPublishesStoppedWhenHALIsDown() {
-        XCTAssertTrue(LocalRendererPlay.publishesStopped(halLive: false))
-        XCTAssertFalse(LocalRendererPlay.publishesStopped(halLive: true))
+    @Test func localRendererPublishesStoppedWhenHALIsDown() {
+        #expect(LocalRendererPlay.publishesStopped(halLive: false))
+        #expect(!(LocalRendererPlay.publishesStopped(halLive: true)))
     }
 }

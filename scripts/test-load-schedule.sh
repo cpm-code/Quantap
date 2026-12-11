@@ -159,6 +159,7 @@ quantap_load_sampler_start() {
       sleep "$QUANTAP_TEST_LOAD_SAMPLE_GAP_SEC"
     done
   ) &
+  # shellcheck disable=SC2034
   QUANTAP_LOAD_SAMPLER_PID=$!
 }
 

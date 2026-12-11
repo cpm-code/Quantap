@@ -10,7 +10,7 @@
 namespace quantap::playback_sim {
 
 inline World::World(const Config& cfg)
-    : mCfg(cfg), mFileHz(cfg.fileHz > 0 ? cfg.fileHz : cfg.mixHz), mMixHz(cfg.mixHz) {
+    : mCfg(cfg), mMixHz(cfg.mixHz), mFileHz(cfg.fileHz > 0 ? cfg.fileHz : cfg.mixHz) {
     spt::enableHarness();
     mGatedBefore = quantap_audio_hunt_egress_gated();
     storeAudioHuntUnproven(0);

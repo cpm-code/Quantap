@@ -24,7 +24,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from gate_lib import ROOT, prod_swift_paths, rel_posix
+from gate_lib import prod_swift_paths, rel_posix
 
 # Production paths still allowed to call AudioObject* directly. Shrink only.
 HAL_ALLOW: frozenset[str] = frozenset()
@@ -60,9 +60,8 @@ def scan_file(path: Path) -> list[Hit]:
             continue
         if HAL_RE.search(line) and rel not in HAL_ALLOW:
             hits.append(Hit("hal", rel, i, stripped))
-        if rel not in NETWORK_ALLOW:
-            if NETWORK_SOCKET_RE.search(line) or NETWORK_TYPE_RE.search(line):
-                hits.append(Hit("network", rel, i, stripped))
+        if rel not in NETWORK_ALLOW and (NETWORK_SOCKET_RE.search(line) or NETWORK_TYPE_RE.search(line)):
+            hits.append(Hit("network", rel, i, stripped))
         if VDSP_RE.search(line) and rel not in VDSP_ALLOW:
             hits.append(Hit("vdsp", rel, i, stripped))
     return hits

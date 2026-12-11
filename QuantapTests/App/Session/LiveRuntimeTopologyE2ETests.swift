@@ -1,22 +1,21 @@
 import AppKit
 @testable import Quantap
 import Synchronization
-import XCTest
+import Testing
 
 /// End-to-end live-topology tests driving `StreamSession(liveRuntimeWithoutHAL: true)` (`isPreview == false`)
 /// against a real background-threaded `SessionExecutionControl(manual: false)`, active `FormatCoordinator`
 /// notifications, 120 Hz `VUMeterPump` timers, loopback `PCMHTTPServer` + `LocalMediaRenderer`, and
 /// concurrent mid-flight `StreamSession` teardown.
 @MainActor
-final class LiveRuntimeTopologyE2ETests: XCTestCase {
+final class LiveRuntimeTopologyE2ETests {
     static let threadedControl = SessionExecutionControl(manual: false, virtualClock: true)
 
-    override func tearDown() async throws {
+    isolated deinit {
         SessionExecutionControl.activeOverride = nil
         SessionExecutionControl.activeLoopOverride.withLock { $0 = nil }
         SourceToSinkDeadlineDoor.endSyntheticTap()
         SourceToSinkDeadlineDoor.releaseRendererRing()
-        try await super.tearDown()
     }
 
     func installThreadedSessionControl() -> SessionExecutionControl {
@@ -49,51 +48,51 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
         return bytes
     }
 
-    func testHostPipeRegistryTokenContractRejectsRawHeapPointers() {
+    @Test func hostPipeRegistryTokenContractRejectsRawHeapPointers() {
         var session: StreamSession? = StreamSession(liveRuntimeWithoutHAL: true)
         var token: UInt = 0
         do {
             guard let live = session else {
-                XCTFail("Expected live StreamSession")
+                Issue.record("Expected live StreamSession")
                 return
             }
             token = live.hostPipeToken
-            XCTAssertNotEqual(token, 0)
-            XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(token))
-            XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(0))
-            XCTAssertTrue(CBridgeTokenRegistry.lookup(token, as: StreamSession.self) === live)
+            #expect(token != 0)
+            #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(token)))
+            #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(0)))
+            #expect(CBridgeTokenRegistry.lookup(token, as: StreamSession.self) === live)
 
             let rawSessionBits = UInt(bitPattern: Unmanaged.passUnretained(live).toOpaque())
-            XCTAssertTrue(CBridgeTokenRegistry.looksLikeRawPointer(rawSessionBits))
+            #expect(CBridgeTokenRegistry.looksLikeRawPointer(rawSessionBits))
             let rawReclockBits = UInt(bitPattern: Unmanaged.passUnretained(live.reclock).toOpaque())
-            XCTAssertTrue(CBridgeTokenRegistry.looksLikeRawPointer(rawReclockBits))
+            #expect(CBridgeTokenRegistry.looksLikeRawPointer(rawReclockBits))
 
             let bindings = live.makeSessionExecutionPlayBindings()
             let hostBits = UInt(bitPattern: bindings.hostSession)
             let engineBits = UInt(bitPattern: bindings.engineCtx)
-            XCTAssertEqual(hostBits, token)
-            XCTAssertEqual(engineBits, token)
-            XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(hostBits))
-            XCTAssertFalse(CBridgeTokenRegistry.looksLikeRawPointer(engineBits))
+            #expect(hostBits == token)
+            #expect(engineBits == token)
+            #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(hostBits)))
+            #expect(!(CBridgeTokenRegistry.looksLikeRawPointer(engineBits)))
         }
 
         session = nil
-        XCTAssertNil(CBridgeTokenRegistry.lookup(token, as: StreamSession.self))
+        #expect(CBridgeTokenRegistry.lookup(token, as: StreamSession.self) == nil)
     }
 
-    func testThreadedLiveTopologySessionDrivesHostedSubsystemsHuntCommitDSPToggleAndShutdown() async throws {
+    @Test func threadedLiveTopologySessionDrivesHostedSubsystemsHuntCommitDSPToggleAndShutdown() async throws {
         let control = installThreadedSessionControl()
-        XCTAssertFalse(SessionExecutionControl.active.isManual)
+        #expect(!(SessionExecutionControl.active.isManual))
         let baselineSteps = control.loop.snapshot().sessionExecutionSteps
 
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        XCTAssertFalse(session.isPreview)
+        #expect(!(session.isPreview))
         session.registerHostPipeCommitCallbacksIfNeeded()
         session.devices.selectedLoopbackID = 0
         session.devices.selectedMonitorID = 0
         session.lan.outputMode = .remoteRenderer
         session.lan.lanMonitorEnabled = false
-        XCTAssertFalse(session.usesLocalDAC)
+        #expect(!(session.usesLocalDAC))
 
         let music96 = StreamFormat(sampleRate: StreamFormat.dvdTimes2, bitDepth: 24, channels: 2)
         let caps = RendererCapabilities.make(rates: [StreamFormat.cdRate, StreamFormat.dvdRate, StreamFormat.cdTimes2, StreamFormat.dvdTimes2, StreamFormat.cdTimes4, StreamFormat.dvdTimes4], bits: [16, 24, 32])
@@ -127,7 +126,7 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
         session.localRenderer.streamPort = { pcmServer.port }
         try session.localRenderer.start()
         let localDevice = await session.localRenderer.waitUntilListening()
-        XCTAssertNotNil(localDevice)
+        #expect(localDevice != nil)
         if let localDevice {
             session.lan.mergeRenderers([localDevice])
             session.lan.selectedRenderer = localDevice
@@ -148,9 +147,9 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
         session.captureModel.huntCadenceChrome.cadenceReady = true
 
         let bindings = session.makeSessionExecutionPlayBindings()
-        XCTAssertEqual(bindings.control, UnsafeMutableRawPointer(control.loop.controlLoopRef))
-        XCTAssertEqual(UInt(bitPattern: bindings.hostSession), session.hostPipeToken)
-        XCTAssertEqual(UInt(bitPattern: bindings.engineCtx), session.hostPipeToken)
+        #expect(bindings.control == UnsafeMutableRawPointer(control.loop.controlLoopRef))
+        #expect(UInt(bitPattern: bindings.hostSession) == session.hostPipeToken)
+        #expect(UInt(bitPattern: bindings.engineCtx) == session.hostPipeToken)
 
         await session.withSessionExecutionRun(playBindings: true, jobEpoch: 1) { run in
             var spawn = QuantapGridHuntJobSpawnExecutionPlan()
@@ -165,16 +164,16 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
                 1,
                 &spawn
             )
-            XCTAssertTrue(run.begin(kind: Int32(quantapSessionExecutionPlanJobSpawn), plan: spawn, jobEpoch: 1))
+            #expect(run.begin(kind: Int32(quantapSessionExecutionPlanJobSpawn), plan: spawn, jobEpoch: 1))
             run.shared.pointee.context = session.makeSessionExecutionRunContext(jobEpoch: 1, taskCancelled: false)
             run.shared.pointee.context.parkEpoch = 1
             run.shared.pointee.jobKind = Int32(quantapGridHuntJobKindPlay)
             run.shared.pointee.jobHz = StreamFormat.dvdTimes2
             run.shared.pointee.playBits = 24
             let status = await session.runSessionExecution(run)
-            XCTAssertEqual(status, Int32(quantapSessionExecRunFinished))
+            #expect(status == Int32(quantapSessionExecRunFinished))
         }
-        XCTAssertGreaterThan(control.loop.snapshot().sessionExecutionSteps, baselineSteps)
+        #expect(control.loop.snapshot().sessionExecutionSteps > baselineSteps)
 
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             nonisolated(unsafe) let initialBindings = bindings
@@ -188,16 +187,16 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
                 cont.resume()
             }
         }
-        XCTAssertEqual(session.hostPipeCommitScratch.flow.multiplierMusic, music96)
+        #expect(session.hostPipeCommitScratch.flow.multiplierMusic == music96)
 
         await session.withSessionExecutionRun(playBindings: true, jobEpoch: 2) { run in
             var provePlan = QuantapGridProveApplyExecutionPlan()
             provePlan.releaseFromKeep = 1
             quantap_session_execution_run_shared_bind_grid_prove_facts(run.shared, 1, 0)
-            XCTAssertTrue(run.begin(kind: Int32(quantapSessionExecutionPlanGridProveApply), plan: provePlan, jobEpoch: 2))
+            #expect(run.begin(kind: Int32(quantapSessionExecutionPlanGridProveApply), plan: provePlan, jobEpoch: 2))
             run.shared.pointee.context = session.makeSessionExecutionRunContext(jobEpoch: 2, taskCancelled: false)
             let status = await session.runSessionExecution(run)
-            XCTAssertEqual(status, Int32(quantapSessionExecRunFinished))
+            #expect(status == Int32(quantapSessionExecRunFinished))
         }
 
         let sessionToken = session.hostPipeToken
@@ -222,26 +221,26 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
 
         let stepsBeforePipeOn = control.loop.snapshot().sessionExecutionSteps
         session.applyPipeMode(.mixTimesL, reason: "e2e-live-dsp-on", persist: false)
-        XCTAssertTrue(session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.isUpsamplingEnabled)
         session.gridLockedHz = StreamFormat.dvdTimes2
         await session.pipeModeTask?.value
-        XCTAssertGreaterThan(control.loop.snapshot().sessionExecutionSteps, stepsBeforePipeOn)
+        #expect(control.loop.snapshot().sessionExecutionSteps > stepsBeforePipeOn)
 
         let stepsBeforePipeOff = control.loop.snapshot().sessionExecutionSteps
         session.applyPipeMode(.mix, reason: "e2e-live-dsp-off", persist: false)
-        XCTAssertFalse(session.dsp.isUpsamplingEnabled)
+        #expect(!(session.dsp.isUpsamplingEnabled))
         await session.pipeModeTask?.value
-        XCTAssertGreaterThan(control.loop.snapshot().sessionExecutionSteps, stepsBeforePipeOff)
-        XCTAssertEqual(session.pipeMode, .mixReady)
+        #expect(control.loop.snapshot().sessionExecutionSteps > stepsBeforePipeOff)
+        #expect(session.pipeMode == .mixReady)
 
         session.coordinator.applyPlayback(true)
         session.coordinator.applyPlayback(false)
         try await Task.sleep(nanoseconds: 30_000_000)
-        XCTAssertFalse(playbackChanges.withLock { $0.isEmpty })
+        #expect(!(playbackChanges.withLock { $0.isEmpty }))
 
         await session.rebuildPackedPipeNow(reason: "e2e-live-rebuild")
         session.analyser.refreshSessionChrome()
-        XCTAssertFalse(session.signalPathSnapshot.hopsList.isEmpty)
+        #expect(!(session.signalPathSnapshot.hopsList.isEmpty))
 
         session.isStreaming = false
         session.meterPump.stop()
@@ -253,7 +252,7 @@ final class LiveRuntimeTopologyE2ETests: XCTestCase {
 
 @MainActor
 extension LiveRuntimeTopologyE2ETests {
-    func testMidFlightSessionTeardownChurnUnderConcurrentWorkerAndTimerCallbacks() async {
+    @Test func midFlightSessionTeardownChurnUnderConcurrentWorkerAndTimerCallbacks() async {
         let control = installThreadedSessionControl()
         let pcmData = makePacked24BitStereoData(frames: 2_048)
 
@@ -318,7 +317,7 @@ extension LiveRuntimeTopologyE2ETests {
             }
 
             if let lastToken = retiredTokens.last {
-                XCTAssertNil(CBridgeTokenRegistry.lookup(lastToken, as: StreamSession.self))
+                #expect(CBridgeTokenRegistry.lookup(lastToken, as: StreamSession.self) == nil)
             }
             let capturedBits = deadCtxBits
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -333,15 +332,15 @@ extension LiveRuntimeTopologyE2ETests {
         }
 
         for token in retiredTokens {
-            XCTAssertNil(CBridgeTokenRegistry.lookup(token, as: StreamSession.self))
+            #expect(CBridgeTokenRegistry.lookup(token, as: StreamSession.self) == nil)
         }
 
         let wakeRun = SessionExecutionRun()
         var wakePlan = QuantapGridHuntApplyWakePlan()
         wakePlan.count = 1
         wakePlan.ops.0 = Int32(quantapGridHuntApplyWakeOpTickProveRelease)
-        XCTAssertTrue(wakeRun.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: wakePlan))
+        #expect(wakeRun.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: wakePlan))
         let wakeStatus = await control.step(wakeRun)
-        XCTAssertEqual(wakeStatus, Int32(quantapSessionExecRunFinished))
+        #expect(wakeStatus == Int32(quantapSessionExecRunFinished))
     }
 }

@@ -148,13 +148,23 @@ inline int quantap_prefer_soft_rt(void) {
     return quantap_time_constraint(50, 1, "soft", true);
 }
 
+/// DSP/FIR/overlap compute workers run 8-25 ms blocks every ~93 ms: keep FTZ/DAZ
+/// on and run at USER_INTERACTIVE (standard policy) so pri=97 coreaudiod / DAC
+/// IOProcs can always preempt them without 1 ms RT EDF contention.
 inline void quantap_prefer_path_worker(void) {
-    (void)quantap_prefer_feeder();
+    quantap_prefer_ftz_daz();
+    thread_standard_policy_data_t standard{};
+    (void)thread_policy_set(
+        pthread_mach_thread_np(pthread_self()),
+        THREAD_STANDARD_POLICY,
+        reinterpret_cast<thread_policy_t>(&standard),
+        THREAD_STANDARD_POLICY_COUNT);
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 }
 
 inline void quantap_prefer_path_worker_refresh(int* applied) {
     if (applied && *applied == 1) return;
-    (void)quantap_prefer_feeder();
+    quantap_prefer_path_worker();
     if (applied) *applied = 1;
 }
 

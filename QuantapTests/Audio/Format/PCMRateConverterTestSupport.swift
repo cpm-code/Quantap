@@ -1,5 +1,4 @@
-@testable import Quantap
-import XCTest
+import Testing
 
 final class PCMRateConverter {
     struct CurrentTable {

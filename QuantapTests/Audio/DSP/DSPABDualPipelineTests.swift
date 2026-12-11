@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPABDualPipelineTests: XCTestCase {
-    func testDualPEQMuxDoesNotUseLiveInputSwap() {
+struct DSPABDualPipelineTests {
+    @Test func dualPEQMuxDoesNotUseLiveInputSwap() {
         let taps = DSPSincKernel.TapLength.allowed[0]
         guard let live = DSPLivePipeline(
             phase: .minimum,
@@ -11,7 +11,8 @@ final class DSPABDualPipelineTests: XCTestCase {
             sampleRate: StreamFormat.cdRate,
             blockFrames: 256
         ), let compare = DSPLivePipeline(cloning: live) else {
-            return XCTFail("pipelines")
+            Issue.record("pipelines")
+            return
         }
         var curve = DSPToneCurve.default
         curve.on = true
@@ -36,14 +37,14 @@ final class DSPABDualPipelineTests: XCTestCase {
                         _ = compare.processWords(sp, packed24: bp, toneABBypass: true)
                     }
                     let delta = DSPLivePipeline.packedMaxAbsDelta(ap, bp, frames: live.outFrames, outputBits: live.outputBits)
-                    XCTAssertGreaterThan(delta, 0.001)
+                    #expect(delta > 0.001)
                     ap.update(from: bp, count: live.packedBytes)
                     let after = DSPLivePipeline.packedMaxAbsDelta(ap, bp, frames: live.outFrames, outputBits: live.outputBits)
-                    XCTAssertEqual(after, 0, accuracy: 0.0001)
+                    #expect(abs(after - 0) <= 0.0001)
                 }
             }
         }
-        XCTAssertTrue(live.matchesLiveKernels(
+        #expect(live.matchesLiveKernels(
             phase: compare.phase,
             filterLength: compare.filterLength,
             multiplier: compare.multiplier,
@@ -56,7 +57,7 @@ final class DSPABDualPipelineTests: XCTestCase {
 
     /// Compare / Hold delay warm-up is silence at the full delay, then the
     /// input bit for bit. It must not shrink the delay and replay block 0.
-    func testFloatDelayWarmUpIsSilenceThenTheExactDelayedInput() {
+    @Test func floatDelayWarmUpIsSilenceThenTheExactDelayedInput() {
         for (blocks, blockFrames, delay) in [(4, 64, 100), (3, 64, 0), (5, 32, 32), (6, 16, 1)] {
             let frames = blocks * blockFrames
             var input = [Float](repeating: 0, count: frames * 2)
@@ -68,13 +69,13 @@ final class DSPABDualPipelineTests: XCTestCase {
             quantap_float_delay_probe(input, &output, Int32(blocks), Int32(blockFrames), Int32(delay))
             for j in 0..<frames {
                 let want: Float = j >= delay ? Float(j - delay + 1) : 0
-                XCTAssertEqual(output[2 * j], want, "delay \(delay) frame \(j) L")
-                XCTAssertEqual(output[2 * j + 1], -want, "delay \(delay) frame \(j) R")
+                #expect(output[2 * j] == want, "delay \(delay) frame \(j) L")
+                #expect(output[2 * j + 1] == -want, "delay \(delay) frame \(j) R")
             }
         }
     }
 
-    func testWordDelayWarmUpIsSilenceThenTheExactDelayedWords() {
+    @Test func wordDelayWarmUpIsSilenceThenTheExactDelayedWords() {
         let blocks = 4
         let blockFrames = 32
         let delay = 10
@@ -92,12 +93,12 @@ final class DSPABDualPipelineTests: XCTestCase {
         }
         for j in 0..<frames {
             let want: Int32 = j >= delay ? Int32(j - delay + 1) : 0
-            XCTAssertEqual(output[2 * j], want, "delay \(delay) frame \(j) L")
-            XCTAssertEqual(output[2 * j + 1], j >= delay ? -Int32(want << 8) : 0, "delay \(delay) frame \(j) R")
+            #expect(output[2 * j] == want, "delay \(delay) frame \(j) L")
+            #expect(output[2 * j + 1] == (j >= delay ? -Int32(want << 8) : 0), "delay \(delay) frame \(j) R")
         }
     }
 
-    func testCppDSPRunStereoPublishRateHoldDelayAndCompareChrome() {
+    @Test func cppDSPRunStereoPublishRateHoldDelayAndCompareChrome() {
         let taps = DSPSincKernel.TapLength.allowed[0]
         guard let live = DSPLivePipeline(
                   phase: .minimum,
@@ -107,7 +108,8 @@ final class DSPABDualPipelineTests: XCTestCase {
                   blockFrames: 64
               ), let compare = DSPLivePipeline(cloning: live),
               let run = quantap_dsp_run_create() else {
-            return XCTFail("setup failed")
+            Issue.record("setup failed")
+            return
         }
         defer { quantap_dsp_run_destroy(run) }
 
@@ -130,12 +132,12 @@ final class DSPABDualPipelineTests: XCTestCase {
             kindLabel: "Convolution"
         )
         stereoDesign.withToneBlob { blobPtr in
-            XCTAssertEqual(blobPtr.pointee.nTaps, 8)
-            XCTAssertEqual(blobPtr.pointee.irR?[0], 0.25, "stereo IR must reach C++ as irR")
+            #expect(blobPtr.pointee.nTaps == 8)
+            #expect(blobPtr.pointee.irR?[0] == 0.25, "stereo IR must reach C++ as irR")
             quantap_dsp_run_publish_rate(run, StreamFormat.dvdRate, nil, 0, blobPtr)
         }
         live.notePublishedRate(stereoDesign)
-        XCTAssertEqual(live.sampleRate, StreamFormat.dvdRate)
+        #expect(live.sampleRate == StreamFormat.dvdRate)
 
         let inRing = PCMRingBuffer(format: .dspIngress(sampleRate: StreamFormat.dvdRate))
         let outRing = PCMRingBuffer(format: StreamFormat(sampleRate: 96_000, bitDepth: 24, channels: 2))
@@ -147,7 +149,7 @@ final class DSPABDualPipelineTests: XCTestCase {
 }
 
 extension DSPLaneBlendTests {
-    func testBlendInPlaceOverEitherLaneMatchesTheOutOfPlaceResult() {
+    @Test func blendInPlaceOverEitherLaneMatchesTheOutOfPlaceResult() {
         for bits in [Int32(24), Int32(32)] {
             let frames: Int32 = 48
             let fade: Int32 = 20
@@ -163,7 +165,7 @@ extension DSPLaneBlendTests {
                     quantap_dsp_lane_blend(UnsafePointer(po.baseAddress!), pb.baseAddress, frames, fade, bits, &d1, po.baseAddress)
                 }
             }
-            XCTAssertEqual(unpack(overOutgoing, bits: bits), reference, "in place over outgoing, bits=\(bits)")
+            #expect(unpack(overOutgoing, bits: bits) == reference, "in place over outgoing, bits=\(bits)")
 
             var overIncoming = pack(b, bits: bits)
             let aBytes = pack(a, bits: bits)
@@ -173,26 +175,26 @@ extension DSPLaneBlendTests {
                     quantap_dsp_lane_blend(pa.baseAddress, UnsafePointer(po.baseAddress!), frames, fade, bits, &d2, po.baseAddress)
                 }
             }
-            XCTAssertEqual(unpack(overIncoming, bits: bits), reference, "in place over incoming, bits=\(bits)")
+            #expect(unpack(overIncoming, bits: bits) == reference, "in place over incoming, bits=\(bits)")
         }
     }
 
-    func testCallerCapsTheFadeAndBlendUsesTheLengthItIsGiven() {
-        XCTAssertEqual(quantap_dsp_lane_fade_frames(176_400, Int32(16)), Int32(16))
+    @Test func callerCapsTheFadeAndBlendUsesTheLengthItIsGiven() {
+        #expect(quantap_dsp_lane_fade_frames(176_400, Int32(16)) == Int32(16))
         for bits in [Int32(24), Int32(32)] {
             let frames: Int32 = 16
             let a = ramp(frames: Int(frames), base: 0, step: 0)
             let b = ramp(frames: Int(frames), base: 160_000, step: 0)
             let capped = quantap_dsp_lane_fade_frames(176_400, frames)
             let (out, _) = blend(outgoing: a, incoming: b, frames: frames, fadeFrames: capped, bits: bits)
-            XCTAssertEqual(out[Int(frames - Int32(1)) * 2], b[0], "capped fade ends on incoming, bits=\(bits)")
-            XCTAssertEqual(out[Int(frames - Int32(1)) * 2 + 1], b[1])
+            #expect(out[Int(frames - Int32(1)) * 2] == b[0], "capped fade ends on incoming, bits=\(bits)")
+            #expect(out[Int(frames - Int32(1)) * 2 + 1] == b[1])
 
             let longFade: Int32 = 1_000
             let (mid, _) = blend(outgoing: a, incoming: b, frames: frames, fadeFrames: longFade, bits: bits)
             let wLast = quantap_dsp_lane_incoming_weight(frames - Int32(1), longFade)
-            XCTAssertLessThan(wLast, 1.0, "blend does not recap a longer fade")
-            XCTAssertEqual(Double(mid[Int(frames - Int32(1)) * 2]), wLast * Double(b[0]), accuracy: 1.5, "bits=\(bits)")
+            #expect(wLast < 1.0, "blend does not recap a longer fade")
+            #expect(abs(Double(mid[Int(frames - Int32(1)) * 2]) - (wLast * Double(b[0]))) <= 1.5, "bits=\(bits)")
         }
     }
 }

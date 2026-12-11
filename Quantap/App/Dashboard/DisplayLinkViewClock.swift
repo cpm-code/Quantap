@@ -184,7 +184,7 @@ final class DisplayLinkViewClock<View: NSView> {
         onTick(duration, targetTimestamp, shown)
         if notesPresentStall {
             let work = CACurrentMediaTime() - started
-            let hz = currentPreferredHertz()
+            let hz = appliedHertz > 0 ? Double(appliedHertz) : currentPreferredHertz()
             let interval = (lastTickTarget > 0 && targetTimestamp > lastTickTarget)
                 ? targetTimestamp - lastTickTarget : 0
             MeterPresentHealthMonitor.shared.record(

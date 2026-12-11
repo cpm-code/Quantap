@@ -1,32 +1,32 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Goldens for apodizing, main-lobe, and Gaussian kernels (ringing-reduced interpolators).
-final class DSPKernelGoldenTests: XCTestCase {
-    func testDSPPhaseCaseCountIsEightSinglePlusTwoHybrid() {
-        XCTAssertEqual(DSPPhase.singleKernelCases.count, 8)
-        XCTAssertEqual(DSPPhase.allCases.count, 10)
-        XCTAssertEqual(DSPPhase.default, .minimum)
-        XCTAssertEqual(DSPPassband.default, .brickWall)
-        XCTAssertEqual(DSPPassband.allCases.count, 4)
-        XCTAssertEqual(DSPDither.default, .hpTPDFShaped)
-        XCTAssertEqual(DSPDither.allCases.count, 5)
-        XCTAssertEqual(DSPLimitCeiling.default, .standard)
-        XCTAssertEqual(DSPLimitCeiling.allCases.map(\.db), [-0.05, -0.1, -0.3])
-        XCTAssertEqual(DSPLimitCeiling.clamped(nil), .standard)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.05), .tight)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.1), .standard)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-0.3), .dacMargin)
-        XCTAssertEqual(DSPLimitCeiling.clamped(-1.0), .dacMargin)
-        XCTAssertEqual(DSPLimitCeiling.clamped(0), .tight)
-        XCTAssertEqual(DSPLimitCeiling.standard.pickerLabel, "−0.1 dBFS")
-        XCTAssertEqual(DSPUserConfig.maxCount, 40)
-        XCTAssertEqual(DSPUserConfig.sanitizeName("  Night  "), "Night")
-        XCTAssertEqual(DSPUserConfig.sanitizeName(""), "")
-        XCTAssertEqual(DSPUserConfig.factory.count, 6)
+struct DSPKernelGoldenTests {
+    @Test func dSPPhaseCaseCountIsEightSinglePlusTwoHybrid() {
+        #expect(DSPPhase.singleKernelCases.count == 8)
+        #expect(DSPPhase.allCases.count == 10)
+        #expect(DSPPhase.default == .minimum)
+        #expect(DSPPassband.default == .brickWall)
+        #expect(DSPPassband.allCases.count == 4)
+        #expect(DSPDither.default == .hpTPDFShaped)
+        #expect(DSPDither.allCases.count == 5)
+        #expect(DSPLimitCeiling.default == .standard)
+        #expect(DSPLimitCeiling.allCases.map(\.db) == [-0.05, -0.1, -0.3])
+        #expect(DSPLimitCeiling.clamped(nil) == .standard)
+        #expect(DSPLimitCeiling.clamped(-0.05) == .tight)
+        #expect(DSPLimitCeiling.clamped(-0.1) == .standard)
+        #expect(DSPLimitCeiling.clamped(-0.3) == .dacMargin)
+        #expect(DSPLimitCeiling.clamped(-1.0) == .dacMargin)
+        #expect(DSPLimitCeiling.clamped(0) == .tight)
+        #expect(DSPLimitCeiling.standard.pickerLabel == "−0.1 dBFS")
+        #expect(DSPUserConfig.maxCount == 40)
+        #expect(DSPUserConfig.sanitizeName("  Night  ") == "Night")
+        #expect(DSPUserConfig.sanitizeName("") == "")
+        #expect(DSPUserConfig.factory.count == 6)
     }
 
-    func testFactoryMatchesNamedBuildersForEveryPhase() {
+    @Test func factoryMatchesNamedBuildersForEveryPhase() {
         let n = 31
         let m = 2
         for phase in DSPPhase.singleKernelCases {
@@ -50,55 +50,55 @@ final class DSPKernelGoldenTests: XCTestCase {
             case .gaussian:
                 named = DSPSincKernel.makeGaussian(length: n, multiplier: m)
             case .hybridBands, .hybridTransient:
-                XCTFail("hybrid should not be in singleKernelCases")
+                Issue.record("hybrid should not be in singleKernelCases")
                 continue
             @unknown default:
-                XCTFail("phase \(phase)")
+                Issue.record("phase \(phase)")
                 continue
             }
-            XCTAssertEqual(viaFactory.count, named.count, "\(phase)")
+            #expect(viaFactory.count == named.count, "\(phase)")
             for i in viaFactory.indices {
-                XCTAssertEqual(viaFactory[i], named[i], accuracy: 1e-15, "factory mismatch \(phase) at \(i)")
+                #expect(abs(viaFactory[i] - named[i]) <= 1e-15, "factory mismatch \(phase) at \(i)")
             }
         }
     }
 
-    func testEveryKernelMatchesLinearDCGain() {
+    @Test func everyKernelMatchesLinearDCGain() {
         let n = 63
         let m = 4
         let linear = DSPSincKernel.make(length: n, multiplier: m)
         let want = linear.reduce(0, +)
         for phase in DSPPhase.singleKernelCases {
             let h = DSPSincKernel.make(length: n, multiplier: m, phase: phase)
-            XCTAssertEqual(h.reduce(0, +), want, accuracy: 1e-9, "DC \(phase)")
+            #expect(abs((h.reduce(0, +)) - want) <= 1e-9, "DC \(phase)")
         }
     }
 
-    func testEveryKernelIsOddLengthSymmetricOrMinPhaseFrontLoaded() {
+    @Test func everyKernelIsOddLengthSymmetricOrMinPhaseFrontLoaded() {
         let n = 31
         let m = 2
         for phase in DSPPhase.singleKernelCases {
             let h = DSPSincKernel.make(length: n, multiplier: m, phase: phase)
-            XCTAssertEqual(h.count, n)
+            #expect(h.count == n)
             switch phase {
             case .minimum, .passbandLinear, .intermediate:
-                XCTAssertNotEqual(DSPSincKernel.peakIndex(h), (n - 1) / 2, "\(phase) should not peak at N/2")
+                #expect(DSPSincKernel.peakIndex(h) != (n - 1) / 2, "\(phase) should not peak at N/2")
             case .maximum:
-                XCTAssertGreaterThan(DSPSincKernel.peakIndex(h), (n - 1) / 2, "max-phase peak should sit after N/2")
+                #expect(DSPSincKernel.peakIndex(h) > (n - 1) / 2, "max-phase peak should sit after N/2")
             case .linear, .apodizing:
-                XCTAssertEqual(DSPSincKernel.peakIndex(h), (n - 1) / 2, "\(phase) should be linear-phase centered")
+                #expect(DSPSincKernel.peakIndex(h) == (n - 1) / 2, "\(phase) should be linear-phase centered")
                 for i in 0..<n {
-                    XCTAssertEqual(h[i], h[n - 1 - i], accuracy: 1e-12, "\(phase) symmetry at \(i)")
+                    #expect(abs(h[i] - h[n - 1 - i]) <= 1e-12, "\(phase) symmetry at \(i)")
                 }
             case .mainLobe:
-                XCTAssertEqual(DSPSincKernel.peakIndex(h), m - 1, "main-lobe peak at L-1")
-                XCTAssertNotEqual(DSPSincKernel.peakIndex(h), (n - 1) / 2, "main-lobe must not sit at N/2")
+                #expect(DSPSincKernel.peakIndex(h) == m - 1, "main-lobe peak at L-1")
+                #expect(DSPSincKernel.peakIndex(h) != (n - 1) / 2, "main-lobe must not sit at N/2")
             case .gaussian:
-                XCTAssertEqual(DSPSincKernel.peakIndex(h), 0, "gaussian peak at t=0")
+                #expect(DSPSincKernel.peakIndex(h) == 0, "gaussian peak at t=0")
             case .hybridBands, .hybridTransient:
                 break
             @unknown default:
-                XCTFail("phase \(phase)")
+                Issue.record("phase \(phase)")
             }
         }
     }
@@ -108,7 +108,7 @@ final class DSPKernelGoldenTests: XCTestCase {
     /// the bit), the lower half and the centre tap are exactly the pointwise
     /// `sin(f_c x)/x · ½(1 − cos 2πi/(N−1)) · L` the full pass computed, and
     /// odd / even lengths, non-brick cutoffs, and every live multiplier hold.
-    func testHannSincIsSymmetricToTheBitAndKeepsThePointwiseHalf() {
+    @Test func hannSincIsSymmetricToTheBitAndKeepsThePointwiseHalf() {
         func pointwise(_ i: Int, length: Int, multiplier: Int, cutoff: Double) -> Double {
             let center = Double(length - 1) / 2.0
             let denom = Double(length - 1)
@@ -127,33 +127,26 @@ final class DSPKernelGoldenTests: XCTestCase {
             (255, 8, 0.125 * 0.9), (256, 8, 0.125), (4_095, 16, 0.0625), (16_384, 4, 0.25),
         ] {
             let h = DSPSincKernel.interpolatingSinc(length: length, multiplier: multiplier, cutoff: cutoff)
-            XCTAssertEqual(h.count, length)
+            #expect(h.count == length)
             let half = length / 2
             for i in 0..<half {
-                XCTAssertEqual(
-                    h[i].bitPattern,
-                    pointwise(i, length: length, multiplier: multiplier, cutoff: cutoff).bitPattern,
-                    "lower half \(i) of \(length)"
-                )
-                XCTAssertEqual(h[i].bitPattern, h[length - 1 - i].bitPattern, "mirror \(i) of \(length)")
+                #expect(h[i].bitPattern == pointwise(i, length: length, multiplier: multiplier, cutoff: cutoff).bitPattern, "lower half \(i) of \(length)")
+                #expect(h[i].bitPattern == h[length - 1 - i].bitPattern, "mirror \(i) of \(length)")
             }
             if length & 1 != 0 {
-                XCTAssertEqual(
-                    h[half].bitPattern,
-                    pointwise(half, length: length, multiplier: multiplier, cutoff: cutoff).bitPattern,
-                    "centre of \(length)"
-                )
-                XCTAssertEqual(h[half], cutoff * Double(multiplier), "centre is the sinc limit under a unit window")
-                XCTAssertEqual(DSPSincKernel.peakIndex(h), half)
+                #expect(h[half].bitPattern == pointwise(half, length: length, multiplier: multiplier, cutoff: cutoff).bitPattern, "centre of \(length)")
+                #expect(h[half] == cutoff * Double(multiplier), "centre is the sinc limit under a unit window")
+                #expect(DSPSincKernel.peakIndex(h) == half)
             }
-            XCTAssertTrue(h.allSatisfy(\.isFinite))
+            let allSatisfyKeyPath1 = h.allSatisfy(\.isFinite)
+            #expect(allSatisfyKeyPath1)
         }
         // `make` (brick wall) is this function at cutoff 1/L.
         let brick = DSPSincKernel.make(length: 63, multiplier: 4)
-        XCTAssertEqual(brick, DSPSincKernel.interpolatingSinc(length: 63, multiplier: 4, cutoff: 0.25))
+        #expect(brick == DSPSincKernel.interpolatingSinc(length: 63, multiplier: 4, cutoff: 0.25))
     }
 
-    func testApodizingUnscaledCenterTapIsNinetyPercentOfBrickWall() {
+    @Test func apodizingUnscaledCenterTapIsNinetyPercentOfBrickWall() {
         let n = 31
         let m = 2
         let center = (n - 1) / 2
@@ -163,13 +156,13 @@ final class DSPKernelGoldenTests: XCTestCase {
             multiplier: m,
             cutoff: DSPSincKernel.apodizingNyquistFraction / Double(m)
         )
-        XCTAssertEqual(DSPSincKernel.apodizingNyquistFraction, 0.90, accuracy: 1e-15)
-        XCTAssertEqual(brick[center], 1.0, accuracy: 1e-15)
-        XCTAssertEqual(apod[center], 0.90, accuracy: 1e-15)
-        XCTAssertEqual(apod[center] / brick[center], 0.90, accuracy: 1e-15)
+        #expect(abs((DSPSincKernel.apodizingNyquistFraction) - 0.90) <= 1e-15)
+        #expect(abs(brick[center] - 1.0) <= 1e-15)
+        #expect(abs(apod[center] - 0.90) <= 1e-15)
+        #expect(abs((apod[center] / brick[center]) - 0.90) <= 1e-15)
     }
 
-    func testApodizingAttenuatesNearOriginalNyquistMoreThanBrickWall() {
+    @Test func apodizingAttenuatesNearOriginalNyquistMoreThanBrickWall() {
         let n = 255
         let m = 2
         let linear = DSPSincKernel.make(length: n, multiplier: m)
@@ -179,11 +172,11 @@ final class DSPKernelGoldenTests: XCTestCase {
         let k = Int((0.95 * fNyquist) * Double(fftN))
         let hLin = dftMag(linear, k: k, fftN: fftN)
         let hApod = dftMag(apod, k: k, fftN: fftN)
-        XCTAssertLessThan(hApod, hLin, "apodizing should be lower near original Nyquist")
-        XCTAssertGreaterThan(hLin / hApod, 1.5)
+        #expect(hApod < hLin, "apodizing should be lower near original Nyquist")
+        #expect(hLin / hApod > 1.5)
     }
 
-    func testMainLobeHasNoSidelobesAndNoNegativeTaps() {
+    @Test func mainLobeHasNoSidelobesAndNoNegativeTaps() {
         let n = 63
         let m = 4
         let h = DSPSincKernel.makeMainLobe(length: n, multiplier: m)
@@ -191,23 +184,23 @@ final class DSPKernelGoldenTests: XCTestCase {
         for i in 0..<n {
             let dist = abs(i - peak)
             if dist >= m {
-                XCTAssertEqual(h[i], 0.0, accuracy: 1e-15, "sidelobe at \(i)")
+                #expect(abs(h[i] - 0.0) <= 1e-15, "sidelobe at \(i)")
             } else {
-                XCTAssertGreaterThan(h[i], 0.0, "main lobe should be positive at \(i)")
+                #expect(h[i] > 0.0, "main lobe should be positive at \(i)")
             }
         }
-        XCTAssertEqual(signChanges(h), 0)
-        XCTAssertEqual(DSPSincKernel.peakIndex(h), peak)
-        XCTAssertTrue(h.suffix(n - (2 * m - 1)).allSatisfy { abs($0) < 1e-15 })
+        #expect(signChanges(h) == 0)
+        #expect(DSPSincKernel.peakIndex(h) == peak)
+        #expect(h.suffix(n - (2 * m - 1)).allSatisfy { abs($0) < 1e-15 })
     }
 
-    func testMainLobeRaisedCosineWindowGolden() {
+    @Test func mainLobeRaisedCosineWindowGolden() {
         let n = 9
         let m = 2
         let peak = m - 1
         let h = DSPSincKernel.makeMainLobe(length: n, multiplier: m)
-        XCTAssertEqual(DSPSincKernel.peakIndex(h), peak)
-        XCTAssertEqual(h[peak + 2], 0, accuracy: 1e-15)
+        #expect(DSPSincKernel.peakIndex(h) == peak)
+        #expect(abs(h[peak + 2] - 0) <= 1e-15)
         let cutoff = 1.0 / Double(m)
         let nOff = 1.0
         let sinc = sin(cutoff * Double.pi * nOff) / (Double.pi * nOff)
@@ -217,59 +210,59 @@ final class DSPKernelGoldenTests: XCTestCase {
         unscaled[peak - 1] = sinc * w * Double(m)
         unscaled[peak + 1] = sinc * w * Double(m)
         let matched = DSPSincKernel.dcMatch(unscaled, to: DSPSincKernel.make(length: n, multiplier: m))
-        XCTAssertEqual(h[peak], matched[peak], accuracy: 1e-15)
-        XCTAssertEqual(h[peak - 1], matched[peak - 1], accuracy: 1e-15)
-        XCTAssertEqual(h[peak + 1], matched[peak + 1], accuracy: 1e-15)
+        #expect(abs(h[peak] - matched[peak]) <= 1e-15)
+        #expect(abs(h[peak - 1] - matched[peak - 1]) <= 1e-15)
+        #expect(abs(h[peak + 1] - matched[peak + 1]) <= 1e-15)
     }
 
-    func testGaussianTapsAreNonNegativeCausalAndMatchSigmaRatio() {
+    @Test func gaussianTapsAreNonNegativeCausalAndMatchSigmaRatio() {
         let n = 31
         let m = 2
         let h = DSPSincKernel.makeGaussian(length: n, multiplier: m)
-        XCTAssertEqual(DSPSincKernel.gaussianSigmaPerMultiplier, 0.28, accuracy: 1e-15)
-        XCTAssertEqual(DSPSincKernel.peakIndex(h), 0)
+        #expect(abs((DSPSincKernel.gaussianSigmaPerMultiplier) - 0.28) <= 1e-15)
+        #expect(DSPSincKernel.peakIndex(h) == 0)
         for v in h {
-            XCTAssertGreaterThanOrEqual(v, -1e-18)
+            #expect(v >= -1e-18)
         }
-        XCTAssertEqual(signChanges(h), 0)
+        #expect(signChanges(h) == 0)
         let sigma = DSPSincKernel.gaussianSigmaPerMultiplier * Double(m)
         let expectedRatio = exp(-1.0 / (2.0 * sigma * sigma))
-        XCTAssertEqual(h[1] / h[0], expectedRatio, accuracy: 1e-12)
+        #expect(abs((h[1] / h[0]) - expectedRatio) <= 1e-12)
         for i in 1..<n {
-            XCTAssertLessThanOrEqual(h[i], h[i - 1] + 1e-15)
+            #expect(h[i] <= h[i - 1] + 1e-15)
         }
     }
 
-    func testTapLengthClampsLegacyTwoAndFourMillionToOneMillion() {
-        XCTAssertEqual(DSPSincKernel.TapLength.allowed, [16_384, 32_768, 65_536, 131_072, 262_144, 1_048_576])
-        XCTAssertEqual(DSPSincKernel.TapLength.default, 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(16_384), 16_384)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(32_768), 32_768)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(65_536), 65_536)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(131_072), 131_072)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(262_144), 262_144)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(1_048_576), 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(250_000), 262_144)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(1_000_000), 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(2_000_000), 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(4_000_000), 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(0), 1_048_576)
-        XCTAssertEqual(DSPSincKernel.TapLength.clamped(-1), 1_048_576)
+    @Test func tapLengthClampsLegacyTwoAndFourMillionToOneMillion() {
+        #expect(DSPSincKernel.TapLength.allowed == [16_384, 32_768, 65_536, 131_072, 262_144, 1_048_576])
+        #expect(DSPSincKernel.TapLength.default == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(16_384) == 16_384)
+        #expect(DSPSincKernel.TapLength.clamped(32_768) == 32_768)
+        #expect(DSPSincKernel.TapLength.clamped(65_536) == 65_536)
+        #expect(DSPSincKernel.TapLength.clamped(131_072) == 131_072)
+        #expect(DSPSincKernel.TapLength.clamped(262_144) == 262_144)
+        #expect(DSPSincKernel.TapLength.clamped(1_048_576) == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(250_000) == 262_144)
+        #expect(DSPSincKernel.TapLength.clamped(1_000_000) == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(2_000_000) == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(4_000_000) == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(0) == 1_048_576)
+        #expect(DSPSincKernel.TapLength.clamped(-1) == 1_048_576)
     }
 
-    func testMultiplierModeClampsInvalidStoredValuesToAuto() {
-        XCTAssertEqual(DSPLive.allowedMultipliers, [2, 4, 8, 16])
-        XCTAssertEqual(DSPMultiplierMode.clamped(0), .auto)
+    @Test func multiplierModeClampsInvalidStoredValuesToAuto() {
+        #expect(DSPLive.allowedMultipliers == [2, 4, 8, 16])
+        #expect(DSPMultiplierMode.clamped(0) == .auto)
         for mode in DSPLive.allowedMultipliers {
-            XCTAssertEqual(DSPMultiplierMode.clamped(mode), DSPMultiplierMode.clamped(mode))
+            #expect(DSPMultiplierMode.clamped(mode) == DSPMultiplierMode.clamped(mode))
         }
-        XCTAssertEqual(DSPMultiplierMode.clamped(1), .auto)
-        XCTAssertEqual(DSPMultiplierMode.clamped(3), .auto)
-        XCTAssertEqual(DSPMultiplierMode.clamped(32), .auto)
-        XCTAssertEqual(DSPMultiplierMode.clamped(-1), .auto)
+        #expect(DSPMultiplierMode.clamped(1) == .auto)
+        #expect(DSPMultiplierMode.clamped(3) == .auto)
+        #expect(DSPMultiplierMode.clamped(32) == .auto)
+        #expect(DSPMultiplierMode.clamped(-1) == .auto)
     }
 
-    func testDSPPersistRestoreMapping() {
+    @Test func dSPPersistRestoreMapping() {
         let missing = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: nil,
             upsampleMultiplierMode: nil,
@@ -279,11 +272,11 @@ final class DSPKernelGoldenTests: XCTestCase {
             dspAllowImaging: nil,
             dspSoloDelta: nil
         )
-        XCTAssertEqual(missing, DSPSettings.default.knobs)
-        XCTAssertEqual(missing.dspPhase, .hybridTransient)
-        XCTAssertEqual(missing.advanced.prototype, .kaiser)
-        XCTAssertEqual(missing.advanced.hybridSplit, .hpss)
-        XCTAssertEqual(missing.advanced.convolve, .spectralMix)
+        #expect(missing == DSPSettings.default.knobs)
+        #expect(missing.dspPhase == .hybridTransient)
+        #expect(missing.advanced.prototype == .kaiser)
+        #expect(missing.advanced.hybridSplit == .hpss)
+        #expect(missing.advanced.convolve == .spectralMix)
 
         let kept = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
@@ -294,28 +287,25 @@ final class DSPKernelGoldenTests: XCTestCase {
             dspAllowImaging: true,
             dspSoloDelta: true
         )
-        XCTAssertEqual(
-            kept,
-            DSPPersistedKnobs(
-                isUpsamplingEnabled: true,
-                upsampleMultiplierMode: .times8,
-                upsampleFilterLength: 65_536,
-                dspPhase: .gaussian,
-                dspPassband: .sox,
-                dspAllowImaging: true,
-                dspSoloDelta: false,
-                dspDither: .hpTPDFShaped,
-                advanced: DSPAdvancedKnobs(
-                    prototype: DSPUserConfig.defaultPreset.prototype,
-                    phaseMath: DSPUserConfig.defaultPreset.phaseMath,
-                    hybridSplit: DSPUserConfig.defaultPreset.hybridSplit,
-                    convolve: DSPCompatible.clampConvolve(
-                        DSPUserConfig.defaultPreset.convolve,
-                        phase: .gaussian
-                    )
+        #expect(kept == DSPPersistedKnobs(
+            isUpsamplingEnabled: true,
+            upsampleMultiplierMode: .times8,
+            upsampleFilterLength: 65_536,
+            dspPhase: .gaussian,
+            dspPassband: .sox,
+            dspAllowImaging: true,
+            dspSoloDelta: false,
+            dspDither: .hpTPDFShaped,
+            advanced: DSPAdvancedKnobs(
+                prototype: DSPUserConfig.defaultPreset.prototype,
+                phaseMath: DSPUserConfig.defaultPreset.phaseMath,
+                hybridSplit: DSPUserConfig.defaultPreset.hybridSplit,
+                convolve: DSPCompatible.clampConvolve(
+                    DSPUserConfig.defaultPreset.convolve,
+                    phase: .gaussian
                 )
             )
-        )
+        ))
 
         let clamped = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
@@ -326,43 +316,40 @@ final class DSPKernelGoldenTests: XCTestCase {
             dspAllowImaging: nil,
             dspSoloDelta: nil
         )
-        XCTAssertEqual(clamped.isUpsamplingEnabled, true)
-        XCTAssertEqual(clamped.upsampleMultiplierMode, .auto)
-        XCTAssertEqual(clamped.upsampleFilterLength, 1_048_576)
-        XCTAssertEqual(clamped.dspPhase, DSPUserConfig.defaultPreset.phase)
-        XCTAssertEqual(clamped.dspPassband, DSPUserConfig.defaultPreset.passband)
-        XCTAssertEqual(clamped.dspAllowImaging, DSPUserConfig.defaultPreset.allowImaging)
-        XCTAssertEqual(clamped.dspSoloDelta, false)
-        XCTAssertEqual(clamped.dspDither, .default)
+        #expect(clamped.isUpsamplingEnabled == true)
+        #expect(clamped.upsampleMultiplierMode == .auto)
+        #expect(clamped.upsampleFilterLength == 1_048_576)
+        #expect(clamped.dspPhase == DSPUserConfig.defaultPreset.phase)
+        #expect(clamped.dspPassband == DSPUserConfig.defaultPreset.passband)
+        #expect(clamped.dspAllowImaging == DSPUserConfig.defaultPreset.allowImaging)
+        #expect(clamped.dspSoloDelta == false)
+        #expect(clamped.dspDither == .default)
 
-        XCTAssertEqual(
-            DSPPersistedKnobs.restored(
-                isUpsamplingEnabled: true,
-                upsampleMultiplierMode: 4,
-                upsampleFilterLength: 4_000_000,
-                dspPhaseRaw: "hybridTransient",
-                dspPassbandRaw: "steep",
-                dspAllowImaging: false,
-                dspSoloDelta: false
-            ).upsampleFilterLength,
-            1_048_576
-        )
-        XCTAssertEqual(DSPPhase(rawValue: "minimum"), .minimum)
-        XCTAssertEqual(DSPPhase(rawValue: "intermediate"), .intermediate)
-        XCTAssertEqual(DSPPhase(rawValue: "maximum"), .maximum)
-        XCTAssertNil(DSPPhase(rawValue: "nope"))
-        XCTAssertEqual(DSPPassband(rawValue: "sox"), .sox)
-        XCTAssertNil(DSPPassband(rawValue: "nope"))
-        XCTAssertEqual(DSPDither(rawValue: "tpdf"), .tpdf)
-        XCTAssertEqual(DSPDither(rawValue: "truncate"), .truncate)
-        XCTAssertNil(DSPDither(rawValue: "nope"))
+        #expect(DSPPersistedKnobs.restored(
+            isUpsamplingEnabled: true,
+            upsampleMultiplierMode: 4,
+            upsampleFilterLength: 4_000_000,
+            dspPhaseRaw: "hybridTransient",
+            dspPassbandRaw: "steep",
+            dspAllowImaging: false,
+            dspSoloDelta: false
+        ).upsampleFilterLength == 1_048_576)
+        #expect(DSPPhase(rawValue: "minimum") == .minimum)
+        #expect(DSPPhase(rawValue: "intermediate") == .intermediate)
+        #expect(DSPPhase(rawValue: "maximum") == .maximum)
+        #expect(DSPPhase(rawValue: "nope") == nil)
+        #expect(DSPPassband(rawValue: "sox") == .sox)
+        #expect(DSPPassband(rawValue: "nope") == nil)
+        #expect(DSPDither(rawValue: "tpdf") == .tpdf)
+        #expect(DSPDither(rawValue: "truncate") == .truncate)
+        #expect(DSPDither(rawValue: "nope") == nil)
     }
 
-    func testDSPDitherModesMapToCConstants() {
-        XCTAssertEqual(DSPDither.hpTPDFShaped.cMode, Int32(quantapDitherModeHPTPDFShaped))
-        XCTAssertEqual(DSPDither.hpTPDF.cMode, Int32(quantapDitherModeHPTPDF))
-        XCTAssertEqual(DSPDither.tpdf.cMode, Int32(quantapDitherModeTPDF))
-        XCTAssertEqual(DSPDither.rpdf.cMode, Int32(quantapDitherModeRPDF))
-        XCTAssertEqual(DSPDither.truncate.cMode, Int32(quantapDitherModeTruncate))
+    @Test func dSPDitherModesMapToCConstants() {
+        #expect(DSPDither.hpTPDFShaped.cMode == Int32(quantapDitherModeHPTPDFShaped))
+        #expect(DSPDither.hpTPDF.cMode == Int32(quantapDitherModeHPTPDF))
+        #expect(DSPDither.tpdf.cMode == Int32(quantapDitherModeTPDF))
+        #expect(DSPDither.rpdf.cMode == Int32(quantapDitherModeRPDF))
+        #expect(DSPDither.truncate.cMode == Int32(quantapDitherModeTruncate))
     }
 }

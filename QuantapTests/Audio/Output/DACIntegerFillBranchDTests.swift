@@ -1,9 +1,9 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DACIntegerFillTests {
-    func testUnityPeaksAreConstantsOnKnownWords() {
+    @Test func unityPeaksAreConstantsOnKnownWords() {
         func assertPeaks(
             pipe: Int,
             frameCount: Int,
@@ -21,18 +21,18 @@ extension DACIntegerFillTests {
             let bits = pipe == 2 ? 16 : (pipe == 3 ? 24 : 32)
             let raw = TapProbeFixtures.storePacked(codes, bits: bits)
             let planar = DACIntegerLayout.make(planar: true, container: pipe, bits: bits, alignedHigh: false)
-            XCTAssertTrue(DACIntegerFill.unityCopiesPackedBytes(pipeBPS: pipe, layout: planar))
+            #expect(DACIntegerFill.unityCopiesPackedBytes(pipeBPS: pipe, layout: planar))
             withPlanarABL(frames: frameCount, containerBytes: pipe) { abl, left, right in
                 let filled = raw.withUnsafeBufferPointer { src in
                     DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frameCount, pipeBPS: pipe, layout: planar)
                 }
-                XCTAssertEqual(filled.peakL, peakL, accuracy: 0, "planar pipe \(pipe) frames \(frameCount) L")
-                XCTAssertEqual(filled.peakR, peakR, accuracy: 0, "planar pipe \(pipe) frames \(frameCount) R")
+                #expect(abs((filled.peakL) - peakL) <= 0, "planar pipe \(pipe) frames \(frameCount) L")
+                #expect(abs((filled.peakR) - peakR) <= 0, "planar pipe \(pipe) frames \(frameCount) R")
                 for i in 0..<frameCount {
                     let lo = i * 2 * pipe
                     for b in 0..<pipe {
-                        XCTAssertEqual(left[i * pipe + b], raw[lo + b], "L pipe \(pipe) frame \(i)")
-                        XCTAssertEqual(right[i * pipe + b], raw[lo + pipe + b], "R pipe \(pipe) frame \(i)")
+                        #expect(left[i * pipe + b] == raw[lo + b], "L pipe \(pipe) frame \(i)")
+                        #expect(right[i * pipe + b] == raw[lo + pipe + b], "R pipe \(pipe) frame \(i)")
                     }
                 }
             }
@@ -41,9 +41,9 @@ extension DACIntegerFillTests {
                 let filled = raw.withUnsafeBufferPointer { src in
                     DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frameCount, pipeBPS: pipe, layout: interleaved)
                 }
-                XCTAssertEqual(filled.peakL, peakL, accuracy: 0, "interleaved pipe \(pipe) frames \(frameCount) L")
-                XCTAssertEqual(filled.peakR, peakR, accuracy: 0, "interleaved pipe \(pipe) frames \(frameCount) R")
-                XCTAssertEqual(Array(UnsafeBufferPointer(start: dest, count: raw.count)), raw)
+                #expect(abs((filled.peakL) - peakL) <= 0, "interleaved pipe \(pipe) frames \(frameCount) L")
+                #expect(abs((filled.peakR) - peakR) <= 0, "interleaved pipe \(pipe) frames \(frameCount) R")
+                #expect(Array(UnsafeBufferPointer(start: dest, count: raw.count)) == raw)
             }
         }
 
@@ -142,7 +142,7 @@ extension DACIntegerFillTests {
         }
     }
 
-    func testMonoIntegerClientTakesTheLeftWordAndStaysInItsBuffer() {
+    @Test func monoIntegerClientTakesTheLeftWordAndStaysInItsBuffer() {
         let frames = 8
         let packed = stereoInt16Pipe(frames: frames)
         for gain: Float in [1, 0.5] {
@@ -151,16 +151,16 @@ extension DACIntegerFillTests {
                 fillInt16(abl, packed, frames: frames, gain: gain)
                 words = (0..<frames).map { raw.load(fromByteOffset: $0 * 2, as: Int16.self) }
             }
-            XCTAssertEqual(guardBytes, [UInt8](repeating: 0xAB, count: 16), "mono fill overran the client buffer (gain \(gain))")
+            #expect(guardBytes == [UInt8](repeating: 0xAB, count: 16), "mono fill overran the client buffer (gain \(gain))")
             if gain == 1 {
-                XCTAssertEqual(words, (0..<frames).map { Int16(100 * ($0 + 1)) }, "unity mono is the left word, bit for bit")
+                #expect(words == (0..<frames).map { Int16(100 * ($0 + 1)) }, "unity mono is the left word, bit for bit")
             } else {
-                XCTAssertTrue(zip(words, 0..<frames).allSatisfy { $0 > 0 && Int($0) < 100 * ($1 + 1) }, "\(words)")
+                #expect(zip(words, 0..<frames).allSatisfy { $0 > 0 && Int($0) < 100 * ($1 + 1) }, "\(words)")
             }
         }
     }
 
-    func testWideIntegerClientGetsLeftRightThenZeros() {
+    @Test func wideIntegerClientGetsLeftRightThenZeros() {
         let frames = 8
         let packed = stereoInt16Pipe(frames: frames)
         for gain: Float in [1, 0.5] {
@@ -171,20 +171,20 @@ extension DACIntegerFillTests {
                     (0..<4).map { c in raw.load(fromByteOffset: (i * 4 + c) * 2, as: Int16.self) }
                 }
             }
-            XCTAssertEqual(guardBytes, [UInt8](repeating: 0xAB, count: 16))
+            #expect(guardBytes == [UInt8](repeating: 0xAB, count: 16))
             for (i, words) in frameWords.enumerated() {
-                XCTAssertEqual(Array(words[2...]), [0, 0], "channels past R are silent (gain \(gain), frame \(i))")
+                #expect(Array(words[2...]) == [0, 0], "channels past R are silent (gain \(gain), frame \(i))")
                 if gain == 1 {
-                    XCTAssertEqual(Array(words[..<2]), [Int16(100 * (i + 1)), Int16(-100 * (i + 1))])
+                    #expect(Array(words[..<2]) == [Int16(100 * (i + 1)), Int16(-100 * (i + 1))])
                 } else {
-                    XCTAssertGreaterThan(words[0], 0)
-                    XCTAssertLessThan(words[1], 0)
+                    #expect(words[0] > 0)
+                    #expect(words[1] < 0)
                 }
             }
         }
     }
 
-    func testPlanarIntegerClientSilencesBuffersPastTheStereoPair() {
+    @Test func planarIntegerClientSilencesBuffersPastTheStereoPair() {
         let frames = 4
         let packed = stereoInt16Pipe(frames: frames)
         let bytes = frames * 2
@@ -197,12 +197,12 @@ extension DACIntegerFillTests {
             storage[b] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes), mData: plane)
         }
         fillInt16(storage, packed, frames: frames, gain: 1)
-        XCTAssertEqual(Array(UnsafeBufferPointer(start: planes[2], count: bytes)), [UInt8](repeating: 0, count: bytes))
+        #expect(Array(UnsafeBufferPointer(start: planes[2], count: bytes)) == [UInt8](repeating: 0, count: bytes))
         let left = UnsafeRawPointer(planes[0]).load(as: Int16.self)
-        XCTAssertEqual(left, 100)
+        #expect(left == 100)
     }
 
-    func testFloatFillUsesTheClientFrameNotThePipeChannelCount() {
+    @Test func floatFillUsesTheClientFrameNotThePipeChannelCount() {
         let frames = 4
         let packed = stereoInt16Pipe(frames: frames)
         for channels in [1, 2, 4] {
@@ -213,13 +213,13 @@ extension DACIntegerFillTests {
                 }
                 samples = (0..<(frames * channels)).map { raw.load(fromByteOffset: $0 * 4, as: Float.self) }
             }
-            XCTAssertEqual(guardBytes, [UInt8](repeating: 0xAB, count: 16), "float fill overran a \(channels)-channel client")
+            #expect(guardBytes == [UInt8](repeating: 0xAB, count: 16), "float fill overran a \(channels)-channel client")
             for i in 0..<frames {
                 let left = Float(100 * (i + 1)) / 32_768
-                XCTAssertEqual(samples[i * channels], left, "frame \(i), \(channels) ch")
-                if channels >= 2 { XCTAssertEqual(samples[i * channels + 1], -left) }
+                #expect(samples[i * channels] == left, "frame \(i), \(channels) ch")
+                if channels >= 2 { #expect(samples[i * channels + 1] == -left) }
                 for c in 2..<max(channels, 2) {
-                    XCTAssertEqual(samples[i * channels + c], 0)
+                    #expect(samples[i * channels + c] == 0)
                 }
             }
         }
@@ -258,7 +258,7 @@ extension DACIntegerFillTests {
         body(storage, left, right)
     }
 
-    func testUnity16In32NarrowsA24BitPipeFromTheTop() {
+    @Test func unity16In32NarrowsA24BitPipeFromTheTop() {
         let sample: Int32 = 0x12_3400
         var packed = [UInt8]()
         for word in [sample, sample] {
@@ -274,12 +274,12 @@ extension DACIntegerFillTests {
             }
             word = raw.load(as: Int32.self)
         }
-        XCTAssertEqual(word, Int32(0x1234) << 16)
+        #expect(word == Int32(0x1234) << 16)
     }
 }
 
 extension DACIntegerFillTests {
-    func testVolumeDitherIsDeterministicBoundedAndPerChannel() {
+    @Test func volumeDitherIsDeterministicBoundedAndPerChannel() {
         var a = HPTPDFDither(seed: 7)
         var b = HPTPDFDither(seed: 7)
         var other = HPTPDFDither(seed: 8)
@@ -287,40 +287,40 @@ extension DACIntegerFillTests {
         for _ in 0..<64 {
             let u = a.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
             let v = b.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
-            XCTAssertEqual(u, v)
-            XCTAssertGreaterThanOrEqual(u, 0)
-            XCTAssertLessThanOrEqual(u, 1)
+            #expect(u == v)
+            #expect(u >= 0)
+            #expect(u <= 1)
             let w = other.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
             if u != w { sawDifferentSeeds = true }
         }
-        XCTAssertTrue(sawDifferentSeeds)
+        #expect(sawDifferentSeeds)
 
         var d = HPTPDFDither(seed: 7)
         var ref = HPTPDFDither(seed: 7)
         let l1 = d.withLiveDitherState { s, l, r in quantap_dither_hptpdf(s, l, r, 0) }
         let r1 = ref.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
-        XCTAssertEqual(l1, r1)
+        #expect(l1 == r1)
         let l2 = d.withLiveDitherState { s, l, r in quantap_dither_hptpdf(s, l, r, 0) }
         let r2 = ref.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
-        XCTAssertEqual(l2, r2 - r1, accuracy: 1e-12)
+        #expect(abs(l2 - (r2 - r1)) <= 1e-12)
         let right1 = d.withLiveDitherState { s, l, r in quantap_dither_hptpdf(s, l, r, 1) }
         let r3 = ref.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
-        XCTAssertEqual(right1, r3, "right channel starts from its own zero history")
+        #expect(right1 == r3, "right channel starts from its own zero history")
         let l3 = d.withLiveDitherState { s, l, r in quantap_dither_hptpdf(s, l, r, 0) }
         let r4 = ref.withLiveDitherState { s, _, _ in quantap_dither_lcg_uniform(s) }
-        XCTAssertEqual(l3, r4 - r2, accuracy: 1e-12, "left history was not disturbed by the right draw")
-        XCTAssertNotEqual(HPTPDFDither(seed: 1), HPTPDFDither(seed: 2))
-        XCTAssertEqual(HPTPDFDither(), HPTPDFDither())
+        #expect(abs(l3 - (r4 - r2)) <= 1e-12, "left history was not disturbed by the right draw")
+        #expect(HPTPDFDither(seed: 1) != HPTPDFDither(seed: 2))
+        #expect(HPTPDFDither() == HPTPDFDither())
 
         var e = HPTPDFDither()
         for i in 0..<4_096 {
             let t = e.withLiveDitherState { s, l, r in quantap_dither_hptpdf(s, l, r, Int32(i & 1)) }
-            XCTAssertGreaterThan(t, -1)
-            XCTAssertLessThan(t, 1)
+            #expect(t > -1)
+            #expect(t < 1)
         }
     }
 
-    func testSoftwareVolumeUsesTheWholeDeviceWordForANarrowPipe() {
+    @Test func softwareVolumeUsesTheWholeDeviceWordForANarrowPipe() {
         let samples: [Int16] = [0x4000, -0x4000, 12_345, -12_345, 1, -1, 32_767, -32_768]
         let frames = samples.count / 2
         let packed = packI16(samples)
@@ -335,12 +335,12 @@ extension DACIntegerFillTests {
             for i in 0..<samples.count {
                 let word = readI32LE(dest.advanced(by: i * 4))
                 let ideal = Double(samples[i]) * 65_536 * Double(gain)
-                XCTAssertEqual(Double(word), ideal, accuracy: 1.5, "sample \(i)")
+                #expect(abs(Double(word) - ideal) <= 1.5, "sample \(i)")
                 let old = Int32((Double(samples[i]) * Double(gain)).rounded()) << 16
-                XCTAssertNotEqual(word, old, "pipe-grid rounding would be off by up to 32 768 device LSB (\(i))")
+                #expect(word != old, "pipe-grid rounding would be off by up to 32 768 device LSB (\(i))")
                 if word & 0xFFFF != 0 { lowHalfUsed = true }
             }
-            XCTAssertTrue(lowHalfUsed)
+            #expect(lowHalfUsed)
         }
 
         let in24in32 = DACIntegerLayout(planar: false, containerBytes: 4, bits: 24, payloadBits: 16, alignedHigh: true, channels: 2)
@@ -350,9 +350,9 @@ extension DACIntegerFillTests {
             }
             for i in 0..<samples.count {
                 let word = readI32LE(dest.advanced(by: i * 4))
-                XCTAssertEqual(word & 0xFF, 0, "pad byte stays clear (\(i))")
+                #expect(word & 0xFF == 0, "pad byte stays clear (\(i))")
                 let ideal = Double(samples[i]) * 256 * Double(gain)
-                XCTAssertEqual(Double(DACIntegerFill.readClient(dest, index: i, layout: in24in32)), ideal, accuracy: 1.5, "sample \(i)")
+                #expect(abs(Double(DACIntegerFill.readClient(dest, index: i, layout: in24in32)) - ideal) <= 1.5, "sample \(i)")
             }
         }
 
@@ -363,7 +363,7 @@ extension DACIntegerFillTests {
             }
             for i in 0..<samples.count {
                 let ideal = Double(samples[i]) * 256 * Double(gain)
-                XCTAssertEqual(Double(DACIntegerFill.readClient(dest, index: i, layout: int24)), ideal, accuracy: 1.5, "sample \(i)")
+                #expect(abs(Double(DACIntegerFill.readClient(dest, index: i, layout: int24)) - ideal) <= 1.5, "sample \(i)")
             }
         }
 
@@ -375,13 +375,13 @@ extension DACIntegerFillTests {
             for i in 0..<frames {
                 let idealL = Double(samples[i * 2]) * 65_536 * Double(gain)
                 let idealR = Double(samples[i * 2 + 1]) * 65_536 * Double(gain)
-                XCTAssertEqual(Double(readI32LE(left.advanced(by: i * 4))), idealL, accuracy: 1.5, "L \(i)")
-                XCTAssertEqual(Double(readI32LE(right.advanced(by: i * 4))), idealR, accuracy: 1.5, "R \(i)")
+                #expect(abs(Double(readI32LE(left.advanced(by: i * 4))) - idealL) <= 1.5, "L \(i)")
+                #expect(abs(Double(readI32LE(right.advanced(by: i * 4))) - idealR) <= 1.5, "R \(i)")
             }
         }
     }
 
-    func testSoftwareVolumeRoundsOnceAcrossPipeAndDeviceWidths() {
+    @Test func softwareVolumeRoundsOnceAcrossPipeAndDeviceWidths() {
         let i32: [Int32] = [0x1234_5678, -0x1234_5678, 0x0000_0180, -0x0000_0180]
         let packed32 = packI32(i32)
         let in24in32 = DACIntegerLayout(planar: false, containerBytes: 4, bits: 24, alignedHigh: true, channels: 2)
@@ -391,7 +391,7 @@ extension DACIntegerFillTests {
             }
             for i in 0..<i32.count {
                 let ideal = Double(i32[i]) * 0.5 / 256
-                XCTAssertEqual(Double(DACIntegerFill.readClient(dest, index: i, layout: in24in32)), ideal, accuracy: 1.5, "sample \(i)")
+                #expect(abs(Double(DACIntegerFill.readClient(dest, index: i, layout: in24in32)) - ideal) <= 1.5, "sample \(i)")
             }
         }
         let i24: [Int32] = [0x12_3456, -0x12_3456, 0x00_0001, -0x00_0001]
@@ -404,13 +404,13 @@ extension DACIntegerFillTests {
             }
             for i in 0..<i24.count {
                 let ideal = Double(i24[i]) * 256 * Double(gain)
-                XCTAssertEqual(Double(readI32LE(dest.advanced(by: i * 4))), ideal, accuracy: 1.5, "sample \(i)")
+                #expect(abs(Double(readI32LE(dest.advanced(by: i * 4))) - ideal) <= 1.5, "sample \(i)")
             }
-            XCTAssertNotEqual(readI32LE(dest) & 0xFF, 0, "0x123456 × 76.8 uses the low byte")
+            #expect(readI32LE(dest) & 0xFF != 0, "0x123456 × 76.8 uses the low byte")
         }
     }
 
-    func testSoftwareVolumeDitherIsUnbiasedHighPassTPDFAtTheDeviceLSB() {
+    @Test func softwareVolumeDitherIsUnbiasedHighPassTPDFAtTheDeviceLSB() {
         let frames = 8_192
         let value: Int16 = 1_000
         let gain: Float = 0.123457
@@ -442,19 +442,19 @@ extension DACIntegerFillTests {
         }
         for errors in [errorsL, errorsR] {
             let mean = errors.reduce(0, +) / Double(errors.count)
-            XCTAssertEqual(mean, 0, accuracy: 0.05, "dithered mean sits on the true value; plain rounding is biased by \(ideal - ideal.rounded())")
-            XCTAssertLessThan(errors.map(abs).max() ?? 9, 1.5)
+            #expect(abs(mean - 0) <= 0.05, "dithered mean sits on the true value; plain rounding is biased by \(ideal - ideal.rounded())")
+            #expect(errors.map(abs).max() ?? 9 < 1.5)
             let variance = errors.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(errors.count)
-            XCTAssertEqual(variance, 0.25, accuracy: 0.06, "1/12 rounding + 1/6 HP-TPDF")
+            #expect(abs(variance - 0.25) <= 0.06, "1/12 rounding + 1/6 HP-TPDF")
             var lag1 = 0.0
             for i in 1..<errors.count {
                 lag1 += (errors[i] - mean) * (errors[i - 1] - mean)
             }
             lag1 /= Double(errors.count - 1) * variance
-            XCTAssertLessThan(lag1, -0.15, "high-pass: successive errors anti-correlate")
-            XCTAssertGreaterThan(lag1, -0.6)
-            XCTAssertGreaterThan(Set(errors.map { Int($0.rounded()) }).count, 1, "not a constant offset")
+            #expect(lag1 < -0.15, "high-pass: successive errors anti-correlate")
+            #expect(lag1 > -0.6)
+            #expect(Set(errors.map { Int($0.rounded()) }).count > 1, "not a constant offset")
         }
-        XCTAssertEqual(ideal - ideal.rounded(), 0.457, accuracy: 0.001)
+        #expect(abs((ideal - ideal.rounded()) - 0.457) <= 0.001)
     }
 }

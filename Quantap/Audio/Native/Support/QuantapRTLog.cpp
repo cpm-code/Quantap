@@ -28,9 +28,11 @@ struct RTLogState {
     std::atomic<uint64_t> dropped{0};
 };
 
+// File-scope storage avoids __cxa_guard_acquire (pthread_mutex_lock) on the RT path.
+RTLogState rtLogStateStorage;
+
 RTLogState& rtLogState() {
-    static RTLogState state;
-    return state;
+    return rtLogStateStorage;
 }
 
 int clampAmount(int amount) {

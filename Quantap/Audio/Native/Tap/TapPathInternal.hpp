@@ -1,5 +1,6 @@
 #pragma once
 
+#include "QuantapAtomic.h"
 #include "QuantapHeap.hpp"
 #include "RTHandoff.hpp"
 #include "TapPathHandoff.h"
@@ -156,9 +157,9 @@ struct QuantapTapPath {
     std::atomic<int> packThreadsLive{0};
     std::atomic<int> gridHuntLeaseHeld{0};
     std::atomic<int> sideRunning{0};
-    std::atomic<int> sidePending{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> sidePending{0};
     std::atomic<uint64_t> sideSeq{0};
-    std::atomic<uint64_t> sideSeen{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> sideSeen{0};
 #if QUANTAP_TEST_HOOKS
     std::atomic<int> testSideParkWakes{0};
     std::atomic<int> testSideApplyWakes{0};
@@ -176,8 +177,8 @@ struct QuantapTapPath {
         int ingestOn = 0;
     };
     HealthSample healthSlots[kHealthSlots]{};
-    std::atomic<int> healthWrite{0};
-    std::atomic<int> healthRead{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> healthWrite{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> healthRead{0};
     std::atomic<int> huntModified24{0};
     std::atomic<int> huntSilent{0};
     std::atomic<float> huntMessyRate{0.f};

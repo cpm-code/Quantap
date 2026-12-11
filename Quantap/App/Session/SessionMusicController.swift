@@ -311,10 +311,6 @@ extension SessionMusicController {
         await session.dropMusicTap(reason: "Music quit")
     }
 
-    func applyPlayerInfoTitle(_ title: String) {
-        session.music.applyPlayerInfoTitle(title, http: session.http)
-    }
-
     func flushPendingTrackChrome() {
         session.music.flushPendingTrackChrome(http: session.http) { session.analyser.invalidateMusicLogForNewTrack() }
     }

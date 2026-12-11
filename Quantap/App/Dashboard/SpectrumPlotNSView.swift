@@ -5,7 +5,13 @@ final class SpectrumPlotNSView: NSView {
     var store: SpectrumStore?
     var mode = SpectrumMode.default
     var tall = false
-    var role: SpectrumPlotRole = .spectrum
+    var role: SpectrumPlotRole = .spectrum {
+        didSet {
+            guard role != oldValue else { return }
+            setAccessibilityLabel(role == .delta ? "Spectrum delta plot" : "Spectrum analyser plot")
+        }
+    }
+
     var kernel = SpectrumKernelChrome.off
     var onLockRange: ((Double, Double) -> Void)?
     var onResetZoom: (() -> Void)?
@@ -51,6 +57,16 @@ final class SpectrumPlotNSView: NSView {
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: SpectrumPlotPaint.intrinsicHeight(isDelta: role == .delta, tall: tall))
+    }
+
+    override func accessibilityValue() -> Any? {
+        if role == .delta {
+            return frameSnapshot.deltaTitle.isEmpty ? "Delta inactive" : frameSnapshot.deltaTitle
+        }
+        let maxNyquist = max(frameSnapshot.tap.nyquist, frameSnapshot.overlayNyquist)
+        guard maxNyquist > 0 else { return "Silent" }
+        let nyquistKhz = String(format: "%.1f kHz", maxNyquist / 1_000.0)
+        return frameSnapshot.hold ? "Active, up to \(nyquistKhz), hold on" : "Active, up to \(nyquistKhz)"
     }
 
     override init(frame frameRect: NSRect) {
@@ -205,12 +221,12 @@ final class SpectrumPlotNSView: NSView {
         guard let store else { return }
         let hop = store.publishedHopSeq()
         guard hop != frameSnapshot.hopSeq else { return }
-        frameSnapshot = store.snapshot()
+        store.refreshSnapshot(&frameSnapshot)
     }
 
-    func scheduleMetalTrace(force: Bool) {
+    func scheduleMetalTrace(force: Bool, presentHop: UInt64? = nil) {
         guard let store else { return }
-        let present = store.presentTick(targetHostSeconds: 0)
+        let present = presentHop ?? store.presentTick(targetHostSeconds: 0)
         if !force, present == lastGPUHop {
             return
         }

@@ -1,36 +1,31 @@
 import Foundation
 @testable import QuantapCore
-import XCTest
+import Testing
 
-final class QuantapCorePolicyTests: XCTestCase {
-    func testHostlessBundleRunsWithoutAppHost() {
-        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "NSPrincipalClass"))
+@Suite
+struct QuantapCorePolicyTests {
+    @Test func testHostlessBundleRunsWithoutAppHost() {
+        #expect(Bundle.main.object(forInfoDictionaryKey: "NSPrincipalClass") == nil)
     }
 
-    func testWAVUnknownLengthSizeConstantsMatchSpec() {
-        XCTAssertEqual(QuantapCoreWAV.unknownLengthSize, UInt32.max)
-        XCTAssertLessThan(QuantapCoreWAV.finiteDataSize, QuantapCoreWAV.unknownLengthSize)
-        XCTAssertEqual(QuantapCoreWAV.headerBytes, 44)
+    @Test func testWAVUnknownLengthSizeConstantsMatchSpec() {
+        #expect(QuantapCoreWAV.unknownLengthSize == UInt32.max)
+        #expect(QuantapCoreWAV.finiteDataSize < QuantapCoreWAV.unknownLengthSize)
+        #expect(QuantapCoreWAV.headerBytes == 44)
     }
 
-    func testFourCCEncodingIsBigEndianASCII() {
-        XCTAssertEqual(QuantapCoreWAV.fourCC("RIFF"), 0x5249_4646)
-        XCTAssertEqual(QuantapCoreWAV.fourCC("WAVE"), 0x5741_5645)
-        XCTAssertEqual(QuantapCoreWAV.fourCC("fmt "), 0x666D_7420)
-        XCTAssertEqual(QuantapCoreWAV.fourCC("data"), 0x6461_7461)
+    @Test func testFourCCEncodingIsBigEndianASCII() {
+        #expect(QuantapCoreWAV.fourCC("RIFF") == 0x5249_4646)
+        #expect(QuantapCoreWAV.fourCC("WAVE") == 0x5741_5645)
+        #expect(QuantapCoreWAV.fourCC("fmt ") == 0x666D_7420)
+        #expect(QuantapCoreWAV.fourCC("data") == 0x6461_7461)
     }
 
-    func testPanelOrderResolveMoveAndDrop() {
+    @Test func testPanelOrderResolveMoveAndDrop() {
         let known = ["outputs", "dsp", "analyser", "diagnostics"]
-        XCTAssertEqual(QuantapCorePanelOrder.resolve(nil, known: known), known)
-        XCTAssertEqual(QuantapCorePanelOrder.resolve([], known: known), known)
-        XCTAssertEqual(
-            QuantapCorePanelOrder.resolve(["dsp", "bogus", "dsp", "outputs"], known: known),
-            ["dsp", "outputs", "analyser", "diagnostics"]
-        )
-        XCTAssertEqual(
-            QuantapCorePanelOrder.dropped(known, sourceRaw: "diagnostics", onto: "outputs", known: known),
-            ["diagnostics", "outputs", "dsp", "analyser"]
-        )
+        #expect(QuantapCorePanelOrder.resolve(nil, known: known) == known)
+        #expect(QuantapCorePanelOrder.resolve([], known: known) == known)
+        #expect(QuantapCorePanelOrder.resolve(["dsp", "bogus", "dsp", "outputs"], known: known) == ["dsp", "outputs", "analyser", "diagnostics"])
+        #expect(QuantapCorePanelOrder.dropped(known, sourceRaw: "diagnostics", onto: "outputs", known: known) == ["diagnostics", "outputs", "dsp", "analyser"])
     }
 }

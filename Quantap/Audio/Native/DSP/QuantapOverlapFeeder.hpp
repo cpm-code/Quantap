@@ -1,6 +1,7 @@
 #pragma once
 
 #include "QuantapWake.hpp"
+#include "RTHandoff.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -9,10 +10,10 @@
 #include <pthread.h>
 #include <utility>
 
-// One feeder for a stereo stage. Stage build calls prepare. Process calls
-// post and wait. A missing thread or a busy claim makes post return false,
-// and the caller runs that ear itself. The worker copies the caller's
-// FTZ/DAZ. Process does not allocate.
+// One feeder for a stereo stage on the DSP worker thread (never CoreAudio IOProcs).
+// Intentionally keeps wait() so L and R run in parallel across two cores; do not serialize.
+// Stage build calls prepare; process calls post and wait, falling back to caller if busy.
+// The worker copies the caller's FTZ/DAZ. Process does not allocate.
 namespace quantapOverlap {
 
 inline bool rangesApart(const double* a, int na, const double* b, int nb) {
@@ -62,11 +63,11 @@ inline bool allApart(const double* const (&left)[NL], const double* const (&righ
 template <typename Job>
 struct Fan {
     pthread_t thread{};
-    std::atomic<int> live{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> live{0};
     std::atomic<int> stop{0};
     std::atomic<int> claimed{0};
     std::atomic<int> posted{0};
-    QuantapWake go;
+    alignas(kQuantapCacheLineBytes) QuantapWake go;
     QuantapWake done;
     Job job{};
     void (*run)(const Job&) = nullptr;

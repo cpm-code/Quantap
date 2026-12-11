@@ -10,7 +10,6 @@ import argparse
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 from gate_lib import ROOT, source_rel_line_counts
 
@@ -22,7 +21,7 @@ TEST_CAP_RE = re.compile(r"^#\s*TEST_CAP\s+(\d+)\s*$")
 
 
 def is_test_path(path: str) -> bool:
-    return path.startswith("QuantapTests/") or path.startswith("Quantap/Audio/Native/NativeTests/")
+    return path.startswith(("QuantapTests/", "Quantap/Audio/Native/NativeTests/"))
 
 
 def parse_caps(
@@ -153,6 +152,7 @@ def git_show(ref: str, path: str) -> str | None:
         cwd=ROOT,
         capture_output=True,
         text=True,
+        check=False,
     )
     if run.returncode != 0:
         return None
@@ -163,6 +163,7 @@ def git_paths(ref: str) -> set[str] | None:
         cwd=ROOT,
         capture_output=True,
         text=True,
+        check=False,
     )
     if run.returncode != 0:
         return None
@@ -206,14 +207,14 @@ def self_test() -> int:
         "parse PRIMARY_DECL and TEST_CAP",
     )
     def errs(**kwargs: object) -> list[str]:
-        args = dict(
-            work_caps={"Quantap/A.swift": 10},
-            base_caps={"Quantap/A.swift": 10},
-            work_lines={"Quantap/A.swift": 8},
-            base_paths={"Quantap/A.swift"},
-            default=400,
-            base_default=400,
-        )
+        args = {
+            "work_caps": {"Quantap/A.swift": 10},
+            "base_caps": {"Quantap/A.swift": 10},
+            "work_lines": {"Quantap/A.swift": 8},
+            "base_paths": {"Quantap/A.swift"},
+            "default": 400,
+            "base_default": 400,
+        }
         args.update(kwargs)
         return evaluate(**args)  # type: ignore[arg-type]
     expect(errs() == [], "under an unchanged cap is quiet")

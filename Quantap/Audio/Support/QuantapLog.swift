@@ -178,20 +178,6 @@ enum QuantapLogPolicy {
     }
 }
 
-enum CaptureWarningKind: Equatable, Sendable, CaseIterable {
-    case notBitPerfect
-    case systemOutput
-    case other
-
-    static func kind(of message: String) -> CaptureWarningKind {
-        if message.contains("not bit-perfect") { return .notBitPerfect }
-        if message.contains("Set System Settings") || message.contains("Set system output") {
-            return .systemOutput
-        }
-        return .other
-    }
-}
-
 enum QuantapLogChannel: String {
     case session
     case mixClock = "mix-clock"

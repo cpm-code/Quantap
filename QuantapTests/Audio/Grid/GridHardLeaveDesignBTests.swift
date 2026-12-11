@@ -1,134 +1,116 @@
 import Observation
 @testable import Quantap
-import XCTest
+import Testing
 
 /// tapGridLeaveProof + softKeepWhileLocked; musicCardNotify never arms while locked.
 @MainActor
-final class GridHardLeaveDesignBTests: XCTestCase {
-    func testSeedMismatchWhileLockedReparks() throws {
-        let a = try XCTUnwrap(TrackRateIdentity.make(persistentID: "A", trackKey: nil))
-        let b = try XCTUnwrap(TrackRateIdentity.make(persistentID: "B", trackKey: nil))
-        XCTAssertEqual(
-            TrackRateRace.notify(prev: a, next: b, state: .playing, locked: 192_000, seed: StreamFormat.cdRate, cand: 192_000),
-            .switchTrackRepark(flushPendingToNew: false)
-        )
+struct GridHardLeaveDesignBTests {
+    @Test func seedMismatchWhileLockedReparks() throws {
+        let a = try #require(TrackRateIdentity.make(persistentID: "A", trackKey: nil))
+        let b = try #require(TrackRateIdentity.make(persistentID: "B", trackKey: nil))
+        #expect(TrackRateRace.notify(prev: a, next: b, state: .playing, locked: 192_000, seed: StreamFormat.cdRate, cand: 192_000) == .switchTrackRepark(flushPendingToNew: false))
     }
 
-    func testArmThenAbortDoesNotWipeOrGate() {
+    @Test func armThenAbortDoesNotWipeOrGate() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
         let seeded = GridHardLeaveHarness.seedPackRing(session)
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertTrue(GridSession.ownsLockRate(session.gridHuntState))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(session.gridHuntState == .playing)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(GridSession.ownsLockRate(session.gridHuntState))
     }
 
-    func testMonitorGoneNotifyInHoldKeepsLock() {
+    @Test func monitorGoneNotifyInHoldKeepsLock() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
         let seeded = GridHardLeaveHarness.seedPackRing(session)
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertTrue(GridSession.ownsLockRate(session.gridHuntState))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(session.gridHuntState == .playing)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(GridSession.ownsLockRate(session.gridHuntState))
     }
 
-    func testMixNominalAndMonitorBackNotifyLetLeaveProceed() {
+    @Test func mixNominalAndMonitorBackNotifyLetLeaveProceed() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.dvdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertTrue(GridSession.ownsLockRate(session.gridHuntState))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(session.gridHuntState == .playing)
+        #expect(GridSession.ownsLockRate(session.gridHuntState))
     }
 
-    func testDeviceNotifyWithoutArmIsNoop() {
+    @Test func deviceNotifyWithoutArmIsNoop() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(session.gridHuntState, .playing)
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(session.gridHuntState == .playing)
     }
 
-    func testNotifyDecideParityWithNative() {
-        XCTAssertEqual(
-            quantap_hard_leave_notify_decide(0, 1, Int32(quantapHardLeaveNotifyMonitorGone)),
-            Int32(quantapHardLeaveNotifyNoop)
-        )
-        XCTAssertEqual(
-            quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorGone)),
-            Int32(quantapHardLeaveNotifyKeep)
-        )
-        XCTAssertEqual(
-            quantap_hard_leave_notify_decide(5, 0, Int32(quantapHardLeaveNotifyMonitorGone)),
-            Int32(quantapHardLeaveNotifyProceed)
-        )
-        XCTAssertEqual(
-            quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMixNominal)),
-            Int32(quantapHardLeaveNotifyProceed)
-        )
-        XCTAssertEqual(
-            quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorBack)),
-            Int32(quantapHardLeaveNotifyProceed)
-        )
-        XCTAssertEqual(String(cString: quantap_hard_leave_log_token(Int32(quantapHardLeaveLogNotifyKeep))), "hard_leave_notify_keep")
+    @Test func notifyDecideParityWithNative() {
+        #expect(quantap_hard_leave_notify_decide(0, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyNoop))
+        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyKeep))
+        #expect(quantap_hard_leave_notify_decide(5, 0, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyProceed))
+        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMixNominal)) == Int32(quantapHardLeaveNotifyProceed))
+        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorBack)) == Int32(quantapHardLeaveNotifyProceed))
+        #expect(String(cString: quantap_hard_leave_log_token(Int32(quantapHardLeaveLogNotifyKeep))) == "hard_leave_notify_keep")
     }
 
-    func testStaleAbortDoesNotCancelNewerArm() {
+    @Test func staleAbortDoesNotCancelNewerArm() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.dvdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertTrue(GridSession.ownsLockRate(session.gridHuntState))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(session.gridHuntState == .playing)
+        #expect(GridSession.ownsLockRate(session.gridHuntState))
     }
 
-    func testLateKeepAfterCommitCannotSoftRestore() {
+    @Test func lateKeepAfterCommitCannotSoftRestore() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertEqual(session.gridProveKind, Int32(quantapGridProveKindNone))
+        #expect(session.gridHuntState == .playing)
+        #expect(session.gridProveKind == Int32(quantapGridProveKindNone))
     }
 
-    func testGridPhaseAndLockedHzStayObservable() {
+    @Test func gridPhaseAndLockedHzStayObservable() async {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        let phaseChanged = expectation(description: "gridHuntState observed")
+        let phaseChanged = testingExpectation(description: "gridHuntState observed")
         withObservationTracking { _ = session.gridHuntState } onChange: { phaseChanged.fulfill() }
         session.gridHuntState = .hunting
-        let hzChanged = expectation(description: "gridLockedHz observed")
+        let hzChanged = testingExpectation(description: "gridLockedHz observed")
         withObservationTracking { _ = session.gridLockedHz } onChange: { hzChanged.fulfill() }
         session.gridLockedHz = StreamFormat.dvdRate
-        wait(for: [phaseChanged, hzChanged], timeout: 1)
-        XCTAssertEqual(session.pipeSourceSnapshot.phase, .hunting)
-        XCTAssertEqual(session.pipeSourceSnapshot.lockedHz, StreamFormat.dvdRate)
+        await testingWait(for: [phaseChanged, hzChanged], timeout: 1)
+        #expect(session.pipeSourceSnapshot.phase == .hunting)
+        #expect(session.pipeSourceSnapshot.lockedHz == StreamFormat.dvdRate)
     }
 
-    func testKeepProveArmPlanWrongRate() {
+    @Test func keepProveArmPlanWrongRate() {
         var apply = QuantapKeepProveApply()
         apply.logWhy = Int32(quantapKeepProveLeaveLogWrongRate)
         let plan = HardLeaveEffect.keepProveArmPlan(from: apply)
-        XCTAssertTrue(plan.logReason.contains("wrong-rate"))
-        XCTAssertTrue(plan.armReason.contains("grid-hunt leave"))
-        XCTAssertEqual(plan.afterCommit, .park(coldStart: false, preselectedHz: nil))
+        #expect(plan.logReason.contains("wrong-rate"))
+        #expect(plan.armReason.contains("grid-hunt leave"))
+        #expect(plan.afterCommit == .park(coldStart: false, preselectedHz: nil))
     }
 
-    func testKeepProveArmPlanPreferredAndDirty() {
+    @Test func keepProveArmPlanPreferredAndDirty() {
         var apply = QuantapKeepProveApply()
         apply.logWhy = Int32(quantapKeepProveLeaveLogKeepUnproven)
         apply.dirtyCold = 1
         apply.hasPreselectedHz = 1
         apply.preselectedHz = 96_000
         let plan = HardLeaveEffect.keepProveArmPlan(from: apply)
-        XCTAssertTrue(plan.logReason.contains("preferred=96000"))
-        XCTAssertTrue(plan.logReason.contains("dirty=1"))
-        XCTAssertEqual(plan.afterCommit, .park(coldStart: true, preselectedHz: 96_000))
+        #expect(plan.logReason.contains("preferred=96000"))
+        #expect(plan.logReason.contains("dirty=1"))
+        #expect(plan.afterCommit == .park(coldStart: true, preselectedHz: 96_000))
     }
 
-    func testScrubWrongRateArmPlan() {
+    @Test func testScrubWrongRateArmPlan() {
         let plan = HardLeaveEffect.scrubWrongRateArmPlan
-        XCTAssertEqual(plan.afterCommit, .park(coldStart: true, preselectedHz: nil))
+        #expect(plan.afterCommit == .park(coldStart: true, preselectedHz: nil))
     }
 
-    func testSyncOrchestrationChromeDiffsAndSubModelsStayIsolated() {
+    @Test func syncOrchestrationChromeDiffsAndSubModelsStayIsolated() {
         final class FlagBox: @unchecked Sendable {
             var value = false
         }
@@ -137,26 +119,26 @@ final class GridHardLeaveDesignBTests: XCTestCase {
         let phaseSpurious = FlagBox()
         withObservationTracking { _ = session.gridHuntState } onChange: { phaseSpurious.value = true }
         session.syncSessionOrchestrationChrome()
-        XCTAssertFalse(phaseSpurious.value)
+        #expect(!(phaseSpurious.value))
 
         let statusSpurious = FlagBox()
         let fillFired = FlagBox()
         withObservationTracking { _ = session.captureModel.status } onChange: { statusSpurious.value = true }
         withObservationTracking { _ = session.telemetry.bufferFill } onChange: { fillFired.value = true }
         session.telemetry.bufferFill = 0.42
-        XCTAssertTrue(fillFired.value)
-        XCTAssertFalse(statusSpurious.value)
+        #expect(fillFired.value)
+        #expect(!(statusSpurious.value))
 
         let candFired = FlagBox()
         withObservationTracking { _ = session.gridHuntCandidateHz } onChange: { candFired.value = true }
         var snap = QuantapSessionExecutionSnapshot()
         snap.candidateHz = StreamFormat.cdRate
         session.commitSessionExecutionRunSnapshot(snap)
-        XCTAssertFalse(candFired.value)
+        #expect(!(candFired.value))
         snap.candidateHz = 96_000
         session.commitSessionExecutionRunSnapshot(snap)
-        XCTAssertTrue(candFired.value)
-        XCTAssertEqual(session.gridHuntCandidateHz, 96_000)
+        #expect(candFired.value)
+        #expect(session.gridHuntCandidateHz == 96_000)
 
         var orchOnly = QuantapSessionExecutionSnapshot()
         orchOnly.hasOrchestration = 1
@@ -168,9 +150,9 @@ final class GridHardLeaveDesignBTests: XCTestCase {
         let holdFired = FlagBox()
         withObservationTracking { _ = session.mixLocalDACHoldCause } onChange: { holdFired.value = true }
         session.commitSessionExecutionRunSnapshot(orchOnly)
-        XCTAssertTrue(holdFired.value)
+        #expect(holdFired.value)
         // Non-decision orchestration snapshots preserve the active candidateHz.
-        XCTAssertEqual(session.gridHuntCandidateHz, 96_000)
+        #expect(session.gridHuntCandidateHz == 96_000)
     }
 }
 
@@ -183,7 +165,7 @@ enum GridHardLeaveHarness {
         let session = StreamSession(preview: .idle)
         guard let hunt = quantap_grid_hunt_create() else {
             session.http.stop()
-            XCTFail("hunt")
+            Issue.record("hunt")
             return nil
         }
         session.captureModel.tapIOStartArmed = true

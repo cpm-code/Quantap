@@ -131,7 +131,7 @@ void testEgressPauseThenFirstSoundingIOProc() {
     QUANTAP_NATIVE_EXPECT_EQ((int)fx.ringBytes(), frames * fx.bpf);
 
     const int lead = 100;
-    fx.push([lead](int i) { return i < lead ? 0.f : 0.25f; });
+    fx.push([](int i) { return i < lead ? 0.f : 0.25f; });
     QUANTAP_NATIVE_EXPECT_EQ((int)fx.ringBytes(), frames * 2 * fx.bpf);
 
     auto packed = fx.drainAll();
@@ -140,7 +140,7 @@ void testEgressPauseThenFirstSoundingIOProc() {
     QUANTAP_NATIVE_EXPECT(frameSilent(packed.data() + soundingOff, lead * fx.bpf));
     QUANTAP_NATIVE_EXPECT(!frameSilent(packed.data() + soundingOff + lead * fx.bpf, fx.bpf));
 
-    fx.push([lead](int i) { return i < lead ? 0.25f : kOffUnitDyadicShapeBad; });
+    fx.push([](int i) { return i < lead ? 0.25f : kOffUnitDyadicShapeBad; });
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_ioproc_first_off(fx.path), lead);
 }
 
@@ -211,7 +211,7 @@ void testEgressSeekHoldMarkersAndDisarm() {
     fx.push([](int) { return 0.f; });
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(fx.path), 2);
     const int lead = 100;
-    fx.push([good, lead](int i) { return i < lead ? 0.f : good; });
+    fx.push([good](int i) { return i < lead ? 0.f : good; });
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(fx.path), 0);
     QUANTAP_NATIVE_EXPECT_EQ((int)fx.ringBytes(), frames * fx.bpf);
     fx.drainAll();

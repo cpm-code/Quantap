@@ -302,7 +302,11 @@ constexpr uint64_t kListenEgressWaitToken = UINT64_MAX - 2;
 
 std::mutex gDSPStageMu;
 QuantapLivePipelineKernelSnap gStagedDSPKernel{};
-QuantapSourceToSinkLiveRun gStagedLiveRun{.limitCeilingDb = -1.0};
+QuantapSourceToSinkLiveRun gStagedLiveRun = [] {
+    QuantapSourceToSinkLiveRun r{};
+    r.limitCeilingDb = -1.0;
+    return r;
+}();
 std::mutex gTapPathMu;
 int gStagedDSPPending = 0;
 

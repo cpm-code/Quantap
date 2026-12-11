@@ -21,10 +21,7 @@ from __future__ import annotations
 import re
 import sys
 
-from gate_lib import run_gate_main
-from pathlib import Path
-
-from gate_lib import ROOT, prod_swift_paths, rel_posix
+from gate_lib import ROOT, prod_swift_paths, rel_posix, run_gate_main
 
 SPECTRUM = ROOT / "Quantap" / "Audio" / "Spectrum"
 

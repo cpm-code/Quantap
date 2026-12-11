@@ -41,8 +41,7 @@ def run_git(repo: Path, args: list[str], check: bool = True) -> subprocess.Compl
         ["/usr/bin/git", *args],
         cwd=repo,
         text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=check,
     )
 

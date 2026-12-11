@@ -30,9 +30,14 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from pathlib import Path
 
-from gate_lib import ROOT, SOURCE_EXTS, baseline_rows_skip_line_comments, iter_tree_files, rel_posix
+from gate_lib import (
+    ROOT,
+    SOURCE_EXTS,
+    baseline_rows_skip_line_comments,
+    iter_tree_files,
+    rel_posix,
+)
 
 BASELINE = ROOT / "scripts" / "partn-peel-baseline.txt"
 # Lower this when --prune shrinks the file. Never raise it.

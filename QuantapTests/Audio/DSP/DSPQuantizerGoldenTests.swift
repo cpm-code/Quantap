@@ -1,7 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPQuantizerGoldenTests: XCTestCase {
+struct DSPQuantizerGoldenTests {
     static let scale24 = 8_388_608.0
     static let scale32 = 2_147_483_648.0
 
@@ -43,14 +43,14 @@ final class DSPQuantizerGoldenTests: XCTestCase {
         .truncate: "000000000020000040000000000000000000000000000000",
     ]
 
-    func testConstantsMatchPipeline() {
-        XCTAssertEqual(Self.scale24, Double(AudioFormatAnalyzer.scale24), "same grid as TAP recover")
+    @Test func constantsMatchPipeline() {
+        #expect(Self.scale24 == Double(AudioFormatAnalyzer.scale24), "same grid as TAP recover")
         for table in [Self.silence24, Self.silence32, Self.signal24, Self.signal32, Self.dirty24] {
-            XCTAssertEqual(Set(table.keys), Set(DSPDither.allCases))
+            #expect(Set(table.keys) == Set(DSPDither.allCases))
         }
     }
 
-    func testDitheredModesAreUnbiasedOnAGridWord() {
+    @Test func ditheredModesAreUnbiasedOnAGridWord() {
         let n: Int32 = 6_291_456
         let x = Double(n) / Self.scale24
         let frames = 8_192
@@ -58,7 +58,7 @@ final class DSPQuantizerGoldenTests: XCTestCase {
         for mode in DSPDither.allCases {
             let packed = pack(mode: mode, wide: false, left: signal, right: signal)
             let codes = quantizedCodes(mode: mode, wide: false, left: signal, right: signal)
-            XCTAssertEqual(packed.bytes, TapProbeFixtures.storePacked(codes, bits: 24), "\(mode) bytes are the quantizer codes")
+            #expect(packed.bytes == TapProbeFixtures.storePacked(codes, bits: 24), "\(mode) bytes are the quantizer codes")
             var sum = 0.0
             var maxAbs = 0
             for i in 0..<frames {
@@ -68,23 +68,23 @@ final class DSPQuantizerGoldenTests: XCTestCase {
                 maxAbs = max(maxAbs, abs(Int(l - n)), abs(Int(r - n)))
             }
             let mean = sum / Double(frames * 2)
-            XCTAssertEqual(mean, 0, accuracy: 0.03, "\(mode) mean error in LSB")
+            #expect(abs(mean - 0) <= 0.03, "\(mode) mean error in LSB")
             switch mode {
             case .truncate:
-                XCTAssertEqual(maxAbs, 0, "no dither: exact")
+                #expect(maxAbs == 0, "no dither: exact")
             case .rpdf:
-                XCTAssertLessThanOrEqual(maxAbs, 1)
+                #expect(maxAbs <= 1)
             case .tpdf, .hpTPDF:
-                XCTAssertLessThanOrEqual(maxAbs, 1)
+                #expect(maxAbs <= 1)
             case .hpTPDFShaped:
-                XCTAssertLessThanOrEqual(maxAbs, 3, "error feedback adds at most the clamp")
+                #expect(maxAbs <= 3, "error feedback adds at most the clamp")
             @unknown default:
-                XCTFail("dither \(mode)")
+                Issue.record("dither \(mode)")
             }
         }
     }
 
-    func testPackInt24LittleEndianKnownVectors() {
+    @Test func packInt24LittleEndianKnownVectors() {
         let vectors: [(Int32, UInt8, UInt8, UInt8)] = [
             (0, 0x00, 0x00, 0x00),
             (1, 0x01, 0x00, 0x00),
@@ -97,48 +97,48 @@ final class DSPQuantizerGoldenTests: XCTestCase {
         let left = vectors.map { Double($0.0) / Self.scale24 }
         let right = [Double](repeating: 0, count: vectors.count)
         let packed = pack(mode: .truncate, wide: false, left: left, right: right)
-        XCTAssertEqual(packed.bytes, bytes("000000000000010000000000ffffff000000feffff000000563412000000ffff7f000000000080000000"))
+        #expect(packed.bytes == bytes("000000000000010000000000ffffff000000feffff000000563412000000ffff7f000000000080000000"))
         for (i, v) in vectors.enumerated() {
-            XCTAssertEqual(packed.bytes[i * 6], v.1, "lo \(v.0)")
-            XCTAssertEqual(packed.bytes[i * 6 + 1], v.2, "mid \(v.0)")
-            XCTAssertEqual(packed.bytes[i * 6 + 2], v.3, "hi \(v.0)")
-            XCTAssertEqual(TapProbeFixtures.storePacked([v.0], bits: 24), [v.1, v.2, v.3], "store \(v.0)")
+            #expect(packed.bytes[i * 6] == v.1, "lo \(v.0)")
+            #expect(packed.bytes[i * 6 + 1] == v.2, "mid \(v.0)")
+            #expect(packed.bytes[i * 6 + 2] == v.3, "hi \(v.0)")
+            #expect(TapProbeFixtures.storePacked([v.0], bits: 24) == [v.1, v.2, v.3], "store \(v.0)")
             assertStored(packed.bytes, frame: i, channel: 0, code: v.0, bits: 24, "word \(v.0)")
             assertStored(packed.bytes, frame: i, channel: 1, code: 0, bits: 24, "right \(v.0)")
         }
-        XCTAssertEqual(packed.peakL, 1)
-        XCTAssertEqual(packed.peakR, 0)
+        #expect(packed.peakL == 1)
+        #expect(packed.peakR == 0)
     }
 
-    func testClipErrorHistoryIsClamped() {
+    @Test func clipErrorHistoryIsClamped() {
         let hotL = [2.0, 0.0]
         let hotR = [-2.0, 0.0]
         let quiet = [0.0, 0.0]
         let shaped = pack(mode: .hpTPDFShaped, wide: false, left: hotL, right: hotR)
         let shapedWide = pack(mode: .hpTPDFShaped, wide: true, left: hotL, right: hotR)
         let quietShaped = pack(mode: .hpTPDFShaped, wide: false, left: quiet, right: quiet)
-        XCTAssertEqual(shaped.bytes, bytes("ffff7f000080020000fdffff"))
-        XCTAssertEqual(shapedWide.bytes, bytes("ffffff7f0000008002000000fdffffff"))
-        XCTAssertEqual(shaped.peakL, 2)
-        XCTAssertEqual(shaped.peakR, 2)
+        #expect(shaped.bytes == bytes("ffff7f000080020000fdffff"))
+        #expect(shapedWide.bytes == bytes("ffffff7f0000008002000000fdffffff"))
+        #expect(shaped.peakL == 2)
+        #expect(shaped.peakR == 2)
         assertStored(shaped.bytes, frame: 0, channel: 0, code: 8_388_607, bits: 24, "clip L")
         assertStored(shaped.bytes, frame: 0, channel: 1, code: -8_388_608, bits: 24, "clip R")
         assertStored(shaped.bytes, frame: 1, channel: 0, code: 2, bits: 24, "clamped −2 LSB feeds the next sample")
         assertStored(shaped.bytes, frame: 1, channel: 1, code: -3, bits: 24, "clip history R")
-        XCTAssertNotEqual(Array(shaped.bytes[6..<12]), Array(quietShaped.bytes[6..<12]))
+        #expect(Array(shaped.bytes[6..<12]) != Array(quietShaped.bytes[6..<12]))
 
         let hp = pack(mode: .hpTPDF, wide: false, left: hotL, right: hotR)
         let quietHP = pack(mode: .hpTPDF, wide: false, left: quiet, right: quiet)
-        XCTAssertEqual(hp.bytes, bytes("ffff7f000080000000ffffff"))
-        XCTAssertEqual(Array(hp.bytes[6..<12]), Array(quietHP.bytes[6..<12]), "HP-TPDF does not feed error history")
+        #expect(hp.bytes == bytes("ffff7f000080000000ffffff"))
+        #expect(Array(hp.bytes[6..<12]) == Array(quietHP.bytes[6..<12]), "HP-TPDF does not feed error history")
     }
 
-    func testHighPassDitherNegativelyCorrelatesAdjacentSamples() {
+    @Test func highPassDitherNegativelyCorrelatesAdjacentSamples() {
         let frames = 4_096
         let zeros = [Double](repeating: 0, count: frames)
         let packed = pack(mode: .hpTPDF, wide: false, left: zeros, right: zeros)
         let codes = quantizedCodes(mode: .hpTPDF, wide: false, left: zeros, right: zeros)
-        XCTAssertEqual(packed.bytes, TapProbeFixtures.storePacked(codes, bits: 24))
+        #expect(packed.bytes == TapProbeFixtures.storePacked(codes, bits: 24))
         var series = [Double]()
         series.reserveCapacity(frames)
         for i in 0..<frames {
@@ -149,7 +149,7 @@ final class DSPQuantizerGoldenTests: XCTestCase {
             acc += series[i] * series[i - 1]
         }
         let corr = acc / Double(series.count - 1)
-        XCTAssertEqual(corr, -1.0 / 12.0, accuracy: 0.03)
-        XCTAssertLessThan(corr, 0, "HP-TPDF lag-1 correlation should be negative")
+        #expect(abs(corr - (-1.0 / 12.0)) <= 0.03)
+        #expect(corr < 0, "HP-TPDF lag-1 correlation should be negative")
     }
 }

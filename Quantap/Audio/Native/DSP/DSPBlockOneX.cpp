@@ -164,9 +164,20 @@ void dspOneXLimitAndPack(
     }
 
     if (b->limiter != nullptr) {
-        b->oneXRawL.process(b->outL.data(), b->oneXScratchL.data(), frames);
-        b->oneXRawR.process(b->outR.data(), b->oneXScratchR.data(), frames);
         const int skipLimit = dirty == 0 && wasTransparent;
+        const bool needScratch =
+            skipLimit ||
+            b->oneXWarm > 0 ||
+            b->oneXFadeLen > 0 ||
+            (b->oneXHold > 0 && b->oneXHold <= frames) ||
+            b->oneXMix != 1.0;
+        if (needScratch) {
+            b->oneXRawL.process(b->outL.data(), b->oneXScratchL.data(), frames);
+            b->oneXRawR.process(b->outR.data(), b->oneXScratchR.data(), frames);
+        } else {
+            b->oneXRawL.pushOnly(b->outL.data(), frames);
+            b->oneXRawR.pushOnly(b->outR.data(), frames);
+        }
         if (!skipLimit) {
             quantap_dsp_true_peak_limiter_state_process_planar(
                 (QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), frames);
@@ -383,16 +394,17 @@ void quantap_cascade_process(QuantapCascade* c, const double* inL, const double*
         quantap_fir_stereo(c->left[0], c->right[0], inL, inR, outL, outR);
         return;
     }
-    quantap_fir_stereo(c->left[0], c->right[0], inL, inR, c->bufL[0].data(), c->bufR[0].data());
+    quantap_fir_stereo(
+        c->left[0], c->right[0], inL, inR, c->bufL.data() + c->bufOffset[0], c->bufR.data() + c->bufOffset[0]);
     for (int s = 1; s < last; s++) {
         quantap_fir_stereo(
             c->left[(size_t)s], c->right[(size_t)s],
-            c->bufL[(size_t)s - 1].data(), c->bufR[(size_t)s - 1].data(),
-            c->bufL[(size_t)s].data(), c->bufR[(size_t)s].data());
+            c->bufL.data() + c->bufOffset[(size_t)s - 1], c->bufR.data() + c->bufOffset[(size_t)s - 1],
+            c->bufL.data() + c->bufOffset[(size_t)s], c->bufR.data() + c->bufOffset[(size_t)s]);
     }
     quantap_fir_stereo(
         c->left[(size_t)last], c->right[(size_t)last],
-        c->bufL[(size_t)last - 1].data(), c->bufR[(size_t)last - 1].data(),
+        c->bufL.data() + c->bufOffset[(size_t)last - 1], c->bufR.data() + c->bufOffset[(size_t)last - 1],
         outL,
         outR);
 }

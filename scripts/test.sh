@@ -31,7 +31,7 @@
 # QUANTAP_TEST_VERBOSE=1 streams every stage log as it runs.
 set -uo pipefail
 export PYTHONDONTWRITEBYTECODE=1
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=test-load-schedule.sh
 source "$(dirname "$0")/test-load-schedule.sh"
 
@@ -136,6 +136,8 @@ _stages=(
   "check-host-duty-opcodes python3 scripts/check-host-duty-opcodes.py"
   "check-swift-c-calls python3 scripts/check-swift-c-calls.py"
   "check-swift-c-bridge-audit python3 scripts/gen-swift-c-bridge.py --check"
+  "check-cxx-dead-exports python3 scripts/cxx-dead-code-report.py --fail-on-totally-unused"
+  "check-scripts-lint ./scripts/check-scripts-lint.sh"
   "check-no-source-grep-tests python3 scripts/check-no-source-grep-tests.py"
 )
 if [[ -n "${FILESPLIT_BASE:-}" ]]; then
@@ -385,17 +387,43 @@ native_fail_fast_if_done() {
   fail_fast_exit
 }
 
+run_rtsan_stage() {
+  local llvm_prefix=""
+  llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
+  if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
+    run_stage run-native-cpp-rtsan-tests env QUANTAP_NATIVE_RTSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  else
+    STAGE_RESULTS+=("run-native-cpp-rtsan-tests: skipped (Homebrew llvm not installed)")
+    echo "---- run-native-cpp-rtsan-tests: skipped (Homebrew llvm not installed) ----"
+  fi
+}
+
+run_fuzz_parsers_stage() {
+  local llvm_prefix=""
+  llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
+  if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
+    run_stage fuzz-parsers-smoke ./scripts/fuzz-parsers.sh "${QUANTAP_FUZZ_SECONDS:-5}"
+  else
+    STAGE_RESULTS+=("fuzz-parsers-smoke: skipped (Homebrew llvm not installed)")
+    echo "---- fuzz-parsers-smoke: skipped (Homebrew llvm not installed) ----"
+  fi
+}
+
 if [[ "$XCTEST_ONLY" -eq 1 ]]; then
   run_xcodebuild_action test "xcodebuild test"
 elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
   run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_rtsan_stage
+  run_fuzz_parsers_stage
   run_stage check-cxx-style ./scripts/check-cxx-style.sh
 elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   run_stage build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_rtsan_stage
+  run_fuzz_parsers_stage
   _native_status=1
   _native_elapsed=0
   _cxx_status=1
@@ -541,7 +569,9 @@ else
   run_stage check-cxx-style ./scripts/check-cxx-style.sh
   run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_rtsan_stage
+  run_fuzz_parsers_stage
   run_xcodebuild_action test "xcodebuild test"
   fail_fast_exit
 fi

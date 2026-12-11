@@ -1,20 +1,20 @@
 import os
 @testable import Quantap
-import XCTest
+import Testing
 
-final class OPRAApplyTests: XCTestCase {
-    func testKindMappingCoversSchema() {
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "peak_dip"), .peak)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "low_shelf"), .lowShelf)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "high_shelf"), .highShelf)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "high_pass"), .lowCut)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "low_pass"), .highCut)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "band_pass"), .bandPass)
-        XCTAssertEqual(OPRAApply.kind(forOPRA: "band_stop"), .bandStop)
-        XCTAssertNil(OPRAApply.kind(forOPRA: "mystery"))
+struct OPRAApplyTests {
+    @Test func kindMappingCoversSchema() {
+        #expect(OPRAApply.kind(forOPRA: "peak_dip") == .peak)
+        #expect(OPRAApply.kind(forOPRA: "low_shelf") == .lowShelf)
+        #expect(OPRAApply.kind(forOPRA: "high_shelf") == .highShelf)
+        #expect(OPRAApply.kind(forOPRA: "high_pass") == .lowCut)
+        #expect(OPRAApply.kind(forOPRA: "low_pass") == .highCut)
+        #expect(OPRAApply.kind(forOPRA: "band_pass") == .bandPass)
+        #expect(OPRAApply.kind(forOPRA: "band_stop") == .bandStop)
+        #expect(OPRAApply.kind(forOPRA: "mystery") == nil)
     }
 
-    func testBandPassAndSteepSlopeApply() throws {
+    @Test func bandPassAndSteepSlopeApply() throws {
         let profile = OPRACatalog.EQProfile(
             id: "test-eq",
             productID: "p1",
@@ -29,19 +29,19 @@ final class OPRAApplyTests: XCTestCase {
                 .init(type: "band_stop", frequency: 8_000, gainDb: 0, q: 4.0, slope: nil),
             ]
         )
-        let curve = try XCTUnwrap(OPRAApply.curve(from: profile).get())
-        XCTAssertEqual(curve.trimDb, -5.2, accuracy: 0.01)
-        XCTAssertTrue(curve.bands.contains { $0.kind == .bandPass && $0.enabled })
-        XCTAssertTrue(curve.bands.contains { $0.kind == .bandStop && $0.enabled })
-        let hp = try XCTUnwrap(curve.bands.first { $0.kind == .lowCut && $0.enabled })
-        XCTAssertEqual(hp.slope, 24)
-        XCTAssertEqual(hp.topology, .cookbook)
+        let curve = try OPRAApply.curve(from: profile).get()
+        #expect(abs((curve.trimDb) - -5.2) <= 0.01)
+        #expect(curve.bands.contains { $0.kind == .bandPass && $0.enabled })
+        #expect(curve.bands.contains { $0.kind == .bandStop && $0.enabled })
+        let hp = try #require(curve.bands.first { $0.kind == .lowCut && $0.enabled })
+        #expect(hp.slope == 24)
+        #expect(hp.topology == .cookbook)
         // 24 dB/oct → two SOS stages
         let sos = DSPToneSOS.makeAll(band: hp, sampleRate: StreamFormat.cdRate)
-        XCTAssertEqual(sos.count, 2)
+        #expect(sos.count == 2)
     }
 
-    func testPositivePreampAllowed() throws {
+    @Test func positivePreampAllowed() throws {
         let profile = OPRACatalog.EQProfile(
             id: "pos",
             productID: "p",
@@ -51,12 +51,12 @@ final class OPRAApplyTests: XCTestCase {
             gainDb: 1.5,
             bands: [.init(type: "peak_dip", frequency: 1_000, gainDb: -3, q: 1, slope: nil)]
         )
-        let curve = try XCTUnwrap(OPRAApply.curve(from: profile).get())
-        XCTAssertEqual(curve.trimDb, 1.5, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(curve.trimDb, DSPToneCurve.maxTrimDb)
+        let curve = try OPRAApply.curve(from: profile).get()
+        #expect(abs((curve.trimDb) - 1.5) <= 0.01)
+        #expect(curve.trimDb <= DSPToneCurve.maxTrimDb)
     }
 
-    func testTrimToMinusPeakAndLevelMatch() {
+    @Test func trimToMinusPeakAndLevelMatch() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.trimDb = 0
@@ -67,16 +67,16 @@ final class OPRAApplyTests: XCTestCase {
         curve.bands[0].q = 1.4
         curve.bands[0].topology = .cookbook
         let trim = DSPToneCurve.trimToMinusPeak(curve: curve, sampleRate: StreamFormat.cdRate)
-        XCTAssertEqual(trim, -6, accuracy: 0.15)
+        #expect(abs(trim - -6) <= 0.15)
         var matched = curve
         matched.trimDb = trim
         let livePeak = DSPParametricEQ.peakMagnitude(matched, sampleRate: StreamFormat.cdRate, minHz: 20, maxHz: 20_000, count: 256).db
-        XCTAssertEqual(livePeak, 0, accuracy: 0.15)
+        #expect(abs(livePeak - 0) <= 0.15)
         let match = DSPToneCurve.bypassLevelMatchDb(curve: matched, sampleRate: StreamFormat.cdRate)
-        XCTAssertEqual(match, livePeak, accuracy: 0.1)
+        #expect(abs(match - livePeak) <= 0.1)
     }
 
-    func testUserConfigAttribution() {
+    @Test func userConfigAttribution() {
         let vendor = OPRACatalog.Vendor(id: "senn", name: "Sennheiser")
         let product = OPRACatalog.Product(id: "hd6xx", vendorID: "senn", name: "HD 6XX", subtype: "over_the_ear", blurb: nil)
         let profile = OPRACatalog.EQProfile(
@@ -85,16 +85,17 @@ final class OPRAApplyTests: XCTestCase {
             bands: [.init(type: "peak_dip", frequency: 100, gainDb: -1, q: 0.7, slope: nil)]
         )
         guard case .applied(let config) = OPRAApply.userConfig(profile: profile, product: product, vendor: vendor) else {
-            return XCTFail("apply failed")
+            Issue.record("apply failed")
+            return
         }
-        XCTAssertEqual(config.author, "oratory1990")
-        XCTAssertEqual(config.sourceKind, "opra")
-        XCTAssertEqual(config.sourceID, "eq1")
-        XCTAssertTrue(config.name.contains("oratory1990"))
-        XCTAssertTrue(config.name.contains("HD 6XX"))
+        #expect(config.author == "oratory1990")
+        #expect(config.sourceKind == "opra")
+        #expect(config.sourceID == "eq1")
+        #expect(config.name.contains("oratory1990"))
+        #expect(config.name.contains("HD 6XX"))
     }
 
-    func testParseJSONLHeadphonesOnly() throws {
+    @Test func parseJSONLHeadphonesOnly() throws {
         let lines = [
             #"{"id":"v1","type":"vendor","data":{"name":"Sennheiser"}}"#,
             #"{"id":"p1","type":"product","data":{"vendor_id":"v1","name":"HD 6XX","type":"headphones"}}"#,
@@ -102,11 +103,11 @@ final class OPRAApplyTests: XCTestCase {
             #"{"id":"e1","type":"eq","data":{"product_id":"p1","author":"oratory1990","parameters":{"gain_db":-5,"bands":[{"type":"peak_dip","frequency":100,"gain_db":-2,"q":0.7}]}}}"#,
         ].joined(separator: "\n")
         let snap = try OPRACatalog.parseJSONL(Data(lines.utf8))
-        XCTAssertEqual(snap.vendors.count, 1)
-        XCTAssertEqual(snap.headphones.count, 1)
-        XCTAssertEqual(snap.headphones[0].name, "HD 6XX")
-        XCTAssertEqual(snap.eqs.count, 1)
-        XCTAssertEqual(snap.eqs[0].author, "oratory1990")
+        #expect(snap.vendors.count == 1)
+        #expect(snap.headphones.count == 1)
+        #expect(snap.headphones[0].name == "HD 6XX")
+        #expect(snap.eqs.count == 1)
+        #expect(snap.eqs[0].author == "oratory1990")
     }
 
     private static let duplicateVendorLines = [
@@ -115,96 +116,96 @@ final class OPRAApplyTests: XCTestCase {
         #"{"id":"p1","type":"product","data":{"vendor_id":"v1","name":"HD 6XX","type":"headphones"}}"#,
     ].joined(separator: "\n")
 
-    func testParseJSONLKeepsTheFirstRowForADuplicateVendorID() throws {
+    @Test func parseJSONLKeepsTheFirstRowForADuplicateVendorID() throws {
         let snap = try OPRACatalog.parseJSONL(Data(Self.duplicateVendorLines.utf8))
-        XCTAssertEqual(snap.vendors.map(\.id), ["v1"])
-        XCTAssertEqual(snap.vendors[0].name, "Sennheiser")
+        #expect(snap.vendors.map(\.id) == ["v1"])
+        #expect(snap.vendors[0].name == "Sennheiser")
     }
 
     @MainActor
-    func testSearchSurvivesADuplicateVendorIDInTheCache() async throws {
+    @Test func searchSurvivesADuplicateVendorIDInTheCache() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("opra-dup-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data(Self.duplicateVendorLines.utf8).write(to: dir.appendingPathComponent("database_v1.jsonl"))
         let store = OPRACatalogStore(directory: dir)
-        XCTAssertNil(store.snapshot)
-        XCTAssertTrue(store.search(query: "").isEmpty)
+        #expect(store.snapshot == nil)
+        #expect(store.search(query: "").isEmpty)
         await store.loadCachedCatalog()
         let all = store.search(query: "")
-        XCTAssertEqual(all.count, 1)
-        XCTAssertEqual(all.first?.vendor?.name, "Sennheiser")
-        XCTAssertEqual(store.search(query: "sennheiser").count, 1)
-        XCTAssertTrue(store.isStale)
-        XCTAssertFalse(store.isRefreshing)
+        #expect(all.count == 1)
+        #expect(all.first?.vendor?.name == "Sennheiser")
+        #expect(store.search(query: "sennheiser").count == 1)
+        #expect(store.isStale)
+        #expect(!(store.isRefreshing))
     }
 
     @MainActor
-    func testFreshCacheSkipsTheNetwork() async throws {
+    @Test func freshCacheSkipsTheNetwork() async throws {
         let dir = try Self.makeOPRADir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try Self.writeCache(Self.duplicateVendorLines, fetchedAt: Date(), in: dir)
         OPRAStubNetwork.reset(mode: .fail)
         let store = OPRACatalogStore(directory: dir, networkFetch: Self.stubFetch())
         await store.ensureCatalog()
-        XCTAssertEqual(OPRAStubNetwork.hits, 0)
-        XCTAssertEqual(store.snapshot?.vendors.first?.name, "Sennheiser")
-        XCTAssertFalse(store.isStale)
-        XCTAssertFalse(store.isOfflineUsingCache)
-        XCTAssertFalse(store.isRefreshing)
+        #expect(OPRAStubNetwork.hits == 0)
+        #expect(store.snapshot?.vendors.first?.name == "Sennheiser")
+        #expect(!(store.isStale))
+        #expect(!(store.isOfflineUsingCache))
+        #expect(!(store.isRefreshing))
     }
 
     @MainActor
-    func testFailedRefreshKeepsTheCachedCatalog() async throws {
+    @Test func failedRefreshKeepsTheCachedCatalog() async throws {
         let dir = try Self.makeOPRADir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try Self.writeCache(Self.duplicateVendorLines, fetchedAt: .distantPast, in: dir)
         OPRAStubNetwork.reset(mode: .fail)
         let store = OPRACatalogStore(directory: dir, networkFetch: Self.stubFetch())
         await store.ensureCatalog()
-        XCTAssertEqual(OPRAStubNetwork.hits, 1)
-        XCTAssertEqual(store.snapshot?.headphones.count, 1)
-        XCTAssertTrue(store.isOfflineUsingCache)
-        XCTAssertTrue(store.isStale)
-        XCTAssertNotNil(store.lastError)
-        XCTAssertFalse(store.isRefreshing)
+        #expect(OPRAStubNetwork.hits == 1)
+        #expect(store.snapshot?.headphones.count == 1)
+        #expect(store.isOfflineUsingCache)
+        #expect(store.isStale)
+        #expect(store.lastError != nil)
+        #expect(!(store.isRefreshing))
     }
 
     @MainActor
-    func testRefreshWritesACacheAnotherStoreCanLoad() async throws {
+    @Test func refreshWritesACacheAnotherStoreCanLoad() async throws {
         let dir = try Self.makeOPRADir()
         defer { try? FileManager.default.removeItem(at: dir) }
         OPRAStubNetwork.reset(mode: .succeed(Data(Self.duplicateVendorLines.utf8)))
         let store = OPRACatalogStore(directory: dir, networkFetch: Self.stubFetch())
         await store.refresh()
-        XCTAssertEqual(OPRAStubNetwork.hits, 1)
-        XCTAssertEqual(store.snapshot?.headphones.first?.name, "HD 6XX")
-        XCTAssertFalse(store.isStale)
-        XCTAssertFalse(store.isOfflineUsingCache)
-        XCTAssertFalse(store.isRefreshing)
+        #expect(OPRAStubNetwork.hits == 1)
+        #expect(store.snapshot?.headphones.first?.name == "HD 6XX")
+        #expect(!(store.isStale))
+        #expect(!(store.isOfflineUsingCache))
+        #expect(!(store.isRefreshing))
         let again = OPRACatalogStore(directory: dir)
-        XCTAssertNil(again.snapshot)
+        #expect(again.snapshot == nil)
         await again.loadCachedCatalog()
-        XCTAssertEqual(again.snapshot?.headphones.first?.name, "HD 6XX")
-        XCTAssertFalse(again.isStale)
+        #expect(again.snapshot?.headphones.first?.name == "HD 6XX")
+        #expect(!(again.isStale))
     }
 
-    func testBandStopKindCodeDistinct() {
-        XCTAssertEqual(DSPToneSOS.kindCode(.notch), 5)
-        XCTAssertEqual(DSPToneSOS.kindCode(.bandPass), 6)
-        XCTAssertEqual(DSPToneSOS.kindCode(.bandStop), 7)
+    @Test func bandStopKindCodeDistinct() {
+        #expect(DSPToneSOS.kindCode(.notch) == 5)
+        #expect(DSPToneSOS.kindCode(.bandPass) == 6)
+        #expect(DSPToneSOS.kindCode(.bandStop) == 7)
     }
 
-    func testEmptyBrowseKeepsHeadphonesPastTheOldCap() {
-        XCTAssertNotEqual(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", 80), 0)
-        XCTAssertEqual(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", -1), 0)
-        XCTAssertNotEqual(quantap_opra_search_keep("earbuds", "quiet", "sony", "wf", "earbuds", "", 120), 0)
-        XCTAssertEqual(quantap_opra_search_keep("planar", "hd 800", "audeze", "p", "over_the_ear", "open", 0), 0)
+    @Test func emptyBrowseKeepsHeadphonesPastTheOldCap() {
+        #expect(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", 80) != 0)
+        #expect(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", -1) == 0)
+        #expect(quantap_opra_search_keep("earbuds", "quiet", "sony", "wf", "earbuds", "", 120) != 0)
+        #expect(quantap_opra_search_keep("planar", "hd 800", "audeze", "p", "over_the_ear", "open", 0) == 0)
     }
 
     @MainActor
-    func testSearchFoldsDiacriticsSpacesAndSorts() async throws {
+    @Test func searchFoldsDiacriticsSpacesAndSorts() async throws {
         let lines = [
             #"{"id":"b","type":"vendor","data":{"name":"Drop"}}"#,
             #"{"id":"a","type":"vendor","data":{"name":"Audeze"}}"#,
@@ -220,41 +221,41 @@ final class OPRAApplyTests: XCTestCase {
         try Self.writeCache(lines, fetchedAt: Date(), in: dir)
         let store = OPRACatalogStore(directory: dir)
         await store.loadCachedCatalog()
-        XCTAssertEqual(store.search(query: "").map(\.product.name), ["HD 800", "Sénnheiser HD 6XX"])
-        XCTAssertEqual(store.search(query: "sennheiser").map(\.product.id), ["p6"])
-        XCTAssertEqual(store.search(query: "hd  6xx").map(\.product.id), ["p6"])
-        XCTAssertEqual(store.search(query: "open").map(\.product.id), ["p800"])
-        XCTAssertEqual(store.eqs(forProductID: "p6").map(\.author), ["oratory1990", "Zebra"])
+        #expect(store.search(query: "").map(\.product.name) == ["HD 800", "Sénnheiser HD 6XX"])
+        #expect(store.search(query: "sennheiser").map(\.product.id) == ["p6"])
+        #expect(store.search(query: "hd  6xx").map(\.product.id) == ["p6"])
+        #expect(store.search(query: "open").map(\.product.id) == ["p800"])
+        #expect(store.eqs(forProductID: "p6").map(\.author) == ["oratory1990", "Zebra"])
     }
 
-    func testKeptSelectionDropsAHiddenHeadphone() {
-        XCTAssertEqual(OPRABrowserChrome.keptSelection(selectedID: "p6", visibleIDs: ["p6", "p800"]), "p6")
-        XCTAssertNil(OPRABrowserChrome.keptSelection(selectedID: "p6", visibleIDs: ["p800"]))
-        XCTAssertNil(OPRABrowserChrome.keptSelection(selectedID: nil, visibleIDs: ["p800"]))
-        XCTAssertEqual(OPRABrowserChrome.noMatches, "No headphones match.")
-        XCTAssertEqual(OPRASearchText.normalized("  HD   6XX "), "hd 6xx")
-    }
-
-    @MainActor
-    func testCatalogRequestNamesQuantap() {
-        XCTAssertTrue(OPRACatalogStore.catalogRequestHeaders().hasPrefix("User-Agent: Quantap/"))
+    @Test func keptSelectionDropsAHiddenHeadphone() {
+        #expect(OPRABrowserChrome.keptSelection(selectedID: "p6", visibleIDs: ["p6", "p800"]) == "p6")
+        #expect(OPRABrowserChrome.keptSelection(selectedID: "p6", visibleIDs: ["p800"]) == nil)
+        #expect(OPRABrowserChrome.keptSelection(selectedID: nil, visibleIDs: ["p800"]) == nil)
+        #expect(OPRABrowserChrome.noMatches == "No headphones match.")
+        #expect(OPRASearchText.normalized("  HD   6XX ") == "hd 6xx")
     }
 
     @MainActor
-    func testRefreshShowsTheCatalogWhenTheCacheFileCannotBeWritten() async throws {
+    @Test func catalogRequestNamesQuantap() {
+        #expect(OPRACatalogStore.catalogRequestHeaders().hasPrefix("User-Agent: Quantap/"))
+    }
+
+    @MainActor
+    @Test func refreshShowsTheCatalogWhenTheCacheFileCannotBeWritten() async throws {
         let dir = try Self.makeOPRADir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("database_v1.jsonl"), withIntermediateDirectories: true)
         OPRAStubNetwork.reset(mode: .succeed(Data(Self.duplicateVendorLines.utf8)))
         let store = OPRACatalogStore(directory: dir, networkFetch: Self.stubFetch())
         await store.refresh()
-        XCTAssertEqual(store.snapshot?.headphones.first?.name, "HD 6XX")
-        XCTAssertFalse(store.isOfflineUsingCache)
-        XCTAssertNotNil(store.lastError)
-        XCTAssertFalse(store.isRefreshing)
+        #expect(store.snapshot?.headphones.first?.name == "HD 6XX")
+        #expect(!(store.isOfflineUsingCache))
+        #expect(store.lastError != nil)
+        #expect(!(store.isRefreshing))
     }
 
-    func testSoloingKeepsOneBand() {
+    @Test func soloingKeepsOneBand() {
         var curve = DSPToneCurve.default
         curve.on = true
         for i in 0..<3 {
@@ -262,9 +263,9 @@ final class OPRAApplyTests: XCTestCase {
             curve.bands[i].gainDb = Double(i + 1)
         }
         let solo = curve.soloing(band: 1)
-        XCTAssertTrue(solo.bands[1].enabled)
-        XCTAssertFalse(solo.bands[0].enabled)
-        XCTAssertFalse(solo.bands[2].enabled)
+        #expect(solo.bands[1].enabled)
+        #expect(!(solo.bands[0].enabled))
+        #expect(!(solo.bands[2].enabled))
     }
 }
 

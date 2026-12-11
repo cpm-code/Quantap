@@ -32,7 +32,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from gate_lib import ROOT, prod_swift_paths, rel_posix
+from gate_lib import prod_swift_paths, rel_posix
 
 PACK_RING_MUT_RE = re.compile(r"\bpackRing\.(?:wipe\(\)|reset\s*\()")
 WIPE_BARRIER_CALL_RE = re.compile(r"\bfanout\.wipePlayPathWithBarrier\s*\(")
@@ -65,24 +65,21 @@ def scan_file(path: Path) -> list[Hit]:
         if m:
             current_func = m.group(1)
 
-        if PACK_RING_MUT_RE.search(line):
-            if rel != PCMFANOUT or current_func not in BARRIER_BODY_FUNCS:
-                hits.append(
-                    Hit(
-                        rel,
-                        i,
-                        stripped,
-                        "packRing-mut",
-                    )
+        if PACK_RING_MUT_RE.search(line) and (rel != PCMFANOUT or current_func not in BARRIER_BODY_FUNCS):
+            hits.append(
+                Hit(
+                    rel,
+                    i,
+                    stripped,
+                    "packRing-mut",
                 )
+            )
 
-        if WIPE_BARRIER_CALL_RE.search(line):
-            if rel not in WIPE_BARRIER_CALLERS:
-                hits.append(Hit(rel, i, stripped, "wipe-barrier-caller"))
+        if WIPE_BARRIER_CALL_RE.search(line) and rel not in WIPE_BARRIER_CALLERS:
+            hits.append(Hit(rel, i, stripped, "wipe-barrier-caller"))
 
-        if RESET_BARRIER_CALL_RE.search(line):
-            if rel not in RESET_BARRIER_CALLERS:
-                hits.append(Hit(rel, i, stripped, "reset-barrier-caller"))
+        if RESET_BARRIER_CALL_RE.search(line) and rel not in RESET_BARRIER_CALLERS:
+            hits.append(Hit(rel, i, stripped, "reset-barrier-caller"))
 
     return hits
 

@@ -1,6 +1,7 @@
 #include "UpsamplerDSP.h"
 #include "UpsamplerDSPDesignInternal.hpp"
 
+#include <Accelerate/Accelerate.h>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -13,64 +14,46 @@ static bool remezSolve(const std::vector<double>& ext, int m, double fp, std::ve
     if (static_cast<int>(ext.size()) != k) {
         return false;
     }
+    // Column-major matrix for LAPACK dgesv_; Chebyshev recurrence avoids O(m) cos() calls per row.
     std::vector<double> mat(static_cast<size_t>(k * k), 0.0);
-    std::vector<double> rhs(static_cast<size_t>(k), 0.0);
+    std::vector<double> b(static_cast<size_t>(k), 0.0);
     for (int i = 0; i < k; ++i) {
         const double f = ext[static_cast<size_t>(i)];
-        mat[static_cast<size_t>(i * k)] = 1.0;
-        for (int j = 1; j <= m; ++j) {
-            mat[static_cast<size_t>(i * k + j)] = std::cos(2.0 * kDSPPi * f * static_cast<double>(j));
+        mat[static_cast<size_t>(i)] = 1.0;
+        if (m >= 1) {
+            const double c1 = std::cos(2.0 * kDSPPi * f);
+            const double twoC = 2.0 * c1;
+            mat[static_cast<size_t>(k + i)] = c1;
+            double prev2 = 1.0;
+            double prev1 = c1;
+            for (int j = 2; j <= m; ++j) {
+                const double cj = twoC * prev1 - prev2;
+                mat[static_cast<size_t>(j * k + i)] = cj;
+                prev2 = prev1;
+                prev1 = cj;
+            }
         }
-        const double sign = (i % 2 == 0) ? 1.0 : -1.0;
-        mat[static_cast<size_t>(i * k + (m + 1))] = sign;
-        rhs[static_cast<size_t>(i)] = f <= fp ? 1.0 : 0.0;
+        mat[static_cast<size_t>((m + 1) * k + i)] = (i % 2 == 0) ? 1.0 : -1.0;
+        b[static_cast<size_t>(i)] = f <= fp ? 1.0 : 0.0;
     }
-    std::vector<double> b = rhs;
-    for (int col = 0; col < k; ++col) {
-        int pivot = col;
-        double best = std::fabs(mat[static_cast<size_t>(col * k + col)]);
-        for (int r = col + 1; r < k; ++r) {
-            const double v = std::fabs(mat[static_cast<size_t>(r * k + col)]);
-            if (v > best) {
-                best = v;
-                pivot = r;
-            }
-        }
-        if (best < 1e-18) {
-            return false;
-        }
-        if (pivot != col) {
-            for (int j = 0; j < k; ++j) {
-                std::swap(mat[static_cast<size_t>(col * k + j)], mat[static_cast<size_t>(pivot * k + j)]);
-            }
-            std::swap(b[static_cast<size_t>(col)], b[static_cast<size_t>(pivot)]);
-        }
-        const double diag = mat[static_cast<size_t>(col * k + col)];
-        for (int r = col + 1; r < k; ++r) {
-            const double f = mat[static_cast<size_t>(r * k + col)] / diag;
-            for (int j = col; j < k; ++j) {
-                mat[static_cast<size_t>(r * k + j)] -= f * mat[static_cast<size_t>(col * k + j)];
-            }
-            b[static_cast<size_t>(r)] -= f * b[static_cast<size_t>(col)];
-        }
-    }
-    std::vector<double> x(static_cast<size_t>(k), 0.0);
-    for (int i = k - 1; i >= 0; --i) {
-        double s = b[static_cast<size_t>(i)];
-        for (int j = i + 1; j < k; ++j) {
-            s -= mat[static_cast<size_t>(i * k + j)] * x[static_cast<size_t>(j)];
-        }
-        const double d = mat[static_cast<size_t>(i * k + i)];
-        if (std::fabs(d) < 1e-18) {
-            return false;
-        }
-        x[static_cast<size_t>(i)] = s / d;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    __CLPK_integer nLap = static_cast<__CLPK_integer>(k);
+    __CLPK_integer nrhs = 1;
+    __CLPK_integer lda = nLap;
+    __CLPK_integer ldb = nLap;
+    __CLPK_integer info = 0;
+    std::vector<__CLPK_integer> ipiv(static_cast<size_t>(k), 0);
+    dgesv_(&nLap, &nrhs, mat.data(), &lda, ipiv.data(), b.data(), &ldb, &info);
+#pragma clang diagnostic pop
+    if (info != 0) {
+        return false;
     }
     a.assign(static_cast<size_t>(m + 1), 0.0);
     for (int j = 0; j <= m; ++j) {
-        a[static_cast<size_t>(j)] = x[static_cast<size_t>(j)];
+        a[static_cast<size_t>(j)] = b[static_cast<size_t>(j)];
     }
-    delta = x[static_cast<size_t>(m + 1)];
+    delta = b[static_cast<size_t>(m + 1)];
     return std::isfinite(delta);
 }
 
@@ -132,31 +115,50 @@ bool remezTypeI(double* taps, long length, double cutoff, long multiplier) {
             ext[static_cast<size_t>(i)] = i < kExt / 2 ? fp : fs;
         }
     }
+    const int g = 16 * n;
+    std::vector<double> fGrid;
+    std::vector<double> dGrid;
+    std::vector<double> twoCosW;
+    fGrid.reserve(static_cast<size_t>(g + 1));
+    dGrid.reserve(static_cast<size_t>(g + 1));
+    twoCosW.reserve(static_cast<size_t>(g + 1));
+    for (int i = 0; i <= g; ++i) {
+        const double f = static_cast<double>(i) / static_cast<double>(g) * 0.5;
+        if (f > fp && f < fs) {
+            continue;
+        }
+        fGrid.push_back(f);
+        dGrid.push_back(f <= fp ? 1.0 : 0.0);
+        twoCosW.push_back(2.0 * std::cos(2.0 * kDSPPi * f));
+    }
+    std::vector<double> errGrid(fGrid.size(), 0.0);
+    std::vector<double> nextExt;
     std::vector<double> a(static_cast<size_t>(m + 1), 0.0);
     double delta = 0.0;
     for (int iter = 0; iter < 40; ++iter) {
         if (!remezSolve(ext, m, fp, a, delta)) {
             return false;
         }
-        std::vector<double> errGrid;
-        std::vector<double> fGrid;
-        const int g = 16 * n;
-        for (int i = 0; i <= g; ++i) {
-            const double f = static_cast<double>(i) / static_cast<double>(g) * 0.5;
-            if (f > fp && f < fs) {
-                continue;
+        const size_t nGrid = fGrid.size();
+        for (size_t idx = 0; idx < nGrid; ++idx) {
+            const double twoC = twoCosW[idx];
+            double b1 = 0.0;
+            double b2 = 0.0;
+            for (int k = m; k >= 1; --k) {
+                const double b0 = twoC * b1 - b2 + a[static_cast<size_t>(k)];
+                b2 = b1;
+                b1 = b0;
             }
-            const double d = f <= fp ? 1.0 : 0.0;
-            double acc = a[0];
-            for (int k = 1; k <= m; ++k) {
-                acc += a[static_cast<size_t>(k)] * std::cos(2.0 * kDSPPi * f * static_cast<double>(k));
-            }
-            errGrid.push_back(acc - d);
-            fGrid.push_back(f);
+            const double acc = a[0] + 0.5 * twoC * b1 - b2;
+            errGrid[idx] = acc - dGrid[idx];
         }
-        if (!remezPeaks(fGrid, errGrid, kExt, ext)) {
+        if (!remezPeaks(fGrid, errGrid, kExt, nextExt)) {
             return false;
         }
+        if (nextExt == ext) {
+            break;
+        }
+        ext.swap(nextExt);
     }
     const int center = m;
     taps[static_cast<size_t>(center)] = a[0];

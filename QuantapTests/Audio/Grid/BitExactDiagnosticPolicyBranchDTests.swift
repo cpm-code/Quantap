@@ -1,19 +1,16 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 extension BitExactDiagnosticPolicyTests {
-    func testAllowOnceBitExactMomentDeniesEveryOp() {
+    @Test func allowOnceBitExactMomentDeniesEveryOp() {
         let live = TapLifecycleSnapshot.afterAllow
         for op in AllowOnce.Op.allCases {
-            XCTAssertFalse(
-                AllowOnce.permits(op, during: .bitExactDiagnostic, snapshot: live),
-                "bitExactDiagnostic must not \(op) after Allow"
-            )
+            #expect(!(AllowOnce.permits(op, during: .bitExactDiagnostic, snapshot: live)), "bitExactDiagnostic must not \(op) after Allow")
         }
-        XCTAssertFalse(AllowOnce.requires(.mixNominalSampleRate, during: .bitExactDiagnostic))
-        XCTAssertFalse(quantap_bit_exact_diagnostic_may_follow_music_clock(1) != 0)
-        XCTAssertTrue(quantap_bit_exact_diagnostic_may_follow_music_clock(0) != 0)
+        #expect(!(AllowOnce.requires(.mixNominalSampleRate, during: .bitExactDiagnostic)))
+        #expect(!(quantap_bit_exact_diagnostic_may_follow_music_clock(1) != 0))
+        #expect(quantap_bit_exact_diagnostic_may_follow_music_clock(0) != 0)
     }
 
     func cleanSnapshot() -> EngineDiagnosticSnapshot {
@@ -33,7 +30,7 @@ extension BitExactDiagnosticPolicyTests {
     func hop(_ snap: BitExactPathSnapshot, _ id: String) -> BitExactDiagnosticHop {
         let hops = snap.diagnosticHops()
         guard let found = hops.first(where: { $0.id == id }) else {
-            XCTFail("missing hop \(id) in \(hops.map(\.id))")
+            Issue.record("missing hop \(id) in \(hops.map(\.id))")
             return BitExactDiagnosticHop(id: id, caption: "", width: "", detail: "")
         }
         return found
@@ -146,7 +143,7 @@ extension BitExactDiagnosticPolicyTests {
 }
 
 extension BitExactDiagnosticPolicyTests {
-    func testBitExactPlayGateHardStartGates() {
+    @Test func bitExactPlayGateHardStartGates() {
         func block(
             ingest: Bool = true,
             music: Bool = false,
@@ -211,112 +208,100 @@ extension BitExactDiagnosticPolicyTests {
             )
         }
 
-        XCTAssertEqual(BitExactPlayBlock.allCases.count, 11)
-        XCTAssertEqual(LocalDACHoldCause.allCases.count, 5)
-        XCTAssertNil(block())
-        XCTAssertTrue(mayBegin())
-        XCTAssertEqual(disabledReason(), "")
+        #expect(BitExactPlayBlock.allCases.count == 11)
+        #expect(LocalDACHoldCause.allCases.count == 5)
+        #expect(block() == nil)
+        #expect(mayBegin())
+        #expect(disabledReason() == "")
 
-        XCTAssertEqual(block(music: true), .musicPlaying)
-        XCTAssertEqual(block(ingest: false), .ingestOff)
-        XCTAssertEqual(block(holdCause: .mixHuntWait), .localDACHoldWait)
-        XCTAssertEqual(block(holdCause: .startHog), .localDACHoldStartHog)
-        XCTAssertEqual(block(holdCause: .waitExpired), .localDACHoldExpired)
-        XCTAssertEqual(block(holdCause: .keepProve), .localDACHoldKeepProve)
-        XCTAssertEqual(block(dac: false), .notLocalDACMode)
-        XCTAssertEqual(block(localDAC: false), .localDACNotLive)
-        XCTAssertEqual(block(usb: false), .softwareVolume)
-        XCTAssertEqual(block(integer: false, declined: true), .integerDeclined)
-        XCTAssertEqual(block(integer: true, declined: true), .integerDeclined)
-        XCTAssertEqual(block(integer: false), .notIntegerClient)
+        #expect(block(music: true) == .musicPlaying)
+        #expect(block(ingest: false) == .ingestOff)
+        #expect(block(holdCause: .mixHuntWait) == .localDACHoldWait)
+        #expect(block(holdCause: .startHog) == .localDACHoldStartHog)
+        #expect(block(holdCause: .waitExpired) == .localDACHoldExpired)
+        #expect(block(holdCause: .keepProve) == .localDACHoldKeepProve)
+        #expect(block(dac: false) == .notLocalDACMode)
+        #expect(block(localDAC: false) == .localDACNotLive)
+        #expect(block(usb: false) == .softwareVolume)
+        #expect(block(integer: false, declined: true) == .integerDeclined)
+        #expect(block(integer: true, declined: true) == .integerDeclined)
+        #expect(block(integer: false) == .notIntegerClient)
 
-        XCTAssertEqual(block(ingest: false, music: true, holdCause: .mixHuntWait), .musicPlaying)
-        XCTAssertEqual(block(ingest: false, holdCause: .waitExpired, dac: false), .ingestOff)
-        XCTAssertEqual(block(holdCause: .startHog, dac: false, localDAC: false), .localDACHoldStartHog)
-        XCTAssertEqual(block(dac: false, localDAC: false, usb: false), .notLocalDACMode)
-        XCTAssertEqual(block(localDAC: false, usb: false, integer: false), .localDACNotLive)
-        XCTAssertEqual(block(usb: false, integer: false, declined: true), .softwareVolume)
-        XCTAssertEqual(block(integer: false, declined: true), .integerDeclined)
+        #expect(block(ingest: false, music: true, holdCause: .mixHuntWait) == .musicPlaying)
+        #expect(block(ingest: false, holdCause: .waitExpired, dac: false) == .ingestOff)
+        #expect(block(holdCause: .startHog, dac: false, localDAC: false) == .localDACHoldStartHog)
+        #expect(block(dac: false, localDAC: false, usb: false) == .notLocalDACMode)
+        #expect(block(localDAC: false, usb: false, integer: false) == .localDACNotLive)
+        #expect(block(usb: false, integer: false, declined: true) == .softwareVolume)
+        #expect(block(integer: false, declined: true) == .integerDeclined)
 
-        XCTAssertEqual(BitExactPlayGate.reason(.musicPlaying), BitExactMusicBanner.pauseBeforePlay)
-        XCTAssertEqual(BitExactPlayGate.reason(.ingestOff), "Start ingest first so the DAC can play the pattern.")
-        XCTAssertEqual(BitExactPlayGate.reason(.localDACHoldWait), LocalDACHoldCause.mixHuntWait.playReason)
-        XCTAssertEqual(BitExactPlayGate.reason(.localDACHoldStartHog), LocalDACHoldCause.startHog.playReason)
-        XCTAssertEqual(BitExactPlayGate.reason(.localDACHoldExpired), LocalDACHoldCause.waitExpired.playReason)
-        XCTAssertEqual(BitExactPlayGate.reason(.localDACHoldKeepProve), LocalDACHoldCause.keepProve.playReason)
-        XCTAssertFalse(
-            BitExactPlayGate.reason(.localDACHoldExpired).localizedCaseInsensitiveContains("wait, then"),
-            "expired Play-reason must not tell the user to wait"
-        )
-        XCTAssertEqual(BitExactPlayGate.reason(.notLocalDACMode), "Play needs the Local DAC output so 0 dBFS reaches the chip.")
-        XCTAssertEqual(BitExactPlayGate.reason(.localDACNotLive), "Start ingest first so the DAC is hogged.")
-        XCTAssertEqual(BitExactPlayGate.reason(.softwareVolume), "Pick USB volume so PCM stays 1 (bit-perfect).")
-        XCTAssertEqual(
-            BitExactPlayGate.reason(.integerDeclined),
-            "Integer AUHAL was declined — Play would be float32, not bit-perfect."
-        )
-        XCTAssertEqual(BitExactPlayGate.reason(.notIntegerClient), "Wait for integer AUHAL — float32 is not a bit-perfect listen.")
+        #expect(BitExactPlayGate.reason(.musicPlaying) == BitExactMusicBanner.pauseBeforePlay)
+        #expect(BitExactPlayGate.reason(.ingestOff) == "Start ingest first so the DAC can play the pattern.")
+        #expect(BitExactPlayGate.reason(.localDACHoldWait) == LocalDACHoldCause.mixHuntWait.playReason)
+        #expect(BitExactPlayGate.reason(.localDACHoldStartHog) == LocalDACHoldCause.startHog.playReason)
+        #expect(BitExactPlayGate.reason(.localDACHoldExpired) == LocalDACHoldCause.waitExpired.playReason)
+        #expect(BitExactPlayGate.reason(.localDACHoldKeepProve) == LocalDACHoldCause.keepProve.playReason)
+        #expect(!(BitExactPlayGate.reason(.localDACHoldExpired).localizedCaseInsensitiveContains("wait, then")), "expired Play-reason must not tell the user to wait")
+        #expect(BitExactPlayGate.reason(.notLocalDACMode) == "Play needs the Local DAC output so 0 dBFS reaches the chip.")
+        #expect(BitExactPlayGate.reason(.localDACNotLive) == "Start ingest first so the DAC is hogged.")
+        #expect(BitExactPlayGate.reason(.softwareVolume) == "Pick USB volume so PCM stays 1 (bit-perfect).")
+        #expect(BitExactPlayGate.reason(.integerDeclined) == "Integer AUHAL was declined — Play would be float32, not bit-perfect.")
+        #expect(BitExactPlayGate.reason(.notIntegerClient) == "Wait for integer AUHAL — float32 is not a bit-perfect listen.")
         for playBlock in BitExactPlayBlock.allCases {
-            XCTAssertFalse(BitExactPlayGate.reason(playBlock).isEmpty)
+            #expect(!(BitExactPlayGate.reason(playBlock).isEmpty))
         }
-        XCTAssertNil(BitExactPlayGate.playBlock(for: .none))
-        XCTAssertEqual(BitExactPlayGate.playBlock(for: .mixHuntWait), .localDACHoldWait)
-        XCTAssertEqual(BitExactPlayGate.playBlock(for: .startHog), .localDACHoldStartHog)
-        XCTAssertEqual(BitExactPlayGate.playBlock(for: .waitExpired), .localDACHoldExpired)
-        XCTAssertEqual(BitExactPlayGate.playBlock(for: .keepProve), .localDACHoldKeepProve)
+        #expect(BitExactPlayGate.playBlock(for: .none) == nil)
+        #expect(BitExactPlayGate.playBlock(for: .mixHuntWait) == .localDACHoldWait)
+        #expect(BitExactPlayGate.playBlock(for: .startHog) == .localDACHoldStartHog)
+        #expect(BitExactPlayGate.playBlock(for: .waitExpired) == .localDACHoldExpired)
+        #expect(BitExactPlayGate.playBlock(for: .keepProve) == .localDACHoldKeepProve)
         for cause in LocalDACHoldCause.allCases {
             if cause.isHolding {
-                XCTAssertFalse(cause.playReason.isEmpty, cause.rawValue)
-                XCTAssertFalse(cause.qualityHelp?.isEmpty ?? true, cause.rawValue)
-                XCTAssertEqual(cause.tapCardLabel == "Held", cause == .waitExpired, cause.rawValue)
+                #expect(!(cause.playReason.isEmpty), "\(cause.rawValue)")
+                #expect(!(cause.qualityHelp?.isEmpty ?? true), "\(cause.rawValue)")
+                #expect((cause.tapCardLabel == "Held") == (cause == .waitExpired), "\(cause.rawValue)")
             } else {
-                XCTAssertEqual(cause.playReason, "")
-                XCTAssertNil(cause.qualityHelp)
-                XCTAssertNil(cause.tapCardLabel)
+                #expect(cause.playReason == "")
+                #expect(cause.qualityHelp == nil)
+                #expect(cause.tapCardLabel == nil)
             }
         }
 
-        XCTAssertFalse(mayBegin(music: true))
-        XCTAssertFalse(mayBegin(ingest: false))
-        XCTAssertFalse(mayBegin(holdCause: .mixHuntWait))
-        XCTAssertFalse(mayBegin(holdCause: .waitExpired))
-        XCTAssertFalse(mayBegin(dac: false))
-        XCTAssertFalse(mayBegin(localDAC: false))
-        XCTAssertFalse(mayBegin(usb: false), "software volume is not a bit-perfect listen")
-        XCTAssertFalse(mayBegin(integer: false, declined: true))
-        XCTAssertFalse(mayBegin(integer: false))
+        #expect(!mayBegin(music: true))
+        #expect(!mayBegin(ingest: false))
+        #expect(!mayBegin(holdCause: .mixHuntWait))
+        #expect(!mayBegin(holdCause: .waitExpired))
+        #expect(!mayBegin(dac: false))
+        #expect(!mayBegin(localDAC: false))
+        #expect(!mayBegin(usb: false), "software volume is not a bit-perfect listen")
+        #expect(!mayBegin(integer: false, declined: true))
+        #expect(!mayBegin(integer: false))
 
-        XCTAssertEqual(disabledReason(music: true), BitExactMusicBanner.pauseBeforePlay)
-        XCTAssertEqual(disabledReason(holdCause: .mixHuntWait), BitExactPlayGate.reason(.localDACHoldWait))
-        XCTAssertEqual(disabledReason(holdCause: .waitExpired), BitExactPlayGate.reason(.localDACHoldExpired))
-        XCTAssertEqual(disabledReason(usb: false), BitExactPlayGate.reason(.softwareVolume))
+        #expect(disabledReason(music: true) == BitExactMusicBanner.pauseBeforePlay)
+        #expect(disabledReason(holdCause: .mixHuntWait) == BitExactPlayGate.reason(.localDACHoldWait))
+        #expect(disabledReason(holdCause: .waitExpired) == BitExactPlayGate.reason(.localDACHoldExpired))
+        #expect(disabledReason(usb: false) == BitExactPlayGate.reason(.softwareVolume))
 
-        XCTAssertEqual(
-            BitExactPlayGate.block(
-                ingestOn: true,
-                musicPlaying: false,
-                holdCause: .mixHuntWait,
-                isLocalDACMode: true,
-                localDACLive: true,
-                usbVolume: true,
-                integerClient: true,
-                integerDeclined: false
-            ),
-            .localDACHoldWait
-        )
-        XCTAssertEqual(
-            BitExactPlayGate.block(
-                ingestOn: true,
-                musicPlaying: false,
-                holdCause: .startHog,
-                isLocalDACMode: true,
-                localDACLive: true,
-                usbVolume: true,
-                integerClient: true,
-                integerDeclined: false
-            ),
-            .localDACHoldStartHog
-        )
+        #expect(BitExactPlayGate.block(
+            ingestOn: true,
+            musicPlaying: false,
+            holdCause: .mixHuntWait,
+            isLocalDACMode: true,
+            localDACLive: true,
+            usbVolume: true,
+            integerClient: true,
+            integerDeclined: false
+        ) == .localDACHoldWait)
+        #expect(BitExactPlayGate.block(
+            ingestOn: true,
+            musicPlaying: false,
+            holdCause: .startHog,
+            isLocalDACMode: true,
+            localDACLive: true,
+            usbVolume: true,
+            integerClient: true,
+            integerDeclined: false
+        ) == .localDACHoldStartHog)
 
         var seen = Set<BitExactPlayBlock>()
         let flags = [false, true]
@@ -357,37 +342,27 @@ extension BitExactDiagnosticPolicyTests {
                                             integerClient: integer,
                                             integerDeclined: declined
                                         )
-                                        XCTAssertEqual(
-                                            got,
-                                            expected,
-                                            "music=\(music) ingest=\(ingest) hold=\(holdCause) dac=\(dac) localDAC=\(localDAC) usb=\(usb) integer=\(integer) declined=\(declined)"
-                                        )
-                                        XCTAssertEqual(
-                                            BitExactPlayGate.mayBegin(
-                                                ingestOn: ingest,
-                                                musicPlaying: music,
-                                                holdCause: holdCause,
-                                                isLocalDACMode: dac,
-                                                localDACLive: localDAC,
-                                                usbVolume: usb,
-                                                integerClient: integer,
-                                                integerDeclined: declined
-                                            ),
-                                            expected == nil
-                                        )
-                                        XCTAssertEqual(
-                                            BitExactPlayGate.disabledReason(
-                                                ingestOn: ingest,
-                                                musicPlaying: music,
-                                                holdCause: holdCause,
-                                                isLocalDACMode: dac,
-                                                localDACLive: localDAC,
-                                                usbVolume: usb,
-                                                integerClient: integer,
-                                                integerDeclined: declined
-                                            ),
-                                            expected.map(BitExactPlayGate.reason) ?? ""
-                                        )
+                                        #expect(got == expected, "music=\(music) ingest=\(ingest) hold=\(holdCause) dac=\(dac) localDAC=\(localDAC) usb=\(usb) integer=\(integer) declined=\(declined)")
+                                        #expect(BitExactPlayGate.mayBegin(
+                                            ingestOn: ingest,
+                                            musicPlaying: music,
+                                            holdCause: holdCause,
+                                            isLocalDACMode: dac,
+                                            localDACLive: localDAC,
+                                            usbVolume: usb,
+                                            integerClient: integer,
+                                            integerDeclined: declined
+                                        ) == (expected == nil))
+                                        #expect(BitExactPlayGate.disabledReason(
+                                            ingestOn: ingest,
+                                            musicPlaying: music,
+                                            holdCause: holdCause,
+                                            isLocalDACMode: dac,
+                                            localDACLive: localDAC,
+                                            usbVolume: usb,
+                                            integerClient: integer,
+                                            integerDeclined: declined
+                                        ) == (expected.map(BitExactPlayGate.reason) ?? ""))
                                         if let got {
                                             seen.insert(got)
                                         }
@@ -399,13 +374,13 @@ extension BitExactDiagnosticPolicyTests {
                 }
             }
         }
-        XCTAssertEqual(seen, Set(BitExactPlayBlock.allCases))
+        #expect(seen == Set(BitExactPlayBlock.allCases))
     }
 
-    func testListenSafetyCopyNamesAmpAndHeadphones() {
-        XCTAssertEqual(BitExactListenSafety.short, "amp or headphones off or very low (0 dBFS)")
-        XCTAssertTrue(BitExactListenSafety.confirm.contains("Full-scale 0 dBFS on the Local DAC"))
-        XCTAssertTrue(BitExactListenSafety.confirm.contains("Unplug headphones"))
-        XCTAssertTrue(BitExactListenSafety.confirm.contains("amplifier and speakers off or very low"))
+    @Test func listenSafetyCopyNamesAmpAndHeadphones() {
+        #expect(BitExactListenSafety.short == "amp or headphones off or very low (0 dBFS)")
+        #expect(BitExactListenSafety.confirm.contains("Full-scale 0 dBFS on the Local DAC"))
+        #expect(BitExactListenSafety.confirm.contains("Unplug headphones"))
+        #expect(BitExactListenSafety.confirm.contains("amplifier and speakers off or very low"))
     }
 }

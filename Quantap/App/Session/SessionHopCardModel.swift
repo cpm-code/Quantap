@@ -539,7 +539,7 @@ extension SessionGridHuntController {
             session.gridHunt.clearPendingLock()
         case Int32(quantapHuntIdentityOpRememberPending):
             guard let next else { return }
-            _ = TrackRateStore.shared.remember(next, rateHz: rememberedHz)
+            TrackRateStore.shared.rememberAsyncIfChanged(next, rateHz: rememberedHz)
             session.gridHunt.clearPendingLock()
         case Int32(quantapHuntIdentityOpClearSourceOrigin):
             session.sourceRateOrigin = nil

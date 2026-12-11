@@ -1,6 +1,5 @@
 import Accelerate
-@testable import Quantap
-import XCTest
+import Testing
 
 extension UpsamplerDSPTests {
     func assertPolyphaseMatchesZeroStuffFIR(
@@ -9,11 +8,11 @@ extension UpsamplerDSPTests {
         blockFrames: Int,
         blocks: Int,
         accuracy: Double = 1e-9,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         guard let interp = quantap_interpolator_create(taps.count, blockFrames, multiplier) else {
-            return XCTFail("polyphase alloc", file: file, line: line)
+            Issue.record("polyphase alloc", sourceLocation: sourceLocation)
+            return
         }
         defer { quantap_interpolator_destroy(interp) }
         quantap_interpolator_load_kernel(interp, taps, taps.count)
@@ -40,9 +39,9 @@ extension UpsamplerDSPTests {
             stuffed[i * multiplier] = input[i]
         }
         let want = naiveFIR(taps: taps, input: stuffed)
-        XCTAssertEqual(poly.count, want.count, file: file, line: line)
+        #expect(poly.count == want.count, sourceLocation: sourceLocation)
         for i in poly.indices {
-            XCTAssertEqual(poly[i], want[i], accuracy: accuracy, "polyphase mismatch at \(i)", file: file, line: line)
+            #expect(abs(poly[i] - want[i]) <= accuracy, "polyphase mismatch at \(i)", sourceLocation: sourceLocation)
         }
     }
 
@@ -51,14 +50,14 @@ extension UpsamplerDSPTests {
         multiplier: Int,
         blockFrames: Int,
         warmupBlocks: Int,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         guard
             let dirty = quantap_interpolator_create(taps.count, blockFrames, multiplier),
             let fresh = quantap_interpolator_create(taps.count, blockFrames, multiplier)
         else {
-            return XCTFail("reset alloc", file: file, line: line)
+            Issue.record("reset alloc", sourceLocation: sourceLocation)
+            return
         }
         defer { quantap_interpolator_destroy(dirty) }
         defer { quantap_interpolator_destroy(fresh) }
@@ -94,14 +93,7 @@ extension UpsamplerDSPTests {
             }
         }
         for i in fromDirty.indices {
-            XCTAssertEqual(
-                fromDirty[i],
-                fromFresh[i],
-                accuracy: 1e-12,
-                "resetRuntime leftover at \(i) (B=\(blockFrames))",
-                file: file,
-                line: line
-            )
+            #expect(abs(fromDirty[i] - fromFresh[i]) <= 1e-12, "resetRuntime leftover at \(i) (B=\(blockFrames))", sourceLocation: sourceLocation)
         }
     }
 

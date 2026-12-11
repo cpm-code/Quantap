@@ -62,12 +62,14 @@ struct QuantapToneEQ {
     int fadeTotal = 1;
     int fadePos = 0;
     int crossfadeCount = 0;
-    std::unique_ptr<double[]> historyL;
-    std::unique_ptr<double[]> historyR;
-    std::unique_ptr<double[]> warmL;
-    std::unique_ptr<double[]> warmR;
-    std::unique_ptr<double[]> fadeL;
-    std::unique_ptr<double[]> fadeR;
+    std::unique_ptr<double[]> histSlab;
+    std::unique_ptr<double[]> fadeSlab;
+    double* historyL = nullptr;
+    double* historyR = nullptr;
+    double* warmL = nullptr;
+    double* warmR = nullptr;
+    double* fadeL = nullptr;
+    double* fadeR = nullptr;
     int historyLen = 0;
     int historyWrite = 0;
     int historyFill = 0;
@@ -97,18 +99,18 @@ struct QuantapToneEQ {
         if (h <= 0) return;
         historyTotal += (uint64_t)std::max(frames, 0);
         if (frames >= h) {
-            memcpy(historyL.get(), left + (frames - h), (size_t)h * sizeof(double));
-            memcpy(historyR.get(), right + (frames - h), (size_t)h * sizeof(double));
+            memcpy(historyL, left + (frames - h), (size_t)h * sizeof(double));
+            memcpy(historyR, right + (frames - h), (size_t)h * sizeof(double));
             historyWrite = 0;
             historyFill = h;
             return;
         }
         int first = std::min(frames, h - historyWrite);
-        memcpy(historyL.get() + historyWrite, left, (size_t)first * sizeof(double));
-        memcpy(historyR.get() + historyWrite, right, (size_t)first * sizeof(double));
+        memcpy(historyL + historyWrite, left, (size_t)first * sizeof(double));
+        memcpy(historyR + historyWrite, right, (size_t)first * sizeof(double));
         if (frames > first) {
-            memcpy(historyL.get(), left + first, (size_t)(frames - first) * sizeof(double));
-            memcpy(historyR.get(), right + first, (size_t)(frames - first) * sizeof(double));
+            memcpy(historyL, left + first, (size_t)(frames - first) * sizeof(double));
+            memcpy(historyR, right + first, (size_t)(frames - first) * sizeof(double));
         }
         historyWrite = (historyWrite + frames) % h;
         historyFill = std::min(h, historyFill + frames);
@@ -123,11 +125,11 @@ struct QuantapToneEQ {
         const int h = historyLen;
         int start = ((historyWrite - back) % h + h) % h;
         int first = std::min(n, h - start);
-        memcpy(warmL.get(), historyL.get() + start, (size_t)first * sizeof(double));
-        memcpy(warmR.get(), historyR.get() + start, (size_t)first * sizeof(double));
+        memcpy(warmL, historyL + start, (size_t)first * sizeof(double));
+        memcpy(warmR, historyR + start, (size_t)first * sizeof(double));
         if (n > first) {
-            memcpy(warmL.get() + first, historyL.get(), (size_t)(n - first) * sizeof(double));
-            memcpy(warmR.get() + first, historyR.get(), (size_t)(n - first) * sizeof(double));
+            memcpy(warmL + first, historyL, (size_t)(n - first) * sizeof(double));
+            memcpy(warmR + first, historyR, (size_t)(n - first) * sizeof(double));
         }
     }
 
@@ -153,7 +155,7 @@ struct QuantapToneEQ {
         const int span = next->warmSpan(fill);
         if (span <= 0) {
             copyHistory(fill, fill);
-            next->warm(warmL.get(), warmR.get(), fill, blockHint);
+            next->warm(warmL, warmR, fill, blockHint);
             startCrossfade(next);
             return;
         }
@@ -171,7 +173,7 @@ struct QuantapToneEQ {
         const int n = std::min(behind, std::max(budget, 1));
         if (n > 0) {
             copyHistory(behind, n);
-            warming->warmFeed(warmL.get(), warmR.get(), n);
+            warming->warmFeed(warmL, warmR, n);
             warmCursor += (uint64_t)n;
         }
         if (warmCursor < historyTotal) return;

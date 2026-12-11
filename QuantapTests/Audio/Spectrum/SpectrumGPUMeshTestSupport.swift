@@ -1,5 +1,4 @@
 import Foundation
-@testable import Quantap
 
 struct SpectrumGPUVertex: Equatable, Sendable {
     var x: Float

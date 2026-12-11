@@ -52,8 +52,8 @@ Deep DSP / volume / Wire / thread detail: code + thin docs above — not restate
 | --- | --- |
 | `Quantap/` | App (SwiftUI + `StreamSession` chrome, Audio/HAL/DSP Swift shells, Music, Network, and `Audio/Native` C++23 core). |
 | `QuantapCore/` | Pure-Swift framework (`LockedBoundedCache`, `QuantapCoreDisplayMode`, `QuantapCorePanelOrder`, `QuantapCoreWAV`) with hostless tests. |
-| `QuantapTests/` | App-hosted XCTest (`TEST_HOST` → `Quantap.app`) — [`docs/testing.md`](docs/testing.md). |
-| `QuantapCoreTests/` | Hostless XCTest for `QuantapCore`. |
+| `QuantapTests/` | App-hosted Swift Testing (`TEST_HOST` → `Quantap.app`) — [`docs/testing.md`](docs/testing.md). |
+| `QuantapCoreTests/` | Hostless Swift Testing for `QuantapCore`. |
 
 Project: Swift 6, C++ `gnu++23`, C `gnu23`, macOS **15.0+**, declared in [`project.yml`](project.yml) (regenerated via `./scripts/generate-xcodeproj.sh`). Live math stays Accelerate `vDSP_*D` (64-bit) + `-O3` C++ where goldens lock. Native C++23 static archives build via `./scripts/build-native-modules.sh`; full CI runs `./scripts/local-ci.sh` on `macos-15`.
 

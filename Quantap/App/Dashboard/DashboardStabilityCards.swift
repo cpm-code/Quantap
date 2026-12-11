@@ -1,5 +1,4 @@
 import AppKit
-import QuantapCore
 import SwiftUI
 
 enum HopCardSlot: String, CaseIterable, Hashable {

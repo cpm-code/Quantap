@@ -1,6 +1,6 @@
 import CoreGraphics
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Deterministic test noise (SplitMix64).
 struct SplitMix64 {
@@ -27,24 +27,24 @@ struct SplitMix64 {
     }
 }
 
-final class DSPParametricEQTests: XCTestCase {
-    func testToneKindAllCasesAreLocked() {
-        XCTAssertEqual(DSPToneKind.allCases, [.peak, .lowShelf, .highShelf, .lowCut, .highCut, .notch, .bandPass, .bandStop])
+struct DSPParametricEQTests {
+    @Test func toneKindAllCasesAreLocked() {
+        #expect(DSPToneKind.allCases == [.peak, .lowShelf, .highShelf, .lowCut, .highCut, .notch, .bandPass, .bandStop])
         for kind in DSPToneKind.allCases {
-            XCTAssertFalse(kind.pickerLabel.isEmpty, "\(kind)")
-            XCTAssertEqual(kind.usesGain, kind == .peak || kind == .lowShelf || kind == .highShelf, "\(kind)")
+            #expect(!(kind.pickerLabel.isEmpty), "\(kind)")
+            #expect(kind.usesGain == (kind == .peak || kind == .lowShelf || kind == .highShelf), "\(kind)")
             let topo = kind == .peak || kind == .lowShelf || kind == .highShelf || kind == .lowCut || kind == .highCut
-            XCTAssertEqual(kind.usesTopology, topo, "\(kind)")
+            #expect(kind.usesTopology == topo, "\(kind)")
         }
     }
 
-    func testDefaultCurveIsUnityAndNotShaping() {
-        XCTAssertFalse(DSPToneCurve.default.on)
-        XCTAssertFalse(DSPToneCurve.default.isShaping)
-        XCTAssertEqual(DSPToneCurve.default.bands.count, DSPToneCurve.defaultSlotCount)
-        XCTAssertEqual(DSPToneCurve.defaultSlotCount, 10)
-        XCTAssertEqual(DSPToneCurve.maxBandCount, 256)
-        XCTAssertEqual(DSPToneCurve.maxGraphicNodes, 512)
+    @Test func defaultCurveIsUnityAndNotShaping() {
+        #expect(!(DSPToneCurve.default.on))
+        #expect(!(DSPToneCurve.default.isShaping))
+        #expect(DSPToneCurve.default.bands.count == DSPToneCurve.defaultSlotCount)
+        #expect(DSPToneCurve.defaultSlotCount == 10)
+        #expect(DSPToneCurve.maxBandCount == 256)
+        #expect(DSPToneCurve.maxGraphicNodes == 512)
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate)
         var left = [Double](repeating: 0.25, count: 64)
         var right = [Double](repeating: -0.5, count: 64)
@@ -53,20 +53,20 @@ final class DSPParametricEQTests: XCTestCase {
                 eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: 64)
             }
         }
-        XCTAssertEqual(left, [Double](repeating: 0.25, count: 64))
-        XCTAssertEqual(right, [Double](repeating: -0.5, count: 64))
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 0, accuracy: 0.02)
+        #expect(left == [Double](repeating: 0.25, count: 64))
+        #expect(right == [Double](repeating: -0.5, count: 64))
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 0) <= 0.02)
     }
 
-    func testPeakingBandBoostsOneKilohertz() {
+    @Test func peakingBandBoostsOneKilohertz() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands = DSPToneCurve.defaultGrid
         curve.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1)
-        XCTAssertTrue(curve.isShaping)
+        #expect(curve.isShaping)
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate, curve: curve)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), 6, accuracy: 0.35)
-        XCTAssertLessThan(abs(eq.magnitudeDb(atHz: 100)), 1.5)
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 6) <= 0.35)
+        #expect(abs(eq.magnitudeDb(atHz: 100)) < 1.5)
 
         let n = 4_096
         var left = [Double](repeating: 0, count: n)
@@ -83,11 +83,11 @@ final class DSPParametricEQTests: XCTestCase {
             }
         }
         let rms = sqrt(left.dropFirst(2_000).reduce(0) { $0 + $1 * $1 } / Double(n - 2_000))
-        XCTAssertGreaterThan(rms, 0.1 * 1.5 / sqrt(2))
-        XCTAssertLessThan(rms, 0.1 * 2.4 / sqrt(2))
+        #expect(rms > 0.1 * 1.5 / sqrt(2))
+        #expect(rms < 0.1 * 2.4 / sqrt(2))
     }
 
-    func testResetClearsRinging() {
+    @Test func resetClearsRinging() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 4)
@@ -101,7 +101,7 @@ final class DSPParametricEQTests: XCTestCase {
                 eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: 32)
             }
         }
-        XCTAssertGreaterThan(abs(left[4]), 1e-6)
+        #expect(abs(left[4]) > 1e-6)
         eq.reset()
         var again = [Double](repeating: 0, count: 32)
         var againR = [Double](repeating: 0, count: 32)
@@ -112,11 +112,11 @@ final class DSPParametricEQTests: XCTestCase {
                 eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: 32)
             }
         }
-        XCTAssertEqual(again[0], left[0], accuracy: 1e-12)
-        XCTAssertEqual(again[4], left[4], accuracy: 1e-12)
+        #expect(abs(again[0] - left[0]) <= 1e-12)
+        #expect(abs(again[4] - left[4]) <= 1e-12)
     }
 
-    func testAdoptTapRateRetunesCenterFrequency() {
+    @Test func adoptTapRateRetunesCenterFrequency() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 2)
@@ -124,12 +124,12 @@ final class DSPParametricEQTests: XCTestCase {
         let at44 = eq.magnitudeDb(atHz: 1_000)
         eq.adoptSampleRate(StreamFormat.dvdRate)
         let at48 = eq.magnitudeDb(atHz: 1_000)
-        XCTAssertEqual(at44, 6, accuracy: 0.4)
-        XCTAssertEqual(at48, 6, accuracy: 0.4)
-        XCTAssertEqual(at44, at48, accuracy: 0.15)
+        #expect(abs(at44 - 6) <= 0.4)
+        #expect(abs(at48 - 6) <= 0.4)
+        #expect(abs(at44 - at48) <= 0.15)
     }
 
-    func testLivePipelineToneTapMatchesEQAndDefaultStaysIdentity() {
+    @Test func livePipelineToneTapMatchesEQAndDefaultStaysIdentity() {
         guard let pipe = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
@@ -137,7 +137,8 @@ final class DSPParametricEQTests: XCTestCase {
             sampleRate: StreamFormat.cdRate,
             blockFrames: 256
         ) else {
-            return XCTFail("pipeline")
+            Issue.record("pipeline")
+            return
         }
         let src = [Float](repeating: 0.1, count: 512)
         let words = DSPLiveWordFixtures.words(fromFloat: src, frames: 256)
@@ -152,8 +153,8 @@ final class DSPParametricEQTests: XCTestCase {
             }
         }
         for i in 0..<256 {
-            XCTAssertEqual(tone[i * 2], snapped[i * 2], accuracy: 1e-5)
-            XCTAssertEqual(tone[i * 2 + 1], snapped[i * 2 + 1], accuracy: 1e-5)
+            #expect(abs(tone[i * 2] - snapped[i * 2]) <= 1e-5)
+            #expect(abs(tone[i * 2 + 1] - snapped[i * 2 + 1]) <= 1e-5)
         }
 
         var curve = DSPToneCurve.default
@@ -169,57 +170,57 @@ final class DSPParametricEQTests: XCTestCase {
             }
         }
         let want = Float(Double(snapped[20]) * pow(10, -6.0 / 20))
-        XCTAssertEqual(tone[20], want, accuracy: 1e-4)
+        #expect(abs(tone[20] - want) <= 1e-4)
     }
 
-    func testShippedTonePresetsAreFourNamedGrids() {
-        XCTAssertEqual(DSPToneUserConfig.factory.map(\.name), [
+    @Test func shippedTonePresetsAreFourNamedGrids() {
+        #expect(DSPToneUserConfig.factory.map(\.name) == [
             "Flat", "Headphones", "Small room", "Tilt",
         ])
-        XCTAssertTrue(DSPToneUserConfig.factory[0].curve.on)
-        XCTAssertFalse(DSPToneUserConfig.factory[0].curve.isShaping)
-        XCTAssertTrue(DSPToneUserConfig.factory[1].curve.isShaping)
-        XCTAssertTrue(DSPToneUserConfig.factory[2].curve.bands[0].enabled)
-        XCTAssertEqual(DSPToneUserConfig.factory[2].curve.bands[0].kind, .lowCut)
-        XCTAssertTrue(DSPToneUserConfig.factory[3].curve.isShaping)
-        XCTAssertTrue(DSPToneUserConfig.isFactoryName("  headphones  "))
-        XCTAssertFalse(DSPToneUserConfig.isFactoryName("Night"))
+        #expect(DSPToneUserConfig.factory[0].curve.on)
+        #expect(!(DSPToneUserConfig.factory[0].curve.isShaping))
+        #expect(DSPToneUserConfig.factory[1].curve.isShaping)
+        #expect(DSPToneUserConfig.factory[2].curve.bands[0].enabled)
+        #expect(DSPToneUserConfig.factory[2].curve.bands[0].kind == .lowCut)
+        #expect(DSPToneUserConfig.factory[3].curve.isShaping)
+        #expect(DSPToneUserConfig.isFactoryName("  headphones  "))
+        #expect(!(DSPToneUserConfig.isFactoryName("Night")))
         let data = DSPToneUserConfig.encodeCurve(.shippedHeadphones())
-        XCTAssertEqual(DSPToneUserConfig.decodeCurve(from: data), .shippedHeadphones())
-        XCTAssertEqual(DSPToneCurve.default.bands[5].frequency, 1_000)
+        #expect(DSPToneUserConfig.decodeCurve(from: data) == .shippedHeadphones())
+        #expect(DSPToneCurve.default.bands[5].frequency == 1_000)
     }
 
-    func testEightBandJSONPadsToTen() {
+    @Test func eightBandJSONPadsToTen() {
         let eight = DSPToneCurve(on: true, trimDb: -3, bands: Array(DSPToneCurve.defaultGrid.prefix(8)))
         let data = DSPToneUserConfig.encodeCurve(eight)
         let decoded = DSPToneUserConfig.decodeCurve(from: data)
-        XCTAssertEqual(decoded.bands.count, 10)
-        XCTAssertEqual(decoded.trimDb, -3)
-        XCTAssertEqual(decoded.bands[7].frequency, eight.bands[7].frequency)
-        XCTAssertEqual(decoded.bands[8].kind, DSPToneCurve.defaultGrid[8].kind)
-        XCTAssertEqual(decoded.bands[9].kind, DSPToneCurve.defaultGrid[9].kind)
+        #expect(decoded.bands.count == 10)
+        #expect(decoded.trimDb == -3)
+        #expect(decoded.bands[7].frequency == eight.bands[7].frequency)
+        #expect(decoded.bands[8].kind == DSPToneCurve.defaultGrid[8].kind)
+        #expect(decoded.bands[9].kind == DSPToneCurve.defaultGrid[9].kind)
     }
 
-    func testHeadphonesPeakIsABoostAndTrimLowersIt() {
+    @Test func headphonesPeakIsABoostAndTrimLowersIt() {
         let raw = DSPParametricEQ.peakMagnitude(.shippedHeadphones(), sampleRate: StreamFormat.cdRate, minHz: 20, maxHz: 20_000)
-        XCTAssertGreaterThan(raw.db, 2)
+        #expect(raw.db > 2)
         var trimmed = DSPToneCurve.shippedHeadphones()
         trimmed.trimDb = -3.5
         let after = DSPParametricEQ.peakMagnitude(trimmed, sampleRate: StreamFormat.cdRate, minHz: 20, maxHz: 20_000)
-        XCTAssertEqual(after.db, raw.db - 3.5, accuracy: 0.25)
+        #expect(abs((after.db) - (raw.db - 3.5)) <= 0.25)
     }
 
-    func testFlattenKeepsFrequenciesAndDropsCuts() {
+    @Test func flattenKeepsFrequenciesAndDropsCuts() {
         var curve = DSPToneCurve.shippedSmallRoom()
         let hz = curve.bands.map(\.frequency)
         curve = curve.flattened()
-        XCTAssertEqual(curve.bands.map(\.frequency), hz)
-        XCTAssertFalse(curve.bands[0].enabled)
-        XCTAssertEqual(curve.bands[1].gainDb, 0)
-        XCTAssertFalse(curve.isShaping)
+        #expect(curve.bands.map(\.frequency) == hz)
+        #expect(!(curve.bands[0].enabled))
+        #expect(curve.bands[1].gainDb == 0)
+        #expect(!(curve.isShaping))
     }
 
-    func testListeningStoryNamesToneWhenShaping() {
+    @Test func listeningStoryNamesToneWhenShaping() {
         var snap = DSPComboSnapshot(
             enabled: true,
             multiplierMode: .times4,
@@ -241,22 +242,22 @@ final class DSPParametricEQTests: XCTestCase {
             toneTrimDb: -3
         )
         let story = dspPaintStory(snap)
-        XCTAssertTrue(story.chips.contains("PEQ"))
-        XCTAssertTrue(story.extra.contains("Room / Headphones PEQ"))
+        #expect(story.chips.contains("PEQ"))
+        #expect(story.extra.contains("Room / Headphones PEQ"))
         let hold = dspPaintHold(multiplier: 4, outputRateLabel: "176.4 kHz", toneShaping: true)
-        XCTAssertTrue(hold.chips.contains("PEQ"))
-        XCTAssertTrue(hold.ring.contains("Room / Headphones PEQ"))
+        #expect(hold.chips.contains("PEQ"))
+        #expect(hold.ring.contains("Room / Headphones PEQ"))
         snap.toneShaping = false
-        XCTAssertFalse(dspPaintStory(snap).chips.contains("PEQ"))
+        #expect(!(dspPaintStory(snap).chips.contains("PEQ")))
         snap.toneABBypass = true
         let ab = dspPaintStory(snap)
-        XCTAssertTrue(ab.chips.contains("A/B Curve Off"))
-        XCTAssertTrue(ab.extra.contains("A/B Curve Off"))
-        XCTAssertTrue(ab.extra.contains("Press P"))
-        XCTAssertFalse(ab.chips.contains("PEQ"))
+        #expect(ab.chips.contains("A/B Curve Off"))
+        #expect(ab.extra.contains("A/B Curve Off"))
+        #expect(ab.extra.contains("Press P"))
+        #expect(!(ab.chips.contains("PEQ")))
     }
 
-    func testToneABBypassRestoresDryTapAndPackedMatchesUnity() {
+    @Test func toneABBypassRestoresDryTapAndPackedMatchesUnity() {
         guard let wet = DSPLivePipeline(
             phase: .minimum,
             filterLength: DSPSincKernel.TapLength.allowed[0],
@@ -276,7 +277,8 @@ final class DSPParametricEQTests: XCTestCase {
             sampleRate: StreamFormat.cdRate,
             blockFrames: 256
         ) else {
-            return XCTFail("pipeline")
+            Issue.record("pipeline")
+            return
         }
         var curve = DSPToneCurve.default
         curve.on = true
@@ -317,10 +319,10 @@ final class DSPParametricEQTests: XCTestCase {
             }
         }
         let want = Float(Double(snapped[20]) * pow(10, -6.0 / 20))
-        XCTAssertEqual(toneWet[20], want, accuracy: 1e-4)
-        XCTAssertEqual(toneAB[20], snapped[20], accuracy: 1e-5)
-        XCTAssertEqual(toneAB[21], snapped[21], accuracy: 1e-5)
-        XCTAssertEqual(packedAB, packedDry)
-        XCTAssertNotEqual(packedWet, packedAB)
+        #expect(abs(toneWet[20] - want) <= 1e-4)
+        #expect(abs(toneAB[20] - snapped[20]) <= 1e-5)
+        #expect(abs(toneAB[21] - snapped[21]) <= 1e-5)
+        #expect(packedAB == packedDry)
+        #expect(packedWet != packedAB)
     }
 }

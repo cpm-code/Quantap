@@ -1,32 +1,32 @@
 import AppKit
 @testable import Quantap
-import XCTest
+import Testing
 
 /// Step-machine segments on the C++ control loop: manual pump and the threaded nudge.
 @MainActor
-final class SessionExecutionControlTests: XCTestCase {
+final class SessionExecutionControlTests {
     private func beginApplyWake() -> SessionExecutionRun {
         let run = SessionExecutionRun()
         var plan = QuantapGridHuntApplyWakePlan()
         plan.count = 1
         plan.ops.0 = Int32(quantapGridHuntApplyWakeOpTickProveRelease)
-        XCTAssertTrue(run.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: plan))
+        #expect(run.begin(kind: Int32(quantapSessionExecutionPlanGridHuntApplyWake), plan: plan))
         return run
     }
 
-    func testManualControlStepsThroughPumpAndSnapshot() async {
+    @Test func manualControlStepsThroughPumpAndSnapshot() async {
         let control = SessionExecutionControl(manual: true)
         let run = beginApplyWake()
         let first = await control.step(run)
-        XCTAssertEqual(first, Int32(quantapSessionExecRunFinished))
-        XCTAssertEqual(run.shared.pointee.pipeModeEffect.pendingStep, -1)
+        #expect(first == Int32(quantapSessionExecRunFinished))
+        #expect(run.shared.pointee.pipeModeEffect.pendingStep == -1)
         let snapshot = control.loop.snapshot()
-        XCTAssertEqual(snapshot.sessionExecutionSteps, 1)
-        XCTAssertEqual(snapshot.lastSessionExecutionStatus, Int32(quantapSessionExecRunFinished))
-        XCTAssertNil(control.loop.takeCompletion())
+        #expect(snapshot.sessionExecutionSteps == 1)
+        #expect(snapshot.lastSessionExecutionStatus == Int32(quantapSessionExecRunFinished))
+        #expect(control.loop.takeCompletion() == nil)
     }
 
-    func testRefusedStepStaysOffTheHandle() async {
+    @Test func refusedStepStaysOffTheHandle() async {
         let control = SessionExecutionControl(manual: true)
         let run = beginApplyWake()
         var filled = 0
@@ -34,25 +34,25 @@ final class SessionExecutionControlTests: XCTestCase {
             filled += 1
             if filled > 600 { break }
         }
-        XCTAssertEqual(filled, 512)
+        #expect(filled == 512)
         let status = await control.step(run)
-        XCTAssertEqual(status, Int32(quantapControlWaitRefused))
-        XCTAssertEqual(control.loop.snapshot().sessionExecutionSteps, 0)
+        #expect(status == Int32(quantapControlWaitRefused))
+        #expect(control.loop.snapshot().sessionExecutionSteps == 0)
     }
 
-    func testThreadedControlResumesFromMainNudge() async {
+    @Test func threadedControlResumesFromMainNudge() async {
         let control = SessionExecutionControl(manual: false)
         let run = beginApplyWake()
         let first = await control.step(run)
-        XCTAssertEqual(first, Int32(quantapSessionExecRunFinished))
-        XCTAssertEqual(control.loop.snapshot().sessionExecutionSteps, 1)
+        #expect(first == Int32(quantapSessionExecRunFinished))
+        #expect(control.loop.snapshot().sessionExecutionSteps == 1)
     }
 
-    func testSharedControlIsManualUnderXCTest() {
-        XCTAssertTrue(SessionExecutionControl.shared.isManual)
+    @Test func sharedControlIsManualUnderXCTest() {
+        #expect(SessionExecutionControl.shared.isManual)
     }
 
-    func testMixClockRequestRunsOnManualPump() async {
+    @Test func mixClockRequestRunsOnManualPump() async {
         let control = SessionExecutionControl(manual: true)
         let result = await control.mixClockRequest(
             rate: StreamFormat.dvdRate,
@@ -60,88 +60,89 @@ final class SessionExecutionControlTests: XCTestCase {
             huntEpoch: 0,
             path: Int32(quantapMixPathDisplayTimer)
         )
-        XCTAssertFalse(result.didSet)
-        XCTAssertEqual(control.loop.snapshot().mixClockDidSet, 0)
+        #expect(!(result.didSet))
+        #expect(control.loop.snapshot().mixClockDidSet == 0)
     }
 
-    func testVirtualManualWaitStepsTheClockToTheDeadline() async {
+    @Test func virtualManualWaitStepsTheClockToTheDeadline() async {
         let control = SessionExecutionControl(manual: true, virtualClock: true)
         let start = control.loop.snapshot().nowNs
         let result = await control.wait(timeout: 90_000_000_000)
-        XCTAssertEqual(result, .timedOut)
-        XCTAssertGreaterThanOrEqual(control.loop.snapshot().nowNs &- start, 90_000_000_000)
-        XCTAssertEqual(control.loop.snapshot().waitsPending, 0)
+        #expect(result == .timedOut)
+        #expect(control.loop.snapshot().nowNs &- start >= 90_000_000_000)
+        #expect(control.loop.snapshot().waitsPending == 0)
     }
 
-    func testVirtualManualPollReadyAfterSteps() async {
+    @Test func virtualManualPollReadyAfterSteps() async {
         let control = SessionExecutionControl(manual: true, virtualClock: true)
         let polls = WaitPollCounter(readyOn: 4)
         let result = await control.wait(timeout: 1_000_000_000, every: 50_000_000) { polls.poll() }
-        XCTAssertEqual(result, .ready)
-        XCTAssertEqual(polls.count, 4)
+        #expect(result == .ready)
+        #expect(polls.count == 4)
     }
 
-    func testLoopStepsWaitByPumpAndAdvance() {
+    @Test func loopStepsWaitByPumpAndAdvance() {
         let loop = SessionExecutionControlLoop(manual: true, virtualClock: true)
-        XCTAssertTrue(loop.postWait(SessionExecutionControlWaitBox(nil), period: 0, timeout: 20, token: 3))
+        #expect(loop.postWait(SessionExecutionControlWaitBox(nil), period: 0, timeout: 20, token: 3))
         _ = loop.pump()
-        XCTAssertNil(loop.takeCompletion())
-        XCTAssertTrue(loop.advance(nanoseconds: 20))
+        #expect(loop.takeCompletion() == nil)
+        #expect(loop.advance(nanoseconds: 20))
         _ = loop.pump()
         let done = loop.takeCompletion()
-        XCTAssertEqual(done?.token, 3)
-        XCTAssertEqual(done?.status, Int32(quantapControlWaitTimedOut))
+        #expect(done?.token == 3)
+        #expect(done?.status == Int32(quantapControlWaitTimedOut))
     }
 
-    func testThreadedWaitPollsOffMainUntilReady() async {
+    @Test func threadedWaitPollsOffMainUntilReady() async {
         let control = SessionExecutionControl(manual: false)
         let polls = WaitPollCounter(readyOn: 3)
         let result = await control.wait(timeout: 5_000_000_000, every: 1_000_000) { polls.poll() }
-        XCTAssertEqual(result, .ready)
-        XCTAssertFalse(polls.sawMain)
+        #expect(result == .ready)
+        #expect(!(polls.sawMain))
     }
 
-    func testThreadedWaitEndsOnTaskCancel() async {
+    @Test func threadedWaitEndsOnTaskCancel() async {
         let control = SessionExecutionControl(manual: false)
         let task = Task { @MainActor in await control.wait(timeout: 60_000_000_000) }
         try? await Task.sleep(nanoseconds: 10_000_000)
         task.cancel()
         let result = await task.value
-        XCTAssertEqual(result, .cancelled)
-        XCTAssertEqual(control.loop.snapshot().waitsPending, 0)
+        #expect(result == .cancelled)
+        #expect(control.loop.snapshot().waitsPending == 0)
     }
 
-    func testManualSleepStopsWhenAlreadyCancelled() async {
+    @Test func manualSleepStopsWhenAlreadyCancelled() async {
         let control = SessionExecutionControl(manual: true)
         let task = Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
             return await control.sleep(nanoseconds: 60_000_000_000)
         }
         let step = await task.value
-        XCTAssertEqual(step, .stop)
+        #expect(step == .stop)
     }
 
-    func testCancelledWaitSleepsOnLoopTimerAndStopsOnCancel() async {
+    @Test func cancelledWaitSleepsOnLoopTimerAndStopsOnCancel() async {
         let start = DispatchTime.now().uptimeNanoseconds
         let step = await CancelledWait.sleep(nanoseconds: 20_000_000)
-        XCTAssertEqual(step, .proceed)
-        XCTAssertGreaterThanOrEqual(DispatchTime.now().uptimeNanoseconds &- start, 20_000_000)
+        #expect(step == .proceed)
+        #expect(DispatchTime.now().uptimeNanoseconds &- start >= 20_000_000)
         let task = Task.detached { await CancelledWait.sleep(nanoseconds: 60_000_000_000) }
         try? await Task.sleep(nanoseconds: 10_000_000)
         task.cancel()
         let cancelled = await task.value
-        XCTAssertEqual(cancelled, .stop)
+        #expect(cancelled == .stop)
     }
 
-    func testAwaitDACTicketReadyForZeroTicket() async {
+    @Test func awaitDACTicketReadyForZeroTicket() async {
         let control = SessionExecutionControl(manual: true)
         let result = await control.awaitDACTicket(0)
-        XCTAssertEqual(result, .ready)
+        #expect(result == .ready)
     }
 
-    nonisolated func testCaptureHALWorkerRunsInPostOrderOffMain() async {
+    @Test
+    nonisolated func captureHALWorkerRunsInPostOrderOffMain() async {
         let order = WaitPollCounter(readyOn: .max)
-        XCTAssertFalse(CaptureHALWorker.isCurrent)
+        #expect(!(CaptureHALWorker.isCurrent))
         for _ in 0..<3 {
             CaptureHALWorker.async { _ = order.poll() }
         }
@@ -150,48 +151,41 @@ final class SessionExecutionControlTests: XCTestCase {
                 continuation.resume(returning: (order.count, CaptureHALWorker.isCurrent, Thread.isMainThread))
             }
         }
-        XCTAssertEqual(seen.0, 3)
-        XCTAssertTrue(seen.1)
-        XCTAssertFalse(seen.2)
-        XCTAssertFalse(order.sawMain)
+        #expect(seen.0 == 3)
+        #expect(seen.1)
+        #expect(!(seen.2))
+        #expect(!(order.sawMain))
     }
 
-    func testHostPipeSessionRegistryUnregistersOnStreamSessionDeinit() {
+    @Test func hostPipeSessionRegistryUnregistersOnStreamSessionDeinit() {
         var deadToken: UInt = 0
         do {
             let ephemeral = StreamSession(preview: .idle)
             deadToken = ephemeral.hostPipeToken
-            XCTAssertNotEqual(deadToken, 0)
-            XCTAssertTrue(CBridgeTokenRegistry.lookup(deadToken, as: StreamSession.self) === ephemeral)
+            #expect(deadToken != 0)
+            #expect(CBridgeTokenRegistry.lookup(deadToken, as: StreamSession.self) === ephemeral)
         }
-        XCTAssertNil(
-            CBridgeTokenRegistry.lookup(deadToken, as: StreamSession.self),
-            "deinitialized StreamSession must unregister its HostPipe token so trailing C++ callbacks safely no-op"
-        )
+        #expect(CBridgeTokenRegistry.lookup(deadToken, as: StreamSession.self) == nil, "deinitialized StreamSession must unregister its HostPipe token so trailing C++ callbacks safely no-op")
     }
 
-    func testEphemeralPreviewSessionDeinitPreservesOuterPlayPath() {
+    @Test func ephemeralPreviewSessionDeinitPreservesOuterPlayPath() {
         let outer = StreamSession(preview: .idle)
         _ = outer.makeSessionExecutionPlayBindings()
-        XCTAssertEqual(quantap_play_path_is_published(), 1)
+        #expect(quantap_play_path_is_published() == 1)
         do {
             let ephemeral = StreamSession(preview: .idle)
-            XCTAssertTrue(ephemeral.isPreview)
+            #expect(ephemeral.isPreview)
         }
-        XCTAssertEqual(
-            quantap_play_path_is_published(),
-            1,
-            "ephemeral preview StreamSession deinit must not wipe outer published play path"
-        )
+        #expect(quantap_play_path_is_published() == 1, "ephemeral preview StreamSession deinit must not wipe outer published play path")
         var snap = QuantapSessionExecutionPlayBindings()
-        XCTAssertEqual(quantap_play_path_copy(&snap), 1)
-        XCTAssertEqual(snap.hostSession, outer.hostPipeCommitCtx())
-        XCTAssertEqual(snap.engineCtx, outer.hostPipeCommitCtx())
+        #expect(quantap_play_path_copy(&snap) == 1)
+        #expect(snap.hostSession == outer.hostPipeCommitCtx())
+        #expect(snap.engineCtx == outer.hostPipeCommitCtx())
         outer.clearPlayPath()
-        XCTAssertEqual(quantap_play_path_is_published(), 0)
+        #expect(quantap_play_path_is_published() == 0)
     }
 
-    func testInfoHoverAndLiveScrollStopAreIdempotent() {
+    @Test func infoHoverAndLiveScrollStopAreIdempotent() {
         let controller = InfoHoverController()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 40),
@@ -205,37 +199,38 @@ final class SessionExecutionControlTests: XCTestCase {
         controller.schedule(title: "Tip", text: "Second hover", from: hostView)
         controller.stop()
         controller.stop()
-        XCTAssertFalse(controller.isVisible)
+        #expect(!(controller.isVisible))
 
         LiveScroll.start()
         LiveScroll.pauseForTrackChange()
-        XCTAssertTrue(LiveScroll.isActive)
+        #expect(LiveScroll.isActive)
         LiveScroll.stop()
-        XCTAssertFalse(LiveScroll.isActive)
-        XCTAssertTrue(LiveScroll.allowsPaint)
+        #expect(!(LiveScroll.isActive))
+        #expect(LiveScroll.allowsPaint)
         LiveScroll.stop()
         LiveScroll.start()
     }
 
-    nonisolated func testMixHALSelectLoopbackHonorsAllowOnceAndZeroDevice() {
+    @Test
+    nonisolated func mixHALSelectLoopbackHonorsAllowOnceAndZeroDevice() {
         var ids = QuantapMixHALEngineIds()
         var zeroOut = QuantapMixHALHijackResult()
-        XCTAssertEqual(quantap_control_mix_hal_select_loopback(nil, 0, &ids, &zeroOut), 1)
-        XCTAssertEqual(zeroOut.kind, Int32(quantapMixHALHijackMissing))
-        XCTAssertEqual(zeroOut.skippedAfterAllow, 0)
+        #expect(quantap_control_mix_hal_select_loopback(nil, 0, &ids, &zeroOut) == 1)
+        #expect(zeroOut.kind == Int32(quantapMixHALHijackMissing))
+        #expect(zeroOut.skippedAfterAllow == 0)
 
         ids.tapBoundOrMinted = 1
         var mintedOut = QuantapMixHALHijackResult()
-        XCTAssertEqual(quantap_control_mix_hal_select_loopback(nil, 77, &ids, &mintedOut), 0)
-        XCTAssertEqual(mintedOut.skippedAfterAllow, 1)
-        XCTAssertEqual(mintedOut.loopback, 0)
+        #expect(quantap_control_mix_hal_select_loopback(nil, 77, &ids, &mintedOut) == 0)
+        #expect(mintedOut.skippedAfterAllow == 1)
+        #expect(mintedOut.loopback == 0)
 
         ids = QuantapMixHALEngineIds()
         ids.tapIOStartArmed = 1
         var armedOut = QuantapMixHALHijackResult()
-        XCTAssertEqual(quantap_control_mix_hal_select_loopback(nil, 77, &ids, &armedOut), 0)
-        XCTAssertEqual(armedOut.skippedAfterAllow, 1)
-        XCTAssertEqual(armedOut.loopback, 0)
+        #expect(quantap_control_mix_hal_select_loopback(nil, 77, &ids, &armedOut) == 0)
+        #expect(armedOut.skippedAfterAllow == 1)
+        #expect(armedOut.loopback == 0)
     }
 }
 

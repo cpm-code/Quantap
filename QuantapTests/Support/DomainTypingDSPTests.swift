@@ -1,131 +1,124 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DomainTypingTests {
-    func testDSPOutputPickNormalAndOutliers() throws {
-        XCTAssertEqual(DSPOutputPick.allCases, [.follow, .bits24, .bits32])
-        XCTAssertEqual(DSPOutputPick.allCases.map(\.rawValue), [0, 24, 32])
-        XCTAssertEqual(DSPOutputPick.follow.rawValue, DSPOutputDepth.followSink)
-        XCTAssertTrue(DSPOutputPick.follow.isFollow)
-        XCTAssertFalse(DSPOutputPick.bits24.isFollow)
-        XCTAssertFalse(DSPOutputPick.bits32.isFollow)
+    @Test func dSPOutputPickNormalAndOutliers() throws {
+        #expect(DSPOutputPick.allCases == [.follow, .bits24, .bits32])
+        #expect(DSPOutputPick.allCases.map(\.rawValue) == [0, 24, 32])
+        #expect(DSPOutputPick.follow.rawValue == DSPOutputDepth.followSink)
+        #expect(DSPOutputPick.follow.isFollow)
+        #expect(!(DSPOutputPick.bits24.isFollow))
+        #expect(!(DSPOutputPick.bits32.isFollow))
         for pick in DSPOutputPick.allCases {
-            XCTAssertEqual(DSPOutputPick(rawValue: pick.rawValue), pick)
-            XCTAssertEqual(DSPOutputPick.clamped(pick.rawValue), pick)
-            XCTAssertEqual(pick.storedInt, pick.rawValue)
-            XCTAssertEqual(DSPOutputDepth.isFollow(pick), pick.isFollow)
-            XCTAssertEqual(DSPOutputDepth.isFollow(pick.rawValue), pick.isFollow)
+            #expect(DSPOutputPick(rawValue: pick.rawValue) == pick)
+            #expect(DSPOutputPick.clamped(pick.rawValue) == pick)
+            #expect(pick.storedInt == pick.rawValue)
+            #expect(DSPOutputDepth.isFollow(pick) == pick.isFollow)
+            #expect(DSPOutputDepth.isFollow(pick.rawValue) == pick.isFollow)
             let data = try JSONEncoder().encode(pick)
-            XCTAssertEqual(try JSONDecoder().decode(DSPOutputPick.self, from: data), pick)
-            XCTAssertEqual(try JSONDecoder().decode(Int.self, from: data), pick.rawValue)
+            #expect(try JSONDecoder().decode(DSPOutputPick.self, from: data) == pick)
+            #expect(try JSONDecoder().decode(Int.self, from: data) == pick.rawValue)
         }
         let invalid = [Int.min, -1, 1, 8, 16, 48, 64, Int.max]
         for raw in invalid {
-            XCTAssertEqual(DSPOutputPick.clamped(raw), .follow, "\(raw)")
+            #expect(DSPOutputPick.clamped(raw) == .follow, "\(raw)")
         }
-        XCTAssertEqual(try JSONDecoder().decode(DSPOutputPick.self, from: Data("0".utf8)), .follow)
-        XCTAssertEqual(try JSONDecoder().decode(DSPOutputPick.self, from: Data("24".utf8)), .bits24)
-        XCTAssertEqual(try JSONDecoder().decode(DSPOutputPick.self, from: Data("32".utf8)), .bits32)
-        XCTAssertEqual(DSPOutputPick.clamped(0, rendererMax: 32), .follow)
-        XCTAssertEqual(DSPOutputPick.clamped(24, rendererMax: 32), .bits24)
-        XCTAssertEqual(DSPOutputPick.clamped(32, rendererMax: 32), .bits32)
-        XCTAssertEqual(DSPOutputPick.clamped(32, rendererMax: 24), .bits24)
-        XCTAssertEqual(DSPOutputPick.clamped(16, rendererMax: 32), .bits32, "DSP floor is 24, so 16 falls through to 32")
-        XCTAssertEqual(DSPOutputPick.clamped(99, rendererMax: 24), .bits24, "out-of-range numbered pick clamps to the sink max")
+        #expect(try JSONDecoder().decode(DSPOutputPick.self, from: Data("0".utf8)) == .follow)
+        #expect(try JSONDecoder().decode(DSPOutputPick.self, from: Data("24".utf8)) == .bits24)
+        #expect(try JSONDecoder().decode(DSPOutputPick.self, from: Data("32".utf8)) == .bits32)
+        #expect(DSPOutputPick.clamped(0, rendererMax: 32) == .follow)
+        #expect(DSPOutputPick.clamped(24, rendererMax: 32) == .bits24)
+        #expect(DSPOutputPick.clamped(32, rendererMax: 32) == .bits32)
+        #expect(DSPOutputPick.clamped(32, rendererMax: 24) == .bits24)
+        #expect(DSPOutputPick.clamped(16, rendererMax: 32) == .bits32, "DSP floor is 24, so 16 falls through to 32")
+        #expect(DSPOutputPick.clamped(99, rendererMax: 24) == .bits24, "out-of-range numbered pick clamps to the sink max")
     }
 
     /// DACWirePick: legal cases + JSON + clamp outliers against advertised.
-    func testDACWirePickNormalAndOutliers() throws {
-        XCTAssertEqual(DACWirePick.allCases, [.follow, .bits16, .bits24, .bits32])
-        XCTAssertEqual(DACWirePick.allCases.map(\.rawValue), [0, 16, 24, 32])
-        XCTAssertEqual(DACWirePick.follow.rawValue, DACPhysicalDepth.followInput)
-        XCTAssertTrue(DACWirePick.follow.isFollow)
+    @Test func dACWirePickNormalAndOutliers() throws {
+        #expect(DACWirePick.allCases == [.follow, .bits16, .bits24, .bits32])
+        #expect(DACWirePick.allCases.map(\.rawValue) == [0, 16, 24, 32])
+        #expect(DACWirePick.follow.rawValue == DACPhysicalDepth.followInput)
+        #expect(DACWirePick.follow.isFollow)
         for pick in DACWirePick.allCases {
-            XCTAssertEqual(DACWirePick(rawValue: pick.rawValue), pick)
-            XCTAssertEqual(DACWirePick.clamped(pick.rawValue), pick)
-            XCTAssertEqual(DACPhysicalDepth.isFollow(pick), pick.isFollow)
+            #expect(DACWirePick(rawValue: pick.rawValue) == pick)
+            #expect(DACWirePick.clamped(pick.rawValue) == pick)
+            #expect(DACPhysicalDepth.isFollow(pick) == pick.isFollow)
         }
         for raw in [Int.min, -1, 8, 12, 20, 48, Int.max] {
-            XCTAssertEqual(DACWirePick.clamped(raw), .follow, "\(raw)")
+            #expect(DACWirePick.clamped(raw) == .follow, "\(raw)")
         }
         for pick in DACWirePick.allCases {
             let data = try JSONEncoder().encode(pick)
-            XCTAssertEqual(try JSONDecoder().decode(DACWirePick.self, from: data), pick)
-            XCTAssertEqual(try JSONDecoder().decode(Int.self, from: data), pick.rawValue)
+            #expect(try JSONDecoder().decode(DACWirePick.self, from: data) == pick)
+            #expect(try JSONDecoder().decode(Int.self, from: data) == pick.rawValue)
         }
         let advertised = [16, 24, 32]
-        XCTAssertEqual(DACWirePick.clamped(0, advertised: advertised, packedBits: 24), .follow)
-        XCTAssertEqual(DACWirePick.clamped(24, advertised: advertised, packedBits: 24), .bits24)
-        XCTAssertEqual(DACWirePick.clamped(32, advertised: advertised, packedBits: 24), .bits32)
-        XCTAssertEqual(
-            DACWirePick.clamped(16, advertised: advertised, packedBits: 24),
-            .bits32,
-            "16 is not a legal wire for packed 24"
-        )
-        XCTAssertEqual(
-            DACWirePick.clamped(16, advertised: [24, 32], packedBits: 24),
-            DACWirePick.clamped(
-                DACPhysicalDepth.clamp(16, advertised: [24, 32], packedBits: 24)
-            )
-        )
+        #expect(DACWirePick.clamped(0, advertised: advertised, packedBits: 24) == .follow)
+        #expect(DACWirePick.clamped(24, advertised: advertised, packedBits: 24) == .bits24)
+        #expect(DACWirePick.clamped(32, advertised: advertised, packedBits: 24) == .bits32)
+        #expect(DACWirePick.clamped(16, advertised: advertised, packedBits: 24) == .bits32, "16 is not a legal wire for packed 24")
+        #expect(DACWirePick.clamped(16, advertised: [24, 32], packedBits: 24) == DACWirePick.clamped(
+            DACPhysicalDepth.clamp(16, advertised: [24, 32], packedBits: 24)
+        ))
     }
 
-    func testPackedPipeDepthInputsMatchesFiveArgPackedDepth() {
+    @Test func packedPipeDepthInputsMatchesFiveArgPackedDepth() {
         let inputs = PackedPipeDepthInputs(musicBits: 16, dspOn: true, always24: true, rendererMax: 32, dspOutputBits: 24)
-        XCTAssertEqual(inputs.packedDepth, PackedPipe.packedDepth(
+        #expect(inputs.packedDepth == PackedPipe.packedDepth(
             musicBits: 16,
             dspOn: true,
             always24: true,
             rendererMax: 32,
             dspOutputBits: 24
         ))
-        XCTAssertEqual(inputs.handoffDepth, PackedPipe.handoffDepth(
+        #expect(inputs.handoffDepth == PackedPipe.handoffDepth(
             nativeBits: 16,
             dspOn: true,
             lock24: true,
             rendererMax: 32,
             dspOutputBits: 24
         ))
-        XCTAssertEqual(inputs.packedDepth, inputs.handoffDepth)
-        XCTAssertEqual(PackedPipe.packedDepth(inputs), inputs.packedDepth)
+        #expect(inputs.packedDepth == inputs.handoffDepth)
+        #expect(PackedPipe.packedDepth(inputs) == inputs.packedDepth)
     }
 
-    func testReclockSnapshotMatchingDefault() {
-        XCTAssertEqual(ReclockSnapshot.matching.phase, .matching)
-        XCTAssertEqual(ReclockSnapshot.matching.generation, 0)
-        XCTAssertEqual(ReclockSnapshot.matching.targetRate, 0, accuracy: 0)
+    @Test func reclockSnapshotMatchingDefault() {
+        #expect(ReclockSnapshot.matching.phase == .matching)
+        #expect(ReclockSnapshot.matching.generation == 0)
+        #expect(abs((ReclockSnapshot.matching.targetRate) - 0) <= 0)
         let gate = ReclockGate()
-        XCTAssertEqual(gate.snapshot(), .matching)
+        #expect(gate.snapshot() == .matching)
         let gen = gate.bumpGeneration()
         let snap = gate.snapshot()
-        XCTAssertEqual(snap.generation, gen)
-        XCTAssertEqual(snap.phase, .matching)
-        XCTAssertTrue(gate.beginReclocking(targetRate: 96_000, generation: gen))
+        #expect(snap.generation == gen)
+        #expect(snap.phase == .matching)
+        #expect(gate.beginReclocking(targetRate: 96_000, generation: gen))
         let hunting = gate.snapshot()
-        XCTAssertEqual(hunting.phase, .reclocking)
-        XCTAssertEqual(hunting.targetRate, 96_000, accuracy: 0)
-        XCTAssertEqual(hunting.generation, gen)
+        #expect(hunting.phase == .reclocking)
+        #expect(abs((hunting.targetRate) - 96_000) <= 0)
+        #expect(hunting.generation == gen)
     }
 
-    func testBitExactPlayFactsAndMusicBannerCases() {
-        XCTAssertEqual(BitExactMusicBanner.allCases, [.pauseBeforePlay, .pauseBeforeStop, .doNotStart, .startIngestFirst])
+    @Test func bitExactPlayFactsAndMusicBannerCases() {
+        #expect(BitExactMusicBanner.allCases == [.pauseBeforePlay, .pauseBeforeStop, .doNotStart, .startIngestFirst])
         for banner in BitExactMusicBanner.allCases {
             switch banner {
             case .pauseBeforePlay:
-                XCTAssertEqual(banner.text, BitExactMusicBanner.pauseBeforePlay)
-                XCTAssertTrue(banner.urgent)
+                #expect(banner.text == BitExactMusicBanner.pauseBeforePlay)
+                #expect(banner.urgent)
             case .pauseBeforeStop:
-                XCTAssertEqual(banner.text, BitExactMusicBanner.pauseBeforeStop)
-                XCTAssertTrue(banner.urgent)
+                #expect(banner.text == BitExactMusicBanner.pauseBeforeStop)
+                #expect(banner.urgent)
             case .doNotStart:
-                XCTAssertEqual(banner.text, BitExactMusicBanner.doNotStart)
-                XCTAssertFalse(banner.urgent)
+                #expect(banner.text == BitExactMusicBanner.doNotStart)
+                #expect(!(banner.urgent))
             case .startIngestFirst:
-                XCTAssertEqual(banner.text, BitExactMusicBanner.startIngestFirst)
-                XCTAssertTrue(banner.urgent)
+                #expect(banner.text == BitExactMusicBanner.startIngestFirst)
+                #expect(banner.urgent)
             @unknown default:
-                XCTFail("banner \(banner)")
+                Issue.record("banner \(banner)")
             }
         }
 
@@ -141,266 +134,257 @@ extension DomainTypingTests {
         )
         var holding = open
         holding.holdCause = .waitExpired
-        XCTAssertEqual(BitExactPlayGate.block(holding), .localDACHoldExpired)
-        XCTAssertEqual(BitExactPlayGate.disabledReason(holding), LocalDACHoldCause.waitExpired.playReason)
-        XCTAssertNil(BitExactPlayGate.block(open))
-        XCTAssertTrue(BitExactPlayGate.mayBegin(open))
-        XCTAssertEqual(BitExactPlayGate.disabledReason(open), "")
+        #expect(BitExactPlayGate.block(holding) == .localDACHoldExpired)
+        #expect(BitExactPlayGate.disabledReason(holding) == LocalDACHoldCause.waitExpired.playReason)
+        #expect(BitExactPlayGate.block(open) == nil)
+        #expect(BitExactPlayGate.mayBegin(open))
+        #expect(BitExactPlayGate.disabledReason(open) == "")
 
         var music = open
         music.musicPlaying = true
-        XCTAssertEqual(BitExactPlayGate.block(music), .musicPlaying)
-        XCTAssertFalse(BitExactPlayGate.mayBegin(music))
-        XCTAssertEqual(BitExactPlayGate.disabledReason(music), BitExactPlayGate.reason(.musicPlaying))
+        #expect(BitExactPlayGate.block(music) == .musicPlaying)
+        #expect(!(BitExactPlayGate.mayBegin(music)))
+        #expect(BitExactPlayGate.disabledReason(music) == BitExactPlayGate.reason(.musicPlaying))
     }
 
-    func testTapCadenceReadyFromSnapshot() {
+    @Test func tapCadenceReadyFromSnapshot() {
         let live = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false)
         let ready = live.ready(wantHz: StreamFormat.cdRate)
-        XCTAssertTrue(ready.matches)
-        XCTAssertFalse(ready.lost)
-        XCTAssertEqual(ready.measuredHz, StreamFormat.cdRate, accuracy: 0)
-        XCTAssertEqual(ready.wantHz, StreamFormat.cdRate, accuracy: 0)
-        XCTAssertTrue(MixHuntReady.localDACMayUnmute(ready))
-        XCTAssertTrue(MixHuntReady.localDACMayUnmute(ready))
+        #expect(ready.matches)
+        #expect(!(ready.lost))
+        #expect(abs((ready.measuredHz) - (StreamFormat.cdRate)) <= 0)
+        #expect(abs((ready.wantHz) - (StreamFormat.cdRate)) <= 0)
+        #expect(MixHuntReady.localDACMayUnmute(ready))
+        #expect(MixHuntReady.localDACMayUnmute(ready))
 
         let lost = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: true).ready(wantHz: StreamFormat.cdRate)
-        XCTAssertFalse(lost.matches)
-        XCTAssertTrue(lost.lost)
-        XCTAssertFalse(MixHuntReady.localDACMayUnmute(lost))
+        #expect(!(lost.matches))
+        #expect(lost.lost)
+        #expect(!(MixHuntReady.localDACMayUnmute(lost)))
 
         let subFloor = TapCadenceSnapshot(measuredHz: 7_999, lost: false).ready(wantHz: StreamFormat.cdRate)
-        XCTAssertFalse(subFloor.matches)
-        XCTAssertFalse(MixHuntReady.localDACMayUnmute(subFloor))
+        #expect(!(subFloor.matches))
+        #expect(!(MixHuntReady.localDACMayUnmute(subFloor)))
 
         let mismatch = TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false).ready(wantHz: StreamFormat.cdRate)
-        XCTAssertFalse(mismatch.matches)
-        XCTAssertFalse(MixHuntReady.localDACMayUnmute(mismatch))
+        #expect(!(mismatch.matches))
+        #expect(!(MixHuntReady.localDACMayUnmute(mismatch)))
 
         // wantHz is sanitized — property + match use the clamped file rate.
         let badWant = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false).ready(wantHz: 7_999)
-        XCTAssertEqual(badWant.wantHz, StreamFormat.sanitizedRate(7_999), accuracy: 0)
-        XCTAssertEqual(badWant.wantHz, StreamFormat.cdRate, accuracy: 0)
-        XCTAssertTrue(badWant.matches, "sub-floor want sanitizes to 44.1 and can match measured 44.1")
+        #expect(abs((badWant.wantHz) - (StreamFormat.sanitizedRate(7_999))) <= 0)
+        #expect(abs((badWant.wantHz) - (StreamFormat.cdRate)) <= 0)
+        #expect(badWant.matches, "sub-floor want sanitizes to 44.1 and can match measured 44.1")
         let badWantMiss = TapCadenceSnapshot(measuredHz: 96_000, lost: false).ready(wantHz: 7_999)
-        XCTAssertEqual(badWantMiss.wantHz, StreamFormat.cdRate, accuracy: 0)
-        XCTAssertFalse(badWantMiss.matches)
+        #expect(abs((badWantMiss.wantHz) - (StreamFormat.cdRate)) <= 0)
+        #expect(!(badWantMiss.matches))
         let nanWant = TapCadenceSnapshot(measuredHz: 96_000, lost: false).ready(wantHz: .nan)
-        XCTAssertEqual(nanWant.wantHz, StreamFormat.sanitizedRate(.nan), accuracy: 0)
-        XCTAssertEqual(nanWant.wantHz, StreamFormat.cdRate, accuracy: 0)
-        XCTAssertFalse(nanWant.matches)
+        #expect(abs((nanWant.wantHz) - (StreamFormat.sanitizedRate(.nan))) <= 0)
+        #expect(abs((nanWant.wantHz) - (StreamFormat.cdRate)) <= 0)
+        #expect(!(nanWant.matches))
 
         // Software leave-named: MixSwitchPlaybackFacts deleted — Native map.
         let keep = MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready))
-        XCTAssertEqual(keep, .keepPlaying)
-        XCTAssertEqual(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)), .holdMuted)
-        XCTAssertEqual(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true), .restoreLevel)
-        XCTAssertEqual(
+        #expect(keep == .keepPlaying)
+        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)) == .holdMuted)
+        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true) == .restoreLevel)
+        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), outputLive: false, dacRendering: false) == .restampOutput)
+        #expect(Set([
+            keep,
+            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)),
+            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true),
             MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), outputLive: false, dacRendering: false),
-            .restampOutput
-        )
-        XCTAssertEqual(
-            Set([
-                keep,
-                MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)),
-                MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true),
-                MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), outputLive: false, dacRendering: false),
-            ]),
-            Set(MixSwitchPlaybackAction.allCases)
-        )
+        ]) == Set(MixSwitchPlaybackAction.allCases))
     }
 }
 
 extension DomainTypingTests {
-    func testUPnPSOAPActionEverySpecTokenEmptyNoneAndOther() {
-        XCTAssertEqual(UPnPSOAPAction.soapCases.count, 24)
+    @Test func uPnPSOAPActionEverySpecTokenEmptyNoneAndOther() {
+        #expect(UPnPSOAPAction.soapCases.count == 24)
         let soaps = UPnPSOAPAction.soapCases.map(\.soap)
-        XCTAssertEqual(Set(soaps).count, soaps.count)
-        XCTAssertEqual(UPnPSOAPAction.parse(""), .none)
-        XCTAssertEqual(UPnPSOAPAction.parse("  "), .none)
-        XCTAssertEqual(UPnPSOAPAction.none.soap, "")
+        #expect(Set(soaps).count == soaps.count)
+        #expect(UPnPSOAPAction.parse("") == .none)
+        #expect(UPnPSOAPAction.parse("  ") == .none)
+        #expect(UPnPSOAPAction.none.soap == "")
         for action in UPnPSOAPAction.soapCases {
-            XCTAssertEqual(UPnPSOAPAction.parse(action.soap), action, action.soap)
-            XCTAssertEqual(UPnPSOAPAction.parse("  \(action.soap)  "), action)
+            #expect(UPnPSOAPAction.parse(action.soap) == action, "\(action.soap)")
+            #expect(UPnPSOAPAction.parse("  \(action.soap)  ") == action)
         }
-        XCTAssertEqual(UPnPSOAPAction.parse("extra"), .other("extra"))
-        XCTAssertEqual(UPnPSOAPAction.parse(" extra "), .other(" extra "))
-        XCTAssertEqual(UPnPSOAPAction.parse("play"), .other("play"))
-        XCTAssertEqual(UPnPSOAPAction.parse("Play").soap, "Play")
+        #expect(UPnPSOAPAction.parse("extra") == .other("extra"))
+        #expect(UPnPSOAPAction.parse(" extra ") == .other(" extra "))
+        #expect(UPnPSOAPAction.parse("play") == .other("play"))
+        #expect(UPnPSOAPAction.parse("Play").soap == "Play")
         let queries: Set<UPnPSOAPAction> = [.browse, .search]
         for action in UPnPSOAPAction.soapCases {
-            XCTAssertEqual(action.isContentDirectoryQuery, queries.contains(action), "\(action)")
+            #expect(action.isContentDirectoryQuery == queries.contains(action), "\(action)")
         }
-        XCTAssertFalse(UPnPSOAPAction.none.isContentDirectoryQuery)
-        XCTAssertFalse(UPnPSOAPAction.other("Browse").isContentDirectoryQuery)
-        XCTAssertFalse(UPnPSOAPAction.getSystemUpdateID.isContentDirectoryQuery)
+        #expect(!(UPnPSOAPAction.none.isContentDirectoryQuery))
+        #expect(!(UPnPSOAPAction.other("Browse").isContentDirectoryQuery))
+        #expect(!(UPnPSOAPAction.getSystemUpdateID.isContentDirectoryQuery))
         let noops: Set<UPnPSOAPAction> = [
             .getDeviceCapabilities, .getTransportSettings, .getMediaInfo, .seek, .next, .previous,
         ]
         for action in UPnPSOAPAction.soapCases {
-            XCTAssertEqual(action.isAVTransportNoop, noops.contains(action), "\(action)")
+            #expect(action.isAVTransportNoop == noops.contains(action), "\(action)")
         }
-        XCTAssertFalse(UPnPSOAPAction.none.isAVTransportNoop)
-        XCTAssertFalse(UPnPSOAPAction.play.isAVTransportNoop)
-        XCTAssertFalse(UPnPSOAPAction.other("Seek").isAVTransportNoop)
-        XCTAssertEqual(UPnPSOAPAction.parse("GetSearchCapabilities"), .getSearchCapabilities)
-        XCTAssertEqual(UPnPSOAPAction.parse("GetSortCapabilities"), .getSortCapabilities)
-        XCTAssertFalse(UPnPSOAPAction.none.isSOAPWire)
-        XCTAssertFalse(UPnPSOAPAction.other("Seek").isSOAPWire)
-        XCTAssertNil(UPnPSOAPAction.none.wireName)
-        XCTAssertNil(UPnPSOAPAction.other("X_Vendor").wireName)
+        #expect(!(UPnPSOAPAction.none.isAVTransportNoop))
+        #expect(!(UPnPSOAPAction.play.isAVTransportNoop))
+        #expect(!(UPnPSOAPAction.other("Seek").isAVTransportNoop))
+        #expect(UPnPSOAPAction.parse("GetSearchCapabilities") == .getSearchCapabilities)
+        #expect(UPnPSOAPAction.parse("GetSortCapabilities") == .getSortCapabilities)
+        #expect(!(UPnPSOAPAction.none.isSOAPWire))
+        #expect(!(UPnPSOAPAction.other("Seek").isSOAPWire))
+        #expect(UPnPSOAPAction.none.wireName == nil)
+        #expect(UPnPSOAPAction.other("X_Vendor").wireName == nil)
         for action in UPnPSOAPAction.soapCases {
-            XCTAssertTrue(action.isSOAPWire, action.soap)
-            XCTAssertEqual(action.wireName, action.soap)
+            #expect(action.isSOAPWire, "\(action.soap)")
+            #expect(action.wireName == action.soap)
         }
-        XCTAssertEqual(DMRTransportState.other("RECORDING").soap, "RECORDING")
-        XCTAssertEqual(DMRTransportState.other("RECORDING").soapWire, "STOPPED")
-        XCTAssertEqual(DMRTransportState.playing.soapWire, "PLAYING")
+        #expect(DMRTransportState.other("RECORDING").soap == "RECORDING")
+        #expect(DMRTransportState.other("RECORDING").soapWire == "STOPPED")
+        #expect(DMRTransportState.playing.soapWire == "PLAYING")
         for state in DMRTransportState.soapCases {
-            XCTAssertEqual(state.soapWire, state.soap, state.soap)
+            #expect(state.soapWire == state.soap, "\(state.soap)")
         }
     }
 
-    func testDSPRemoteRendererMenuParseLeftoverTagsAndTypedIdentity() {
-        XCTAssertEqual(DSPRemoteRendererMenuSelection.parse("off"), .off)
+    @Test func dSPRemoteRendererMenuParseLeftoverTagsAndTypedIdentity() {
+        #expect(DSPRemoteRendererMenuSelection.parse("off") == .off)
         for mode in DSPMultiplierMode.allCases {
-            XCTAssertEqual(DSPRemoteRendererMenuSelection.parse(mode.menuTag), .mode(mode), mode.menuTag)
-            XCTAssertEqual(DSPRemoteRendererMenuSelection.mode(mode).tag, mode.menuTag)
+            #expect(DSPRemoteRendererMenuSelection.parse(mode.menuTag) == .mode(mode), "\(mode.menuTag)")
+            #expect(DSPRemoteRendererMenuSelection.mode(mode).tag == mode.menuTag)
         }
-        XCTAssertEqual(DSPRemoteRendererMenuSelection.parse("1"), .mode(.auto))
-        XCTAssertEqual(DSPRemoteRendererMenuSelection.parse("32"), .mode(.auto))
-        XCTAssertEqual(DSPRemoteRendererMenuSelection.parse("-1"), .mode(.auto))
-        XCTAssertNil(DSPRemoteRendererMenuSelection.parse("nope"))
-        XCTAssertNil(DSPRemoteRendererMenuSelection.parse("off "))
-        XCTAssertNil(DSPRemoteRendererMenuSelection.parse(""))
-        XCTAssertEqual(DSPRemoteRendererMenuSelection.off.tag, "off")
-        XCTAssertNotEqual(DSPRemoteRendererMenuSelection.off, DSPRemoteRendererMenuSelection.mode(.auto))
+        #expect(DSPRemoteRendererMenuSelection.parse("1") == .mode(.auto))
+        #expect(DSPRemoteRendererMenuSelection.parse("32") == .mode(.auto))
+        #expect(DSPRemoteRendererMenuSelection.parse("-1") == .mode(.auto))
+        #expect(DSPRemoteRendererMenuSelection.parse("nope") == nil)
+        #expect(DSPRemoteRendererMenuSelection.parse("off ") == nil)
+        #expect(DSPRemoteRendererMenuSelection.parse("") == nil)
+        #expect(DSPRemoteRendererMenuSelection.off.tag == "off")
+        #expect(DSPRemoteRendererMenuSelection.off != DSPRemoteRendererMenuSelection.mode(.auto))
     }
 
-    func testRemoteRendererPCMMenusParseLeftoverTagsIdentityAndLegalBits() {
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.parse("choose"), .choose)
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.parse("44100"), .hertz(StreamFormat.cdRateHz))
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.parse("44100.4"), .hertz(StreamFormat.cdRateHz))
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.parse("0"), .hertz(0))
-        XCTAssertNil(RemoteRendererPCMRateMenuSelection.parse("nope"))
-        XCTAssertNil(RemoteRendererPCMRateMenuSelection.parse("-1"))
-        XCTAssertNil(RemoteRendererPCMRateMenuSelection.parse("nan"))
-        XCTAssertNil(RemoteRendererPCMRateMenuSelection.parse("inf"))
-        XCTAssertNil(RemoteRendererPCMRateMenuSelection.parse(""))
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.parse("+96000"), .hertz(96_000))
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.choose.tag, "choose")
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.hertz(96_000).tag, "96000")
-        XCTAssertEqual(RemoteRendererPCMRateMenuSelection.choose, RemoteRendererPCMRateMenuSelection.choose)
-        XCTAssertNotEqual(RemoteRendererPCMRateMenuSelection.choose, RemoteRendererPCMRateMenuSelection.hertz(StreamFormat.cdRateHz))
-        XCTAssertEqual(
-            Set([RemoteRendererPCMRateMenuSelection.choose, .hertz(StreamFormat.cdRateHz), .hertz(StreamFormat.cdRateHz)]).count,
-            2
-        )
+    @Test func remoteRendererPCMMenusParseLeftoverTagsIdentityAndLegalBits() {
+        #expect(RemoteRendererPCMRateMenuSelection.parse("choose") == .choose)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("44100") == .hertz(StreamFormat.cdRateHz))
+        #expect(RemoteRendererPCMRateMenuSelection.parse("44100.4") == .hertz(StreamFormat.cdRateHz))
+        #expect(RemoteRendererPCMRateMenuSelection.parse("0") == .hertz(0))
+        #expect(RemoteRendererPCMRateMenuSelection.parse("nope") == nil)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("-1") == nil)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("nan") == nil)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("inf") == nil)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("") == nil)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("+96000") == .hertz(96_000))
+        #expect(RemoteRendererPCMRateMenuSelection.choose.tag == "choose")
+        #expect(RemoteRendererPCMRateMenuSelection.hertz(96_000).tag == "96000")
+        #expect(RemoteRendererPCMRateMenuSelection.choose == RemoteRendererPCMRateMenuSelection.choose)
+        #expect(RemoteRendererPCMRateMenuSelection.choose != RemoteRendererPCMRateMenuSelection.hertz(StreamFormat.cdRateHz))
+        #expect(Set([RemoteRendererPCMRateMenuSelection.choose, .hertz(StreamFormat.cdRateHz), .hertz(StreamFormat.cdRateHz)]).count == 2)
 
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.legalBits, [16, 24, 32])
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("choose"), .choose)
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("16"), .bits(16))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("24"), .bits(24))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("32"), .bits(32))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("20"), .bits(StreamFormat.pcmWidth(20)))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("8"), .bits(16))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("0"), .bits(16))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("-1"), .bits(16))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("31"), .bits(24))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse("33"), .bits(32))
-        XCTAssertNil(RemoteRendererPCMDepthMenuSelection.parse("24.9"))
-        XCTAssertNil(RemoteRendererPCMDepthMenuSelection.parse("nope"))
-        XCTAssertNil(RemoteRendererPCMDepthMenuSelection.parse("24 "))
-        XCTAssertNil(RemoteRendererPCMDepthMenuSelection.parse(""))
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.choose.tag, "choose")
-        XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.bits(24).tag, "24")
-        XCTAssertNotEqual(RemoteRendererPCMDepthMenuSelection.choose, RemoteRendererPCMDepthMenuSelection.bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.legalBits == [16, 24, 32])
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("choose") == .choose)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("16") == .bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("24") == .bits(24))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("32") == .bits(32))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("20") == .bits(StreamFormat.pcmWidth(20)))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("8") == .bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("0") == .bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("-1") == .bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("31") == .bits(24))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("33") == .bits(32))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("24.9") == nil)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("nope") == nil)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("24 ") == nil)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("") == nil)
+        #expect(RemoteRendererPCMDepthMenuSelection.choose.tag == "choose")
+        #expect(RemoteRendererPCMDepthMenuSelection.bits(24).tag == "24")
+        #expect(RemoteRendererPCMDepthMenuSelection.choose != RemoteRendererPCMDepthMenuSelection.bits(16))
         for bits in RemoteRendererPCMDepthMenuSelection.legalBits {
-            XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.parse(String(bits)), .bits(bits), "\(bits)")
-            XCTAssertEqual(RemoteRendererPCMDepthMenuSelection.bits(bits).tag, String(bits))
+            #expect(RemoteRendererPCMDepthMenuSelection.parse(String(bits)) == .bits(bits), "\(bits)")
+            #expect(RemoteRendererPCMDepthMenuSelection.bits(bits).tag == String(bits))
         }
     }
 
-    func testAppleMusicBundleMatchesExactIDOrAppleBundleNamedMusic() {
-        XCTAssertEqual(AppleMusicBundle.allCases.map(\.rawValue), ["com.apple.Music", "com.apple.Music.Mac", "com.apple.iTunes"])
+    @Test func appleMusicBundleMatchesExactIDOrAppleBundleNamedMusic() {
+        #expect(AppleMusicBundle.allCases.map(\.rawValue) == ["com.apple.Music", "com.apple.Music.Mac", "com.apple.iTunes"])
         for bundle in AppleMusicBundle.allCases {
-            XCTAssertTrue(AppleMusicBundle.matches(bundle.rawValue), bundle.rawValue)
-            XCTAssertTrue(AppleMusicBundle.matches(bundleID: bundle.rawValue, localizedName: nil), bundle.rawValue)
+            #expect(AppleMusicBundle.matches(bundle.rawValue), "\(bundle.rawValue)")
+            #expect(AppleMusicBundle.matches(bundleID: bundle.rawValue, localizedName: nil), "\(bundle.rawValue)")
         }
-        XCTAssertFalse(AppleMusicBundle.matches(nil))
-        XCTAssertFalse(AppleMusicBundle.matches(""))
-        XCTAssertFalse(AppleMusicBundle.matches("com.apple.Safari"))
-        XCTAssertFalse(AppleMusicBundle.matches("com.apple.music"), "bundle IDs are exact, not case-folded")
-        XCTAssertTrue(AppleMusicBundle.matches(bundleID: "com.apple.Music", localizedName: "Safari"), "exact ID wins")
+        #expect(!(AppleMusicBundle.matches(nil)))
+        #expect(!(AppleMusicBundle.matches("")))
+        #expect(!(AppleMusicBundle.matches("com.apple.Safari")))
+        #expect(!(AppleMusicBundle.matches("com.apple.music")), "bundle IDs are exact, not case-folded")
+        #expect(AppleMusicBundle.matches(bundleID: "com.apple.Music", localizedName: "Safari"), "exact ID wins")
 
         // Fallback: an Apple bundle whose localized name is “Music” (renamed / future ID).
-        XCTAssertTrue(AppleMusicBundle.matches(bundleID: "com.apple.Music.next", localizedName: "Music"))
-        XCTAssertEqual(AppleMusicBundle.applePrefix, "com.apple.")
+        #expect(AppleMusicBundle.matches(bundleID: "com.apple.Music.next", localizedName: "Music"))
+        #expect(AppleMusicBundle.applePrefix == "com.apple.")
 
         // The tap targets this PID — nothing fuzzy may match.
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: nil, localizedName: "Music"), "no bundle ID, no tap")
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.third.MusicPlayer", localizedName: nil))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.third.MusicPlayer", localizedName: "Music"), "third-party named Music")
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "X-MUSIC-Y", localizedName: nil))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "music"), "name is case-sensitive")
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "iTunes"))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "Safari"))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: nil))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: nil, localizedName: nil))
-        XCTAssertFalse(AppleMusicBundle.matches(bundleID: "", localizedName: "Music"))
+        #expect(!(AppleMusicBundle.matches(bundleID: nil, localizedName: "Music")), "no bundle ID, no tap")
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.third.MusicPlayer", localizedName: nil)))
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.third.MusicPlayer", localizedName: "Music")), "third-party named Music")
+        #expect(!(AppleMusicBundle.matches(bundleID: "X-MUSIC-Y", localizedName: nil)))
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "music")), "name is case-sensitive")
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "iTunes")))
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: "Safari")))
+        #expect(!(AppleMusicBundle.matches(bundleID: "com.apple.Safari", localizedName: nil)))
+        #expect(!(AppleMusicBundle.matches(bundleID: nil, localizedName: nil)))
+        #expect(!(AppleMusicBundle.matches(bundleID: "", localizedName: "Music")))
     }
 
-    func testMusicPlayerStateParseOrderPlayingAndRecognizedTokens() {
-        XCTAssertEqual(MusicPlayerState.knownCases.count, 7)
-        XCTAssertEqual(Set(MusicPlayerState.knownCases).count, MusicPlayerState.knownCases.count)
-        XCTAssertEqual(MusicPlayerState.parse("paused"), .paused)
-        XCTAssertEqual(MusicPlayerState.parse("paused playing"), .paused)
-        XCTAssertEqual(MusicPlayerState.parse("stopped"), .stopped)
-        XCTAssertEqual(MusicPlayerState.parse("stopping"), .stopped)
-        XCTAssertEqual(MusicPlayerState.parse("true"), .boolTrue)
-        XCTAssertEqual(MusicPlayerState.parse("YES"), .boolTrue)
-        XCTAssertEqual(MusicPlayerState.parse("1"), .boolTrue)
-        XCTAssertEqual(MusicPlayerState.parse("false"), .boolFalse)
-        XCTAssertEqual(MusicPlayerState.parse("no"), .boolFalse)
-        XCTAssertEqual(MusicPlayerState.parse("0"), .boolFalse)
-        XCTAssertEqual(MusicPlayerState.parse("playing"), .playing)
-        XCTAssertEqual(MusicPlayerState.parse("play"), .playing)
-        XCTAssertEqual(MusicPlayerState.parse("now playing"), .playing)
-        XCTAssertEqual(MusicPlayerState.parse("fast forwarding"), .fastForwarding)
-        XCTAssertEqual(MusicPlayerState.parse("rewinding"), .rewinding)
-        XCTAssertEqual(MusicPlayerState.parse("rewind"), .rewinding)
-        XCTAssertEqual(MusicPlayerState.parse(" FAST "), .fastForwarding)
-        XCTAssertEqual(MusicPlayerState.parse("PLAYING"), .playing)
-        XCTAssertEqual(MusicPlayerState.parse("stoppable"), .stopped)
-        XCTAssertEqual(MusicPlayerState.parse("unpaused"), .paused)
-        XCTAssertEqual(MusicPlayerState.parse(""), .other(""))
-        XCTAssertEqual(MusicPlayerState.parse("   "), .other("   "))
-        XCTAssertEqual(MusicPlayerState.parse("unknown"), .other("unknown"))
+    @Test func musicPlayerStateParseOrderPlayingAndRecognizedTokens() {
+        #expect(MusicPlayerState.knownCases.count == 7)
+        #expect(Set(MusicPlayerState.knownCases).count == MusicPlayerState.knownCases.count)
+        #expect(MusicPlayerState.parse("paused") == .paused)
+        #expect(MusicPlayerState.parse("paused playing") == .paused)
+        #expect(MusicPlayerState.parse("stopped") == .stopped)
+        #expect(MusicPlayerState.parse("stopping") == .stopped)
+        #expect(MusicPlayerState.parse("true") == .boolTrue)
+        #expect(MusicPlayerState.parse("YES") == .boolTrue)
+        #expect(MusicPlayerState.parse("1") == .boolTrue)
+        #expect(MusicPlayerState.parse("false") == .boolFalse)
+        #expect(MusicPlayerState.parse("no") == .boolFalse)
+        #expect(MusicPlayerState.parse("0") == .boolFalse)
+        #expect(MusicPlayerState.parse("playing") == .playing)
+        #expect(MusicPlayerState.parse("play") == .playing)
+        #expect(MusicPlayerState.parse("now playing") == .playing)
+        #expect(MusicPlayerState.parse("fast forwarding") == .fastForwarding)
+        #expect(MusicPlayerState.parse("rewinding") == .rewinding)
+        #expect(MusicPlayerState.parse("rewind") == .rewinding)
+        #expect(MusicPlayerState.parse(" FAST ") == .fastForwarding)
+        #expect(MusicPlayerState.parse("PLAYING") == .playing)
+        #expect(MusicPlayerState.parse("stoppable") == .stopped)
+        #expect(MusicPlayerState.parse("unpaused") == .paused)
+        #expect(MusicPlayerState.parse("") == .other(""))
+        #expect(MusicPlayerState.parse("   ") == .other("   "))
+        #expect(MusicPlayerState.parse("unknown") == .other("unknown"))
 
         let playing: Set<MusicPlayerState> = [.playing, .fastForwarding, .rewinding, .boolTrue]
         for state in MusicPlayerState.knownCases {
-            XCTAssertEqual(state.isPlaying, playing.contains(state), "\(state)")
+            #expect(state.isPlaying == playing.contains(state), "\(state)")
         }
-        XCTAssertFalse(MusicPlayerState.other("playing").isPlaying)
-        XCTAssertFalse(MusicPlayerState.other("true").isPlaying)
+        #expect(!(MusicPlayerState.other("playing").isPlaying))
+        #expect(!(MusicPlayerState.other("true").isPlaying))
         let leftovers = [
             "playing", "paused", "stopped", "true", "false", "fast", "rewind", "nope", "", "  ",
         ]
         for raw in leftovers {
-            XCTAssertEqual(MusicAppleScript.isPlayerPlaying(raw), MusicPlayerState.parse(raw).isPlaying, raw)
+            #expect(MusicAppleScript.isPlayerPlaying(raw) == MusicPlayerState.parse(raw).isPlaying, "\(raw)")
         }
-        XCTAssertTrue(MusicAppleScript.isPlayerPlaying("playing"))
-        XCTAssertFalse(MusicAppleScript.isPlayerPlaying("paused"))
-        XCTAssertFalse(MusicAppleScript.isPlayerPlaying(""))
+        #expect(MusicAppleScript.isPlayerPlaying("playing"))
+        #expect(!(MusicAppleScript.isPlayerPlaying("paused")))
+        #expect(!(MusicAppleScript.isPlayerPlaying("")))
         let recognized: Set<MusicPlayerState> = [
             .playing, .paused, .stopped, .fastForwarding, .rewinding,
         ]
         for state in MusicPlayerState.knownCases {
-            XCTAssertEqual(state.isRecognizedPlayerToken, recognized.contains(state), "\(state)")
+            #expect(state.isRecognizedPlayerToken == recognized.contains(state), "\(state)")
         }
-        XCTAssertFalse(MusicPlayerState.other("playing").isRecognizedPlayerToken)
-        XCTAssertFalse(MusicPlayerState.boolTrue.isRecognizedPlayerToken)
-        XCTAssertFalse(MusicPlayerState.boolFalse.isRecognizedPlayerToken)
+        #expect(!(MusicPlayerState.other("playing").isRecognizedPlayerToken))
+        #expect(!(MusicPlayerState.boolTrue.isRecognizedPlayerToken))
+        #expect(!(MusicPlayerState.boolFalse.isRecognizedPlayerToken))
     }
 }
 

@@ -1,44 +1,39 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPToneGoldenTests {
-    func testVicanekHighCutLowQDoesNotZeroNyquist() {
+    @Test func vicanekHighCutLowQDoesNotZeroNyquist() {
         let cookbook = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.4, .cookbook)
         let matched = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.4, .analogMatched)
-        XCTAssertNotEqual(matched, cookbook)
+        #expect(matched != cookbook)
         assertSOS(matched, (0.56158957463762871, 0.11140868078066957, 0, -0.33035094282473743, 0.0033491982430356492))
-        XCTAssertEqual(matched.b2, 0, accuracy: 1e-15, "Vicanek §4.1 sets b2 = 0")
-        XCTAssertEqual(matched.magnitude(atHz: fs / 2, sampleRate: fs), 0.33754281040754786, accuracy: 1e-12)
-        XCTAssertEqual(cookbook.magnitude(atHz: fs / 2, sampleRate: fs), 0, accuracy: 1e-15)
-        XCTAssertEqual(matched.magnitude(atHz: 16_000, sampleRate: fs), 0.4, accuracy: 1e-12)
-        XCTAssertEqual(matched.magnitude(atHz: 1, sampleRate: fs), 1, accuracy: 1e-8)
+        #expect(abs((matched.b2) - 0) <= 1e-15, "Vicanek §4.1 sets b2 = 0")
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - 0.33754281040754786) <= 1e-12)
+        #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 0) <= 1e-15)
+        #expect(abs((matched.magnitude(atHz: 16_000, sampleRate: fs)) - 0.4) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: 1, sampleRate: fs)) - 1) <= 1e-8)
         let analog = DSPToneSOS.analogLowpassMag(omega: .pi, omega0: 2 * .pi * 16_000 / fs, q: 0.4)
-        XCTAssertEqual(analog, 0.28084137661998015, accuracy: 1e-12)
-        XCTAssertNotEqual(
-            matched.magnitude(atHz: fs / 2, sampleRate: fs),
-            analog,
-            accuracy: 0.01,
-            "Vicanek LPF locks |H|(ω0)=Q and b2=0, not analog Nyquist"
-        )
+        #expect(abs(analog - 0.28084137661998015) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) > 0.01, "Vicanek LPF locks |H|(ω0)=Q and b2=0, not analog Nyquist")
     }
 
-    func testMassbergHighCutButterworthSixteenKilohertzKnownVector() {
+    @Test func massbergHighCutButterworthSixteenKilohertzKnownVector() {
         let cookbook = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.707, .cookbook)
         let matched = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.707, .analogMatched)
-        XCTAssertNotEqual(matched, cookbook)
+        #expect(matched != cookbook)
         assertSOS(
             matched,
             (0.79960517839492773, 0.31719514619701472, -0.050203268929895822,
              0.069394656123795653, -0.0027976004617490070)
         )
-        XCTAssertEqual(cookbook.magnitude(atHz: fs / 2, sampleRate: fs), 0, accuracy: 1e-15)
-        XCTAssertEqual(matched.magnitude(atHz: fs / 2, sampleRate: fs), 0.46583655540256558, accuracy: 1e-12)
+        #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 0) <= 1e-15)
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - 0.46583655540256558) <= 1e-12)
         let analog = DSPToneSOS.analogLowpassMag(omega: .pi, omega0: 2 * .pi * 16_000 / fs, q: 0.707)
-        XCTAssertEqual(matched.magnitude(atHz: fs / 2, sampleRate: fs), analog, accuracy: 1e-12)
-        XCTAssertEqual(matched.magnitude(atHz: 1, sampleRate: fs), 1, accuracy: 1e-8)
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: 1, sampleRate: fs)) - 1) <= 1e-8)
     }
 
-    func testMassbergHighCutNinetySixKilohertzKnownVector() {
+    @Test func massbergHighCutNinetySixKilohertzKnownVector() {
         let cookbook = sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .cookbook, sampleRate: 96_000)
         let matched = sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .analogMatched, sampleRate: 96_000)
         assertSOS(cookbook, (0.18370953248090552, 0.36741906496181104, 0.18370953248090552, -0.73483812992362230, 0.46967625984724437))
@@ -47,41 +42,41 @@ extension DSPToneGoldenTests {
             (0.48577273590684134, 0.20395422568867558, -0.025592848459736361,
              -0.74171413383870766, 0.40584824697448818)
         )
-        XCTAssertEqual(cookbook.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000), 0, accuracy: 1e-15)
-        XCTAssertEqual(matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000), 0.11930999725437870, accuracy: 1e-12)
+        #expect(abs((cookbook.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - 0) <= 1e-15)
+        #expect(abs((matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - 0.11930999725437870) <= 1e-12)
         let analog = DSPToneSOS.analogLowpassMag(omega: .pi, omega0: 2 * .pi * 16_000 / 96_000, q: 1.2)
-        XCTAssertEqual(analog, 0.11930999725437871, accuracy: 1e-12)
-        XCTAssertEqual(matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000), analog, accuracy: 1e-12)
-        XCTAssertNotEqual(matched, cookbook)
+        #expect(abs(analog - 0.11930999725437871) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - analog) <= 1e-12)
+        #expect(matched != cookbook)
     }
 
-    func testAnalogMatchedPeakSixteenKilohertzAtNinetySixKilohertzIsCookbook() {
+    @Test func analogMatchedPeakSixteenKilohertzAtNinetySixKilohertzIsCookbook() {
         let cookbook = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .cookbook, sampleRate: 96_000)
         let matched = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .analogMatched, sampleRate: 96_000)
         assertSOS(cookbook, (1.2335136769697717, -0.76537474245965720, 0.29723580794954246, -0.76537474245965720, 0.53074948491931395))
         assertSOS(matched, (cookbook.b0, cookbook.b1, cookbook.b2, cookbook.a1, cookbook.a2))
-        XCTAssertEqual(matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000), 1, accuracy: 1e-12)
+        #expect(abs((matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - 1) <= 1e-12)
         let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 16_000 / 96_000, q: 1, gainLinear: pow(10, 6.0 / 20))
-        XCTAssertEqual(analog, 1.0937418432910113, accuracy: 1e-12)
+        #expect(abs(analog - 1.0937418432910113) <= 1e-12)
     }
 
-    func testSameNormalizedFrequencyFortyEightEqualsNinetySix() {
+    @Test func sameNormalizedFrequencyFortyEightEqualsNinetySix() {
         let at48 = sos(.highCut, hz: 8_000, gainDb: 0, q: 1.2, .analogMatched, sampleRate: StreamFormat.dvdRate)
         let at96 = sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .analogMatched, sampleRate: 96_000)
         assertSOS(at48, (at96.b0, at96.b1, at96.b2, at96.a1, at96.a2))
     }
 
-    func testNotchCookbookKnownVectorAndAnalogMatchedIsIdentical() {
+    @Test func notchCookbookKnownVectorAndAnalogMatchedIsIdentical() {
         let cookbook = sos(.notch, hz: 60, gainDb: 0, q: 10, .cookbook)
         let matched = sos(.notch, hz: 60, gainDb: 0, q: 10, .analogMatched)
         assertSOS(cookbook, (0.99957276024579689, -1.9990724744264503, 0.99957276024579689, -1.9990724744264503, 0.99914552049159377))
         assertSOS(matched, (cookbook.b0, cookbook.b1, cookbook.b2, cookbook.a1, cookbook.a2))
         // Notch null floats across hosts; widen this assert only.
-        XCTAssertEqual(cookbook.magnitude(atHz: 60, sampleRate: fs), 0, accuracy: 1e-10)
-        XCTAssertEqual(cookbook.magnitude(atHz: fs / 2, sampleRate: fs), 1, accuracy: 1e-12)
+        #expect(abs((cookbook.magnitude(atHz: 60, sampleRate: fs)) - 0) <= 1e-10)
+        #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
     }
 
-    func testAnalogMatchedPeakImpulseEightTaps() {
+    @Test func analogMatchedPeakImpulseEightTaps() {
         assertImpulse(
             sos(.peak, hz: 1_000, gainDb: 6, q: 1, .analogMatched),
             [
@@ -97,7 +92,7 @@ extension DSPToneGoldenTests {
         )
     }
 
-    func testOrfanidisPeakImpulseEightTaps() {
+    @Test func orfanidisPeakImpulseEightTaps() {
         assertImpulse(
             sos(.peak, hz: 16_000, gainDb: 6, q: 1, .analogMatched),
             [
@@ -113,7 +108,7 @@ extension DSPToneGoldenTests {
         )
     }
 
-    func testMassbergImpulseEightTaps() {
+    @Test func massbergImpulseEightTaps() {
         assertImpulse(
             sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .analogMatched),
             [
@@ -129,7 +124,7 @@ extension DSPToneGoldenTests {
         )
     }
 
-    func testVicanekLowpassImpulseEightTaps() {
+    @Test func vicanekLowpassImpulseEightTaps() {
         assertImpulse(
             sos(.highCut, hz: 16_000, gainDb: 0, q: 0.4, .analogMatched),
             [
@@ -145,7 +140,7 @@ extension DSPToneGoldenTests {
         )
     }
 
-    func testVicanekHighpassImpulseEightTaps() {
+    @Test func vicanekHighpassImpulseEightTaps() {
         assertImpulse(
             sos(.lowCut, hz: 16_000, gainDb: 0, q: 0.707, .analogMatched),
             [
@@ -161,7 +156,7 @@ extension DSPToneGoldenTests {
         )
     }
 
-    func testTrimIsExactLinearGainOnAnalogMatchedPeak() {
+    @Test func trimIsExactLinearGainOnAnalogMatchedPeak() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.trimDb = -6
@@ -170,10 +165,10 @@ extension DSPToneGoldenTests {
         )
         let first = processImpulse(curve, frames: 4)
         let trim = pow(10.0, -6.0 / 20)
-        XCTAssertEqual(first, 1.0476300262002127 * trim, accuracy: 1e-12)
+        #expect(abs(first - (1.0476300262002127 * trim)) <= 1e-12)
     }
 
-    func testTrimIsExactLinearGainOnMassberg() {
+    @Test func trimIsExactLinearGainOnMassberg() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.trimDb = -6
@@ -181,10 +176,10 @@ extension DSPToneGoldenTests {
             enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched
         )
         let first = processImpulse(curve, frames: 4)
-        XCTAssertEqual(first, 1.0759173362038419 * pow(10.0, -6.0 / 20), accuracy: 1e-12)
+        #expect(abs(first - (1.0759173362038419 * pow(10.0, -6.0 / 20))) <= 1e-12)
     }
 
-    func testCascadeFirstTapIsProductOfB0() {
+    @Test func cascadeFirstTapIsProductOfB0() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[4] = DSPToneBand(
@@ -194,201 +189,141 @@ extension DSPToneGoldenTests {
             enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .analogMatched
         )
         let first = processImpulse(curve, frames: 4)
-        XCTAssertEqual(first, 1.0759173362038419 * 1.8378283936689059, accuracy: 1e-12)
+        #expect(abs(first - (1.0759173362038419 * 1.8378283936689059)) <= 1e-12)
     }
 
-    func testLiveToneTapCookbookVersusAnalogMatchedSixteenKilohertzPeak() {
+    @Test func liveToneTapCookbookVersusAnalogMatchedSixteenKilohertzPeak() {
         let cook = liveToneTap0(DSPToneBand(enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .cookbook))
         let match = liveToneTap0(DSPToneBand(enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .analogMatched))
-        XCTAssertEqual(Double(cook), 1.2107957542807388, accuracy: 1e-5)
-        XCTAssertEqual(Double(match), 1.8378283936689059, accuracy: 1e-5)
-        XCTAssertNotEqual(cook, match, accuracy: 1e-4)
+        #expect(abs(Double(cook) - 1.2107957542807388) <= 1e-5)
+        #expect(abs(Double(match) - 1.8378283936689059) <= 1e-5)
+        #expect(abs(cook - match) > 1e-4)
     }
 
     /// Default slope 12 must keep analog-matched Massberg (OPRA multi-slope cascades stay Cookbook), not fall back to Cookbook@0.707.
-    func testMakeAllTwelveDbOctPreservesAnalogMatchedHighCut() throws {
+    @Test func makeAllTwelveDbOctPreservesAnalogMatchedHighCut() throws {
         let band = DSPToneBand(enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched)
-        let direct = try XCTUnwrap(DSPToneSOS.make(band: band, sampleRate: fs))
+        let direct = try #require(DSPToneSOS.make(band: band, sampleRate: fs))
         var clamped = band
         clamped.slope = 12
         let all = DSPToneSOS.makeAll(band: clamped, sampleRate: fs)
-        XCTAssertEqual(all.count, 1)
-        XCTAssertEqual(all[0].b0, direct.b0, accuracy: 1e-15)
-        XCTAssertEqual(all[0].b0, 1.0759173362038419, accuracy: 1e-12)
+        #expect(all.count == 1)
+        #expect(abs((all[0].b0) - (direct.b0)) <= 1e-15)
+        #expect(abs((all[0].b0) - 1.0759173362038419) <= 1e-12)
     }
 
-    func testLiveToneTapMassbergVicanekOrfanidisCutAndHighpass() {
-        XCTAssertEqual(
-            Double(liveToneTap0(
-                DSPToneBand(
-                    enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched
-                )
-            )),
-            1.0759173362038419,
-            accuracy: 1e-5
-        )
-        XCTAssertEqual(
-            Double(liveToneTap0(
-                DSPToneBand(
-                    enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 0.4, topology: .analogMatched
-                )
-            )),
-            0.56158957463762871,
-            accuracy: 1e-5
-        )
-        XCTAssertEqual(
-            Double(liveToneTap0(
-                DSPToneBand(
-                    enabled: true, kind: .peak, frequency: 16_000, gainDb: -6, q: 1, topology: .analogMatched
-                )
-            )),
-            0.53045873745276095,
-            accuracy: 1e-5
-        )
-        XCTAssertEqual(
-            Double(liveToneTap0(
-                DSPToneBand(
-                    enabled: true, kind: .lowCut, frequency: 16_000, gainDb: 0, q: 0.707, topology: .analogMatched
-                )
-            )),
-            0.21062748346362328,
-            accuracy: 1e-5
-        )
+    @Test func liveToneTapMassbergVicanekOrfanidisCutAndHighpass() {
+        #expect(abs(Double(liveToneTap0(
+            DSPToneBand(
+                enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched
+            )
+        )) - 1.0759173362038419) <= 1e-5)
+        #expect(abs(Double(liveToneTap0(
+            DSPToneBand(
+                enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 0.4, topology: .analogMatched
+            )
+        )) - 0.56158957463762871) <= 1e-5)
+        #expect(abs(Double(liveToneTap0(
+            DSPToneBand(
+                enabled: true, kind: .peak, frequency: 16_000, gainDb: -6, q: 1, topology: .analogMatched
+            )
+        )) - 0.53045873745276095) <= 1e-5)
+        #expect(abs(Double(liveToneTap0(
+            DSPToneBand(
+                enabled: true, kind: .lowCut, frequency: 16_000, gainDb: 0, q: 0.707, topology: .analogMatched
+            )
+        )) - 0.21062748346362328) <= 1e-5)
     }
 }
 
 extension DSPToneGoldenTests {
-    func testZeroGainAndDisabledYieldNoSOS() {
-        XCTAssertNil(
-            DSPToneSOS.make(
-                band: DSPToneBand(
-                    enabled: false, kind: .peak, frequency: 1_000, gainDb: 6, q: 1, topology: .analogMatched
-                ),
-                sampleRate: fs
-            )
-        )
-        XCTAssertNil(
-            DSPToneSOS.make(
-                band: DSPToneBand(
-                    enabled: true, kind: .peak, frequency: 1_000, gainDb: 0, q: 1, topology: .analogMatched
-                ),
-                sampleRate: fs
-            )
-        )
-        XCTAssertNil(
-            DSPToneSOS.make(
-                band: DSPToneBand(
-                    enabled: true, kind: .peak, frequency: 1_000, gainDb: 0.04, q: 1, topology: .analogMatched
-                ),
-                sampleRate: fs
-            )
-        )
-        XCTAssertNotNil(
-            DSPToneSOS.make(
-                band: DSPToneBand(
-                    enabled: true, kind: .peak, frequency: 1_000, gainDb: 0.05, q: 1, topology: .analogMatched
-                ),
-                sampleRate: fs
-            )
-        )
+    @Test func zeroGainAndDisabledYieldNoSOS() {
+        #expect(DSPToneSOS.make(
+            band: DSPToneBand(
+                enabled: false, kind: .peak, frequency: 1_000, gainDb: 6, q: 1, topology: .analogMatched
+            ),
+            sampleRate: fs
+        ) == nil)
+        #expect(DSPToneSOS.make(
+            band: DSPToneBand(
+                enabled: true, kind: .peak, frequency: 1_000, gainDb: 0, q: 1, topology: .analogMatched
+            ),
+            sampleRate: fs
+        ) == nil)
+        #expect(DSPToneSOS.make(
+            band: DSPToneBand(
+                enabled: true, kind: .peak, frequency: 1_000, gainDb: 0.04, q: 1, topology: .analogMatched
+            ),
+            sampleRate: fs
+        ) == nil)
+        #expect(DSPToneSOS.make(
+            band: DSPToneBand(
+                enabled: true, kind: .peak, frequency: 1_000, gainDb: 0.05, q: 1, topology: .analogMatched
+            ),
+            sampleRate: fs
+        ) != nil)
     }
 
-    func testHighCutIgnoresGain() {
+    @Test func highCutIgnoresGain() {
         let zero = sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .analogMatched)
         let loud = sos(.highCut, hz: 16_000, gainDb: 12, q: 1.2, .analogMatched)
         assertSOS(loud, (zero.b0, zero.b1, zero.b2, zero.a1, zero.a2))
     }
 
-    func testFrequencyClampIsNinetyPercentNyquist() throws {
+    @Test func frequencyClampIsNinetyPercentNyquist() throws {
         let raw = DSPToneBand(enabled: true, kind: .highCut, frequency: 30_000, gainDb: 0, q: 1.2, topology: .analogMatched)
         let clamped = DSPToneBand(enabled: true, kind: .highCut, frequency: 0.90 * fs / 2, gainDb: 0, q: 1.2, topology: .analogMatched)
-        let a = try XCTUnwrap(DSPToneSOS.make(band: raw, sampleRate: fs))
-        let b = try XCTUnwrap(DSPToneSOS.make(band: clamped, sampleRate: fs))
+        let a = try #require(DSPToneSOS.make(band: raw, sampleRate: fs))
+        let b = try #require(DSPToneSOS.make(band: clamped, sampleRate: fs))
         assertSOS(a, (b.b0, b.b1, b.b2, b.a1, b.a2))
     }
 
-    func testAnalogPrototypeNyquistLocks() {
+    @Test func analogPrototypeNyquistLocks() {
         let w16k = 2 * Double.pi * 16_000 / fs
-        XCTAssertEqual(DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 1.2), 0.68558784864772793, accuracy: 1e-15)
-        XCTAssertEqual(DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 0.707), 0.46583655540256558, accuracy: 1e-15)
-        XCTAssertEqual(DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 0.4), 0.28084137661998015, accuracy: 1e-15)
-        XCTAssertEqual(
-            DSPToneSOS.analogPeakMag(omega: .pi, omega0: w16k, q: 1, gainLinear: pow(10, 6.0 / 20)),
-            1.6161146406377196,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogPeakMag(omega: .pi, omega0: w16k, q: 1, gainLinear: pow(10, -6.0 / 20)),
-            0.61876798517548193,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogPeakMag(
-                omega: .pi,
-                omega0: 2 * .pi * 1_000 / fs,
-                q: 1,
-                gainLinear: pow(10, 6.0 / 20)
-            ),
-            1.0015400328165271,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(DSPToneSOS.analogHighpassMag(omega: .pi, omega0: 2 * .pi * 20 / fs, q: 0.707), 1, accuracy: 1e-6)
-        XCTAssertEqual(DSPToneSOS.analogHighpassMag(omega: .pi, omega0: w16k, q: 0.707), 0.88473006964107770, accuracy: 1e-15)
-        XCTAssertEqual(
-            DSPToneSOS.analogLowShelfMag(
-                omega: 0,
-                omega0: 2 * .pi * 105 / fs,
-                q: 0.70,
-                gainLinear: pow(10, 6.4 / 20)
-            ),
-            pow(10, 6.4 / 20),
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogHighShelfMag(
-                omega: .pi,
-                omega0: 2 * .pi * 10_000 / fs,
-                q: 0.70,
-                gainLinear: pow(10, -2.1 / 20)
-            ),
-            0.79585099527681520,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogHighShelfMag(
-                omega: .pi,
-                omega0: 2 * .pi * 10_000 / fs,
-                q: 0.70,
-                gainLinear: pow(10, 6.0 / 20)
-            ),
-            1.9609139445136459,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogHighShelfMag(
-                omega: 0,
-                omega0: 2 * .pi * 10_000 / fs,
-                q: 0.70,
-                gainLinear: pow(10, 6.0 / 20)
-            ),
-            1,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogLowpassMag(omega: .pi, omega0: 2 * .pi * 16_000 / 96_000, q: 1.2),
-            0.11930999725437871,
-            accuracy: 1e-15
-        )
-        XCTAssertEqual(
-            DSPToneSOS.analogPeakMag(
-                omega: .pi,
-                omega0: 2 * .pi * 16_000 / 96_000,
-                q: 1,
-                gainLinear: pow(10, 6.0 / 20)
-            ),
-            1.0937418432910113,
-            accuracy: 1e-15
-        )
+        #expect(abs((DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 1.2)) - 0.68558784864772793) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 0.707)) - 0.46583655540256558) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogLowpassMag(omega: .pi, omega0: w16k, q: 0.4)) - 0.28084137661998015) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogPeakMag(omega: .pi, omega0: w16k, q: 1, gainLinear: pow(10, 6.0 / 20))) - 1.6161146406377196) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogPeakMag(omega: .pi, omega0: w16k, q: 1, gainLinear: pow(10, -6.0 / 20))) - 0.61876798517548193) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogPeakMag(
+            omega: .pi,
+            omega0: 2 * .pi * 1_000 / fs,
+            q: 1,
+            gainLinear: pow(10, 6.0 / 20)
+        )) - 1.0015400328165271) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogHighpassMag(omega: .pi, omega0: 2 * .pi * 20 / fs, q: 0.707)) - 1) <= 1e-6)
+        #expect(abs((DSPToneSOS.analogHighpassMag(omega: .pi, omega0: w16k, q: 0.707)) - 0.88473006964107770) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogLowShelfMag(
+            omega: 0,
+            omega0: 2 * .pi * 105 / fs,
+            q: 0.70,
+            gainLinear: pow(10, 6.4 / 20)
+        )) - pow(10, 6.4 / 20)) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogHighShelfMag(
+            omega: .pi,
+            omega0: 2 * .pi * 10_000 / fs,
+            q: 0.70,
+            gainLinear: pow(10, -2.1 / 20)
+        )) - 0.79585099527681520) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogHighShelfMag(
+            omega: .pi,
+            omega0: 2 * .pi * 10_000 / fs,
+            q: 0.70,
+            gainLinear: pow(10, 6.0 / 20)
+        )) - 1.9609139445136459) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogHighShelfMag(
+            omega: 0,
+            omega0: 2 * .pi * 10_000 / fs,
+            q: 0.70,
+            gainLinear: pow(10, 6.0 / 20)
+        )) - 1) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogLowpassMag(omega: .pi, omega0: 2 * .pi * 16_000 / 96_000, q: 1.2)) - 0.11930999725437871) <= 1e-15)
+        #expect(abs((DSPToneSOS.analogPeakMag(
+            omega: .pi,
+            omega0: 2 * .pi * 16_000 / 96_000,
+            q: 1,
+            gainLinear: pow(10, 6.0 / 20)
+        )) - 1.0937418432910113) <= 1e-15)
     }
 
     func sos(
@@ -402,7 +337,7 @@ extension DSPToneGoldenTests {
         let rate = sampleRate ?? fs
         let band = DSPToneBand(enabled: true, kind: kind, frequency: hz, gainDb: gainDb, q: q, topology: topology)
         guard let sos = DSPToneSOS.make(band: band, sampleRate: rate) else {
-            XCTFail("sos \(kind) \(topology) \(hz) @ \(rate)")
+            Issue.record("sos \(kind) \(topology) \(hz) @ \(rate)")
             return .identity
         }
         return sos
@@ -412,28 +347,26 @@ extension DSPToneGoldenTests {
         _ got: DSPToneSOS,
         _ want: (Double, Double, Double, Double, Double),
         accuracy: Double = 1e-12,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
-        XCTAssertEqual(got.b0, want.0, accuracy: accuracy, "b0", file: file, line: line)
-        XCTAssertEqual(got.b1, want.1, accuracy: accuracy, "b1", file: file, line: line)
-        XCTAssertEqual(got.b2, want.2, accuracy: accuracy, "b2", file: file, line: line)
-        XCTAssertEqual(got.a1, want.3, accuracy: accuracy, "a1", file: file, line: line)
-        XCTAssertEqual(got.a2, want.4, accuracy: accuracy, "a2", file: file, line: line)
-        assertStable(got, file: file, line: line)
+        #expect(abs((got.b0) - (want.0)) <= accuracy, "b0", sourceLocation: sourceLocation)
+        #expect(abs((got.b1) - (want.1)) <= accuracy, "b1", sourceLocation: sourceLocation)
+        #expect(abs((got.b2) - (want.2)) <= accuracy, "b2", sourceLocation: sourceLocation)
+        #expect(abs((got.a1) - (want.3)) <= accuracy, "a1", sourceLocation: sourceLocation)
+        #expect(abs((got.a2) - (want.4)) <= accuracy, "a2", sourceLocation: sourceLocation)
+        assertStable(got, sourceLocation: sourceLocation)
     }
 
     func assertStable(
         _ sos: DSPToneSOS,
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
-        XCTAssertTrue(sos.b0.isFinite && sos.b1.isFinite && sos.b2.isFinite, file: file, line: line)
-        XCTAssertTrue(sos.a1.isFinite && sos.a2.isFinite, file: file, line: line)
-        XCTAssertLessThan(abs(sos.a2), 1, "|a2|<1", file: file, line: line)
-        XCTAssertLessThan(abs(sos.a1), 1 + sos.a2, "|a1|<1+a2", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(abs(sos.b0) + 1e-12, abs(sos.b2), "min-phase |b0|≥|b2|", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(sos.b0 + sos.b2 + 1e-12, abs(sos.b1), "min-phase b0+b2≥|b1|", file: file, line: line)
+        #expect(sos.b0.isFinite && sos.b1.isFinite && sos.b2.isFinite, sourceLocation: sourceLocation)
+        #expect(sos.a1.isFinite && sos.a2.isFinite, sourceLocation: sourceLocation)
+        #expect(abs(sos.a2) < 1, "|a2|<1", sourceLocation: sourceLocation)
+        #expect(abs(sos.a1) < 1 + sos.a2, "|a1|<1+a2", sourceLocation: sourceLocation)
+        #expect(abs(sos.b0) + 1e-12 >= abs(sos.b2), "min-phase |b0|≥|b2|", sourceLocation: sourceLocation)
+        #expect(sos.b0 + sos.b2 + 1e-12 >= abs(sos.b1), "min-phase b0+b2≥|b1|", sourceLocation: sourceLocation)
     }
 
     /// Eight-tap analog-matched rows on live DF1 (`quantap_dsp_tone_eq_process_sos`).
@@ -442,8 +375,7 @@ extension DSPToneGoldenTests {
     func assertImpulse(
         _ sos: DSPToneSOS,
         _ want: [Double],
-        file: StaticString = #filePath,
-        line: UInt = #line
+        sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let frames = want.count
         var left = [Double](repeating: 0, count: frames)
@@ -473,8 +405,8 @@ extension DSPToneGoldenTests {
             }
         }
         for i in 0..<want.count {
-            XCTAssertEqual(left[i], want[i], accuracy: 1e-12, "ir[\(i)]", file: file, line: line)
-            XCTAssertEqual(right[i], left[i], "R ir[\(i)]", file: file, line: line)
+            #expect(abs(left[i] - want[i]) <= 1e-12, "ir[\(i)]", sourceLocation: sourceLocation)
+            #expect(right[i] == left[i], "R ir[\(i)]", sourceLocation: sourceLocation)
         }
     }
 
@@ -489,7 +421,7 @@ extension DSPToneGoldenTests {
                 eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: frames)
             }
         }
-        XCTAssertEqual(right[0], left[0], accuracy: 1e-15)
+        #expect(abs(right[0] - left[0]) <= 1e-15)
         return left[0]
     }
 
@@ -502,7 +434,7 @@ extension DSPToneGoldenTests {
             blockFrames: 256,
             truePeakLimit: false
         ) else {
-            XCTFail("pipeline")
+            Issue.record("pipeline")
             return .nan
         }
         var curve = DSPToneCurve.default

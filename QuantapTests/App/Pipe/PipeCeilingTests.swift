@@ -1,13 +1,13 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class PipeCeilingTests: XCTestCase {
+struct PipeCeilingTests {
     private let dac192 = RendererCapabilities.make(rates: [StreamFormat.cdRate, StreamFormat.dvdRate, 88_200, 96_000, 176_400, 192_000])
     private let remote96 = RendererCapabilities.make(rates: [StreamFormat.cdRate, StreamFormat.dvdRate, 88_200, 96_000])
     private let remote16 = RendererCapabilities.make(rates: [StreamFormat.cdRate, StreamFormat.dvdRate, 88_200, 96_000], bits: [16])
     private let dac48 = RendererCapabilities.make()
 
-    func testPublishParameterized() {
+    @Test func publishParameterized() {
         struct Expect {
             let owners: PipeCeilingOwners
             let labelContains: String?
@@ -78,26 +78,26 @@ final class PipeCeilingTests: XCTestCase {
                 dacName: c.dacName,
                 previousGeneration: c.previousGeneration
             )
-            XCTAssertEqual(pub.owners, c.expect.owners, c.label)
-            XCTAssertEqual(pub.generation, c.expect.generation, c.label)
-            XCTAssertEqual(pub.dspAllowed(nativeRate: StreamFormat.cdRate), c.expect.dspAllowed441, c.label)
+            #expect(pub.owners == c.expect.owners, "\(c.label)")
+            #expect(pub.generation == c.expect.generation, "\(c.label)")
+            #expect(pub.dspAllowed(nativeRate: StreamFormat.cdRate) == c.expect.dspAllowed441, "\(c.label)")
             if let s = c.expect.labelContains {
-                XCTAssertTrue(pub.ownerLabel.contains(s), "\(c.label): label \(pub.ownerLabel)")
+                #expect(pub.ownerLabel.contains(s), "\(c.label): label \(pub.ownerLabel)")
             }
             if let v = c.expect.has192 {
-                XCTAssertEqual(pub.caps.containsRate(192_000), v, "\(c.label) 192")
+                #expect(pub.caps.containsRate(192_000) == v, "\(c.label) 192")
             }
             if let v = c.expect.has96 {
-                XCTAssertEqual(pub.caps.containsRate(96_000), v, "\(c.label) 96")
+                #expect(pub.caps.containsRate(96_000) == v, "\(c.label) 96")
             }
             if let L = c.expect.maxL441Auto {
-                XCTAssertEqual(pub.maxL(mode: .auto, nativeRate: StreamFormat.cdRate), L, c.label)
+                #expect(pub.maxL(mode: .auto, nativeRate: StreamFormat.cdRate) == L, "\(c.label)")
             }
             if c.expect.noShared {
-                XCTAssertTrue(pub.caps.noSharedModes, c.label)
+                #expect(pub.caps.noSharedModes, "\(c.label)")
             }
             if c.label.hasPrefix("16-bit") {
-                XCTAssertTrue(pub.caps.dspPointless(nativeRate: StreamFormat.cdRate, allowed: DSPLive.allowedMultipliers), c.label)
+                #expect(pub.caps.dspPointless(nativeRate: StreamFormat.cdRate, allowed: DSPLive.allowedMultipliers), "\(c.label)")
             }
         }
     }

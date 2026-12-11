@@ -64,7 +64,7 @@ QuantapGridHuntSensors lockedSoftOff(
     return s;
 }
 
-void bindLockedHunt(Slot& slot, QuantapGridHunt* hunt, double hz, int bits, uint64_t startNs) {
+void bindLockedHunt(Slot& slot, QuantapGridHunt* hunt, double hz, int /*bits*/, uint64_t startNs) {
     slot.hal.hunt = hunt;
     (void)armLockedCadence(hunt, hz, startNs);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_cadence_ready(hunt), 1);
@@ -116,7 +116,7 @@ void resumeFromScrub(Slot& slot, int dspOn, double hz) {
     expectSingleClock(lockedEgress(dspOn, hz, mixMultiplier(hz)));
 }
 
-void sameRateFatScrub(int dspOn, double hz, int bits, int toStart) {
+void sameRateFatScrub(int dspOn, double hz, int bits, int /*toStart*/) {
     enableHarness();
     LiveSessionSlot live;
     if (!live.claimLive()) {

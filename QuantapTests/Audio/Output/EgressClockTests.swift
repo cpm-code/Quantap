@@ -1,9 +1,9 @@
 import os
 @testable import Quantap
-import XCTest
+import Testing
 
-final class EgressClockTests: XCTestCase {
-    func testResolveParameterized() {
+struct EgressClockTests {
+    @Test func resolveParameterized() {
         struct Case {
             let wantHz: Double
             let mixHz: Double
@@ -31,33 +31,33 @@ final class EgressClockTests: XCTestCase {
         for c in cases {
             let want = StreamFormat(sampleRate: c.wantHz, bitDepth: 24, channels: 2)
             let r = EgressClock.resolve(want: want, mixHz: c.mixHz, dspOn: c.dspOn)
-            XCTAssertEqual(r.snapped, c.snapped, c.label)
-            XCTAssertEqual(r.format.sampleRate, c.expectHz, accuracy: 0.5, c.label)
-            XCTAssertEqual(r.format.bitDepth, 24, c.label)
+            #expect(r.snapped == c.snapped, "\(c.label)")
+            #expect(abs((r.format.sampleRate) - (c.expectHz)) <= 0.5, "\(c.label)")
+            #expect(r.format.bitDepth == 24, "\(c.label)")
         }
     }
 
-    func testResolveDSPOnCoalescesMixToMixTimesL() {
+    @Test func resolveDSPOnCoalescesMixToMixTimesL() {
         let want = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
         let r = EgressClock.resolve(want: want, mixHz: StreamFormat.cdRate, dspOn: true, multiplier: 16)
-        XCTAssertTrue(r.snapped, "Mix→Mix×L coalesce marks snapped for log")
-        XCTAssertEqual(r.format.sampleRate, 705_600, accuracy: 0.5)
+        #expect(r.snapped, "Mix→Mix×L coalesce marks snapped for log")
+        #expect(abs((r.format.sampleRate) - 705_600) <= 0.5)
         let keep = EgressClock.resolve(
             want: StreamFormat(sampleRate: 705_600, bitDepth: 24, channels: 2),
             mixHz: StreamFormat.cdRate, dspOn: true, multiplier: 16
         )
-        XCTAssertFalse(keep.snapped)
-        XCTAssertEqual(keep.format.sampleRate, 705_600, accuracy: 0.5)
+        #expect(!(keep.snapped))
+        #expect(abs((keep.format.sampleRate) - 705_600) <= 0.5)
         // L=1: no invent
         let noop = EgressClock.resolve(want: want, mixHz: StreamFormat.cdRate, dspOn: true, multiplier: 1)
-        XCTAssertFalse(noop.snapped)
-        XCTAssertEqual(noop.format.sampleRate, StreamFormat.cdRate, accuracy: 0.5)
+        #expect(!(noop.snapped))
+        #expect(abs((noop.format.sampleRate) - (StreamFormat.cdRate)) <= 0.5)
         let line = EgressClock.snapLine(want: want, wrote: r.format, reason: .huntPlay)
-        XCTAssertTrue(line.contains("coalesce"), line)
-        XCTAssertTrue(line.contains("Mix×L"), line)
+        #expect(line.contains("coalesce"), "\(line)")
+        #expect(line.contains("Mix×L"), "\(line)")
     }
 
-    func testResolveReadyParameterized() {
+    @Test func resolveReadyParameterized() {
         struct Case {
             let wantHz: Double
             let readyR: Double
@@ -82,93 +82,70 @@ final class EgressClockTests: XCTestCase {
         for c in cases {
             let want = StreamFormat(sampleRate: c.wantHz, bitDepth: 24, channels: 2)
             let r = EgressClock.resolveReady(want: want, readyR: c.readyR, mixHz: c.mixHz, dspOn: c.dspOn, pipeReady: c.pipeReady)
-            XCTAssertEqual(r.format.sampleRate, c.expectHz, accuracy: 0.5, c.label)
+            #expect(abs((r.format.sampleRate) - (c.expectHz)) <= 0.5, "\(c.label)")
         }
     }
 
-    func testReasonsPartitionClockOnlyVsPlay() {
+    @Test func reasonsPartitionClockOnlyVsPlay() {
         // Partition is the contract — not merely CaseIterable.count.
         // Off Ready owns silent Mix AUHAL adopt (SM pack+USB+client) — play path.
         let clockOnly: Set<EgressClockReason> = [.volumeWire]
         let playPath: Set<EgressClockReason> = [
             .pipeReadyOff, .pipeReadyOn, .readyOutput, .huntPlay, .coldStart,
         ]
-        XCTAssertEqual(clockOnly.union(playPath), Set(EgressClockReason.allCases))
-        XCTAssertTrue(clockOnly.isDisjoint(with: playPath))
+        #expect(clockOnly.union(playPath) == Set(EgressClockReason.allCases))
+        #expect(clockOnly.isDisjoint(with: playPath))
         for r in clockOnly {
-            XCTAssertTrue(r.clockOnly, "\(r)")
+            #expect(r.clockOnly, "\(r)")
         }
         for r in playPath {
-            XCTAssertFalse(r.clockOnly, "\(r)")
+            #expect(!(r.clockOnly), "\(r)")
         }
-        XCTAssertTrue(EgressClockReason.huntPlay.staysSilent)
-        XCTAssertTrue(EgressClockReason.coldStart.staysSilent)
-        XCTAssertTrue(EgressClockReason.pipeReadyOn.staysSilent)
-        XCTAssertTrue(EgressClockReason.pipeReadyOff.staysSilent)
-        XCTAssertTrue(EgressClockReason.readyOutput.staysSilent)
-        XCTAssertFalse(EgressClockReason.volumeWire.staysSilent)
+        #expect(EgressClockReason.huntPlay.staysSilent)
+        #expect(EgressClockReason.coldStart.staysSilent)
+        #expect(EgressClockReason.pipeReadyOn.staysSilent)
+        #expect(EgressClockReason.pipeReadyOff.staysSilent)
+        #expect(EgressClockReason.readyOutput.staysSilent)
+        #expect(!(EgressClockReason.volumeWire.staysSilent))
     }
 
-    func testEgressClockRequestCallersAreTheSessionWriters() {
-        XCTAssertEqual(
-            EgressClock.requestEgressCallers,
-            Set([
-                "StreamSessionEgressClock.swift",
-                "SessionOutputControllerMonitor.swift",
-                "StreamSessionPipeMode.swift",
-            ])
-        )
-        XCTAssertEqual(EgressClock.sessionAllowList, Set(["StreamSessionEgressClock.swift"]))
+    @Test func egressClockRequestCallersAreTheSessionWriters() {
+        #expect(EgressClock.requestEgressCallers == Set([
+            "StreamSessionEgressClock.swift",
+            "SessionOutputControllerMonitor.swift",
+            "StreamSessionPipeMode.swift",
+        ]))
+        #expect(EgressClock.sessionAllowList == Set(["StreamSessionEgressClock.swift"]))
     }
 
-    func testReadyOutputActionForcesPlayWhenExclusiveNotLive() {
+    @Test func readyOutputActionForcesPlayWhenExclusiveNotLive() {
         // Idle Local DAC: hint only.
-        XCTAssertEqual(
-            EgressClock.readyOutputAction(
-                isLocalDACMode: true, ioLive: false, isExclusive: false
-            ),
-            .idleHint,
-            "cold idle Local DAC"
-        )
-        XCTAssertEqual(
-            EgressClock.readyOutputAction(
-                isLocalDACMode: true, ioLive: false, isExclusive: true
-            ),
-            .play(force: true),
-            "DSP-off mid-switch exclusive hog"
-        )
+        #expect(EgressClock.readyOutputAction(
+            isLocalDACMode: true, ioLive: false, isExclusive: false
+        ) == .idleHint, "cold idle Local DAC")
+        #expect(EgressClock.readyOutputAction(
+            isLocalDACMode: true, ioLive: false, isExclusive: true
+        ) == .play(force: true), "DSP-off mid-switch exclusive hog")
         // Live IO: normal play, no force.
-        XCTAssertEqual(
-            EgressClock.readyOutputAction(
-                isLocalDACMode: true, ioLive: true, isExclusive: true
-            ),
-            .play(force: false),
-            "live exclusive"
-        )
+        #expect(EgressClock.readyOutputAction(
+            isLocalDACMode: true, ioLive: true, isExclusive: true
+        ) == .play(force: false), "live exclusive")
         // Non-Local-DAC + exclusive stopped still forces adopt (renderer hog).
-        XCTAssertEqual(
-            EgressClock.readyOutputAction(
-                isLocalDACMode: false, ioLive: false, isExclusive: true
-            ),
-            .play(force: true),
-            "exclusive hog outside Local DAC mode"
-        )
-        XCTAssertEqual(
-            EgressClock.readyOutputAction(
-                isLocalDACMode: false, ioLive: false, isExclusive: false
-            ),
-            .play(force: false),
-            "remote/idle without hog → hogAssociatedDAC path"
-        )
+        #expect(EgressClock.readyOutputAction(
+            isLocalDACMode: false, ioLive: false, isExclusive: true
+        ) == .play(force: true), "exclusive hog outside Local DAC mode")
+        #expect(EgressClock.readyOutputAction(
+            isLocalDACMode: false, ioLive: false, isExclusive: false
+        ) == .play(force: false), "remote/idle without hog → hogAssociatedDAC path")
     }
 
-    func testRateFoundUSBRestampOwnerInSources() {
-        XCTAssertTrue(EgressClock.requestEgressCallers.contains("SessionOutputControllerMonitor.swift"))
-        XCTAssertTrue(EgressClock.sessionAllowList.contains("StreamSessionEgressClock.swift"))
+    @Test func rateFoundUSBRestampOwnerInSources() {
+        #expect(EgressClock.requestEgressCallers.contains("SessionOutputControllerMonitor.swift"))
+        #expect(EgressClock.sessionAllowList.contains("StreamSessionEgressClock.swift"))
     }
 
     /// want already matches resolve; `.program` must not adopt belt snaps.
-    func testWantAlreadyMatchesResolveParameterized() {
+    @Test func wantAlreadyMatchesResolveParameterized() {
         struct Case {
             let want: Double
             let mix: Double
@@ -214,20 +191,16 @@ final class EgressClockTests: XCTestCase {
                   expect: false, label: "gated rate must not differ on program"),
         ]
         for c in cases {
-            XCTAssertEqual(
-                EgressClock.wantAlreadyMatchesResolve(
-                    wantHz: c.want,
-                    mixHz: c.mix,
-                    dspOn: c.dspOn,
-                    multiplier: c.multiplier,
-                    followed: c.followed,
-                    gatedRate: c.gated,
-                    gatedBlocked: c.blocked,
-                    decision: c.decision
-                ),
-                c.expect,
-                c.label
-            )
+            #expect(EgressClock.wantAlreadyMatchesResolve(
+                wantHz: c.want,
+                mixHz: c.mix,
+                dspOn: c.dspOn,
+                multiplier: c.multiplier,
+                followed: c.followed,
+                gatedRate: c.gated,
+                gatedBlocked: c.blocked,
+                decision: c.decision
+            ) == c.expect, "\(c.label)")
         }
         // Matching program does not trap.
         EgressClock.debugAssertWantAlreadyResolved(
@@ -241,47 +214,27 @@ final class EgressClockTests: XCTestCase {
         )
     }
 
-    func testDSPOffRestampBudgetPerGeneration() {
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets()), 1)
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_rebuild_usb_sets(1, 0)), 0)
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)), 1)
-        XCTAssertEqual(
-            Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)),
-            0,
-            "mismatch after the Off program is not a second USB Set"
-        )
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1)), 1, "Mix live: play owns one Set; rebuild adds zero")
-        XCTAssertEqual(
-            Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)),
-            1,
-            "mismatch after the Off program still adds zero rebuild Sets"
-        )
+    @Test func dSPOffRestampBudgetPerGeneration() {
+        #expect(Int(quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets()) == 1)
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(1, 0)) == 0)
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)) == 1)
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0, "mismatch after the Off program is not a second USB Set")
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1)) == 1, "Mix live: play owns one Set; rebuild adds zero")
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "mismatch after the Off program still adds zero rebuild Sets")
         for n in [1, 3, 5] {
-            XCTAssertEqual(
-                Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 1)),
-                n,
-                "\(n) Off gens → \(n) Sets (not 2N storm)"
-            )
+            #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 1)) == n, "\(n) Off gens → \(n) Sets (not 2N storm)")
         }
     }
 
     /// After the Off program, clock/client/ring mismatch does not add a rebuild Set.
-    func testDSPOffRestampBudgetWhenMixNotLive() {
-        XCTAssertEqual(
-            Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)),
-            1,
-            "Off program is the only Set; rebuild does not Set again"
-        )
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)), 1)
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)), 0)
+    @Test func dSPOffRestampBudgetWhenMixNotLive() {
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "Off program is the only Set; rebuild does not Set again")
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)) == 1)
+        #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
         for n in [1, 2, 4] {
-            XCTAssertEqual(
-                Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 0)),
-                n,
-                "\(n) Off gens → \(n) Sets (play only)"
-            )
+            #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 0)) == n, "\(n) Off gens → \(n) Sets (play only)")
         }
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_usb_sets_across_generations(0, 0)), 0)
-        XCTAssertEqual(Int(quantap_dsp_off_restamp_usb_sets_across_generations(-3, 0)), 0, "negative gens clamp to 0")
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(0, 0)) == 0)
+        #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(-3, 0)) == 0, "negative gens clamp to 0")
     }
 }

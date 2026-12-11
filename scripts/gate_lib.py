@@ -1,10 +1,12 @@
 """Repo walks, baselines, and comment/string stripping for scripts/check-*.py."""
 from __future__ import annotations
+
 import argparse
 import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_TOPS = ("Quantap", "QuantapTests")
 SOURCE_EXTS = frozenset({".swift", ".c", ".cpp", ".h", ".hpp", ".m", ".mm"})

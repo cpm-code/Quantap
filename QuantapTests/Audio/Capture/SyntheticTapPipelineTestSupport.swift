@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension SyntheticTapPipelineTests {
     func bitExactPathSnap(

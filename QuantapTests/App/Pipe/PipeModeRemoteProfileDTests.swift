@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension PipeModeTests {
-    func testRemoteProfileDSPIntentParameterized() {
+    @Test func remoteProfileDSPIntentParameterized() {
         struct Case {
             let profile: Bool
             let allowed: Bool
@@ -29,14 +29,14 @@ extension PipeModeTests {
         ]
         for c in cases {
             let got = RemoteProfileDSPIntent.resolve(profileEnabled: c.profile, allowed: c.allowed, sessionOn: c.sessionOn)
-            XCTAssertEqual(got, c.expect, c.label)
-            XCTAssertEqual(got.pipeTarget, c.pipeTarget, c.label)
+            #expect(got == c.expect, "\(c.label)")
+            #expect(got.pipeTarget == c.pipeTarget, "\(c.label)")
         }
-        XCTAssertFalse(RemoteProfileDSPIntent.adoptPersist)
-        XCTAssertTrue(RemoteProfileDSPIntent.menuPersist)
+        #expect(!(RemoteProfileDSPIntent.adoptPersist))
+        #expect(RemoteProfileDSPIntent.menuPersist)
     }
 
-    func testDSPIntentTruthParameterized() {
+    @Test func dSPIntentTruthParameterized() {
         struct Want {
             let userOff: Bool
             let global: Bool?
@@ -52,15 +52,11 @@ extension PipeModeTests {
             .init(userOff: false, global: nil, uid: nil, expect: false, label: "nothing → off"),
         ]
         for w in wants {
-            XCTAssertEqual(
-                DSPIntentTruth.persistedWantOn(
-                    userChoseOff: w.userOff,
-                    global: w.global,
-                    uidEnabled: w.uid
-                ),
-                w.expect,
-                w.label
-            )
+            #expect(DSPIntentTruth.persistedWantOn(
+                userChoseOff: w.userOff,
+                global: w.global,
+                uidEnabled: w.uid
+            ) == w.expect, "\(w.label)")
         }
         struct Heal {
             let userOff: Bool
@@ -75,100 +71,72 @@ extension PipeModeTests {
             .init(userOff: true, globalOff: true, uid: false, expect: false, label: "UID already false"),
         ]
         for h in heals {
-            XCTAssertEqual(
-                DSPIntentTruth.uidNeedsHeal(
-                    userChoseOff: h.userOff,
-                    globalOff: h.globalOff,
-                    uidEnabled: h.uid
-                ),
-                h.expect,
-                h.label
-            )
+            #expect(DSPIntentTruth.uidNeedsHeal(
+                userChoseOff: h.userOff,
+                globalOff: h.globalOff,
+                uidEnabled: h.uid
+            ) == h.expect, "\(h.label)")
         }
-        XCTAssertTrue(DSPIntentTruth.captureIsDownstreamMirror)
-        XCTAssertTrue(DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .mixReady))
-        XCTAssertTrue(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixTimesLReady))
-        XCTAssertFalse(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixReady))
-        XCTAssertTrue(
-            DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .transitioningOff),
-            "transitioning is not a Ready mirror check failure"
-        )
+        #expect(DSPIntentTruth.captureIsDownstreamMirror)
+        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .mixReady))
+        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixTimesLReady))
+        #expect(!(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixReady)))
+        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .transitioningOff), "transitioning is not a Ready mirror check failure")
     }
 
-    func testDSPPipeGenerationAbortGate() {
+    @Test func dSPPipeGenerationAbortGate() {
         var gen: UInt64 = 0
         let job = DSPPipeGeneration.bump(&gen)
-        XCTAssertEqual(job, 1)
-        XCTAssertEqual(gen, 1)
-        XCTAssertTrue(DSPPipeGeneration.mayCommitPrepare(jobGeneration: job, currentGeneration: gen, sessionDSPOn: false))
-        XCTAssertFalse(
-            DSPPipeGeneration.mayCommitPrepare(
-                jobGeneration: job,
-                currentGeneration: gen,
-                sessionDSPOn: true
-            ),
-            "session DSP-on must abort stale off-prepare"
-        )
+        #expect(job == 1)
+        #expect(gen == 1)
+        #expect(DSPPipeGeneration.mayCommitPrepare(jobGeneration: job, currentGeneration: gen, sessionDSPOn: false))
+        #expect(!(DSPPipeGeneration.mayCommitPrepare(
+            jobGeneration: job,
+            currentGeneration: gen,
+            sessionDSPOn: true
+        )), "session DSP-on must abort stale off-prepare")
         _ = DSPPipeGeneration.bump(&gen)
-        XCTAssertFalse(
-            DSPPipeGeneration.mayCommitPrepare(
-                jobGeneration: job,
-                currentGeneration: gen,
-                sessionDSPOn: false
-            ),
-            "newer generation must abort stale off-prepare"
-        )
+        #expect(!(DSPPipeGeneration.mayCommitPrepare(
+            jobGeneration: job,
+            currentGeneration: gen,
+            sessionDSPOn: false
+        )), "newer generation must abort stale off-prepare")
         let line = DSPPipeGeneration.abortPrepareLine(jobGeneration: job, currentGeneration: gen, sessionDSPOn: true)
-        XCTAssertTrue(line.contains("dsp-off prepare abort"))
-        XCTAssertTrue(line.contains("sessionOn=1"))
+        #expect(line.contains("dsp-off prepare abort"))
+        #expect(line.contains("sessionOn=1"))
         let restore = DSPPipeGeneration.restoreAfterAbortLine(jobGeneration: job)
-        XCTAssertTrue(restore.contains("restoring Mix×L"))
+        #expect(restore.contains("restoring Mix×L"))
     }
 
-    func testNamedGridRatesMatchUSBGrid() {
-        XCTAssertEqual(StreamFormat.cdRate, 44_100, accuracy: 0.5)
-        XCTAssertEqual(StreamFormat.dvdTimes4, 192_000, accuracy: 0.5)
-        XCTAssertEqual(StreamFormat.cdTimes16, 705_600, accuracy: 0.5)
-        XCTAssertEqual(StreamFormat.usbPCMRates.count, 10)
-        XCTAssertEqual(StreamFormat.usbPCMRates.first, StreamFormat.cdRate)
-        XCTAssertEqual(StreamFormat.usbPCMRates.last, StreamFormat.dvdTimes16)
-        XCTAssertEqual(StreamFormat.fallback.sampleRate, StreamFormat.cdRate, accuracy: 0.5)
-        XCTAssertEqual(DSPLive.fallbackRate, StreamFormat.cdRate, accuracy: 0.5)
+    @Test func namedGridRatesMatchUSBGrid() {
+        #expect(abs((StreamFormat.cdRate) - 44_100) <= 0.5)
+        #expect(abs((StreamFormat.dvdTimes4) - 192_000) <= 0.5)
+        #expect(abs((StreamFormat.cdTimes16) - 705_600) <= 0.5)
+        #expect(StreamFormat.usbPCMRates.count == 10)
+        #expect(StreamFormat.usbPCMRates.first == StreamFormat.cdRate)
+        #expect(StreamFormat.usbPCMRates.last == StreamFormat.dvdTimes16)
+        #expect(abs((StreamFormat.fallback.sampleRate) - (StreamFormat.cdRate)) <= 0.5)
+        #expect(abs((DSPLive.fallbackRate) - (StreamFormat.cdRate)) <= 0.5)
     }
 
-    func testDuplicatePipeModeClickIgnoredWhileTransitioning() {
-        XCTAssertTrue(
-            PipeModeEgress.ignoresDuplicatePipeModeClick(
-                wantOn: true, pipeMode: .transitioningOn
-            ),
-            "second On while transitioningOn"
-        )
-        XCTAssertTrue(
-            PipeModeEgress.ignoresDuplicatePipeModeClick(
-                wantOn: false, pipeMode: .transitioningOff
-            ),
-            "second Off while transitioningOff"
-        )
-        XCTAssertFalse(
-            PipeModeEgress.ignoresDuplicatePipeModeClick(
-                wantOn: false, pipeMode: .transitioningOn
-            ),
-            "Off cancels pending On — not a duplicate"
-        )
-        XCTAssertFalse(
-            PipeModeEgress.ignoresDuplicatePipeModeClick(
-                wantOn: true, pipeMode: .transitioningOff
-            ),
-            "On during Off transition is a new intent"
-        )
+    @Test func duplicatePipeModeClickIgnoredWhileTransitioning() {
+        #expect(PipeModeEgress.ignoresDuplicatePipeModeClick(
+            wantOn: true, pipeMode: .transitioningOn
+        ), "second On while transitioningOn")
+        #expect(PipeModeEgress.ignoresDuplicatePipeModeClick(
+            wantOn: false, pipeMode: .transitioningOff
+        ), "second Off while transitioningOff")
+        #expect(!(PipeModeEgress.ignoresDuplicatePipeModeClick(
+            wantOn: false, pipeMode: .transitioningOn
+        )), "Off cancels pending On — not a duplicate")
+        #expect(!(PipeModeEgress.ignoresDuplicatePipeModeClick(
+            wantOn: true, pipeMode: .transitioningOff
+        )), "On during Off transition is a new intent")
         for ready in [PipeModeState.mixReady, .mixTimesLReady] {
-            XCTAssertFalse(PipeModeEgress.ignoresDuplicatePipeModeClick(wantOn: true, pipeMode: ready), "\(ready) On is not in-flight")
-            XCTAssertFalse(
-                PipeModeEgress.ignoresDuplicatePipeModeClick(
-                    wantOn: false, pipeMode: ready
-                ),
-                "\(ready) Off is not in-flight"
-            )
+            #expect(!(PipeModeEgress.ignoresDuplicatePipeModeClick(wantOn: true, pipeMode: ready)), "\(ready) On is not in-flight")
+            #expect(!(PipeModeEgress.ignoresDuplicatePipeModeClick(
+                wantOn: false, pipeMode: ready
+            )), "\(ready) Off is not in-flight")
         }
     }
 }

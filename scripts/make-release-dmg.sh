@@ -18,6 +18,8 @@ if [[ -e "$dest" ]]; then
 fi
 
 root="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/dmg-tool.sh
+source "$root/lib/dmg-tool.sh"
 "$root/check-release-app.sh" "$app"
 
 stage="$(mktemp -d /tmp/QuantapDisk.XXXXXX)"
@@ -26,7 +28,7 @@ rw_base="$(mktemp /tmp/QuantapRW.XXXXXX)"
 rm -f "$rw_base"
 rw="${rw_base}.dmg"
 cleanup() {
-  /usr/bin/hdiutil detach "$mount" >/dev/null 2>&1 || true
+  dmg_detach "$mount"
   rm -rf "$stage"
   rmdir "$mount" 2>/dev/null || true
   rm -f "$rw" "$rw_base"
@@ -74,49 +76,18 @@ case "$zlib_level" in
     ;;
 esac
 
-# hdiutil create and detach fail now and then with "Resource busy" while
-# another image is being made or mounted; retry a few times before failing.
-create_ok=0
-# Backoff between hdiutil retries (transient busy/mount races); no event to wait on.
-for _ in 1 2 3 4 5; do
-  if /usr/bin/hdiutil create -volname Quantap -srcfolder "$stage" -ov -format UDRW "$rw" >/dev/null; then
-    create_ok=1
-    break
-  fi
-  sleep 0.5
-done
-if [[ "$create_ok" -ne 1 ]]; then
+if ! dmg_create_rw Quantap "$stage" "$rw"; then
   echo "release disk image could not be created" >&2
   exit 1
 fi
-attach_ok=0
-for _ in 1 2 3 4 5; do
-  # -noverify skips the UDIF checksum walk, which dominates attach time
-  # on these images. Retries stay for transient mount races.
-  if /usr/bin/hdiutil attach -nobrowse -noverify -noautoopen -mountpoint "$mount" "$rw" >/dev/null; then
-    attach_ok=1
-    break
-  fi
-  sleep 0.2
-done
-if [[ "$attach_ok" -ne 1 ]]; then
+if ! dmg_attach "$rw" "$mount" 0; then
   echo "release disk image could not be attached" >&2
   exit 1
 fi
 /usr/bin/SetFile -c icnC "$mount/.VolumeIcon.icns"
 /usr/bin/SetFile -a C "$mount"
-detach_ok=0
-for _ in 1 2 3 4 5; do
-  if /usr/bin/hdiutil detach "$mount" >/dev/null; then
-    detach_ok=1
-    break
-  fi
-  sleep 0.5
-done
-if [[ "$detach_ok" -ne 1 ]]; then
-  /usr/bin/hdiutil detach -force "$mount" >/dev/null
-fi
-/usr/bin/hdiutil convert "$rw" -format UDZO -imagekey zlib-level="$zlib_level" -o "$dest" >/dev/null
+dmg_detach "$mount"
+dmg_convert_udzo "$rw" "$dest" "$zlib_level"
 if ! "$root/check-release-dmg.sh" "$dest"; then
   rm -f "$dest"
   exit 1

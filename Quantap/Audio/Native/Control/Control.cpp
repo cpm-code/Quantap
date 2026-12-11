@@ -29,14 +29,19 @@ int32_t postPayload(QuantapControl* control, int32_t kind, uint64_t token, const
     if (control == nullptr) {
         return 0;
     }
-    QuantapControlCommand command{.kind = kind, .token = token};
+    QuantapControlCommand command{};
+    command.kind = kind;
+    command.token = token;
     static_assert(sizeof(Payload) <= sizeof(command.payload), "payload fits command");
     std::memcpy(command.payload, &payload, sizeof(Payload));
     return control->loop.post(command) ? 1 : 0;
 }
 
 int32_t postToken(QuantapControl* control, int32_t kind, uint64_t token) {
-    return postI32(control, QuantapControlCommand{.kind = kind, .token = token});
+    QuantapControlCommand command{};
+    command.kind = kind;
+    command.token = token;
+    return postI32(control, command);
 }
 
 } // namespace
@@ -149,7 +154,8 @@ int32_t quantap_control_post_session(
     if (control == nullptr || payload == nullptr) {
         return 0;
     }
-    QuantapControlCommand command{.kind = quantapControlCommandSession};
+    QuantapControlCommand command{};
+    command.kind = quantapControlCommandSession;
     static_assert(sizeof(*payload) <= sizeof(command.payload), "session payload fits");
     std::memcpy(command.payload, static_cast<const void*>(payload), sizeof(*payload));
     quantap::sourcesink::armStart(control, *payload);

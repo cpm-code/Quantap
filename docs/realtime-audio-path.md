@@ -23,11 +23,13 @@ File and OSLog formatting stay on the utility probe drain (`QuantapRTLogDrainDoo
 |------|------|
 | TAP pack | `quantap_prefer_ftz_daz` then `quantap_prefer_soft_rt` at thread start |
 | Fanout feeder | `quantap_prefer_feeder` at thread start |
-| DSP / FIR | `quantap_prefer_path_worker` / `_refresh` |
+| DSP / FIR / overlap | `quantap_prefer_path_worker` / `_refresh` (`USER_INTERACTIVE` + FTZ/DAZ) |
 | HAL control, Local DAC engine, TAP format listener | none (GCD queues are no longer pinned) |
 | Control loop / Capture HAL worker | `quantap_prefer_soft_rt` at thread start (soft / preemptible; **not** feeder-band `prefer_path_worker`) |
 
-Soft RT is a preemptible time-constraint with a 50 ms period for threads that block between wakes (TAP pack, control, capture). The kernel floors computation at half the period, so that period is a long slice and must not be used by a thread that runs without blocking. DSP, FIR, the overlap feeders, and fanout use the feeder pin: a 1 ms period, whose stored slice is 0.5 ms, under a 4096-frame cycle at 705.6 kHz (5.8 ms) and 768 kHz (5.3 ms). A 10 ms feeder period is stored as a 5 ms slice and makes the DAC IO work loop skip a cycle while the egress ring still has a full read. Soft RT must never pin Main and never enable sticky FTZ. Spectrum / HTTP / health / Music stay off both pins.
+Soft RT is a preemptible time-constraint with a 50 ms period for threads that block between wakes (TAP pack, control, capture). The kernel floors computation at half the period, so that period is a long slice and must not be used by a thread that runs without blocking. Fanout uses the feeder pin: a 1 ms period, whose stored slice is 0.5 ms, under a 4096-frame cycle at 705.6 kHz (5.8 ms) and 768 kHz (5.3 ms). DSP, FIR, and the overlap feeders intentionally run at `QOS_CLASS_USER_INTERACTIVE` (standard policy + FTZ/DAZ) rather than `THREAD_TIME_CONSTRAINT_POLICY`, because 15–25 ms compute bursts at `pri = 97` (1 ms EDF) starve `coreaudiod`'s `5.8 ms` DAC IO thread and cause `DAC_Overload` misses (verified via System Trace). Soft RT must never pin Main and never enable sticky FTZ. Spectrum / HTTP / health / Music stay off both pins.
+
+The four DSP stereo-overlap stages (`QuantapOverlapFeeder.hpp`: `DSPToneEQSOSOverlap`, `DSPToneGraphicFFTOverlap`, `HPSSOverlap`, `TruePeakLimiterCascade`) intentionally call `feeder.wait()` on the dedicated DSP worker thread—never on CoreAudio IOProcs—to parallelize L/R across two cores. Keep this overlap intact and do not serialize it during RT-contract cleanups.
 
 Stderr logs `Quantap feeder realtime on|off` from the pin helper (kernel policy stuck vs applied) — useful when validating, not a Settings mirror.
 

@@ -2,6 +2,7 @@
 #include "AudioTimingDoor.h"
 #include "HALPropertyDoor.h"
 #include "LivePipelineDoor.h"
+#include "QuantapRTLog.h"
 #include "TapPathHandoff.h"
 
 #include <CoreAudio/AudioHardware.h>
@@ -10,8 +11,17 @@
 #include "SerialQueueSources.hpp"
 
 #include <dispatch/dispatch.h>
+#include <os/log.h>
+#include <os/signpost.h>
 
 namespace {
+
+const os_log_t gSignpostLog = []() {
+    os_log_t log = os_log_create("com.quantap.audio", OS_LOG_CATEGORY_POINTS_OF_INTEREST);
+    // Warm up libsystem_trace's preference watcher off-RT so os_signpost_enabled never allocates on audio threads.
+    (void)os_signpost_enabled(log);
+    return log;
+}();
 
 std::atomic<int> gFIRFrames{-1};
 std::atomic<int> gFIRMultiplier{1};
@@ -170,21 +180,89 @@ double quantap_timing_device_safety_ms(double dacHz) {
     return ((double)safety / dacHz) * 1000.0;
 }
 
+void quantap_signpost_tap_begin(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_IOProc");
+    }
+}
+
+void quantap_signpost_tap_end(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_IOProc");
+    }
+}
+
+void quantap_signpost_dsp_begin(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DSP_Block");
+    }
+}
+
+void quantap_signpost_dsp_end(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DSP_Block");
+    }
+}
+
+void quantap_signpost_dac_begin(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Render");
+    }
+}
+
+void quantap_signpost_dac_end(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Render");
+    }
+}
+
+void quantap_signpost_event_underrun(void) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        os_signpost_event_emit(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Underrun");
+    }
+}
+
+void quantap_signpost_event_overload(int tap) QUANTAP_RT {
+    if (os_signpost_enabled(gSignpostLog)) {
+        if (tap != 0) {
+            os_signpost_event_emit(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_Overload");
+        } else {
+            os_signpost_event_emit(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Overload");
+        }
+    }
+}
+
 void quantap_timing_note_skip(int tap) QUANTAP_RT {
     (tap != 0 ? gTapOverloads : gDACOverloads).fetch_add(1, std::memory_order_relaxed);
+    quantap_signpost_event_overload(tap);
 }
 
 void quantap_timing_note_underrun(void) QUANTAP_RT {
     gRenderUnderruns.fetch_add(1, std::memory_order_relaxed);
+    quantap_signpost_event_underrun();
 }
 
 void quantap_timing_health_event(uint32_t selector, int tap) {
     if (selector == kAudioDeviceProcessorOverload) {
         quantap_timing_note_skip(tap);
+        const uint64_t count =
+            (tap != 0 ? gTapOverloads : gDACOverloads).load(std::memory_order_relaxed);
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            tap != 0 ? quantapLogComponentSource : quantapLogComponentDAC,
+            "%s overload count=%llu",
+            tap != 0 ? "tap" : "dac",
+            (unsigned long long)count);
         return;
     }
     if (selector == kAudioDevicePropertyIOStoppedAbnormally) {
-        gAbnormalStops.fetch_add(1, std::memory_order_relaxed);
+        const uint64_t count = gAbnormalStops.fetch_add(1, std::memory_order_relaxed) + 1;
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            tap != 0 ? quantapLogComponentSource : quantapLogComponentDAC,
+            "%s io stopped abnormally count=%llu",
+            tap != 0 ? "tap" : "dac",
+            (unsigned long long)count);
     }
 }
 

@@ -16,11 +16,8 @@
 
 namespace {
 
-int vuTicks = 0;
-int spectrumTicks = 0;
-
-void vuTick(void*) { vuTicks += 1; }
-void spectrumTick(void*) { spectrumTicks += 1; }
+void vuTick(void*) {}
+void spectrumTick(void*) {}
 
 void testCadenceAndLabels() {
     QUANTAP_NATIVE_EXPECT(

@@ -9,6 +9,7 @@ final class LiveHopMeterNSView: NSView {
             guard hop != oldValue else { return }
             column.chrome.title = hop.title
             column.needsDisplay = true
+            setAccessibilityLabel("\(hop.title) level meter")
         }
     }
 
@@ -57,6 +58,15 @@ final class LiveHopMeterNSView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         dotOnly ? nil : super.hitTest(point)
+    }
+
+    override func accessibilityValue() -> Any? {
+        guard VUMeterGPUMesh.meterIsAudible(chL.level) || VUMeterGPUMesh.meterIsAudible(chR.level) else {
+            return "Silent"
+        }
+        let leftDb = LevelMeterScale.label(LevelMeterScale.db(from: chL.level))
+        let rightDb = LevelMeterScale.label(LevelMeterScale.db(from: chR.level))
+        return "Left \(leftDb) dBFS, right \(rightDb) dBFS"
     }
 
     override init(frame frameRect: NSRect) {

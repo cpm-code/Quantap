@@ -4,6 +4,8 @@
 #include "DSPToneEQInternal.hpp"
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
+#include <arm_neon.h>
+#include <cmath>
 #include <cstring>
 
 // Right-channel parametric EQ feeder (L runs on caller, R on worker; falls back to caller if missing/busy/aliased).
@@ -346,34 +348,57 @@ extern "C" void quantap_tone_graphic_make(
 
 namespace {
 
-/// Ping-pong `A` <-> `C` (`frames + 2` each) through `vDSP_deq22D`.
-inline void deq22ChannelPingPong(
+constexpr int kSOSTileFrames = 128;
+
+inline bool sosApart(const double* a, int lenA, const double* b, int lenB) {
+    return (a + lenA <= b) || (b + lenB <= a);
+}
+
+inline void sosStereoTiledNeon(
     const double* coeffs,
     int nSections,
-    double* state,
-    double* x,
-    int frames,
-    double* A,
-    double* C) {
-    std::memcpy(A + 2, x, static_cast<size_t>(frames) * sizeof(double));
-    for (int s = 0; s < nSections; ++s) {
-        double* inBuf = (s & 1) == 0 ? A : C;
-        double* outBuf = (s & 1) == 0 ? C : A;
-        double* st = state + s * 4;
-        const double* c = coeffs + s * 5;
-        // [0]=x[-2]/y[-2], [1]=x[-1]/y[-1].
-        inBuf[0] = st[0];
-        inBuf[1] = st[1];
-        outBuf[0] = st[2];
-        outBuf[1] = st[3];
-        vDSP_deq22D(inBuf, 1, c, outBuf, 1, static_cast<vDSP_Length>(frames));
-        st[0] = inBuf[frames];
-        st[1] = inBuf[frames + 1];
-        st[2] = outBuf[frames];
-        st[3] = outBuf[frames + 1];
+    double* stateL,
+    double* stateR,
+    double* left,
+    double* right,
+    int frames) {
+    for (int offset = 0; offset < frames; offset += kSOSTileFrames) {
+        const int n = std::min(kSOSTileFrames, frames - offset);
+        double* pxL = left + offset;
+        double* pxR = right + offset;
+        for (int s = 0; s < nSections; ++s) {
+            const double* c = coeffs + s * 5;
+            const double b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
+            double* stL = stateL + s * 4;
+            double* stR = stateR + s * 4;
+            float64x2_t x2 = {stL[0], stR[0]};
+            float64x2_t x1 = {stL[1], stR[1]};
+            float64x2_t y2 = {stL[2], stR[2]};
+            float64x2_t y1 = {stL[3], stR[3]};
+            for (int i = 0; i < n; ++i) {
+                const float64x2_t x0 = {pxL[i], pxR[i]};
+                float64x2_t y0 = vmulq_n_f64(x0, b0);
+                y0 = vfmaq_n_f64(y0, x1, b1);
+                y0 = vfmaq_n_f64(y0, x2, b2);
+                y0 = vfmsq_n_f64(y0, y1, a1);
+                y0 = vfmsq_n_f64(y0, y2, a2);
+                x2 = x1;
+                x1 = x0;
+                y2 = y1;
+                y1 = y0;
+                pxL[i] = vgetq_lane_f64(y0, 0);
+                pxR[i] = vgetq_lane_f64(y0, 1);
+            }
+            stL[0] = vgetq_lane_f64(x2, 0);
+            stL[1] = vgetq_lane_f64(x1, 0);
+            stL[2] = vgetq_lane_f64(y2, 0);
+            stL[3] = vgetq_lane_f64(y1, 0);
+            stR[0] = vgetq_lane_f64(x2, 1);
+            stR[1] = vgetq_lane_f64(x1, 1);
+            stR[2] = vgetq_lane_f64(y2, 1);
+            stR[3] = vgetq_lane_f64(y1, 1);
+        }
     }
-    const double* result = (nSections & 1) != 0 ? C : A;
-    std::memcpy(x, result + 2, static_cast<size_t>(frames) * sizeof(double));
 }
 
 } // namespace
@@ -385,17 +410,32 @@ void sosChannel(
     double* x,
     int frames) {
     if (coeffs == nullptr || state == nullptr || x == nullptr || nSections <= 0 || frames <= 0) return;
-    // Stack-chunked to avoid heap allocation on process path; each call owns A/C for concurrent L/R.
-    constexpr int kStackFrames = 8192;
-    double stackA[kStackFrames + 2];
-    double stackC[kStackFrames + 2];
-    int offset = 0;
-    int remaining = frames;
-    while (remaining > 0) {
-        const int chunk = remaining > kStackFrames ? kStackFrames : remaining;
-        deq22ChannelPingPong(coeffs, nSections, state, x + offset, chunk, stackA, stackC);
-        offset += chunk;
-        remaining -= chunk;
+    for (int offset = 0; offset < frames; offset += kSOSTileFrames) {
+        const int n = std::min(kSOSTileFrames, frames - offset);
+        double* px = x + offset;
+        for (int s = 0; s < nSections; ++s) {
+            const double* c = coeffs + s * 5;
+            const double b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
+            double* st = state + s * 4;
+            double x2 = st[0], x1 = st[1], y2 = st[2], y1 = st[3];
+            for (int i = 0; i < n; ++i) {
+                const double x0 = px[i];
+                double y0 = b0 * x0;
+                y0 = std::fma(x1, b1, y0);
+                y0 = std::fma(x2, b2, y0);
+                y0 = std::fma(-y1, a1, y0);
+                y0 = std::fma(-y2, a2, y0);
+                x2 = x1;
+                x1 = x0;
+                y2 = y1;
+                y1 = y0;
+                px[i] = y0;
+            }
+            st[0] = x2;
+            st[1] = x1;
+            st[2] = y2;
+            st[3] = y1;
+        }
     }
 }
 
@@ -413,7 +453,11 @@ void quantap_dsp_tone_eq_process_sos(
     if (nSections <= 0 || frames <= 0) {
         return;
     }
-    // Serial: warm feed calls this and must not wait.
+    if (sosApart(left, frames, right, frames) && sosApart(stateL, nSections * 4, stateR, nSections * 4)) {
+        sosStereoTiledNeon(coeffs, nSections, stateL, stateR, left, right, frames);
+        return;
+    }
+    // Serial fallback when buffers overlap.
     sosChannel(coeffs, nSections, stateL, left, frames);
     sosChannel(coeffs, nSections, stateR, right, frames);
 }

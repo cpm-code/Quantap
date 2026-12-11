@@ -134,11 +134,6 @@ int32_t restoreAtLaunch(control::HALPort& hal, const char* path) {
 
 } // namespace quantap::output_restore
 
-extern "C" int32_t quantap_output_restore_note(const char* path, uint32_t selector, uint32_t saved, uint32_t routed) {
-    quantap::control::CoreAudioHALPort hal;
-    return quantap::output_restore::note(hal, path, selector, saved, routed);
-}
-
 extern "C" void quantap_output_restore_clear(const char* path) {
     if (path != nullptr) std::remove(path);
 }

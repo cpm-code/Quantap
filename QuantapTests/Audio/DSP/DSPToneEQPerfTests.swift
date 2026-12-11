@@ -1,16 +1,16 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// PEQ SOS / GraphicEQ timings. Bit-identity goldens live in `DSPParametricEQTests`.
 ///
 /// Debug is Swift `-Onone` / C++ `-O3` (file COMPILER_FLAGS). Release is `-O`.
 /// One Source-rate DSP block at 176.4 kHz is 4096 frames ≈ 23.2 ms.
-final class DSPToneEQPerfTests: XCTestCase {
+struct DSPToneEQPerfTests {
     private let frames = DSPLive.blockFrames
     private let taps = DSPToneGraphicKernel.tapCount
     private let repeats = 8
 
-    func testGraphicScalarVsAccelerateIsFaster() {
+    @Test func graphicScalarVsAccelerateIsFaster() {
         var ir = [Double](repeating: 0, count: taps)
         ir[0] = 1
         for i in 1..<taps {
@@ -22,7 +22,7 @@ final class DSPToneEQPerfTests: XCTestCase {
         }
 
         let graphic = ir.withUnsafeBufferPointer { quantap_dsp_tone_graphic_fft_create($0.baseAddress!, Int32(taps), Int32(frames)) }
-        XCTAssertNotNil(graphic)
+        #expect(graphic != nil)
         defer { quantap_dsp_tone_graphic_fft_destroy(graphic) }
 
         var scalarSink = 0.0
@@ -107,7 +107,7 @@ final class DSPToneEQPerfTests: XCTestCase {
             fftSink += l[20]
         }
         // Timing sink must stay finite; bit-identity is DSPParametricEQTests.
-        XCTAssertTrue(scalarSink.isFinite && convSink.isFinite && fftSink.isFinite)
+        #expect(scalarSink.isFinite && convSink.isFinite && fftSink.isFinite)
 
         #if DEBUG
         let opt = "Debug -Onone Swift / -O3 C++"
@@ -121,24 +121,16 @@ final class DSPToneEQPerfTests: XCTestCase {
         )
         // Debug IO is Swift -Onone; C++ -O3 + Accelerate must win there.
         #if DEBUG
-        XCTAssertLessThan(convNs, scalarNs)
+        #expect(convNs < scalarNs)
         #endif
         // 8.4 M MACs per channel per block against two 8192-point real FFTs
         // and a 4096-bin complex multiply: the live engine must beat convD
         // at any optimisation level.
-        XCTAssertLessThan(fftNs, convNs, "FFT overlap-add is the live GraphicEQ because it is cheaper")
+        #expect(fftNs < convNs, "FFT overlap-add is the live GraphicEQ because it is cheaper")
         let convMs = Double(convNs) / Double(repeats) / 1_000_000
         let fftMs = Double(fftNs) / Double(repeats) / 1_000_000
-        XCTAssertLessThan(
-            convMs,
-            DSPLive.blockBudgetNs(tapRate: 176_400) / 1_000_000,
-            "GraphicEQ fallback alone must fit in a 176.4 kHz Source block"
-        )
-        XCTAssertLessThan(
-            fftMs,
-            DSPLive.blockBudgetNs(tapRate: 176_400) / 1_000_000 / 4,
-            "live GraphicEQ must leave the block to the interpolator"
-        )
+        #expect(convMs < DSPLive.blockBudgetNs(tapRate: 176_400) / 1_000_000, "GraphicEQ fallback alone must fit in a 176.4 kHz Source block")
+        #expect(fftMs < DSPLive.blockBudgetNs(tapRate: 176_400) / 1_000_000 / 4, "live GraphicEQ must leave the block to the interpolator")
     }
 
     private func time(repeat n: Int, _ body: () -> Void) -> UInt64 {

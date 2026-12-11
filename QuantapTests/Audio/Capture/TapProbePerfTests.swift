@@ -1,25 +1,25 @@
 @testable import Quantap
 import simd
-import XCTest
+import Testing
 
 /// Local kernel timings for TAP ingest at 24-bit / 44.1 kHz.
 /// Does not change verdicts: each A/B pair asserts bit-identical output first.
 ///
 /// One HAL buffer ≈ 512 frames. 86 callbacks ≈ 1 s of audio.
-final class TapProbePerfTests: XCTestCase {
+struct TapProbePerfTests {
     let frames = 512
     let callbacks = 86
 
-    func testLSBDictionaryVsBinPointerIsIdenticalThenFaster() {
+    @Test func lSBDictionaryVsBinPointerIsIdenticalThenFaster() {
         try? FileManager.default.removeItem(atPath: "/tmp/tap-probe-perf.txt")
         let count = frames * 2
         let fixed = materialFixed(count: count)
         let dict = lsbViaDictionary(fixed)
         let bins = lsbViaBins(fixed)
-        XCTAssertEqual(dict.zeros, bins.zeros)
-        XCTAssertEqual(dict.material, bins.material)
-        XCTAssertEqual(dict.considered, bins.considered)
-        XCTAssertEqual(dict.hist, bins.hist)
+        #expect(dict.zeros == bins.zeros)
+        #expect(dict.material == bins.material)
+        #expect(dict.considered == bins.considered)
+        #expect(dict.hist == bins.hist)
 
         let dictNs = time(repeat: callbacks) { _ = lsbViaDictionary(fixed) }
         let binsNs = time(repeat: callbacks) { _ = lsbViaBins(fixed) }
@@ -29,11 +29,11 @@ final class TapProbePerfTests: XCTestCase {
             nanos: [dictNs, binsNs]
         )
         #if DEBUG
-        XCTAssertLessThan(binsNs, dictNs)
+        #expect(binsNs < dictNs)
         #endif
     }
 
-    func testPackByteStoreVsWiderStoresIsIdentical() {
+    @Test func packByteStoreVsWiderStoresIsIdentical() {
         let count = frames
         var left = [Int32](repeating: 0, count: count)
         var right = [Int32](repeating: 0, count: count)
@@ -48,8 +48,8 @@ final class TapProbePerfTests: XCTestCase {
         packBytes(left: left, right: right, frames: count, out: &a)
         packUInt64(left: left, right: right, frames: count, out: &b)
         packU32U16(left: left, right: right, frames: count, out: &c)
-        XCTAssertEqual(a, b)
-        XCTAssertEqual(a, c)
+        #expect(a == b)
+        #expect(a == c)
 
         let byteNs = time(repeat: callbacks) {
             packBytes(left: left, right: right, frames: count, out: &a)
@@ -67,7 +67,7 @@ final class TapProbePerfTests: XCTestCase {
         )
     }
 
-    func testZipStereoInt16ScalarVsSIMD8IsIdentical() {
+    @Test func zipStereoInt16ScalarVsSIMD8IsIdentical() {
         let count = frames
         var left = [Int16](repeating: 0, count: count)
         var right = [Int16](repeating: 0, count: count)
@@ -79,7 +79,7 @@ final class TapProbePerfTests: XCTestCase {
         var b = [UInt8](repeating: 0, count: count * 4)
         zipScalar(left: left, right: right, frames: count, out: &a)
         zipSIMD8(left: left, right: right, frames: count, out: &b)
-        XCTAssertEqual(a, b)
+        #expect(a == b)
 
         let scalarNs = time(repeat: callbacks) {
             zipScalar(left: left, right: right, frames: count, out: &a)
@@ -90,7 +90,7 @@ final class TapProbePerfTests: XCTestCase {
         report("zipStereoInt16 512 frames (1s)", names: ["scalar UInt32", "SIMD8"], nanos: [scalarNs, simdNs])
     }
 
-    func testPack16in32ScalarVsSIMD8IsIdentical() {
+    @Test func pack16in32ScalarVsSIMD8IsIdentical() {
         let count = frames
         var left = [Int16](repeating: 0, count: count)
         var right = [Int16](repeating: 0, count: count)
@@ -102,7 +102,7 @@ final class TapProbePerfTests: XCTestCase {
         var b = [UInt8](repeating: 0, count: count * 8)
         pack16in32Scalar(left: left, right: right, frames: count, out: &a)
         pack16in32SIMD8(left: left, right: right, frames: count, out: &b)
-        XCTAssertEqual(a, b)
+        #expect(a == b)
 
         let scalarNs = time(repeat: callbacks) {
             pack16in32Scalar(left: left, right: right, frames: count, out: &a)
@@ -114,7 +114,7 @@ final class TapProbePerfTests: XCTestCase {
     }
 
     /// Exact-16 → int24 place: SIMD8 widen+<<8 must match scalar 6-byte layout.
-    func testPack16in24ScalarVsSIMD8IsIdentical() {
+    @Test func pack16in24ScalarVsSIMD8IsIdentical() {
         let count = frames
         var left = [Int16](repeating: 0, count: count)
         var right = [Int16](repeating: 0, count: count)
@@ -126,7 +126,7 @@ final class TapProbePerfTests: XCTestCase {
         var b = [UInt8](repeating: 0, count: count * 6)
         pack16in24Scalar(left: left, right: right, frames: count, out: &a)
         pack16in24SIMD8(left: left, right: right, frames: count, out: &b)
-        XCTAssertEqual(a, b)
+        #expect(a == b)
 
         let scalarNs = time(repeat: callbacks) {
             pack16in24Scalar(left: left, right: right, frames: count, out: &a)
@@ -138,7 +138,7 @@ final class TapProbePerfTests: XCTestCase {
     }
 
     /// Exact-24 → int24 place: SIMD8 mask+6-byte must match scalar layout.
-    func testPackInt24ScalarVsSIMD8IsIdentical() {
+    @Test func packInt24ScalarVsSIMD8IsIdentical() {
         let count = frames
         var left = [Int32](repeating: 0, count: count)
         var right = [Int32](repeating: 0, count: count)
@@ -150,7 +150,7 @@ final class TapProbePerfTests: XCTestCase {
         var b = [UInt8](repeating: 0, count: count * 6)
         packInt24Scalar(left: left, right: right, frames: count, out: &a)
         packInt24SIMD8(left: left, right: right, frames: count, out: &b)
-        XCTAssertEqual(a, b)
+        #expect(a == b)
 
         let scalarNs = time(repeat: callbacks) {
             packInt24Scalar(left: left, right: right, frames: count, out: &a)
@@ -162,7 +162,7 @@ final class TapProbePerfTests: XCTestCase {
     }
 
     /// Exact-24 → int32 place: SIMD8 <<8 vst2 must match scalar.
-    func testPackInt32ShiftScalarVsSIMD8IsIdentical() {
+    @Test func packInt32ShiftScalarVsSIMD8IsIdentical() {
         let count = frames
         var left = [Int32](repeating: 0, count: count)
         var right = [Int32](repeating: 0, count: count)
@@ -175,8 +175,8 @@ final class TapProbePerfTests: XCTestCase {
         packInt32ShiftScalar(left: left, right: right, frames: count, out: &a)
         packInt32ShiftSIMD8(left: left, right: right, frames: count, out: &b)
         let live = TapProbeFixtures.packInt32Shift(left: left, right: right)
-        XCTAssertEqual(a, live)
-        XCTAssertEqual(b, live)
+        #expect(a == live)
+        #expect(b == live)
 
         let scalarNs = time(repeat: callbacks) {
             packInt32ShiftScalar(left: left, right: right, frames: count, out: &a)
@@ -187,7 +187,7 @@ final class TapProbePerfTests: XCTestCase {
         report("packInt32Shift 512 frames (1s)", names: ["scalar <<8", "SIMD8"], nanos: [scalarNs, simdNs])
     }
 
-    func testPackPointee4Plus2MatchesByteStores() {
+    @Test func packPointee4Plus2MatchesByteStores() {
         let count = frames
         var left = [Int32](repeating: 0, count: count)
         var right = [Int32](repeating: 0, count: count)
@@ -199,7 +199,7 @@ final class TapProbePerfTests: XCTestCase {
         var b = [UInt8](repeating: 0, count: count * 6)
         packBytes(left: left, right: right, frames: count, out: &a)
         packPointee4Plus2(left: left, right: right, frames: count, out: &b)
-        XCTAssertEqual(a, b)
+        #expect(a == b)
 
         let byteNs = time(repeat: callbacks) {
             packBytes(left: left, right: right, frames: count, out: &a)
@@ -210,7 +210,7 @@ final class TapProbePerfTests: XCTestCase {
         report("packStereoInt24 pointee 4+2 (1s)", names: ["6 byte stores", "pointee UInt32+UInt16"], nanos: [byteNs, pointeeNs])
     }
 
-    func testExpandByteVsU32U16IsIdentical() {
+    @Test func expandByteVsU32U16IsIdentical() {
         let count = frames
         var left = [Int32](repeating: 0, count: count)
         var right = [Int32](repeating: 0, count: count)
@@ -227,10 +227,10 @@ final class TapProbePerfTests: XCTestCase {
         var bR = [Int32](repeating: 0, count: count)
         expandInt24(packed, frames: count, left: &aL, right: &aR)
         expandInt24U32U16(packed, frames: count, left: &bL, right: &bR)
-        XCTAssertEqual(aL, bL)
-        XCTAssertEqual(aR, bR)
-        XCTAssertEqual(aL, left)
-        XCTAssertEqual(aR, right)
+        #expect(aL == bL)
+        #expect(aR == bR)
+        #expect(aL == left)
+        #expect(aR == right)
 
         let byteNs = time(repeat: callbacks) {
             expandInt24(packed, frames: count, left: &aL, right: &aR)
@@ -241,7 +241,7 @@ final class TapProbePerfTests: XCTestCase {
         report("expandInt24 512 frames (1s)", names: ["6 byte loads", "UInt32+UInt16"], nanos: [byteNs, wideNs])
     }
 
-    func testProbeAndConvertCostPerSecondOfAudio() {
+    @Test func probeAndConvertCostPerSecondOfAudio() {
         let n = frames * 2
         var interleaved = [Float](repeating: 0, count: n)
         for i in 0..<frames {

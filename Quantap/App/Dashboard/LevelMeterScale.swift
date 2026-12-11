@@ -118,9 +118,13 @@ enum LevelMeterZoom {
 
     static let didChange = Notification.Name("quantap.levelMeter.zoom")
     static var span: LevelMeterZoomSpan = .full
+    private static var cachedScale: ResolvedScale?
 
     static var resolved: ResolvedScale {
         let preset = LevelMeterPresetChoice.preset
+        if let cached = cachedScale, cached.preset == preset, cached.span == span {
+            return cached
+        }
         let window = LevelMeterScale.display(preset, span: span)
         let sorted = window.marks.filter { window.labelled.contains($0) }.sorted()
         var order: [Double] = []
@@ -138,7 +142,7 @@ enum LevelMeterZoom {
             }
             widths[mark] = ceil(measured) + 2
         }
-        return ResolvedScale(
+        let result = ResolvedScale(
             preset: preset,
             span: span,
             window: window,
@@ -146,16 +150,21 @@ enum LevelMeterZoom {
             drawOrder: order,
             tickWidths: widths
         )
+        cachedScale = result
+        return result
     }
 
     static var window: LevelMeterScale.Window {
         resolved.window
     }
 
-    static func invalidateCache() {}
+    static func invalidateCache() {
+        cachedScale = nil
+    }
 
     static func select(_ span: LevelMeterZoomSpan) {
         self.span = self.span == span ? .full : span
+        cachedScale = nil
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 }

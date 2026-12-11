@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import QuantapCore
 
 @MainActor
 @Observable

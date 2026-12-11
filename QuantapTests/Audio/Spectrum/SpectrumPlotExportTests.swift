@@ -1,26 +1,26 @@
 import AppKit
 @testable import Quantap
-import XCTest
+import Testing
 
 /// PNG export captures Metal traces (not the old CPU painter) and still includes the Core Graphics chrome.
 @MainActor
-final class SpectrumPlotExportTests: XCTestCase {
-    func testExportIncludesMetalTracesAndChrome() throws {
+struct SpectrumPlotExportTests {
+    @Test func exportIncludesMetalTracesAndChrome() throws {
         let store = Self.publishedStore()
         var mode = SpectrumMode.default
         mode.legend = SpectrumLegend(hidden: Set(SpectrumLegendItem.allCases.filter { $0 != .tap }))
 
-        let withTraces = try XCTUnwrap(
+        let withTraces = try #require(
             SpectrumPlotNSView.exportPNG(store: store, mode: mode, kernel: .off),
             "Metal capture must succeed; a failure must not write a traces-less PNG"
         )
         let scale = Self.scale(withTraces)
-        XCTAssertEqual(withTraces.pixelsWide, Int((SpectrumPlotNSView.exportWidth * scale).rounded()))
-        XCTAssertEqual(withTraces.pixelsHigh, Int((SpectrumPlotPaint.spectrumTallHeight * scale).rounded()))
+        #expect(withTraces.pixelsWide == Int((SpectrumPlotNSView.exportWidth * scale).rounded()))
+        #expect(withTraces.pixelsHigh == Int((SpectrumPlotPaint.spectrumTallHeight * scale).rounded()))
 
         var hidden = mode
         hidden.legend = SpectrumLegend(hidden: Set(SpectrumLegendItem.allCases))
-        let chromeOnly = try XCTUnwrap(SpectrumPlotNSView.exportPNG(store: store, mode: hidden, kernel: .off))
+        let chromeOnly = try #require(SpectrumPlotNSView.exportPNG(store: store, mode: hidden, kernel: .off))
 
         let plot = Self.pixelRect(Self.plotRect, scale: scale)
         let plotRange = mode.displayRange(tapNyquist: 24_000, dspNyquist: 0)
@@ -29,15 +29,15 @@ final class SpectrumPlotExportTests: XCTestCase {
         let plotDelta = Self.count(in: plot, width: withTraces.pixelsWide, height: withTraces.pixelsHigh) { x, y in
             Self.manhattan(withRGBA, chromeRGBA, x: x, y: y, width: withTraces.pixelsWide) > 12
         }
-        XCTAssertGreaterThan(plotDelta, 800, "plot rect should show Metal traces over the chrome")
+        #expect(plotDelta > 800, "plot rect should show Metal traces over the chrome")
 
         let gutter = CGRect(x: 0, y: plot.minY, width: max(plot.minX, 0), height: plot.height)
         let gutterDelta = Self.count(in: gutter, width: withTraces.pixelsWide, height: withTraces.pixelsHigh) { x, y in
             Self.manhattan(withRGBA, chromeRGBA, x: x, y: y, width: withTraces.pixelsWide) > 12
         }
-        XCTAssertEqual(gutterDelta, 0, "traces stay inside the plot, not the gutter")
+        #expect(gutterDelta == 0, "traces stay inside the plot, not the gutter")
 
-        let traces = try XCTUnwrap(
+        let traces = try #require(
             SpectrumPlotMetalPresenter.capture(
                 SpectrumGPUPresent(
                     store: store,
@@ -80,35 +80,35 @@ final class SpectrumPlotExportTests: XCTestCase {
                 nearerSystem += 1
             }
         }
-        XCTAssertGreaterThan(nearGPU, nearerSystem)
-        XCTAssertGreaterThan(nearGPU, 200, "the Metal capture follows the GPU palette, not systemBlue")
+        #expect(nearGPU > nearerSystem)
+        #expect(nearGPU > 200, "the Metal capture follows the GPU palette, not systemBlue")
 
         let gutterMarks = Self.count(in: gutter, width: withTraces.pixelsWide, height: withTraces.pixelsHigh) { x, y in
             withRGBA[(y * withTraces.pixelsWide + x) * 4 + 3] > 10
         }
-        XCTAssertGreaterThan(gutterMarks, 40, "left gutter should still have scale ticks or labels")
+        #expect(gutterMarks > 40, "left gutter should still have scale ticks or labels")
 
         let labels = CGRect(x: plot.minX, y: plot.maxY, width: plot.width, height: CGFloat(withTraces.pixelsHigh) - plot.maxY)
         let labelMarks = Self.count(in: labels, width: withTraces.pixelsWide, height: withTraces.pixelsHigh) { x, y in
             withRGBA[(y * withTraces.pixelsWide + x) * 4 + 3] > 10
         }
-        XCTAssertGreaterThan(labelMarks, 40, "frequency labels should still sit under the plot")
+        #expect(labelMarks > 40, "frequency labels should still sit under the plot")
     }
 
-    func testSilentExportKeepsChromeAndSucceeds() throws {
+    @Test func silentExportKeepsChromeAndSucceeds() throws {
         let store = SpectrumStore()
-        let image = try XCTUnwrap(
+        let image = try #require(
             SpectrumPlotNSView.exportPNG(store: store, mode: .default, kernel: .off)
         )
         let scale = Self.scale(image)
-        XCTAssertEqual(image.pixelsWide, Int((SpectrumPlotNSView.exportWidth * scale).rounded()))
-        XCTAssertEqual(image.pixelsHigh, Int((SpectrumPlotPaint.spectrumTallHeight * scale).rounded()))
+        #expect(image.pixelsWide == Int((SpectrumPlotNSView.exportWidth * scale).rounded()))
+        #expect(image.pixelsHigh == Int((SpectrumPlotPaint.spectrumTallHeight * scale).rounded()))
         let rgba = Self.rgba(image)
         let plot = Self.pixelRect(Self.plotRect, scale: scale)
         let filled = Self.count(in: plot, width: image.pixelsWide, height: image.pixelsHigh) { x, y in
             rgba[(y * image.pixelsWide + x) * 4 + 3] > 4
         }
-        XCTAssertGreaterThan(filled, 1_000, "the plot fill and grid are present even with no traces")
+        #expect(filled > 1_000, "the plot fill and grid are present even with no traces")
     }
 
     private static var plotRect: CGRect {
@@ -207,14 +207,11 @@ final class SpectrumPlotExportTests: XCTestCase {
         }
     }
 
-    func testAnalyserChromeMetricsCachedChipWidthsMatchMeasuredLabels() {
-        XCTAssertEqual(
-            AnalyserChromeMetrics.channelChipWidth,
-            AnalyserChromeMetrics.textWidth(
-                SpectrumChannel.allCases.map(\.pickerLabel),
-                fontSize: AnalyserChromeMetrics.chipFontSize
-            )
-        )
+    @Test func analyserChromeMetricsCachedChipWidthsMatchMeasuredLabels() {
+        #expect(AnalyserChromeMetrics.channelChipWidth == AnalyserChromeMetrics.textWidth(
+            SpectrumChannel.allCases.map(\.pickerLabel),
+            fontSize: AnalyserChromeMetrics.chipFontSize
+        ))
         for item in SpectrumLegendItem.allCases {
             let expected = AnalyserChromeMetrics.textWidth(
                 item == .peak
@@ -222,7 +219,7 @@ final class SpectrumPlotExportTests: XCTestCase {
                     : [item.pickerLabel],
                 fontSize: AnalyserChromeMetrics.chipFontSize
             )
-            XCTAssertEqual(AnalyserChromeMetrics.legendChipWidth(item), expected, "\(item)")
+            #expect(AnalyserChromeMetrics.legendChipWidth(item) == expected, "\(item)")
         }
     }
 }

@@ -355,7 +355,6 @@ constexpr double k441 = kPCMRate44100;
 constexpr double k48 = kPCMRate48000;
 constexpr double kEgress441 = 705600.0;
 constexpr double kEgress48 = 768000.0;
-constexpr uint64_t kSteadyNs = 1000 * kMs;
 // DAC open after remaining group delay (112 ms measured; 150 ms fails wiped fill).
 constexpr double kDACOpenSec = 0.15;
 

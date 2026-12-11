@@ -1,7 +1,6 @@
 import AppKit
 import CoreAudio
 import Observation
-import QuantapCore
 import QuartzCore
 import SwiftUI
 

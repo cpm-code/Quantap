@@ -1,13 +1,10 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension GridSessionTests {
-    func testLockedPlayingUserScrubHasNoGridSessionEvent() {
+    @Test func lockedPlayingUserScrubHasNoGridSessionEvent() {
         for event in GridSessionEvent.allCases {
-            XCTAssertFalse(
-                String(describing: event).lowercased().contains("scrub"),
-                "user mid-track scrub is not a GridSessionEvent — got \(event)"
-            )
+            #expect(!(String(describing: event).lowercased().contains("scrub")), "user mid-track scrub is not a GridSessionEvent — got \(event)")
         }
         for event in [
             GridSessionEvent.tapAlive,
@@ -17,94 +14,83 @@ extension GridSessionTests {
             .unpause,
         ] {
             let r = GridSession.step(.playing, event)
-            XCTAssertEqual(r.phase, .playing, "\(event) mid-track scrub class noop")
-            XCTAssertFalse(r.effects.contains(.rehunt), "\(event) must not rehunt on scrub class")
-            XCTAssertFalse(r.effects.contains(.repark), "\(event) must not repark on scrub class")
+            #expect(r.phase == .playing, "\(event) mid-track scrub class noop")
+            #expect(!(r.effects.contains(.rehunt)), "\(event) must not rehunt on scrub class")
+            #expect(!(r.effects.contains(.repark)), "\(event) must not repark on scrub class")
         }
     }
 
-    func testHandingOffIgnoresUserScrubClassEvents() {
+    @Test func handingOffIgnoresUserScrubClassEvents() {
         for event in [
             GridSessionEvent.tapAlive,
             .packLagRefuse,
             .coldStep,
         ] {
             let r = GridSession.step(.handingOff, event)
-            XCTAssertEqual(r.phase, .handingOff, "\(event) user scrub ignored during handoff")
-            XCTAssertFalse(r.effects.contains(.unmute), "\(event) must not unmute during handoff")
-            XCTAssertFalse(r.effects.contains(.rehunt), "\(event) rehunt illegal in handingOff")
+            #expect(r.phase == .handingOff, "\(event) user scrub ignored during handoff")
+            #expect(!(r.effects.contains(.unmute)), "\(event) must not unmute during handoff")
+            #expect(!(r.effects.contains(.rehunt)), "\(event) rehunt illegal in handingOff")
         }
     }
 
-    func testHuntingPhasePauseDistinctFromLockedPause() {
+    @Test func huntingPhasePauseDistinctFromLockedPause() {
         let huntPause = GridSession.step(.hunting, .pause)
-        XCTAssertEqual(huntPause.phase, .hunting, "hunt-phase pause stays hunting")
-        XCTAssertEqual(huntPause.playingMode, .proven, "hunt pause must not enter pauseHold")
-        XCTAssertTrue(huntPause.effects.contains(.wait))
-        XCTAssertFalse(huntPause.effects.contains(.hold))
+        #expect(huntPause.phase == .hunting, "hunt-phase pause stays hunting")
+        #expect(huntPause.playingMode == .proven, "hunt pause must not enter pauseHold")
+        #expect(huntPause.effects.contains(.wait))
+        #expect(!(huntPause.effects.contains(.hold)))
 
         let lockedPause = GridSession.step(.playing, .pause)
-        XCTAssertEqual(lockedPause.phase, .playing)
-        XCTAssertEqual(lockedPause.playingMode, .pauseHold, "locked pause enters pauseHold")
+        #expect(lockedPause.phase == .playing)
+        #expect(lockedPause.playingMode == .pauseHold, "locked pause enters pauseHold")
 
         let huntUnpause = GridSession.step(.hunting, .unpause)
-        XCTAssertEqual(huntUnpause.phase, .hunting)
-        XCTAssertEqual(huntUnpause.playingMode, .proven, "hunt unpause stays proven")
+        #expect(huntUnpause.phase == .hunting)
+        #expect(huntUnpause.playingMode == .proven, "hunt unpause stays proven")
     }
 
-    func testMayAdoptSeedOnlyProvenWithHistory() {
-        XCTAssertTrue(GridSession.mayAdoptSeed(mode: .proven, historyEnabled: true))
-        XCTAssertFalse(GridSession.mayAdoptSeed(mode: .proven, historyEnabled: false))
+    @Test func mayAdoptSeedOnlyProvenWithHistory() {
+        #expect(GridSession.mayAdoptSeed(mode: .proven, historyEnabled: true))
+        #expect(!(GridSession.mayAdoptSeed(mode: .proven, historyEnabled: false)))
         for mode in [GridPlayingMode.pauseHold] {
-            XCTAssertFalse(GridSession.mayAdoptSeed(mode: mode, historyEnabled: true), "\(mode) must not remember pause rates")
+            #expect(!(GridSession.mayAdoptSeed(mode: mode, historyEnabled: true)), "\(mode) must not remember pause rates")
         }
     }
 
-    func testShouldRehuntOnlyWhilePlaying() {
-        XCTAssertTrue(GridSession.mayRehunt(phase: .playing))
-        XCTAssertTrue(GridSession.mayRehunt(phase: .playing) && true, "pack≠lock may rehunt while playing")
-        XCTAssertFalse(GridSession.mayRehunt(phase: .handingOff), "handingOff rehunt illegal")
-        XCTAssertFalse(GridSession.mayRehunt(phase: .hunting), "rehunt only while playing")
+    @Test func shouldRehuntOnlyWhilePlaying() {
+        #expect(GridSession.mayRehunt(phase: .playing))
+        #expect(GridSession.mayRehunt(phase: .playing) && true, "pack≠lock may rehunt while playing")
+        #expect(!(GridSession.mayRehunt(phase: .handingOff)), "handingOff rehunt illegal")
+        #expect(!(GridSession.mayRehunt(phase: .hunting)), "rehunt only while playing")
     }
 
-    func testHoldCauseHandingOffVsPlaying() {
-        XCTAssertEqual(GridSession.holdCause(state: .handingOff), .mixHuntWait)
-        XCTAssertEqual(GridSession.holdCause(state: .playing), .none)
-        XCTAssertTrue(GridSession.mayProgressAfterLock(phase: .handingOff))
-        XCTAssertTrue(GridSession.mayProgressAfterLock(phase: .playing))
-        XCTAssertFalse(GridSession.holdsUntilLock(phase: .handingOff))
-        XCTAssertFalse(GridSession.holdsUntilLock(phase: .playing))
+    @Test func holdCauseHandingOffVsPlaying() {
+        #expect(GridSession.holdCause(state: .handingOff) == .mixHuntWait)
+        #expect(GridSession.holdCause(state: .playing) == .none)
+        #expect(GridSession.mayProgressAfterLock(phase: .handingOff))
+        #expect(GridSession.mayProgressAfterLock(phase: .playing))
+        #expect(!(GridSession.holdsUntilLock(phase: .handingOff)))
+        #expect(!(GridSession.holdsUntilLock(phase: .playing)))
     }
 
-    func testMayKeepLockAcrossHandingOffAndPlaying() {
+    @Test func mayKeepLockAcrossHandingOffAndPlaying() {
         for state in [GridMixHuntState.handingOff, .playing] {
-            XCTAssertTrue(
-                TrackRateRace.mayKeepLockAcrossTrack(
-                    huntState: state, lockedHz: StreamFormat.cdRate
-                ),
-                "\(state) matching DB seed keeps"
-            )
-            XCTAssertTrue(
-                TrackRateRace.mayKeepLockAcrossTrack(
-                    huntState: state, lockedHz: StreamFormat.cdRate
-                ),
-                "\(state) nil DB seed keeps — Music never announces rate"
-            )
-            XCTAssertTrue(
-                TrackRateRace.mayKeepLockAcrossTrack(
-                    huntState: state, lockedHz: StreamFormat.cdRate
-                ),
-                "\(state) lock-owned seed mismatch soft-keeps (Design B)"
-            )
+            #expect(TrackRateRace.mayKeepLockAcrossTrack(
+                huntState: state, lockedHz: StreamFormat.cdRate
+            ), "\(state) matching DB seed keeps")
+            #expect(TrackRateRace.mayKeepLockAcrossTrack(
+                huntState: state, lockedHz: StreamFormat.cdRate
+            ), "\(state) nil DB seed keeps — Music never announces rate")
+            #expect(TrackRateRace.mayKeepLockAcrossTrack(
+                huntState: state, lockedHz: StreamFormat.cdRate
+            ), "\(state) lock-owned seed mismatch soft-keeps (Design B)")
         }
-        XCTAssertFalse(
-            TrackRateRace.mayKeepLockAcrossTrack(
-                huntState: .hunting, lockedHz: StreamFormat.cdRate
-            )
-        )
+        #expect(!(TrackRateRace.mayKeepLockAcrossTrack(
+            huntState: .hunting, lockedHz: StreamFormat.cdRate
+        )))
     }
 
-    func testEveryEffectAppearsInAtLeastOneNormativeTransition() {
+    @Test func everyEffectAppearsInAtLeastOneNormativeTransition() {
         var seen = Set<GridSessionEffect>()
         let fixtures: [(GridSessionPhase, GridSessionEvent, GridSessionSensors)] = [
             (.idle, .tapAlive, GridSessionSensors()),
@@ -136,106 +122,100 @@ extension GridSessionTests {
             seen.formUnion(r.effects)
         }
         for effect in GridSessionEffect.allCases {
-            XCTAssertTrue(seen.contains(effect), "effect \(effect) never produced — hole in normative fixtures")
+            #expect(seen.contains(effect), "effect \(effect) never produced — hole in normative fixtures")
         }
     }
 
-    func testCadenceDutiesByPhase() {
-        XCTAssertEqual(GridSession.cadenceDuties(phase: .idle), [])
-        XCTAssertEqual(GridSession.cadenceDuties(phase: .hunting), [.proveGate, .packSafety])
-        XCTAssertEqual(GridSession.cadenceDuties(phase: .held), [.proveGate, .packSafety])
-        XCTAssertEqual(GridSession.cadenceDuties(phase: .handingOff), [.meterOnly])
-        XCTAssertEqual(GridSession.cadenceDuties(phase: .playing), [.meterOnly])
+    @Test func cadenceDutiesByPhase() {
+        #expect(GridSession.cadenceDuties(phase: .idle) == [])
+        #expect(GridSession.cadenceDuties(phase: .hunting) == [.proveGate, .packSafety])
+        #expect(GridSession.cadenceDuties(phase: .held) == [.proveGate, .packSafety])
+        #expect(GridSession.cadenceDuties(phase: .handingOff) == [.meterOnly])
+        #expect(GridSession.cadenceDuties(phase: .playing) == [.meterOnly])
     }
 
-    func testCadenceGatesProveOnlyWhileHuntingOrHeld() {
-        XCTAssertFalse(GridSession.cadenceGatesProve(phase: .idle))
-        XCTAssertTrue(GridSession.cadenceGatesProve(phase: .hunting))
-        XCTAssertTrue(GridSession.cadenceGatesProve(phase: .held))
-        XCTAssertFalse(GridSession.cadenceGatesProve(phase: .handingOff))
-        XCTAssertFalse(GridSession.cadenceGatesProve(phase: .playing))
+    @Test func cadenceGatesProveOnlyWhileHuntingOrHeld() {
+        #expect(!(GridSession.cadenceGatesProve(phase: .idle)))
+        #expect(GridSession.cadenceGatesProve(phase: .hunting))
+        #expect(GridSession.cadenceGatesProve(phase: .held))
+        #expect(!(GridSession.cadenceGatesProve(phase: .handingOff)))
+        #expect(!(GridSession.cadenceGatesProve(phase: .playing)))
     }
 
     /// Hunt/hop lag: dark Cadence pauses pack. Locked continuum must not.
-    func testCadencePausesPackOnlyOnHuntHopLag() {
-        XCTAssertTrue(
-            GridSession.cadencePausesPack(
-                phase: .hunting, cadenceAliveAtCandidate: false
-            ),
-            "hunt dark → pause pack (Mix/TAP hop lag)"
-        )
-        XCTAssertFalse(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: true))
-        XCTAssertTrue(GridSession.cadencePausesPack(phase: .held, cadenceAliveAtCandidate: false))
+    @Test func cadencePausesPackOnlyOnHuntHopLag() {
+        #expect(GridSession.cadencePausesPack(
+            phase: .hunting, cadenceAliveAtCandidate: false
+        ), "hunt dark → pause pack (Mix/TAP hop lag)")
+        #expect(!(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: true)))
+        #expect(GridSession.cadencePausesPack(phase: .held, cadenceAliveAtCandidate: false))
         for phase in [GridSessionPhase.handingOff, .playing] {
-            XCTAssertFalse(
-                GridSession.cadencePausesPack(
-                    phase: phase, cadenceAliveAtCandidate: false
-                ),
-                "\(phase): album Cadence blink must not pause pack"
-            )
+            #expect(!(GridSession.cadencePausesPack(
+                phase: phase, cadenceAliveAtCandidate: false
+            )), "\(phase): album Cadence blink must not pause pack")
         }
-        XCTAssertFalse(GridSession.cadencePausesPack(phase: .idle, cadenceAliveAtCandidate: false))
+        #expect(!(GridSession.cadencePausesPack(phase: .idle, cadenceAliveAtCandidate: false)))
     }
 
-    func testCadenceNeverDecidesWipeOrLeaveOnceLockOwned() {
+    @Test func cadenceNeverDecidesWipeOrLeaveOnceLockOwned() {
         for phase in GridSessionPhase.allCases {
-            XCTAssertFalse(GridSession.cadenceMayLeaveLock(phase: phase), "\(phase): Cadence never leave-locks")
+            #expect(!(GridSession.cadenceMayLeaveLock(phase: phase)), "\(phase): Cadence never leave-locks")
         }
-        XCTAssertTrue(GridSession.cadenceMayDecideKeepWipe(phase: .hunting))
-        XCTAssertTrue(GridSession.cadenceMayDecideKeepWipe(phase: .held))
-        XCTAssertFalse(GridSession.cadenceMayDecideKeepWipe(phase: .handingOff))
-        XCTAssertFalse(GridSession.cadenceMayDecideKeepWipe(phase: .playing))
-        XCTAssertTrue(GridSession.softAlbumKeepIgnoresCadence(phase: .playing))
-        XCTAssertTrue(GridSession.softAlbumKeepIgnoresCadence(phase: .handingOff))
-        XCTAssertFalse(GridSession.softAlbumKeepIgnoresCadence(phase: .hunting))
+        #expect(GridSession.cadenceMayDecideKeepWipe(phase: .hunting))
+        #expect(GridSession.cadenceMayDecideKeepWipe(phase: .held))
+        #expect(!(GridSession.cadenceMayDecideKeepWipe(phase: .handingOff)))
+        #expect(!(GridSession.cadenceMayDecideKeepWipe(phase: .playing)))
+        #expect(GridSession.softAlbumKeepIgnoresCadence(phase: .playing))
+        #expect(GridSession.softAlbumKeepIgnoresCadence(phase: .handingOff))
+        #expect(!(GridSession.softAlbumKeepIgnoresCadence(phase: .hunting)))
     }
 
     /// Leave-lock only on grid dirty (rehuntArmed) while playing proven.
-    func testLeaveLockOnlyOnGridDirtyNotCadence() {
+    @Test func leaveLockOnlyOnGridDirtyNotCadence() {
         let proven = GridSessionSensors(playingMode: .proven)
         let rehunt = GridSession.transition(phase: .playing, event: .rehuntArmed, sensors: proven)
-        XCTAssertEqual(rehunt.phase, .hunting)
-        XCTAssertTrue(rehunt.effects.contains(.rehunt))
+        #expect(rehunt.phase == .hunting)
+        #expect(rehunt.effects.contains(.rehunt))
         // No Cadence-left event exists — pause/unpause stay playing.
         let pause = GridSession.transition(phase: .playing, event: .pause, sensors: proven)
-        XCTAssertEqual(pause.phase, .playing)
-        XCTAssertFalse(pause.effects.contains(.rehunt))
+        #expect(pause.phase == .playing)
+        #expect(!(pause.effects.contains(.rehunt)))
         // HandingOff: rehunt illegal even if "dirty".
         let handoff = GridSession.transition(phase: .handingOff, event: .rehuntArmed, sensors: proven)
-        XCTAssertEqual(handoff.phase, .handingOff)
-        XCTAssertFalse(handoff.effects.contains(.rehunt))
+        #expect(handoff.phase == .handingOff)
+        #expect(!(handoff.effects.contains(.rehunt)))
     }
 
-    func testFieldCadenceDutyContractsMatchProductLock() {
+    @Test func fieldCadenceDutyContractsMatchProductLock() {
         // Hunt Cadence gate
-        XCTAssertTrue(GridSession.cadenceGatesProve(phase: .hunting))
+        #expect(GridSession.cadenceGatesProve(phase: .hunting))
         // Hop pack pause
-        XCTAssertTrue(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: false))
+        #expect(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: false))
         // Locked blink: no pack pause, no flush decision, soft album ignores Cadence
-        XCTAssertFalse(GridSession.cadencePausesPack(phase: .playing, cadenceAliveAtCandidate: false))
-        XCTAssertFalse(GridSession.cadenceMayDecideKeepWipe(phase: .playing))
-        XCTAssertTrue(GridSession.softAlbumKeepIgnoresCadence(phase: .playing))
+        #expect(!(GridSession.cadencePausesPack(phase: .playing, cadenceAliveAtCandidate: false)))
+        #expect(!(GridSession.cadenceMayDecideKeepWipe(phase: .playing)))
+        #expect(GridSession.softAlbumKeepIgnoresCadence(phase: .playing))
         // Leave only grid dirty
-        XCTAssertFalse(GridSession.cadenceMayLeaveLock(phase: .playing))
-        XCTAssertTrue(GridSession.mayRehunt(phase: .playing))
+        #expect(!(GridSession.cadenceMayLeaveLock(phase: .playing)))
+        #expect(GridSession.mayRehunt(phase: .playing))
     }
 
-    func testDialMatchesIOProcAllowanceAtEveryFamily() {
+    @Test func dialMatchesIOProcAllowanceAtEveryFamily() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         for family in IOProcFamily.allCases {
             for rate in family.rates {
                 let dial = ProveAllowance.dial(at: rate)
-                XCTAssertEqual(dial.scrubUnits, IOProcAllowance.count(hz: rate, dial: .scrub))
-                XCTAssertEqual(dial.earlyReleaseUnits, IOProcAllowance.count(hz: rate, dial: .cleanLock))
-                XCTAssertLessThanOrEqual(dial.earlyReleaseUnits, dial.scrubUnits)
+                #expect(dial.scrubUnits == IOProcAllowance.count(hz: rate, dial: .scrub))
+                #expect(dial.earlyReleaseUnits == IOProcAllowance.count(hz: rate, dial: .cleanLock))
+                #expect(dial.earlyReleaseUnits <= dial.scrubUnits)
                 let pin = Int(quantapTapIOProcFrames)
-                XCTAssertEqual(dial.scrubFrames, dial.scrubUnits * pin)
+                #expect(dial.scrubFrames == dial.scrubUnits * pin)
             }
         }
     }
 
-    func testRaisedScrubCapsEarlyReleaseInDial() {
+    @Test func raisedScrubCapsEarlyReleaseInDial() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         let hz = 96_000.0
@@ -243,147 +223,140 @@ extension GridSessionTests {
         IOProcAllowance.set(hz: hz, dial: .scrub, count: floor + 5)
         IOProcAllowance.set(hz: hz, dial: .cleanLock, count: floor + 20)
         let dial = ProveAllowance.dial(at: hz)
-        XCTAssertEqual(dial.scrubUnits, floor + 5)
-        XCTAssertEqual(dial.earlyReleaseUnits, floor + 5)
+        #expect(dial.scrubUnits == floor + 5)
+        #expect(dial.earlyReleaseUnits == floor + 5)
     }
 }
 
 extension GridSessionTests {
-    func testHandingOffDirtyGridTrackKeepStillKeepsWithoutPull() {
+    @Test func handingOffDirtyGridTrackKeepStillKeepsWithoutPull() {
         let r = GridSession.step(.handingOff, .trackKeep)
-        XCTAssertEqual(r.phase, .handingOff, "dirty keep stays handingOff")
-        XCTAssertTrue(r.effects.contains(.keepLock))
-        XCTAssertFalse(r.effects.contains(.lock))
-        XCTAssertFalse(r.effects.contains(.repark))
+        #expect(r.phase == .handingOff, "dirty keep stays handingOff")
+        #expect(r.effects.contains(.keepLock))
+        #expect(!(r.effects.contains(.lock)))
+        #expect(!(r.effects.contains(.repark)))
     }
 
-    func testInverseBigLovePackLagRefusesMayLock() {
+    @Test func inverseBigLovePackLagRefusesMayLock() {
         let sensors = GridSessionSensors(packMatchesCandidate: false)
         let r = GridSession.transition(phase: .hunting, event: .mayPlay, sensors: sensors)
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.wait))
-        XCTAssertFalse(r.effects.contains(.lock), "thin false-96 must not lock")
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.wait))
+        #expect(!(r.effects.contains(.lock)), "thin false-96 must not lock")
     }
 
-    func testPackLagRefuseEventWaits() {
+    @Test func packLagRefuseEventWaits() {
         let r = GridSession.transition(phase: .hunting, event: .packLagRefuse, sensors: GridSessionSensors())
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertEqual(r.effects, [.wait])
+        #expect(r.phase == .hunting)
+        #expect(r.effects == [.wait])
     }
 
-    func testCleanMayLockEntersHandingOffAndAdopts() {
+    @Test func cleanMayLockEntersHandingOffAndAdopts() {
         let sensors = GridSessionSensors(packMatchesCandidate: true, historyEnabled: true, playingMode: .proven)
         let r = GridSession.transition(phase: .hunting, event: .mayPlay, sensors: sensors)
-        XCTAssertEqual(r.phase, .handingOff)
-        XCTAssertTrue(r.effects.contains(.lock))
-        XCTAssertTrue(r.effects.contains(.adoptSeed))
+        #expect(r.phase == .handingOff)
+        #expect(r.effects.contains(.lock))
+        #expect(r.effects.contains(.adoptSeed))
     }
 
-    func testCleanMayLockDBOffLocksWithoutAdopt() {
+    @Test func cleanMayLockDBOffLocksWithoutAdopt() {
         let sensors = GridSessionSensors(packMatchesCandidate: true, historyEnabled: false)
         let r = GridSession.transition(phase: .hunting, event: .mayPlay, sensors: sensors)
-        XCTAssertEqual(r.phase, .handingOff)
-        XCTAssertTrue(r.effects.contains(.lock))
-        XCTAssertFalse(r.effects.contains(.adoptSeed))
+        #expect(r.phase == .handingOff)
+        #expect(r.effects.contains(.lock))
+        #expect(!(r.effects.contains(.adoptSeed)))
     }
 
-    func testColdStepParksWhileHunting() {
+    @Test func coldStepParksWhileHunting() {
         let r = GridSession.step(.hunting, .coldStep, seed: false)
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.park), "cold-step parks the hunt")
-        XCTAssertFalse(r.effects.contains(.lock))
-        XCTAssertFalse(r.effects.contains(.wait), "cold-step must not forever-wait")
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.park), "cold-step parks the hunt")
+        #expect(!(r.effects.contains(.lock)))
+        #expect(!(r.effects.contains(.wait)), "cold-step must not forever-wait")
     }
 
-    func testTrustedSeedColdStepDoesNotLock() {
+    @Test func trustedSeedColdStepDoesNotLock() {
         // Trusted seed + mess uses coldStep / mayPlay only.
         let r = GridSession.step(.hunting, .coldStep)
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.park))
-        XCTAssertFalse(r.effects.contains(.lock), "mess + trusted seed does not lock into handingOff")
-        XCTAssertFalse(r.effects.contains(.adoptSeed))
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.park))
+        #expect(!(r.effects.contains(.lock)), "mess + trusted seed does not lock into handingOff")
+        #expect(!(r.effects.contains(.adoptSeed)))
     }
 
-    func testPauseHoldIgnoresRehunt() {
+    @Test func pauseHoldIgnoresRehunt() {
         let r = GridSession.step(.playing, .rehuntArmed, mode: .pauseHold)
-        XCTAssertEqual(r.phase, .playing)
-        XCTAssertFalse(r.effects.contains(.rehunt), "pauseHold must ignore rehunt arm")
+        #expect(r.phase == .playing)
+        #expect(!(r.effects.contains(.rehunt)), "pauseHold must ignore rehunt arm")
     }
 
-    func testPauseUnpauseModeTransitions() {
+    @Test func pauseUnpauseModeTransitions() {
         let pause = GridSession.step(.playing, .pause)
-        XCTAssertEqual(pause.playingMode, .pauseHold)
-        XCTAssertEqual(pause.phase, .playing)
+        #expect(pause.playingMode == .pauseHold)
+        #expect(pause.phase == .playing)
 
         let unpause = GridSession.step(.playing, .unpause, mode: .pauseHold)
-        XCTAssertEqual(unpause.playingMode, .proven)
-        XCTAssertEqual(unpause.phase, .playing)
+        #expect(unpause.playingMode == .proven)
+        #expect(unpause.phase == .playing)
     }
 
-    func testProvenSeedConflictRequiresPoisonSeed() {
+    @Test func provenSeedConflictRequiresPoisonSeed() {
         let noSeed = GridSession.step(.playing, .provenSeedConflict, seed: false, seedMatch: false)
-        XCTAssertEqual(noSeed.effects, [.wait])
+        #expect(noSeed.effects == [.wait])
 
         let matchingSeed = GridSession.step(.playing, .provenSeedConflict)
-        XCTAssertEqual(matchingSeed.effects, [.wait])
+        #expect(matchingSeed.effects == [.wait])
 
         let poison = GridSession.step(.playing, .provenSeedConflict, seedMatch: false)
-        XCTAssertTrue(poison.effects.contains(.adoptSeed))
+        #expect(poison.effects.contains(.adoptSeed))
     }
 
-    func testClassifyPlayingModeModConfirm0IsProven() {
-        XCTAssertEqual(
-            GridSession.classifyPlayingMode(
-                silent: true, musicIO: true
-            ),
-            .pauseHold,
-            "pause wins over mod+confirm0"
-        )
+    @Test func classifyPlayingModeModConfirm0IsProven() {
+        #expect(GridSession.classifyPlayingMode(
+            silent: true, musicIO: true
+        ) == .pauseHold, "pause wins over mod+confirm0")
         // mod+confirm0 while delivering stays proven.
-        XCTAssertEqual(
-            GridSession.classifyPlayingMode(
-                silent: false, musicIO: true
-            ),
-            .proven
-        )
-        XCTAssertEqual(GridSession.playingMode(silent: false, musicIO: true), .proven)
+        #expect(GridSession.classifyPlayingMode(
+            silent: false, musicIO: true
+        ) == .proven)
+        #expect(GridSession.playingMode(silent: false, musicIO: true) == .proven)
     }
 
-    func testProvenPlayingRehuntArmedRehunts() {
+    @Test func provenPlayingRehuntArmedRehunts() {
         let r = GridSession.step(.playing, .rehuntArmed)
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.rehunt))
-        XCTAssertTrue(r.effects.contains(.park))
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.rehunt))
+        #expect(r.effects.contains(.park))
     }
 
-    func testHandoffUnmuteEntersPlaying() {
+    @Test func handoffUnmuteEntersPlaying() {
         let r = GridSession.transition(phase: .handingOff, event: .handoffUnmute, sensors: GridSessionSensors())
-        XCTAssertEqual(r.phase, .playing)
-        XCTAssertTrue(r.effects.contains(.unmute))
+        #expect(r.phase == .playing)
+        #expect(r.effects.contains(.unmute))
     }
 
-    func testIdleTapAliveParksIntoHunting() {
+    @Test func idleTapAliveParksIntoHunting() {
         let r = GridSession.transition(phase: .idle, event: .tapAlive, sensors: GridSessionSensors())
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.park))
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.park))
     }
 
-    func testHeldTapAliveResumesHunt() {
+    @Test func heldTapAliveResumesHunt() {
         let r = GridSession.transition(phase: .held, event: .tapAlive, sensors: GridSessionSensors())
-        XCTAssertEqual(r.phase, .hunting)
-        XCTAssertTrue(r.effects.contains(.park))
+        #expect(r.phase == .hunting)
+        #expect(r.effects.contains(.park))
     }
 
-    func testHoldTimeoutFromHunting() {
+    @Test func holdTimeoutFromHunting() {
         let r = GridSession.transition(phase: .hunting, event: .holdTimeout, sensors: GridSessionSensors())
-        XCTAssertEqual(r.phase, .held)
-        XCTAssertTrue(r.effects.contains(.hold))
+        #expect(r.phase == .held)
+        #expect(r.effects.contains(.hold))
     }
 
-    func testStopFromEveryPhase() {
+    @Test func stopFromEveryPhase() {
         for phase in GridSessionPhase.allCases {
             let r = GridSession.transition(phase: phase, event: .stop, sensors: GridSessionSensors())
-            XCTAssertEqual(r.phase, .idle, "\(phase) + stop → idle")
+            #expect(r.phase == .idle, "\(phase) + stop → idle")
         }
     }
 }

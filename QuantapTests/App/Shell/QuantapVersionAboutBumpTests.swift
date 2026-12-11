@@ -2,11 +2,11 @@ import AppKit
 import os
 @testable import Quantap
 import SwiftUI
-import XCTest
+import Testing
 
 extension QuantapVersionTests {
     @MainActor
-    func testAboutCopyrightUnderVersionAtIconBottom() throws {
+    @Test func aboutCopyrightUnderVersionAtIconBottom() throws {
         let host = NSHostingView(rootView: QuantapAboutView(content: QuantapAbout.content(sample)))
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: host.fittingSize),
@@ -15,7 +15,7 @@ extension QuantapVersionTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         window.close()
         let scale = CGFloat(rep.pixelsWide) / host.bounds.width
@@ -30,7 +30,7 @@ extension QuantapVersionTests {
         // Version line sits in the right column under the name.
         let versionXs = stride(from: versionLeftExpected - 4, to: versionLeftExpected + 160, by: 0.5)
         let versionYs = stride(from: 40.0, through: 90.0, by: 0.5)
-        let versionLeft = try XCTUnwrap(
+        let versionLeft = try #require(
             versionYs.compactMap { y in versionXs.first { inked($0, y) } }.min(),
             "version line ink"
         )
@@ -38,47 +38,42 @@ extension QuantapVersionTests {
         let copyXs = stride(from: iconLeft - 6, to: host.bounds.width - 20, by: 0.5)
         let copyYs = stride(from: iconBottom - 4, to: host.bounds.height, by: 0.5)
         let copyInkRows = copyYs.filter { y in copyXs.contains { inked($0, y) } }
-        let firstCopyRow = try XCTUnwrap(copyInkRows.first, "copyright must appear near the icon bottom")
-        XCTAssertEqual(firstCopyRow, iconBottom, accuracy: 4.0,
-                       "copyright top sits on the icon bottom line (not gapped under the icon)")
-        let copyrightLeft = try XCTUnwrap(
+        let firstCopyRow = try #require(copyInkRows.first, "copyright must appear near the icon bottom")
+        #expect(abs(firstCopyRow - iconBottom) <= 4.0, "copyright top sits on the icon bottom line (not gapped under the icon)")
+        let copyrightLeft = try #require(
             copyInkRows.compactMap { y in copyXs.first { inked($0, y) } }.min(),
             "copyright ink"
         )
-        XCTAssertEqual(copyrightLeft, versionLeft, accuracy: 2.0, "copyright.minX == version.minX")
+        #expect(abs(copyrightLeft - versionLeft) <= 2.0, "copyright.minX == version.minX")
         // Not left-flush under the icon (5c3f44d0).
-        XCTAssertGreaterThan(copyrightLeft, iconLeft + QuantapAboutView.iconSide * 0.5,
-                             "copyright is not left-aligned under the icon")
+        #expect(copyrightLeft > iconLeft + QuantapAboutView.iconSide * 0.5, "copyright is not left-aligned under the icon")
     }
 
-    func testAboutLicenseBundlePathAndOpenTarget() throws {
+    @Test func aboutLicenseBundlePathAndOpenTarget() throws {
         let emptyDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("QuantapLicense-empty-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
-        let emptyBundle = try XCTUnwrap(Bundle(url: emptyDir))
-        XCTAssertNil(QuantapAbout.bundledLicenseURL(bundle: emptyBundle))
-        XCTAssertEqual(QuantapAbout.licenseOpenTarget(bundle: emptyBundle), .web(QuantapAbout.licenseFallbackURL))
+        let emptyBundle = try #require(Bundle(url: emptyDir))
+        #expect(QuantapAbout.bundledLicenseURL(bundle: emptyBundle) == nil)
+        #expect(QuantapAbout.licenseOpenTarget(bundle: emptyBundle) == .web(QuantapAbout.licenseFallbackURL))
 
         let licensedDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("QuantapLicense-present-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: licensedDir, withIntermediateDirectories: true)
         let licenseFile = licensedDir.appendingPathComponent("LICENSE")
         try "GPL\n".write(to: licenseFile, atomically: true, encoding: .utf8)
-        let licensedBundle = try XCTUnwrap(Bundle(url: licensedDir))
-        XCTAssertEqual(QuantapAbout.bundledLicenseURL(bundle: licensedBundle), licenseFile)
-        XCTAssertEqual(QuantapAbout.licenseOpenTarget(bundle: licensedBundle), .bundledTextEdit(licenseFile))
+        let licensedBundle = try #require(Bundle(url: licensedDir))
+        #expect(QuantapAbout.bundledLicenseURL(bundle: licensedBundle) == licenseFile)
+        #expect(QuantapAbout.licenseOpenTarget(bundle: licensedBundle) == .bundledTextEdit(licenseFile))
 
-        XCTAssertEqual(QuantapAbout.licenseCreditsLinkURL(bundle: emptyBundle), QuantapAbout.licenseFallbackURL)
-        XCTAssertEqual(QuantapAbout.licenseCreditsLinkURL(bundle: licensedBundle), licenseFile)
+        #expect(QuantapAbout.licenseCreditsLinkURL(bundle: emptyBundle) == QuantapAbout.licenseFallbackURL)
+        #expect(QuantapAbout.licenseCreditsLinkURL(bundle: licensedBundle) == licenseFile)
 
-        XCTAssertEqual(QuantapAbout.acknowledgements(bundle: licensedBundle).map(\.url), [licenseFile, QuantapAbout.opraRepoURL])
-        XCTAssertEqual(
-            QuantapAbout.acknowledgements(bundle: emptyBundle).map(\.url),
-            [QuantapAbout.licenseFallbackURL, QuantapAbout.opraRepoURL]
-        )
+        #expect(QuantapAbout.acknowledgements(bundle: licensedBundle).map(\.url) == [licenseFile, QuantapAbout.opraRepoURL])
+        #expect(QuantapAbout.acknowledgements(bundle: emptyBundle).map(\.url) == [QuantapAbout.licenseFallbackURL, QuantapAbout.opraRepoURL])
     }
 
-    func testBumpScriptMatchesTheSwiftRules() throws {
+    @Test func bumpScriptMatchesTheSwiftRules() throws {
         let kinds: [(String, QuantapVersionBump)] = [("release", .release), ("update", .update), ("build", .build)]
         let seeds = [
             "QUANTAP_MAJOR = 0\nQUANTAP_MINOR = 1\nQUANTAP_REVISION = 1\nQUANTAP_MATURITY = alpha\n",
@@ -87,52 +82,52 @@ extension QuantapVersionTests {
         ]
         for seed in seeds {
             for (kind, bump) in kinds {
-                let expected = try XCTUnwrap(applyingVersionFile(bump, to: seed))
+                let expected = try #require(applyingVersionFile(bump, to: seed))
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapVersion-\(kind)-\(UUID().uuidString).xcconfig")
                 try seed.write(to: url, atomically: true, encoding: .utf8)
                 let result = run(script: "scripts/bump-version.sh", args: [kind, url.path])
-                XCTAssertEqual(result.status, 0, "\(kind) \(result.err)")
+                #expect(result.status == 0, "\(kind) \(result.err)")
                 let written = try String(contentsOf: url, encoding: .utf8)
-                XCTAssertEqual(written, expected, kind)
-                let parsed = try XCTUnwrap(parseVersionFile(written))
-                XCTAssertEqual(result.out.trimmingCharacters(in: .whitespacesAndNewlines), parsed.markedVersion)
+                #expect(written == expected, "\(kind)")
+                let parsed = try #require(parseVersionFile(written))
+                #expect(result.out.trimmingCharacters(in: .whitespacesAndNewlines) == parsed.markedVersion)
             }
         }
         let seed = seeds[0]
         for maturity in QuantapMaturity.allCases {
-            let expected = try XCTUnwrap(settingVersionFile(maturity, in: seed))
+            let expected = try #require(settingVersionFile(maturity, in: seed))
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapMaturity-\(maturity.rawValue)-\(UUID().uuidString).xcconfig")
             try seed.write(to: url, atomically: true, encoding: .utf8)
             let result = run(script: "scripts/bump-version.sh", args: [maturity.rawValue, url.path])
-            XCTAssertEqual(result.status, 0, result.err)
-            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), expected)
-            XCTAssertEqual(result.out.trimmingCharacters(in: .whitespacesAndNewlines), "0.1.1 \(maturity.mark)")
-            XCTAssertTrue(expected.contains("QUANTAP_REVISION = 1"))
+            #expect(result.status == 0, "\(result.err)")
+            #expect(try String(contentsOf: url, encoding: .utf8) == expected)
+            #expect(result.out.trimmingCharacters(in: .whitespacesAndNewlines) == "0.1.1 \(maturity.mark)")
+            #expect(expected.contains("QUANTAP_REVISION = 1"))
         }
     }
 
-    func testBumpScriptLeavesTheFileAloneOnFailure() throws {
+    @Test func bumpScriptLeavesTheFileAloneOnFailure() throws {
         let original = "QUANTAP_MAJOR = 0\nQUANTAP_MINOR = 1\nQUANTAP_REVISION = 999999999\nQUANTAP_MATURITY = alpha\n"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapVersion-fail-\(UUID().uuidString).xcconfig")
         try original.write(to: url, atomically: true, encoding: .utf8)
         let overflow = run(script: "scripts/bump-version.sh", args: ["build", url.path])
-        XCTAssertEqual(overflow.status, 3)
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), original)
+        #expect(overflow.status == 3)
+        #expect(try String(contentsOf: url, encoding: .utf8) == original)
         let bad = run(script: "scripts/bump-version.sh", args: ["ship", url.path])
-        XCTAssertEqual(bad.status, 1)
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), original)
+        #expect(bad.status == 1)
+        #expect(try String(contentsOf: url, encoding: .utf8) == original)
         let missing = run(script: "scripts/bump-version.sh", args: ["build", url.deletingLastPathComponent().appendingPathComponent("nope-\(UUID().uuidString).xcconfig").path])
-        XCTAssertEqual(missing.status, 2)
+        #expect(missing.status == 2)
         let usage = run(script: "scripts/bump-version.sh", args: [])
-        XCTAssertEqual(usage.status, 1)
+        #expect(usage.status == 1)
         let zero = "QUANTAP_MAJOR = 01\nQUANTAP_MINOR = 1\nQUANTAP_REVISION = 1\nQUANTAP_MATURITY = alpha\n"
         try zero.write(to: url, atomically: true, encoding: .utf8)
         let leading = run(script: "scripts/bump-version.sh", args: ["build", url.path])
-        XCTAssertEqual(leading.status, 2)
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), zero)
+        #expect(leading.status == 2)
+        #expect(try String(contentsOf: url, encoding: .utf8) == zero)
     }
 
-    func testStampScriptWritesAParseableDate() throws {
+    @Test func stampScriptWritesAParseableDate() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapInfo-\(UUID().uuidString).plist")
         let seed = """
         <?xml version="1.0" encoding="UTF-8"?>
@@ -145,20 +140,20 @@ extension QuantapVersionTests {
         """
         try seed.write(to: url, atomically: true, encoding: .utf8)
         let stampedRun = run(script: "scripts/stamp-build-date.sh", args: [url.path])
-        XCTAssertEqual(stampedRun.status, 0, stampedRun.err)
+        #expect(stampedRun.status == 0, "\(stampedRun.err)")
         let stamp = stampedRun.out.trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertEqual(QuantapVersion.parseBuilt(stamp), stamp)
+        #expect(QuantapVersion.parseBuilt(stamp) == stamp)
         let info = try plist(url)
-        XCTAssertEqual(info["QuantapBuildDate"] as? String, stamp)
-        XCTAssertEqual(info["CFBundleVersion"] as? String, "1")
-        let commit = try XCTUnwrap(info["QuantapGitCommit"] as? String)
-        XCTAssertFalse(commit.isEmpty)
-        XCTAssertNotEqual(commit, QuantapVersion.unknownCommitToken)
-        XCTAssertEqual(commit, runGit(["rev-parse", "--short", "HEAD"]).out.trimmingCharacters(in: .whitespacesAndNewlines))
+        #expect(info["QuantapBuildDate"] as? String == stamp)
+        #expect(info["CFBundleVersion"] as? String == "1")
+        let commit = try #require(info["QuantapGitCommit"] as? String)
+        #expect(!(commit.isEmpty))
+        #expect(commit != QuantapVersion.unknownCommitToken)
+        #expect(commit == runGit(["rev-parse", "--short", "HEAD"]).out.trimmingCharacters(in: .whitespacesAndNewlines))
         let again = run(script: "scripts/stamp-build-date.sh", args: [url.path])
-        XCTAssertEqual(again.status, 0)
-        let replaced = try XCTUnwrap(try plist(url)["QuantapBuildDate"] as? String)
-        XCTAssertNotNil(QuantapVersion.parseBuilt(replaced))
+        #expect(again.status == 0)
+        let replaced = try #require(try plist(url)["QuantapBuildDate"] as? String)
+        #expect(QuantapVersion.parseBuilt(replaced) != nil)
 
         let bareURL = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapInfo-bare-\(UUID().uuidString).plist")
         let bare = """
@@ -170,38 +165,38 @@ extension QuantapVersionTests {
         """
         try bare.write(to: bareURL, atomically: true, encoding: .utf8)
         let added = run(script: "scripts/stamp-build-date.sh", args: [bareURL.path])
-        XCTAssertEqual(added.status, 0, added.err)
-        let addedStamp = try XCTUnwrap(try plist(bareURL)["QuantapBuildDate"] as? String)
-        XCTAssertEqual(QuantapVersion.parseBuilt(addedStamp), addedStamp)
+        #expect(added.status == 0, "\(added.err)")
+        let addedStamp = try #require(try plist(bareURL)["QuantapBuildDate"] as? String)
+        #expect(QuantapVersion.parseBuilt(addedStamp) == addedStamp)
         let missing = run(script: "scripts/stamp-build-date.sh", args: [])
-        XCTAssertNotEqual(missing.status, 0)
+        #expect(missing.status != 0)
         try assertStampBumpsACopy()
         try assertHoldSkipsTheBump()
         try assertStampRefusesAFullCounter()
         let absent = run(script: "scripts/stamp-build-date.sh", args: [bareURL.deletingLastPathComponent().appendingPathComponent("missing-\(UUID().uuidString).plist").path])
-        XCTAssertNotEqual(absent.status, 0)
+        #expect(absent.status != 0)
     }
 
-    func testReleaseBuildDestIsTheVersionedAppAndDiskImage() {
+    @Test func releaseBuildDestIsTheVersionedAppAndDiskImage() {
         let printed = run(script: "scripts/build-release.sh", args: ["--print-dest", "0.1.1"])
-        XCTAssertEqual(printed.status, 0, printed.err)
-        XCTAssertEqual(printed.out, "build/Quantap/0.1.1/Quantap.app\nbuild/Quantap/0.1.1/Quantap-0.1.1.dmg\n")
+        #expect(printed.status == 0, "\(printed.err)")
+        #expect(printed.out == "build/Quantap/0.1.1/Quantap.app\nbuild/Quantap/0.1.1/Quantap-0.1.1.dmg\n")
         for bad in ["", "0.1", "v0.1.1", "01.1.1", "0.01.1", "0.1.01", "1000000000.0.0", "0.1.1.2026-09-24T09:14:05Z"] {
             let rejected = run(script: "scripts/build-release.sh", args: ["--print-dest", bad])
-            XCTAssertNotEqual(rejected.status, 0, bad)
+            #expect(rejected.status != 0, "\(bad)")
         }
         let zero = run(script: "scripts/build-release.sh", args: ["--print-dest", "0.0.0"])
-        XCTAssertEqual(zero.status, 0, zero.err)
+        #expect(zero.status == 0, "\(zero.err)")
         let extra = run(script: "scripts/build-release.sh", args: ["--nope"])
-        XCTAssertNotEqual(extra.status, 0)
+        #expect(extra.status != 0)
         let missing = run(script: "scripts/build-release.sh", args: ["--print-dest"])
-        XCTAssertNotEqual(missing.status, 0)
+        #expect(missing.status != 0)
     }
 
-    func testReleaseHelperResolvesBesideTheScript() {
+    @Test func releaseHelperResolvesBesideTheScript() {
         let scripts = repoFile("scripts")
         let fromScripts = runBash(currentDirectory: scripts, arguments: ["./build-release.sh", "--print-helper"])
-        XCTAssertEqual(fromScripts.status, 0, fromScripts.err)
+        #expect(fromScripts.status == 0, "\(fromScripts.err)")
         let helper = scripts.appendingPathComponent("make-release-dmg.sh")
             .resolvingSymlinksInPath()
             .path
@@ -209,44 +204,44 @@ extension QuantapVersionTests {
         // still shows `/tmp` — compare resolved paths.
         let printed = (fromScripts.out as NSString)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertEqual(URL(fileURLWithPath: printed).resolvingSymlinksInPath().path, helper)
-        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper))
+        #expect(URL(fileURLWithPath: printed).resolvingSymlinksInPath().path == helper)
+        #expect(FileManager.default.isExecutableFile(atPath: helper))
         let extra = runBash(currentDirectory: scripts, arguments: ["./build-release.sh", "--print-helper", "extra"])
-        XCTAssertNotEqual(extra.status, 0, extra.err)
+        #expect(extra.status != 0, "\(extra.err)")
         let absolute = run(script: "scripts/build-release.sh", args: ["--print-helper"])
-        XCTAssertEqual(absolute.status, 0, absolute.err)
+        #expect(absolute.status == 0, "\(absolute.err)")
         let absolutePrinted = (absolute.out as NSString)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertEqual(URL(fileURLWithPath: absolutePrinted).resolvingSymlinksInPath().path, helper)
+        #expect(URL(fileURLWithPath: absolutePrinted).resolvingSymlinksInPath().path == helper)
     }
 
-    func testReleaseBuildRefusesNonMainBranchWithoutArchive() throws {
+    @Test func releaseBuildRefusesNonMainBranchWithoutArchive() throws {
         try withTemporaryBranch { branch in
-            XCTAssertNotEqual(branch, "main")
+            #expect(branch != "main")
             let before = try tags()
             let result = run(script: "scripts/build-release.sh", args: [])
-            XCTAssertNotEqual(result.status, 0)
-            XCTAssertTrue(result.err.contains("main"), result.err)
-            XCTAssertFalse(result.err.contains("xcodebuild"))
-            XCTAssertFalse(result.out.contains("Tagged"))
-            XCTAssertFalse(result.out.contains("GitHub Release was created"))
-            XCTAssertEqual(try tags(), before)
+            #expect(result.status != 0)
+            #expect(result.err.contains("main"), "\(result.err)")
+            #expect(!(result.err.contains("xcodebuild")))
+            #expect(!(result.out.contains("Tagged")))
+            #expect(!(result.out.contains("GitHub Release was created")))
+            #expect(try tags() == before)
         }
     }
 
-    func testTemporaryBranchRestoresOriginalBranchAfterReleaseRefusal() throws {
+    @Test func temporaryBranchRestoresOriginalBranchAfterReleaseRefusal() throws {
         let original = currentGitBranch()
         let temp = "quantap-test-restore-\(UUID().uuidString)"
         try withTemporaryBranch(named: temp) { branch in
-            XCTAssertEqual(branch, temp)
-            XCTAssertNotEqual(currentGitBranch(), original)
+            #expect(branch == temp)
+            #expect(currentGitBranch() != original)
             try assertReleaseBuildRefusesWithoutPublish()
         }
-        XCTAssertEqual(currentGitBranch(), original)
-        XCTAssertNotEqual(runGit(["branch", "--list", temp]).out.trimmingCharacters(in: .whitespacesAndNewlines), temp)
+        #expect(currentGitBranch() == original)
+        #expect(runGit(["branch", "--list", temp]).out.trimmingCharacters(in: .whitespacesAndNewlines) != temp)
     }
 
-    func testRunExecutableDrainsStdoutAndStderrLargerThanKernelPipeBuffer() {
+    @Test func runExecutableDrainsStdoutAndStderrLargerThanKernelPipeBuffer() {
         let result = runExecutable(
             URL(fileURLWithPath: "/usr/bin/python3"),
             args: [
@@ -254,9 +249,9 @@ extension QuantapVersionTests {
                 "import sys; sys.stdout.write('o' * 131072); sys.stderr.write('e' * 131072)",
             ]
         )
-        XCTAssertEqual(result.status, 0)
-        XCTAssertEqual(result.out.utf8.count, 131_072)
-        XCTAssertEqual(result.err.utf8.count, 131_072)
+        #expect(result.status == 0)
+        #expect(result.out.utf8.count == 131_072)
+        #expect(result.err.utf8.count == 131_072)
     }
 }
 
@@ -340,7 +335,7 @@ extension QuantapVersionTests {
             }
         }
         let failures = failuresLock.withLock { $0 }
-        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+        #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
     }
 
     private struct LayoutCheckError: Error, CustomStringConvertible {
@@ -357,7 +352,7 @@ extension QuantapVersionTests {
         }
         let icns = work.appendingPathComponent("AppIcon.icns")
         let result = runExecutable(URL(fileURLWithPath: "/usr/bin/iconutil"), args: ["-c", "icns", iconset.path, "-o", icns.path])
-        XCTAssertEqual(result.status, 0, result.err)
+        #expect(result.status == 0, "\(result.err)")
         return icns
     }
 
@@ -365,25 +360,39 @@ extension QuantapVersionTests {
         try withMountedDiskImage(image, readOnly: true) { mount in
             let volumeIcon = try Data(contentsOf: mount.appendingPathComponent(".VolumeIcon.icns"))
             let plainApp = try Data(contentsOf: appIcon)
-            XCTAssertNotEqual(volumeIcon, plainApp, "volume icon must not be a wholesale AppIcon copy")
-            XCTAssertGreaterThan(volumeIcon.count, 10_000)
+            #expect(volumeIcon != plainApp, "volume icon must not be a wholesale AppIcon copy")
+            #expect(volumeIcon.count > 10_000)
         }
     }
 
-    /// UDRW so negative layout checks can copy one fixture and mutate it
-    /// in place. `check-release-dmg.sh` still attaches and inspects the
-    /// copy; the official `make-release-dmg.sh` path stays UDZO.
-    /// `hdiutil create` sometimes fails with "Resource busy" while other
-    /// images in this test are being made or mounted, so retry a few times.
+    private static let supportsDiskutilImage: Bool = {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+        proc.arguments = ["help", "image"]
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            return proc.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }()
+
     func makeDiskImage(src: URL, dest: URL, volume: String) throws {
-        let args = ["create", "-volname", volume, "-srcfolder", src.path, "-ov", "-format", "UDRW", dest.path]
+        let exe = URL(fileURLWithPath: Self.supportsDiskutilImage ? "/usr/sbin/diskutil" : "/usr/bin/hdiutil")
+        let args = Self.supportsDiskutilImage
+            ? ["image", "create", "from", "--format", "RAW", "--volumeName", volume, src.path, dest.path]
+            : ["create", "-volname", volume, "-srcfolder", src.path, "-ov", "-format", "UDRW", dest.path]
         var result = (status: Int32(1), out: "", err: "")
         for _ in 1...5 {
-            result = runExecutable(URL(fileURLWithPath: "/usr/bin/hdiutil"), args: args)
+            try? FileManager.default.removeItem(at: dest)
+            result = runExecutable(exe, args: args)
             if result.status == 0 { break }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        XCTAssertEqual(result.status, 0, result.err)
+        #expect(result.status == 0, "\(result.err)")
     }
 
     func mutateWritableCopy(of base: URL, dest: URL, _ body: (URL) throws -> Void) throws {
@@ -397,26 +406,30 @@ extension QuantapVersionTests {
             isDirectory: true
         )
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        let exe = URL(fileURLWithPath: Self.supportsDiskutilImage ? "/usr/sbin/diskutil" : "/usr/bin/hdiutil")
         defer {
-            let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
             var detached = false
+            let detachArgs = Self.supportsDiskutilImage ? ["eject", mount.path] : ["detach", mount.path]
+            let forceArgs = Self.supportsDiskutilImage ? ["eject", "force", mount.path] : ["detach", "-force", mount.path]
             for _ in 1...5 where !detached {
-                detached = runExecutable(hdiutil, args: ["detach", mount.path]).status == 0
+                detached = runExecutable(exe, args: detachArgs).status == 0
                 if !detached { Thread.sleep(forTimeInterval: 0.2) }
             }
             if !detached {
-                _ = runExecutable(hdiutil, args: ["detach", "-force", mount.path])
+                _ = runExecutable(exe, args: forceArgs)
             }
             try? FileManager.default.removeItem(at: mount)
         }
-        var args = ["attach", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", mount.path]
+        var args = Self.supportsDiskutilImage
+            ? ["image", "attach", "--nobrowse", "--mountPoint", mount.path]
+            : ["attach", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", mount.path]
         if readOnly {
-            args.append("-readonly")
+            args.append(Self.supportsDiskutilImage ? "--readOnly" : "-readonly")
         }
         args.append(image.path)
         var result = (status: Int32(1), out: "", err: "")
         for _ in 1...5 {
-            result = runExecutable(URL(fileURLWithPath: "/usr/bin/hdiutil"), args: args)
+            result = runExecutable(exe, args: args)
             if result.status == 0 { break }
             Thread.sleep(forTimeInterval: 0.2)
         }
@@ -426,46 +439,9 @@ extension QuantapVersionTests {
         try body(mount)
     }
 
-    func notesRepo() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("QuantapNotes-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try notesGit(root, ["init"])
-        try notesGit(root, ["config", "user.email", "quantap-test@example.com"])
-        try notesGit(root, ["config", "user.name", "Quantap Test"])
-        return root
-    }
-
-    func writeNotesVersion(_ root: URL, major: Int, minor: Int, revision: Int, maturity: String = "alpha") throws {
-        let dir = root.appendingPathComponent("Quantap", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try "QUANTAP_MAJOR = \(major)\nQUANTAP_MINOR = \(minor)\nQUANTAP_REVISION = \(revision)\nQUANTAP_MATURITY = \(maturity)\n".write(
-            to: dir.appendingPathComponent("Version.xcconfig"),
-            atomically: true,
-            encoding: .utf8
-        )
-    }
-
-    func notesCommit(_ root: URL, _ subject: String) throws {
-        try notesGit(root, ["commit", "--allow-empty", "-m", subject])
-    }
-
-    func notesTag(_ root: URL, _ name: String) throws {
-        try notesGit(root, ["tag", name])
-    }
-
-    func notesText(_ root: URL, _ version: String) throws -> String {
-        let url = root.appendingPathComponent("build/Quantap/\(version)/notes.md")
-        return try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    func notesGit(_ root: URL, _ args: [String]) throws {
-        let result = runExecutable(URL(fileURLWithPath: "/usr/bin/git"), args: args, cwd: root)
-        XCTAssertEqual(result.status, 0, result.err)
-    }
-
     func tags() throws -> [String] {
         let result = runGit(["tag"])
-        XCTAssertEqual(result.status, 0, result.err)
+        #expect(result.status == 0, "\(result.err)")
         return result.out.split(separator: "\n").map(String.init).sorted()
     }
 
@@ -548,22 +524,22 @@ extension QuantapVersionTests {
             }
         }
         let create = runGit(["branch", branchName, "HEAD"])
-        XCTAssertEqual(create.status, 0, create.err)
+        #expect(create.status == 0, "\(create.err)")
         created = true
         let switchHead = runGit(["symbolic-ref", "HEAD", "refs/heads/\(branchName)"])
-        XCTAssertEqual(switchHead.status, 0, switchHead.err)
-        XCTAssertEqual(currentGitBranch(), branchName)
+        #expect(switchHead.status == 0, "\(switchHead.err)")
+        #expect(currentGitBranch() == branchName)
         try body(branchName)
     }
 
     func assertReleaseBuildRefusesWithoutPublish() throws {
         let before = try tags()
         let result = run(script: "scripts/build-release.sh", args: [])
-        XCTAssertNotEqual(result.status, 0)
-        XCTAssertTrue(result.err.contains("main"), result.err)
-        XCTAssertFalse(result.out.contains("Tagged"))
-        XCTAssertFalse(result.out.contains("GitHub Release was created"))
-        XCTAssertEqual(try tags(), before)
+        #expect(result.status != 0)
+        #expect(result.err.contains("main"), "\(result.err)")
+        #expect(!(result.out.contains("Tagged")))
+        #expect(!(result.out.contains("GitHub Release was created")))
+        #expect(try tags() == before)
     }
 
     func runBash(currentDirectory: URL, arguments: [String]) -> (status: Int32, out: String, err: String) {
@@ -599,8 +575,8 @@ extension QuantapVersionTests {
         let src = dir.appendingPathComponent("stub.c")
         let bin = dir.appendingPathComponent("stub")
         try "int main() { return 0; }\n".write(to: src, atomically: true, encoding: .utf8)
-        XCTAssertEqual(runExecutable(URL(fileURLWithPath: "/usr/bin/clang"), args: ["-g0", "-o", bin.path, src.path]).status, 0)
-        XCTAssertEqual(runExecutable(URL(fileURLWithPath: "/usr/bin/strip"), args: ["-S", "-x", bin.path]).status, 0)
+        #expect(runExecutable(URL(fileURLWithPath: "/usr/bin/clang"), args: ["-g0", "-o", bin.path, src.path]).status == 0)
+        #expect(runExecutable(URL(fileURLWithPath: "/usr/bin/strip"), args: ["-S", "-x", bin.path]).status == 0)
         let bytes = try Data(contentsOf: bin)
         Self.cachedStubMachO.withLock { $0 = bytes }
         return bytes
@@ -638,7 +614,7 @@ extension QuantapVersionTests {
             args += ["--entitlements", entitlementFile!.path]
         }
         args.append(app.path)
-        XCTAssertEqual(runExecutable(URL(fileURLWithPath: "/usr/bin/codesign"), args: args).status, 0)
+        #expect(runExecutable(URL(fileURLWithPath: "/usr/bin/codesign"), args: args).status == 0)
         return app
     }
 }

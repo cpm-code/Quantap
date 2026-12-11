@@ -1,9 +1,9 @@
 import CoreAudio
 @testable import Quantap
-import XCTest
+import Testing
 
 extension SyntheticTapPipelineTests {
-    func testDSPBypassGuaranteesBitFidelity() throws {
+    @Test func dSPBypassGuaranteesBitFidelity() throws {
         let snapshot = EngineDiagnosticSnapshot(
             dspEnabled: true,
             dspABBypass: false,
@@ -16,25 +16,25 @@ extension SyntheticTapPipelineTests {
             always32BitPipe: false
         )
         let lock = EngineDiagnosticModeController.lock(from: snapshot)
-        XCTAssertFalse(lock.dspEnabled)
-        XCTAssertFalse(lock.dspABBypass)
-        XCTAssertTrue(lock.toneABBypass)
-        XCTAssertEqual(lock.outputVolume, 1)
-        XCTAssertTrue(lock.allowAboveSafety)
-        XCTAssertFalse(lock.outputMuted)
-        XCTAssertEqual(lock.duration, 5)
-        XCTAssertTrue(EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot))
-        XCTAssertTrue(EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot))
-        XCTAssertTrue(EngineDiagnosticModeController.volumeNeedsFullScale(from: snapshot))
-        XCTAssertEqual(EngineDiagnosticModeController.clampedDuration(1), 5)
-        XCTAssertEqual(EngineDiagnosticModeController.clampedDuration(8), 8)
-        XCTAssertEqual(EngineDiagnosticModeController.clampedDuration(30), 10)
-        XCTAssertEqual(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 4), EngineDiagnosticModeController.wavSafetyCap)
-        XCTAssertEqual(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 0.5), EngineDiagnosticModeController.wavSafetyCap)
-        XCTAssertEqual(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 40), EngineDiagnosticModeController.wavSafetyCap)
-        XCTAssertEqual(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 0), EngineDiagnosticModeController.wavSafetyCap)
+        #expect(!(lock.dspEnabled))
+        #expect(!(lock.dspABBypass))
+        #expect(lock.toneABBypass)
+        #expect(lock.outputVolume == 1)
+        #expect(lock.allowAboveSafety)
+        #expect(!(lock.outputMuted))
+        #expect(lock.duration == 5)
+        #expect(EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot))
+        #expect(EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot))
+        #expect(EngineDiagnosticModeController.volumeNeedsFullScale(from: snapshot))
+        #expect(EngineDiagnosticModeController.clampedDuration(1) == 5)
+        #expect(EngineDiagnosticModeController.clampedDuration(8) == 8)
+        #expect(EngineDiagnosticModeController.clampedDuration(30) == 10)
+        #expect(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 4) == EngineDiagnosticModeController.wavSafetyCap)
+        #expect(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 0.5) == EngineDiagnosticModeController.wavSafetyCap)
+        #expect(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 40) == EngineDiagnosticModeController.wavSafetyCap)
+        #expect(EngineDiagnosticModeController.wavPlayDuration(fileSeconds: 0) == EngineDiagnosticModeController.wavSafetyCap)
         let wavLock = EngineDiagnosticModeController.lock(from: snapshot, duration: EngineDiagnosticModeController.wavSafetyCap)
-        XCTAssertEqual(wavLock.duration, 120)
+        #expect(wavLock.duration == 120)
 
         let always24Only = EngineDiagnosticSnapshot(
             dspEnabled: false,
@@ -47,18 +47,18 @@ extension SyntheticTapPipelineTests {
             always24BitPipe: true,
             always32BitPipe: false
         )
-        XCTAssertEqual(EngineDiagnosticModeController.syntheticSafetyCap, 30)
-        XCTAssertEqual(EngineDiagnosticModeController.wavSafetyCap, 120)
-        XCTAssertTrue(EngineDiagnosticModeController.needsPackedPipeRebuild(from: always24Only))
-        XCTAssertFalse(EngineDiagnosticModeController.needsDSPKernelRebuild(from: always24Only))
-        XCTAssertFalse(EngineDiagnosticModeController.volumeNeedsFullScale(from: always24Only))
+        #expect(EngineDiagnosticModeController.syntheticSafetyCap == 30)
+        #expect(EngineDiagnosticModeController.wavSafetyCap == 120)
+        #expect(EngineDiagnosticModeController.needsPackedPipeRebuild(from: always24Only))
+        #expect(!(EngineDiagnosticModeController.needsDSPKernelRebuild(from: always24Only)))
+        #expect(!(EngineDiagnosticModeController.volumeNeedsFullScale(from: always24Only)))
 
         let frames = 64
         var generator = SyntheticTestPatternGenerator(depth: .int24, sampleRate: StreamFormat.cdRate)
         let packed = generator.nextPackedFrames(frames)
         generator.reset()
         let expected = generator.nextIntegerFrames(frames)
-        XCTAssertEqual(TapProbeFixtures.storePacked(expected, bits: 24), [UInt8](packed))
+        #expect(TapProbeFixtures.storePacked(expected, bits: 24) == [UInt8](packed))
         let converter = try CoreAudioIntegerToFloatConverter(
             sampleRate: StreamFormat.cdRate,
             channels: 2,
@@ -68,8 +68,8 @@ extension SyntheticTapPipelineTests {
         let tapL = TapProbeFixtures.liveConvertInt24(planar.left)
         let tapR = TapProbeFixtures.liveConvertInt24(planar.right)
         for i in 0..<frames {
-            XCTAssertEqual(tapL[i], expected[i * 2])
-            XCTAssertEqual(tapR[i], expected[i * 2 + 1])
+            #expect(tapL[i] == expected[i * 2])
+            #expect(tapR[i] == expected[i * 2 + 1])
         }
 
         let quantizer = quantap_dsp_quantizer_create(DSPLive.quantizerSeed)
@@ -95,10 +95,10 @@ extension SyntheticTapPipelineTests {
                 }
             }
         }
-        XCTAssertNotEqual(shaped, [UInt8](packed), "HP-TPDF last stage must not be the bit-exact TAP pack")
+        #expect(shaped != [UInt8](packed), "HP-TPDF last stage must not be the bit-exact TAP pack")
     }
 
-    func test16BitPatternRoundTrip() throws {
+    @Test func test16BitPatternRoundTrip() throws {
         let frames = 128
         var generator = SyntheticTestPatternGenerator(depth: .int16, sampleRate: StreamFormat.cdRate)
         let packed = generator.nextPackedFrames(frames)
@@ -112,11 +112,11 @@ extension SyntheticTapPipelineTests {
         generator.reset()
         let expected = generator.nextIntegerFrames(frames)
         for i in 0..<frames {
-            XCTAssertEqual(recovered[i], Int16(clamping: expected[i * 2]))
+            #expect(recovered[i] == Int16(clamping: expected[i * 2]))
         }
     }
 
-    func testConvertAndPackFits192kHzHALBlockDeadline() throws {
+    @Test func convertAndPackFits192kHzHALBlockDeadline() throws {
         let frames = 512
         let hz = 192_000.0
         let budgetNs = Double(frames) / hz * 1_000_000_000
@@ -162,17 +162,13 @@ extension SyntheticTapPipelineTests {
             let dt = DispatchTime.now().uptimeNanoseconds &- t0
             if dt < best { best = dt }
         }
-        XCTAssertEqual(TapProbeFixtures.storePacked(TapProbeFixtures.zipChannels(i32L, i32R), bits: 24), [UInt8](packed))
-        XCTAssertLessThan(
-            Double(best),
-            budgetNs,
-            "512-frame convert+pack must fit a 192 kHz HAL period (\(budgetNs / 1_000_000) ms); best=\(Double(best) / 1_000_000) ms"
-        )
+        #expect(TapProbeFixtures.storePacked(TapProbeFixtures.zipChannels(i32L, i32R), bits: 24) == [UInt8](packed))
+        #expect(Double(best) < budgetNs, "512-frame convert+pack must fit a 192 kHz HAL period (\(budgetNs / 1_000_000) ms); best=\(Double(best) / 1_000_000) ms")
     }
 
     /// True int32 cannot survive float TAP (24-bit mantissa). Prove generator →
     /// packed ring → DAC client without the float hop.
-    func test32BitSyntheticPatternIsBitPerfectThroughRingAndDACClient() {
+    @Test func test32BitSyntheticPatternIsBitPerfectThroughRingAndDACClient() {
         let frames = 512
         let hz = StreamFormat.cdRate
         let format = StreamFormat(sampleRate: hz, bitDepth: 32, channels: 2)
@@ -180,15 +176,15 @@ extension SyntheticTapPipelineTests {
         let sourcePacked = generator.nextPackedFrames(frames)
         generator.reset()
         let expected = generator.nextIntegerFrames(frames)
-        XCTAssertEqual(TapProbeFixtures.storePacked(expected, bits: 32), [UInt8](sourcePacked))
+        #expect(TapProbeFixtures.storePacked(expected, bits: 32) == [UInt8](sourcePacked))
 
         let ring = PCMRingBuffer(capacitySeconds: 2, format: format)
         ring.setMode(.hold)
         ring.write(sourcePacked)
         let want = frames * format.bytesPerFrame
-        XCTAssertEqual(ring.availableBytes, want)
+        #expect(ring.availableBytes == want)
         let packed = [UInt8](ring.read(maxLength: want))
-        XCTAssertEqual(packed, [UInt8](sourcePacked))
+        #expect(packed == [UInt8](sourcePacked))
 
         let layout = DACIntegerLayout.make()
         withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
@@ -196,34 +192,37 @@ extension SyntheticTapPipelineTests {
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout)
             }
             let out = Array(UnsafeBufferPointer(start: dest, count: packed.count))
-            XCTAssertEqual(out, packed, "int32 DAC memcpy must keep packed bytes")
+            #expect(out == packed, "int32 DAC memcpy must keep packed bytes")
             for i in 0..<expected.count {
-                XCTAssertEqual(DACIntegerFill.readClient(dest, index: i, layout: layout), expected[i], "int32 DAC client sample \(i)")
+                #expect(DACIntegerFill.readClient(dest, index: i, layout: layout) == expected[i], "int32 DAC client sample \(i)")
             }
         }
     }
 
-    func testBitExactWAVFileLoads16And24Rejects32AndFloat() throws {
+    @Test func bitExactWAVFileLoads16And24Rejects32AndFloat() throws {
         var pcm16Gen = SyntheticTestPatternGenerator(depth: .int16)
         let pcm16 = pcm16Gen.nextPackedFrames(8)
         let wav16 = try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16))
-        XCTAssertEqual(wav16.format.bitDepth, 16)
-        XCTAssertEqual(wav16.pcm, pcm16)
-        XCTAssertEqual(wav16.durationSeconds, 8.0 / StreamFormat.cdRate, accuracy: 1e-9)
+        #expect(wav16.format.bitDepth == 16)
+        #expect(wav16.pcm == pcm16)
+        #expect(abs((wav16.durationSeconds) - (8.0 / StreamFormat.cdRate)) <= 1e-9)
 
         var pcm24Gen = SyntheticTestPatternGenerator(depth: .int24)
         let pcm24 = pcm24Gen.nextPackedFrames(4)
         let wav24 = try BitExactWAVFile.load(data: makeWAV(rate: 96_000, depth: 24, pcm: pcm24))
-        XCTAssertEqual(wav24.format.bitDepth, 24)
-        XCTAssertEqual(wav24.format.sampleRate, 96_000, accuracy: 0.1)
-        XCTAssertEqual(wav24.pcm, pcm24)
-        XCTAssertEqual(wav24.durationSeconds, 4.0 / 96_000.0, accuracy: 1e-9)
+        #expect(wav24.format.bitDepth == 24)
+        #expect(abs((wav24.format.sampleRate) - 96_000) <= 0.1)
+        #expect(wav24.pcm == pcm24)
+        #expect(abs((wav24.durationSeconds) - (4.0 / 96_000.0)) <= 1e-9)
 
         var pcm32Gen = SyntheticTestPatternGenerator(depth: .int32)
         let pcm32 = pcm32Gen.nextPackedFrames(4)
-        XCTAssertThrowsError(try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))) { err in
+        if let err = #expect(throws: (any Error).self, performing: {
+            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))
+        }) {
             guard case BitExactWAVFile.LoadError.unsupportedDepth(32) = err else {
-                return XCTFail("expected unsupportedDepth(32), got \(err)")
+                Issue.record("expected unsupportedDepth(32), got \(err)")
+                return
             }
         }
 
@@ -234,24 +233,28 @@ extension SyntheticTapPipelineTests {
                 f[i] = Float(i) * 0.01
             }
         }
-        XCTAssertThrowsError(
+        if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: floatPCM, audioFormat: 3))
-        ) { err in
+        }) {
             guard case BitExactWAVFile.LoadError.notIntegerPCM = err else {
-                return XCTFail("expected notIntegerPCM, got \(err)")
+                Issue.record("expected notIntegerPCM, got \(err)")
+                return
             }
         }
 
-        XCTAssertThrowsError(try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, channels: 1))) { err in
+        if let err = #expect(throws: (any Error).self, performing: {
+            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, channels: 1))
+        }) {
             guard case BitExactWAVFile.LoadError.notStereo(1) = err else {
-                return XCTFail("expected notStereo, got \(err)")
+                Issue.record("expected notStereo, got \(err)")
+                return
             }
         }
     }
 }
 
 extension SyntheticTapPipelineTests {
-    func testBitExactWAVFileLoadsWAVEFORMATEXTENSIBLE24In32() throws {
+    @Test func bitExactWAVFileLoadsWAVEFORMATEXTENSIBLE24In32() throws {
         var packed24Gen = SyntheticTestPatternGenerator(depth: .int24)
         let packed24 = packed24Gen.nextPackedFrames(8)
         let high = pad24To32(packed24, highAligned: true)
@@ -265,8 +268,8 @@ extension SyntheticTapPipelineTests {
                 containerBytes: 4
             )
         )
-        XCTAssertEqual(wavHigh.format.bitDepth, 24)
-        XCTAssertEqual(wavHigh.pcm, packed24)
+        #expect(wavHigh.format.bitDepth == 24)
+        #expect(wavHigh.pcm == packed24)
 
         let low = pad24To32(packed24, highAligned: false)
         let wavLow = try BitExactWAVFile.load(
@@ -279,9 +282,9 @@ extension SyntheticTapPipelineTests {
                 containerBytes: 4
             )
         )
-        XCTAssertEqual(wavLow.format.bitDepth, 24)
-        XCTAssertEqual(wavLow.format.sampleRate, StreamFormat.dvdRate, accuracy: 0.1)
-        XCTAssertEqual(wavLow.pcm, packed24)
+        #expect(wavLow.format.bitDepth == 24)
+        #expect(abs((wavLow.format.sampleRate) - (StreamFormat.dvdRate)) <= 0.1)
+        #expect(wavLow.pcm == packed24)
 
         var packed16Gen = SyntheticTestPatternGenerator(depth: .int16)
         let packed16 = packed16Gen.nextPackedFrames(4)
@@ -295,14 +298,14 @@ extension SyntheticTapPipelineTests {
                 containerBytes: 2
             )
         )
-        XCTAssertEqual(wavExt16.format.bitDepth, 16)
-        XCTAssertEqual(wavExt16.pcm, packed16)
+        #expect(wavExt16.format.bitDepth == 16)
+        #expect(wavExt16.pcm == packed16)
     }
 
-    func testBitExactWAVFileRejectsExtensibleFloatAndTrue32() throws {
+    @Test func bitExactWAVFileRejectsExtensibleFloatAndTrue32() {
         var pcm32Gen = SyntheticTestPatternGenerator(depth: .int32)
         let pcm32 = pcm32Gen.nextPackedFrames(4)
-        XCTAssertThrowsError(
+        if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
                 data: makeWAV(
                     rate: StreamFormat.cdRateHz,
@@ -313,9 +316,10 @@ extension SyntheticTapPipelineTests {
                     containerBytes: 4
                 )
             )
-        ) { err in
+        }) {
             guard case BitExactWAVFile.LoadError.unsupportedDepth(32) = err else {
-                return XCTFail("expected unsupportedDepth(32), got \(err)")
+                Issue.record("expected unsupportedDepth(32), got \(err)")
+                return
             }
         }
 
@@ -326,7 +330,7 @@ extension SyntheticTapPipelineTests {
                 f[i] = Float(i) * 0.01
             }
         }
-        XCTAssertThrowsError(
+        if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
                 data: makeWAV(
                     rate: StreamFormat.cdRateHz,
@@ -338,41 +342,42 @@ extension SyntheticTapPipelineTests {
                     ieeeFloat: true
                 )
             )
-        ) { err in
+        }) {
             guard case BitExactWAVFile.LoadError.notIntegerPCM = err else {
-                return XCTFail("expected notIntegerPCM, got \(err)")
+                Issue.record("expected notIntegerPCM, got \(err)")
+                return
             }
         }
     }
 
-    func testBitExactPathListsEveryDACHopAndSkipsMusic() {
+    @Test func bitExactPathListsEveryDACHopAndSkipsMusic() {
         let snap = bitExactPathSnap()
         let ids = snap.diagnosticHops().map(\.id)
-        XCTAssertEqual(ids, ["source", "convert", "tap-out", "handoff", "dsp", "packed", "dac-packed", "auhal", "device", "verdict"])
+        #expect(ids == ["source", "convert", "tap-out", "handoff", "dsp", "packed", "dac-packed", "auhal", "device", "verdict"])
         let text = snap.diagnosticText()
-        XCTAssertTrue(text.contains("not Music"), text)
-        XCTAssertTrue(text.contains("L=R"), text)
-        XCTAssertTrue(text.contains("Music IOProc skipped"), text)
-        XCTAssertTrue(text.contains("float32"), text)
-        XCTAssertTrue(text.contains("DAC Packed"), text)
-        XCTAssertTrue(text.contains("memcpy"), text)
-        XCTAssertTrue(text.contains("USB Feature Unit"), text)
-        XCTAssertTrue(text.contains("integer AUHAL memcpy"), text)
-        XCTAssertFalse(text.contains("HTTP→"), text)
+        #expect(text.contains("not Music"), "\(text)")
+        #expect(text.contains("L=R"), "\(text)")
+        #expect(text.contains("Music IOProc skipped"), "\(text)")
+        #expect(text.contains("float32"), "\(text)")
+        #expect(text.contains("DAC Packed"), "\(text)")
+        #expect(text.contains("memcpy"), "\(text)")
+        #expect(text.contains("USB Feature Unit"), "\(text)")
+        #expect(text.contains("integer AUHAL memcpy"), "\(text)")
+        #expect(!(text.contains("HTTP→")), "\(text)")
         let chain = snap.diagnosticDACChain()
-        XCTAssertTrue(chain.contains("DAC Packed int24"), chain)
-        XCTAssertTrue(chain.contains("AUHAL int24 memcpy"), chain)
-        XCTAssertTrue(chain.contains("Device int24 USB"), chain)
-        XCTAssertTrue(snap.diagnosticHeader().contains("Look at Quantap verdict"), snap.diagnosticHeader())
-        XCTAssertFalse(snap.diagnosticHeader().contains("not ADI-2"), snap.diagnosticHeader())
-        XCTAssertFalse(snap.diagnosticHasWarning())
-        XCTAssertTrue(snap.quantapVerdictSummary().contains("packed integer to AUHAL"), snap.quantapVerdictSummary())
+        #expect(chain.contains("DAC Packed int24"), "\(chain)")
+        #expect(chain.contains("AUHAL int24 memcpy"), "\(chain)")
+        #expect(chain.contains("Device int24 USB"), "\(chain)")
+        #expect(snap.diagnosticHeader().contains("Look at Quantap verdict"), "\(snap.diagnosticHeader())")
+        #expect(!(snap.diagnosticHeader().contains("not ADI-2")), "\(snap.diagnosticHeader())")
+        #expect(!(snap.diagnosticHasWarning()))
+        #expect(snap.quantapVerdictSummary().contains("packed integer to AUHAL"), "\(snap.quantapVerdictSummary())")
     }
 
-    func testBitExactPathParksAlways24AndWarnsFloatAUHAL() {
+    @Test func bitExactPathParksAlways24AndWarnsFloatAUHAL() {
         let parked = bitExactPathSnap(handoff: .int16, packed: .int16, always24: false, always24Parked: true)
-        XCTAssertFalse(parked.diagnosticHasWarning())
-        XCTAssertTrue(parked.diagnosticText().contains("Always-24 parked for this test"), parked.diagnosticText())
+        #expect(!(parked.diagnosticHasWarning()))
+        #expect(parked.diagnosticText().contains("Always-24 parked for this test"), "\(parked.diagnosticText())")
 
         let willPark = bitExactPathSnap(
             handoff: .int16in24,
@@ -382,84 +387,75 @@ extension SyntheticTapPipelineTests {
             remaining: nil,
             active: false
         )
-        XCTAssertFalse(willPark.diagnosticHasWarning(), willPark.diagnosticText())
-        XCTAssertTrue(willPark.diagnosticText().contains("Play will park Always-24"), willPark.diagnosticText())
+        #expect(!(willPark.diagnosticHasWarning()), "\(willPark.diagnosticText())")
+        #expect(willPark.diagnosticText().contains("Play will park Always-24"), "\(willPark.diagnosticText())")
 
         let leaked = bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
-        XCTAssertTrue(leaked.diagnosticHasWarning())
-        XCTAssertTrue(leaked.diagnosticText().contains("16-bit ADI-2 Bit Test will fail"), leaked.diagnosticText())
+        #expect(leaked.diagnosticHasWarning())
+        #expect(leaked.diagnosticText().contains("16-bit ADI-2 Bit Test will fail"), "\(leaked.diagnosticText())")
 
         let declined = bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
-        XCTAssertTrue(declined.diagnosticHasWarning())
-        XCTAssertTrue(declined.diagnosticDACChain().contains("integer declined"), declined.diagnosticDACChain())
-        XCTAssertTrue(declined.quantapVerdictSummary().contains("AUHAL integer declined"), declined.quantapVerdictSummary())
+        #expect(declined.diagnosticHasWarning())
+        #expect(declined.diagnosticDACChain().contains("integer declined"), "\(declined.diagnosticDACChain())")
+        #expect(declined.quantapVerdictSummary().contains("AUHAL integer declined"), "\(declined.quantapVerdictSummary())")
     }
 
-    func testBitExactPathHTTPOnlyAndWAVSource() {
+    @Test func bitExactPathHTTPOnlyAndWAVSource() {
         let http = bitExactPathSnap(showsHTTP: true, httpSending: true, showsDAC: false)
         let ids = http.diagnosticHops().map(\.id)
-        XCTAssertTrue(ids.contains("http"))
-        XCTAssertTrue(ids.contains("verdict"))
-        XCTAssertFalse(ids.contains("dac-packed"))
-        XCTAssertTrue(http.diagnosticDACChain().contains("DAC hop not in path"))
+        #expect(ids.contains("http"))
+        #expect(ids.contains("verdict"))
+        #expect(!(ids.contains("dac-packed")))
+        #expect(http.diagnosticDACChain().contains("DAC hop not in path"))
 
         let wav = bitExactPathSnap(
             source: .wav(name: "bittest24.wav", formatLabel: "24-bit 96 kHz", width: .int24),
             packedRate: "96 kHz"
         )
-        XCTAssertTrue(wav.diagnosticText().contains("bittest24.wav"))
-        XCTAssertTrue(wav.diagnosticText().contains("not Music decode"))
-        XCTAssertTrue(wav.diagnosticText().contains("loops until Stop"))
-        XCTAssertTrue(wav.diagnosticHeader().contains("Bit Test Passed"), wav.diagnosticHeader())
-        XCTAssertTrue(wav.diagnosticHeader().contains("FiiO KA3"), wav.diagnosticHeader())
-        XCTAssertTrue(wav.diagnosticHeader().contains("Stop when locked"), wav.diagnosticHeader())
+        #expect(wav.diagnosticText().contains("bittest24.wav"))
+        #expect(wav.diagnosticText().contains("not Music decode"))
+        #expect(wav.diagnosticText().contains("loops until Stop"))
+        #expect(wav.diagnosticHeader().contains("Bit Test Passed"), "\(wav.diagnosticHeader())")
+        #expect(wav.diagnosticHeader().contains("FiiO KA3"), "\(wav.diagnosticHeader())")
+        #expect(wav.diagnosticHeader().contains("Stop when locked"), "\(wav.diagnosticHeader())")
 
         let idle = bitExactPathSnap(remaining: nil, active: false, ingestOn: false)
-        XCTAssertTrue(idle.diagnosticHeader().contains("Start ingest"), idle.diagnosticHeader())
-        XCTAssertTrue(idle.diagnosticHeader().contains("Pause Music"), idle.diagnosticHeader())
-        XCTAssertTrue(idle.diagnosticHeader().contains("amp or headphones"), idle.diagnosticHeader())
+        #expect(idle.diagnosticHeader().contains("Start ingest"), "\(idle.diagnosticHeader())")
+        #expect(idle.diagnosticHeader().contains("Pause Music"), "\(idle.diagnosticHeader())")
+        #expect(idle.diagnosticHeader().contains("amp or headphones"), "\(idle.diagnosticHeader())")
 
         let playing = bitExactPathSnap(remaining: nil, active: false, musicPlaying: true)
-        XCTAssertTrue(playing.diagnosticHasWarning())
-        XCTAssertTrue(playing.diagnosticHeader().contains("Music is playing"), playing.diagnosticHeader())
-        XCTAssertTrue(playing.diagnosticHeader().contains("jumps onto the DAC"), playing.diagnosticHeader())
-        XCTAssertFalse(BitExactMusicBanner.mayBegin(ingestOn: true, musicPlaying: true))
-        XCTAssertTrue(BitExactMusicBanner.mayBegin(ingestOn: true, musicPlaying: false))
-        XCTAssertEqual(
-            BitExactMusicBanner.banner(active: false, ingestOn: true, musicPlaying: true)?.text,
-            BitExactMusicBanner.pauseBeforePlay
-        )
+        #expect(playing.diagnosticHasWarning())
+        #expect(playing.diagnosticHeader().contains("Music is playing"), "\(playing.diagnosticHeader())")
+        #expect(playing.diagnosticHeader().contains("jumps onto the DAC"), "\(playing.diagnosticHeader())")
+        #expect(!(BitExactMusicBanner.mayBegin(ingestOn: true, musicPlaying: true)))
+        #expect(BitExactMusicBanner.mayBegin(ingestOn: true, musicPlaying: false))
+        #expect(BitExactMusicBanner.banner(active: false, ingestOn: true, musicPlaying: true)?.text == BitExactMusicBanner.pauseBeforePlay)
 
         let during = bitExactPathSnap()
-        XCTAssertTrue(during.diagnosticHeader().contains("do not start Music"), during.diagnosticHeader())
-        XCTAssertEqual(
-            BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: false)?.text,
-            BitExactMusicBanner.doNotStart
-        )
+        #expect(during.diagnosticHeader().contains("do not start Music"), "\(during.diagnosticHeader())")
+        #expect(BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: false)?.text == BitExactMusicBanner.doNotStart)
 
         let jumped = bitExactPathSnap(musicPlaying: true)
-        XCTAssertTrue(jumped.diagnosticHasWarning())
-        XCTAssertTrue(jumped.diagnosticHeader().contains("MUSIC IS PLAYING"), jumped.diagnosticHeader())
-        XCTAssertEqual(
-            BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: true)?.text,
-            BitExactMusicBanner.pauseBeforeStop
-        )
+        #expect(jumped.diagnosticHasWarning())
+        #expect(jumped.diagnosticHeader().contains("MUSIC IS PLAYING"), "\(jumped.diagnosticHeader())")
+        #expect(BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: true)?.text == BitExactMusicBanner.pauseBeforeStop)
 
         let decorrelated = bitExactPathSnap(source: .synthetic(depth: .int16, rateLabel: "44.1 kHz", stereo: .decorrelated))
-        XCTAssertTrue(decorrelated.diagnosticText().contains("L!=R"))
+        #expect(decorrelated.diagnosticText().contains("L!=R"))
     }
 
-    func testBitExactWAVFileRoundTripsQuantapPattern() throws {
+    @Test func bitExactWAVFileRoundTripsQuantapPattern() throws {
         let file = BitExactWAVFile.quantapPattern(depth: .int16, sampleRate: StreamFormat.cdRate, stereo: .decorrelated, seconds: 0.02)
-        XCTAssertEqual(file.format.bitDepth, 16)
-        XCTAssertGreaterThan(file.pcm.count, 0)
+        #expect(file.format.bitDepth == 16)
+        #expect(file.pcm.count > 0)
         let loaded = try BitExactWAVFile.load(data: file.encoded())
-        XCTAssertEqual(loaded.format.bitDepth, 16)
-        XCTAssertEqual(loaded.format.sampleRate, StreamFormat.cdRate, accuracy: 1)
-        XCTAssertEqual(loaded.pcm, file.pcm)
-        XCTAssertEqual(loaded.format.channels, 2)
+        #expect(loaded.format.bitDepth == 16)
+        #expect(abs((loaded.format.sampleRate) - (StreamFormat.cdRate)) <= 1)
+        #expect(loaded.pcm == file.pcm)
+        #expect(loaded.format.channels == 2)
         let bpf = loaded.format.bytesPerFrame
-        XCTAssertGreaterThanOrEqual(loaded.pcm.count, bpf)
+        #expect(loaded.pcm.count >= bpf)
         var differed = false
         let frames = loaded.pcm.count / bpf
         for i in 0..<frames {
@@ -469,7 +465,7 @@ extension SyntheticTapPipelineTests {
                 break
             }
         }
-        XCTAssertTrue(differed, "decorrelated export must differ L/R somewhere in the cycle")
-        XCTAssertEqual(EngineDiagnosticModeController.quantapWAVExportSeconds, 8)
+        #expect(differed, "decorrelated export must differ L/R somewhere in the cycle")
+        #expect(EngineDiagnosticModeController.quantapWAVExportSeconds == 8)
     }
 }

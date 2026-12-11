@@ -3,9 +3,10 @@ import Dispatch
 import Foundation
 @testable import Quantap
 import QuartzCore
-import XCTest
+import Testing
 
-final class DeinitTeardownAndMetalHostTests: XCTestCase {
+@MainActor
+final class DeinitTeardownAndMetalHostTests {
     private final class DeinitProbe: @unchecked Sendable {
         let onDeinit: @Sendable () -> Void
 
@@ -18,38 +19,35 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
         }
     }
 
-    func testCBridgeTokenRegistryRetainedLifecycleAndDoubleReleaseSafety() {
-        let released = expectation(description: "retained box deinitialized on release")
+    @Test func cBridgeTokenRegistryRetainedLifecycleAndDoubleReleaseSafety() async {
+        let released = testingExpectation(description: "retained box deinitialized on release")
         var token: UInt = 0
         autoreleasepool {
             let probe = DeinitProbe { released.fulfill() }
             token = CBridgeTokenRegistry.retainRegister(probe)
-            XCTAssertGreaterThan(token, 0)
+            #expect(token > 0)
             let raw = CBridgeTokenRegistry.rawContext(token)
-            XCTAssertNotNil(CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self))
-            XCTAssertNil(CBridgeTokenRegistry.lookup(raw, as: NSString.self))
+            #expect(CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self) != nil)
+            #expect(CBridgeTokenRegistry.lookup(raw, as: NSString.self) == nil)
         }
 
         let raw = CBridgeTokenRegistry.rawContext(token)
-        XCTAssertNotNil(
-            CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self),
-            "retainRegister must keep the object alive after caller drops local reference"
-        )
+        #expect(CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self) != nil, "retainRegister must keep the object alive after caller drops local reference")
 
         CBridgeTokenRegistry.releaseCallback(raw)
-        wait(for: [released], timeout: 1.0)
+        await testingWait(for: [released], timeout: 1.0)
 
-        XCTAssertNil(CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self))
+        #expect(CBridgeTokenRegistry.lookup(raw, as: DeinitProbe.self) == nil)
         // Stale, duplicate, null, and pointer-like releases must be safe no-ops.
         CBridgeTokenRegistry.releaseCallback(raw)
         CBridgeTokenRegistry.releaseCallback(nil)
         CBridgeTokenRegistry.releaseRetained(nil)
         CBridgeTokenRegistry.releaseRetained(UnsafeMutableRawPointer(bitPattern: 0xFFFF_FFFF))
-        XCTAssertNil(CBridgeTokenRegistry.takeRetained(raw, as: DeinitProbe.self))
+        #expect(CBridgeTokenRegistry.takeRetained(raw, as: DeinitProbe.self) == nil)
     }
 
-    func testCBridgeTokenRegistryTakeRetainedTransfersSingleOwnership() {
-        let released = expectation(description: "taken retained box deinitialized")
+    @Test func cBridgeTokenRegistryTakeRetainedTransfersSingleOwnership() async {
+        let released = testingExpectation(description: "taken retained box deinitialized")
         var raw: UnsafeMutableRawPointer?
         autoreleasepool {
             let probe = DeinitProbe { released.fulfill() }
@@ -58,30 +56,30 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
         }
         autoreleasepool {
             let taken = CBridgeTokenRegistry.takeRetained(raw, as: DeinitProbe.self)
-            XCTAssertNotNil(taken)
-            XCTAssertNil(CBridgeTokenRegistry.takeRetained(raw, as: DeinitProbe.self))
+            #expect(taken != nil)
+            #expect(CBridgeTokenRegistry.takeRetained(raw, as: DeinitProbe.self) == nil)
         }
-        wait(for: [released], timeout: 1.0)
+        await testingWait(for: [released], timeout: 1.0)
     }
 
-    func testSessionExecutionControlManualUnpumpedDestroyReleasesRunAndWaitBoxes() {
-        let runReleased = expectation(description: "unpumped run box released on control destroy")
-        let waitReleased = expectation(description: "unpumped wait box released on control destroy")
+    @Test func sessionExecutionControlManualUnpumpedDestroyReleasesRunAndWaitBoxes() async {
+        let runReleased = testingExpectation(description: "unpumped run box released on control destroy")
+        let waitReleased = testingExpectation(description: "unpumped wait box released on control destroy")
 
         autoreleasepool {
             let loop = SessionExecutionControlLoop(manual: true)
             let runProbe = DeinitProbe { runReleased.fulfill() }
             let waitProbe = DeinitProbe { waitReleased.fulfill() }
 
-            XCTAssertTrue(loop.postRunDetached(SessionExecutionControlRunBox {
+            #expect(loop.postRunDetached(SessionExecutionControlRunBox {
                 _ = runProbe
-                XCTFail("unpumped manual control loop must not execute queued detached run")
+                Issue.record("unpumped manual control loop must not execute queued detached run")
                 return 0
             }))
-            XCTAssertTrue(loop.postWait(
+            #expect(loop.postWait(
                 SessionExecutionControlWaitBox {
                     _ = waitProbe
-                    XCTFail("unpumped manual control loop must not poll queued wait")
+                    Issue.record("unpumped manual control loop must not poll queued wait")
                     return false
                 },
                 period: 10_000_000,
@@ -91,17 +89,17 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
             // Intentionally drop `loop` WITHOUT calling `pump()`!
         }
 
-        wait(for: [runReleased, waitReleased], timeout: 1.0)
+        await testingWait(for: [runReleased, waitReleased], timeout: 1.0)
     }
 
-    func testFormatCoordinatorCallbackReplacementAndDestroyReleaseCallbackBoxes() {
-        let firstInfoReleased = expectation(description: "first playerInfo callback released on overwrite")
-        let secondInfoReleased = expectation(description: "second playerInfo callback released on overwrite")
-        let thirdInfoReleased = expectation(description: "third playerInfo callback released on destroy")
-        let firstPlayReleased = expectation(description: "first playback callback released on overwrite")
-        let secondPlayReleased = expectation(description: "second playback callback released on overwrite")
-        let thirdPlayReleased = expectation(description: "third playback callback released on destroy")
-        let playbackDelivered = expectation(description: "playback callback delivered on main")
+    @Test func formatCoordinatorCallbackReplacementAndDestroyReleaseCallbackBoxes() async {
+        let firstInfoReleased = testingExpectation(description: "first playerInfo callback released on overwrite")
+        let secondInfoReleased = testingExpectation(description: "second playerInfo callback released on overwrite")
+        let thirdInfoReleased = testingExpectation(description: "third playerInfo callback released on destroy")
+        let firstPlayReleased = testingExpectation(description: "first playback callback released on overwrite")
+        let secondPlayReleased = testingExpectation(description: "second playback callback released on overwrite")
+        let thirdPlayReleased = testingExpectation(description: "third playback callback released on destroy")
+        let playbackDelivered = testingExpectation(description: "playback callback delivered on main")
         nonisolated(unsafe) var firedPlayback: Bool?
 
         do {
@@ -117,7 +115,7 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
                 let c2 = DeinitProbe { secondPlayReleased.fulfill() }
                 coordinator.setOnPlaybackChange { _ in _ = c2 }
             }
-            wait(for: [firstInfoReleased, firstPlayReleased], timeout: 1.0)
+            await testingWait(for: [firstInfoReleased, firstPlayReleased], timeout: 1.0)
 
             autoreleasepool {
                 let p3 = DeinitProbe { thirdInfoReleased.fulfill() }
@@ -129,20 +127,20 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
                     playbackDelivered.fulfill()
                 }
             }
-            wait(for: [secondInfoReleased, secondPlayReleased], timeout: 1.0)
+            await testingWait(for: [secondInfoReleased, secondPlayReleased], timeout: 1.0)
 
             coordinator.applyPlayback(true)
-            wait(for: [playbackDelivered], timeout: 1.0)
-            XCTAssertEqual(firedPlayback, true)
+            await testingWait(for: [playbackDelivered], timeout: 1.0)
+            #expect(firedPlayback == true)
         }
-        wait(for: [thirdInfoReleased, thirdPlayReleased], timeout: 1.0)
+        await testingWait(for: [thirdInfoReleased, thirdPlayReleased], timeout: 1.0)
     }
 
     @MainActor
-    func testDeinitTeardownBagPreservesTasksAcrossObserversAndTearsDownOffMain() async {
-        let taskCancelled = expectation(description: "stored task cancelled when bag tears down")
-        let replacedCancelled = expectation(description: "replaced task cancelled immediately")
-        let customRan = expectation(description: "custom teardown ran once")
+    @Test func deinitTeardownBagPreservesTasksAcrossObserversAndTearsDownOffMain() async {
+        let taskCancelled = testingExpectation(description: "stored task cancelled when bag tears down")
+        let replacedCancelled = testingExpectation(description: "replaced task cancelled immediately")
+        let customRan = testingExpectation(description: "custom teardown ran once")
         let noteName = Notification.Name("com.quantap.test.deinitTeardownBag")
         let center = NotificationCenter()
         nonisolated(unsafe) var observerHits = 0
@@ -164,27 +162,27 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
             }
         }
         bag?.replaceTask(secondTask, forKey: "refresh")
-        await fulfillment(of: [replacedCancelled], timeout: 1.0)
+        await testingWait(for: [replacedCancelled], timeout: 1.0)
 
         // Adding NotificationCenter observers must NOT clobber active tasks!
-        XCTAssertFalse(bag?.hasObservers ?? true)
+        #expect(!(bag?.hasObservers ?? true))
         if let bag {
             let obs = center.addObserver(forName: noteName, object: nil, queue: nil) { _ in
                 observerHits += 1
             }
             bag.addObserver(obs, center: center)
         }
-        XCTAssertTrue(bag?.hasObservers ?? false)
+        #expect(bag?.hasObservers ?? false)
         center.post(name: noteName, object: nil)
-        XCTAssertEqual(observerHits, 1)
-        XCTAssertFalse(secondTask.isCancelled, "adding observers must not cancel or drop active tasks")
+        #expect(observerHits == 1)
+        #expect(!(secondTask.isCancelled), "adding observers must not cancel or drop active tasks")
 
         let firstWork = DispatchWorkItem {}
         let secondWork = DispatchWorkItem {}
         bag?.replaceWorkItem(firstWork, forKey: "debounce")
         bag?.replaceWorkItem(secondWork, forKey: "debounce")
-        XCTAssertTrue(firstWork.isCancelled)
-        XCTAssertFalse(secondWork.isCancelled)
+        #expect(firstWork.isCancelled)
+        #expect(!(secondWork.isCancelled))
 
         let timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in }
         bag?.setTimer(timer, forKey: "tick")
@@ -195,40 +193,40 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
         // Release `bag` on a background queue to exercise nonisolated off-main deinit!
         nonisolated(unsafe) var movedBag = bag
         bag = nil
-        let bgDropped = expectation(description: "dropped off main")
+        let bgDropped = testingExpectation(description: "dropped off main")
         DispatchQueue.global(qos: .userInitiated).async {
             withExtendedLifetime(movedBag) {}
             movedBag = nil
             bgDropped.fulfill()
         }
 
-        await fulfillment(of: [bgDropped, taskCancelled, customRan], timeout: 2.0)
+        await testingWait(for: [bgDropped, taskCancelled, customRan], timeout: 2.0)
         // Drain main queue so off-main Timer.invalidate + NSEvent.removeMonitor blocks complete.
-        let mainDrained = expectation(description: "main queue drained")
+        let mainDrained = testingExpectation(description: "main queue drained")
         DispatchQueue.main.async { mainDrained.fulfill() }
-        await fulfillment(of: [mainDrained], timeout: 1.0)
+        await testingWait(for: [mainDrained], timeout: 1.0)
 
-        XCTAssertTrue(secondWork.isCancelled)
-        XCTAssertFalse(timer.isValid)
+        #expect(secondWork.isCancelled)
+        #expect(!(timer.isValid))
         center.post(name: noteName, object: nil)
-        XCTAssertEqual(observerHits, 1, "observer must be unregistered on deinit")
+        #expect(observerHits == 1, "observer must be unregistered on deinit")
     }
 
     @MainActor
-    func testMetalLayerHostViewAndPresentersRepaintAfterRebindAndGuardTinyDrawables() {
+    @Test func metalLayerHostViewAndPresentersRepaintAfterRebindAndGuardTinyDrawables() {
         let host = MetalLayerHostView(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
-        XCTAssertTrue(host.makeBackingLayer() === host.metalLayer)
-        XCTAssertFalse(host.isOpaque)
-        XCTAssertNil(host.hitTest(NSPoint(x: 10, y: 10)))
-        XCTAssertEqual(host.metalLayer.pixelFormat, .bgra8Unorm)
+        #expect(host.makeBackingLayer() === host.metalLayer)
+        #expect(!(host.isOpaque))
+        #expect(host.hitTest(NSPoint(x: 10, y: 10)) == nil)
+        #expect(host.metalLayer.pixelFormat == .bgra8Unorm)
 
         // Fallback scale <= 0 resolves to 2x; repeated sync with unchanged geometry returns false.
-        XCTAssertTrue(host.syncDrawableSize(scale: 0))
-        XCTAssertEqual(host.metalLayer.drawableSize, CGSize(width: 240, height: 48))
-        XCTAssertFalse(host.syncDrawableSize(scale: 2))
+        #expect(host.syncDrawableSize(scale: 0))
+        #expect(host.metalLayer.drawableSize == CGSize(width: 240, height: 48))
+        #expect(!(host.syncDrawableSize(scale: 2)))
         host.frame = NSRect(x: 0, y: 0, width: 120, height: 36)
-        XCTAssertTrue(host.syncDrawableSize(scale: 2))
-        XCTAssertEqual(host.metalLayer.drawableSize, CGSize(width: 240, height: 72))
+        #expect(host.syncDrawableSize(scale: 2))
+        #expect(host.metalLayer.drawableSize == CGSize(width: 240, height: 72))
 
         // VUMeterMetalPresenter: rebinding after a drawable resize must clear `lastScheduled`
         // so steady meter levels still repaint instead of leaving the resized layer blank.
@@ -239,15 +237,11 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
         vuPresenter.schedule(steadyVU)
         let afterFirst = vuPresenter.scheduledCount
         vuPresenter.schedule(steadyVU)
-        XCTAssertEqual(vuPresenter.scheduledCount, afterFirst, "duplicate steady frame dedupes while bound")
+        #expect(vuPresenter.scheduledCount == afterFirst, "duplicate steady frame dedupes while bound")
         vuPresenter.bind(host.metalLayer)
         vuPresenter.schedule(steadyVU)
         if MetalAlphaPipeline.shared != nil {
-            XCTAssertEqual(
-                vuPresenter.scheduledCount,
-                afterFirst + 1,
-                "rebinding after resize must clear lastScheduled so steady levels repaint"
-            )
+            #expect(vuPresenter.scheduledCount == afterFirst + 1, "rebinding after resize must clear lastScheduled so steady levels repaint")
         }
 
         // FillBarMetalPresenter: rebind clears `lastVerts`, transition to `[]` schedules a clear pass,
@@ -268,52 +262,45 @@ final class DeinitTeardownAndMetalHostTests: XCTestCase {
             bounds: CGSize(width: 120, height: 8),
             scale: 2
         )
-        XCTAssertFalse(fillPresenter.encodeNowForTest(verts), "unattached / <=1px drawable layers must not acquire nextDrawable()")
+        #expect(!(fillPresenter.encodeNowForTest(verts)), "unattached / <=1px drawable layers must not acquire nextDrawable()")
 
         fillPresenter.bind(host.metalLayer)
         fillPresenter.schedule([])
         let countAfterInitialEmpty = fillPresenter.scheduledCount
-        XCTAssertEqual(countAfterInitialEmpty, 0, "initial empty lanes on fresh layer skip redundant clear")
+        #expect(countAfterInitialEmpty == 0, "initial empty lanes on fresh layer skip redundant clear")
         fillPresenter.schedule(verts)
         if MetalAlphaPipeline.shared != nil {
-            XCTAssertEqual(fillPresenter.scheduledCount, 1)
+            #expect(fillPresenter.scheduledCount == 1)
             fillPresenter.bind(host.metalLayer)
             fillPresenter.schedule(verts)
-            XCTAssertEqual(fillPresenter.scheduledCount, 2, "rebind clears lastVerts so steady lanes repaint")
+            #expect(fillPresenter.scheduledCount == 2, "rebind clears lastVerts so steady lanes repaint")
             fillPresenter.schedule([])
-            XCTAssertEqual(
-                fillPresenter.scheduledCount,
-                3,
-                "transition from non-empty to empty lanes must schedule a transparent clear pass"
-            )
+            #expect(fillPresenter.scheduledCount == 3, "transition from non-empty to empty lanes must schedule a transparent clear pass")
         }
     }
 
-    func testDrawableAcquireLeavesOneFree() {
-        XCTAssertFalse(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: -1, maximumDrawableCount: 3))
-        XCTAssertFalse(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 0))
-        XCTAssertTrue(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 1))
-        XCTAssertFalse(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 1, maximumDrawableCount: 1))
-        XCTAssertTrue(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 3))
-        XCTAssertTrue(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 1, maximumDrawableCount: 3))
-        XCTAssertFalse(
-            MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 2, maximumDrawableCount: 3),
-            "a full pool must not call nextDrawable; that wait stalls every meter and the spectrum"
-        )
-        XCTAssertFalse(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 3, maximumDrawableCount: 3))
+    @Test func drawableAcquireLeavesOneFree() {
+        #expect(!(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: -1, maximumDrawableCount: 3)))
+        #expect(!(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 0)))
+        #expect(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 1))
+        #expect(!(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 1, maximumDrawableCount: 1)))
+        #expect(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: 3))
+        #expect(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 1, maximumDrawableCount: 3))
+        #expect(!(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 2, maximumDrawableCount: 3)), "a full pool must not call nextDrawable; that wait stalls every meter and the spectrum")
+        #expect(!(MetalAlphaPipeline.shouldAcquireDrawable(inFlight: 3, maximumDrawableCount: 3)))
     }
 
-    func testMetalPresentRunsOffTheMainThread() {
-        XCTAssertNotEqual(ObjectIdentifier(MetalAlphaPipeline.presentQueue), ObjectIdentifier(DispatchQueue.main))
-        let ran = expectation(description: "present queue")
+    @Test func metalPresentRunsOffTheMainThread() async {
+        #expect(ObjectIdentifier(MetalAlphaPipeline.presentQueue) != ObjectIdentifier(DispatchQueue.main))
+        let ran = testingExpectation(description: "present queue")
         nonisolated(unsafe) var onMain = true
         MetalAlphaPipeline.runOnPresentQueue {
             onMain = Thread.isMainThread
             ran.fulfill()
         }
-        wait(for: [ran], timeout: 1)
-        XCTAssertFalse(onMain)
-        XCTAssertTrue(MetalAlphaPipeline.syncOnPresentQueue { MetalAlphaPipeline.onPresentQueue })
-        XCTAssertFalse(MetalAlphaPipeline.onPresentQueue)
+        await testingWait(for: [ran], timeout: 1)
+        #expect(!onMain)
+        #expect(MetalAlphaPipeline.syncOnPresentQueue { MetalAlphaPipeline.onPresentQueue })
+        #expect(!(MetalAlphaPipeline.onPresentQueue))
     }
 }

@@ -345,7 +345,6 @@ void TruePeakLimiter::processPlanar(double* left, double* right, int frames) {
         upsampleStereo(left + offset, right + offset, n, mOSL.data(), mOSR.data());
         tpIn = std::max(tpIn, limitOS(mOSL.data(), mOSR.data(), nOS, minG));
         downsampleStereo(mOSL.data(), mOSR.data(), nOS, left + offset, right + offset);
-        scrubNonFinitePlanarNeon(left + offset, right + offset, n);
         // Finite samples only; vDSP_vclipD matches clamp.
         double ceiling = mCeiling;
         double neg = -ceiling;

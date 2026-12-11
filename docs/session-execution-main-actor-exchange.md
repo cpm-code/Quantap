@@ -39,7 +39,7 @@ sequenceDiagram
 - The sync hard-leave path steps inline on Main: a segment touches only its handle, so that is safe.
 - `QuantapControlSnapshot.sessionExecutionSteps` / `lastSessionExecutionStatus` publish loop progress.
 - Mix-dump Nominal Get/Set uses `quantapControlCommandMixClockRequest` on the control loop. Main posts through `SessionExecutionControl.mixClockRequest`, reads the rate and `didSet` from that command's completion (the snapshot only mirrors the latest write), and never blocks on the capture HAL worker for that HAL. TAP-source Gets stay on `tapProbeQueue` so they do not share the control loop's HAL work.
-- `quantapControlCommandRun` runs a posted function on the loop thread and completes with its return value. `SessionExecutionControl.run` boxes a Swift closure for it; under XCTest the manual pump runs it inline on Main.
+- `quantapControlCommandRun` runs a posted function on the loop thread and completes with its return value. `SessionExecutionControl.run` boxes a Swift closure for it; under the test host (`XCTestConfigurationFilePath` set) the manual pump runs it inline on Main.
 
 ## Resume cursor (`QuantapSessionExecutionResume`)
 

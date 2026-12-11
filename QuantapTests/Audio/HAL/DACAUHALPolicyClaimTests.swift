@@ -1,7 +1,7 @@
 import AudioToolbox
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 // Test-only door: production DACAUHALPolicy façades were removed.
 
@@ -45,46 +45,6 @@ extension DACAUHALPolicy {
             bits & Int32(quantapDACClaimWritesClock) != 0,
             bits & Int32(quantapDACClaimStopsUnit) != 0
         )
-    }
-
-    static func postStartPlan(staySilent: Bool) -> (restoreGain: Bool, reopenEgress: Bool) {
-        let bits = quantap_dac_auhal_post_start_plan(staySilent ? 1 : 0)
-        return (
-            bits & Int32(quantapDACPostStartRestoreGain) != 0,
-            bits & Int32(quantapDACPostStartReopenEgress) != 0
-        )
-    }
-
-    static func parkSilentResumePlan(
-        parkedSilentKeepAUHAL: Bool,
-        alreadySettledAtWant: Bool,
-        staySilent: Bool
-    ) -> (resume: Bool, acceptPCM: Bool) {
-        let bits = quantap_dac_auhal_park_silent_resume_plan(
-            parkedSilentKeepAUHAL ? 1 : 0,
-            alreadySettledAtWant ? 1 : 0,
-            staySilent ? 1 : 0
-        )
-        return (
-            bits & Int32(quantapDACParkResumeDo) != 0,
-            bits & Int32(quantapDACParkResumeAcceptPCM) != 0
-        )
-    }
-
-    enum AdoptUnitStop: Int {
-        case skip = 0
-        case softReady = 1
-        case full = 2
-    }
-
-    static func adoptUnitStopPlan(
-        isLive: Bool,
-        hasUnit: Bool,
-        wantClock: Bool,
-        alreadyMatched: Bool
-    ) -> AdoptUnitStop {
-        let code = quantap_dac_auhal_adopt_unit_stop_plan(isLive ? 1 : 0, hasUnit ? 1 : 0, wantClock ? 1 : 0, alreadyMatched ? 1 : 0)
-        return AdoptUnitStop(rawValue: Int(code)) ?? .full
     }
 
     static func runsInitializeBeforeStartAfterStreamFormat(softReadyStop: Bool) -> Bool {
@@ -133,38 +93,30 @@ extension DACAUHALPolicy {
     }
 }
 
-final class DACAUHALPolicyClaimTests: XCTestCase {
-    func testLiveRateKeepsARealClockAndFallsBackOtherwise() {
-        XCTAssertEqual(LocalDACClock.liveRate(96_000, or: StreamFormat.cdRate), 96_000)
-        XCTAssertEqual(LocalDACClock.liveRate(StreamFormat.cdRate, or: StreamFormat.dvdRate), StreamFormat.cdRate)
-        XCTAssertEqual(LocalDACClock.liveRate(1_000, or: StreamFormat.cdRate), StreamFormat.cdRate)
-        XCTAssertEqual(LocalDACClock.liveRate(.nan, or: StreamFormat.dvdRate), StreamFormat.dvdRate)
-        XCTAssertEqual(LocalDACClock.liveRate(0, or: 0), 0)
+struct DACAUHALPolicyClaimTests {
+    @Test func liveRateKeepsARealClockAndFallsBackOtherwise() {
+        #expect(LocalDACClock.liveRate(96_000, or: StreamFormat.cdRate) == 96_000)
+        #expect(LocalDACClock.liveRate(StreamFormat.cdRate, or: StreamFormat.dvdRate) == StreamFormat.cdRate)
+        #expect(LocalDACClock.liveRate(1_000, or: StreamFormat.cdRate) == StreamFormat.cdRate)
+        #expect(LocalDACClock.liveRate(.nan, or: StreamFormat.dvdRate) == StreamFormat.dvdRate)
+        #expect(LocalDACClock.liveRate(0, or: 0) == 0)
     }
 
-    func testPackedSampleRateUsesDSPOutputWhenDSPIsOn() {
-        XCTAssertEqual(LocalDACClock.packedSampleRate(dspOn: true, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate), 705_600)
-        XCTAssertEqual(
-            LocalDACClock.packedSampleRate(dspOn: false, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate),
-            StreamFormat.cdRate
-        )
-        XCTAssertEqual(LocalDACClock.packedSampleRate(dspOn: true, dspOutputHz: 0, sourceHz: StreamFormat.cdRate), StreamFormat.cdRate)
+    @Test func packedSampleRateUsesDSPOutputWhenDSPIsOn() {
+        #expect(LocalDACClock.packedSampleRate(dspOn: true, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate) == 705_600)
+        #expect(LocalDACClock.packedSampleRate(dspOn: false, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate) == StreamFormat.cdRate)
+        #expect(LocalDACClock.packedSampleRate(dspOn: true, dspOutputHz: 0, sourceHz: StreamFormat.cdRate) == StreamFormat.cdRate)
     }
 
-    func testLaneRateLabelOnlyWhenPackedDiffersFromDevice() {
-        XCTAssertEqual(
-            LocalDACClock.laneRateLabel(laneHz: StreamFormat.cdRate, deviceHz: 705_600),
-            StreamFormat.rateLabel(for: StreamFormat.cdRate)
-        )
-        XCTAssertNil(LocalDACClock.laneRateLabel(laneHz: 705_600, deviceHz: 705_600))
-        XCTAssertNil(
-            LocalDACClock.laneRateLabel(
-                laneHz: LocalDACClock.packedSampleRate(
-                    dspOn: true, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate
-                ),
-                deviceHz: 705_600
-            )
-        )
-        XCTAssertNil(LocalDACClock.laneRateLabel(laneHz: StreamFormat.cdRate, deviceHz: 0))
+    @Test func laneRateLabelOnlyWhenPackedDiffersFromDevice() {
+        #expect(LocalDACClock.laneRateLabel(laneHz: StreamFormat.cdRate, deviceHz: 705_600) == StreamFormat.rateLabel(for: StreamFormat.cdRate))
+        #expect(LocalDACClock.laneRateLabel(laneHz: 705_600, deviceHz: 705_600) == nil)
+        #expect(LocalDACClock.laneRateLabel(
+            laneHz: LocalDACClock.packedSampleRate(
+                dspOn: true, dspOutputHz: 705_600, sourceHz: StreamFormat.cdRate
+            ),
+            deviceHz: 705_600
+        ) == nil)
+        #expect(LocalDACClock.laneRateLabel(laneHz: StreamFormat.cdRate, deviceHz: 0) == nil)
     }
 }

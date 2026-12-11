@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Optional ccache for command-line clang/clang++ (native-cpp-tests, not Xcode).
 # Install: brew install ccache
 # Disable for one run: QUANTAP_CCACHE=0./scripts/test.sh
@@ -16,6 +17,8 @@ if command -v ccache >/dev/null 2>&1; then
   QUANTAP_CLANGXX=(ccache clang++)
   echo "ccache: CCACHE_DIR=$CCACHE_DIR"
 else
+  # shellcheck disable=SC2034
   QUANTAP_CLANG=(clang)
+  # shellcheck disable=SC2034
   QUANTAP_CLANGXX=(clang++)
 fi

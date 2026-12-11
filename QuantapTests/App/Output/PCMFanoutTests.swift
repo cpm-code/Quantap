@@ -1,7 +1,7 @@
 @testable import Quantap
-import XCTest
+import Testing
 
-final class PCMFanoutTests: XCTestCase {
+struct PCMFanoutTests {
     private func fanoutRings(rate: Double = StreamFormat.cdRate, depth: Int = 16, seconds: Double = 1) -> (PCMRingBuffer, PCMRingBuffer, StreamFormat) {
         let format = StreamFormat(sampleRate: rate, bitDepth: depth, channels: 2)
         let source = PCMRingBuffer(capacitySeconds: seconds, format: format)
@@ -12,9 +12,10 @@ final class PCMFanoutTests: XCTestCase {
         return (source, http, format)
     }
 
-    func testFanoutCopiesPackedFramesToHTTPSink() {
+    @Test func fanoutCopiesPackedFramesToHTTPSink() {
         guard let hunt = quantapTestOpenHuntEgress(StreamFormat.cdRate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let (source, http, format) = fanoutRings()
@@ -34,17 +35,18 @@ final class PCMFanoutTests: XCTestCase {
         }
         fanout.stop()
 
-        XCTAssertEqual(http.read(maxLength: packed.count), packed)
+        #expect(http.read(maxLength: packed.count) == packed)
     }
 
-    func testFanoutDropsSourceAndCopiesNothingWhileHuntEgressGated() {
+    @Test func fanoutDropsSourceAndCopiesNothingWhileHuntEgressGated() {
         guard let hunt = quantap_grid_hunt_create() else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         // Process-wide gate: clear sticky-close state from prior tests.
         quantap_grid_hunt_disarm(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "disarm sticky-closes")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "disarm sticky-closes")
 
         let (source, http, format) = fanoutRings(seconds: 2)
         let fanout = PCMFanout(source: source, httpRing: http)
@@ -52,7 +54,7 @@ final class PCMFanoutTests: XCTestCase {
         fanout.start()
 
         quantap_grid_hunt_arm(hunt, Int32(quantapGridHuntStateHunting), StreamFormat.cdRate, StreamFormat.cdRate, 0, 1, 1, 24)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "arm closes the gate")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "arm closes the gate")
 
         let gated = Data(repeating: 0xAA, count: format.bytesPerFrame * 4_096)
         source.write(gated)
@@ -60,20 +62,20 @@ final class PCMFanoutTests: XCTestCase {
         while Date() < dropDeadline, source.availableBytes > 0 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertEqual(source.availableBytes, 0, "gated pack is dropped at the source")
-        XCTAssertEqual(http.availableBytes, 0, "gated pack must not reach the HTTP ring")
+        #expect(source.availableBytes == 0, "gated pack is dropped at the source")
+        #expect(http.availableBytes == 0, "gated pack must not reach the HTTP ring")
 
         quantap_grid_hunt_set_proven_rate(hunt, StreamFormat.cdRate)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1)
+        #expect(quantap_audio_hunt_egress_gated() == 1)
         source.write(gated)
         let stillDeadline = Date().addingTimeInterval(2)
         while Date() < stillDeadline, source.availableBytes > 0 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertEqual(http.availableBytes, 0, "proven-but-unopened still copies nothing")
+        #expect(http.availableBytes == 0, "proven-but-unopened still copies nothing")
 
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "open_egress opens the gate")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "open_egress opens the gate")
         let fresh = Data(repeating: 0xBB, count: format.bytesPerFrame * 256)
         source.write(fresh)
         let copyDeadline = Date().addingTimeInterval(2)
@@ -83,16 +85,17 @@ final class PCMFanoutTests: XCTestCase {
         fanout.stop()
 
         let httpOut = http.read(maxLength: http.availableBytes)
-        XCTAssertEqual(httpOut.count, fresh.count, "only post-open PCM reaches HTTP")
-        XCTAssertFalse(httpOut.contains(0xAA), "no gated byte leaks to HTTP after open")
-        XCTAssertTrue(httpOut.allSatisfy { $0 == 0xBB })
+        #expect(httpOut.count == fresh.count, "only post-open PCM reaches HTTP")
+        #expect(!(httpOut.contains(0xAA)), "no gated byte leaks to HTTP after open")
+        #expect(httpOut.allSatisfy { $0 == 0xBB })
         quantap_grid_hunt_disarm(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "disarm sticky-closes")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "disarm sticky-closes")
     }
 
-    func testWipePlayPathWithBarrierClearsHTTPBeforeNewTrackPCM() {
+    @Test func wipePlayPathWithBarrierClearsHTTPBeforeNewTrackPCM() {
         guard let hunt = quantapTestOpenHuntEgress(StreamFormat.cdRate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let (source, http, format) = fanoutRings(seconds: 2)
@@ -108,10 +111,10 @@ final class PCMFanoutTests: XCTestCase {
         while Date() < partialDeadline, http.availableBytes < format.bytesPerFrame * 512 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertGreaterThan(http.availableBytes, 0, "fanout should copy old-track PCM before notify flush")
+        #expect(http.availableBytes > 0, "fanout should copy old-track PCM before notify flush")
 
         fanout.wipePlayPathWithBarrier(packRing: source)
-        XCTAssertEqual(http.availableBytes, 0, "barrier flush must empty httpRing")
+        #expect(http.availableBytes == 0, "barrier flush must empty httpRing")
 
         let newFrames = 256
         let new = Data(repeating: 0xBB, count: format.bytesPerFrame * newFrames)
@@ -124,15 +127,16 @@ final class PCMFanoutTests: XCTestCase {
         fanout.stop()
 
         let out = http.read(maxLength: http.availableBytes)
-        XCTAssertGreaterThanOrEqual(out.count, new.count)
-        XCTAssertFalse(out.prefix(new.count).contains(0xAA), "httpRing must not replay old-track tail after barrier flush")
-        XCTAssertTrue(out.prefix(new.count).allSatisfy { $0 == 0xBB })
+        #expect(out.count >= new.count)
+        #expect(!(out.prefix(new.count).contains(0xAA)), "httpRing must not replay old-track tail after barrier flush")
+        #expect(out.prefix(new.count).allSatisfy { $0 == 0xBB })
     }
 
-    func testResetPlayPathWithBarrierClearsStalePCMAndPublishesFormat() {
+    @Test func resetPlayPathWithBarrierClearsStalePCMAndPublishesFormat() {
         // A format hop under the barrier must not leave stale sink PCM and must publish the new rate so the feeder cannot copy under the old stride.
         guard let hunt = quantapTestOpenHuntEgress(StreamFormat.dvdRate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let old = StreamFormat(sampleRate: StreamFormat.dvdRate, bitDepth: 24, channels: 2)
@@ -150,12 +154,12 @@ final class PCMFanoutTests: XCTestCase {
         while Date() < partialDeadline, http.availableBytes < old.bytesPerFrame * 512 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertGreaterThan(http.availableBytes, 0, "fanout should copy pre-hop PCM")
+        #expect(http.availableBytes > 0, "fanout should copy pre-hop PCM")
 
         fanout.resetPlayPathWithBarrier(packRing: source, format: newFmt)
-        XCTAssertEqual(http.availableBytes, 0, "reset barrier must empty httpRing")
-        XCTAssertEqual(source.format.sampleRate, newFmt.sampleRate, accuracy: 0.1)
-        XCTAssertEqual(http.format.sampleRate, newFmt.sampleRate, accuracy: 0.1)
+        #expect(http.availableBytes == 0, "reset barrier must empty httpRing")
+        #expect(abs((source.format.sampleRate) - (newFmt.sampleRate)) <= 0.1)
+        #expect(abs((http.format.sampleRate) - (newFmt.sampleRate)) <= 0.1)
 
         let fresh = Data(repeating: 0xCC, count: newFmt.bytesPerFrame * 256)
         source.write(fresh)
@@ -166,14 +170,15 @@ final class PCMFanoutTests: XCTestCase {
         fanout.stop()
 
         let out = http.read(maxLength: http.availableBytes)
-        XCTAssertGreaterThanOrEqual(out.count, fresh.count)
-        XCTAssertFalse(out.prefix(fresh.count).contains(0xBB), "httpRing must not replay pre-hop PCM after reset barrier")
-        XCTAssertTrue(out.prefix(fresh.count).allSatisfy { $0 == 0xCC })
+        #expect(out.count >= fresh.count)
+        #expect(!(out.prefix(fresh.count).contains(0xBB)), "httpRing must not replay pre-hop PCM after reset barrier")
+        #expect(out.prefix(fresh.count).allSatisfy { $0 == 0xCC })
     }
 
-    func testStepStormWipeBarrierDoesNotHangAndClearsStalePCM() {
+    @Test func stepStormWipeBarrierDoesNotHangAndClearsStalePCM() {
         guard let hunt = quantapTestOpenHuntEgress(StreamFormat.cdRate) else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         defer { quantap_grid_hunt_destroy(hunt) }
         let (source, http, format) = fanoutRings(seconds: 2)
@@ -199,7 +204,7 @@ final class PCMFanoutTests: XCTestCase {
         while Date() < stormDeadline, http.availableBytes < bpf * 256 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertGreaterThan(http.availableBytes, 0, "feeder must copy before Step-storm")
+        #expect(http.availableBytes > 0, "feeder must copy before Step-storm")
 
         let storms = 48
         let started = Date()
@@ -207,8 +212,8 @@ final class PCMFanoutTests: XCTestCase {
             fanout.wipePlayPathWithBarrier(packRing: source)
         }
         let elapsed = Date().timeIntervalSince(started)
-        XCTAssertLessThan(elapsed, 5.0, "Step-storm barrier must not hang (elapsed \(elapsed)s)")
-        XCTAssertEqual(http.availableBytes, 0, "last barrier must leave httpRing empty")
+        #expect(elapsed < 5.0, "Step-storm barrier must not hang (elapsed \(elapsed)s)")
+        #expect(http.availableBytes == 0, "last barrier must leave httpRing empty")
 
         stop.set()
         while !writer.isFinished {
@@ -225,8 +230,8 @@ final class PCMFanoutTests: XCTestCase {
         fanout.stop()
 
         let out = http.read(maxLength: max(http.availableBytes, fresh.count))
-        XCTAssertGreaterThanOrEqual(out.count, fresh.count, "fanout must resume after Step-storm")
-        XCTAssertFalse(out.prefix(fresh.count).contains(0xAA), "httpRing must not replay pre-storm PCM")
-        XCTAssertTrue(out.prefix(fresh.count).allSatisfy { $0 == 0xBB })
+        #expect(out.count >= fresh.count, "fanout must resume after Step-storm")
+        #expect(!(out.prefix(fresh.count).contains(0xAA)), "httpRing must not replay pre-storm PCM")
+        #expect(out.prefix(fresh.count).allSatisfy { $0 == 0xBB })
     }
 }

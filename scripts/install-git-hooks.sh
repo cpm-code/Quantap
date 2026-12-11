@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Point this clone at repo-tracked hooks under .githooks/ (pre-commit formats
 # staged Native C/C++ and Swift; commit-msg and pre-push enforce fail-closed
 # privacy preflight, cpm-only identity, zero trailers, and SSH commit

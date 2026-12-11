@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension CaptureChromeTests {
-    func testTapHopChromeFollowsTapHuntWhenCannotLock() {
+    @Test func tapHopChromeFollowsTapHuntWhenCannotLock() {
         struct Row {
             let snap: TapHopChromeSnapshot
             let hunting: Bool
@@ -60,18 +60,18 @@ extension CaptureChromeTests {
             ),
         ]
         for row in rows {
-            XCTAssertEqual(row.snap.tapIsHunting, row.hunting, "\(row.label)")
-            XCTAssertEqual(row.snap.tapHasGridLock, row.lock, "\(row.label)")
-            XCTAssertEqual(MixHuntChrome.qualityLabel(row.snap), row.label, "\(row.label)")
-            XCTAssertEqual(MixHuntChrome.showsBitPerfect(row.snap), row.perfect, "\(row.label)")
-            if let idle = row.monitorIdle { XCTAssertEqual(row.snap.isMonitoringIdle, idle) }
+            #expect(row.snap.tapIsHunting == row.hunting, "\(row.label)")
+            #expect(row.snap.tapHasGridLock == row.lock, "\(row.label)")
+            #expect(MixHuntChrome.qualityLabel(row.snap) == row.label, "\(row.label)")
+            #expect(MixHuntChrome.showsBitPerfect(row.snap) == row.perfect, "\(row.label)")
+            if let idle = row.monitorIdle { #expect(row.snap.isMonitoringIdle == idle) }
             if let tone = row.tone {
-                XCTAssertEqual(MixHuntChrome.qualityTone(row.snap), tone)
+                #expect(MixHuntChrome.qualityTone(row.snap) == tone)
             }
         }
     }
 
-    func testTapHopChromeStartStopGateDownstreamFeedNotTapState() {
+    @Test func tapHopChromeStartStopGateDownstreamFeedNotTapState() {
         let liveSliding = (
             silent: false, slidingOn: true, slidingOff: false, slidingBuilding: false
         )
@@ -85,24 +85,20 @@ extension CaptureChromeTests {
             silent: liveSliding.silent, slidingOn: liveSliding.slidingOn,
             slidingOff: liveSliding.slidingOff, slidingBuilding: liveSliding.slidingBuilding
         )
-        XCTAssertEqual(
-            MixHuntChrome.qualityLabel(ingestingLocked),
-            MixHuntChrome.qualityLabel(stopMonitoring),
-            "Stop must not knock live TAP bit-perfect — only downstream feed stops"
-        )
-        XCTAssertTrue(MixHuntChrome.showsBitPerfect(stopMonitoring))
+        #expect(MixHuntChrome.qualityLabel(ingestingLocked) == MixHuntChrome.qualityLabel(stopMonitoring), "Stop must not knock live TAP bit-perfect — only downstream feed stops")
+        #expect(MixHuntChrome.showsBitPerfect(stopMonitoring))
         let startReHunt = TapHopChromeSnapshot(
             huntCadence: .inactive, streaming: true, gridPhase: .hunting,
             silent: liveSliding.silent, slidingOn: liveSliding.slidingOn,
             slidingOff: liveSliding.slidingOff, slidingBuilding: liveSliding.slidingBuilding
         )
-        XCTAssertEqual(MixHuntChrome.qualityLabel(startReHunt), "proving")
-        XCTAssertFalse(MixHuntChrome.showsBitPerfect(startReHunt))
-        XCTAssertTrue(startReHunt.tapIsHunting)
-        XCTAssertFalse(startReHunt.tapHasGridLock)
+        #expect(MixHuntChrome.qualityLabel(startReHunt) == "proving")
+        #expect(!(MixHuntChrome.showsBitPerfect(startReHunt)))
+        #expect(startReHunt.tapIsHunting)
+        #expect(!(startReHunt.tapHasGridLock))
     }
 
-    func testHuntLabelEveryReclockPhaseStreamingAndHold() {
+    @Test func huntLabelEveryReclockPhaseStreamingAndHold() {
         struct Row { var stream: Bool; var hold: LocalDACHoldCause; var phase: ReclockPhase }
         var seen = Set<String?>()
         for row in [false, true].flatMap({ s in
@@ -112,25 +108,22 @@ extension CaptureChromeTests {
         }) {
             let got = CaptureChrome.huntLabel(streaming: row.stream, phase: row.phase, holdCause: row.hold)
             let want = TapCardHuntLabel.resolve(streaming: row.stream, phase: row.phase, holdCause: row.hold)?.rawValue
-            XCTAssertEqual(got, want, "\(row)")
-            XCTAssertEqual(TapCardHuntLabel.forcesYellow(streaming: row.stream, holdCause: row.hold), row.stream && row.hold.isHolding)
-            XCTAssertEqual(
-                TapCardHuntLabel.forcesOrange(streaming: row.stream, phase: row.phase, holdCause: row.hold),
-                row.stream && !row.hold.isHolding && row.phase == .reclocking
-            )
+            #expect(got == want, "\(row)")
+            #expect(TapCardHuntLabel.forcesYellow(streaming: row.stream, holdCause: row.hold) == (row.stream && row.hold.isHolding))
+            #expect(TapCardHuntLabel.forcesOrange(streaming: row.stream, phase: row.phase, holdCause: row.hold) == (row.stream && !row.hold.isHolding && row.phase == .reclocking))
             seen.insert(got)
-            if !row.stream { XCTAssertNil(got); continue }
-            if row.hold.isHolding { XCTAssertEqual(got, "Waiting for Source"); continue }
+            if !row.stream { #expect(got == nil); continue }
+            if row.hold.isHolding { #expect(got == "Waiting for Source"); continue }
             switch row.phase {
-            case .reclocking: XCTAssertEqual(got, "Reclocking")
-            case .matching: XCTAssertEqual(got, "Matching")
-            case .pipeRebuild, .ready: XCTAssertNil(got)
+            case .reclocking: #expect(got == "Reclocking")
+            case .matching: #expect(got == "Matching")
+            case .pipeRebuild, .ready: #expect(got == nil)
             }
         }
-        XCTAssertEqual(seen, ["Waiting for Source", "Reclocking", "Matching", nil])
+        #expect(seen == ["Waiting for Source", "Reclocking", "Matching", nil])
     }
 
-    func testStatusEveryStateHuntPressureStreamingAndTapAllowed() {
+    @Test func statusEveryStateHuntPressureStreamingAndTapAllowed() {
         var seen = Set<String>()
         for stream in [false, true] {
             for hold in [LocalDACHoldCause.none, .mixHuntWait] {
@@ -144,23 +137,23 @@ extension CaptureChromeTests {
                                 )
                                 seen.insert(got)
                                 if let hunt = CaptureChrome.huntLabel(streaming: stream, phase: phase, holdCause: hold) {
-                                    XCTAssertEqual(got, hunt)
+                                    #expect(got == hunt)
                                     continue
                                 }
                                 switch kind {
-                                case .idle: XCTAssertEqual(got, "Waiting for Music")
+                                case .idle: #expect(got == "Waiting for Music")
                                 case .running:
                                     if pressure {
-                                        XCTAssertEqual(got, "Audio overload")
+                                        #expect(got == "Audio overload")
                                     } else if stream {
-                                        XCTAssertEqual(got, "Ingest on")
+                                        #expect(got == "Ingest on")
                                     } else if allowed {
-                                        XCTAssertEqual(got, "Monitoring")
+                                        #expect(got == "Monitoring")
                                     } else {
-                                        XCTAssertEqual(got, "Idle")
+                                        #expect(got == "Idle")
                                     }
-                                case .switching: XCTAssertEqual(got, "Rebuilding")
-                                case .failed: XCTAssertEqual(got, "Failed")
+                                case .switching: #expect(got == "Rebuilding")
+                                case .failed: #expect(got == "Failed")
                                 }
                             }
                         }
@@ -173,21 +166,21 @@ extension CaptureChromeTests {
             "Waiting for Music", "Audio overload", "Ingest on", "Monitoring", "Idle",
             "Rebuilding", "Failed",
         ]
-        XCTAssertEqual(seen, expected)
+        #expect(seen == expected)
         var snap = CaptureChrome.default
         snap.streaming = false
         snap.reclockPhase = .pipeRebuild
         snap.stateKind = .running
-        XCTAssertEqual(snap.status, "Idle")
+        #expect(snap.status == "Idle")
         snap.tapAllowed = true
-        XCTAssertEqual(snap.status, "Monitoring")
+        #expect(snap.status == "Monitoring")
         snap.streaming = true
-        XCTAssertEqual(snap.status, "Ingest on")
+        #expect(snap.status == "Ingest on")
         snap.halPressure = true
-        XCTAssertEqual(snap.status, "Audio overload")
+        #expect(snap.status == "Audio overload")
     }
 
-    func testStatusToneHuntMatchingIsNotForcedOrangeAndEveryToneReachable() {
+    @Test func statusToneHuntMatchingIsNotForcedOrangeAndEveryToneReachable() {
         var seen = Set<CaptureChrome.Tone>()
         func check(
             streaming: Bool, holdCause: LocalDACHoldCause, phase: ReclockPhase,
@@ -199,29 +192,29 @@ extension CaptureChromeTests {
             )
             seen.insert(tone)
             if TapCardHuntLabel.forcesYellow(streaming: streaming, holdCause: holdCause) {
-                XCTAssertEqual(tone, .yellow, "\(phase) hold=\(holdCause)")
+                #expect(tone == .yellow, "\(phase) hold=\(holdCause)")
                 return
             }
             if TapCardHuntLabel.forcesOrange(streaming: streaming, phase: phase, holdCause: holdCause) {
-                XCTAssertEqual(tone, .orange, "\(phase) hold=\(holdCause)")
+                #expect(tone == .orange, "\(phase) hold=\(holdCause)")
                 return
             }
             switch kind {
-            case .idle: XCTAssertEqual(tone, .gray)
+            case .idle: #expect(tone == .gray)
             case .running:
                 if pressure {
-                    XCTAssertEqual(tone, .orange)
+                    #expect(tone == .orange)
                 } else if !streaming, allowed {
-                    XCTAssertEqual(tone, .blue)
+                    #expect(tone == .blue)
                 } else if !streaming {
-                    XCTAssertEqual(tone, .gray)
+                    #expect(tone == .gray)
                 } else if perfect {
-                    XCTAssertEqual(tone, .green)
+                    #expect(tone == .green)
                 } else {
-                    XCTAssertEqual(tone, .blue)
+                    #expect(tone == .blue)
                 }
-            case .switching: XCTAssertEqual(tone, .orange)
-            case .failed: XCTAssertEqual(tone, .red)
+            case .switching: #expect(tone == .orange)
+            case .failed: #expect(tone == .red)
             }
         }
         for streaming in [false, true] {
@@ -242,14 +235,11 @@ extension CaptureChromeTests {
                 }
             }
         }
-        XCTAssertEqual(
-            seen.union([
-                CaptureChrome.qualityTone(
-                    silent: true, slidingOn: false, slidingOff: false, slidingBuilding: false
-                ),
-            ]),
-            Set(CaptureChrome.Tone.allCases)
-        )
+        #expect(seen.union([
+            CaptureChrome.qualityTone(
+                silent: true, slidingOn: false, slidingOff: false, slidingBuilding: false
+            ),
+        ]) == Set(CaptureChrome.Tone.allCases))
         typealias Edge = (
             CaptureChrome.Tone, Bool, ReclockPhase, LocalDACHoldCause,
             CaptureChrome.StateKind, Bool, Bool
@@ -269,31 +259,31 @@ extension CaptureChromeTests {
                 streaming: row.1, phase: row.2, holdCause: row.3,
                 stateKind: row.4, halPressure: row.5, tapAllowed: true, pipeBitPerfect: row.6
             )
-            XCTAssertEqual(got, row.0)
+            #expect(got == row.0)
         }
-        XCTAssertEqual(CaptureChrome.status(
+        #expect(CaptureChrome.status(
             streaming: true, phase: .matching, holdCause: .none, stateKind: .running,
             halPressure: true, tapAllowed: true
-        ), "Matching")
-        XCTAssertEqual(CaptureChrome.status(
+        ) == "Matching")
+        #expect(CaptureChrome.status(
             streaming: true, phase: .matching, holdCause: .none, stateKind: .switching,
             halPressure: false, tapAllowed: true
-        ), "Matching")
-        XCTAssertFalse(TapCardHuntLabel.forcesOrange(streaming: true, phase: .matching, holdCause: .none))
+        ) == "Matching")
+        #expect(!(TapCardHuntLabel.forcesOrange(streaming: true, phase: .matching, holdCause: .none)))
         var snap = CaptureChrome.default
         snap.stateKind = .failed
-        XCTAssertEqual(snap.statusTone(pipeBitPerfect: true), .red)
+        #expect(snap.statusTone(pipeBitPerfect: true) == .red)
     }
 }
 
 extension CaptureChromeTests {
-    func testHoldingLeftoverSnapshotKeepsTapGridOnHop() throws {
+    @Test func holdingLeftoverSnapshotKeepsTapGridOnHop() throws {
         let cadencePending = MixHuntCadenceSnapshot(huntActive: true, cadenceReady: false)
         var snap = CaptureChrome.default
         snap.tapSampleRate = StreamFormat.cdRate
         snap.clockHz = StreamFormat.cdRate
         snap.inputFormat = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
-        snap.lastMusicFormat = try XCTUnwrap(snap.inputFormat)
+        snap.lastMusicFormat = try #require(snap.inputFormat)
         snap.payloadKind = .int24
         snap.slidingOn = true
         snap.depthConfirmed = true
@@ -305,40 +295,40 @@ extension CaptureChromeTests {
         snap.reclockPhase = .ready
         snap.tapAllowed = true
         snap.holdCause = .mixHuntWait
-        XCTAssertEqual(snap.qualityLabel, "proving")
-        XCTAssertEqual(snap.huntLabel, "Waiting for Source")
-        XCTAssertEqual(snap.status, "Waiting for Source")
-        XCTAssertEqual(snap.statusTone(pipeBitPerfect: true), .yellow)
-        XCTAssertFalse(snap.showsBitPerfect)
-        XCTAssertEqual(snap.qualityHelp(handoff24: false), MixHuntChrome.qualityHelp(huntCadence: cadencePending))
-        XCTAssertEqual(snap.statusHelp, LocalDACHoldCause.mixHuntWait.qualityHelp)
+        #expect(snap.qualityLabel == "proving")
+        #expect(snap.huntLabel == "Waiting for Source")
+        #expect(snap.status == "Waiting for Source")
+        #expect(snap.statusTone(pipeBitPerfect: true) == .yellow)
+        #expect(!(snap.showsBitPerfect))
+        #expect(snap.qualityHelp(handoff24: false) == MixHuntChrome.qualityHelp(huntCadence: cadencePending))
+        #expect(snap.statusHelp == LocalDACHoldCause.mixHuntWait.qualityHelp)
         snap.gridPhase = .playing
         snap.huntCadence = .inactive
         snap.holdCause = .none
-        XCTAssertEqual(snap.qualityLabel, "bit-direct")
+        #expect(snap.qualityLabel == "bit-direct")
         snap.holdCause = .startHog
         snap.gridPhase = .hunting
         snap.huntCadence = cadencePending
-        XCTAssertEqual(snap.status, "Waiting for Source")
-        XCTAssertEqual(snap.qualityLabel, "proving")
+        #expect(snap.status == "Waiting for Source")
+        #expect(snap.qualityLabel == "proving")
         snap.holdCause = .waitExpired
         snap.gridPhase = .held
         snap.huntCadence = .inactive
-        XCTAssertEqual(snap.status, "Held")
-        XCTAssertEqual(snap.huntLabel, "Held")
-        XCTAssertEqual(snap.qualityLabel, "no data")
-        XCTAssertEqual(snap.statusHelp, LocalDACHoldCause.waitExpired.qualityHelp)
+        #expect(snap.status == "Held")
+        #expect(snap.huntLabel == "Held")
+        #expect(snap.qualityLabel == "no data")
+        #expect(snap.statusHelp == LocalDACHoldCause.waitExpired.qualityHelp)
         snap.streaming = false
         snap.gridPhase = .idle
         snap.holdCause = .none
         snap.huntCadence = .inactive
-        XCTAssertNil(snap.huntLabel)
-        XCTAssertEqual(snap.status, "Monitoring")
-        XCTAssertEqual(snap.qualityLabel, "bit-direct")
-        XCTAssertTrue(snap.showsBitPerfect)
+        #expect(snap.huntLabel == nil)
+        #expect(snap.status == "Monitoring")
+        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.showsBitPerfect)
     }
 
-    func testStopWhileMusicPlayingPreservesLiveBitPerfect() {
+    @Test func stopWhileMusicPlayingPreservesLiveBitPerfect() {
         var snap = CaptureChrome.default
         snap.stateKind = .running
         snap.streaming = false
@@ -348,20 +338,18 @@ extension CaptureChromeTests {
         snap.slidingOn = true
         snap.slidingOff = false
         snap.payloadKind = .int24
-        XCTAssertEqual(snap.qualityLabel, "bit-direct")
-        XCTAssertTrue(snap.showsBitPerfect)
-        XCTAssertEqual(snap.qualityHelp(handoff24: false), "Bit-direct on-grid. Pack raw i24.")
+        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.showsBitPerfect)
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-direct on-grid. Pack raw i24.")
         snap.gridPhase = .playing
-        XCTAssertTrue(snap.showsBitPerfect)
-        XCTAssertTrue(
-            TapHopChromeSnapshot(
-                huntCadence: .inactive, streaming: false, gridPhase: .playing,
-                silent: false, slidingOn: true, slidingOff: false, slidingBuilding: false
-            ).isMonitoringIdle
-        )
+        #expect(snap.showsBitPerfect)
+        #expect(TapHopChromeSnapshot(
+            huntCadence: .inactive, streaming: false, gridPhase: .playing,
+            silent: false, slidingOn: true, slidingOff: false, slidingBuilding: false
+        ).isMonitoringIdle)
     }
 
-    func testStopStartRehuntStaleSlidingOnShowsCadenceNotBitPerfect() {
+    @Test func stopStartRehuntStaleSlidingOnShowsCadenceNotBitPerfect() {
         let cadencePending = MixHuntCadenceSnapshot(huntActive: true, cadenceReady: false)
         struct Row { let cadence: MixHuntCadenceSnapshot; let hold: LocalDACHoldCause; let phase: ReclockPhase }
         for row in [
@@ -377,12 +365,12 @@ extension CaptureChromeTests {
             snap.slidingOn = true
             snap.holdCause = row.hold
             snap.reclockPhase = row.phase
-            XCTAssertEqual(snap.qualityLabel, "proving")
-            XCTAssertFalse(snap.showsBitPerfect)
+            #expect(snap.qualityLabel == "proving")
+            #expect(!(snap.showsBitPerfect))
         }
     }
 
-    func testStopStartRehuntInactiveCadenceStaleSlidingOnIsProvingNotBitPerfect() {
+    @Test func stopStartRehuntInactiveCadenceStaleSlidingOnIsProvingNotBitPerfect() {
         var snap = CaptureChrome.default
         snap.streaming = true
         snap.gridPhase = .hunting
@@ -390,8 +378,8 @@ extension CaptureChromeTests {
         snap.slidingOn = true
         snap.holdCause = .mixHuntWait
         snap.reclockPhase = .reclocking
-        XCTAssertEqual(snap.qualityLabel, "proving")
-        XCTAssertFalse(snap.showsBitPerfect)
-        XCTAssertEqual(snap.qualityTone, .secondary)
+        #expect(snap.qualityLabel == "proving")
+        #expect(!(snap.showsBitPerfect))
+        #expect(snap.qualityTone == .secondary)
     }
 }

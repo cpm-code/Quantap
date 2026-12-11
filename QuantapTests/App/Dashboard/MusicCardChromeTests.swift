@@ -1,63 +1,55 @@
 @testable import Quantap
 import SwiftUI
-import XCTest
+import Testing
 
 /// on Source Out, not the Music card.
-final class MusicCardChromeTests: XCTestCase {
-    func testMusicRateOriginCases() {
-        XCTAssertEqual(MusicRateOrigin.allCases, [.hunt, .remembered])
+struct MusicCardChromeTests {
+    @Test func musicRateOriginCases() {
+        #expect(MusicRateOrigin.allCases == [.hunt, .remembered])
     }
 
-    func testStatusChromeCasesAndLabels() {
-        XCTAssertEqual(MusicCardStatusChrome.allCases.map(\.rawValue), ["playing", "paused", "noTrack"])
+    @Test func statusChromeCasesAndLabels() {
+        #expect(MusicCardStatusChrome.allCases.map(\.rawValue) == ["playing", "paused", "noTrack"])
         for status in MusicCardStatusChrome.allCases {
-            XCTAssertFalse(status.label.isEmpty)
-            XCTAssertNil(status.help)
+            #expect(!(status.label.isEmpty))
+            #expect(status.help == nil)
         }
-        XCTAssertEqual(MusicCardStatusChrome.playing.label, "Playing")
-        XCTAssertEqual(MusicCardStatusChrome.paused.label, "Paused")
-        XCTAssertEqual(MusicCardStatusChrome.noTrack.label, "No track")
-        XCTAssertTrue(MusicCardStatusChrome.playing.usesPlayingTone)
-        XCTAssertFalse(MusicCardStatusChrome.paused.usesPlayingTone)
-        XCTAssertTrue(MusicCardStatusChrome.noTrack.isUnknownTrackTone)
-        XCTAssertFalse(MusicCardStatusChrome.playing.isUnknownTrackTone)
+        #expect(MusicCardStatusChrome.playing.label == "Playing")
+        #expect(MusicCardStatusChrome.paused.label == "Paused")
+        #expect(MusicCardStatusChrome.noTrack.label == "No track")
+        #expect(MusicCardStatusChrome.playing.usesPlayingTone)
+        #expect(!(MusicCardStatusChrome.paused.usesPlayingTone))
+        #expect(MusicCardStatusChrome.noTrack.isUnknownTrackTone)
+        #expect(!(MusicCardStatusChrome.playing.isUnknownTrackTone))
     }
 
-    func testStatusResolvePriority() {
-        XCTAssertEqual(
-            MusicCardStatusChrome.resolve(musicPlaying: true, trackKnown: true),
-            .playing,
-            "Music transport only — hunt lock does not gate status"
-        )
-        XCTAssertEqual(MusicCardStatusChrome.resolve(musicPlaying: false, trackKnown: true), .paused)
-        XCTAssertEqual(MusicCardStatusChrome.resolve(musicPlaying: false, trackKnown: false), .noTrack)
-        XCTAssertEqual(
-            MusicCardStatusChrome.resolve(musicPlaying: true, trackKnown: false),
-            .noTrack,
-            "unknown track wins over playing"
-        )
+    @Test func statusResolvePriority() {
+        #expect(MusicCardStatusChrome.resolve(musicPlaying: true, trackKnown: true) == .playing, "Music transport only — hunt lock does not gate status")
+        #expect(MusicCardStatusChrome.resolve(musicPlaying: false, trackKnown: true) == .paused)
+        #expect(MusicCardStatusChrome.resolve(musicPlaying: false, trackKnown: false) == .noTrack)
+        #expect(MusicCardStatusChrome.resolve(musicPlaying: true, trackKnown: false) == .noTrack, "unknown track wins over playing")
     }
 
-    func testSettingsChromeCasesAndBadges() {
-        XCTAssertEqual(MusicCardSettingsChrome.allCases.map(\.rawValue), ["ok", "conflict"])
+    @Test func settingsChromeCasesAndBadges() {
+        #expect(MusicCardSettingsChrome.allCases.map(\.rawValue) == ["ok", "conflict"])
         for paint in MusicCardSettingsChrome.allCases {
-            XCTAssertFalse(paint.badge.isEmpty)
-            XCTAssertEqual(MusicCardSettingsChrome(rawValue: paint.rawValue), paint)
+            #expect(!(paint.badge.isEmpty))
+            #expect(MusicCardSettingsChrome(rawValue: paint.rawValue) == paint)
         }
-        XCTAssertEqual(MusicCardSettingsChrome.ok.badge, "ok")
-        XCTAssertEqual(MusicCardSettingsChrome.conflict.badge, "Music settings")
-        XCTAssertTrue(MusicCardSettingsChrome.ok.usesClearTone)
-        XCTAssertFalse(MusicCardSettingsChrome.conflict.usesClearTone)
-        XCTAssertEqual(MusicCardSettingsChrome.ok.helpWhenClear, MusicCardSettingsChrome.okHelp)
-        XCTAssertNil(MusicCardSettingsChrome.conflict.helpWhenClear)
-        XCTAssertTrue(MusicCardSettingsChrome.okHelp.contains("Source"))
-        XCTAssertFalse(MusicCardSettingsChrome.okHelp.contains("TAP"))
+        #expect(MusicCardSettingsChrome.ok.badge == "ok")
+        #expect(MusicCardSettingsChrome.conflict.badge == "Music settings")
+        #expect(MusicCardSettingsChrome.ok.usesClearTone)
+        #expect(!(MusicCardSettingsChrome.conflict.usesClearTone))
+        #expect(MusicCardSettingsChrome.ok.helpWhenClear == MusicCardSettingsChrome.okHelp)
+        #expect(MusicCardSettingsChrome.conflict.helpWhenClear == nil)
+        #expect(MusicCardSettingsChrome.okHelp.contains("Source"))
+        #expect(!(MusicCardSettingsChrome.okHelp.contains("TAP")))
     }
 
-    func testSettingsChromeResolveAndHelpEveryBranch() {
-        XCTAssertEqual(MusicCardSettingsChrome.resolve(conflictsEmpty: true), .ok)
-        XCTAssertEqual(MusicCardSettingsChrome.resolve(conflictsEmpty: false), .conflict)
-        XCTAssertEqual(MusicCardSettingsChrome.resolve(conflicts: []), .ok)
+    @Test func settingsChromeResolveAndHelpEveryBranch() {
+        #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: true) == .ok)
+        #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: false) == .conflict)
+        #expect(MusicCardSettingsChrome.resolve(conflicts: []) == .ok)
 
         let losslessOff = MusicPlaybackConflict(
             kind: .lossless,
@@ -71,12 +63,12 @@ final class MusicCardChromeTests: XCTestCase {
             want: "Off",
             logLine: "Music settings: Dolby Atmos is Automatic — set Off for the stereo master"
         )
-        XCTAssertEqual(MusicCardSettingsChrome.resolve(conflicts: [losslessOff]), .conflict)
-        XCTAssertEqual(MusicCardSettingsChrome.resolve(conflicts: [losslessOff, atmosOn]), .conflict)
+        #expect(MusicCardSettingsChrome.resolve(conflicts: [losslessOff]) == .conflict)
+        #expect(MusicCardSettingsChrome.resolve(conflicts: [losslessOff, atmosOn]) == .conflict)
 
-        XCTAssertEqual(MusicCardSettingsChrome.help(conflicts: []), MusicCardSettingsChrome.okHelp)
-        XCTAssertEqual(MusicCardSettingsChrome.help(conflicts: [losslessOff]), losslessOff.logLine)
-        XCTAssertEqual(MusicCardSettingsChrome.help(conflicts: [losslessOff, atmosOn]), "\(losslessOff.logLine)\n\(atmosOn.logLine)")
+        #expect(MusicCardSettingsChrome.help(conflicts: []) == MusicCardSettingsChrome.okHelp)
+        #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff]) == losslessOff.logLine)
+        #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff, atmosOn]) == "\(losslessOff.logLine)\n\(atmosOn.logLine)")
         for kind in (0...5).compactMap({ MusicPlaybackConflictKind(rawValue: $0) }) {
             let conflict = MusicPlaybackConflict(
                 kind: kind,
@@ -84,21 +76,21 @@ final class MusicCardChromeTests: XCTestCase {
                 want: "y",
                 logLine: "Music settings: \(kind.chrome(found: "x"))"
             )
-            XCTAssertEqual(MusicCardSettingsChrome.resolve(conflicts: [conflict]), .conflict, "\(kind)")
-            XCTAssertEqual(MusicCardSettingsChrome.help(conflicts: [conflict]), conflict.logLine, "\(kind)")
+            #expect(MusicCardSettingsChrome.resolve(conflicts: [conflict]) == .conflict, "\(kind)")
+            #expect(MusicCardSettingsChrome.help(conflicts: [conflict]) == conflict.logLine, "\(kind)")
         }
     }
 
-    func testRateFormatNeverPaintsLastFormatAsAnOrigin() {
-        XCTAssertNil(MusicCardLogPaint.rateFormat, "Music card last-format is not a rate origin")
-        XCTAssertEqual(MusicCardLogPaint.invalidateOrigin(.hunt), .remembered)
-        XCTAssertEqual(MusicCardLogPaint.invalidateOrigin(.remembered), .remembered)
-        XCTAssertTrue(MusicCardLogPaint.shouldInvalidateAfterFreeze(pendingInvalidate: true))
-        XCTAssertFalse(MusicCardLogPaint.shouldInvalidateAfterFreeze(pendingInvalidate: false))
-        XCTAssertFalse(MusicCardLogPaint.invalidateFlagAfterHuntLock)
+    @Test func rateFormatNeverPaintsLastFormatAsAnOrigin() {
+        #expect(MusicCardLogPaint.rateFormat == nil, "Music card last-format is not a rate origin")
+        #expect(MusicCardLogPaint.invalidateOrigin(.hunt) == .remembered)
+        #expect(MusicCardLogPaint.invalidateOrigin(.remembered) == .remembered)
+        #expect(MusicCardLogPaint.shouldInvalidateAfterFreeze(pendingInvalidate: true))
+        #expect(!(MusicCardLogPaint.shouldInvalidateAfterFreeze(pendingInvalidate: false)))
+        #expect(!(MusicCardLogPaint.invalidateFlagAfterHuntLock))
     }
 
-    func testMusicCardBodyOmitsRateDepthBitRateAndSettingsRows() {
+    @Test func musicCardBodyOmitsRateDepthBitRateAndSettingsRows() {
         let losslessOff = MusicPlaybackConflict(
             kind: .lossless,
             found: "off",
@@ -109,49 +101,39 @@ final class MusicCardChromeTests: XCTestCase {
             for known in [false, true] {
                 for conflicts in [[MusicPlaybackConflict](), [losslessOff]] {
                     let card = MusicCardBody.make(musicPlaying: playing, trackKnown: known, conflicts: conflicts)
-                    XCTAssertFalse(card.showsRateDepth, "playing=\(playing) known=\(known)")
-                    XCTAssertNil(card.format)
-                    XCTAssertTrue(card.rows.isEmpty)
-                    XCTAssertNil(card.rateOriginBadge)
-                    XCTAssertEqual(card.status, MusicCardStatusChrome.resolve(musicPlaying: playing, trackKnown: known))
-                    XCTAssertEqual(card.settings, MusicCardSettingsChrome.resolve(conflicts: conflicts))
-                    XCTAssertFalse(card.settings.badge.contains("Bit rate"))
-                    XCTAssertNotEqual(card.settings.badge, "Settings")
+                    #expect(!(card.showsRateDepth), "playing=\(playing) known=\(known)")
+                    #expect(card.format == nil)
+                    #expect(card.rows.isEmpty)
+                    #expect(card.rateOriginBadge == nil)
+                    #expect(card.status == MusicCardStatusChrome.resolve(musicPlaying: playing, trackKnown: known))
+                    #expect(card.settings == MusicCardSettingsChrome.resolve(conflicts: conflicts))
+                    #expect(!(card.settings.badge.contains("Bit rate")))
+                    #expect(card.settings.badge != "Settings")
                 }
             }
         }
     }
 
-    func testMusicCardArtChromeGeometryNormalAndOutliers() {
+    @Test func musicCardArtChromeGeometryNormalAndOutliers() {
         // Layout constants lock (floor math).
-        XCTAssertEqual(MusicCardArtChrome.cardPadding, 12)
-        XCTAssertEqual(MusicCardArtChrome.stackSpacing, 8)
-        XCTAssertEqual(MusicCardArtChrome.detailSpacing, 10)
-        XCTAssertEqual(MusicCardArtChrome.headerReserve, 18)
-        XCTAssertEqual(MusicCardArtChrome.cornerRadius, 10)
-        XCTAssertEqual(MusicCardArtChrome.siblingCardHeight, 286)
-        XCTAssertEqual(MusicCardArtChrome.hugHopRowWeight, 0)
-        XCTAssertEqual(MusicCardArtChrome.flexibleHopRowWeight, 1)
-        XCTAssertEqual(MusicCardArtChrome.maxSide, MusicCardArtChrome.artSide(forCardHeight: MusicCardArtChrome.siblingCardHeight))
-        XCTAssertEqual(MusicCardArtChrome.maxSide, 236)
-        XCTAssertEqual(MusicCardArtChrome.bodySlotSide, MusicCardArtChrome.maxSide)
-        XCTAssertEqual(MusicCardArtChrome.hugWidth, 260)
-        XCTAssertEqual(MusicCardArtChrome.hugHeight, MusicCardArtChrome.siblingCardHeight)
-        XCTAssertEqual(MusicCardArtChrome.hugSize(), CGSize(width: MusicCardArtChrome.hugWidth, height: MusicCardArtChrome.hugHeight))
-        XCTAssertEqual(
-            MusicCardArtChrome.hugSize(artSide: 180),
-            CGSize(width: 180 + MusicCardArtChrome.cardPadding * 2, height: MusicCardArtChrome.hugHeight)
-        )
-        XCTAssertEqual(
-            MusicCardArtChrome.hugSize(artSide: -10),
-            CGSize(width: MusicCardArtChrome.cardPadding * 2, height: MusicCardArtChrome.hugHeight)
-        )
-        XCTAssertEqual(
-            MusicCardArtChrome.maxSide + MusicCardArtChrome.headerReserve
-                + MusicCardArtChrome.stackSpacing + MusicCardArtChrome.cardPadding * 2,
-            MusicCardArtChrome.siblingCardHeight,
-            "cover + Source header + padding exactly fills the hop-card floor"
-        )
+        #expect(MusicCardArtChrome.cardPadding == 12)
+        #expect(MusicCardArtChrome.stackSpacing == 8)
+        #expect(MusicCardArtChrome.detailSpacing == 10)
+        #expect(MusicCardArtChrome.headerReserve == 18)
+        #expect(MusicCardArtChrome.cornerRadius == 10)
+        #expect(MusicCardArtChrome.siblingCardHeight == 286)
+        #expect(MusicCardArtChrome.hugHopRowWeight == 0)
+        #expect(MusicCardArtChrome.flexibleHopRowWeight == 1)
+        #expect(MusicCardArtChrome.maxSide == MusicCardArtChrome.artSide(forCardHeight: MusicCardArtChrome.siblingCardHeight))
+        #expect(MusicCardArtChrome.maxSide == 236)
+        #expect(MusicCardArtChrome.bodySlotSide == MusicCardArtChrome.maxSide)
+        #expect(MusicCardArtChrome.hugWidth == 260)
+        #expect(MusicCardArtChrome.hugHeight == MusicCardArtChrome.siblingCardHeight)
+        #expect(MusicCardArtChrome.hugSize() == CGSize(width: MusicCardArtChrome.hugWidth, height: MusicCardArtChrome.hugHeight))
+        #expect(MusicCardArtChrome.hugSize(artSide: 180) == CGSize(width: 180 + MusicCardArtChrome.cardPadding * 2, height: MusicCardArtChrome.hugHeight))
+        #expect(MusicCardArtChrome.hugSize(artSide: -10) == CGSize(width: MusicCardArtChrome.cardPadding * 2, height: MusicCardArtChrome.hugHeight))
+        #expect(MusicCardArtChrome.maxSide + MusicCardArtChrome.headerReserve
+            + MusicCardArtChrome.stackSpacing + MusicCardArtChrome.cardPadding * 2 == MusicCardArtChrome.siblingCardHeight, "cover + Source header + padding exactly fills the hop-card floor")
 
         let floor = MusicCardArtChrome.siblingCardHeight
         let heightRows: [(CGFloat?, CGFloat)] = [
@@ -159,56 +141,50 @@ final class MusicCardChromeTests: XCTestCase {
             (200, floor), (floor, floor), (340, 340), (400, 400),
         ]
         for (proposed, want) in heightRows {
-            XCTAssertEqual(MusicCardArtChrome.cardHeight(forProposed: proposed), want, "proposed=\(String(describing: proposed))")
+            #expect(MusicCardArtChrome.cardHeight(forProposed: proposed) == want, "proposed=\(String(describing: proposed))")
         }
 
-        XCTAssertEqual(MusicCardArtChrome.artSide(forCardHeight: 0), 0)
-        XCTAssertEqual(MusicCardArtChrome.artSide(forCardHeight: floor), MusicCardArtChrome.maxSide)
+        #expect(MusicCardArtChrome.artSide(forCardHeight: 0) == 0)
+        #expect(MusicCardArtChrome.artSide(forCardHeight: floor) == MusicCardArtChrome.maxSide)
         let tall: CGFloat = 340
         let tallArt = MusicCardArtChrome.artSide(forCardHeight: tall)
-        XCTAssertEqual(
-            tallArt,
-            tall - MusicCardArtChrome.cardPadding * 2
-                - MusicCardArtChrome.headerReserve - MusicCardArtChrome.stackSpacing
-        )
-        XCTAssertGreaterThan(tallArt, MusicCardArtChrome.maxSide)
-        XCTAssertEqual(MusicCardArtChrome.hugWidth(forCardHeight: tall), tallArt + MusicCardArtChrome.cardPadding * 2)
+        #expect(tallArt == tall - MusicCardArtChrome.cardPadding * 2
+            - MusicCardArtChrome.headerReserve - MusicCardArtChrome.stackSpacing)
+        #expect(tallArt > MusicCardArtChrome.maxSide)
+        #expect(MusicCardArtChrome.hugWidth(forCardHeight: tall) == tallArt + MusicCardArtChrome.cardPadding * 2)
 
         // artSide(forBodySize): normal min-side + NaN/inf → 0
-        XCTAssertEqual(MusicCardArtChrome.artSide(forBodySize: .zero), 0)
-        XCTAssertEqual(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 200, height: 180)), 180)
-        XCTAssertEqual(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 150, height: 220)), 150)
-        XCTAssertEqual(MusicCardArtChrome.artSide(forBodySize: CGSize(width: CGFloat.nan, height: 100)), 0)
-        XCTAssertEqual(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 100, height: CGFloat.infinity)), 0)
+        #expect(MusicCardArtChrome.artSide(forBodySize: .zero) == 0)
+        #expect(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 200, height: 180)) == 180)
+        #expect(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 150, height: 220)) == 150)
+        #expect(MusicCardArtChrome.artSide(forBodySize: CGSize(width: CGFloat.nan, height: 100)) == 0)
+        #expect(MusicCardArtChrome.artSide(forBodySize: CGSize(width: 100, height: CGFloat.infinity)) == 0)
 
         // hugSize floors short proposals; grows with row height
-        XCTAssertEqual(
-            MusicCardArtChrome.hugSize(forProposedHeight: nil),
-            CGSize(width: MusicCardArtChrome.hugWidth, height: MusicCardArtChrome.hugHeight)
-        )
+        #expect(MusicCardArtChrome.hugSize(forProposedHeight: nil) == CGSize(width: MusicCardArtChrome.hugWidth, height: MusicCardArtChrome.hugHeight))
         let row = MusicCardArtChrome.hugSize(forProposedHeight: 360)
-        XCTAssertEqual(row.height, 360)
-        XCTAssertEqual(row.width, MusicCardArtChrome.hugWidth(forCardHeight: 360))
+        #expect(row.height == 360)
+        #expect(row.width == MusicCardArtChrome.hugWidth(forCardHeight: 360))
         let short = MusicCardArtChrome.hugSize(forProposedHeight: 100)
-        XCTAssertEqual(short.height, floor)
-        XCTAssertEqual(short.width, MusicCardArtChrome.hugWidth)
+        #expect(short.height == floor)
+        #expect(short.width == MusicCardArtChrome.hugWidth)
         var clamped = MusicCardArtChrome.hugSize(forProposedHeight: 360)
         clamped.width = min(clamped.width, 200)
-        XCTAssertEqual(clamped.width, 200)
-        XCTAssertEqual(clamped.height, 360)
+        #expect(clamped.width == 200)
+        #expect(clamped.height == 360)
     }
 
-    func testMusicCardArtChromePlacementAndContentModeEveryCase() {
-        XCTAssertEqual(MusicCardArtChrome.CoverPlacement.allCases.map(\.rawValue), ["center", "topLeading"])
+    @Test func musicCardArtChromePlacementAndContentModeEveryCase() {
+        #expect(MusicCardArtChrome.CoverPlacement.allCases.map(\.rawValue) == ["center", "topLeading"])
         for placement in MusicCardArtChrome.CoverPlacement.allCases {
-            XCTAssertEqual(MusicCardArtChrome.CoverPlacement(rawValue: placement.rawValue), placement)
+            #expect(MusicCardArtChrome.CoverPlacement(rawValue: placement.rawValue) == placement)
             switch placement {
             case .center:
-                XCTAssertEqual(placement.alignment, .center)
-                XCTAssertTrue(placement.centersInBody)
+                #expect(placement.alignment == .center)
+                #expect(placement.centersInBody)
             case .topLeading:
-                XCTAssertEqual(placement.alignment, .topLeading)
-                XCTAssertFalse(placement.centersInBody)
+                #expect(placement.alignment == .topLeading)
+                #expect(!(placement.centersInBody))
             }
         }
         let placeRows: [(Bool, Bool, MusicCardArtChrome.CoverPlacement)] = [
@@ -218,30 +194,26 @@ final class MusicCardChromeTests: XCTestCase {
             (false, true, .topLeading),
         ]
         for (empty, accessory, want) in placeRows {
-            XCTAssertEqual(
-                MusicCardArtChrome.coverPlacement(rowsEmpty: empty, hasAccessory: accessory),
-                want,
-                "empty=\(empty) accessory=\(accessory)"
-            )
+            #expect(MusicCardArtChrome.coverPlacement(rowsEmpty: empty, hasAccessory: accessory) == want, "empty=\(empty) accessory=\(accessory)")
         }
 
-        XCTAssertEqual(MusicCardArtChrome.ContentMode.allCases.map(\.rawValue), ["fit", "fill"])
+        #expect(MusicCardArtChrome.ContentMode.allCases.map(\.rawValue) == ["fit", "fill"])
         for mode in MusicCardArtChrome.ContentMode.allCases {
-            XCTAssertEqual(MusicCardArtChrome.ContentMode(rawValue: mode.rawValue), mode)
+            #expect(MusicCardArtChrome.ContentMode(rawValue: mode.rawValue) == mode)
         }
-        XCTAssertEqual(MusicCardArtChrome.contentMode, .fill)
-        XCTAssertTrue(MusicCardArtChrome.usesAspectFill)
-        XCTAssertFalse(MusicCardArtChrome.usesAspectFit)
-        XCTAssertFalse(MusicCardArtChrome.forbidsHardCrop)
+        #expect(MusicCardArtChrome.contentMode == .fill)
+        #expect(MusicCardArtChrome.usesAspectFill)
+        #expect(!(MusicCardArtChrome.usesAspectFit))
+        #expect(!(MusicCardArtChrome.forbidsHardCrop))
         for mode in MusicCardArtChrome.ContentMode.allCases {
             let usesFill = mode == .fill
-            XCTAssertEqual(usesFill, mode == .fill, "\(mode)")
-            XCTAssertEqual(!usesFill, mode == .fit, "\(mode)")
-            XCTAssertEqual(mode != .fill, mode == .fit, "\(mode) forbidsHardCrop mirror")
+            #expect(usesFill == (mode == .fill), "\(mode)")
+            #expect(!usesFill == (mode == .fit), "\(mode)")
+            #expect((mode != .fill) == (mode == .fit), "\(mode) forbidsHardCrop mirror")
         }
     }
 
-    func testMusicCardArtChromeArtSmallerThanBodySlotNormalAndOutliers() {
+    @Test func musicCardArtChromeArtSmallerThanBodySlotNormalAndOutliers() {
         let side = MusicCardArtChrome.bodySlotSide
         let rows: [(CGSize, CGFloat?, Bool)] = [
             (CGSize(width: side, height: side), nil, false),
@@ -260,7 +232,7 @@ final class MusicCardChromeTests: XCTestCase {
             } else {
                 MusicCardArtChrome.artSmallerThanBodySlot(artSize: art)
             }
-            XCTAssertEqual(got, want, "art=\(art) body=\(String(describing: body))")
+            #expect(got == want, "art=\(art) body=\(String(describing: body))")
         }
     }
 }

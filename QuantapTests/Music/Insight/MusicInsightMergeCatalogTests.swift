@@ -1,8 +1,8 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension MusicInsightTests {
-    func testMergeKeepsTheCatalogAlbumAndFillsTheGaps() throws {
+    @Test func mergeKeepsTheCatalogAlbumAndFillsTheGaps() throws {
         let song = ITunesSong(
             artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy", genre: "R&B/Soul",
             releaseDate: "2012-11-13T08:00:00Z", trackNumber: 7, trackCount: 30,
@@ -12,88 +12,87 @@ extension MusicInsightTests {
         let artist = AudioDBArtist(biography: "A singer.", fanart: "https://example.com/f.jpg", genre: "Pop", style: "Alt", mood: "Dark")
         let album = AudioDBAlbum(description: "Mixtape.", thumb: "http://example.com/a.jpg", label: "Republic", year: "2011", genre: "R&B", style: "Urban", mood: "Night")
         let recording = MusicBrainzHit(title: query.title, artist: query.artist, album: "Echoes of Silence", date: "2011", label: "XO", releaseGroupID: "cc197bad-dc9c-440d-a5b5-d52ba2e14234")
-        let archive = try XCTUnwrap(URL(string: "https://coverartarchive.org/front.jpg"))
+        let archive = try #require(URL(string: "https://coverartarchive.org/front.jpg"))
         guard case .ready(let insight) = MusicInsightMerge.make(query: query, itunes: song, track: track, artist: artist, album: album, recording: recording, archiveCover: archive) else {
-            return XCTFail("expected a ready insight")
+            Issue.record("expected a ready insight")
+            return
         }
-        XCTAssertEqual(insight.album, "Trilogy")
-        XCTAssertEqual(insight.year, "2012")
-        XCTAssertEqual(insight.label, "XO")
-        XCTAssertEqual(insight.genre, "R&B/Soul")
-        XCTAssertEqual(insight.style, "Urban")
-        XCTAssertEqual(insight.mood, "Night")
-        XCTAssertEqual(insight.position, "7 of 30")
-        XCTAssertEqual(insight.biography, "A singer.")
-        XCTAssertEqual(insight.albumNotes, "Mixtape.")
-        XCTAssertEqual(insight.coverURL?.absoluteString, "https://example.com/1000x1000bb.jpg")
-        XCTAssertEqual(insight.fanartURL, URL(string: "https://example.com/f.jpg"))
-        XCTAssertEqual(insight.images.first?.source, .itunes)
-        XCTAssertTrue(insight.images.contains { $0.role == .fanart })
-        XCTAssertEqual(insight.metaLine, "2012 · XO · R&B/Soul")
-        XCTAssertEqual(insight.sources, [.itunes, .audioDB, .musicBrainz])
-        XCTAssertTrue(insight.hasBody)
+        #expect(insight.album == "Trilogy")
+        #expect(insight.year == "2012")
+        #expect(insight.label == "XO")
+        #expect(insight.genre == "R&B/Soul")
+        #expect(insight.style == "Urban")
+        #expect(insight.mood == "Night")
+        #expect(insight.position == "7 of 30")
+        #expect(insight.biography == "A singer.")
+        #expect(insight.albumNotes == "Mixtape.")
+        #expect(insight.coverURL?.absoluteString == "https://example.com/1000x1000bb.jpg")
+        #expect(insight.fanartURL == URL(string: "https://example.com/f.jpg"))
+        #expect(insight.images.first?.source == .itunes)
+        #expect(insight.images.contains { $0.role == .fanart })
+        #expect(insight.metaLine == "2012 · XO · R&B/Soul")
+        #expect(insight.sources == [.itunes, .audioDB, .musicBrainz])
+        #expect(insight.hasBody)
 
         guard case .ready(let archiveOnly) = MusicInsightMerge.make(query: query, recording: recording, archiveCover: archive) else {
-            return XCTFail("archive cover is enough")
+            Issue.record("archive cover is enough")
+            return
         }
-        XCTAssertEqual(archiveOnly.coverURL, archive)
-        XCTAssertEqual(archiveOnly.album, "Echoes of Silence")
-        XCTAssertEqual(archiveOnly.sources, [.musicBrainz])
+        #expect(archiveOnly.coverURL == archive)
+        #expect(archiveOnly.album == "Echoes of Silence")
+        #expect(archiveOnly.sources == [.musicBrainz])
 
-        XCTAssertEqual(
-            MusicInsightMerge.insight(query: query, itunes: nil, track: nil, artist: nil, album: nil, recording: nil, archiveCover: nil),
-            .unavailable(artist: query.artist, title: query.title)
-        )
+        #expect(MusicInsightMerge.insight(query: query, itunes: nil, track: nil, artist: nil, album: nil, recording: nil, archiveCover: nil) == .unavailable(artist: query.artist, title: query.title))
     }
 
-    func testPositionYearAndSourceListsCoverTheEdges() {
-        XCTAssertEqual(MusicInsightMerge.position(number: 0, count: 10), "")
-        XCTAssertEqual(MusicInsightMerge.position(number: -1, count: 4), "")
-        XCTAssertEqual(MusicInsightMerge.position(number: 3, count: 0), "3")
-        XCTAssertEqual(MusicInsightMerge.position(number: 3, count: -2), "3")
-        XCTAssertEqual(MusicInsightMerge.year(from: nil), "")
-        XCTAssertEqual(MusicInsightMerge.year(from: "201"), "")
-        XCTAssertEqual(MusicInsightMerge.year(from: "nope"), "")
-        XCTAssertEqual(MusicInsightMerge.year(from: "0999-01-01"), "")
-        XCTAssertEqual(MusicInsightMerge.year(from: "2011"), "2011")
-        XCTAssertEqual(MusicInsightMerge.firstText(nil, "  ", "Label"), "Label")
-        XCTAssertEqual(MusicInsightMerge.firstText(nil, nil), "")
-        XCTAssertEqual(MusicInsightMerge.firstYear(nil, "bad", "1999-01"), "1999")
-        XCTAssertEqual(MusicInsightMerge.sources(itunes: nil, track: nil, artist: nil, album: nil, recording: nil), [])
+    @Test func positionYearAndSourceListsCoverTheEdges() {
+        #expect(MusicInsightMerge.position(number: 0, count: 10) == "")
+        #expect(MusicInsightMerge.position(number: -1, count: 4) == "")
+        #expect(MusicInsightMerge.position(number: 3, count: 0) == "3")
+        #expect(MusicInsightMerge.position(number: 3, count: -2) == "3")
+        #expect(MusicInsightMerge.year(from: nil) == "")
+        #expect(MusicInsightMerge.year(from: "201") == "")
+        #expect(MusicInsightMerge.year(from: "nope") == "")
+        #expect(MusicInsightMerge.year(from: "0999-01-01") == "")
+        #expect(MusicInsightMerge.year(from: "2011") == "2011")
+        #expect(MusicInsightMerge.firstText(nil, "  ", "Label") == "Label")
+        #expect(MusicInsightMerge.firstText(nil, nil) == "")
+        #expect(MusicInsightMerge.firstYear(nil, "bad", "1999-01") == "1999")
+        #expect(MusicInsightMerge.sources(itunes: nil, track: nil, artist: nil, album: nil, recording: nil) == [])
         let song = ITunesSong(artist: "A", title: "B", album: "", genre: "", releaseDate: "", trackNumber: 0, trackCount: 0, artwork: "")
-        XCTAssertEqual(MusicInsightMerge.sources(itunes: song, track: AudioDBTrack(albumID: "", album: "", description: "", thumb: ""), artist: nil, album: nil, recording: nil), [.itunes, .audioDB])
+        #expect(MusicInsightMerge.sources(itunes: song, track: AudioDBTrack(albumID: "", album: "", description: "", thumb: ""), artist: nil, album: nil, recording: nil) == [.itunes, .audioDB])
         for source in MusicInsightSource.allCases {
-            XCTAssertFalse(source.rawValue.isEmpty)
+            #expect(!(source.rawValue.isEmpty))
         }
     }
 
-    func testEndpointsEscapeTheQueryAndRejectABadAlbumID() {
+    @Test func endpointsEscapeTheQueryAndRejectABadAlbumID() {
         let url = MusicInsightEndpoint.itunesSearch(query, country: "gb")
-        XCTAssertEqual(url?.host, "itunes.apple.com")
-        XCTAssertTrue(url?.query?.contains("country=GB") == true)
-        XCTAssertTrue(MusicInsightEndpoint.itunesSearch(query, country: "USA")?.query?.contains("country=US") == true)
-        XCTAssertTrue(MusicInsightEndpoint.itunesSearch(query, country: "1")?.query?.contains("country=US") == true)
+        #expect(url?.host == "itunes.apple.com")
+        #expect(url?.query?.contains("country=GB") == true)
+        #expect(MusicInsightEndpoint.itunesSearch(query, country: "USA")?.query?.contains("country=US") == true)
+        #expect(MusicInsightEndpoint.itunesSearch(query, country: "1")?.query?.contains("country=US") == true)
         let track = MusicInsightEndpoint.audioDBTrack(MusicInsightQuery.Request(artist: "A B", title: "C&D"))
-        XCTAssertTrue(track?.absoluteString.contains("/json/123/searchtrack.php") == true)
-        XCTAssertNotNil(MusicInsightEndpoint.audioDBArtist(query))
-        XCTAssertEqual(MusicInsightEndpoint.audioDBAlbum(id: "2115888")?.query, "m=2115888")
-        XCTAssertNil(MusicInsightEndpoint.audioDBAlbum(id: " "))
-        XCTAssertNil(MusicInsightEndpoint.audioDBAlbum(id: "12a"))
+        #expect(track?.absoluteString.contains("/json/123/searchtrack.php") == true)
+        #expect(MusicInsightEndpoint.audioDBArtist(query) != nil)
+        #expect(MusicInsightEndpoint.audioDBAlbum(id: "2115888")?.query == "m=2115888")
+        #expect(MusicInsightEndpoint.audioDBAlbum(id: " ") == nil)
+        #expect(MusicInsightEndpoint.audioDBAlbum(id: "12a") == nil)
         let brain = MusicInsightEndpoint.musicBrainzRequest(
             MusicInsightQuery.Request(artist: "A \"B\"", title: "C\\D"),
             userAgent: "Quantap/0 (com.quantap.app)"
         )
-        XCTAssertEqual(brain?.value(forHTTPHeaderField: "User-Agent"), "Quantap/0 (com.quantap.app)")
-        XCTAssertEqual(brain?.value(forHTTPHeaderField: "Accept"), "application/json")
+        #expect(brain?.value(forHTTPHeaderField: "User-Agent") == "Quantap/0 (com.quantap.app)")
+        #expect(brain?.value(forHTTPHeaderField: "Accept") == "application/json")
         let queryText = URLComponents(url: brain?.url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "query" }?.value ?? ""
-        XCTAssertTrue(queryText.contains("recording:\"C\\\\D\""), queryText)
-        XCTAssertTrue(queryText.contains("artist:\"A \\\"B\\\"\""), queryText)
-        XCTAssertEqual(MusicInsightEndpoint.luceneQuoted("a\"b\\c"), "\"a\\\"b\\\\c\"")
-        XCTAssertEqual(MusicInsightEndpoint.audioDBKey, "123")
+        #expect(queryText.contains("recording:\"C\\\\D\""), "\(queryText)")
+        #expect(queryText.contains("artist:\"A \\\"B\\\"\""), "\(queryText)")
+        #expect(MusicInsightEndpoint.luceneQuoted("a\"b\\c") == "\"a\\\"b\\\\c\"")
+        #expect(MusicInsightEndpoint.audioDBKey == "123")
     }
 
-    func testClientMergesAHitAndSkipsTheArchiveWhenAppleArtExists() async {
+    @Test func clientMergesAHitAndSkipsTheArchiveWhenAppleArtExists() async {
         let stub = FetchStub()
         await stub.set("itunes", http(#"""
         {"results":[{"artistName":"The Weeknd","trackName":"Echoes of Silence","collectionName":"Trilogy","primaryGenreName":"R&B","releaseDate":"2012-01-01","trackNumber":1,"trackCount":9,"artworkUrl100":"https://example.com/100x100bb.jpg"}]}
@@ -116,21 +115,21 @@ extension MusicInsightTests {
          {"back":true,"types":["Back"],"image":"https://coverartarchive.org/back.jpg","thumbnails":{}}]}
         """#))
         let load = await MusicInsightClient.load(query, country: "US", userAgent: "Quantap/1 (com.quantap.app)", fetch: { await stub.fetch($0) })
-        guard case .ready(let insight) = load else { return XCTFail("\(load)") }
-        XCTAssertEqual(insight.album, "Trilogy")
-        XCTAssertEqual(insight.albumNotes, "Notes")
-        XCTAssertEqual(insight.biography, "Bio")
-        XCTAssertEqual(insight.coverURL?.absoluteString, "https://example.com/1000x1000bb.jpg")
-        XCTAssertTrue(insight.images.contains { $0.role == .back })
+        guard case .ready(let insight) = load else { Issue.record("\(load)"); return }
+        #expect(insight.album == "Trilogy")
+        #expect(insight.albumNotes == "Notes")
+        #expect(insight.biography == "Bio")
+        #expect(insight.coverURL?.absoluteString == "https://example.com/1000x1000bb.jpg")
+        #expect(insight.images.contains { $0.role == .back })
         let urls = await stub.urls
-        XCTAssertTrue(urls.contains { $0.contains("coverartarchive.org/release-group/") && !$0.contains("front-1200") })
-        XCTAssertFalse(urls.contains { $0.contains("front-1200") })
-        XCTAssertTrue(urls.contains { $0.contains("album.php") })
+        #expect(urls.contains { $0.contains("coverartarchive.org/release-group/") && !$0.contains("front-1200") })
+        #expect(!(urls.contains { $0.contains("front-1200") }))
+        #expect(urls.contains { $0.contains("album.php") })
         let agent = await stub.sawMusicBrainzAgent
-        XCTAssertTrue(agent)
+        #expect(agent)
     }
 
-    func testClientUsesTheArchiveWhenAppleArtIsMissingAndIgnoresA404() async {
+    @Test func clientUsesTheArchiveWhenAppleArtIsMissingAndIgnoresA404() async {
         let stub = FetchStub()
         await stub.set("itunes", http(#"{"results":[]}"#))
         await stub.set("track", MusicInsightHTTP(status: 500, body: Data("x".utf8)))
@@ -141,14 +140,14 @@ extension MusicInsightTests {
         await stub.set("archive", MusicInsightHTTP(status: 404, body: Data("missing".utf8)))
         await stub.set("cover", http("cover-bytes"))
         let load = await MusicInsightClient.load(query, country: "", userAgent: "Quantap/1 (com.quantap.app)", fetch: { await stub.fetch($0) })
-        guard case .ready(let insight) = load else { return XCTFail("\(load)") }
-        XCTAssertEqual(insight.label, "XO")
-        XCTAssertEqual(insight.year, "2011")
-        XCTAssertTrue(insight.coverURL?.absoluteString.contains("coverartarchive.org") == true)
-        XCTAssertFalse(insight.images.isEmpty)
+        guard case .ready(let insight) = load else { Issue.record("\(load)"); return }
+        #expect(insight.label == "XO")
+        #expect(insight.year == "2011")
+        #expect(insight.coverURL?.absoluteString.contains("coverartarchive.org") == true)
+        #expect(!(insight.images.isEmpty))
         let archiveURLs = await stub.urls
-        XCTAssertFalse(archiveURLs.contains { $0.contains("album.php") })
-        XCTAssertTrue(archiveURLs.contains { $0.contains("front-1200") })
+        #expect(!(archiveURLs.contains { $0.contains("album.php") }))
+        #expect(archiveURLs.contains { $0.contains("front-1200") })
 
         await stub.set("cover", MusicInsightHTTP(status: 404, body: Data("missing".utf8)))
         await stub.set("archive", MusicInsightHTTP(status: 404, body: Data("missing".utf8)))
@@ -156,105 +155,102 @@ extension MusicInsightTests {
         {"recordings":[{"title":"Echoes of Silence","artist-credit":[{"name":"The Weeknd"}],"releases":[{"release-group":{"id":"not-a-uuid"}}]}]}
         """#))
         let missed = await MusicInsightClient.load(query, country: "US", userAgent: "Q", fetch: { await stub.fetch($0) })
-        XCTAssertEqual(missed, .transport(artist: query.artist, title: query.title))
+        #expect(missed == .transport(artist: query.artist, title: query.title))
     }
 
-    func testClientReportsUnavailableWhenEverySourceFails() async {
+    @Test func clientReportsUnavailableWhenEverySourceFails() async {
         let stub = FetchStub()
         let load = await MusicInsightClient.load(query, country: "US", userAgent: "Q", fetch: { await stub.fetch($0) })
-        XCTAssertEqual(load, .transport(artist: query.artist, title: query.title))
-        XCTAssertEqual(
-            MusicInsightFollow.apply(load: load, query: query, shown: query),
-            .unavailable(artist: query.artist, title: query.title)
-        )
-        XCTAssertEqual(MusicInsightHTTP.failed.ok, nil)
-        XCTAssertNil(MusicInsightHTTP(status: 200, body: Data()).ok)
-        XCTAssertNotNil(MusicInsightHTTP(status: 200, body: Data("{}".utf8)).ok)
-        XCTAssertNil(MusicInsightHTTP(status: 404, body: Data("x".utf8)).ok)
+        #expect(load == .transport(artist: query.artist, title: query.title))
+        #expect(MusicInsightFollow.apply(load: load, query: query, shown: query) == .unavailable(artist: query.artist, title: query.title))
+        #expect(MusicInsightHTTP.failed.ok == nil)
+        #expect(MusicInsightHTTP(status: 200, body: Data()).ok == nil)
+        #expect(MusicInsightHTTP(status: 200, body: Data("{}".utf8)).ok != nil)
+        #expect(MusicInsightHTTP(status: 404, body: Data("x".utf8)).ok == nil)
     }
 
-    func testCacheDropsTheOldestAndRefreshesInPlace() {
+    @Test func cacheDropsTheOldestAndRefreshesInPlace() {
         var cache = MusicInsightCache()
-        XCTAssertNil(cache.get("missing"))
+        #expect(cache.get("missing") == nil)
         for index in 0..<(MusicInsightCache.cap + 2) {
             cache.insert(.unavailable(artist: "A", title: "\(index)"), key: "k\(index)")
         }
-        XCTAssertNil(cache.get("k0"))
-        XCTAssertNil(cache.get("k1"))
-        XCTAssertEqual(cache.get("k2"), .unavailable(artist: "A", title: "2"))
+        #expect(cache.get("k0") == nil)
+        #expect(cache.get("k1") == nil)
+        #expect(cache.get("k2") == .unavailable(artist: "A", title: "2"))
         cache.insert(.unavailable(artist: "A", title: "again"), key: "k2")
-        XCTAssertEqual(cache.get("k2"), .unavailable(artist: "A", title: "again"))
+        #expect(cache.get("k2") == .unavailable(artist: "A", title: "again"))
         cache.insert(.unavailable(artist: "A", title: "extra"), key: "fresh")
-        XCTAssertNil(cache.get("k3"))
-        XCTAssertEqual(cache.get("fresh"), .unavailable(artist: "A", title: "extra"))
+        #expect(cache.get("k3") == nil)
+        #expect(cache.get("fresh") == .unavailable(artist: "A", title: "extra"))
     }
 }
 
 extension MusicInsightTests {
-    func testMusicBrainzRecordingPickPrefersStudioAndOmitsWrongLiveVersion() {
+    @Test func musicBrainzRecordingPickPrefersStudioAndOmitsWrongLiveVersion() {
         // Live-concert comment detection — every accepted / rejected shape.
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation(
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation(
             "live, 2016-07-30: SAP Center, San Jose, CA, USA"
         ))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("LIVE, 2002"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live: Los Angeles, CA, USA"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live 2011"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("broadcast, 2016-07-30: BBC"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isLiveConcertDisambiguation("broadcast"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation(""))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("  "))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("2019 mix"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("acoustic"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("single edit"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("olive oil take"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isLiveConcertDisambiguation("Dolby Atmos mix"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("LIVE, 2002"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live: Los Angeles, CA, USA"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("live 2011"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("broadcast, 2016-07-30: BBC"))
+        #expect(MusicBrainzRecordingPick.isLiveConcertDisambiguation("broadcast"))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("  ")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("2019 mix")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("acoustic")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("single edit")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("olive oil take")))
+        #expect(!(MusicBrainzRecordingPick.isLiveConcertDisambiguation("Dolby Atmos mix")))
 
         // Immersive / multichannel comments — not the stereo master.
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("Dolby Atmos mix"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("dolby atmos"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("Atmos"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("5.1 surround mix"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("surround"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("quadraphonic"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("quadrophonic"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("spatial audio"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("binaural"))
-        XCTAssertTrue(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("7.1"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation(""))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("2015 mix"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("2019 mix"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("original studio stereo mix, SACD edit"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("edit"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("acoustic"))
-        XCTAssertFalse(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("live, 2016-07-30: SAP Center"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("Dolby Atmos mix"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("dolby atmos"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("Atmos"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("5.1 surround mix"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("surround"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("quadraphonic"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("quadrophonic"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("spatial audio"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("binaural"))
+        #expect(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("7.1"))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("2015 mix")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("2019 mix")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("original studio stereo mix, SACD edit")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("edit")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("acoustic")))
+        #expect(!(MusicBrainzRecordingPick.isSpatialOrSurroundDisambiguation("live, 2016-07-30: SAP Center")))
 
         // Query live gate — album / version tag only (not "Live Forever").
-        XCTAssertFalse(MusicBrainzRecordingPick.queryLooksLive(
+        #expect(!(MusicBrainzRecordingPick.queryLooksLive(
             MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
-        ))
-        XCTAssertFalse(MusicBrainzRecordingPick.queryLooksLive(
+        )))
+        #expect(!(MusicBrainzRecordingPick.queryLooksLive(
             MusicInsightQuery.Request(artist: "Oasis", title: "Live Forever", album: "Definitely Maybe")
-        ))
-        XCTAssertFalse(MusicBrainzRecordingPick.titleHasLiveVersionTag("Live Forever"))
-        XCTAssertTrue(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello (Live)"))
-        XCTAssertTrue(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello — Live"))
-        XCTAssertTrue(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello - live"))
-        XCTAssertFalse(MusicBrainzRecordingPick.titleHasLiveVersionTag(""))
-        XCTAssertFalse(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("Live at the Royal Albert Hall"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("Live from the Artists Den"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("Adele Live"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("Live"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("25 (Live)"))
-        XCTAssertTrue(MusicBrainzRecordingPick.albumLooksLive("25 - Live"))
-        XCTAssertFalse(MusicBrainzRecordingPick.albumLooksLive(""))
-        XCTAssertFalse(MusicBrainzRecordingPick.albumLooksLive("25"))
-        XCTAssertFalse(MusicBrainzRecordingPick.albumLooksLive("Alive"))
-        XCTAssertTrue(MusicBrainzRecordingPick.queryLooksLive(
+        )))
+        #expect(!(MusicBrainzRecordingPick.titleHasLiveVersionTag("Live Forever")))
+        #expect(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello (Live)"))
+        #expect(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello — Live"))
+        #expect(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello - live"))
+        #expect(!(MusicBrainzRecordingPick.titleHasLiveVersionTag("")))
+        #expect(!(MusicBrainzRecordingPick.titleHasLiveVersionTag("Hello")))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("Live at the Royal Albert Hall"))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("Live from the Artists Den"))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("Adele Live"))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("Live"))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("25 (Live)"))
+        #expect(MusicBrainzRecordingPick.albumLooksLive("25 - Live"))
+        #expect(!(MusicBrainzRecordingPick.albumLooksLive("")))
+        #expect(!(MusicBrainzRecordingPick.albumLooksLive("25")))
+        #expect(!(MusicBrainzRecordingPick.albumLooksLive("Alive")))
+        #expect(MusicBrainzRecordingPick.queryLooksLive(
             MusicInsightQuery.Request(artist: "Adele", title: "Hello (Live)", album: "25")
         ))
-        XCTAssertTrue(MusicBrainzRecordingPick.queryLooksLive(
+        #expect(MusicBrainzRecordingPick.queryLooksLive(
             MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "Live at the Royal Albert Hall")
         ))
 
@@ -263,44 +259,41 @@ extension MusicInsightTests {
         let mix = MusicBrainzHit.make(id: "cccccccc-dddd-eeee-ffff-000000000000", title: "Hello", artist: "Adele", album: "25", date: "2015", label: "XL", rg: studio.releaseGroupID, disambiguation: "2015 mix")
         let studioQuery = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
 
-        XCTAssertNil(MusicBrainzRecordingPick.pick([], query: studioQuery))
+        #expect(MusicBrainzRecordingPick.pick([], query: studioQuery) == nil)
 
         let preferStudio = MusicBrainzRecordingPick.pick([liveGig, studio], query: studioQuery)
-        XCTAssertEqual(preferStudio?.id, studio.id)
-        XCTAssertEqual(preferStudio?.disambiguation, "")
-        XCTAssertEqual(preferStudio?.album, "25")
-        XCTAssertEqual(preferStudio?.notesIdentitySolid, true)
+        #expect(preferStudio?.id == studio.id)
+        #expect(preferStudio?.disambiguation == "")
+        #expect(preferStudio?.album == "25")
+        #expect(preferStudio?.notesIdentitySolid == true)
 
         let preferMix = MusicBrainzRecordingPick.pick([liveGig, mix], query: studioQuery)
-        XCTAssertEqual(preferMix?.id, mix.id)
-        XCTAssertEqual(preferMix?.disambiguation, "2015 mix")
+        #expect(preferMix?.id == mix.id)
+        #expect(preferMix?.disambiguation == "2015 mix")
 
         let onlyLive = MusicBrainzRecordingPick.pick([liveGig], query: studioQuery)
-        XCTAssertEqual(onlyLive?.id, liveGig.id)
-        XCTAssertEqual(onlyLive?.disambiguation, "")
-        XCTAssertEqual(onlyLive?.notesIdentitySolid, false)
-        XCTAssertFalse(TrackInsightHeaderChrome.lines(for: MusicInsight(
+        #expect(onlyLive?.id == liveGig.id)
+        #expect(onlyLive?.disambiguation == "")
+        #expect(onlyLive?.notesIdentitySolid == false)
+        #expect(!(TrackInsightHeaderChrome.lines(for: MusicInsight(
             artist: "Adele", title: "Hello", album: "25", year: "", label: "", genre: "",
             style: "", mood: "", position: "", biography: "", albumNotes: "",
             disambiguation: onlyLive?.disambiguation ?? "leak",
             sources: [.musicBrainz]
-        )).contains { $0.role == .version })
+        )).contains { $0.role == .version }))
 
         let noAlbum = MusicInsightQuery.Request(artist: "Adele", title: "Hello")
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([liveGig, studio], query: noAlbum)?.id, studio.id)
+        #expect(MusicBrainzRecordingPick.pick([liveGig, studio], query: noAlbum)?.id == studio.id)
 
         let liveTitleQuery = MusicInsightQuery.Request(artist: "Adele", title: "Hello (Live)", album: "25")
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([studio, liveGig], query: liveTitleQuery)?.disambiguation, liveGig.disambiguation)
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([studio, liveGig], query: liveTitleQuery)?.id, liveGig.id)
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([studio, mix], query: liveTitleQuery)?.id, studio.id)
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([studio, mix], query: liveTitleQuery)?.disambiguation, "")
+        #expect(MusicBrainzRecordingPick.pick([studio, liveGig], query: liveTitleQuery)?.disambiguation == liveGig.disambiguation)
+        #expect(MusicBrainzRecordingPick.pick([studio, liveGig], query: liveTitleQuery)?.id == liveGig.id)
+        #expect(MusicBrainzRecordingPick.pick([studio, mix], query: liveTitleQuery)?.id == studio.id)
+        #expect(MusicBrainzRecordingPick.pick([studio, mix], query: liveTitleQuery)?.disambiguation == "")
         let liveAlbumQuery = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "Live at the Royal Albert Hall")
         let liveOnLiveAlbum = MusicBrainzHit.make(id: liveGig.id, title: "Hello", artist: "Adele", album: "Live at the Royal Albert Hall", date: "2011", rg: liveGig.releaseGroupID, disambiguation: liveGig.disambiguation)
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([studio, liveOnLiveAlbum], query: liveAlbumQuery)?.id, liveOnLiveAlbum.id)
-        XCTAssertEqual(
-            MusicBrainzRecordingPick.pick([studio, liveOnLiveAlbum], query: liveAlbumQuery)?.disambiguation,
-            liveGig.disambiguation
-        )
+        #expect(MusicBrainzRecordingPick.pick([studio, liveOnLiveAlbum], query: liveAlbumQuery)?.id == liveOnLiveAlbum.id)
+        #expect(MusicBrainzRecordingPick.pick([studio, liveOnLiveAlbum], query: liveAlbumQuery)?.disambiguation == liveGig.disambiguation)
 
         let adeleJSON = Data(#"""
         {"recordings":[
@@ -309,17 +302,18 @@ extension MusicInsightTests {
         ]}
         """#.utf8)
         let adeleHit = MusicBrainzParse.hit(from: adeleJSON, query: studioQuery)
-        XCTAssertEqual(adeleHit?.id, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-        XCTAssertEqual(adeleHit?.album, "25")
-        XCTAssertEqual(adeleHit?.disambiguation, "")
-        XCTAssertEqual(adeleHit?.label, "XL")
+        #expect(adeleHit?.id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        #expect(adeleHit?.album == "25")
+        #expect(adeleHit?.disambiguation == "")
+        #expect(adeleHit?.label == "XL")
 
         guard case .ready(let insight) = MusicInsightMerge.make(query: studioQuery, recording: adeleHit) else {
-            return XCTFail("studio Adele recording is a body")
+            Issue.record("studio Adele recording is a body")
+            return
         }
-        XCTAssertEqual(insight.disambiguation, "")
-        XCTAssertFalse(TrackInsightHeaderChrome.lines(for: insight).contains { $0.role == .version })
-        XCTAssertEqual(insight.album, "25")
+        #expect(insight.disambiguation == "")
+        #expect(!(TrackInsightHeaderChrome.lines(for: insight).contains { $0.role == .version }))
+        #expect(insight.album == "25")
 
         guard case .ready(let liveInsight) = MusicInsightMerge.insight(
             query: liveTitleQuery,
@@ -330,13 +324,11 @@ extension MusicInsightTests {
             recording: liveGig,
             archiveCover: URL(string: "https://example.com/c.jpg")
         ) else {
-            return XCTFail("live Adele cut keeps Version")
+            Issue.record("live Adele cut keeps Version")
+            return
         }
-        XCTAssertEqual(liveInsight.disambiguation, liveGig.disambiguation)
-        XCTAssertEqual(
-            TrackInsightHeaderChrome.lines(for: liveInsight).first(where: { $0.role == .version })?.text,
-            liveGig.disambiguation
-        )
+        #expect(liveInsight.disambiguation == liveGig.disambiguation)
+        #expect(TrackInsightHeaderChrome.lines(for: liveInsight).first(where: { $0.role == .version })?.text == liveGig.disambiguation)
 
         let atmos = MusicBrainzHit.make(id: "dddddddd-eeee-ffff-0000-111111111111", title: "Breathe (In the Air)", artist: "Pink Floyd", album: "The Dark Side of the Moon", date: "2023-03-21", rg: "22222222-3333-4444-5555-666666666666", disambiguation: "Dolby Atmos mix")
         let surround = MusicBrainzHit.make(id: "eeeeeeee-ffff-0000-1111-222222222222", title: "Breathe (In the Air)", artist: "Pink Floyd", album: "The Dark Side of the Moon", date: "2023-03-21", rg: atmos.releaseGroupID, disambiguation: "5.1 surround mix")
@@ -346,12 +338,12 @@ extension MusicInsightTests {
             title: "Breathe (In the Air)",
             album: "The Dark Side of the Moon (50th anniversary) [Remastered]"
         )
-        XCTAssertEqual(dsotmQuery.lookupAlbum, "The Dark Side of the Moon")
-        XCTAssertFalse(MusicBrainzRecordingPick.queryLooksSpatial(dsotmQuery))
-        XCTAssertFalse(MusicBrainzRecordingPick.hasSpatialVersionTag(dsotmQuery.album))
-        XCTAssertFalse(MusicBrainzRecordingPick.hasSpatialVersionTag("The Dark Side of the Moon"))
-        XCTAssertTrue(MusicBrainzRecordingPick.hasSpatialVersionTag("Breathe (Dolby Atmos)"))
-        XCTAssertTrue(MusicBrainzRecordingPick.queryLooksSpatial(
+        #expect(dsotmQuery.lookupAlbum == "The Dark Side of the Moon")
+        #expect(!(MusicBrainzRecordingPick.queryLooksSpatial(dsotmQuery)))
+        #expect(!(MusicBrainzRecordingPick.hasSpatialVersionTag(dsotmQuery.album)))
+        #expect(!(MusicBrainzRecordingPick.hasSpatialVersionTag("The Dark Side of the Moon")))
+        #expect(MusicBrainzRecordingPick.hasSpatialVersionTag("Breathe (Dolby Atmos)"))
+        #expect(MusicBrainzRecordingPick.queryLooksSpatial(
             MusicInsightQuery.Request(
                 artist: "Pink Floyd",
                 title: "Breathe (In the Air)",
@@ -360,44 +352,45 @@ extension MusicInsightTests {
         ))
 
         let preferStereo = MusicBrainzRecordingPick.pick([atmos, surround, stereoDSOTM], query: dsotmQuery)
-        XCTAssertEqual(preferStereo?.id, stereoDSOTM.id)
-        XCTAssertEqual(preferStereo?.disambiguation, "")
-        XCTAssertFalse(TrackInsightHeaderChrome.lines(for: MusicInsight(
+        #expect(preferStereo?.id == stereoDSOTM.id)
+        #expect(preferStereo?.disambiguation == "")
+        #expect(!(TrackInsightHeaderChrome.lines(for: MusicInsight(
             artist: dsotmQuery.artist, title: dsotmQuery.title, album: dsotmQuery.album,
             year: "", label: "", genre: "", style: "", mood: "", position: "",
             biography: "", albumNotes: "",
             disambiguation: preferStereo?.disambiguation ?? "leak",
             sources: [.musicBrainz]
-        )).contains { $0.role == .version })
+        )).contains { $0.role == .version }))
 
         let compilationStereo = MusicBrainzHit.make(id: "00000000-1111-2222-3333-444444444444", title: "Breathe (In the Air)", artist: "Pink Floyd", album: "Echoes: The Best of Pink Floyd", date: "2001", rg: "77777777-8888-9999-aaaa-bbbbbbbbbbbb")
         let immersiveOnly = MusicBrainzRecordingPick.pick([atmos, surround, compilationStereo], query: dsotmQuery)
-        XCTAssertEqual(immersiveOnly?.id, atmos.id)
-        XCTAssertEqual(immersiveOnly?.disambiguation, "")
-        XCTAssertEqual(immersiveOnly?.notesIdentitySolid, false)
+        #expect(immersiveOnly?.id == atmos.id)
+        #expect(immersiveOnly?.disambiguation == "")
+        #expect(immersiveOnly?.notesIdentitySolid == false)
 
         let onlyAtmos = MusicBrainzRecordingPick.pick([atmos, surround], query: dsotmQuery)
-        XCTAssertEqual(onlyAtmos?.id, atmos.id)
-        XCTAssertEqual(onlyAtmos?.disambiguation, "")
-        XCTAssertEqual(onlyAtmos?.notesIdentitySolid, false)
+        #expect(onlyAtmos?.id == atmos.id)
+        #expect(onlyAtmos?.disambiguation == "")
+        #expect(onlyAtmos?.notesIdentitySolid == false)
         guard case .ready(let atmosCleared) = MusicInsightMerge.make(query: dsotmQuery, recording: onlyAtmos) else {
-            return XCTFail("Atmos-only studio pick still yields a body")
+            Issue.record("Atmos-only studio pick still yields a body")
+            return
         }
-        XCTAssertEqual(atmosCleared.disambiguation, "")
-        XCTAssertFalse(TrackInsightHeaderChrome.lines(for: atmosCleared).contains { $0.role == .version })
+        #expect(atmosCleared.disambiguation == "")
+        #expect(!(TrackInsightHeaderChrome.lines(for: atmosCleared).contains { $0.role == .version }))
 
         let atmosQuery = MusicInsightQuery.Request(
             artist: "Pink Floyd",
             title: "Breathe (In the Air) (Dolby Atmos)",
             album: "The Dark Side of the Moon"
         )
-        XCTAssertTrue(MusicBrainzRecordingPick.queryLooksSpatial(atmosQuery))
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([stereoDSOTM, atmos], query: atmosQuery)?.disambiguation, atmos.disambiguation)
-        XCTAssertEqual(MusicBrainzRecordingPick.pick([stereoDSOTM, atmos], query: atmosQuery)?.id, atmos.id)
+        #expect(MusicBrainzRecordingPick.queryLooksSpatial(atmosQuery))
+        #expect(MusicBrainzRecordingPick.pick([stereoDSOTM, atmos], query: atmosQuery)?.disambiguation == atmos.disambiguation)
+        #expect(MusicBrainzRecordingPick.pick([stereoDSOTM, atmos], query: atmosQuery)?.id == atmos.id)
 
         let mixFirst = MusicBrainzRecordingPick.pick([mix, studio], query: studioQuery)
-        XCTAssertEqual(mixFirst?.id, studio.id)
-        XCTAssertEqual(mixFirst?.disambiguation, "")
+        #expect(mixFirst?.id == studio.id)
+        #expect(mixFirst?.disambiguation == "")
 
         let breatheJSON = Data(#"""
         {"recordings":[
@@ -407,8 +400,8 @@ extension MusicInsightTests {
         ]}
         """#.utf8)
         let breatheHit = MusicBrainzParse.hit(from: breatheJSON, query: dsotmQuery)
-        XCTAssertEqual(breatheHit?.id, stereoDSOTM.id)
-        XCTAssertEqual(breatheHit?.disambiguation, "")
-        XCTAssertEqual(breatheHit?.label, "Harvest")
+        #expect(breatheHit?.id == stereoDSOTM.id)
+        #expect(breatheHit?.disambiguation == "")
+        #expect(breatheHit?.label == "Harvest")
     }
 }

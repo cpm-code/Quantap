@@ -20,7 +20,7 @@ struct InvJob {
 void runInverse(const InvJob& job) {
     if (job.setup == nullptr || job.re == nullptr || job.im == nullptr) return;
     DSPDoubleSplitComplex spec{job.re, job.im};
-    vDSP_fft_zipD(job.setup, &spec, 1, job.log2n, kFFTDirection_Inverse);
+    vDSP_fft_zripD(job.setup, &spec, 1, job.log2n, kFFTDirection_Inverse);
 }
 
 quantapOverlap::Feeder<InvJob> feeder;

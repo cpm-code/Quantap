@@ -205,7 +205,7 @@ fi
 # Signature object must be present. Without gpg.ssh.allowedSignersFile, local
 # signature-status letters often read N even for a valid SSH signature
 # gate on the gpgsig header, not the status letter.
-if ! git cat-file commit HEAD | grep -q '^gpgsig '; then
+if ! grep -q '^gpgsig ' < <(git cat-file commit HEAD); then
   echo "Release commit is unsigned (missing gpgsig; GitHub would show Unverified)." >&2
   echo "Fix SSH signing (gpg.format=ssh + user.signingkey) and retry." >&2
   exit 1

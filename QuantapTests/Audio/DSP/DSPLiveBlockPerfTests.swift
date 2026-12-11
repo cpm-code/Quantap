@@ -1,11 +1,11 @@
 import CoreAudio
 import Darwin
 @testable import Quantap
-import XCTest
+import Testing
 
 /// One live block: lift + PEQ + FIR + limit + pack. Identity is the goldens.
 /// Output rate is tap × L. Slack is 2× the ingress budget (trial).
-final class DSPLiveBlockPerfTests: XCTestCase {
+struct DSPLiveBlockPerfTests {
     private struct Row {
         let tapHz: Double
         let multiplier: Int
@@ -31,8 +31,8 @@ final class DSPLiveBlockPerfTests: XCTestCase {
 
     private let slack = 2.0
 
-    func testLiveBlockEmitsAndFitsLooseBudget() {
-        XCTAssertEqual(rows.map(\.outHz), [
+    @Test func liveBlockEmitsAndFitsLooseBudget() {
+        #expect(rows.map(\.outHz) == [
             StreamFormat.cdRate,
             StreamFormat.dvdRate,
             StreamFormat.cdTimes2,
@@ -56,7 +56,8 @@ final class DSPLiveBlockPerfTests: XCTestCase {
             multiplier: row.multiplier,
             sampleRate: row.tapHz
         ) else {
-            return XCTFail("live pipeline alloc out=\(row.outHz)")
+            Issue.record("live pipeline alloc out=\(row.outHz)")
+            return
         }
         var interleaved = [Float](repeating: 0, count: DSPLive.blockFrames * 2)
         var packed = [UInt8](repeating: 0, count: pipe.packedBytes)
@@ -85,22 +86,22 @@ final class DSPLiveBlockPerfTests: XCTestCase {
             "cpu-headroom out=\(Int(row.outHz)) tap=\(Int(row.tapHz)) L=\(row.multiplier) " +
             "used_ns=\(Int(used)) budget_ns=\(Int(budget)) ratio=\(String(format: "%.4f", ratio)) slack=\(Int(slack))"
         print(label)
-        XCTAssertTrue(packed.contains { $0 != 0 }, label)
-        XCTAssertTrue(peaks.peakL.isFinite && peaks.peakR.isFinite, label)
+        #expect(packed.contains { $0 != 0 }, "\(label)")
+        #expect(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(label)")
         // At 1x with no interpolator the render stage is a buffer swap, which
         // can complete in the same clock tick and report 0 ns.
         if row.multiplier > 1 {
-            XCTAssertGreaterThan(nanos.render, 0, label)
+            #expect(nanos.render > 0, "\(label)")
         }
-        XCTAssertGreaterThan(nanos.pack, 0, label)
-        XCTAssertLessThan(used, budget * slack, label)
+        #expect(nanos.pack > 0, "\(label)")
+        #expect(used < budget * slack, "\(label)")
     }
 
     /// One integer callback at 768 kHz must finish inside twice its period.
-    func testLocalDACFillFitsOneHighRateCallback() {
+    @Test func localDACFillFitsOneHighRateCallback() {
         let frames = 512
         let rate = StreamFormat.dvdTimes16
-        XCTAssertEqual(rate, 768_000)
+        #expect(rate == 768_000)
         let periodNs = 1_000_000_000.0 * Double(frames) / rate
         var packed = [UInt8](repeating: 0, count: frames * 8)
         for index in stride(from: 0, to: packed.count, by: 8) {
@@ -151,6 +152,6 @@ final class DSPLiveBlockPerfTests: XCTestCase {
             fillOnce()
         }
         let used = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - started) / Double(passes)
-        XCTAssertLessThan(used, periodNs * slack, "integer fill \(Int(used)) ns, period \(Int(periodNs)) ns")
+        #expect(used < periodNs * slack, "integer fill \(Int(used)) ns, period \(Int(periodNs)) ns")
     }
 }

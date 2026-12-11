@@ -10,16 +10,17 @@ extension SessionDeviceController {
         let excludeLoopback = session.usesLoopback
         let storedMonitorUID = AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey)
         session.devices.deviceListRefreshTask = Task.detached(priority: .userInitiated) { [weak session] in
-            let loopDevs = HALAudioDevice.loopbacks()
+            let allDevices = HALAudioDevice.all()
+            let loopDevs = HALAudioDevice.loopbacks(from: allDevices)
             if Task.isCancelled { return }
             let pick: AudioObjectID = if selectedLoop != 0, loopDevs.contains(where: { $0.id == selectedLoop }) {
                 selectedLoop
             } else {
-                HALAudioDevice.preferredLoopback()?.id ?? loopDevs.first?.id ?? 0
+                HALAudioDevice.pickLoopback(from: loopDevs)?.id ?? loopDevs.first?.id ?? 0
             }
             let loopName = loopDevs.first(where: { $0.id == pick })?.name ?? "—"
             let exclude: AudioObjectID? = excludeLoopback ? pick : nil
-            let monitors = HALAudioDevice.monitors(excluding: exclude)
+            let monitors = HALAudioDevice.pickableMonitors(from: allDevices, excluding: exclude)
             if Task.isCancelled { return }
             let preferredUID = HALAudioDevice.usablePreferredUID(stored: storedMonitorUID, in: monitors)
             let monPick = HALAudioDevice.resolvedMonitorID(previous: selectedMon, devices: monitors, preferredUID: preferredUID)

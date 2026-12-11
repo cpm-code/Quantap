@@ -1,10 +1,10 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// The C++ trace build draws exactly what the Swift trace path drew: same lanes, same order,
 /// same vertices, across DSP off and on at L = 2/4/8/16, Solo Δ, PEQ, Hold, shaped images,
 /// underlays, the Δ pane, cold start, lanes appearing and going, NaN/inf and short lanes.
-final class SpectrumTraceBuildTests: XCTestCase {
+struct SpectrumTraceBuildTests {
     private struct Geometry {
         var width: Double
         var height: Double
@@ -22,7 +22,7 @@ final class SpectrumTraceBuildTests: XCTestCase {
         var fMaxBits: UInt64
     }
 
-    func testTraceBuildMatchesSwiftTracePathAcrossMatrix() {
+    @Test func traceBuildMatchesSwiftTracePathAcrossMatrix() {
         let trace = quantap_spectrum_trace_create()
         defer { quantap_spectrum_trace_destroy(trace) }
         let store = SpectrumStore()
@@ -55,11 +55,7 @@ final class SpectrumTraceBuildTests: XCTestCase {
                         if !same || error != 0 {
                             mismatches += 1
                             if mismatches <= 5 {
-                                XCTFail(
-                                    "frame \(index) deltaPlot \(deltaPlot) w \(g.width) zoom \(g.fMin)-\(g.fMax): " +
-                                        "C++ \(out.count) verts / \(out.laneCount) lanes, Swift " +
-                                        "\(expected.verts.count) / \(expected.lanes), max error \(error)"
-                                )
+                                Issue.record("frame \(index) deltaPlot \(deltaPlot) w \(g.width) zoom \(g.fMin)-\(g.fMax): C++ \(out.count) verts / \(out.laneCount) lanes, Swift \(expected.verts.count) / \(expected.lanes), max error \(error)")
                             }
                         }
                         if same { maxError = max(maxError, error) }
@@ -69,8 +65,8 @@ final class SpectrumTraceBuildTests: XCTestCase {
         }
         print("trace build equivalence: \(cases) cases (\(drawn) drawing), \(vertexCount) vertices, " +
             "\(mismatches) mismatches, max abs error \(maxError)")
-        XCTAssertEqual(mismatches, 0)
-        XCTAssertGreaterThan(drawn, cases / 3)
+        #expect(mismatches == 0)
+        #expect(drawn > cases / 3)
     }
 
     private static func swiftVertices(

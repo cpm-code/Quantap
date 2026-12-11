@@ -83,7 +83,7 @@ void MixClockPlan::recordVisit(double targetHz) {
     if (quantap_mix_hop_rate_key(targetHz, &key) == 0) return;
     mLedger.hopsSinceStart += 1;
     int first = 1;
-    for (uint32_t i = 0; i < mLedger.visitedCount; ++i) {
+    for (int32_t i = 0; i < mLedger.visitedCount; ++i) {
         if (mLedger.visitedHz[i] == key) {
             first = 0;
             break;
@@ -142,7 +142,7 @@ void MixClockPlan::publishSnapshot() {
     snap.mixSetHostNs = mMixSetHostNs;
     snap.hopsSinceStart = mLedger.hopsSinceStart;
     snap.visitedCount = mLedger.visitedCount;
-    for (uint32_t i = 0; i < mLedger.visitedCount && i < quantapMixClockLedgerSlots; ++i) {
+    for (int32_t i = 0; i < mLedger.visitedCount && i < quantapMixClockLedgerSlots; ++i) {
         snap.visitedHz[i] = mLedger.visitedHz[i];
     }
     snap.hasLastVisit = mLedger.mHasLastVisit;

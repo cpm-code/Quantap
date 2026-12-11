@@ -1,49 +1,49 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 /// `playerInfo` parse only. No `tell application "Music"`.
-final class FormatCoordinatorTests: XCTestCase {
-    func testTrackKeyJoinsArtistAndName() {
+final class FormatCoordinatorTests {
+    @Test func trackKeyJoinsArtistAndName() {
         let key = MusicPlayerInfo.trackKey(userInfo: [
             "Name": "Song",
             "Artist": "Band",
         ])
         // Concrete RS join — not trackKey == makeTrackKey (trackKey calls makeTrackKey).
-        XCTAssertEqual(key, "Band\u{1e}Song")
-        XCTAssertTrue(key?.contains("\u{1e}") == true)
+        #expect(key == "Band\u{1e}Song")
+        #expect(key?.contains("\u{1e}") == true)
     }
 
-    func testTrackKeyIgnoresEmptyName() {
-        XCTAssertNil(MusicPlayerInfo.trackKey(userInfo: ["Artist": "Band"]))
-        XCTAssertNil(MusicPlayerInfo.trackKey(userInfo: ["Name": ""]))
+    @Test func trackKeyIgnoresEmptyName() {
+        #expect(MusicPlayerInfo.trackKey(userInfo: ["Artist": "Band"]) == nil)
+        #expect(MusicPlayerInfo.trackKey(userInfo: ["Name": ""]) == nil)
     }
 
-    func testPlayingFromPlayerState() {
-        XCTAssertEqual(MusicPlayerInfo.playing(userInfo: ["Player State": "Playing"]), true)
-        XCTAssertEqual(MusicPlayerInfo.playing(userInfo: ["Player State": "Paused"]), false)
-        XCTAssertNil(MusicPlayerInfo.playing(userInfo: ["Name": "Song"]))
+    @Test func playingFromPlayerState() {
+        #expect(MusicPlayerInfo.playing(userInfo: ["Player State": "Playing"]) == true)
+        #expect(MusicPlayerInfo.playing(userInfo: ["Player State": "Paused"]) == false)
+        #expect(MusicPlayerInfo.playing(userInfo: ["Name": "Song"]) == nil)
     }
 
-    func testAlbumComesFromPlayerInfo() {
-        XCTAssertEqual(MusicPlayerInfo.album(userInfo: ["Album": " Abbey Road (2019 Mix) "]), "Abbey Road (2019 Mix)")
-        XCTAssertEqual(MusicPlayerInfo.album(userInfo: ["album": "Revolver"]), "Revolver")
-        XCTAssertNil(MusicPlayerInfo.album(userInfo: ["Album": " "]))
-        XCTAssertNil(MusicPlayerInfo.album(userInfo: ["Album": "—"]))
-        XCTAssertNil(MusicPlayerInfo.album(userInfo: ["Name": "Song"]))
+    @Test func albumComesFromPlayerInfo() {
+        #expect(MusicPlayerInfo.album(userInfo: ["Album": " Abbey Road (2019 Mix) "]) == "Abbey Road (2019 Mix)")
+        #expect(MusicPlayerInfo.album(userInfo: ["album": "Revolver"]) == "Revolver")
+        #expect(MusicPlayerInfo.album(userInfo: ["Album": " "]) == nil)
+        #expect(MusicPlayerInfo.album(userInfo: ["Album": "—"]) == nil)
+        #expect(MusicPlayerInfo.album(userInfo: ["Name": "Song"]) == nil)
     }
 
-    func testPlaybackPositionKeys() {
-        XCTAssertEqual(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": 14.2]), 14.2)
-        XCTAssertEqual(MusicPlayerInfo.playbackPosition(userInfo: ["Player Position": NSNumber(value: 0.0)]), 0)
-        XCTAssertEqual(MusicPlayerInfo.playbackPosition(userInfo: ["playbackPosition": 3.5]), 3.5)
-        XCTAssertEqual(MusicPlayerInfo.playbackPosition(userInfo: ["playerPosition": NSNumber(value: 1.25)]), 1.25)
-        XCTAssertNil(MusicPlayerInfo.playbackPosition(userInfo: ["playerPosition": -1.0]))
-        XCTAssertNil(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": Double.nan]))
-        XCTAssertNil(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": Double.infinity]))
-        XCTAssertNil(MusicPlayerInfo.playbackPosition(userInfo: ["Name": "Song"]))
+    @Test func playbackPositionKeys() {
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": 14.2]) == 14.2)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Player Position": NSNumber(value: 0.0)]) == 0)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["playbackPosition": 3.5]) == 3.5)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["playerPosition": NSNumber(value: 1.25)]) == 1.25)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["playerPosition": -1.0]) == nil)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": Double.nan]) == nil)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": Double.infinity]) == nil)
+        #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Name": "Song"]) == nil)
     }
 
-    func testPostScrubOkLogsCachedPosition() {
+    @Test func postScrubOkLogsCachedPosition() {
         MusicPlayerInfo.notePlaybackPosition(14.2)
         let cached = testPostScrubLine(
             tag: "ok",
@@ -56,9 +56,9 @@ final class FormatCoordinatorTests: XCTestCase {
             splice: 1,
             sinceScrubSeconds: 0.2
         )
-        XCTAssertTrue(cached.contains("post-lock post-scrub ok"))
-        XCTAssertTrue(cached.contains("pos=14.20"), cached)
-        XCTAssertFalse(cached.contains("pos=-"), cached)
+        #expect(cached.contains("post-lock post-scrub ok"))
+        #expect(cached.contains("pos=14.20"), "\(cached)")
+        #expect(!(cached.contains("pos=-")), "\(cached)")
         let probed = testPostScrubLine(
             tag: "ok",
             positionSeconds: 1.5,
@@ -70,9 +70,9 @@ final class FormatCoordinatorTests: XCTestCase {
             splice: 0,
             sinceScrubSeconds: 0
         )
-        XCTAssertTrue(probed.contains("pos=1.50"), probed)
+        #expect(probed.contains("pos=1.50"), "\(probed)")
         MusicPlayerInfo.notePlaybackPosition(nil)
-        XCTAssertFalse(quantap_music_player_position() >= 0)
+        #expect(!(quantap_music_player_position() >= 0))
         let missing = testPostScrubLine(
             tag: "ok",
             positionSeconds: nil,
@@ -84,15 +84,15 @@ final class FormatCoordinatorTests: XCTestCase {
             splice: 0,
             sinceScrubSeconds: 0
         )
-        XCTAssertTrue(missing.contains("pos=-"), missing)
+        #expect(missing.contains("pos=-"), "\(missing)")
     }
 
-    func testEquality() {
+    @Test func equality() {
         let a = MusicPlayerInfo(trackKey: "a", playing: true)
         let b = MusicPlayerInfo(trackKey: "a", playing: true)
         let c = MusicPlayerInfo(trackKey: "a", playing: false)
-        XCTAssertEqual(a, b)
-        XCTAssertNotEqual(a, c)
+        #expect(a == b)
+        #expect(a != c)
     }
 }
 

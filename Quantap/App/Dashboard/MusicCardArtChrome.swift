@@ -247,7 +247,7 @@ struct MusicCardCover: View {
                         .fill(.quaternary)
                 }
             }
-            .id(model.followKey.isEmpty ? (model.coverURL?.absoluteString ?? "empty") : model.followKey)
+            .id(model.coverURL?.absoluteString ?? "empty")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
         }

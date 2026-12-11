@@ -1,6 +1,6 @@
 import Foundation
 @testable import Quantap
-import XCTest
+import Testing
 
 extension DSPLivePipeline {
     func matchesLiveKernels(
@@ -28,7 +28,7 @@ extension DSPLivePipeline {
 }
 
 extension DSPAdvancedGoldenTests {
-    func testDSPListeningStoryIsPlain() {
+    @Test func dSPListeningStoryIsPlain() {
         func snap(
             enabled: Bool = true,
             multiplierMode: DSPMultiplierMode = .times4,
@@ -65,67 +65,67 @@ extension DSPAdvancedGoldenTests {
         }
 
         let off = dspPaintStory(snap(enabled: false))
-        XCTAssertEqual(off.headline, "As Music decoded")
-        XCTAssertTrue(off.timing.contains("No extra wait"), off.timing)
-        XCTAssertFalse(off.headline.contains("HP-TPDF"), off.headline)
-        XCTAssertTrue(off.extra.contains("Parked:"), off.extra)
+        #expect(off.headline == "As Music decoded")
+        #expect(off.timing.contains("No extra wait"), "\(off.timing)")
+        #expect(!(off.headline.contains("HP-TPDF")), "\(off.headline)")
+        #expect(off.extra.contains("Parked:"), "\(off.extra)")
 
         let unity = dspPaintStory(snap(multiplier: 1))
-        XCTAssertTrue(unity.headline.contains("upsampler bypassed"), unity.headline)
-        XCTAssertFalse(unity.headline.contains("DSP stays off"), unity.headline)
-        XCTAssertFalse(unity.ring.contains("quiet hiss"), unity.ring)
-        XCTAssertTrue(unity.chips.contains("1×"))
-        XCTAssertFalse(unity.chips.contains("packed bits"))
+        #expect(unity.headline.contains("upsampler bypassed"), "\(unity.headline)")
+        #expect(!(unity.headline.contains("DSP stays off")), "\(unity.headline)")
+        #expect(!(unity.ring.contains("quiet hiss")), "\(unity.ring)")
+        #expect(unity.chips.contains("1×"))
+        #expect(!(unity.chips.contains("packed bits")))
 
         let min = dspPaintStory(snap())
-        XCTAssertTrue(min.headline.contains("With Music"), min.headline)
-        XCTAssertTrue(min.ring.lowercased().contains("after"), min.ring)
-        XCTAssertFalse(min.headline.contains("HP-TPDF"), min.headline)
-        XCTAssertTrue(min.pipelineFilter.contains("with Music"), min.pipelineFilter)
-        XCTAssertTrue(min.chips.contains("176.4 kHz"))
-        XCTAssertTrue(min.chips.contains("Limit −0.1 dBFS"))
-        XCTAssertTrue(min.extra.contains("−0.1 dBFS"), min.extra)
-        XCTAssertTrue(min.extra.contains("\(DSPOutputDepth.default)-bit \(DSPOutputDepth.cardLabel)"), min.extra)
-        XCTAssertFalse(min.extra.contains("-bit out"), min.extra)
+        #expect(min.headline.contains("With Music"), "\(min.headline)")
+        #expect(min.ring.lowercased().contains("after"), "\(min.ring)")
+        #expect(!(min.headline.contains("HP-TPDF")), "\(min.headline)")
+        #expect(min.pipelineFilter.contains("with Music"), "\(min.pipelineFilter)")
+        #expect(min.chips.contains("176.4 kHz"))
+        #expect(min.chips.contains("Limit −0.1 dBFS"))
+        #expect(min.extra.contains("−0.1 dBFS"), "\(min.extra)")
+        #expect(min.extra.contains("\(DSPOutputDepth.default)-bit \(DSPOutputDepth.cardLabel)"), "\(min.extra)")
+        #expect(!(min.extra.contains("-bit out")), "\(min.extra)")
 
         var tight = snap()
         tight.limitCeilingDb = -0.05
-        XCTAssertTrue(dspPaintStory(tight).chips.contains("Limit −0.05 dBFS"))
+        #expect(dspPaintStory(tight).chips.contains("Limit −0.05 dBFS"))
         var margin = snap()
         margin.limitCeilingDb = -0.3
-        XCTAssertTrue(dspPaintStory(margin).chips.contains("Limit −0.3 dBFS"))
+        #expect(dspPaintStory(margin).chips.contains("Limit −0.3 dBFS"))
 
         let linear = dspPaintStory(snap(phase: .linear, delaySeconds: 1.5))
-        XCTAssertTrue(linear.headline.contains("Later than Music"), linear.headline)
-        XCTAssertTrue(linear.ring.lowercased().contains("before"), linear.ring)
-        XCTAssertTrue(linear.chips.contains("Wait 1.50 s"), linear.chips.joined(separator: ","))
+        #expect(linear.headline.contains("Later than Music"), "\(linear.headline)")
+        #expect(linear.ring.lowercased().contains("before"), "\(linear.ring)")
+        #expect(linear.chips.contains("Wait 1.50 s"), "\(linear.chips.joined(separator: ","))")
 
         let filling = dspPaintStory(snap(delayRemainingSeconds: 0.4))
-        XCTAssertTrue(filling.fillCaption.contains("Filling"), filling.fillCaption)
-        XCTAssertTrue(filling.chips.contains("Filling"))
+        #expect(filling.fillCaption.contains("Filling"), "\(filling.fillCaption)")
+        #expect(filling.chips.contains("Filling"))
 
-        XCTAssertTrue(snap().setupLive.kernel)
-        XCTAssertFalse(snap(enabled: false).setupLive.kernel)
-        XCTAssertTrue(DSPPhase.minimum.hearingPickerLabel.contains("With Music"))
-        XCTAssertTrue(DSPPhase.minimum.hearingPickerLabel.contains("min-phase"))
-        XCTAssertEqual(DSPPhaseMenuSection.allCases.count, 3)
+        #expect(snap().setupLive.kernel)
+        #expect(!(snap(enabled: false).setupLive.kernel))
+        #expect(DSPPhase.minimum.hearingPickerLabel.contains("With Music"))
+        #expect(DSPPhase.minimum.hearingPickerLabel.contains("min-phase"))
+        #expect(DSPPhaseMenuSection.allCases.count == 3)
         let hearing: [DSPPhaseMenuSection: String] = [
             .phase: "Timing (phase)",
             .ringing: "Less ring",
             .hybrid: "Two paths (hybrid)",
         ]
         for section in DSPPhaseMenuSection.allCases {
-            XCTAssertEqual(section.hearingLabel, hearing[section], "\(section)")
+            #expect(section.hearingLabel == hearing[section], "\(section)")
         }
     }
 
-    func testKaiserIsNotHannAndMatchesDC() {
+    @Test func kaiserIsNotHannAndMatchesDC() {
         let n = 63
         let m = 4
         let hann = DSPSincKernel.make(length: n, multiplier: m)
-        XCTAssertEqual(DSPSincKernel.hannInterpolatorDC(length: n, multiplier: m), hann.reduce(0, +), accuracy: 1e-12)
+        #expect(abs((DSPSincKernel.hannInterpolatorDC(length: n, multiplier: m)) - (hann.reduce(0, +))) <= 1e-12)
         let kaiser = DSPSincKernel.make(length: n, multiplier: m, phase: .linear, prototype: .kaiser)
-        XCTAssertEqual(kaiser.reduce(0, +), hann.reduce(0, +), accuracy: 1e-9)
+        #expect(abs((kaiser.reduce(0, +)) - (hann.reduce(0, +))) <= 1e-9)
         var differ = false
         for i in 0..<n {
             if abs(hann[i] - kaiser[i]) > 1e-12 {
@@ -133,19 +133,20 @@ extension DSPAdvancedGoldenTests {
                 break
             }
         }
-        XCTAssertTrue(differ, "Kaiser window should change taps vs Hann")
+        #expect(differ, "Kaiser window should change taps vs Hann")
     }
 
-    func testKaiserMakeLiveIsCachedAndIdentical() {
+    @Test func kaiserMakeLiveIsCachedAndIdentical() {
         let n = 63
         let m = 2
         let a = DSPSincKernel.makeLive(length: n, multiplier: m, prototype: .kaiser)
         let b = DSPSincKernel.makeLive(length: n, multiplier: m, prototype: .kaiser)
         let viaMake = DSPSincKernel.make(length: n, multiplier: m, phase: .minimum, prototype: .kaiser)
-        XCTAssertEqual(a, b)
-        XCTAssertEqual(a, viaMake)
-        XCTAssertTrue(a.allSatisfy(\.isFinite))
-        XCTAssertLessThan(DSPSincKernel.peakIndex(a), 8)
+        #expect(a == b)
+        #expect(a == viaMake)
+        let allSatisfyKeyPath1 = a.allSatisfy(\.isFinite)
+        #expect(allSatisfyKeyPath1)
+        #expect(DSPSincKernel.peakIndex(a) < 8)
     }
 }
 

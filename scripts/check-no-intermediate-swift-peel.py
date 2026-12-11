@@ -12,12 +12,11 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
 
-from gate_lib import ROOT, SOURCE_EXTS, iter_tree_files, rel_posix, run_gate_main
+from gate_lib import SOURCE_EXTS, iter_tree_files, rel_posix, run_gate_main
 
 BANNED = re.compile(r"\b(huntPackHostCtx|sessionExecutionApply[A-Za-z0-9_]*)\b")
 

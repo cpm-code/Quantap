@@ -45,6 +45,7 @@ from gate_lib import (
     rel_posix,
     strip_c_blank_literals,
 )
+
 DUP_BASELINE = ROOT / "scripts" / "swift-c-call-duplicates.txt"
 MULTI_BASELINE = ROOT / "scripts" / "swift-c-call-multi.txt"
 FORWARDERS = ROOT / "scripts" / "swift-c-forwarders.txt"
@@ -313,10 +314,7 @@ def uses_in(text: str, abi: set[str], path: str) -> dict[tuple[str, str], OwnerC
                 if state == "type-wait" and paren == 0 and bracket == 0:
                     type_stack.append((pending, depth))
                     state = "idle"
-                elif state == "after-params" and paren == 0 and bracket == 0:
-                    func_stack.append((pending, depth))
-                    state = "idle"
-                elif state == "member-after" and paren == 0 and bracket == 0:
+                elif state == "after-params" and paren == 0 and bracket == 0 or state == "member-after" and paren == 0 and bracket == 0:
                     func_stack.append((pending, depth))
                     state = "idle"
             elif tok.text == "}":
@@ -478,9 +476,8 @@ def abi_from_header(text: str) -> set[str]:
             k = j
             while k < n and text[k] in " \t\r\n":
                 k += 1
-            if k < n and text[k] == "(" and name not in C_KEYWORDS and name not in types:
-                if ABI_NAME.match(name):
-                    names.add(name)
+            if k < n and text[k] == "(" and name not in C_KEYWORDS and name not in types and ABI_NAME.match(name):
+                names.add(name)
             i = j
             continue
         i += 1
@@ -824,9 +821,8 @@ def main() -> int:
 
     if args.self_test:
         return self_test()
-    if not args.list and not args.list_multi and not args.prune:
-        if self_test() != 0:
-            return 1
+    if not args.list and not args.list_multi and not args.prune and self_test() != 0:
+        return 1
 
     owners = collect()
     dups = duplicate_keys(owners)

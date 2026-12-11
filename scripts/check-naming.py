@@ -35,6 +35,7 @@ from gate_lib import (
     strip_c,
     strip_swift,
 )
+
 NATIVE = "Quantap/Audio/Native"
 BRIDGING_HEADER = "Quantap/Quantap-Bridging-Header.h"
 
@@ -96,7 +97,7 @@ class Violation:
 def tracked_files() -> list[Path]:
     return sorted(
         iter_tree_files(
-            ("Quantap", "QuantapTests", "scripts", "docs"),
+            ("Quantap", "QuantapTests", "QuantapCoreTests", "scripts", "docs"),
             suffixes=None,
             skip_dir_names=SKIP_REPO_DIR_NAMES,
         )
@@ -107,9 +108,8 @@ def check_file_names(files: list[Path]) -> list[Violation]:
     for p in files:
         r = rel_posix(p)
         stem, ext = p.stem, p.suffix
-        if ext == ".swift" and r.startswith(("Quantap/", "QuantapTests/")):
-            if not PASCAL.match(stem):
-                out.append(Violation("file-swift", r, p.name, 0, "Swift files are PascalCase TypeRole.swift"))
+        if ext == ".swift" and r.startswith(("Quantap/", "QuantapTests/")) and not PASCAL.match(stem):
+            out.append(Violation("file-swift", r, p.name, 0, "Swift files are PascalCase TypeRole.swift"))
         if ext in C_EXTS | {".m", ".mm"} and r.startswith("Quantap/") and r != BRIDGING_HEADER:
             if not r.startswith(NATIVE + "/"):
                 out.append(Violation("file-native-home", r, p.name, 0, f"C/C++ sources live under {NATIVE}/"))
@@ -125,34 +125,73 @@ def check_file_names(files: list[Path]) -> list[Violation]:
         if r.startswith(("Quantap/", "QuantapTests/")) and p.suffix in C_EXTS | {".swift"}:
             for m in TITLE_ACRONYM.finditer(stem):
                 out.append(Violation("acronym-case", r, p.name, 0, f"write {m.group(1).upper()}, not {m.group(1)}"))
-        if r.startswith("QuantapTests/") and ext == ".swift":
-            if not stem.endswith(("Tests", "TestSupport", "Harness")):
-                out.append(Violation("file-test", r, p.name, 0,
-                                     "test-target files end in Tests, TestSupport or Harness"))
+        if r.startswith(TEST_ROOTS) and ext == ".swift" and not stem.endswith(("Tests", "TestSupport", "Harness")):
+            out.append(Violation("file-test", r, p.name, 0,
+                                 "test-target files end in Tests, TestSupport or Harness"))
     return out
 
-def check_test_classes(files: list[Path]) -> list[Violation]:
+TEST_ROOTS = ("QuantapTests/", "QuantapCoreTests/")
+_SWIFT_ATTR = r"@\w+(?:\((?:[^()]|\([^()]*\))*\))?"
+_SWIFT_MODS = r"(?:(?:public|private|fileprivate|internal|package|final|indirect)\s+)*"
+TEST_TYPE_DECL = re.compile(
+    r"(?:(?P<attrs>(?:" + _SWIFT_ATTR + r"\s+)+))?" + _SWIFT_MODS
+    + r"\b(?P<kind>struct|class|actor|enum|extension)\s+(?P<name>[A-Za-z_]\w*)(?P<inherit>[^{]*)\{"
+)
+XCTESTCASE_INHERIT = re.compile(r"[:,]\s*(?:[\w.]+\s*,\s*)*XCTestCase\b")
+XCTEST_IMPORT = re.compile(r"^\s*(?:@\w+\s+)?import\s+(?:\w+\s+)?XCTest\b", re.MULTILINE)
+
+
+def _body_is_empty(text: str, brace: int) -> bool:
+    depth = 0
+    for j in range(brace, len(text)):
+        depth += (text[j] == "{") - (text[j] == "}")
+        if depth == 0:
+            return not text[brace + 1:j].strip()
+    return not text[brace + 1:].strip()
+
+
+def test_type_violations(r: str, stem: str, text: str) -> list[Violation]:
+    """Swift Testing `@Suite` types (and XCTestCase subclasses) in one stripped test-target file."""
     out: list[Violation] = []
-    decl = re.compile(r"\bclass\s+([A-Za-z_]\w*)\s*:\s*XCTestCase\b")
-    empty_decl = re.compile(r"\bclass\s+([A-Za-z_]\w*)\s*:\s*XCTestCase[^{]*\{\s*\}")
+    decls: list[tuple[str, int]] = []
+    for m in TEST_TYPE_DECL.finditer(text):
+        xctest = m.group("kind") == "class" and bool(XCTESTCASE_INHERIT.search(m.group("inherit")))
+        if "@Suite" not in (m.group("attrs") or "") and not xctest:
+            continue
+        name, line = m.group("name"), line_of(text, m.start("name"))
+        decls.append((name, line))
+        if xctest:
+            out.append(Violation("test-xctest-class", r, name, line, "use a Swift Testing @Suite type, not XCTestCase"))
+        if stem.endswith(("TestSupport", "Harness")):
+            out.append(Violation("test-support-class", r, name, line, "test types belong in *Tests.swift, not TestSupport/Harness"))
+        elif not name.endswith("Tests"):
+            out.append(Violation("test-class", r, name, line, "test types end in Tests"))
+        elif name != stem:
+            out.append(Violation("test-file-class", r, name, line, f"{stem}.swift may only declare the test type {stem}"))
+        if _body_is_empty(text, m.end() - 1):
+            out.append(Violation("test-empty-class", r, name, line, "test types must not be empty shells"))
+    if len(decls) > 1:
+        out.append(Violation("test-multiple-classes", r, ", ".join(d[0] for d in decls), decls[1][1],
+                             f"{stem}.swift declares {len(decls)} test types; at most one per file"))
+    imp = XCTEST_IMPORT.search(text)
+    if imp:
+        out.append(Violation("test-xctest-import", r, "XCTest", line_of(text, imp.start()),
+                             "Swift tests use Swift Testing; do not import XCTest"))
+    return out
+
+
+def check_test_classes(files: list[Path]) -> list[Violation]:
+    """One Swift Testing `@Suite` type per *Tests.swift file, named after the file; helpers declare none.
+
+    Covers QuantapTests and QuantapCoreTests. XCTestCase subclasses and `import XCTest` are
+    reported so a regression back to XCTest is caught. Splits that only extend a suite are allowed.
+    """
+    out: list[Violation] = []
     for p in files:
         r = rel_posix(p)
-        if not (r.startswith("QuantapTests/") and p.suffix == ".swift"):
+        if not (r.startswith(TEST_ROOTS) and p.suffix == ".swift"):
             continue
-        text = strip_swift(p.read_text(encoding="utf-8"))
-        names = [(m.group(1), m.start(1)) for m in decl.finditer(text)]
-        for name, idx in names:
-            if not name.endswith("Tests"):
-                out.append(Violation("test-class", r, name, line_of(text, idx), "XCTestCase subclasses end in Tests"))
-            elif not p.stem.endswith("Tests"):
-                out.append(Violation("test-support-class", r, name, line_of(text, idx),
-                                     "XCTestCase subclasses belong in *Tests.swift, not TestSupport/Harness"))
-            elif name != p.stem:
-                out.append(Violation("test-file-class", r, name, line_of(text, idx),
-                                     f"{p.name} may only declare class {p.stem}: XCTestCase"))
-        for m in empty_decl.finditer(text):
-            out.append(Violation("test-empty-class", r, m.group(1), line_of(text, m.start(1)),
-                                 "XCTestCase classes must not be empty shells"))
+        out.extend(test_type_violations(r, p.stem, strip_swift(p.read_text(encoding="utf-8"))))
     return out
 
 PRAGMA_ONCE = re.compile(r"^#\s*pragma\s+once\b")
@@ -669,10 +708,35 @@ def self_test() -> int:
     expect(_class_field_name("    size_t write(const void* data, size_t size)") is None,
            "method is not a field")
     expect(not C_MACRO.match("LOCAL_FLAG"), "LOCAL_FLAG is not QUANTAP_*")
-    empty_decl = re.compile(r"\bclass\s+([A-Za-z_]\w*)\s*:\s*XCTestCase[^{]*\{\s*\}")
-    expect(bool(empty_decl.search("final class EmptyTests: XCTestCase {}")), "empty XCTestCase shell detected")
-    expect(not empty_decl.search("final class LiveTests: XCTestCase { func testOne() {} }"),
-           "non-empty XCTestCase allowed")
+    def rules(rel: str, src: str) -> list[str]:
+        return sorted({v.rule for v in test_type_violations(rel, Path(rel).stem, strip_swift(src))})
+    for rel, src, want in (
+        ("QuantapTests/A/LiveTests.swift", "@Suite\nstruct LiveTests {\n    @Test func testOne() {}\n}\n", []),
+        ("QuantapTests/A/LiveTests.swift", "@MainActor\n@Suite\nfinal class LiveTests {\n    deinit {}\n}\n", []),
+        ("QuantapTests/A/LiveTests.swift", "@Suite(.serialized)\n@MainActor\nactor LiveTests {\n    @Test func t() {}\n}\n", []),
+        ("QuantapCoreTests/CoreTests.swift", "@Suite\nstruct CoreTests {\n    @Test func t() {}\n}\n", []),
+        ("QuantapTests/A/LiveLockedBTests.swift", "extension LiveTests {\n    @Test func t() {}\n}\n", []),
+        ("QuantapTests/A/LiveTests.swift",
+         "// @Suite\n// struct OtherTests {}\n@Suite\nstruct LiveTests {\n    @Test func t() {}\n}\n", []),
+        ("QuantapTests/A/LiveTests.swift", "@Suite\nstruct OtherTests {\n    @Test func t() {}\n}\n", ["test-file-class"]),
+        ("QuantapTests/A/LiveTestSupport.swift", "@Suite\nstruct LiveTests {\n    @Test func t() {}\n}\n",
+         ["test-support-class"]),
+        ("QuantapTests/A/LiveHarness.swift", "@Suite\nstruct LiveTests {\n    @Test func t() {}\n}\n", ["test-support-class"]),
+        ("QuantapTests/A/LiveTests.swift", "@Suite\nstruct LiveSuite {\n    @Test func t() {}\n}\n", ["test-class"]),
+        ("QuantapTests/A/EmptyTests.swift", "@Suite\nstruct EmptyTests {\n}\n", ["test-empty-class"]),
+        ("QuantapTests/A/TwoTests.swift",
+         "@Suite\nstruct TwoTests {\n    @Test func t() {}\n}\n@Suite\nstruct TwoTests {\n    @Test func u() {}\n}\n",
+         ["test-multiple-classes"]),
+        ("QuantapTests/A/OldTests.swift", "import XCTest\n\nfinal class OldTests: XCTestCase {\n    func testOne() {}\n}\n",
+         ["test-xctest-class", "test-xctest-import"]),
+        ("QuantapTests/A/OldTests.swift", "@Suite\nstruct OldTests {\n    @Test func t() {}\n}\n\nfinal class OldTests: XCTestCase {\n}\n",
+         ["test-empty-class", "test-multiple-classes", "test-xctest-class"]),
+        ("QuantapTests/A/OldTests.swift", "final class OldTests: XCTestCase {}\n", ["test-empty-class", "test-xctest-class"]),
+        ("QuantapTests/A/OldTests.swift", "class OldTests: NSObject, XCTestCase {\n    func testOne() {}\n}\n",
+         ["test-xctest-class"]),
+    ):
+        got = rules(rel, src)
+        expect(got == want, f"test-type rules {rel} {src!r}: {got} != {want}")
     for directives, want in (
         (["#pragma once", "#include <cstdint>"], ""),
         (["#pragma once", "#ifndef QUANTAP_RT", "#define QUANTAP_RT", "#endif", "int x;"], ""),

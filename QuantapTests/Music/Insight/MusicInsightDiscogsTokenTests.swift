@@ -1,5 +1,5 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension MusicInsightTests {}
 
@@ -67,38 +67,35 @@ actor FetchStub {
 }
 
 extension MusicInsightTests {
-    func testFollowUsesTheCacheAndSkipsARepeatLoad() {
+    @Test func followUsesTheCacheAndSkipsARepeatLoad() {
         let request = query
         let ready = MusicInsight(
             artist: request.artist, title: request.title, album: "Trilogy", year: "", label: "", genre: "",
             style: "", mood: "", position: "", biography: "", albumNotes: "", coverURL: nil, fanartURL: nil, sources: [.itunes]
         )
         let cached = MusicInsightFollow.begin(phase: .idle, query: request, cached: .ready(ready))
-        XCTAssertEqual(cached.0, .ready(ready))
-        XCTAssertFalse(cached.fetch)
+        #expect(cached.0 == .ready(ready))
+        #expect(!(cached.fetch))
         let missing = MusicInsightFollow.begin(phase: .loading(request), query: request, cached: .unavailable(artist: "A", title: "B"))
-        XCTAssertEqual(missing.0, .unavailable(artist: "A", title: "B"))
-        XCTAssertFalse(missing.fetch)
+        #expect(missing.0 == .unavailable(artist: "A", title: "B"))
+        #expect(!(missing.fetch))
         let again = MusicInsightFollow.begin(phase: .loading(request), query: request, cached: nil)
-        XCTAssertEqual(again.0, .loading(request))
-        XCTAssertFalse(again.fetch)
+        #expect(again.0 == .loading(request))
+        #expect(!(again.fetch))
         let fresh = MusicInsightFollow.begin(phase: .idle, query: request, cached: nil)
-        XCTAssertEqual(fresh.0, .loading(request))
-        XCTAssertTrue(fresh.fetch)
+        #expect(fresh.0 == .loading(request))
+        #expect(fresh.fetch)
         let idle = MusicInsightFollow.begin(phase: .ready(ready), query: nil, cached: nil)
-        XCTAssertEqual(idle.0, .idle)
-        XCTAssertFalse(idle.fetch)
-        XCTAssertNil(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: nil))
-        XCTAssertNil(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: MusicInsightQuery.Request(artist: "Other", title: "Song")))
-        XCTAssertEqual(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: request), .ready(ready))
-        XCTAssertEqual(
-            MusicInsightFollow.apply(load: .unavailable(artist: "A", title: "B"), query: request, shown: request),
-            .unavailable(artist: "A", title: "B")
-        )
+        #expect(idle.0 == .idle)
+        #expect(!(idle.fetch))
+        #expect(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: nil) == nil)
+        #expect(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: MusicInsightQuery.Request(artist: "Other", title: "Song")) == nil)
+        #expect(MusicInsightFollow.apply(load: .ready(ready), query: request, shown: request) == .ready(ready))
+        #expect(MusicInsightFollow.apply(load: .unavailable(artist: "A", title: "B"), query: request, shown: request) == .unavailable(artist: "A", title: "B"))
     }
 
-    func testFollowKeepsArtworkAcrossSameAlbumTrackSwitch() throws {
-        let cover = try XCTUnwrap(URL(string: "https://example.com/trilogy-cover.jpg"))
+    @Test func followKeepsArtworkAcrossSameAlbumTrackSwitch() throws {
+        let cover = try #require(URL(string: "https://example.com/trilogy-cover.jpg"))
         let frame = MusicInsightImage(url: cover, role: .cover, source: .itunes)
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "High For This", album: "Trilogy")
         let second = MusicInsightQuery.Request(artist: "The Weeknd", title: "House Of Balloons / Glass Table Girls", album: "Trilogy")
@@ -108,20 +105,21 @@ extension MusicInsightTests {
             coverURL: cover, fanartURL: nil, images: [frame], sources: [.itunes]
         )
         let kept = MusicInsightFollow.begin(phase: .ready(ready), query: second, cached: nil)
-        XCTAssertTrue(kept.fetch, "same-album skip still refreshes track prose")
+        #expect(kept.fetch, "same-album skip still refreshes track prose")
         guard case .ready(let insight) = kept.0 else {
-            return XCTFail("expected keep-until-replace ready, got \(kept.0)")
+            Issue.record("expected keep-until-replace ready, got \(kept.0)")
+            return
         }
-        XCTAssertEqual(insight.title, second.title)
-        XCTAssertEqual(insight.artist, second.artist)
-        XCTAssertEqual(insight.coverURL, cover)
-        XCTAssertEqual(insight.images, [frame])
-        XCTAssertEqual(MusicInsightQuery.releaseKey(first), MusicInsightQuery.releaseKey(second))
-        XCTAssertTrue(MusicInsightQuery.sharesRelease(first, second))
+        #expect(insight.title == second.title)
+        #expect(insight.artist == second.artist)
+        #expect(insight.coverURL == cover)
+        #expect(insight.images == [frame])
+        #expect(MusicInsightQuery.releaseKey(first) == MusicInsightQuery.releaseKey(second))
+        #expect(MusicInsightQuery.sharesRelease(first, second))
     }
 
-    func testFollowClearsArtworkOnAlbumChange() throws {
-        let cover = try XCTUnwrap(URL(string: "https://example.com/trilogy-cover.jpg"))
+    @Test func followClearsArtworkOnAlbumChange() throws {
+        let cover = try #require(URL(string: "https://example.com/trilogy-cover.jpg"))
         let frame = MusicInsightImage(url: cover, role: .cover, source: .itunes)
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "High For This", album: "Trilogy")
         let other = MusicInsightQuery.Request(artist: "The Weeknd", title: "Blinding Lights", album: "After Hours")
@@ -131,13 +129,13 @@ extension MusicInsightTests {
             coverURL: cover, fanartURL: nil, images: [frame], sources: [.itunes]
         )
         let cleared = MusicInsightFollow.begin(phase: .ready(ready), query: other, cached: nil)
-        XCTAssertEqual(cleared.0, .loading(other))
-        XCTAssertTrue(cleared.fetch)
-        XCTAssertFalse(MusicInsightQuery.sharesRelease(first, other))
+        #expect(cleared.0 == .loading(other))
+        #expect(cleared.fetch)
+        #expect(!(MusicInsightQuery.sharesRelease(first, other)))
     }
 
-    func testFollowDoesNotKeepArtworkWhenAlbumUnknown() throws {
-        let cover = try XCTUnwrap(URL(string: "https://example.com/mystery.jpg"))
+    @Test func followDoesNotKeepArtworkWhenAlbumUnknown() throws {
+        let cover = try #require(URL(string: "https://example.com/mystery.jpg"))
         let frame = MusicInsightImage(url: cover, role: .cover, source: .itunes)
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "High For This", album: "")
         let second = MusicInsightQuery.Request(artist: "The Weeknd", title: "The Morning", album: "")
@@ -147,14 +145,14 @@ extension MusicInsightTests {
             coverURL: cover, fanartURL: nil, images: [frame], sources: [.itunes]
         )
         let wiped = MusicInsightFollow.begin(phase: .ready(ready), query: second, cached: nil)
-        XCTAssertEqual(wiped.0, .loading(second), "empty album must not keep art across tracks")
-        XCTAssertTrue(wiped.fetch)
-        XCTAssertEqual(MusicInsightQuery.releaseKey(first), "")
-        XCTAssertFalse(MusicInsightQuery.sharesRelease(first, second))
+        #expect(wiped.0 == .loading(second), "empty album must not keep art across tracks")
+        #expect(wiped.fetch)
+        #expect(MusicInsightQuery.releaseKey(first) == "")
+        #expect(!(MusicInsightQuery.sharesRelease(first, second)))
     }
 
-    func testApplyKeepsPriorArtWhenNewLoadEmptySameAlbum() throws {
-        let cover = try XCTUnwrap(URL(string: "https://example.com/trilogy-cover.jpg"))
+    @Test func applyKeepsPriorArtWhenNewLoadEmptySameAlbum() throws {
+        let cover = try #require(URL(string: "https://example.com/trilogy-cover.jpg"))
         let frame = MusicInsightImage(url: cover, role: .cover, source: .itunes)
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "High For This", album: "Trilogy")
         let second = MusicInsightQuery.Request(artist: "The Weeknd", title: "The Morning", album: "Trilogy")
@@ -175,116 +173,102 @@ extension MusicInsightTests {
             previous: .ready(MusicInsightFollow.retitled(prior, to: second))
         )
         guard case .ready(let insight) = applied else {
-            return XCTFail("expected ready with carried art")
+            Issue.record("expected ready with carried art")
+            return
         }
-        XCTAssertEqual(insight.title, second.title)
-        XCTAssertEqual(insight.coverURL, cover)
-        XCTAssertEqual(insight.images, [frame])
+        #expect(insight.title == second.title)
+        #expect(insight.coverURL == cover)
+        #expect(insight.images == [frame])
     }
 
-    func testWikipediaBackgroundPrefersTheSongPage() throws {
-        XCTAssertEqual(
-            WikipediaParse.pageTitle(from: "https://en.wikipedia.org/wiki/Come_Together"),
-            "Come Together"
-        )
-        XCTAssertEqual(
-            WikipediaParse.summaryURL(title: "AC/DC")?.absoluteString,
-            "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC"
-        )
-        XCTAssertEqual(
-            WikipediaParse.pageTitle(from: "https://en.wikipedia.org/wiki/Come_Together_%28Beatles_song%29"),
-            "Come Together (Beatles song)"
-        )
-        XCTAssertNil(WikipediaParse.pageTitle(from: "https://example.com/wiki/Come_Together"))
-        XCTAssertNil(WikipediaParse.pageTitle(from: "https://en.wikipedia.org/not-a-page"))
-        XCTAssertNil(WikipediaParse.pageTitle(from: ""))
-        XCTAssertEqual(
-            WikipediaParse.extract(from: Data(#"{"type":"standard","extract":"A Beatles song."}"#.utf8)),
-            "A Beatles song."
-        )
-        XCTAssertEqual(WikipediaParse.extract(from: Data(#"{"type":"disambiguation","extract":"May refer to:"}"#.utf8)), "")
-        XCTAssertEqual(WikipediaParse.extract(from: Data("nope".utf8)), "")
-        XCTAssertEqual(WikipediaParse.summaryTitle(from: Data(#"{"title":"Abbey Road"}"#.utf8)), "Abbey Road")
-        XCTAssertTrue(MusicInsightQuery.same("Abbey Road", "Abbey Road (2019 Mix)"))
-        XCTAssertFalse(MusicInsightQuery.same("1962–1966", "Abbey Road"))
-        XCTAssertEqual(
-            WikipediaParse.searchTitle(from: Data(#"["q",["Come Together"],[""],["https://en.wikipedia.org/wiki/Come_Together"]]"#.utf8)),
-            "Come Together"
-        )
-        XCTAssertEqual(WikipediaParse.searchTitle(from: Data("[]".utf8)), "")
-        XCTAssertEqual(WikipediaParse.searchTitle(from: Data()), "")
-        XCTAssertNil(WikipediaParse.summaryURL(title: " "))
-        XCTAssertEqual(WikipediaParse.summaryURL(title: "Come Together")?.path, "/api/rest_v1/page/summary/Come_Together")
-        XCTAssertNil(MusicInsightEndpoint.musicBrainzLookup(id: "not-an-id", userAgent: "Q"))
+    @Test func wikipediaBackgroundPrefersTheSongPage() {
+        #expect(WikipediaParse.pageTitle(from: "https://en.wikipedia.org/wiki/Come_Together") == "Come Together")
+        #expect(WikipediaParse.summaryURL(title: "AC/DC")?.absoluteString == "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC")
+        #expect(WikipediaParse.pageTitle(from: "https://en.wikipedia.org/wiki/Come_Together_%28Beatles_song%29") == "Come Together (Beatles song)")
+        #expect(WikipediaParse.pageTitle(from: "https://example.com/wiki/Come_Together") == nil)
+        #expect(WikipediaParse.pageTitle(from: "https://en.wikipedia.org/not-a-page") == nil)
+        #expect(WikipediaParse.pageTitle(from: "") == nil)
+        #expect(WikipediaParse.extract(from: Data(#"{"type":"standard","extract":"A Beatles song."}"#.utf8)) == "A Beatles song.")
+        #expect(WikipediaParse.extract(from: Data(#"{"type":"disambiguation","extract":"May refer to:"}"#.utf8)) == "")
+        #expect(WikipediaParse.extract(from: Data("nope".utf8)) == "")
+        #expect(WikipediaParse.summaryTitle(from: Data(#"{"title":"Abbey Road"}"#.utf8)) == "Abbey Road")
+        #expect(MusicInsightQuery.same("Abbey Road", "Abbey Road (2019 Mix)"))
+        #expect(!(MusicInsightQuery.same("1962–1966", "Abbey Road")))
+        #expect(WikipediaParse.searchTitle(from: Data(#"["q",["Come Together"],[""],["https://en.wikipedia.org/wiki/Come_Together"]]"#.utf8)) == "Come Together")
+        #expect(WikipediaParse.searchTitle(from: Data("[]".utf8)) == "")
+        #expect(WikipediaParse.searchTitle(from: Data()) == "")
+        #expect(WikipediaParse.summaryURL(title: " ") == nil)
+        #expect(WikipediaParse.summaryURL(title: "Come Together")?.path == "/api/rest_v1/page/summary/Come_Together")
+        #expect(MusicInsightEndpoint.musicBrainzLookup(id: "not-an-id", userAgent: "Q") == nil)
         let recordingLookup = MusicInsightEndpoint.musicBrainzLookup(id: "cc197bad-dc9c-440d-a5b5-d52ba2e14234", userAgent: "Q")
-        XCTAssertNotNil(recordingLookup)
-        XCTAssertTrue(recordingLookup?.url?.absoluteString.contains("inc=artist-rels+work-rels+url-rels") == true)
+        #expect(recordingLookup != nil)
+        #expect(recordingLookup?.url?.absoluteString.contains("inc=artist-rels+work-rels+url-rels") == true)
         // Combined include must keep Wikipedia url-rels; bare "inc=url-rels" is not a substring.
-        XCTAssertTrue(recordingLookup?.url?.absoluteString.contains("url-rels") == true)
-        XCTAssertTrue(recordingLookup?.url?.absoluteString.contains("artist-rels") == true)
-        XCTAssertTrue(recordingLookup?.url?.absoluteString.contains("work-rels") == true)
-        XCTAssertFalse(
-            recordingLookup?.url?.absoluteString.contains("inc=url-rels") == true,
-            "artist-rels prefix means substring inc=url-rels no longer matches"
-        )
-        XCTAssertNil(MusicInsightEndpoint.musicBrainzWork(id: "nope", userAgent: "Q"))
-        XCTAssertTrue(
-            MusicInsightEndpoint.musicBrainzWork(
-                id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-                userAgent: "Q"
-            )?.url?.absoluteString.contains("/work/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee") == true
-        )
+        #expect(recordingLookup?.url?.absoluteString.contains("url-rels") == true)
+        #expect(recordingLookup?.url?.absoluteString.contains("artist-rels") == true)
+        #expect(recordingLookup?.url?.absoluteString.contains("work-rels") == true)
+        #expect(!(recordingLookup?.url?.absoluteString.contains("inc=url-rels") == true), "artist-rels prefix means substring inc=url-rels no longer matches")
+        #expect(MusicInsightEndpoint.musicBrainzWork(id: "nope", userAgent: "Q") == nil)
+        #expect(MusicInsightEndpoint.musicBrainzWork(
+            id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            userAgent: "Q"
+        )?.url?.absoluteString.contains("/work/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee") == true)
         let lookup = Data(#"""
         {"relations":[{"type":"other","url":{"resource":"https://example.com"}},{"type":"wikipedia","url":{"resource":"https://en.wikipedia.org/wiki/Come_Together"}}]}
         """#.utf8)
-        XCTAssertEqual(MusicBrainzParse.wikipediaTitle(from: lookup), "Come Together")
-        XCTAssertEqual(MusicBrainzParse.wikipediaTitle(from: Data()), "")
+        #expect(MusicBrainzParse.wikipediaTitle(from: lookup) == "Come Together")
+        #expect(MusicBrainzParse.wikipediaTitle(from: Data()) == "")
 
         let recording = MusicBrainzHit.make(id: "cc197bad-dc9c-440d-a5b5-d52ba2e14234", title: query.title, artist: query.artist, album: "Abbey Road", date: "1969", disambiguation: "2019 mix")
         guard case .ready(let insight) = MusicInsightMerge.make(query: query, track: AudioDBTrack(albumID: "", album: "", description: "Short note.", thumb: ""), recording: recording, background: "Written by Lennon.") else {
-            return XCTFail("background is a body")
+            Issue.record("background is a body")
+            return
         }
-        XCTAssertEqual(insight.background, "Written by Lennon.")
-        XCTAssertEqual(insight.backgroundSource, .wikipedia)
-        XCTAssertEqual(insight.disambiguation, "2019 mix")
-        XCTAssertEqual(insight.albumNotes, "")
-        XCTAssertEqual(insight.sources, [.audioDB, .musicBrainz, .wikipedia])
+        #expect(insight.background == "Written by Lennon.")
+        #expect(insight.backgroundSource == .wikipedia)
+        #expect(insight.disambiguation == "2019 mix")
+        #expect(insight.albumNotes == "")
+        #expect(insight.sources == [.audioDB, .musicBrainz, .wikipedia])
 
         guard case .ready(let grok) = MusicInsightMerge.make(query: query, track: AudioDBTrack(albumID: "", album: "", description: "Short note.", thumb: ""), recording: recording, background: "Written by Lennon.", grokipedia: "A piano ballad.") else {
-            return XCTFail("grokipedia lead is a body")
+            Issue.record("grokipedia lead is a body")
+            return
         }
-        XCTAssertEqual(grok.background, "A piano ballad.")
-        XCTAssertEqual(grok.backgroundSource, .grokipedia)
-        XCTAssertEqual(grok.sources, [.audioDB, .musicBrainz, .grokipedia, .wikipedia])
+        #expect(grok.background == "A piano ballad.")
+        #expect(grok.backgroundSource == .grokipedia)
+        #expect(grok.sources == [.audioDB, .musicBrainz, .grokipedia, .wikipedia])
 
         guard case .ready(let blankGrok) = MusicInsightMerge.make(query: query, track: AudioDBTrack(albumID: "", album: "", description: "Short note.", thumb: ""), recording: recording, background: "Written by Lennon.", grokipedia: "  ") else {
-            return XCTFail("blank grokipedia falls through")
+            Issue.record("blank grokipedia falls through")
+            return
         }
-        XCTAssertEqual(blankGrok.background, "Written by Lennon.")
-        XCTAssertEqual(blankGrok.backgroundSource, .wikipedia)
-        XCTAssertEqual(blankGrok.sources, [.audioDB, .musicBrainz, .wikipedia])
+        #expect(blankGrok.background == "Written by Lennon.")
+        #expect(blankGrok.backgroundSource == .wikipedia)
+        #expect(blankGrok.sources == [.audioDB, .musicBrainz, .wikipedia])
 
         guard case .ready(let note) = MusicInsightMerge.make(query: query, track: AudioDBTrack(albumID: "", album: "", description: "Short note.", thumb: ""), background: "  ") else {
-            return XCTFail("track note fills in")
+            Issue.record("track note fills in")
+            return
         }
-        XCTAssertEqual(note.background, "Short note.")
-        XCTAssertEqual(note.backgroundSource, .audioDB)
-        XCTAssertEqual(note.sources, [.audioDB])
+        #expect(note.background == "Short note.")
+        #expect(note.backgroundSource == .audioDB)
+        #expect(note.sources == [.audioDB])
 
-        guard case .ready(let empty) = try MusicInsightMerge.insight(
+        guard case .ready(let empty) = MusicInsightMerge.insight(
             query: query, itunes: nil,
             track: AudioDBTrack(albumID: "", album: "", description: "  ", thumb: ""),
             artist: nil, album: nil, recording: nil,
-            archiveCover: XCTUnwrap(URL(string: "https://coverartarchive.org/front.jpg")),
+            archiveCover: URL(string: "https://coverartarchive.org/front.jpg"),
             background: ""
         ) else {
-            return XCTFail("archive cover keeps insight ready without background prose")
+            Issue.record("archive cover keeps insight ready without background prose")
+            return
         }
-        XCTAssertEqual(empty.background, "")
-        XCTAssertNil(empty.backgroundSource)
+        #expect(empty.background == "")
+        #expect(empty.backgroundSource == nil)
     }
 
-    func testClientUsesTheWikipediaPageLinkedFromTheRecording() async {
+    @Test func clientUsesTheWikipediaPageLinkedFromTheRecording() async {
         let stub = FetchStub()
         let id = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
         await stub.set("itunes", http(#"{"results":[]}"#))
@@ -296,25 +280,25 @@ extension MusicInsightTests {
         """#))
         await stub.set("wiki", http(#"{"type":"standard","extract":"The debut mixtape by the Weeknd."}"#))
         let load = await MusicInsightClient.load(query, country: "US", userAgent: "Quantap/1 (com.quantap.app)", fetch: { await stub.fetch($0) })
-        guard case .ready(let insight) = load else { return XCTFail("\(load)") }
-        XCTAssertEqual(insight.background, "The debut mixtape by the Weeknd.")
-        XCTAssertEqual(insight.disambiguation, "2011 mixtape")
-        XCTAssertTrue(insight.sources.contains(.wikipedia))
+        guard case .ready(let insight) = load else { Issue.record("\(load)"); return }
+        #expect(insight.background == "The debut mixtape by the Weeknd.")
+        #expect(insight.disambiguation == "2011 mixtape")
+        #expect(insight.sources.contains(.wikipedia))
         let urls = await stub.urls
         // Recording deepen keeps Wikipedia url-rels inside the combined include
         // (substring "inc=url-rels" alone no longer matches artist-rels+work-rels+url-rels).
-        XCTAssertTrue(urls.contains {
+        #expect(urls.contains {
             $0.contains("/recording/") && $0.contains("inc=artist-rels+work-rels+url-rels")
         })
-        XCTAssertTrue(urls.contains { $0.contains("/recording/") && $0.contains("url-rels") })
-        XCTAssertFalse(urls.contains { $0.contains("opensearch") })
+        #expect(urls.contains { $0.contains("/recording/") && $0.contains("url-rels") })
+        #expect(!(urls.contains { $0.contains("opensearch") }))
     }
 
     @MainActor
-    func testTrackInsightModelPreservesPriorReleaseArtAndClientRespectsCancellation() async throws {
+    @Test func trackInsightModelPreservesPriorReleaseArtAndClientRespectsCancellation() async throws {
         MusicInsightMemory.reset()
         defer { MusicInsightMemory.reset() }
-        let cover = try XCTUnwrap(URL(string: "https://example.com/trilogy-cover.jpg"))
+        let cover = try #require(URL(string: "https://example.com/trilogy-cover.jpg"))
         let frame = MusicInsightImage(url: cover, role: .cover, source: .itunes)
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "High For This", album: "Trilogy")
         let second = MusicInsightQuery.Request(artist: "The Weeknd", title: "The Morning", album: "Trilogy")
@@ -334,8 +318,8 @@ extension MusicInsightTests {
         model.httpFetch = { await emptyTrackStub.fetch($0) }
         model.noteAvailabilityOverride = false
         model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
-        guard case .ready(let initial) = model.phase else { return XCTFail("expected seeded ready") }
-        XCTAssertEqual(initial.coverURL, cover)
+        guard case .ready(let initial) = model.phase else { Issue.record("expected seeded ready"); return }
+        #expect(initial.coverURL == cover)
 
         // Second track starts with empty album tag (entering .loading), then AudioDB resolves album="Trilogy" without art.
         model.follow(artist: second.artist, title: second.title, cardLine: "", album: "")
@@ -344,9 +328,9 @@ extension MusicInsightTests {
             if case .ready(let candidate) = model.phase, candidate.title == second.title { break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
-        guard case .ready(let carried) = model.phase else { return XCTFail("expected ready after second track") }
-        XCTAssertEqual(carried.title, second.title)
-        XCTAssertEqual(carried.coverURL, cover, "priorPhase preserved across .loading carries release artwork")
+        guard case .ready(let carried) = model.phase else { Issue.record("expected ready after second track"); return }
+        #expect(carried.title == second.title)
+        #expect(carried.coverURL == cover, "priorPhase preserved across .loading carries release artwork")
 
         // Third track on the same explicit album warms next.0 to .ready immediately and keeps cover after load.
         let third = MusicInsightQuery.Request(artist: "The Weeknd", title: "Wicked Games", album: "Trilogy")
@@ -360,8 +344,8 @@ extension MusicInsightTests {
             if case .ready(let candidate) = model.phase, candidate.background == "Third song." { break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
-        guard case .ready(let thirdReady) = model.phase else { return XCTFail("expected ready after third track") }
-        XCTAssertEqual(thirdReady.coverURL, cover)
+        guard case .ready(let thirdReady) = model.phase else { Issue.record("expected ready after third track"); return }
+        #expect(thirdReady.coverURL == cover)
 
         // Pre-cancelled Task must exit MusicInsightClient.load without issuing HTTP requests.
         let cancelledStub = FetchStub()
@@ -376,7 +360,7 @@ extension MusicInsightTests {
         }
         let cancelledLoad = await cancelledTask.value
         let cancelledURLs = await cancelledStub.urls
-        XCTAssertEqual(cancelledLoad, .transport(artist: "A", title: "B"))
-        XCTAssertTrue(cancelledURLs.isEmpty)
+        #expect(cancelledLoad == .transport(artist: "A", title: "B"))
+        #expect(cancelledURLs.isEmpty)
     }
 }

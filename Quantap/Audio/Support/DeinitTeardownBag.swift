@@ -2,28 +2,19 @@ import AppKit
 import Foundation
 import Synchronization
 
-/// NSEvent monitor tokens are untyped `Any`.
-private struct EventMonitorToken: @unchecked Sendable {
-    let monitor: Any?
-
-    init(_ monitor: Any?) {
-        self.monitor = monitor
-    }
-}
-
 /// Thread-safe, `nonisolated deinit`-safe teardown bag for `@MainActor` controllers and models.
 final nonisolated class DeinitTeardownBag: Sendable {
     private struct ObserverEntry: Sendable {
         let center: NotificationCenter
-        nonisolated(unsafe) let token: NSObjectProtocol
+        let token: UncheckedSendableBox<NSObjectProtocol>
     }
 
     private struct State: Sendable {
         var tasks: [String: Task<Void, Never>] = [:]
-        nonisolated(unsafe) var workItems: [String: DispatchWorkItem] = [:]
-        nonisolated(unsafe) var timers: [String: Timer] = [:]
+        var workItems: [String: UncheckedSendableBox<DispatchWorkItem>] = [:]
+        var timers: [String: UncheckedSendableBox<Timer>] = [:]
         var observers: [ObserverEntry] = []
-        var eventMonitors: [String: EventMonitorToken] = [:]
+        var eventMonitors: [String: UncheckedSendableBox<Any?>] = [:]
         var customOrder: [String] = []
         var customHooks: [String: @Sendable () -> Void] = [:]
     }
@@ -73,10 +64,9 @@ final nonisolated class DeinitTeardownBag: Sendable {
     func replaceWorkItem(_ item: DispatchWorkItem?, forKey key: String, cancelPrevious: Bool = true) {
         let cancel = state.withLock { current -> (@Sendable () -> Void)? in
             let old = current.workItems[key]
-            current.workItems[key] = item
+            current.workItems[key] = item.map { UncheckedSendableBox($0) }
             guard cancelPrevious, let old else { return nil }
-            nonisolated(unsafe) let boxed = old
-            return { boxed.cancel() }
+            return { old.value.cancel() }
         }
         cancel?()
     }
@@ -84,10 +74,9 @@ final nonisolated class DeinitTeardownBag: Sendable {
     func setTimer(_ timer: Timer?, forKey key: String, invalidatePrevious: Bool = true) {
         let invalidate = state.withLock { current -> (@Sendable () -> Void)? in
             let old = current.timers[key]
-            current.timers[key] = timer
-            guard invalidatePrevious, let old, old !== timer else { return nil }
-            nonisolated(unsafe) let boxed = old
-            return { Self.invalidateTimerOnMain(boxed) }
+            current.timers[key] = timer.map { UncheckedSendableBox($0) }
+            guard invalidatePrevious, let old, old.value !== timer else { return nil }
+            return { Self.invalidateTimerOnMain(old) }
         }
         invalidate?()
     }
@@ -97,21 +86,21 @@ final nonisolated class DeinitTeardownBag: Sendable {
     }
 
     func addObserver(_ token: NSObjectProtocol, center: NotificationCenter = .default) {
-        nonisolated(unsafe) let boxedToken = token
+        let boxedToken = UncheckedSendableBox(token)
         state.withLock {
             $0.observers.append(ObserverEntry(center: center, token: boxedToken))
         }
     }
 
     func setEventMonitor(_ monitor: Any?, forKey key: String = "default") {
-        nonisolated(unsafe) let nextMonitor = monitor
-        let previous = state.withLock { current -> EventMonitorToken in
-            let old = current.eventMonitors[key] ?? EventMonitorToken(nil)
-            current.eventMonitors[key] = EventMonitorToken(nextMonitor)
+        let nextMonitor = UncheckedSendableBox<Any?>(monitor)
+        let previous = state.withLock { current -> UncheckedSendableBox<Any?> in
+            let old = current.eventMonitors[key] ?? UncheckedSendableBox(nil)
+            current.eventMonitors[key] = nextMonitor
             return old
         }
-        if let previous = previous.monitor {
-            Self.removeEventMonitorOnMain(previous)
+        if let previous = previous.value {
+            Self.removeEventMonitorOnMain(UncheckedSendableBox(previous))
         }
     }
 
@@ -151,17 +140,17 @@ final nonisolated class DeinitTeardownBag: Sendable {
             task.cancel()
         }
         for item in detached.workItems.values {
-            item.cancel()
+            item.value.cancel()
         }
         for timer in detached.timers.values {
             Self.invalidateTimerOnMain(timer)
         }
         for entry in detached.observers {
-            entry.center.removeObserver(entry.token)
+            entry.center.removeObserver(entry.token.value)
         }
         for monitor in detached.eventMonitors.values {
-            if let monitor = monitor.monitor {
-                Self.removeEventMonitorOnMain(monitor)
+            if let monitor = monitor.value {
+                Self.removeEventMonitorOnMain(UncheckedSendableBox(monitor))
             }
         }
         for key in detached.customOrder {
@@ -169,24 +158,22 @@ final nonisolated class DeinitTeardownBag: Sendable {
         }
     }
 
-    private static func invalidateTimerOnMain(_ timer: Timer) {
+    private static func invalidateTimerOnMain(_ timer: UncheckedSendableBox<Timer>) {
         if Thread.isMainThread {
-            timer.invalidate()
+            timer.value.invalidate()
         } else {
-            nonisolated(unsafe) let boxed = timer
             DispatchQueue.main.async {
-                boxed.invalidate()
+                timer.value.invalidate()
             }
         }
     }
 
-    private static func removeEventMonitorOnMain(_ monitor: Any) {
+    private static func removeEventMonitorOnMain(_ monitor: UncheckedSendableBox<Any>) {
         if Thread.isMainThread {
-            NSEvent.removeMonitor(monitor)
+            NSEvent.removeMonitor(monitor.value)
         } else {
-            nonisolated(unsafe) let boxed = monitor
             DispatchQueue.main.async {
-                NSEvent.removeMonitor(boxed)
+                NSEvent.removeMonitor(monitor.value)
             }
         }
     }

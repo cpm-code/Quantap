@@ -1,10 +1,10 @@
 import Foundation
 import os
 @testable import Quantap
-import XCTest
+import Testing
 
-final class DSPToneImportTests: XCTestCase {
-    func testAutoEQParametricEQTenFilters() {
+struct DSPToneImportTests {
+    @Test func autoEQParametricEQTenFilters() {
         let text = """
         Preamp: -6.1 dB
         Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
@@ -19,26 +19,27 @@ final class DSPToneImportTests: XCTestCase {
         Filter 10: ON PK Fc 5332 Hz Gain -1.1 dB Q 5.75
         """
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .apoFilters)
-        XCTAssertEqual(result.droppedFilters, 0)
-        XCTAssertEqual(result.curve.trimDb, -6.1, accuracy: 0.01)
-        XCTAssertEqual(result.curve.bands.count, 10)
-        XCTAssertEqual(result.curve.bands[0].kind, .lowShelf)
-        XCTAssertEqual(result.curve.bands[0].frequency, 105, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[0].gainDb, 6.4, accuracy: 0.05)
-        XCTAssertEqual(result.curve.bands[0].q, 0.70, accuracy: 0.01)
-        XCTAssertEqual(result.curve.bands[2].q, 0.50, accuracy: 0.01)
-        XCTAssertEqual(result.curve.bands[5].kind, .highShelf)
-        XCTAssertEqual(result.curve.bands[5].frequency, 10_000, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[9].frequency, 5_332, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[9].gainDb, -1.1, accuracy: 0.05)
-        XCTAssertEqual(result.curve.bands[9].q, 5.75, accuracy: 0.01)
-        XCTAssertTrue(result.curve.bands.allSatisfy { $0.topology == .cookbook })
+        #expect(result.format == .apoFilters)
+        #expect(result.droppedFilters == 0)
+        #expect(abs((result.curve.trimDb) - -6.1) <= 0.01)
+        #expect(result.curve.bands.count == 10)
+        #expect(result.curve.bands[0].kind == .lowShelf)
+        #expect(abs((result.curve.bands[0].frequency) - 105) <= 0.1)
+        #expect(abs((result.curve.bands[0].gainDb) - 6.4) <= 0.05)
+        #expect(abs((result.curve.bands[0].q) - 0.70) <= 0.01)
+        #expect(abs((result.curve.bands[2].q) - 0.50) <= 0.01)
+        #expect(result.curve.bands[5].kind == .highShelf)
+        #expect(abs((result.curve.bands[5].frequency) - 10_000) <= 0.1)
+        #expect(abs((result.curve.bands[9].frequency) - 5_332) <= 0.1)
+        #expect(abs((result.curve.bands[9].gainDb) - -1.1) <= 0.05)
+        #expect(abs((result.curve.bands[9].q) - 5.75) <= 0.01)
+        #expect(result.curve.bands.allSatisfy { $0.topology == .cookbook })
     }
 
-    func testAutoEQFixedBandEQTenPeaks() {
+    @Test func autoEQFixedBandEQTenPeaks() {
         let text = """
         Preamp: -7.4 dB
         Filter 1: ON PK Fc 31 Hz Gain 7.0 dB Q 1.41
@@ -53,55 +54,58 @@ final class DSPToneImportTests: XCTestCase {
         Filter 10: ON PK Fc 16000 Hz Gain -3.6 dB Q 1.41
         """
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .apoFilters)
-        XCTAssertEqual(result.droppedFilters, 0)
-        XCTAssertEqual(result.curve.trimDb, -7.4, accuracy: 0.01)
-        XCTAssertTrue(result.curve.bands.allSatisfy { $0.kind == .peak && $0.enabled })
-        XCTAssertTrue(result.curve.bands.allSatisfy { $0.topology == .cookbook })
-        XCTAssertEqual(result.curve.bands[0].frequency, 31, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[0].gainDb, 7.0, accuracy: 0.05)
-        XCTAssertEqual(result.curve.bands[9].frequency, 16_000, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[9].gainDb, -3.6, accuracy: 0.05)
+        #expect(result.format == .apoFilters)
+        #expect(result.droppedFilters == 0)
+        #expect(abs((result.curve.trimDb) - -7.4) <= 0.01)
+        #expect(result.curve.bands.allSatisfy { $0.kind == .peak && $0.enabled })
+        #expect(result.curve.bands.allSatisfy { $0.topology == .cookbook })
+        #expect(abs((result.curve.bands[0].frequency) - 31) <= 0.1)
+        #expect(abs((result.curve.bands[0].gainDb) - 7.0) <= 0.05)
+        #expect(abs((result.curve.bands[9].frequency) - 16_000) <= 0.1)
+        #expect(abs((result.curve.bands[9].gainDb) - -3.6) <= 0.05)
     }
 
-    func testGraphicEQKeepsEveryNodeAndInterpolates() {
+    @Test func graphicEQKeepsEveryNodeAndInterpolates() {
         let text = """
         GraphicEQ: 20 -0.2; 31.5 -0.2; 40 -0.5; 63 -2.8; 80 -4.0; 125 -7.1; 250 -8.1; 500 -6.5; 1000 -6.8; 2000 -5.3; 4000 -5.2; 8000 -1.8; 16000 -9.1; 18000 -12.0; 20000 -16.0
         """
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .graphicEQ)
-        XCTAssertEqual(result.droppedFilters, 0)
-        XCTAssertFalse(result.needsNote)
-        XCTAssertTrue(result.curve.usesGraphicEQ)
-        XCTAssertEqual(result.curve.graphicNodes.count, 15)
-        XCTAssertTrue(result.curve.bands.isEmpty)
+        #expect(result.format == .graphicEQ)
+        #expect(result.droppedFilters == 0)
+        #expect(!(result.needsNote))
+        #expect(result.curve.usesGraphicEQ)
+        #expect(result.curve.graphicNodes.count == 15)
+        #expect(result.curve.bands.isEmpty)
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate, curve: result.curve)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 63), -2.8, accuracy: 0.05)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 1_000), -6.8, accuracy: 0.05)
-        XCTAssertEqual(eq.magnitudeDb(atHz: 16_000), -9.1, accuracy: 0.05)
+        #expect(abs((eq.magnitudeDb(atHz: 63)) - -2.8) <= 0.05)
+        #expect(abs((eq.magnitudeDb(atHz: 1_000)) - -6.8) <= 0.05)
+        #expect(abs((eq.magnitudeDb(atHz: 16_000)) - -9.1) <= 0.05)
     }
 
-    func testGraphicEQSparseKeepsNodes() {
+    @Test func graphicEQSparseKeepsNodes() {
         let text = "GraphicEQ: 100 2.0; 1000 -1.5; 8000 3.0"
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .graphicEQ)
-        XCTAssertEqual(result.curve.graphicNodes.count, 3)
-        XCTAssertEqual(result.curve.graphicNodes[0].hz, 100, accuracy: 0.1)
-        XCTAssertEqual(result.curve.graphicNodes[0].db, 2.0, accuracy: 0.05)
-        XCTAssertEqual(result.curve.graphicNodes[2].hz, 8_000, accuracy: 0.1)
-        XCTAssertTrue(result.curve.bands.isEmpty)
+        #expect(result.format == .graphicEQ)
+        #expect(result.curve.graphicNodes.count == 3)
+        #expect(abs((result.curve.graphicNodes[0].hz) - 100) <= 0.1)
+        #expect(abs((result.curve.graphicNodes[0].db) - 2.0) <= 0.05)
+        #expect(abs((result.curve.graphicNodes[2].hz) - 8_000) <= 0.1)
+        #expect(result.curve.bands.isEmpty)
         let exported = DSPToneImport.apoText(result.curve)
-        XCTAssertTrue(exported.contains("GraphicEQ:"))
-        XCTAssertTrue(exported.contains("1000"))
+        #expect(exported.contains("GraphicEQ:"))
+        #expect(exported.contains("1000"))
     }
 
-    func testREWSpacingAndOffNoneAndBandwidth() {
+    @Test func rEWSpacingAndOffNoneAndBandwidth() {
         let text = """
         Filter Settings as text
         Equaliser: Generic
@@ -114,41 +118,44 @@ final class DSPToneImportTests: XCTestCase {
         Filter  7: ON  PK       Fc     250 Hz  Gain   1.50 dB  BW Oct  0.333
         """
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .apoFilters)
+        #expect(result.format == .apoFilters)
         let on = result.curve.bands.filter(\.enabled)
-        XCTAssertEqual(on.count, 6)
-        XCTAssertEqual(on[0].kind, .peak)
-        XCTAssertEqual(on[0].frequency, 1_000, accuracy: 0.1)
-        XCTAssertEqual(on[1].kind, .lowShelf)
-        XCTAssertEqual(on[2].kind, .highShelf)
-        XCTAssertEqual(on[3].kind, .lowCut)
-        XCTAssertEqual(on[4].kind, .notch)
-        XCTAssertEqual(on[5].kind, .peak)
-        XCTAssertEqual(on[5].q, DSPToneImport.qFromBandwidthOctaves(0.333), accuracy: 0.05)
+        #expect(on.count == 6)
+        #expect(on[0].kind == .peak)
+        #expect(abs((on[0].frequency) - 1_000) <= 0.1)
+        #expect(on[1].kind == .lowShelf)
+        #expect(on[2].kind == .highShelf)
+        #expect(on[3].kind == .lowCut)
+        #expect(on[4].kind == .notch)
+        #expect(on[5].kind == .peak)
+        #expect(abs((on[5].q) - (DSPToneImport.qFromBandwidthOctaves(0.333))) <= 0.05)
     }
 
-    func testElevenParametricFiltersAreKept() {
+    @Test func elevenParametricFiltersAreKept() {
         var lines = ["Preamp: -1.0 dB"]
         for i in 1...11 {
             lines.append("Filter \(i): ON PK Fc \(i * 100) Hz Gain 1.0 dB Q 1.00")
         }
         guard case .success(let result) = DSPToneImport.parse(lines.joined(separator: "\n")) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.droppedFilters, 0)
-        XCTAssertFalse(result.needsNote)
-        XCTAssertEqual(result.curve.bands.filter(\.enabled).count, 11)
-        XCTAssertEqual(result.curve.bands[10].frequency, 1_100, accuracy: 0.1)
+        #expect(result.droppedFilters == 0)
+        #expect(!(result.needsNote))
+        #expect(result.curve.bands.filter(\.enabled).count == 11)
+        #expect(abs((result.curve.bands[10].frequency) - 1_100) <= 0.1)
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate, curve: result.curve)
-        XCTAssertGreaterThan(eq.magnitudeDb(atHz: 1_100), 0.4)
+        #expect(eq.magnitudeDb(atHz: 1_100) > 0.4)
     }
 
-    func testGraphicEQSineMatchesNodeGain() {
+    @Test func graphicEQSineMatchesNodeGain() {
         let text = "GraphicEQ: 500 -6.0; 1000 -6.0; 2000 -6.0"
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate, curve: result.curve)
         let n = 8_192
@@ -167,25 +174,26 @@ final class DSPToneImportTests: XCTestCase {
         }
         let want = 0.1 * pow(10, -6.0 / 20) / sqrt(2)
         let rms = sqrt(left.dropFirst(2_500).reduce(0) { $0 + $1 * $1 } / Double(n - 2_500))
-        XCTAssertEqual(rms, want, accuracy: want * 0.25)
+        #expect(abs(rms - want) <= (want * 0.25))
     }
 
-    func testPrefersFilterLinesOverGraphicEQ() {
+    @Test func prefersFilterLinesOverGraphicEQ() {
         let text = """
         GraphicEQ: 25 -0.2; 40 0.5; 16000 -3.0
         Preamp: -2.0 dB
         Filter 1: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41
         """
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .apoFilters)
-        XCTAssertEqual(result.curve.trimDb, -2.0, accuracy: 0.01)
-        XCTAssertEqual(result.curve.bands.filter(\.enabled).count, 1)
-        XCTAssertEqual(result.curve.bands[0].frequency, 1_000, accuracy: 0.1)
+        #expect(result.format == .apoFilters)
+        #expect(abs((result.curve.trimDb) - -2.0) <= 0.01)
+        #expect(result.curve.bands.filter(\.enabled).count == 1)
+        #expect(abs((result.curve.bands[0].frequency) - 1_000) <= 0.1)
     }
 
-    func testAPORoundTrip() {
+    @Test func aPORoundTrip() {
         let text = """
         Preamp: -6.1 dB
         Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
@@ -194,28 +202,30 @@ final class DSPToneImportTests: XCTestCase {
         Filter 4: ON HP Fc 40 Hz Q 0.71
         """
         guard case .success(let first) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
         let exported = DSPToneImport.apoText(first.curve)
         guard case .success(let second) = DSPToneImport.parse(exported) else {
-            return XCTFail("round-trip")
+            Issue.record("round-trip")
+            return
         }
-        XCTAssertEqual(second.curve.trimDb, first.curve.trimDb, accuracy: 0.05)
+        #expect(abs((second.curve.trimDb) - (first.curve.trimDb)) <= 0.05)
         let a = first.curve.bands.filter(\.enabled)
         let b = second.curve.bands.filter(\.enabled)
-        XCTAssertEqual(a.count, b.count)
+        #expect(a.count == b.count)
         for (lhs, rhs) in zip(a, b) {
-            XCTAssertEqual(lhs.kind, rhs.kind)
-            XCTAssertEqual(lhs.frequency, rhs.frequency, accuracy: 0.6)
-            XCTAssertEqual(lhs.gainDb, rhs.gainDb, accuracy: 0.06)
-            XCTAssertEqual(lhs.q, rhs.q, accuracy: 0.02)
+            #expect(lhs.kind == rhs.kind)
+            #expect(abs((lhs.frequency) - (rhs.frequency)) <= 0.6)
+            #expect(abs((lhs.gainDb) - (rhs.gainDb)) <= 0.06)
+            #expect(abs((lhs.q) - (rhs.q)) <= 0.02)
         }
-        XCTAssertTrue(exported.contains("LSC"))
-        XCTAssertTrue(exported.contains("HSC"))
-        XCTAssertTrue(exported.contains("HP"))
+        #expect(exported.contains("LSC"))
+        #expect(exported.contains("HSC"))
+        #expect(exported.contains("HP"))
     }
 
-    func testAPORoundTripKeepsAnalogMatchedTopology() {
+    @Test func aPORoundTripKeepsAnalogMatchedTopology() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.trimDb = -3
@@ -223,43 +233,45 @@ final class DSPToneImportTests: XCTestCase {
             enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .analogMatched
         )
         let exported = DSPToneImport.apoText(curve)
-        XCTAssertTrue(exported.contains("Topology AnalogMatched"))
+        #expect(exported.contains("Topology AnalogMatched"))
         guard case .success(let result) = DSPToneImport.parse(exported) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
         let peaks = result.curve.bands.filter { $0.kind == .peak && $0.enabled }
-        XCTAssertEqual(peaks.count, 1)
-        XCTAssertEqual(peaks[0].topology, .analogMatched)
-        XCTAssertEqual(peaks[0].frequency, 16_000, accuracy: 0.6)
-        XCTAssertEqual(peaks[0].gainDb, 6, accuracy: 0.06)
+        #expect(peaks.count == 1)
+        #expect(peaks[0].topology == .analogMatched)
+        #expect(abs((peaks[0].frequency) - 16_000) <= 0.6)
+        #expect(abs((peaks[0].gainDb) - 6) <= 0.06)
     }
 
-    func testJSONRoundTripTurnsCurveOn() throws {
+    @Test func jSONRoundTripTurnsCurveOn() throws {
         var curve = DSPToneCurve.shippedTilt()
         curve.on = false
         let data = try JSONEncoder().encode(curve)
-        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let text = try #require(String(data: data, encoding: .utf8))
         guard case .success(let result) = DSPToneImport.parse(text) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
-        XCTAssertEqual(result.format, .json)
-        XCTAssertTrue(result.curve.on)
-        XCTAssertEqual(result.curve.bands[0].frequency, curve.bands[0].frequency, accuracy: 0.1)
-        XCTAssertEqual(result.curve.bands[9].gainDb, -2, accuracy: 0.05)
+        #expect(result.format == .json)
+        #expect(result.curve.on)
+        #expect(abs((result.curve.bands[0].frequency) - (curve.bands[0].frequency)) <= 0.1)
+        #expect(abs((result.curve.bands[9].gainDb) - -2) <= 0.05)
     }
 
-    func testBandwidthOctavesMatchesAPO() {
-        XCTAssertEqual(DSPToneImport.qFromBandwidthOctaves(1), 1 / (2 * sinh(log(2) / 2)), accuracy: 1e-9)
-        XCTAssertEqual(DSPToneImport.qFromBandwidthOctaves(1), 1.414213562, accuracy: 0.002)
+    @Test func bandwidthOctavesMatchesAPO() {
+        #expect(abs((DSPToneImport.qFromBandwidthOctaves(1)) - (1 / (2 * sinh(log(2) / 2)))) <= 1e-9)
+        #expect(abs((DSPToneImport.qFromBandwidthOctaves(1)) - 1.414213562) <= 0.002)
     }
 
-    func testEmptyAndUnrecognized() {
-        XCTAssertEqual(DSPToneImport.parse(""), .failure(.empty))
-        XCTAssertEqual(DSPToneImport.parse("   "), .failure(.empty))
-        XCTAssertEqual(DSPToneImport.parse("not a curve"), .failure(.unrecognized))
+    @Test func emptyAndUnrecognized() {
+        #expect(DSPToneImport.parse("") == .failure(.empty))
+        #expect(DSPToneImport.parse("   ") == .failure(.empty))
+        #expect(DSPToneImport.parse("not a curve") == .failure(.unrecognized))
     }
 
-    func testJSONRoundTripKeepsAnalogMatchedAndOmittedTopologyIsCookbook() throws {
+    @Test func jSONRoundTripKeepsAnalogMatchedAndOmittedTopologyIsCookbook() throws {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[5] = DSPToneBand(
@@ -267,48 +279,50 @@ final class DSPToneImportTests: XCTestCase {
         )
         let data = try JSONEncoder().encode(curve)
         let decoded = try JSONDecoder().decode(DSPToneCurve.self, from: data)
-        XCTAssertEqual(decoded.bands[5].topology, .analogMatched)
+        #expect(decoded.bands[5].topology == .analogMatched)
 
         let omitted = Data(#"{"enabled":true,"kind":"peak","frequency":1000,"gainDb":6,"q":1}"#.utf8)
         let band = try JSONDecoder().decode(DSPToneBand.self, from: omitted)
-        XCTAssertEqual(band.topology, .cookbook)
-        XCTAssertEqual(band.kind, .peak)
-        XCTAssertEqual(band.frequency, 1_000, accuracy: 0.1)
+        #expect(band.topology == .cookbook)
+        #expect(band.kind == .peak)
+        #expect(abs((band.frequency) - 1_000) <= 0.1)
     }
 
-    func testAPOCookbookExportOmitsTopologyToken() {
+    @Test func aPOCookbookExportOmitsTopologyToken() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[5] = DSPToneBand(
             enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1, topology: .cookbook
         )
         let exported = DSPToneImport.apoText(curve)
-        XCTAssertFalse(exported.lowercased().contains("topology"))
-        XCTAssertTrue(exported.contains("PK"))
+        #expect(!(exported.lowercased().contains("topology")))
+        #expect(exported.contains("PK"))
         guard case .success(let result) = DSPToneImport.parse(exported) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
         let peaks = result.curve.bands.filter { $0.kind == .peak && $0.enabled }
-        XCTAssertEqual(peaks.count, 1)
-        XCTAssertEqual(peaks[0].topology, .cookbook)
+        #expect(peaks.count == 1)
+        #expect(peaks[0].topology == .cookbook)
     }
 
-    func testAPOHyphenatedAndSpacedTopologyTokensAreAnalogMatched() {
+    @Test func aPOHyphenatedAndSpacedTopologyTokensAreAnalogMatched() {
         let hyphen = "Filter 1: ON PK Fc 16000 Hz Gain 6.0 dB Q 1.00 Topology Analog-Matched"
         let spaced = "Filter 1: ON LP Fc 16000 Hz Q 1.20 Topology analog matched"
         guard let pk = DSPToneImport.parseFilterLine(hyphen),
               let lp = DSPToneImport.parseFilterLine(spaced)
         else {
-            return XCTFail("parse line")
+            Issue.record("parse line")
+            return
         }
-        XCTAssertEqual(pk.topology, .analogMatched)
-        XCTAssertEqual(pk.kind, .peak)
-        XCTAssertEqual(lp.topology, .analogMatched)
-        XCTAssertEqual(lp.kind, .highCut)
-        XCTAssertEqual(lp.q, 1.20, accuracy: 0.01)
+        #expect(pk.topology == .analogMatched)
+        #expect(pk.kind == .peak)
+        #expect(lp.topology == .analogMatched)
+        #expect(lp.kind == .highCut)
+        #expect(abs((lp.q) - 1.20) <= 0.01)
     }
 
-    func testAPONotchNeverEmitsTopologyAndHighCutRoundTrips() {
+    @Test func aPONotchNeverEmitsTopologyAndHighCutRoundTrips() {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.bands[0] = DSPToneBand(
@@ -318,31 +332,32 @@ final class DSPToneImportTests: XCTestCase {
             enabled: true, kind: .notch, frequency: 60, gainDb: 0, q: 10, topology: .analogMatched
         )
         let exported = DSPToneImport.apoText(curve)
-        XCTAssertTrue(exported.contains("LP"))
-        XCTAssertTrue(exported.contains("NO"))
-        XCTAssertTrue(exported.contains("Topology AnalogMatched"))
+        #expect(exported.contains("LP"))
+        #expect(exported.contains("NO"))
+        #expect(exported.contains("Topology AnalogMatched"))
         let notchLine = exported.split(separator: "\n").first { $0.contains("NO") }.map(String.init) ?? ""
-        XCTAssertFalse(notchLine.lowercased().contains("topology"), notchLine)
+        #expect(!(notchLine.lowercased().contains("topology")), "\(notchLine)")
         guard case .success(let result) = DSPToneImport.parse(exported) else {
-            return XCTFail("parse")
+            Issue.record("parse")
+            return
         }
         let lp = result.curve.bands.first { $0.kind == .highCut }
         let notch = result.curve.bands.first { $0.kind == .notch }
-        XCTAssertEqual(lp?.topology, .analogMatched)
-        XCTAssertEqual(notch?.topology, .cookbook)
+        #expect(lp?.topology == .analogMatched)
+        #expect(notch?.topology == .cookbook)
     }
 
-    func testRegexCacheSharesCompiledPatternsAndRejectsBadOnes() {
+    @Test func regexCacheSharesCompiledPatternsAndRejectsBadOnes() {
         let a = DSPToneImport.regex("(?i)freq\\s*([+-]?\\d+(?:\\.\\d+)?)")
         let b = DSPToneImport.regex("(?i)freq\\s*([+-]?\\d+(?:\\.\\d+)?)")
-        XCTAssertNotNil(a)
-        XCTAssertTrue(a === b)
-        XCTAssertNil(DSPToneImport.regex("("))
-        XCTAssertNil(DSPToneImport.regex("("), "bad pattern stays nil")
+        #expect(a != nil)
+        #expect(a === b)
+        #expect(DSPToneImport.regex("(") == nil)
+        #expect(DSPToneImport.regex("(") == nil, "bad pattern stays nil")
         let graphic = DSPToneImport.regex(#"(?i)graphiceq:\s*(.+)"#, options: [.dotMatchesLineSeparators])
         let graphicAgain = DSPToneImport.regex(#"(?i)graphiceq:\s*(.+)"#, options: [.dotMatchesLineSeparators])
-        XCTAssertTrue(graphic === graphicAgain)
-        XCTAssertFalse(graphic === a)
+        #expect(graphic === graphicAgain)
+        #expect(!(graphic === a))
         let fresh = #"unique-\#(UUID().uuidString)-(\d+)"#
         let seen = OSAllocatedUnfairLock(initialState: [ObjectIdentifier]())
         DispatchQueue.concurrentPerform(iterations: 16) { _ in
@@ -350,20 +365,20 @@ final class DSPToneImportTests: XCTestCase {
             seen.withLock { $0.append(ObjectIdentifier(compiled)) }
         }
         let identifiers = seen.withLock { $0 }
-        XCTAssertEqual(identifiers.count, 16)
-        XCTAssertEqual(Set(identifiers).count, 1)
+        #expect(identifiers.count == 16)
+        #expect(Set(identifiers).count == 1)
     }
 
     /// Write failures raise the export sheet. The import title stays on import.
-    func testExportFailureUsesExportAlertNotImport() {
-        XCTAssertEqual(DSPToneSetupCopy.importFailTitle, "Could not import curve")
-        XCTAssertEqual(DSPToneSetupCopy.exportFailTitle, "Could not export curve")
-        XCTAssertNotEqual(DSPToneSetupCopy.importFailTitle, DSPToneSetupCopy.exportFailTitle)
-        XCTAssertFalse(DSPToneSetupCopy.exportFailTitle.localizedCaseInsensitiveContains("import"))
-        XCTAssertFalse(DSPToneSetupCopy.importFailTitle.localizedCaseInsensitiveContains("export"))
-        XCTAssertEqual(DSPToneSetupCopy.exportWriteFailed(fileName: "ParametricEQ.txt"), "Could not write ParametricEQ.txt.")
-        XCTAssertEqual(DSPToneSetupCopy.exportWriteFailed(fileName: "curve.json"), "Could not write curve.json.")
-        XCTAssertEqual(DSPToneSetupCopy.exportWriteFailed(fileName: "My Curve.txt"), "Could not write My Curve.txt.")
-        XCTAssertEqual(DSPToneSetupCopy.exportWriteFailed(fileName: ""), "Could not write .")
+    @Test func exportFailureUsesExportAlertNotImport() {
+        #expect(DSPToneSetupCopy.importFailTitle == "Could not import curve")
+        #expect(DSPToneSetupCopy.exportFailTitle == "Could not export curve")
+        #expect(DSPToneSetupCopy.importFailTitle != DSPToneSetupCopy.exportFailTitle)
+        #expect(!(DSPToneSetupCopy.exportFailTitle.localizedCaseInsensitiveContains("import")))
+        #expect(!(DSPToneSetupCopy.importFailTitle.localizedCaseInsensitiveContains("export")))
+        #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "ParametricEQ.txt") == "Could not write ParametricEQ.txt.")
+        #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "curve.json") == "Could not write curve.json.")
+        #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "My Curve.txt") == "Could not write My Curve.txt.")
+        #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "") == "Could not write .")
     }
 }

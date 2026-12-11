@@ -1,39 +1,27 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 extension EgressClockTests {
-    func testPipeModeReadyUnmuteAfterAwaitRechecksDualAndScrub() {
-        XCTAssertFalse(
-            PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.hunting, streaming: true),
-                postLockScrubPending: false
-            ),
-            "streaming hunting after await must not Ready-unmute"
-        )
-        XCTAssertFalse(
-            PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.playing, streaming: true),
-                postLockScrubPending: true
-            ),
-            "scrub pending after await — post-lock owns handoff"
-        )
-        XCTAssertTrue(
-            PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.playing, streaming: true),
-                postLockScrubPending: false
-            ),
-            "playing + no scrub after await may Ready-unmute"
-        )
+    @Test func pipeModeReadyUnmuteAfterAwaitRechecksDualAndScrub() {
+        #expect(!(PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.hunting, streaming: true),
+            postLockScrubPending: false
+        )), "streaming hunting after await must not Ready-unmute")
+        #expect(!(PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.playing, streaming: true),
+            postLockScrubPending: true
+        )), "scrub pending after await — post-lock owns handoff")
+        #expect(PipeModeEgress.mayRestorePlaybackAfterPipeModeReady(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.playing, streaming: true),
+            postLockScrubPending: false
+        ), "playing + no scrub after await may Ready-unmute")
     }
 
-    func testPipeReadyOffAfterStampBlocksUntilOwnsLockRate() {
+    @Test func pipeReadyOffAfterStampBlocksUntilOwnsLockRate() {
         for hold in EgressPipeReadyGate.holdUntilProven {
-            XCTAssertFalse(
-                PipeModeEgress.mayProgramPipeReadyUSB(
-                    holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
-                ),
-                "streaming \(hold) after stamp blocked"
-            )
+            #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+                holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
+            )), "streaming \(hold) after stamp blocked")
         }
         EgressPipeReadyGate.assertMayProgramUSBDual(
             phases: EgressPipeReadyGate.openPhases,
@@ -41,156 +29,130 @@ extension EgressClockTests {
             want: true,
             label: { "streaming \($0) after stamp allowed" }
         )
-        XCTAssertTrue(
-            PipeModeEgress.mayProgramPipeReadyUSB(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
-            ),
-            "monitoring idle after stamp may pipeReadyOff"
-        )
+        #expect(PipeModeEgress.mayProgramPipeReadyUSB(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
+        ), "monitoring idle after stamp may pipeReadyOff")
     }
 
-    func testResumeOrStartVolumeAfterPlayBlocksUntilOwnsLockRate() {
+    @Test func resumeOrStartVolumeAfterPlayBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertEgressProvenHoldsOnIdleHuntingHeld(
             holdMessage: { "\($0) post-Play volume must hold" },
             openMessage: { "\($0) post-Play volume may apply" }
         )
     }
 
-    func testReenterGatesMatchHoldAPIs() {
+    @Test func reenterGatesMatchHoldAPIs() {
         for hold in EgressPipeReadyGate.holdUntilProven {
-            XCTAssertTrue(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) egress proven hold")
-            XCTAssertFalse(
-                PipeModeEgress.mayProgramPipeReadyUSB(
-                    holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
-                ),
-                "\(hold) streaming pipeReady USB blocked"
-            )
+            #expect(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) egress proven hold")
+            #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+                holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
+            )), "\(hold) streaming pipeReady USB blocked")
         }
         for open in EgressPipeReadyGate.openPhases {
-            XCTAssertFalse(GridSession.holdsEgressUntilProven(phase: open), "\(open) egress proven clear")
-            XCTAssertTrue(
-                PipeModeEgress.mayProgramPipeReadyUSB(
-                    holdsUntilLock: EgressPipeReadyGate.dualHold(open, streaming: true)
-                ),
-                "\(open) streaming pipeReady USB allowed"
-            )
+            #expect(!(GridSession.holdsEgressUntilProven(phase: open)), "\(open) egress proven clear")
+            #expect(PipeModeEgress.mayProgramPipeReadyUSB(
+                holdsUntilLock: EgressPipeReadyGate.dualHold(open, streaming: true)
+            ), "\(open) streaming pipeReady USB allowed")
         }
-        XCTAssertTrue(
-            PipeModeEgress.mayProgramPipeReadyUSB(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
-            ),
-            "monitoring idle pipeReady USB allowed"
-        )
+        #expect(PipeModeEgress.mayProgramPipeReadyUSB(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
+        ), "monitoring idle pipeReady USB allowed")
     }
 
-    func testHuntPlayPostAwaitUsesEgressProvenNotReadyDual() {
-        XCTAssertFalse(EgressPipeReadyGate.dualHold(.idle, streaming: false), "monitoring idle Ready dual open")
-        XCTAssertTrue(
-            GridSession.holdsEgressUntilProven(phase: .idle),
-            "monitoring idle egress proven holds — huntPlay post-await must use this"
-        )
-        XCTAssertFalse(
-            PipeModeEgress.mayProgramPipeReadyUSB(
-                holdsUntilLock: GridSession.holdsEgressUntilProven(phase: .idle)
-            ),
-            "huntPlay retryInteger blocked at monitoring idle"
-        )
+    @Test func huntPlayPostAwaitUsesEgressProvenNotReadyDual() {
+        #expect(!(EgressPipeReadyGate.dualHold(.idle, streaming: false)), "monitoring idle Ready dual open")
+        #expect(GridSession.holdsEgressUntilProven(phase: .idle), "monitoring idle egress proven holds — huntPlay post-await must use this")
+        #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+            holdsUntilLock: GridSession.holdsEgressUntilProven(phase: .idle)
+        )), "huntPlay retryInteger blocked at monitoring idle")
         for hold in EgressPipeReadyGate.holdHuntingHeld {
-            XCTAssertTrue(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) huntPlay post-await holds")
+            #expect(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) huntPlay post-await holds")
         }
         for open in EgressPipeReadyGate.openPhases {
-            XCTAssertFalse(GridSession.holdsEgressUntilProven(phase: open), "\(open) huntPlay post-await may retryInteger")
+            #expect(!(GridSession.holdsEgressUntilProven(phase: open)), "\(open) huntPlay post-await may retryInteger")
         }
     }
 
-    func testPostLockUnmuteOpenBlocksUntilOwnsLockRate() {
+    @Test func postLockUnmuteOpenBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertEgressProvenHoldsOnIdleHuntingHeld(
             holdMessage: { "\($0) must not open hunt egress / fanout" },
             openMessage: { "\($0) may open after post-lock / keep-open" }
         )
     }
 
-    func testPipeModePlayZeroSeekOpenBlocksUntilOwnsLockRate() {
+    @Test func pipeModePlayZeroSeekOpenBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertEgressProvenHoldsOnIdleHuntingHeld(
             holdMessage: { "\($0) must not open hunt egress at Play-0 / post-lock seek arm" },
             openMessage: { "\($0) may open hunt egress at Play-0 / post-lock seek arm" }
         )
-        XCTAssertTrue(EgressPipeReadyGate.dualHold(.hunting, streaming: true), "streaming hunting blocks Play-0 after DAC await")
-        XCTAssertFalse(EgressPipeReadyGate.dualHold(.playing, streaming: true), "streaming playing may Play-0 after DAC await")
+        #expect(EgressPipeReadyGate.dualHold(.hunting, streaming: true), "streaming hunting blocks Play-0 after DAC await")
+        #expect(!(EgressPipeReadyGate.dualHold(.playing, streaming: true)), "streaming playing may Play-0 after DAC await")
     }
 
-    func testApplyReadyOutputMarkReadyAfterAwaitBlocksUntilOwnsLockRate() {
+    @Test func applyReadyOutputMarkReadyAfterAwaitBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertStreamingUSBMarkReadyAfterAwaitBlocked()
     }
 
-    func testConfirmAdoptMarkReadyAfterAwaitBlocksUntilOwnsLockRate() {
+    @Test func confirmAdoptMarkReadyAfterAwaitBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertStreamingUSBMarkReadyAfterAwaitBlocked()
     }
 
-    func testPostLockRestampMarkReadyAfterHuntPlayBlocksUntilOwnsLockRate() {
+    @Test func postLockRestampMarkReadyAfterHuntPlayBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertEgressProvenHoldsOnIdleHuntingHeld(
             holdMessage: { "\($0) must not markReady after restamp huntPlay await" },
             openMessage: { "\($0) may markReady after restamp huntPlay await" }
         )
     }
 
-    func testRestoreFailAfterOpenMustHoldWhileUnproven() {
+    @Test func restoreFailAfterOpenMustHoldWhileUnproven() {
         for hold in EgressPipeReadyGate.holdUntilProven {
-            XCTAssertTrue(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) restore-fail after open must holdDownstream")
-            XCTAssertFalse(
-                PipeModeEgress.mayProgramPipeReadyUSB(
-                    holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
-                ),
-                "\(hold) streaming restore-fail dual holds"
-            )
+            #expect(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) restore-fail after open must holdDownstream")
+            #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+                holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
+            )), "\(hold) streaming restore-fail dual holds")
         }
     }
 
-    func testOpenWithoutSilenceFailCloseWhileUnproven() {
+    @Test func openWithoutSilenceFailCloseWhileUnproven() {
         EgressPipeReadyGate.assertEgressProvenHoldsOnIdleHuntingHeld(
             holdMessage: { "\($0) open-without-silence fail must holdDownstream" },
             openMessage: { "\($0) may keep egress open" }
         )
     }
 
-    func testAcceptOnlyCloseIsNotDACZeroGateWhileUnproven() {
+    @Test func acceptOnlyCloseIsNotDACZeroGateWhileUnproven() {
         for hold in EgressPipeReadyGate.holdUntilProven {
-            XCTAssertTrue(
-                GridSession.holdsEgressUntilProven(phase: hold),
-                "\(hold) accept=0 fail-close must also silence (holdDownstream)"
-            )
-            XCTAssertFalse(
-                PipeModeEgress.mayProgramPipeReadyUSB(
-                    holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
-                ),
-                "\(hold) streaming dual holds after accept-only would leak"
-            )
+            #expect(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) accept=0 fail-close must also silence (holdDownstream)")
+            #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+                holdsUntilLock: EgressPipeReadyGate.dualHold(hold, streaming: true)
+            )), "\(hold) streaming dual holds after accept-only would leak")
         }
     }
 
-    func testPipeModeHopSoftFailMustHoldWhileUnproven() {
+    @Test func pipeModeHopSoftFailMustHoldWhileUnproven() {
         for hold in EgressPipeReadyGate.holdUntilProven {
-            XCTAssertTrue(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) accept-only mute soft-return must holdDownstream")
+            #expect(GridSession.holdsEgressUntilProven(phase: hold), "\(hold) accept-only mute soft-return must holdDownstream")
         }
     }
 
-    func testDestroyLeavesEgressGateStickyClosed() {
+    @Test func destroyLeavesEgressGateStickyClosed() {
         guard let hunt = quantap_grid_hunt_create() else {
-            return XCTFail("hunt create")
+            Issue.record("hunt create")
+            return
         }
         quantap_grid_hunt_arm(hunt, Int32(quantapGridHuntStateHunting), 96_000, 96_000, 0, 1, 1, 24)
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "open")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "open")
         quantap_grid_hunt_destroy(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 1, "destroy sticky-closes")
+        #expect(quantap_audio_hunt_egress_gated() == 1, "destroy sticky-closes")
     }
 
     /// Streaming Ready unmute / USB share holdsPipeReadyUSB (idle
     /// Start-before-park). Monitoring still uses holdsUntilLock so idle DSP
     /// On/Off may unmute / program without a hunt lock.
-    func testPipeReadyUnmuteStreamingIdleUsesEgressUntilProven() {
-        XCTAssertTrue(EgressPipeReadyGate.dualHold(.idle, streaming: true))
+    @Test func pipeReadyUnmuteStreamingIdleUsesEgressUntilProven() {
+        #expect(EgressPipeReadyGate.dualHold(.idle, streaming: true))
         EgressPipeReadyGate.assertMayRestorePlaybackStreamingDual(
             idleStreamingBlocks: true,
             idleStreamingMessage: "streaming idle Start must not Ready-unmute before park/Play",
@@ -201,17 +163,14 @@ extension EgressClockTests {
             idleMonitoringAllows: true,
             idleMonitoringMessage: "monitoring idle DSP Ready may unmute"
         )
-        XCTAssertFalse(EgressPipeReadyGate.dualHold(.idle, streaming: false))
+        #expect(!(EgressPipeReadyGate.dualHold(.idle, streaming: false)))
     }
 
     /// Ready On/Off / Volume·Wire / readyOutput USB — same dual as Ready unmute.
-    func testPipeReadyUSBStreamingIdleUsesEgressUntilProven() {
-        XCTAssertFalse(
-            PipeModeEgress.mayProgramPipeReadyUSB(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: true)
-            ),
-            "streaming idle Start must not Ready-USB before park/Play"
-        )
+    @Test func pipeReadyUSBStreamingIdleUsesEgressUntilProven() {
+        #expect(!(PipeModeEgress.mayProgramPipeReadyUSB(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: true)
+        )), "streaming idle Start must not Ready-USB before park/Play")
         for hold in EgressPipeReadyGate.holdHuntingHeld {
             for streaming in [true, false] {
                 EgressPipeReadyGate.assertMayProgramUSBDual(
@@ -228,53 +187,44 @@ extension EgressClockTests {
             want: true,
             label: { "\($0) streaming Ready USB allowed" }
         )
-        XCTAssertTrue(
-            PipeModeEgress.mayProgramPipeReadyUSB(
-                holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
-            ),
-            "monitoring idle DSP Ready may USB-program"
-        )
+        #expect(PipeModeEgress.mayProgramPipeReadyUSB(
+            holdsUntilLock: EgressPipeReadyGate.dualHold(.idle, streaming: false)
+        ), "monitoring idle DSP Ready may USB-program")
     }
 
-    func testClaimReopenStreamingIdleUsesPipeReadyUSB() {
-        XCTAssertTrue(
-            EgressPipeReadyGate.dualHold(.idle, streaming: true),
-            "streaming idle Start must not claim/reopen Mix×L before park/Play"
-        )
-        XCTAssertFalse(EgressPipeReadyGate.dualHold(.idle, streaming: false), "monitoring idle DSP may claim/reopen at pipe R")
+    @Test func claimReopenStreamingIdleUsesPipeReadyUSB() {
+        #expect(EgressPipeReadyGate.dualHold(.idle, streaming: true), "streaming idle Start must not claim/reopen Mix×L before park/Play")
+        #expect(!(EgressPipeReadyGate.dualHold(.idle, streaming: false)), "monitoring idle DSP may claim/reopen at pipe R")
         for hold in EgressPipeReadyGate.holdHuntingHeld {
             for streaming in [true, false] {
-                XCTAssertTrue(
-                    EgressPipeReadyGate.dualHold(hold, streaming: streaming),
-                    "\(hold) \(streaming ? "streaming" : "monitoring") claim held"
-                )
+                #expect(EgressPipeReadyGate.dualHold(hold, streaming: streaming), "\(hold) \(streaming ? "streaming" : "monitoring") claim held")
             }
         }
         for open in EgressPipeReadyGate.openPhases {
-            XCTAssertFalse(EgressPipeReadyGate.dualHold(open, streaming: true), "\(open) claim/reopen allowed")
+            #expect(!(EgressPipeReadyGate.dualHold(open, streaming: true)), "\(open) claim/reopen allowed")
         }
     }
 
-    func testConfirmAdoptStreamingIdleUsesPipeReadyUSB() {
+    @Test func confirmAdoptStreamingIdleUsesPipeReadyUSB() {
         EgressPipeReadyGate.assertConfirmAdoptOpenWhenPipeReady()
     }
 
-    func testHuntPlayUSBBlocksUntilOwnsLockRate() {
+    @Test func huntPlayUSBBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertMayProgramUSBEgressProvenBelt(
             blocked: { "\($0) huntPlay USB blocked" },
             allowed: { "\($0) huntPlay USB allowed" },
-            onOpen: { XCTAssertTrue(GridSession.ownsLockRate($0)) }
+            onOpen: { #expect(GridSession.ownsLockRate($0)) }
         )
     }
 
-    func testColdStartUSBBlocksUntilOwnsLockRate() {
+    @Test func coldStartUSBBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertMayProgramUSBEgressProvenBelt(
             blocked: { "\($0) coldStart USB blocked" },
             allowed: { "\($0) coldStart USB allowed" }
         )
     }
 
-    func testRestorePlaybackAfterSwitchBlocksUnderPipeReadyDual() {
+    @Test func restorePlaybackAfterSwitchBlocksUnderPipeReadyDual() {
         EgressPipeReadyGate.assertMayRestorePlaybackStreamingDual(
             idleStreamingBlocks: true,
             idleStreamingMessage:
@@ -288,7 +238,7 @@ extension EgressClockTests {
         )
     }
 
-    func testAVTransportPlayAfterSetURIBlocksUntilOwnsLockRate() {
+    @Test func aVTransportPlayAfterSetURIBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertMayProgramUSBEgressProvenBelt(
             blocked: { "\($0) Play after SetURI blocked" },
             allowed: { "\($0) Play after SetURI allowed" }

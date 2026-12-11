@@ -1,36 +1,36 @@
 @testable import Quantap
-import XCTest
+import Testing
 
 @MainActor
 extension GridProveMaskTests {
-    func testRateHop44100To192000MuteStopWipeEmptiesPack() {
+    @Test func rateHop44100To192000MuteStopWipeEmptiesPack() {
         guard let session = gatedPlayingSession(lockedHz: StreamFormat.cdRate) else { return }
         defer { releaseHuntSession(session) }
         session.dsp.isUpsamplingEnabled = true
         let seeded = seedPackRing(session)
-        XCTAssertGreaterThan(seeded, 0)
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertEqual(session.gridHuntState, .playing)
+        #expect(seeded > 0)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(session.gridHuntState == .playing)
     }
 
-    func testHardLeaveLockSharesMuteThenWipeWithStep() {
+    @Test func hardLeaveLockSharesMuteThenWipeWithStep() {
         guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
         defer { releaseHuntSession(session) }
         session.dsp.isUpsamplingEnabled = true
         let seeded = seedPackRing(session)
-        XCTAssertGreaterThan(seeded, 0)
+        #expect(seeded > 0)
         session.gridPreserveLockEgressPending = true
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertEqual(session.gridHuntState, .playing)
-        XCTAssertTrue(session.gridPreserveLockEgressPending)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(session.gridHuntState == .playing)
+        #expect(session.gridPreserveLockEgressPending)
     }
 
-    func testSoftKeepJoinSilenceDoesNotCloseEgress() {
+    @Test func softKeepJoinSilenceDoesNotCloseEgress() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_set_proven_rate(hunt, 96_000)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0)
+        #expect(quantap_audio_hunt_egress_gated() == 0)
 
         var join = QuantapGridHuntSensors()
         join.measuredHz = 96_000
@@ -42,15 +42,15 @@ extension GridProveMaskTests {
         join.cadenceSeq = 1
         join.nowNs = 80_000_000_000
         let held = quantap_grid_hunt_on_window(hunt, join)
-        XCTAssertEqual(held.action, Int32(quantapGridHuntActionWait))
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "join silence keeps the DAC fed")
-        XCTAssertEqual(quantap_audio_locked_hz(), 96_000, accuracy: 0.5)
+        #expect(held.action == Int32(quantapGridHuntActionWait))
+        #expect(quantap_audio_hunt_egress_gated() == 0, "join silence keeps the DAC fed")
+        #expect(abs(quantap_audio_locked_hz() - 96_000) <= 0.5)
 
         var preNotify = join
         preNotify.softFeed = 0
         preNotify.cadenceSeq = 2
         _ = quantap_grid_hunt_on_window(hunt, preNotify)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "join silence before softFeed must not tear the splice")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "join silence before softFeed must not tear the splice")
 
         var pause = join
         pause.silent = 0
@@ -58,11 +58,11 @@ extension GridProveMaskTests {
         pause.softFeed = 1
         pause.cadenceSeq = 3
         _ = quantap_grid_hunt_on_window(hunt, pause)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "soft keep must not safety-mute on musicIO=0")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "soft keep must not safety-mute on musicIO=0")
         quantap_grid_hunt_disarm(hunt)
     }
 
-    func testSoftRideSlideResidualAtLockReleasesNotLeave() {
+    @Test func softRideSlideResidualAtLockReleasesNotLeave() {
         let hz = 192_000.0
         let clean = Int(quantap_grid_ioproc_count(hz, Int32(quantapIOProcDialClean)))
         let pin = Int32(quantapTapIOProcFrames)
@@ -91,32 +91,28 @@ extension GridProveMaskTests {
             s.cadenceSeq = UInt64(n)
             s.nowNs = 90_000_000_000 + UInt64(n) * 20_000_000
             let held = quantap_grid_hunt_on_window(hunt, s)
-            XCTAssertEqual(held.action, Int32(quantapGridHuntActionWait), "soft-ride Hold \(n)")
-            XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "soft-ride never sticky-closes")
+            #expect(held.action == Int32(quantapGridHuntActionWait), "soft-ride Hold \(n)")
+            #expect(quantap_audio_hunt_egress_gated() == 0, "soft-ride never sticky-closes")
             // Shape Off (thisClean=0): Hold — no Release on Cadence@Mix+pack alone.
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, hz, hz, 0, 0, 0, 0, 1)
         }
-        XCTAssertEqual(
-            quantap_grid_hunt_keep_peek(hunt),
-            Int32(quantapKeepProveHold),
-            "lossy shape Off Holds soft-ride — no early Release"
-        )
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveHold), "lossy shape Off Holds soft-ride — no early Release")
         for _ in 1...clean {
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, hz, hz, 0, 0, 1, 1, 1)
         }
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveRelease), "shape-clean Releases soft-ride keep")
-        XCTAssertEqual(quantap_grid_hunt_keep_watching(hunt), 1)
-        XCTAssertEqual(quantap_grid_hunt_soft_riding(hunt, 1), 1)
-        XCTAssertEqual(quantap_grid_hunt_soft_riding(hunt, 0), 1, "keepWatch alone rides")
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveRelease), "shape-clean Releases soft-ride keep")
+        #expect(quantap_grid_hunt_keep_watching(hunt) == 1)
+        #expect(quantap_grid_hunt_soft_riding(hunt, 1) == 1)
+        #expect(quantap_grid_hunt_soft_riding(hunt, 0) == 1, "keepWatch alone rides")
         quantap_grid_hunt_disarm(hunt)
     }
 
-    func testLockedMusicIOFlapBeforeSoftFeedDoesNotGateImmediately() {
+    @Test func lockedMusicIOFlapBeforeSoftFeedDoesNotGateImmediately() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
         quantap_grid_hunt_set_proven_rate(hunt, 192_000)
         quantap_grid_hunt_open_egress(hunt)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0)
+        #expect(quantap_audio_hunt_egress_gated() == 0)
 
         var flap = QuantapGridHuntSensors()
         flap.measuredHz = 192_000
@@ -128,11 +124,11 @@ extension GridProveMaskTests {
         flap.cadenceSeq = 1
         flap.nowNs = 80_000_000_000
         _ = quantap_grid_hunt_on_window(hunt, flap)
-        XCTAssertEqual(quantap_audio_hunt_egress_gated(), 0, "one musicIO=0 tick before softFeed must not tear gapless")
+        #expect(quantap_audio_hunt_egress_gated() == 0, "one musicIO=0 tick before softFeed must not tear gapless")
         quantap_grid_hunt_disarm(hunt)
     }
 
-    func testSoftFeedPendingReopenDoesNotCutJoinRing() {
+    @Test func softFeedPendingReopenDoesNotCutJoinRing() {
         guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
         defer { releaseHuntSession(session) }
         session.dsp.isUpsamplingEnabled = true
@@ -140,12 +136,12 @@ extension GridProveMaskTests {
         session.telemetry.tapSilent = false
         session.music.tapMusicPaused = false
         let seeded = seedPackRing(session)
-        XCTAssertGreaterThan(seeded, 0)
-        XCTAssertEqual(session.buffer.availableBytes, seeded, "soft-ride pending reopen must not FDL-cut gapless join PCM")
-        XCTAssertTrue(session.gridKeepEgressPendingOpen)
+        #expect(seeded > 0)
+        #expect(session.buffer.availableBytes == seeded, "soft-ride pending reopen must not FDL-cut gapless join PCM")
+        #expect(session.gridKeepEgressPendingOpen)
     }
 
-    func testHardPendingReopenCutsRing() {
+    @Test func hardPendingReopenCutsRing() {
         guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
         defer { releaseHuntSession(session) }
         session.dsp.isUpsamplingEnabled = true
@@ -153,34 +149,34 @@ extension GridProveMaskTests {
         session.telemetry.tapSilent = false
         session.music.tapMusicPaused = false
         let seeded = seedPackRing(session)
-        XCTAssertGreaterThan(seeded, 0)
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertTrue(session.gridKeepEgressPendingOpen)
+        #expect(seeded > 0)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(session.gridKeepEgressPendingOpen)
     }
 
-    func testSoftCrossTrackRingsWipeLeavesDACHoldAlone() {
+    @Test func softCrossTrackRingsWipeLeavesDACHoldAlone() {
         guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
         defer { releaseHuntSession(session) }
         session.dsp.isUpsamplingEnabled = true
         session.mixLocalDACHoldCause = .none
-        XCTAssertGreaterThan(seedPackRing(session), 0)
+        #expect(seedPackRing(session) > 0)
         session.wipePlayPath()
-        XCTAssertEqual(session.buffer.availableBytes, 0, "rings-only flush still clears pack")
-        XCTAssertEqual(session.mixLocalDACHoldCause, .none, "soft rings wipe must not snap Local DAC hold")
+        #expect(session.buffer.availableBytes == 0, "rings-only flush still clears pack")
+        #expect(session.mixLocalDACHoldCause == .none, "soft rings wipe must not snap Local DAC hold")
     }
 
-    func testGatedHardKeepWipeAtListenEgressDoors() {
+    @Test func gatedHardKeepWipeAtListenEgressDoors() {
         guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
         defer { releaseHuntSession(session) }
         session.telemetry.tapSilent = true
         let seeded = seedPackRing(session)
-        XCTAssertGreaterThan(seeded, 0)
+        #expect(seeded > 0)
         session.gridKeepEgressPendingOpen = true
-        XCTAssertEqual(session.buffer.availableBytes, seeded)
-        XCTAssertTrue(session.gridKeepEgressPendingOpen)
+        #expect(session.buffer.availableBytes == seeded)
+        #expect(session.gridKeepEgressPendingOpen)
     }
 
-    func testSoftRideKeepUnprovenDoesNotHardLeave() {
+    @Test func softRideKeepUnprovenDoesNotHardLeave() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         let hz = StreamFormat.cdRate
@@ -196,7 +192,8 @@ extension GridProveMaskTests {
             session.isStreaming = false
         }
         guard let hunt = quantap_grid_hunt_create() else {
-            return XCTFail("session hunt")
+            Issue.record("session hunt")
+            return
         }
         session.captureModel.tapIOStartArmed = true
         session.gridHuntState = .playing
@@ -207,16 +204,16 @@ extension GridProveMaskTests {
         for _ in 1...scrub {
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, hz, hz * 1.05, 0, 0, 0, 1, 1)
         }
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveLeave))
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0, "soft-ride keep-unproven must not arm hard_leave")
-        XCTAssertEqual(session.gridProveKind, Int32(quantapGridProveKindKeep))
-        XCTAssertEqual(session.gridHuntState, .playing)
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveLeave))
+        #expect(session.gridHardLeaveArmedEpoch == 0, "soft-ride keep-unproven must not arm hard_leave")
+        #expect(session.gridProveKind == Int32(quantapGridProveKindKeep))
+        #expect(session.gridHuntState == .playing)
         quantap_grid_hunt_keep_arm(hunt, hz, 24)
-        XCTAssertEqual(quantap_grid_hunt_keep_note(hunt, pin, 24, hz, 96_000, 0, 0, 1, 1, 1), Int32(quantapKeepProveDrop))
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
+        #expect(quantap_grid_hunt_keep_note(hunt, pin, 24, hz, 96_000, 0, 0, 1, 1, 1) == Int32(quantapKeepProveDrop))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
     }
 
-    func testSoftRideKeepUnprovenLeavesTowardSeededPreferred() {
+    @Test func softRideKeepUnprovenLeavesTowardSeededPreferred() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         let lockHz = StreamFormat.cdRate
@@ -233,7 +230,8 @@ extension GridProveMaskTests {
             session.isStreaming = false
         }
         guard let hunt = quantap_grid_hunt_create() else {
-            return XCTFail("session hunt")
+            Issue.record("session hunt")
+            return
         }
         session.captureModel.tapIOStartArmed = true
         session.gridHuntState = .playing
@@ -245,12 +243,12 @@ extension GridProveMaskTests {
         for _ in 1...scrub {
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, lockHz, lockHz * 1.05, 0, 0, 0, 1, 1)
         }
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveLeave))
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveLeave))
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveLeave))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveLeave))
     }
 
-    func testSoftRideKeepUnprovenModifiedLeavesCold() {
+    @Test func softRideKeepUnprovenModifiedLeavesCold() {
         IOProcAllowance.reset()
         defer { IOProcAllowance.reset() }
         let lockHz = StreamFormat.cdRate
@@ -266,7 +264,8 @@ extension GridProveMaskTests {
             session.isStreaming = false
         }
         guard let hunt = quantap_grid_hunt_create() else {
-            return XCTFail("session hunt")
+            Issue.record("session hunt")
+            return
         }
         session.captureModel.tapIOStartArmed = true
         session.gridHuntState = .playing
@@ -279,15 +278,15 @@ extension GridProveMaskTests {
         for _ in 1...scrub {
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, lockHz, lockHz * 1.05, 0, 0, 0, 1, 1)
         }
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveLeave))
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0)
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveLeave))
+        #expect(session.gridHardLeaveArmedEpoch == 0)
         quantap_grid_hunt_keep_arm(hunt, lockHz, 24)
         session.gridHardLeaveArmedEpoch = 0
         session.telemetry.tapModified24 = false
         for _ in 1...scrub {
             _ = quantap_grid_hunt_keep_note(hunt, pin, 24, lockHz, lockHz * 1.05, 0, 0, 0, 1, 1)
         }
-        XCTAssertEqual(quantap_grid_hunt_keep_peek(hunt), Int32(quantapKeepProveLeave))
-        XCTAssertEqual(session.gridHardLeaveArmedEpoch, 0, "Off-class keep-unproven without tapModified24 must not hard_leave")
+        #expect(quantap_grid_hunt_keep_peek(hunt) == Int32(quantapKeepProveLeave))
+        #expect(session.gridHardLeaveArmedEpoch == 0, "Off-class keep-unproven without tapModified24 must not hard_leave")
     }
 }

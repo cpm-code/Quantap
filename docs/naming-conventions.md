@@ -75,7 +75,7 @@ Persisted strings (UserDefaults keys, `Codable` keys, raw values) keep their sto
 | `.h` vs `.hpp` | `.h` must parse as C (C++ only inside `#ifdef __cplusplus`). C++-only headers are `.hpp` (`DSPBlockInternal.hpp`) |
 | Header protection | `#pragma once` as the first directive, exactly once per header. Include guards (`#ifndef Stem_h` / `#define Stem_h`, or `Stem_hpp`) are not allowed. Swift bridging headers (`*-Bridging-Header.h`) are exempt from `#pragma once` and must not use it: Clang compiles the bridging header as a main file and reports `#pragma once in main file`. Include guards are still rejected there |
 | C++ split | `TypeRole.cpp` beside `Type.h` / `TypeInternal.hpp` |
-| Tests | `<Type>Tests.swift` declares `final class <Type>Tests: XCTestCase` (at most one `XCTestCase` per file, non-empty; split extensions declare none); helpers end in `TestSupport` or `Harness` and never declare `XCTestCase` |
+| Tests | `<Type>Tests.swift` declares one Swift Testing `@Suite` type (`struct` or `final class`) named `<Type>Tests` (at most one test type per file, non-empty; a split file that only adds `extension <Type>Tests` declares none); helpers end in `TestSupport` or `Harness` and declare no suite. Applies to `QuantapTests/` and `QuantapCoreTests/`. `XCTestCase` subclasses and `import XCTest` are violations |
 | Docs | `docs/**/*.md` kebab-case; root `README` / `BUILDING` / `CONTRIBUTING` / `LICENSE` upper case; `architecture.md` |
 | Scripts | `scripts/kebab-case.{sh,py,swift,txt}` |
 
@@ -85,4 +85,4 @@ One concept, one stem. A C handle `Quantap<Stem>`, its functions `quantap_<stem>
 
 Production Swift calls each bridged C function from one forwarder on the type that owns the call. That forwarder calls that one C entry. Other production code calls the forwarder. Lock: [`scripts/check-swift-c-calls.py`](../scripts/check-swift-c-calls.py). Inventory: [`docs/swift-c-callsite-convention.md`](swift-c-callsite-convention.md).
 
-All naming rules above (including `quantap_*` / `Quantap*` C ABI prefixes, header C-parseability and header protection (`#pragma once`), no header anonymous namespaces, and one `XCTestCase` per `*Tests.swift` file) run at zero violations with no grandfather baseline.
+All naming rules above (including `quantap_*` / `Quantap*` C ABI prefixes, header C-parseability and header protection (`#pragma once`), no header anonymous namespaces, and one Swift Testing `@Suite` type per `*Tests.swift` file, with no `XCTestCase`) run at zero violations with no grandfather baseline.

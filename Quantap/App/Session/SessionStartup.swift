@@ -71,9 +71,10 @@ extension StreamSession {
                 session.analyser.applyMusicPlaybackChange(playing: playing)
             }
         }
-        devices.applyLoopbackDevices(HALMainSignpost.measure("loopbacks") { HALAudioDevice.loopbacks() })
+        let allDevices = HALMainSignpost.measure("allDevices") { HALAudioDevice.all() }
+        devices.applyLoopbackDevices(HALMainSignpost.measure("loopbacks") { HALAudioDevice.loopbacks(from: allDevices) })
         let excluding: AudioObjectID? = devices.selectedLoopbackID == 0 ? nil : devices.selectedLoopbackID
-        devices.applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.monitors(excluding: excluding) })
+        devices.applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.pickableMonitors(from: allDevices, excluding: excluding) })
         if AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey)?.isEmpty != false {
             devices.persistSelectedMonitorUID(devices.selectedMonitorID)
         }
@@ -173,10 +174,20 @@ extension StreamSession {
         qos: .utility
     )
 
-    private nonisolated static let e2eLastGeneration = Mutex<UInt64>(0)
+    private struct E2EStatusStamp: Equatable {
+        let generation: UInt64
+        let tapOverloads: Int
+        let dacOverloads: Int
+        let renderUnderruns: Int
+        let abnormalStops: Int
+        let tapDrops: Int
+    }
+
+    private nonisolated static let e2eLastStamp = Mutex<E2EStatusStamp?>(nil)
 
     func e2eStatusPayload() -> [String: Any] {
         let snap = signalPathSnapshot
+        let health = telemetry.halHealth
         return [
             "streaming": isStreaming,
             "gridPhase": String(describing: gridHuntState),
@@ -188,15 +199,28 @@ extension StreamSession {
             "systemOutputIsLoopback": devices.systemOutputIsLoopback,
             "pathHopIds": snap.hopsList.map(\.hopID.rawValue),
             "pathLabels": snap.hopsList.map(\.label),
+            "tapOverloads": health.tapOverloads,
+            "dacOverloads": health.outputOverloads,
+            "renderUnderruns": health.renderUnderruns,
+            "abnormalStops": health.abnormalStops,
+            "tapDrops": health.droppedIngests,
         ]
     }
 
     func writeE2EStatusIfArmed() {
         guard let path = StreamSession.armedE2EStatusPath() else { return }
-        let generation = signalPathSnapshot.generation
-        let shouldWrite = StreamSession.e2eLastGeneration.withLock { last -> Bool in
-            guard generation != last else { return false }
-            last = generation
+        let health = telemetry.halHealth
+        let stamp = E2EStatusStamp(
+            generation: signalPathSnapshot.generation,
+            tapOverloads: health.tapOverloads,
+            dacOverloads: health.outputOverloads,
+            renderUnderruns: health.renderUnderruns,
+            abnormalStops: health.abnormalStops,
+            tapDrops: health.droppedIngests
+        )
+        let shouldWrite = StreamSession.e2eLastStamp.withLock { last -> Bool in
+            guard stamp != last else { return false }
+            last = stamp
             return true
         }
         guard shouldWrite else { return }

@@ -4,8 +4,6 @@ import SwiftUI
 
 enum DashboardSymbol {
     static let outputs = "dot.radiowaves.left.and.right"
-    static let localDAC = "memorychip"
-    static let localRenderer = "dot.radiowaves.left.and.right"
     static let remoteRenderer = "dot.radiowaves.up.forward"
     static let network = "network"
     static let networkMissing = "network.slash"
@@ -17,9 +15,7 @@ enum DashboardSymbol {
     static let start = "play.fill"
     static let stop = "stop.fill"
     static let loopback = "arrow.triangle.2.circlepath"
-    static let musicLog = "music.note.list"
     static let diagnostics = "chart.bar.xaxis"
-    static let tapProbe = "doc.text"
     static let analyser = "chart.xyaxis.line"
     static let analyserCompare = "arrow.left.arrow.right"
     static let music = "music.note"
@@ -254,64 +250,6 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
         }
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(badge.map { "\(title), \($0)" } ?? title)
-    }
-}
-
-extension DashboardPanel where Accessory == EmptyView {
-    init(
-        _ id: DashboardPanelID,
-        title: String,
-        systemImage: String? = nil,
-        boxed: Bool = true,
-        padding: CGFloat = 16,
-        cornerRadius: CGFloat = QuantapChrome.Radius.panel,
-        titleFont: Font = DashboardHeaderLayout.titleFont,
-        defaultExpanded: Bool = true,
-        @ViewBuilder toolbar: () -> Toolbar,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.init(
-            id,
-            title: title,
-            systemImage: systemImage,
-            boxed: boxed,
-            padding: padding,
-            cornerRadius: cornerRadius,
-            titleFont: titleFont,
-            defaultExpanded: defaultExpanded,
-            accessory: { EmptyView() },
-            toolbar: toolbar,
-            content: content
-        )
-    }
-}
-
-extension DashboardPanel where Toolbar == EmptyView {
-    init(
-        _ id: DashboardPanelID,
-        title: String,
-        systemImage: String? = nil,
-        boxed: Bool = true,
-        padding: CGFloat = 16,
-        cornerRadius: CGFloat = QuantapChrome.Radius.panel,
-        titleFont: Font = DashboardHeaderLayout.titleFont,
-        defaultExpanded: Bool = true,
-        @ViewBuilder accessory: () -> Accessory,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.init(
-            id,
-            title: title,
-            systemImage: systemImage,
-            boxed: boxed,
-            padding: padding,
-            cornerRadius: cornerRadius,
-            titleFont: titleFont,
-            defaultExpanded: defaultExpanded,
-            accessory: accessory,
-            toolbar: { EmptyView() },
-            content: content
-        )
     }
 }
 

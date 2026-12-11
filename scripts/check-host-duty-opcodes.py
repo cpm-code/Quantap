@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Fail if two host-perform duty ids share the same integer (blocks routed dispatch)."""
 from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE = ROOT / "Quantap" / "Audio" / "Native"
 PAT = re.compile(r"quantap\w+\s*=\s*(\d+)")

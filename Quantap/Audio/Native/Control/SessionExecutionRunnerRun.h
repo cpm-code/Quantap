@@ -132,37 +132,3 @@ void quantap_session_execution_log_prove_keep_release_soft(
 void quantap_session_execution_log_keep_release_reenter_held(void);
 
 QUANTAP_C_BRIDGE_END
-
-#ifdef __cplusplus
-
-#include "GridHuntListen.h"
-#include "GridSessionDoor.h"
-
-inline int quantapSessionExecutionShouldAbortJob(
-    const QuantapSessionExecutionRunContext* _Nullable run_ctx,
-    uint64_t job_epoch) {
-    if (run_ctx == nullptr) {
-        return 0;
-    }
-    if (run_ctx->taskCancelled != 0) {
-        return 1;
-    }
-    return quantap_grid_hunt_generation_should_abort_apply(job_epoch, run_ctx->parkEpoch, 0) != 0;
-}
-
-inline int32_t quantapSessionExecutionResumeOpIndex(const QuantapSessionExecutionResume* _Nullable resume) {
-    return resume != nullptr ? resume->opIndex : 0;
-}
-
-inline int quantapSessionExecutionOpSuspended(const QuantapSessionExecutionResume* _Nullable resume) {
-    return resume != nullptr && resume->opPhase != 0 ? 1 : 0;
-}
-
-inline int quantapSessionExecutionSuspendAfterOp(QuantapSessionExecutionResume* _Nullable resume, int32_t index) {
-    if (resume == nullptr || resume->yielded == 0) {
-        return 0;
-    }
-    resume->opIndex = resume->opPhase != 0 ? index : index + 1;
-    return 1;
-}
-#endif /* __cplusplus */

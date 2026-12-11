@@ -12,6 +12,11 @@ struct ChannelFFT {
     std::vector<double> padded;
     std::vector<double> specRe;
     std::vector<double> specIm;
+    std::vector<double> fdlRe;
+    std::vector<double> fdlIm;
+    std::vector<double> partInput;
+    int fdlHead = 0;
+    int partFill = 0;
 };
 
 struct QuantapDSPToneGraphicFFT {
@@ -20,6 +25,8 @@ struct QuantapDSPToneGraphicFFT {
     int log2n = 0;
     int n = 0;
     int half = 0;
+    bool partitioned = false;
+    int numParts = 1;
     ChannelFFT channel[2];
     std::vector<double> kernelRe;
     std::vector<double> kernelIm;
@@ -47,6 +54,29 @@ struct QuantapDSPToneGraphicFFT {
         gain = ir[0];
         if (taps == 1) return;
         ChannelFFT& lane = channel[0];
+        const double scale = 1.0 / (4.0 * static_cast<double>(n));
+        if (partitioned) {
+            for (int p = 0; p < numParts; ++p) {
+                const int start = p * block;
+                const int copyN = std::max(0, std::min(block, taps - start));
+                std::fill(lane.padded.begin(), lane.padded.end(), 0.0);
+                if (copyN > 0) {
+                    std::memcpy(lane.padded.data(), ir + start, static_cast<size_t>(copyN) * sizeof(double));
+                }
+                const size_t kOff = static_cast<size_t>(p) * static_cast<size_t>(half);
+                DSPDoubleSplitComplex k{kernelRe.data() + kOff, kernelIm.data() + kOff};
+                vDSP_ctozD(
+                    reinterpret_cast<const DSPDoubleComplex*>(lane.padded.data()),
+                    2,
+                    &k,
+                    1,
+                    static_cast<vDSP_Length>(half));
+                vDSP_fft_zripD(lane.setup, &k, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
+                vDSP_vsmulD(k.realp, 1, &scale, k.realp, 1, static_cast<vDSP_Length>(half));
+                vDSP_vsmulD(k.imagp, 1, &scale, k.imagp, 1, static_cast<vDSP_Length>(half));
+            }
+            return;
+        }
         std::fill(lane.padded.begin(), lane.padded.end(), 0.0);
         std::memcpy(lane.padded.data(), ir, static_cast<size_t>(taps) * sizeof(double));
         DSPDoubleSplitComplex k{kernelRe.data(), kernelIm.data()};
@@ -57,7 +87,6 @@ struct QuantapDSPToneGraphicFFT {
             1,
             static_cast<vDSP_Length>(half));
         vDSP_fft_zripD(lane.setup, &k, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
-        const double scale = 1.0 / (4.0 * static_cast<double>(n));
         vDSP_vsmulD(kernelRe.data(), 1, &scale, kernelRe.data(), 1, static_cast<vDSP_Length>(half));
         vDSP_vsmulD(kernelIm.data(), 1, &scale, kernelIm.data(), 1, static_cast<vDSP_Length>(half));
     }
@@ -65,6 +94,45 @@ struct QuantapDSPToneGraphicFFT {
     void reset() {
         std::fill(tailL.begin(), tailL.end(), 0.0);
         std::fill(tailR.begin(), tailR.end(), 0.0);
+        if (partitioned) {
+            for (ChannelFFT& lane : channel) {
+                std::fill(lane.fdlRe.begin(), lane.fdlRe.end(), 0.0);
+                std::fill(lane.fdlIm.begin(), lane.fdlIm.end(), 0.0);
+                std::fill(lane.partInput.begin(), lane.partInput.end(), 0.0);
+                lane.fdlHead = 0;
+                lane.partFill = 0;
+            }
+        }
+    }
+
+    void accumulateParts(
+        ChannelFFT& lane,
+        const DSPDoubleSplitComplex& s0,
+        int baseHead,
+        DSPDoubleSplitComplex& acc) const {
+        const vDSP_Length vHalf = static_cast<vDSP_Length>(half);
+        DSPDoubleSplitComplex k0{
+            const_cast<double*>(kernelRe.data()),
+            const_cast<double*>(kernelIm.data())};
+        double dc = s0.realp[0] * k0.realp[0];
+        double nyq = s0.imagp[0] * k0.imagp[0];
+        DSPDoubleSplitComplex s0Mut = s0;
+        vDSP_zvmulD(&s0Mut, 1, &k0, 1, &acc, 1, vHalf, 1);
+        for (int p = 1; p < numParts; ++p) {
+            int src = baseHead - (p - 1);
+            while (src < 0) src += numParts;
+            const size_t fOff = static_cast<size_t>(src) * static_cast<size_t>(half);
+            const size_t kOff = static_cast<size_t>(p) * static_cast<size_t>(half);
+            DSPDoubleSplitComplex fdl{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
+            DSPDoubleSplitComplex kp{
+                const_cast<double*>(kernelRe.data()) + kOff,
+                const_cast<double*>(kernelIm.data()) + kOff};
+            dc += fdl.realp[0] * kp.realp[0];
+            nyq += fdl.imagp[0] * kp.imagp[0];
+            vDSP_zvmaD(&fdl, 1, &kp, 1, &acc, 1, &acc, 1, vHalf);
+        }
+        acc.realp[0] = dc;
+        acc.imagp[0] = nyq;
     }
 
     /// One chunk of `count ≤ block` frames of one channel, in place.
@@ -72,6 +140,81 @@ struct QuantapDSPToneGraphicFFT {
         ChannelFFT& lane = laneFor(which);
         double* tail = which == 0 ? tailL.data() : tailR.data();
         const size_t bytes = sizeof(double);
+        if (partitioned) {
+            DSPDoubleSplitComplex s{lane.specRe.data(), lane.specIm.data()};
+            if (lane.partFill == 0 && count == block) {
+                std::memcpy(lane.padded.data(), x, static_cast<size_t>(block) * bytes);
+                vDSP_vclrD(lane.padded.data() + block, 1, static_cast<vDSP_Length>(block));
+                const int nextHead = (lane.fdlHead + 1) % numParts;
+                const size_t fOff = static_cast<size_t>(nextHead) * static_cast<size_t>(half);
+                DSPDoubleSplitComplex fdlSlot{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
+                vDSP_ctozD(
+                    reinterpret_cast<const DSPDoubleComplex*>(lane.padded.data()),
+                    2,
+                    &fdlSlot,
+                    1,
+                    static_cast<vDSP_Length>(half));
+                vDSP_fft_zripD(lane.setup, &fdlSlot, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
+                accumulateParts(lane, fdlSlot, lane.fdlHead, s);
+                lane.fdlHead = nextHead;
+                vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
+                vDSP_ztocD(
+                    &s,
+                    1,
+                    reinterpret_cast<DSPDoubleComplex*>(lane.padded.data()),
+                    2,
+                    static_cast<vDSP_Length>(half));
+                vDSP_vaddD(lane.padded.data(), 1, tail, 1, x, 1, static_cast<vDSP_Length>(block));
+                std::memcpy(tail, lane.padded.data() + block, static_cast<size_t>(block) * bytes);
+                return;
+            }
+            int done = 0;
+            while (done < count) {
+                const int take = std::min(count - done, block - lane.partFill);
+                std::memcpy(
+                    lane.partInput.data() + lane.partFill,
+                    x + done,
+                    static_cast<size_t>(take) * bytes);
+                vDSP_vclrD(
+                    lane.partInput.data() + lane.partFill + take,
+                    1,
+                    static_cast<vDSP_Length>(n - (lane.partFill + take)));
+                const int nextHead = (lane.fdlHead + 1) % numParts;
+                const size_t fOff = static_cast<size_t>(nextHead) * static_cast<size_t>(half);
+                DSPDoubleSplitComplex fdlSlot{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
+                vDSP_ctozD(
+                    reinterpret_cast<const DSPDoubleComplex*>(lane.partInput.data()),
+                    2,
+                    &fdlSlot,
+                    1,
+                    static_cast<vDSP_Length>(half));
+                vDSP_fft_zripD(lane.setup, &fdlSlot, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
+                accumulateParts(lane, fdlSlot, lane.fdlHead, s);
+                vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
+                vDSP_ztocD(
+                    &s,
+                    1,
+                    reinterpret_cast<DSPDoubleComplex*>(lane.padded.data()),
+                    2,
+                    static_cast<vDSP_Length>(half));
+                vDSP_vaddD(
+                    lane.padded.data() + lane.partFill,
+                    1,
+                    tail + lane.partFill,
+                    1,
+                    x + done,
+                    1,
+                    static_cast<vDSP_Length>(take));
+                lane.partFill += take;
+                if (lane.partFill == block) {
+                    lane.fdlHead = nextHead;
+                    std::memcpy(tail, lane.padded.data() + block, static_cast<size_t>(block) * bytes);
+                    lane.partFill = 0;
+                }
+                done += take;
+            }
+            return;
+        }
         const int histN = taps - 1;
         std::memcpy(lane.padded.data(), x, static_cast<size_t>(count) * bytes);
         vDSP_vclrD(lane.padded.data() + count, 1, static_cast<vDSP_Length>(n - count));
