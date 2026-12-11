@@ -1,0 +1,208 @@
+name: Release AV Scan & Proof
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to scan (e.g. v0.1.258)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-av-scan-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  av-scan:
+    name: Antivirus Scan & SHA-256 Proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download release DMG and compute SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG="${RELEASE_TAG:-$INPUT_TAG}"
+          mkdir -p /tmp/release-assets
+          gh release download "$TAG" \
+            --pattern '*.dmg' \
+            --dir /tmp/release-assets \
+            --repo "${GITHUB_REPOSITORY}"
+          cd /tmp/release-assets
+          shopt -s nullglob
+          dmgs=( *.dmg )
+          if [[ "${#dmgs[@]}" -ne 1 ]]; then
+            echo "Expected 1 DMG asset for $TAG, found ${#dmgs[@]}" >&2
+            exit 1
+          fi
+          DMG_NAME="${dmgs[0]}"
+          sha256sum "$DMG_NAME" > SHA256SUMS.txt
+          DMG_SHA256="$(awk '{ print $1 }' SHA256SUMS.txt)"
+          {
+            echo "RELEASE_TAG_RESOLVED=$TAG"
+            echo "DMG_NAME=$DMG_NAME"
+            echo "DMG_PATH=/tmp/release-assets/$DMG_NAME"
+            echo "DMG_SHA256=$DMG_SHA256"
+          } >> "$GITHUB_ENV"
+
+      - name: Run ClamAV scan
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clamav
+          sudo systemctl stop clamav-freshclam 2>/dev/null || true
+          sudo freshclam --stdout
+          clamscan --infected --verbose --stdout "$DMG_PATH" | tee /tmp/release-assets/clamav-scan.txt
+
+      - name: Run VirusTotal scan (if VT_API_KEY configured)
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          import uuid
+
+          api_key = os.environ.get("VT_API_KEY", "").strip()
+          if not api_key:
+              print("VT_API_KEY secret not set; skipping VirusTotal scan.")
+              sys.exit(0)
+
+          dmg_path = os.environ["DMG_PATH"]
+          dmg_name = os.environ["DMG_NAME"]
+          sha256 = os.environ["DMG_SHA256"]
+          headers = {"x-apikey": api_key}
+
+          def vt_json(url, data=None, req_headers=None, method=None):
+              hdrs = dict(headers)
+              if req_headers:
+                  hdrs.update(req_headers)
+              req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+              with urllib.request.urlopen(req, timeout=120) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          stats = None
+          try:
+              report = vt_json(f"https://www.virustotal.com/api/v3/files/{sha256}")
+              stats = report["data"]["attributes"]["last_analysis_stats"]
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+
+          if stats is None:
+              size = os.path.getsize(dmg_path)
+              upload_url = "https://www.virustotal.com/api/v3/files"
+              if size > 32 * 1024 * 1024:
+                  upload_url = vt_json("https://www.virustotal.com/api/v3/files/upload_url")["data"]
+
+              boundary = f"----QuantapVT{uuid.uuid4().hex}"
+              with open(dmg_path, "rb") as f:
+                  payload = f.read()
+              body = (
+                  f"--{boundary}\r\n"
+                  f'Content-Disposition: form-data; name="file"; filename="{dmg_name}"\r\n'
+                  f"Content-Type: application/x-apple-diskimage\r\n\r\n"
+              ).encode("utf-8") + payload + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+              up = vt_json(
+                  upload_url,
+                  data=body,
+                  req_headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                  method="POST",
+              )
+              analysis_id = up["data"]["id"]
+              deadline = time.time() + 240
+              while time.time() < deadline:
+                  res = vt_json(f"https://www.virustotal.com/api/v3/analyses/{analysis_id}")
+                  attrs = res["data"]["attributes"]
+                  if attrs.get("status") == "completed":
+                      stats = attrs["stats"]
+                      break
+                  time.sleep(10)
+              if stats is None:
+                  print("VirusTotal analysis timed out; check report link.", file=sys.stderr)
+                  sys.exit(1)
+
+          malicious = int(stats.get("malicious", 0))
+          suspicious = int(stats.get("suspicious", 0))
+          total = sum(int(v) for v in stats.values())
+          summary = f"{malicious} / {total} detections (suspicious: {suspicious})"
+          vt_url = f"https://www.virustotal.com/gui/file/{sha256}"
+          print(f"VirusTotal: {summary} — {vt_url}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as envf:
+              envf.write(f"VT_SUMMARY={summary}\n")
+              envf.write(f"VT_URL={vt_url}\n")
+          if malicious > 0:
+              sys.exit(1)
+          PY
+
+      - name: Upload checksums & ClamAV report and update release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG_RESOLVED" \
+            /tmp/release-assets/SHA256SUMS.txt \
+            /tmp/release-assets/clamav-scan.txt \
+            --clobber \
+            --repo "${GITHUB_REPOSITORY}"
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          export RUN_URL
+          gh release view "$RELEASE_TAG_RESOLVED" \
+            --json body -q .body \
+            --repo "${GITHUB_REPOSITORY}" > /tmp/release-assets/old-body.md || true
+
+          python3 - <<'PY'
+          import os
+          import re
+
+          old_path = "/tmp/release-assets/old-body.md"
+          old = open(old_path, encoding="utf-8").read() if os.path.exists(old_path) else ""
+          old = re.sub(
+              r"\n*<!-- av-proof-start -->.*?<!-- av-proof-end -->\n*",
+              "\n\n",
+              old,
+              flags=re.S,
+          ).rstrip()
+
+          dmg_name = os.environ["DMG_NAME"]
+          sha256 = os.environ["DMG_SHA256"]
+          run_url = os.environ["RUN_URL"]
+          vt_summary = os.environ.get("VT_SUMMARY", "").strip()
+          vt_url = os.environ.get("VT_URL", "").strip()
+
+          lines = [
+              "<!-- av-proof-start -->",
+              "### Verification & Antivirus Proof",
+              f"- **SHA-256 (`{dmg_name}`):** `{sha256}` (verify locally: `shasum -a 256 -c SHA256SUMS.txt`)",
+              f"- **ClamAV:** 0 infected ([GitHub Actions run]({run_url}) · `clamav-scan.txt` attached)",
+          ]
+          if vt_url:
+              lines.append(f"- **VirusTotal:** {vt_summary} — [{sha256[:12]}…]({vt_url})")
+          lines.append("<!-- av-proof-end -->")
+          block = "\n".join(lines)
+
+          new_body = f"{old}\n\n{block}\n" if old else f"{block}\n"
+          with open("/tmp/release-assets/new-body.md", "w", encoding="utf-8") as f:
+              f.write(new_body)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as s:
+              s.write(block + "\n")
+          PY
+
+          gh release edit "$RELEASE_TAG_RESOLVED" \
+            --notes-file /tmp/release-assets/new-body.md \
+            --repo "${GITHUB_REPOSITORY}"
