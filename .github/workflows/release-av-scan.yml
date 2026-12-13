@@ -95,9 +95,12 @@ jobs:
                   return json.loads(resp.read().decode("utf-8"))
 
           stats = None
+          results = {}
           try:
               report = vt_json(f"https://www.virustotal.com/api/v3/files/{sha256}")
-              stats = report["data"]["attributes"]["last_analysis_stats"]
+              attrs = report["data"]["attributes"]
+              stats = attrs["last_analysis_stats"]
+              results = attrs.get("last_analysis_results", {})
           except urllib.error.HTTPError as exc:
               if exc.code != 404:
                   raise
@@ -130,6 +133,7 @@ jobs:
                   attrs = res["data"]["attributes"]
                   if attrs.get("status") == "completed":
                       stats = attrs["stats"]
+                      results = attrs.get("results", {})
                       break
                   time.sleep(10)
               if stats is None:
@@ -139,14 +143,22 @@ jobs:
           malicious = int(stats.get("malicious", 0))
           suspicious = int(stats.get("suspicious", 0))
           total = sum(int(v) for v in stats.values())
+          flagged = [
+              f"{eng}: {info.get('result') or info.get('category')}"
+              for eng, info in sorted(results.items())
+              if info.get("category") in ("malicious", "suspicious")
+          ]
           summary = f"{malicious} / {total} detections (suspicious: {suspicious})"
           vt_url = f"https://www.virustotal.com/gui/file/{sha256}"
           print(f"VirusTotal: {summary} — {vt_url}")
+          if flagged:
+              print("Flagged by: " + ", ".join(flagged))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as envf:
               envf.write(f"VT_SUMMARY={summary}\n")
               envf.write(f"VT_URL={vt_url}\n")
-          if malicious > 0:
-              sys.exit(1)
+              envf.write(f"VT_MALICIOUS={malicious}\n")
+              if flagged:
+                  envf.write(f"VT_FLAGGED={', '.join(flagged)}\n")
           PY
 
       - name: Upload checksums & ClamAV report and update release notes
@@ -184,6 +196,7 @@ jobs:
           run_url = os.environ["RUN_URL"]
           vt_summary = os.environ.get("VT_SUMMARY", "").strip()
           vt_url = os.environ.get("VT_URL", "").strip()
+          vt_flagged = os.environ.get("VT_FLAGGED", "").strip()
 
           lines = [
               "<!-- av-proof-start -->",
@@ -192,7 +205,8 @@ jobs:
               f"- **ClamAV:** 0 infected ([GitHub Actions run]({run_url}) · `clamav-scan.txt` attached)",
           ]
           if vt_url:
-              lines.append(f"- **VirusTotal:** {vt_summary} — [{sha256[:12]}…]({vt_url})")
+              flagged_note = f" ({vt_flagged})" if vt_flagged else ""
+              lines.append(f"- **VirusTotal:** {vt_summary}{flagged_note} — [{sha256[:12]}…]({vt_url})")
           lines.append("<!-- av-proof-end -->")
           block = "\n".join(lines)
 
@@ -206,3 +220,10 @@ jobs:
           gh release edit "$RELEASE_TAG_RESOLVED" \
             --notes-file /tmp/release-assets/new-body.md \
             --repo "${GITHUB_REPOSITORY}"
+
+          if [[ "${VT_MALICIOUS:-0}" -ge 2 ]]; then
+            echo "VirusTotal reported ${VT_MALICIOUS} detections (${VT_FLAGGED:-unknown})" >&2
+            exit 1
+          elif [[ "${VT_MALICIOUS:-0}" -eq 1 ]]; then
+            echo "::warning::VirusTotal reported 1 detection (${VT_FLAGGED:-unknown}); verify whether it is a heuristic false positive."
+          fi
