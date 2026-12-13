@@ -144,18 +144,10 @@ void quantap_spectrum_fft_kernel_forward_loaded(
         break;
     case quantapSpectrumFFTChannelDifference:
         vDSP_vsubD(kernel->right.data(), 1, kernel->left.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        {
-            double half = 0.5;
-            vDSP_vsmulD(realBuf, 1, &half, realBuf, 1, static_cast<vDSP_Length>(n));
-        }
         vDSP_vmulD(realBuf, 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
         break;
     default:
         vDSP_vaddD(kernel->left.data(), 1, kernel->right.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        {
-            double half = 0.5;
-            vDSP_vsmulD(realBuf, 1, &half, realBuf, 1, static_cast<vDSP_Length>(n));
-        }
         vDSP_vmulD(realBuf, 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
         break;
     }
@@ -163,9 +155,10 @@ void quantap_spectrum_fft_kernel_forward_loaded(
     vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(realBuf), 2, &split, 1, static_cast<vDSP_Length>(n / 2));
     vDSP_fft_zripD(kernel->setup, &split, 1, static_cast<vDSP_Length>(kernel->log2n), FFT_FORWARD);
     const double cg = std::max(coherentGain(kernel->windowKind), 1e-12);
+    const double chScale = (channel == quantapSpectrumFFTChannelLeft || channel == quantapSpectrumFFTChannelRight) ? 1.0 : 0.5;
     // vDSP_fft_zripD scales forward outputs by 2x relative to vDSP_fft_zipD.
-    const double dcScale = 0.5 / (static_cast<double>(n) * cg);
-    const double scale = 1.0 / (static_cast<double>(n) * cg);
+    const double dcScale = 0.5 * chScale / (static_cast<double>(n) * cg);
+    const double scale = chScale / (static_cast<double>(n) * cg);
     mag[0] = std::fabs(rp[0]) * dcScale;
     mag[n / 2] = std::fabs(ip[0]) * dcScale;
     const int bins = n / 2 - 1;

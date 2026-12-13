@@ -239,7 +239,7 @@ void quantap_music_automation_parse_volume_script(
     while (*raw && std::isspace(static_cast<unsigned char>(*raw))) {
         ++raw;
     }
-    if (raw[0] == '\0' || std::strncmp(raw, "fail", 4) == 0) {
+    if (raw[0] == '\0' || std::strncmp(raw, "fail", 4) == 0 || std::strncmp(raw, "airplay", 7) == 0) {
         return;
     }
     const char* pipe = std::strchr(raw, '|');
@@ -291,11 +291,17 @@ void quantap_music_automation_force_volume(
         *outcome_out = quantapMusicVolumeOutcomeAutomationDenied;
         return;
     }
-    char source[512];
+    char source[768];
     (void)formatInto(
         source,
         "tell application \"Music\"\n"
         "  try\n"
+        "    set apList to (AirPlay devices whose selected is true)\n"
+        "    repeat with d in apList\n"
+        "      if (kind of d as string) is not \"computer\" then\n"
+        "        return \"airplay\"\n"
+        "      end if\n"
+        "    end repeat\n"
         "    set mute to false\n"
         "    set cur to sound volume\n"
         "    if cur is {} then\n"
@@ -321,6 +327,72 @@ void quantap_music_automation_force_volume(
         value, target_volume, outcome_out, volume_out, did_write_out);
 }
 
+void quantap_music_automation_parse_controls_script(
+    const char* raw,
+    int32_t* volume_out,
+    int32_t* eq_enabled_out) {
+    if (volume_out == nullptr || eq_enabled_out == nullptr) {
+        return;
+    }
+    *volume_out = -1;
+    *eq_enabled_out = -1;
+    if (raw == nullptr) {
+        return;
+    }
+    while (*raw == ' ' || *raw == '\t' || *raw == '\n' || *raw == '\r') {
+        ++raw;
+    }
+    if (raw[0] == '\0' || std::strncmp(raw, "fail", 4) == 0) {
+        return;
+    }
+    const char* pipe = std::strchr(raw, '|');
+    if (pipe == nullptr) {
+        return;
+    }
+    char* end = nullptr;
+    const long vol = std::strtol(raw, &end, 10);
+    if (end > raw && end == pipe && vol >= 0 && vol <= 100) {
+        *volume_out = static_cast<int32_t>(vol);
+    }
+    const std::string eq = std::string(trim(lower(std::string_view(pipe + 1)), isAsciiWs));
+    if (eq == "true" || eq == "1") {
+        *eq_enabled_out = 1;
+    } else if (eq == "false" || eq == "0") {
+        *eq_enabled_out = 0;
+    }
+}
+
+void quantap_music_automation_read_controls(
+    int32_t automation,
+    int32_t* volume_out,
+    int32_t* eq_enabled_out) {
+    if (volume_out == nullptr || eq_enabled_out == nullptr) {
+        return;
+    }
+    *volume_out = -1;
+    *eq_enabled_out = -1;
+    if (automation != quantapMusicAutomationGranted) {
+        return;
+    }
+    constexpr const char* kSource =
+        "tell application \"Music\"\n"
+        "  try\n"
+        "    set v to sound volume\n"
+        "    set eqOn to EQ enabled\n"
+        "    return (v as string) & \"|\" & (eqOn as string)\n"
+        "  on error\n"
+        "    return \"fail\"\n"
+        "  end try\n"
+        "end tell\n";
+    char value[64] = {};
+    const QuantapMusicAutomationScriptRun ran =
+        quantap_music_automation_run(kSource, value, sizeof(value));
+    if (ran.ok == 0) {
+        return;
+    }
+    quantap_music_automation_parse_controls_script(value, volume_out, eq_enabled_out);
+}
+
 int quantap_music_automation_lifecycle_action(int event, int musicAlreadyLive) {
     switch (event) {
     case quantapMusicAutomationEventSessionStart:
@@ -344,4 +416,16 @@ int quantap_music_volume_force_gate(int permitsTell, int automation) {
         return quantapMusicVolumeForceSkipAutomation;
     }
     return quantapMusicVolumeForceForce;
+}
+
+int quantap_music_volume_force_route_safe(
+    int tapInstalled,
+    int ioArmed,
+    int musicPIDLive,
+    int mixDumpIsLoopback,
+    int defaultOnMixDump) {
+    return (tapInstalled != 0 && ioArmed != 0 && musicPIDLive != 0 &&
+            mixDumpIsLoopback != 0 && defaultOnMixDump != 0)
+               ? 1
+               : 0;
 }

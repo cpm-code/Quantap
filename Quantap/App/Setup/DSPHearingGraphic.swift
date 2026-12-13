@@ -172,7 +172,7 @@ struct DSPHearingGraphic: View {
                         legendFill(DSPHearingInk.waiting.opacity(0.85), "Waiting / pre-echo")
                         legendDash("You hear Music")
                         if compare != nil {
-                            legendDashB(compare?.name ?? "Compare")
+                            legendDash(compare?.name ?? "Compare", color: DSPHearingInk.kernelB.opacity(0.85))
                         }
                         legendFill(DSPHearingInk.ring.opacity(0.85), "Ring after the click")
                     }
@@ -200,32 +200,14 @@ struct DSPHearingGraphic: View {
         }
     }
 
-    private func legendDashB(_ title: String) -> some View {
+    private func legendDash(_ title: String, color: Color = Color.primary.opacity(0.7)) -> some View {
         HStack(spacing: 6) {
             Canvas { context, size in
                 PlotLineCanvas.stroke(
                     &context,
                     from: CGPoint(x: 0, y: size.height / 2),
                     to: CGPoint(x: size.width, y: size.height / 2),
-                    color: DSPHearingInk.kernelB.opacity(0.85),
-                    width: 1.2,
-                    dashOn: 3,
-                    dashOff: 2
-                )
-            }
-            .frame(width: 12, height: 8)
-            Text(title)
-        }
-    }
-
-    private func legendDash(_ title: String) -> some View {
-        HStack(spacing: 6) {
-            Canvas { context, size in
-                PlotLineCanvas.stroke(
-                    &context,
-                    from: CGPoint(x: 0, y: size.height / 2),
-                    to: CGPoint(x: size.width, y: size.height / 2),
-                    color: Color.primary.opacity(0.7),
+                    color: color,
                     width: 1.2,
                     dashOn: 3,
                     dashOff: 2

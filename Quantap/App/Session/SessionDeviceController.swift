@@ -49,8 +49,8 @@ final class SessionDeviceController {
     @ObservationIgnored private let dacCardLinesCache = OSAllocatedUnfairLock<(deviceID: AudioObjectID, lines: QuantapDACCardLines)?>(initialState: nil)
     @ObservationIgnored private var availableRatesCache: (id: AudioObjectID, rates: [Double], label: String)?
     @ObservationIgnored private static let halCardQueue = DispatchQueue(label: "com.quantap.dac-card-hal", qos: .utility)
-    var deviceListGeneration: UInt64 = 0
-    var dacRetargetGeneration: UInt64 = 0
+    @ObservationIgnored var deviceListGeneration: UInt64 = 0
+    @ObservationIgnored var dacRetargetGeneration: UInt64 = 0
 
     var deviceListRefreshTask: Task<Void, Never>? {
         get { teardownBag.task(forKey: "deviceListRefresh") }

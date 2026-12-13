@@ -44,19 +44,18 @@ inline double wrapToPi(double x) {
 
 /// Real-cepstrum min-phase spectrum of `taps` into `re`/`im` (length `n`).
 inline void cepstrumLogMagnitudes(double* re, double* im, int n) {
+    DSPDoubleSplitComplex split{re, im};
+    const auto len = static_cast<vDSP_Length>(n);
+    vDSP_zvabsD(&split, 1, re, 1, len);
     double maxMag = 1e-20;
+    vDSP_maxvD(re, 1, &maxMag, len);
+    maxMag = std::max(maxMag, 1e-20);
+    double floorMag = maxMag * 1e-12;
+    vDSP_vthrD(re, 1, &floorMag, re, 1, len);
     for (int i = 0; i < n; ++i) {
-        const double mag = hypot(re[static_cast<size_t>(i)], im[static_cast<size_t>(i)]);
-        if (mag > maxMag) {
-            maxMag = mag;
-        }
+        re[static_cast<size_t>(i)] = std::log(re[static_cast<size_t>(i)]);
     }
-    const double floorMag = maxMag * 1e-12;
-    for (int i = 0; i < n; ++i) {
-        const double mag = hypot(re[static_cast<size_t>(i)], im[static_cast<size_t>(i)]);
-        re[static_cast<size_t>(i)] = log(mag > floorMag ? mag : floorMag);
-        im[static_cast<size_t>(i)] = 0.0;
-    }
+    vDSP_vclrD(im, 1, len);
 }
 
 inline void fillMinPhaseSpectrum(

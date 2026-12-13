@@ -319,4 +319,158 @@ extension DSPParametricEQTests {
             #expect(blobPtr.pointee.irR?[1] == 0.5)
         }
     }
+
+    @Test func toneLiveSpectrumSamplerComputesBoostCutDiffs() {
+        let plot = DSPTonePlot(size: CGSize(width: 400, height: 156), minHz: 20, maxHz: 24_000)
+        #expect(DSPToneLiveSpectrumSampler.sample(frame: .silent, plot: plot).isEmpty)
+
+        var frame = SpectrumFrame.silent
+        let bins = 513
+        frame.tap = SpectrumLane(
+            db: [Float](repeating: -40, count: bins),
+            dbSecondary: [],
+            sampleRate: 48_000,
+            fftSize: 1_024
+        )
+        frame.tone = SpectrumLane(
+            db: [Float](repeating: -34, count: bins),
+            dbSecondary: [],
+            sampleRate: 48_000,
+            fftSize: 1_024
+        )
+        let boostPoints = DSPToneLiveSpectrumSampler.sample(frame: frame, plot: plot, count: 32)
+        #expect(boostPoints.count == 32)
+        let boostMid = boostPoints[16]
+        #expect(abs((boostMid.deltaDb ?? 0) - 6.0) < 0.01)
+        #expect((boostMid.toneY ?? 0) < (boostMid.tapY ?? 0))
+
+        frame.tone.db = [Float](repeating: -46, count: bins)
+        let cutPoints = DSPToneLiveSpectrumSampler.sample(frame: frame, plot: plot, count: 32)
+        let cutMid = cutPoints[16]
+        #expect(abs((cutMid.deltaDb ?? 0) - -6.0) < 0.01)
+        #expect((cutMid.toneY ?? 0) > (cutMid.tapY ?? 0))
+
+        // Narrow high-frequency single-bin spike must be preserved by per-column peak-hold.
+        var spikeTap = [Float](repeating: -60, count: bins)
+        spikeTap[300] = -12
+        frame.tap.db = spikeTap
+        frame.tone.db = [Float](repeating: -60, count: bins)
+        let spikePoints = DSPToneLiveSpectrumSampler.sample(frame: frame, plot: plot, count: 160)
+        let minTapY = spikePoints.compactMap(\.tapY).min() ?? .infinity
+        let expectedPeakY = DSPToneLiveSpectrumSampler.y(forDbfs: -12, in: plot)
+        #expect(abs(minTapY - expectedPeakY) < 0.5)
+
+        // 96 kHz ultrasonic content (-108 dBFS up to 48 kHz) must not be trimmed off early.
+        let plot96 = DSPTonePlot(size: CGSize(width: 400, height: 156), minHz: 20, maxHz: 48_000)
+        var frame96 = SpectrumFrame.silent
+        frame96.tap = SpectrumLane(
+            db: [Float](repeating: -108, count: bins),
+            dbSecondary: [],
+            sampleRate: 96_000,
+            fftSize: 1_024
+        )
+        let points96 = DSPToneLiveSpectrumSampler.sample(frame: frame96, plot: plot96, count: 160)
+        #expect(points96.suffix(24).allSatisfy { $0.tapY != nil })
+    }
+
+    @Test func toneUndoStackCapsAtTwentyAndCoalescesDrags() {
+        var stack = DSPToneUndoStack()
+        var current = DSPToneCurve.default
+
+        for i in 1...25 {
+            var next = current
+            next.trimDb = Double(i) * 0.25
+            stack.record(previous: current, current: next, now: Double(i))
+            current = next
+        }
+        #expect(stack.undoStack.count == DSPToneUndoStack.maxDepth)
+        #expect(stack.canUndo)
+        #expect(!stack.canRedo)
+
+        var undone: [DSPToneCurve] = []
+        while let restored = stack.undo(current: current) {
+            undone.append(restored)
+            current = restored
+        }
+        #expect(undone.count == DSPToneUndoStack.maxDepth)
+        #expect(abs(current.trimDb - 5 * 0.25) < 1e-9)
+        #expect(!stack.canUndo)
+        #expect(stack.canRedo)
+
+        let redone = stack.redo(current: current)
+        #expect(redone != nil)
+        if let redone {
+            current = redone
+        }
+        #expect(abs(current.trimDb - 6 * 0.25) < 1e-9)
+
+        // Recording a new edit clears redo history.
+        var branch = current
+        branch.on.toggle()
+        stack.record(previous: current, current: branch, now: 100)
+        current = branch
+        #expect(!stack.canRedo)
+
+        // Rapid drag updates with the same coalesceKey within 0.45s collapse into one undo step.
+        let beforeDrag = current
+        for step in 1...4 {
+            var dragged = current
+            dragged.bands[0].gainDb = Double(step)
+            stack.record(
+                previous: current,
+                current: dragged,
+                coalesceKey: "band:0",
+                now: 200.0 + Double(step) * 0.1
+            )
+            current = dragged
+        }
+        let afterUndoDrag = stack.undo(current: current)
+        #expect(afterUndoDrag == beforeDrag)
+    }
+
+    @Test func abxSessionComputesExactBinomialPValuesAndBlindState() {
+        var abx = DSPABXSession()
+        let seq = [true, false, true, true, false, true, false, true, false, true]
+        var cursor = 0
+        let nextRand: () -> Bool = {
+            let v = seq[cursor % seq.count]
+            cursor += 1
+            return v
+        }
+        abx.start(totalTrials: 10, nextRandom: nextRand)
+        #expect(abx.isRunning)
+        #expect(!abx.isRevealed)
+        #expect(abx.effectiveListenIsB(for: .a) == false)
+        #expect(abx.effectiveListenIsB(for: .b) == true)
+        #expect(abx.effectiveListenIsB(for: .x) == true)
+
+        for i in 0..<10 {
+            let answer = seq[i]
+            abx.vote(guessIsB: answer, nextRandom: nextRand)
+        }
+        #expect(!abx.isRunning)
+        #expect(abx.isRevealed)
+        #expect(abx.trials.count == 10)
+        #expect(abx.correctCount == 10)
+        #expect(abs(abx.pValue - (1.0 / 1_024.0)) < 1e-6)
+
+        // 9 / 10 = (1 + 10) / 1024 = 11 / 1024
+        cursor = 0
+        abx.start(totalTrials: 10, nextRandom: nextRand)
+        for i in 0..<10 {
+            let answer = i == 0 ? !seq[i] : seq[i]
+            abx.vote(guessIsB: answer, nextRandom: nextRand)
+        }
+        #expect(abx.correctCount == 9)
+        #expect(abs(abx.pValue - (11.0 / 1_024.0)) < 1e-6)
+
+        // Early finish reveals current trials.
+        cursor = 0
+        abx.start(totalTrials: 10, nextRandom: nextRand)
+        abx.vote(guessIsB: seq[0], nextRandom: nextRand)
+        abx.revealEarly()
+        #expect(!abx.isRunning)
+        #expect(abx.isRevealed)
+        #expect(abx.trials.count == 1)
+    }
 }

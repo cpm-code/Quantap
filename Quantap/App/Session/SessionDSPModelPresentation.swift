@@ -134,7 +134,8 @@ extension SessionDSPModel {
             toneOn: session.dsp.isUpsamplingEnabled && session.dsp.dspTone.on,
             toneShaping: session.dsp.isUpsamplingEnabled && session.dspAB.isHearingToneShaping,
             toneABBypass: session.dsp.isUpsamplingEnabled && (
-                session.dspAB.dspToneABBypass || session.dspAB.dspABPEQSlot == .bypass
+                session.dspAB.dspToneABBypass
+                    || (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
             ),
             toneTrimDb: session.dsp.dspTone.trimDb,
             crossfeedCode: session.dsp.dspCrossfeed
@@ -143,13 +144,13 @@ extension SessionDSPModel {
 
     func dspHearingStory(_ snap: DSPComboSnapshot) -> QuantapDSPHearingStoryPaint {
         var facts = snap.hearingFacts()
-        if snap.enabled {
+        if snap.enabled, session.dspAB.abEffectiveListenIsB {
             switch session.dspAB.dspABEffectiveOutput {
             case Int32(quantapDSPABOutputHold):
                 facts.mode = Int32(quantapDSPHearingStoryHold)
             case Int32(quantapDSPABOutputDual):
                 facts.mode = Int32(quantapDSPHearingStoryCompare)
-                facts.abPEQOff = session.dspAB.dspABPEQSlot == .bypass ? 1 : 0
+                facts.abPEQOff = (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass) ? 1 : 0
                 facts.abFilling = (session.dspAB.dspABCompareDesigning || !session.dspAB.dspABCompareReady) ? 1 : 0
                 quantapBridgedCopyFixedCString(&facts.abName, session.dspAB.dspABCompareName)
             default:
@@ -190,6 +191,12 @@ extension SessionDSPModel {
     }
 
     func unitVolumeHearingCurve() -> DSPToneCurve? {
+        guard !session.dspAB.abArmed, session.dspAB.abEffectiveListenIsB else {
+            if let solo = session.dsp.toneSoloBandIndex {
+                return session.dsp.dspTone.soloing(band: solo)
+            }
+            return session.dsp.dspTone
+        }
         switch session.dspAB.dspABPEQSlot {
         case .preset:
             guard let id = session.dspAB.dspABPEQPresetID else { return nil }

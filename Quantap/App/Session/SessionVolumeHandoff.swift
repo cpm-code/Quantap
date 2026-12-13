@@ -253,10 +253,13 @@ extension SessionVolumeController {
     }
 
     func unitVolumeDACBumpDecision() -> UnitVolumeDACBump.Decision {
-        UnitVolumeDACBump.decision(
+        let hearing = session.dspAB.abArmed
+            ? (session.dsp.dspTone.isShaping && !session.dspAB.dspToneABBypass)
+            : session.dspAB.isHearingToneShaping
+        return UnitVolumeDACBump.decision(
             enabled: session.volume.unitVolumeDACBumpEnabled,
             dspOn: session.dsp.isUpsamplingEnabled,
-            hearing: session.dspAB.isHearingToneShaping,
+            hearing: hearing,
             levelDb: session.volume.unitVolumeDACBumpEnabled ? session.dsp.cachedUnitVolumeLevelDb() : 0,
             currentDb: Double(HALDeviceVolume.decibels(scalar: cappedOutputVolume, range: volumeDecibelRange)),
             ceilingDb: Double(unitVolumeCeilingDb())
@@ -278,7 +281,11 @@ extension SessionVolumeController {
 
     func unitVolumePEQLowersDb() -> Double {
         guard session.volume.unitVolumeDACBumpEnabled else { return 0 }
-        let hearing = session.dsp.isUpsamplingEnabled && session.dspAB.isHearingToneShaping
+        let hearing = session.dsp.isUpsamplingEnabled && (
+            session.dspAB.abArmed
+                ? (session.dsp.dspTone.isShaping && !session.dspAB.dspToneABBypass)
+                : session.dspAB.isHearingToneShaping
+        )
         return UnitVolumeDACBump.peqLowersDb(levelDb: hearing ? session.dsp.cachedUnitVolumeLevelDb() : 0)
     }
 

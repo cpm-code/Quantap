@@ -32,7 +32,10 @@ struct FIRFanout {
     std::atomic<int> stop{0};
     std::atomic<int> claimed{0};
     FIRLane lane[kFIRLanes]{};
-    alignas(kQuantapCacheLineBytes) std::atomic<int> posted[kFIRLanes]{};
+    struct alignas(kQuantapCacheLineBytes) PaddedFlag {
+        std::atomic<int> v{0};
+    };
+    PaddedFlag posted[kFIRLanes]{};
 };
 
 std::atomic<FIRFanout*> held{nullptr};
@@ -57,7 +60,7 @@ void* firWorker(void* arg) {
         if (self->stop.load(std::memory_order_acquire) != 0) return nullptr;
         quantap_prefer_path_worker_refresh(&appliedPri);
         int lane = id + 1;
-        if (self->posted[lane].exchange(0, std::memory_order_acquire) != 0) {
+        if (self->posted[lane].v.exchange(0, std::memory_order_acquire) != 0) {
             firRunLane(self->lane[lane]);
             if (self->live.fetch_sub(1, std::memory_order_acq_rel) == 1) {
                 self->done.signal();
@@ -113,7 +116,7 @@ void firPublishRun(FIRFanout* fan, const FIRLane* lanes, int n) {
     fan->live.store(posted, std::memory_order_release);
     for (int i = 0; i < workers; i++) {
         if (fan->threadLive[i].load(std::memory_order_acquire) != 0) {
-            fan->posted[i + 1].store(1, std::memory_order_release);
+            fan->posted[i + 1].v.store(1, std::memory_order_release);
             fan->go[i].signal();
         } else {
             firRunLane(fan->lane[i + 1]);
@@ -122,7 +125,7 @@ void firPublishRun(FIRFanout* fan, const FIRLane* lanes, int n) {
     firRunLane(fan->lane[0]);
     if (posted > 0) fan->done.wait();
     for (int i = 1; i <= workers; i++) {
-        fan->posted[i].store(0, std::memory_order_release);
+        fan->posted[i].v.store(0, std::memory_order_release);
     }
     fan->claimed.store(0, std::memory_order_release);
 }

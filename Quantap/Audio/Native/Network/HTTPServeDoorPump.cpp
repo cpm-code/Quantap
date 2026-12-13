@@ -157,43 +157,41 @@ void pcmHTTPPump(void* context) {
         schedulePump(server, conn, decision.delaySeconds, std::move(job));
         return;
     }
+    constexpr size_t kChunkHeadroom = 32;
     const int want = decision.wantBytes;
     const int armed = quantap_http_pump_scratch_arm_bytes(contentBpf);
     const int need = armed > 0 && want > armed ? armed : want;
-    const int cap = quantap_http_pump_scratch_cap(static_cast<int>(server->scratch.size()), need);
-    if (cap > static_cast<int>(server->scratch.size())) server->scratch.resize(static_cast<size_t>(cap));
+    const int curPayload = static_cast<int>(server->scratch.size() > kChunkHeadroom + 2
+                                                ? server->scratch.size() - kChunkHeadroom - 2
+                                                : 0);
+    const int cap = quantap_http_pump_scratch_cap(curPayload, need);
+    if (cap > curPayload) server->scratch.resize(kChunkHeadroom + static_cast<size_t>(cap) + 2);
+    uint8_t* payload = server->scratch.data() + kChunkHeadroom;
     int got = 0;
     if (server->ring.readFn != nullptr && need > 0) {
-        got = server->ring.readFn(server->scratch.data(), need, contentBpf, ringBpf, server->ring.ctx);
+        got = server->ring.readFn(payload, need, contentBpf, ringBpf, server->ring.ctx);
     }
     if (got <= 0) {
         schedulePump(server, conn, quantap_http_pump_idle_delay_seconds(now - server->lastChunkAt.load(std::memory_order_acquire)), std::move(job));
         return;
     }
     server->lastChunkAt.store(now, std::memory_order_release);
-    const int sendN = quantap_http_pump_scratch_send_bytes(static_cast<int>(server->scratch.size()), got);
+    const int sendN = quantap_http_pump_scratch_send_bytes(cap, got);
     server->sendBudgetBytes += sendN;
     server->bytesSent.store(quantap_http_stream_advance_bytes_sent(server->bytesSent.load(std::memory_order_acquire), sendN), std::memory_order_release);
     if (server->chunked != 0 && sendN > 0) {
         char chdr[32];
         const int cn = quantap_http_chunk_header_write(chdr, sizeof(chdr), sendN);
-        if (cn > 0) {
-            server->chunkScratch.clear();
-            server->chunkScratch.reserve(static_cast<size_t>(cn) + static_cast<size_t>(sendN) + 2);
-            for (int i = 0; i < cn; ++i) server->chunkScratch.push_back(static_cast<uint8_t>(chdr[i]));
-            server->chunkScratch.insert(server->chunkScratch.end(), server->scratch.data(), server->scratch.data() + sendN);
-            server->chunkScratch.push_back('\r');
-            server->chunkScratch.push_back('\n');
-            quantap_http_tcp_connection_send(
-                conn,
-                server->chunkScratch.data(),
-                static_cast<int>(server->chunkScratch.size()),
-                pcmHTTPOnSend,
-                job.release());
+        if (cn > 0 && static_cast<size_t>(cn) <= kChunkHeadroom) {
+            uint8_t* start = payload - cn;
+            std::memcpy(start, chdr, static_cast<size_t>(cn));
+            payload[sendN] = '\r';
+            payload[sendN + 1] = '\n';
+            quantap_http_tcp_connection_send(conn, start, cn + sendN + 2, pcmHTTPOnSend, job.release());
             return;
         }
     }
-    quantap_http_tcp_connection_send(conn, server->scratch.data(), sendN, pcmHTTPOnSend, job.release());
+    quantap_http_tcp_connection_send(conn, payload, sendN, pcmHTTPOnSend, job.release());
 }
 
 void schedulePump(
@@ -208,8 +206,12 @@ void schedulePump(
     job->conn = conn;
     job->generation = server->generation;
     job->bytes = 0;
+    if (delay <= 0.0) {
+        dispatch_async_f(server->queue, job.release(), pcmHTTPPump);
+        return;
+    }
     const dispatch_time_t when =
-        dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(std::max(0.0, delay) * 1e9));
+        dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(delay * 1e9));
     dispatch_after_f(when, server->queue, job.release(), pcmHTTPPump);
 }
 

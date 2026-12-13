@@ -120,11 +120,9 @@ enum {
 
 /// Returns `quantapDACIntegerRetry*` bits. `ringRate` 0 = unknown.
 int quantap_dac_auhal_integer_retry_plan(
-    int declined,
     int haveInteger,
     int clockMatched,
     int clientRateMatched,
-    double declineRateHz,
     double currentRateHz,
     int phase,
     double phaseTargetHz,

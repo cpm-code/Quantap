@@ -231,7 +231,6 @@ void testLookBackLocks16And24AtEveryRate() {
 void testCleanWithoutDepthThenOffStepsAtAllowanceEveryRate() {
     resetHarness();
     for (double hz : kWalkRates) {
-        const int wait = huntWait(hz);
         const int need = cleanNeed(hz);
         GridHuntScope hunt;
         if (!hunt) {

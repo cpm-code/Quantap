@@ -156,7 +156,7 @@ enum SpectrumPlotClock {
 
     static func scheduleAfterMeterCommit() {
         scheduleAfterPresent(pendingMeterVsyncSchedule)
-        pendingMeterVsyncSchedule = []
+        pendingMeterVsyncSchedule.removeAll(keepingCapacity: true)
     }
 
     private static func present(
@@ -192,7 +192,12 @@ enum SpectrumPlotClock {
             }
         } else {
             lastPresentHop = syncedHop
-            pendingMeterVsyncSchedule = firstVisible != nil ? plots.filter(\.shouldPaint) : []
+            pendingMeterVsyncSchedule.removeAll(keepingCapacity: true)
+            if firstVisible != nil {
+                for plot in plots where plot.shouldPaint {
+                    pendingMeterVsyncSchedule.append(plot)
+                }
+            }
         }
     }
 

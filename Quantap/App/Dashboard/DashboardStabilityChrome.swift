@@ -226,6 +226,7 @@ enum DisplayPaintRateStore {
             AppSettingsStore.defaults.set(Int(newValue.rawValue), forKey: defaultsKey)
             LiveMeterClock.updateRunning()
             SpectrumPlotClock.updateRunning()
+            DSPToneLiveSpectrumClock.updateRunning()
         }
     }
 }

@@ -239,13 +239,15 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
         out->inputSeconds = static_cast<double>(avail) / bytesPerSecond;
         out->inputCapSeconds = static_cast<double>(capBytes) / bytesPerSecond;
     }
-    static uint64_t s_lastTap = 0;
-    static uint64_t s_lastLogNs = 0;
-    if (out->tapFrames > 0 && (s_lastTap == 0 || out->tapFrames >= s_lastTap + 220500)) {
+    static std::atomic<uint64_t> s_lastTap{0};
+    static std::atomic<uint64_t> s_lastLogNs{0};
+    const uint64_t lastTap = s_lastTap.load(std::memory_order_relaxed);
+    if (out->tapFrames > 0 && (lastTap == 0 || out->tapFrames >= lastTap + 220500)) {
         const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        if (s_lastLogNs == 0 || now - s_lastLogNs > 2'000'000'000ULL) {
-            s_lastLogNs = now;
-            s_lastTap = out->tapFrames;
+        const uint64_t lastLogNs = s_lastLogNs.load(std::memory_order_relaxed);
+        if (lastLogNs == 0 || now - lastLogNs > 2'000'000'000ULL) {
+            s_lastLogNs.store(now, std::memory_order_relaxed);
+            s_lastTap.store(out->tapFrames, std::memory_order_relaxed);
             quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDSP,
                                     "play dsp-chrome tapFrames=%llu compareFrames=%llu tone=%.3f "
                                     "hold=%d compare=%d ready=%d live=%d blocks=%llu",

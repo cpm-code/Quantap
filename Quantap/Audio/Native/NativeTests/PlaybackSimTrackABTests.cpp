@@ -87,6 +87,7 @@ void testABHoldThenCompareStillPlays() {
     w.act("ab-compare", [](quantap::sourcesink::Slot& s) {
         s.dspLive.abOutput = quantapDSPABOutputDual;
         s.dspLive.abKind = quantapDSPABKindPEQOff;
+        s.dspLive.abListenLane = 2;
         quantap::sourcesink::halApplyAB(&s);
     });
     QUANTAP_NATIVE_EXPECT(w.slot().hal.dspCompareGraph != nullptr);

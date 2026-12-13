@@ -250,7 +250,9 @@ static void processPlanar(
     t1 = nanos ? monoNs() : 0;
     const uint64_t limitNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
-    dspBlockPack(b, packed, peakL, peakR);
+    if (packed != nullptr) {
+        dspBlockPack(b, packed, peakL, peakR);
+    }
     if (nanos) {
         nanos->widen = widenNs;
         nanos->peq = peqNs;
@@ -266,7 +268,7 @@ void quantap_dsp_block_process(
     int grid, int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR) {
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;
-    if (b == nullptr || src == nullptr || packed == nullptr) return;
+    if (b == nullptr || src == nullptr) return;
     uint64_t t0 = monoNs();
     double abTarget = toneABBypass ? 1 : 0;
     if (!b->toneABPrimed) {
@@ -282,7 +284,7 @@ void quantap_dsp_block_process_words(
     int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR) {
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;
-    if (b == nullptr || src == nullptr || packed == nullptr) return;
+    if (b == nullptr || src == nullptr) return;
     uint64_t t0 = monoNs();
     double abTarget = toneABBypass ? 1 : 0;
     if (!b->toneABPrimed) {

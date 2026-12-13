@@ -11,23 +11,19 @@ template <typename Sample>
 struct FrameDelay {
     int cap = 0;
     int w = 0;
-    int filled = 0;
     std::vector<Sample> storage;
     void reset(int delayFrames, int blockFrames) {
         cap = std::max(delayFrames, 0) + std::max(blockFrames, 1);
         storage.assign((size_t)cap * 2, Sample{});
         w = 0;
-        filled = 0;
     }
     void clear() {
         w = 0;
-        filled = 0;
         std::fill(storage.begin(), storage.end(), Sample{});
     }
     void swapFrom(FrameDelay& o) {
         std::swap(cap, o.cap);
         std::swap(w, o.w);
-        std::swap(filled, o.filled);
         storage.swap(o.storage);
     }
     void push(const Sample* src, int frames) {
@@ -42,7 +38,6 @@ struct FrameDelay {
             p += chunk * 2;
             remaining -= chunk;
         }
-        filled = std::min(cap, filled + frames);
     }
     void read(Sample* dest, int frames, int delayFrames) {
         int n = std::max(frames, 0);
@@ -67,12 +62,67 @@ struct FrameDelay {
 using FloatDelay = FrameDelay<float>;
 using WordDelay = FrameDelay<int32_t>;
 
+struct PlanarDoubleDelay {
+    int cap = 0;
+    int w = 0;
+    std::vector<double> storageL;
+    std::vector<double> storageR;
+    void reset(int delayFrames, int blockOutFrames) {
+        cap = std::max(delayFrames, 0) + std::max(blockOutFrames, 1);
+        storageL.assign((size_t)cap, 0.0);
+        storageR.assign((size_t)cap, 0.0);
+        w = 0;
+    }
+    void clear() {
+        w = 0;
+        std::fill(storageL.begin(), storageL.end(), 0.0);
+        std::fill(storageR.begin(), storageR.end(), 0.0);
+    }
+    void swapFrom(PlanarDoubleDelay& o) {
+        std::swap(cap, o.cap);
+        std::swap(w, o.w);
+        storageL.swap(o.storageL);
+        storageR.swap(o.storageR);
+    }
+    void push(const double* srcL, const double* srcR, int frames) QUANTAP_RT {
+        if (cap <= 0 || frames <= 0 || srcL == nullptr || srcR == nullptr) return;
+        int remaining = frames;
+        int offset = 0;
+        while (remaining > 0) {
+            int chunk = std::min(remaining, cap - w);
+            memcpy(storageL.data() + w, srcL + offset, (size_t)chunk * sizeof(double));
+            memcpy(storageR.data() + w, srcR + offset, (size_t)chunk * sizeof(double));
+            w += chunk;
+            if (w >= cap) w = 0;
+            offset += chunk;
+            remaining -= chunk;
+        }
+    }
+    void read(double* destL, double* destR, int frames, int delayFrames) QUANTAP_RT {
+        int n = std::max(frames, 0);
+        if (n <= 0 || destL == nullptr || destR == nullptr) return;
+        int usable = std::min(std::max(delayFrames, 0), std::max(cap - n, 0));
+        int readAt = w - usable - n;
+        while (readAt < 0) readAt += cap;
+        int remaining = n;
+        int offset = 0;
+        while (remaining > 0) {
+            int chunk = std::min(remaining, cap - readAt);
+            memcpy(destL + offset, storageL.data() + readAt, (size_t)chunk * sizeof(double));
+            memcpy(destR + offset, storageR.data() + readAt, (size_t)chunk * sizeof(double));
+            readAt += chunk;
+            if (readAt >= cap) readAt = 0;
+            offset += chunk;
+            remaining -= chunk;
+        }
+    }
+};
+
 struct LaneDither : quantap::HPTPDF {
     constexpr LaneDither() : HPTPDF(QUANTAP_DSP_LANE_DITHER_SEED) {}
 };
 
 struct ChromeSlot {
-    std::atomic<int> state{0};
     std::vector<double> outL, outR;
     std::vector<float> tone;
     std::vector<float> hold;
@@ -101,6 +151,7 @@ struct QuantapDSPRun {
     std::atomic<int> toneAB{0};
     std::atomic<int> solo{0};
     std::atomic<int> crossfeed{0};
+    std::atomic<int> compareCrossfeed{-1};
     std::atomic<int> dither{0};
     std::atomic<int> outputBits{24};
     std::atomic<uint64_t> ceilingBits{0};
@@ -130,7 +181,7 @@ struct QuantapDSPRun {
     std::atomic<int> meterWindowsLive{0};
     std::atomic<float> meterHoldL{0};
     std::atomic<float> meterHoldR{0};
-    std::atomic<uint64_t> tapFrames{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> tapFrames{0};
     std::atomic<uint64_t> diagBlocks{0};
     std::atomic<uint64_t> diagEgressBytes{0};
     std::atomic<uint64_t> diagEgressGated{0};
@@ -150,7 +201,9 @@ struct QuantapDSPRun {
     std::atomic<int> compareWaiters{0};
     /// ABA guard so a new block allocated at a retired block's address still triggers reset.
     std::atomic<uint32_t> compareEpoch{0};
-    std::atomic<int> comparePad{0};
+    std::atomic<int> comparePadA{0};
+    std::atomic<int> comparePadB{0};
+    std::atomic<double> compareGainB{1.0};
     std::atomic<int> compareNeed{0};
     std::atomic<int> compareBypass{0};
     std::atomic<LockFreePCMRingBuffer*> ingressRing{nullptr};
@@ -172,7 +225,7 @@ struct QuantapDSPRun {
     /// 1 while a spectrum feed is armed. Snapshots are not copied otherwise.
     std::atomic<int> chromeWanted{0};
     /// 1 while the worker is about to wait for ingress. The pack thread signals then.
-    std::atomic<int> asleep{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> asleep{0};
     /// Compare (B) blocks queue like A's, so the Analyser sees every B block.
     ChromeSlot compareSlots[kChromeSlots];
     alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> compareWrite{0};
@@ -183,7 +236,8 @@ struct QuantapDSPRun {
     RateBundle* heldRate = nullptr;
     RTMailbox<FloatDelay> tapDelayBox;
     RTMailbox<FloatDelay> dryDelayBox;
-    RTMailbox<WordDelay> compareDelayBox;
+    RTMailbox<PlanarDoubleDelay> egressDelayABox;
+    RTMailbox<PlanarDoubleDelay> egressDelayBBox;
     QuantapToneEQ* attachedTone = nullptr;
     int lane = 0;
     int lanePrimed = 0;
@@ -192,7 +246,9 @@ struct QuantapDSPRun {
     FloatDelay tapDelay;
     /// Pre-PEQ TAP delayed like `tapDelay` (the Analyser's original Source).
     FloatDelay dryDelay;
-    WordDelay compareDelay;
+    PlanarDoubleDelay egressDelayA;
+    int egressDelayAFill = 0;
+    PlanarDoubleDelay egressDelayB;
     std::atomic<int> holdDelay{0};
     uint64_t seenCeiling = 0;
     uint64_t compareFrames = 0;

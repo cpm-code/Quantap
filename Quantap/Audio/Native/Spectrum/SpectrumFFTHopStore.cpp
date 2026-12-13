@@ -113,18 +113,14 @@ int quantap_spectrum_paint_flat_magnitude_db(
     if (!(sampleRate >= quantap_pcm_min_rate())) {
         return 0;
     }
-    QuantapSpectrumTrio trio{};
-    quantap_spectrum_trio_create(&trio);
-    if (trio.fft == nullptr) {
+    QuantapSpectrumFFTKernel* kernel = quantap_spectrum_fft_create();
+    if (kernel == nullptr) {
         return 0;
     }
-    for (int i = 0; i < binCount; ++i) {
-        outDb[i] = static_cast<float>(floorDb);
-    }
     quantap_spectrum_fft_kernel_prepare_paint(
-        trio.fft, binCount, sampleRate, fftSize, 0.0, slopeDbPerOctave);
-    quantap_spectrum_fft_kernel_paint_db(trio.fft, magnitude, binCount, floorDb, outDb);
-    quantap_spectrum_trio_destroy(&trio);
+        kernel, binCount, sampleRate, fftSize, 0.0, slopeDbPerOctave);
+    quantap_spectrum_fft_kernel_paint_db(kernel, magnitude, binCount, floorDb, outDb);
+    quantap_spectrum_fft_kernel_destroy(kernel);
     return binCount;
 }
 

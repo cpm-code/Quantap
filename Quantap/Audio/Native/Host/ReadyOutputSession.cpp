@@ -218,7 +218,7 @@ int32_t quantap_ready_output_session_step(QuantapReadyOutputSession* session) {
     return quantap::readyOutput::step(session);
 }
 
-int quantap_ready_play_op(void* ctx, QuantapReadyOutputSession* session, int32_t op) {
+int quantap_ready_play_op(void*, QuantapReadyOutputSession* session, int32_t op) {
     if (session == nullptr) return 0;
     QuantapSessionExecutionPlayBindings path{};
     quantap_play_path_copy(&path);

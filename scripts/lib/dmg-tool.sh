@@ -29,23 +29,14 @@ dmg_attach() {
   local dmg="$1"
   local mount="$2"
   local readonly="${3:-0}"
+  # diskutil image attach --mountPoint ignores custom mount points for APFS DMGs on macOS 27.
   for _ in 1 2 3 4 5; do
-    if dmg_supports_diskutil_image; then
-      local args=(image attach --nobrowse --mountPoint "$mount")
-      if [[ "$readonly" -eq 1 ]]; then
-        args+=(--readOnly)
-      fi
-      if /usr/sbin/diskutil "${args[@]}" "$dmg" >/dev/null; then
-        return 0
-      fi
-    else
-      local args=(attach -nobrowse -noverify -noautoopen -mountpoint "$mount")
-      if [[ "$readonly" -eq 1 ]]; then
-        args+=(-readonly)
-      fi
-      if /usr/bin/hdiutil "${args[@]}" "$dmg" >/dev/null; then
-        return 0
-      fi
+    local args=(attach -nobrowse -noverify -noautoopen -mountpoint "$mount")
+    if [[ "$readonly" -eq 1 ]]; then
+      args+=(-readonly)
+    fi
+    if /usr/bin/hdiutil "${args[@]}" "$dmg" >/dev/null 2>&1; then
+      return 0
     fi
     sleep 0.2
   done

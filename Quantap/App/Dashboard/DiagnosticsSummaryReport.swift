@@ -165,21 +165,127 @@ enum TapProbeFileStatus {
 }
 
 enum DiagnosticsSummaryReport {
+    private static let noisyProbeMarkers = [
+        "spectrum present stall",
+        "meter-clock vsync-wait",
+        "grid-hunt skip-play",
+    ]
+
+    private static func captureStateLabel(_ state: CaptureState) -> String {
+        switch state {
+        case .idle:
+            "idle"
+        case .running(let fmt):
+            "running(\(fmt.shortLabel))"
+        case .switching(let from, let to):
+            "switching(\(from.shortLabel)->\(to.shortLabel))"
+        case .failed(let message):
+            "failed(\(TapProbeFileStatus.redactHomePath(message)))"
+        }
+    }
+
+    static func deduplicatedEventLines(_ events: [SessionEvent], limit: Int = 25) -> [String] {
+        guard !events.isEmpty, limit > 0 else { return [] }
+        var out: [String] = []
+        var idx = 0
+        while idx < events.count, out.count < limit {
+            let head = events[idx]
+            let clean = TapProbeFileStatus.redactHomePath(head.message)
+            var count = 1
+            while idx + count < events.count {
+                let next = events[idx + count]
+                guard next.kind == head.kind,
+                      TapProbeFileStatus.redactHomePath(next.message) == clean
+                else { break }
+                count += 1
+            }
+            let stamp = HALHealth.formatTime(head.date)
+            let suffix = count > 1 ? " (×\(count))" : ""
+            out.append("[\(stamp)] [\(head.kind.shortBadge)] \(clean)\(suffix)")
+            idx += count
+        }
+        return out
+    }
+
+    private static func probeLineBody(_ line: String) -> String {
+        guard let space = line.firstIndex(of: " "),
+              line[..<space].hasSuffix("Z")
+        else { return line }
+        return String(line[line.index(after: space)...])
+    }
+
+    static func probeLogTail(atPath path: String, maxBytes: Int = 32_768, maxLines: Int = 25) -> [String] {
+        guard !path.isEmpty, maxBytes > 0, maxLines > 0,
+              let handle = FileHandle(forReadingAtPath: path)
+        else { return [] }
+        defer { try? handle.close() }
+        let fileSize = (try? handle.seekToEnd()) ?? 0
+        guard fileSize > 0 else { return [] }
+        let start = fileSize > UInt64(maxBytes) ? fileSize - UInt64(maxBytes) : 0
+        try? handle.seek(toOffset: start)
+        let data = (try? handle.readToEnd()) ?? Data()
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else { return [] }
+        var rawLines = text.split(whereSeparator: \.isNewline).map(String.init)
+        if start > 0, !rawLines.isEmpty {
+            rawLines.removeFirst()
+        }
+        var filtered: [String] = []
+        filtered.reserveCapacity(rawLines.count)
+        for line in rawLines {
+            if noisyProbeMarkers.contains(where: { line.contains($0) }) { continue }
+            filtered.append(TapProbeFileStatus.redactHomePath(line))
+        }
+        var collapsed: [String] = []
+        var idx = 0
+        while idx < filtered.count {
+            let line = filtered[idx]
+            let body = probeLineBody(line)
+            var count = 1
+            while idx + count < filtered.count, probeLineBody(filtered[idx + count]) == body {
+                count += 1
+            }
+            let newest = filtered[idx + count - 1]
+            collapsed.append(count > 1 ? "\(newest) (×\(count))" : newest)
+            idx += count
+        }
+        return collapsed.count > maxLines ? Array(collapsed.suffix(maxLines)) : collapsed
+    }
+
     @MainActor
     static func build(session: StreamSession) -> String {
         var lines: [String] = []
         lines.append("Quantap Diagnostics Summary")
+        let appVersion = QuantapVersion.current()?.markedVersion ?? "dev"
+        let macOS = ProcessInfo.processInfo.operatingSystemVersionString
+        lines.append("Version: Quantap \(appVersion) · macOS \(macOS)")
         lines.append("Status: \(TapProbeFileStatus.redactHomePath(session.captureModel.status))")
         let srcLabel = session.inputFormat?.shortLabel ?? "—"
         lines.append("State: \(session.isStreaming ? "Streaming" : "Idle") · Source \(srcLabel) → Pipe \(session.format.shortLabel)")
+        let t = session.telemetry
+        let lb = session.devices.loopbackDeviceName.isEmpty ? "none" : session.devices.loopbackDeviceName
+        let cadMeas = Int(t.tapCadenceMeasuredHz.rounded())
+        let cadExp = Int(t.tapCadenceExpectedHz.rounded())
+        let s2sLive = session.output.sourceToSinkLive ? 1 : 0
+        let deadline = session.output.sourceToSinkDeadline() != nil ? 1 : 0
+        lines.append(
+            "Tap: \(captureStateLabel(session.captureModel.captureState)) · hunt=\(session.gridHuntState) · loopback=\(lb) · noData=\(t.tapNoData ? 1 : 0) · zero=\(t.tapZeroData ? 1 : 0) · silent=\(t.tapSilent ? 1 : 0) · cadenceLost=\(t.tapCadenceLost ? 1 : 0) · cadence=\(cadMeas)/\(cadExp) Hz · ioproc=\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget) · sweeps=\(t.tapHuntSweeps) · s2sLive=\(s2sLive) · deadline=\(deadline)"
+        )
+        let snap = session.music.lastMusicPlaybackSnapshot
+        let musicVol = snap?.soundVolume.map { "\($0)%" } ?? "unverified"
+        let musicEQ = snap?.eqEnabled.map { $0 ? "on" : "off" } ?? "unverified"
+        let musicConflicts = session.music.musicPlaybackConflicts.map(\.key)
+        let conflictText = musicConflicts.isEmpty ? "none" : musicConflicts.joined(separator: ",")
+        lines.append(
+            "Music: vol=\(musicVol) · eq=\(musicEQ) · verified=\(snap?.controlsVerified == true ? 1 : 0) · conflicts=\(conflictText)"
+        )
         lines.append(
             "Output: \(session.devices.monitorOutputName) · \(session.devices.dacHALClientKind.isInteger ? "Integer AUHAL" : "Float32 AUHAL") · \(session.volume.usesHardwareVolume ? "USB hardware volume" : "Software volume") · \(session.devices.dacExclusive ? "Exclusive" : "Shared")"
         )
         lines.append(
-            "DSP: \(session.telemetry.dspHealth.loadLabel) · Capture: \(session.telemetry.halHealth.loadLabel) · Health: \(session.telemetry.halHealth.healthSummaryLabel)"
+            "DSP: \(t.dspHealth.loadLabel) · Capture: \(t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
         )
-        if session.telemetry.pipelineLatencyMs > 0 {
-            lines.append(String(format: "Measured delay: %.0f ms", session.telemetry.pipelineLatencyMs))
+        if t.pipelineLatencyMs > 0 {
+            lines.append(String(format: "Measured delay: %.0f ms", t.pipelineLatencyMs))
         }
         let timing = TimingGridView.copyText().trimmingCharacters(in: .whitespacesAndNewlines)
         if !timing.isEmpty {
@@ -187,18 +293,23 @@ enum DiagnosticsSummaryReport {
             lines.append("--- Timing ---")
             lines.append(timing)
         }
-        if !session.diagnostics.events.isEmpty {
+        let eventLines = deduplicatedEventLines(session.diagnostics.events)
+        if !eventLines.isEmpty {
             lines.append("")
             lines.append("--- Recent Events ---")
-            for event in session.diagnostics.events.prefix(15) {
-                let stamp = HALHealth.formatTime(event.date)
-                let clean = TapProbeFileStatus.redactHomePath(event.message)
-                lines.append("[\(stamp)] [\(event.kind.shortBadge)] \(clean)")
+            lines.append(contentsOf: eventLines)
+        }
+        if !session.isPreview, !t.tapProbeLogPath.isEmpty {
+            let tail = probeLogTail(atPath: t.tapProbeLogPath)
+            if !tail.isEmpty {
+                lines.append("")
+                lines.append("--- Probe Log Tail ---")
+                lines.append(contentsOf: tail)
             }
         }
-        if !session.telemetry.tapProbeLogPath.isEmpty {
-            let cleanPath = TapProbeFileStatus.redactHomePath(session.telemetry.tapProbeLogPath)
-            let size = TapProbeFileStatus.sizeLabel(bytes: TapProbeFileStatus.liveSizeBytes(atPath: session.telemetry.tapProbeLogPath))
+        if !t.tapProbeLogPath.isEmpty {
+            let cleanPath = TapProbeFileStatus.redactHomePath(t.tapProbeLogPath)
+            let size = TapProbeFileStatus.sizeLabel(bytes: TapProbeFileStatus.liveSizeBytes(atPath: t.tapProbeLogPath))
             lines.append("")
             lines.append("Probe log: \(cleanPath) (\(size))")
         }

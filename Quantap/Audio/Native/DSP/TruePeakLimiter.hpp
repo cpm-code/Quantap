@@ -112,7 +112,7 @@ class TruePeakLimiter {
     /// Memoized `releaseCoeff` (mix pins at 0 or 1 for long grid runs).
     double releaseCoeffFor(double mix);
     /// Sliding-min + `kBoxes` running averages + attack/release over `[t-n, t]`.
-    void envelopeGains(double* gain, int nOS, double brick);
+    double envelopeGains(double* gain, int nOS, double brick);
 
     bool mEnabled = true;
     bool mPrepared = false;

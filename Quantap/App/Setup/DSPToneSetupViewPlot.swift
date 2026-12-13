@@ -202,23 +202,14 @@ enum PlotLineCanvas {
             dashOff: dashOff
         )
         guard !runs.isEmpty else { return }
-        let dashed = dashOn > 0 && dashOff > 0
-        if dashed {
-            for run in runs {
-                var path = Path()
-                path.move(to: CGPoint(x: run.x0, y: run.y0))
-                path.addLine(to: CGPoint(x: run.x1, y: run.y1))
-                context.stroke(path, with: .color(color), lineWidth: width)
-            }
-            return
-        }
         var path = Path()
         var open = false
         var last = CGPoint.zero
+        let dashed = dashOn > 0 && dashOff > 0
         for run in runs {
             let start = CGPoint(x: run.x0, y: run.y0)
             let end = CGPoint(x: run.x1, y: run.y1)
-            if !open || hypot(start.x - last.x, start.y - last.y) > 0.01 {
+            if dashed || !open || hypot(start.x - last.x, start.y - last.y) > 0.01 {
                 path.move(to: start)
             }
             path.addLine(to: end)
@@ -238,29 +229,29 @@ extension PlotLineCanvas {
         quantap_dsp_tone_plot_max_db()
     }
 
-    static var tonePlotMajorHz: [Double] {
+    static let tonePlotMajorHz: [Double] = {
         var out = [Double](repeating: 0, count: 4)
         let n = out.withUnsafeMutableBufferPointer { ptr in
             quantap_dsp_tone_plot_major_hz(ptr.baseAddress, Int32(ptr.count))
         }
         return Array(out.prefix(Int(n)))
-    }
+    }()
 
-    static var tonePlotMinorHz: [Double] {
+    static let tonePlotMinorHz: [Double] = {
         var out = [Double](repeating: 0, count: 8)
         let n = out.withUnsafeMutableBufferPointer { ptr in
             quantap_dsp_tone_plot_minor_hz(ptr.baseAddress, Int32(ptr.count))
         }
         return Array(out.prefix(Int(n)))
-    }
+    }()
 
-    static var tonePlotDbTicks: [Double] {
+    static let tonePlotDbTicks: [Double] = {
         var out = [Double](repeating: 0, count: 8)
         let n = out.withUnsafeMutableBufferPointer { ptr in
             quantap_dsp_tone_plot_db_ticks(ptr.baseAddress, Int32(ptr.count))
         }
         return Array(out.prefix(Int(n)))
-    }
+    }()
 
     static func hz(atFraction t: Double, minHz: Double, maxHz: Double) -> Double {
         quantap_dsp_tone_plot_hz_at_fraction(t, minHz, maxHz)

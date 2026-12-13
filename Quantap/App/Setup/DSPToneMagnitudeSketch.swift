@@ -9,9 +9,13 @@ struct DSPToneMagnitudeSketch: View {
     var abBypass: Bool = false
     /// Ghost overlay (e.g. last OPRA / preset) under Live.
     var ghostCurve: DSPToneCurve?
+    var spectrumStore: SpectrumStore?
+    var showLiveSpectrum: Bool = false
+    var liveSpectrumOpacity: Double = 0.55
     var onSelectBand: (Int) -> Void
     var onDragBand: ((Int, DSPToneBand) -> Void)?
 
+    @Environment(\.dashboardPanelExpanded) private var panelExpanded
     @State private var dragIndex: Int? = nil
     @State private var dragStartQ: Double? = nil
 
@@ -81,8 +85,20 @@ struct DSPToneMagnitudeSketch: View {
             )
         }
         .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(nsColor: .controlBackgroundColor))
+            ZStack {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                if let spectrumStore, showLiveSpectrum {
+                    DSPToneLiveSpectrumView(
+                        store: spectrumStore,
+                        nyquist: nyquist,
+                        active: showLiveSpectrum && panelExpanded,
+                        opacity: liveSpectrumOpacity
+                    )
+                    .allowsHitTesting(false)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
         )
         .infoHover(magnitudeHelp.text, title: magnitudeHelp.title)
         .accessibilityLabel(magnitudeHelp.title)
@@ -134,6 +150,19 @@ struct DSPToneMagnitudeSketch: View {
             color: Color.secondary.opacity(0.50),
             width: 1
         )
+
+        if maxHz > 20_000 {
+            let x20k = plot.x(forHz: 20_000)
+            PlotLineCanvas.stroke(
+                &context,
+                from: CGPoint(x: x20k, y: plot.topPad),
+                to: CGPoint(x: x20k, y: plot.topPad + plot.plotH),
+                color: Color.secondary.opacity(0.32),
+                width: 1,
+                dashOn: 3,
+                dashOff: 3
+            )
+        }
 
         let nx = plot.x(forHz: nyquist)
         PlotLineCanvas.stroke(
@@ -286,11 +315,13 @@ struct DSPToneMagnitudeSketch: View {
             (100, "100"),
             (1_000, "1k"),
             (10_000, "10k"),
+            (20_000, "20k"),
         ]
         for (f, label) in ticks where f <= maxHz {
+            let tx = min(plot.x(forHz: f), plot.leftPad + plot.plotW - 10)
             context.draw(
                 Text(label).font(.caption2).foregroundColor(.secondary),
-                at: CGPoint(x: plot.x(forHz: f), y: size.height - 6),
+                at: CGPoint(x: tx, y: size.height - 6),
                 anchor: .bottom
             )
         }

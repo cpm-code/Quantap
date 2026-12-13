@@ -4,6 +4,7 @@
 #include "QuantapAtomic.h"
 #include "QuantapNow.h"
 #include "HALPressureDoor.h"
+#include "RTHandoff.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -158,7 +159,7 @@ struct QuantapTimingAcc {
     int armed = 0;
     uint32_t seenSessReset = 0;
 
-    alignas(128) std::atomic<uint32_t> seq{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> seq{0};
     std::atomic<uint32_t> sessResetEpoch{0};
     std::atomic<uint32_t> pSessResetEpoch{0};
     std::atomic<uint64_t> pWinStartNs{0};
@@ -311,7 +312,8 @@ struct QuantapTimingAcc {
             snap.blockFrames = pBlockFrames.load(std::memory_order_relaxed);
             snap.haveQ = pHaveQ.load(std::memory_order_relaxed);
             snap.live = pLive.load(std::memory_order_relaxed);
-            const uint32_t s2 = seq.load(std::memory_order_acquire);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            const uint32_t s2 = seq.load(std::memory_order_relaxed);
             if (s1 == s2 && (s2 & 1u) == 0) {
                 *out = snap;
                 return 1;

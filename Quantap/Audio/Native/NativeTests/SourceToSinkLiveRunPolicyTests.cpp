@@ -204,6 +204,8 @@ void testABLaneBOnlyForDualInterpolatorOrPEQOff() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), true);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abCompareToneBypass(live), true);
     live.abKind = quantapDSPABKindPEQCurve;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), true);
+    live.abKind = quantapDSPABKindNone;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::abWantsCompare(live), false);
     live.abOutput = quantapDSPABOutputHold;
     live.abKind = quantapDSPABKindDSP;
@@ -256,10 +258,12 @@ void testABCompareSnapRunsAtLiveLAndBlock() {
 
 void testABAlignPadsTheShorterLaneB() {
     const auto align = quantap::sourcesink::abAlign(4000, 1000, 2, 64, 64);
-    QUANTAP_NATIVE_EXPECT_EQ(align.padB, 1500);
+    QUANTAP_NATIVE_EXPECT_EQ(align.padAOut, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(align.padBOut, 3000);
     QUANTAP_NATIVE_EXPECT_EQ(align.needTapFrames, 2064);
     const auto longer = quantap::sourcesink::abAlign(1000, 4000, 2, 0, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(longer.padB, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(longer.padAOut, 3000);
+    QUANTAP_NATIVE_EXPECT_EQ(longer.padBOut, 0);
     QUANTAP_NATIVE_EXPECT_EQ(longer.needTapFrames, 2000);
 }
 

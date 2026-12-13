@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#if !(defined(QUANTAP_NATIVE_ASAN_BUILD) && QUANTAP_NATIVE_ASAN_BUILD)
 using quantap::native_test::rtAllocArm;
 using quantap::native_test::RTAllocCounts;
 using quantap::native_test::rtAllocDisarm;
@@ -275,6 +276,7 @@ void testDSPRunChromeAndRingDrainCountersDoNotAllocate() {
 }
 
 } // namespace
+#endif
 
 QUANTAP_NATIVE_BELT(RTAllocGuardTests) {
 #if defined(QUANTAP_NATIVE_ASAN_BUILD) && QUANTAP_NATIVE_ASAN_BUILD

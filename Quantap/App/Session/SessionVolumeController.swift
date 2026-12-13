@@ -27,12 +27,12 @@ final class SessionVolumeController {
     var hardwareVolumeRange: ClosedRange<Float>?
     var hardwareVolumeStep: Float = HALDeviceVolume.defaultDecibelResolution
     var volumeAttenuatorStages = 1
-    var lastVolumeDeviceID: AudioObjectID = 0
-    var lastVolumeDeviceUID = ""
+    @ObservationIgnored var lastVolumeDeviceID: AudioObjectID = 0
+    @ObservationIgnored var lastVolumeDeviceUID = ""
     var unknownDACPrompt: UnknownDACSwitchPrompt?
     var unknownDACHardwareEnabled = false
     var userChoseHardware = false
-    var skipNextAnalogRemap = false
+    @ObservationIgnored var skipNextAnalogRemap = false
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var lastAppliedExternalVolumeSeq: UInt64 = 0
 

@@ -51,18 +51,19 @@ struct DSPKernelGuideDetail: View {
                 }
             }
 
-            if !topic.traces.isEmpty {
+            let traces = topic.traces
+            if !traces.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("One click through the filter (not stereo, not the music)")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    DSPImpulseSketch(traces: topic.traces)
+                    DSPImpulseSketch(traces: traces)
                         .frame(height: 148)
                         .padding(12)
                         .quantapChromeCard(cornerRadius: QuantapChrome.Radius.guide)
-                    if topic.traces.contains(where: { !$0.label.isEmpty }) {
+                    if traces.contains(where: { !$0.label.isEmpty }) {
                         HStack(spacing: 14) {
-                            ForEach(Array(topic.traces.enumerated()), id: \.offset) { _, trace in
+                            ForEach(Array(traces.enumerated()), id: \.offset) { _, trace in
                                 HStack(spacing: 6) {
                                     Capsule()
                                         .fill(trace.color)

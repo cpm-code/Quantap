@@ -437,7 +437,7 @@ void samplePipeModeSegment(void* ctx, int32_t kind, void* facts) {
     hostPipeCommitFillNestedDefaults(kind, facts);
 }
 
-void installPipeModeSegment(PipeModeSegmentEnv* env) {
+void installPipeModeSegment(PipeModeSegmentEnv*) {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.sample = samplePipeModeSegment;
     cb.perform = hostPipeCommitLogPerform;

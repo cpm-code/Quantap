@@ -591,4 +591,8 @@ extension SessionOutputController {
     func stageSourceToSinkTone(_ blob: UnsafePointer<QuantapToneBlob>, rate: Double) {
         quantap_source_to_sink_stage_tone(blob, rate)
     }
+
+    func stageSourceToSinkCompareTone(_ blob: UnsafePointer<QuantapToneBlob>?, rate: Double) {
+        quantap_source_to_sink_stage_compare_tone(blob, rate)
+    }
 }

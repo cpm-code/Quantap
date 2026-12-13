@@ -16,9 +16,13 @@ struct DSPToneSetupView: View {
     @State var selectedBand = 0
     /// Created on Browse so expanding PEQ does not construct the catalog store.
     @State var opraStore: OPRACatalogStore?
+    @AppStorage("quantap.peqLiveSpectrum") private var showLiveSpectrum = true
+    @AppStorage("quantap.peqLiveSpectrumOpacity") private var liveSpectrumOpacity: Double = 0.55
+    @AppStorage(DashboardPanelID.tone.storageKey) private var toneExpanded = false
 
     var body: some View {
         let live = session.dsp.isUpsamplingEnabled
+        let liveSpectrumActive = showLiveSpectrum && live && toneExpanded && session.analyser.spectrumEnable.runsFFT
         return DashboardPanel(
             .tone,
             title: "PEQ",
@@ -37,34 +41,35 @@ struct DSPToneSetupView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if session.dspAB.dspABPEQSlot == .preset {
-                    Text(DSPABCopy.peqCompareBanner(name: session.dspAB.dspABHearingLabel(.peq)))
-                        .font(.caption2)
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if session.dspAB.dspABPEQSlot == .bypass {
-                    Text(DSPABCopy.curveOffBanner)
-                        .font(.caption2)
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    let match = session.toneBypassLevelMatchDb
-                    if abs(match) >= 0.05 {
-                        Text(String(format: "Level-matched Bypass · makeup %+.1f dB", match))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                if !session.dspAB.abxBlindActive, session.dspAB.abArmed, session.dspAB.abEffectiveListenIsB {
+                    if session.dspAB.dspABPEQSlot == .preset {
+                        Text(DSPABCopy.peqCompareBanner(name: session.dspAB.dspABHearingLabel(.peq)))
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if session.dspAB.dspABPEQSlot == .bypass {
+                        Text(DSPABCopy.curveOffBanner)
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 profileChip
+                plotControlsRow(live: live)
                 DSPToneMagnitudeSketch(
                     curve: session.dsp.dspTone,
                     sampleRate: session.dsp.toneSampleRate,
                     nyquist: session.dsp.toneNyquist,
                     selectedBand: selectedBand,
-                    abBypass: session.dspAB.dspABPEQSlot == .bypass || session.dspAB.dspToneABBypass,
+                    abBypass: (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
+                        || session.dspAB.dspToneABBypass,
                     ghostCurve: session.dsp.lastOPRAGhostCurve
                         ?? (session.dsp.matchedDSPToneUserConfig?.sourceKind == "opra"
                             ? session.dsp.matchedDSPToneUserConfig?.curve
                             : nil),
+                    spectrumStore: session.spectrumStore,
+                    showLiveSpectrum: liveSpectrumActive,
+                    liveSpectrumOpacity: liveSpectrumOpacity,
                     onSelectBand: { selectedBand = $0 },
                     onDragBand: { index, band in
                         selectedBand = index
@@ -90,6 +95,15 @@ struct DSPToneSetupView: View {
             .disabled(!live)
             .animation(nil, value: live)
             .animation(nil, value: session.dsp.dspTone.on)
+        }
+        .onAppear {
+            session.analyser.setToneLiveSpectrumShown(liveSpectrumActive)
+        }
+        .onChange(of: liveSpectrumActive) { _, active in
+            session.analyser.setToneLiveSpectrumShown(active)
+        }
+        .onDisappear {
+            session.analyser.setToneLiveSpectrumShown(false)
         }
         .presetSaveAlerts(
             title: "Save PEQ preset",
@@ -150,6 +164,85 @@ struct DSPToneSetupView: View {
             .disabled(!session.dsp.isUpsamplingEnabled || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
                 || !session.dsp.dspTone.bands.indices.contains(selectedBand))
             .infoHover("Hear only the selected band (linked stereo, Source-rate). Other bands mute.", title: "Solo")
+        }
+    }
+
+    private func plotControlsRow(live: Bool) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button {
+                session.undoTone()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!live || !session.dsp.toneUndoStack.canUndo)
+            .infoHover("Undo the last Tone change (up to 20 steps).", title: "Undo")
+            Button {
+                session.redoTone()
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!live || !session.dsp.toneUndoStack.canRedo)
+            .infoHover("Redo the last undone Tone change.", title: "Redo")
+            Button(showLiveSpectrum ? "Live ✓" : "Live") {
+                showLiveSpectrum.toggle()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!live)
+            .infoHover("Overlay live Source and post-PEQ spectra with boost/cut diff behind the EQ curve.", title: "Live spectrum")
+            if live, showLiveSpectrum {
+                Image(systemName: "circle.lefthalf.filled")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Slider(value: $liveSpectrumOpacity, in: 0.1...1.0)
+                    .controlSize(.small)
+                    .frame(width: 72)
+                    .infoHover("Adjust live spectrum overlay visibility.", title: "Spectrum opacity")
+            }
+            Spacer(minLength: 8)
+            if live, showLiveSpectrum {
+                liveSpectrumLegend
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var liveSpectrumLegend: some View {
+        if session.analyser.spectrumEnable.runsFFT {
+            let tapInk = SpectrumLegendItem.tap.swatch
+            let toneInk = SpectrumLegendItem.tone.swatch
+            HStack(spacing: 12) {
+                legendSwatch("Source", color: Color(red: tapInk.r, green: tapInk.g, blue: tapInk.b).opacity(0.7))
+                legendSwatch("PEQ", color: Color(red: toneInk.r, green: toneInk.g, blue: toneInk.b).opacity(0.8))
+                legendSwatch("+Boost", color: .green.opacity(0.65))
+                legendSwatch("−Cut", color: .orange.opacity(0.65))
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 8) {
+                Text("Turn Analyser on for live Source / PEQ spectrum.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Button("Enable") {
+                    session.analyser.setSpectrumEnable(.on)
+                }
+                .buttonStyle(.link)
+                .font(.caption2)
+            }
+        }
+    }
+
+    private func legendSwatch(_ title: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(color)
+                .frame(width: 10, height: 3)
+            Text(title)
         }
     }
 

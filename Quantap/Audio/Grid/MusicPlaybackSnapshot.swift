@@ -64,13 +64,17 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
         return out
     }
 
+    var controlsVerified: Bool {
+        soundVolume != nil && eqEnabled != nil
+    }
+
     var looksConfirmedLossless: Bool {
         losslessEnabled == true
             && streamQuality != .highQuality
             && atmos == .off
             && soundCheck != true
-            && eqEnabled != true
-            && (soundVolume == nil || soundVolume == 100)
+            && eqEnabled == false
+            && soundVolume == 100
     }
 
     var looksConfirmedHiRes: Bool {

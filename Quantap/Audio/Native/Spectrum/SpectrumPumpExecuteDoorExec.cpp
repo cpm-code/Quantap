@@ -40,21 +40,6 @@ int executePipeWithPassband(
             band, overlayMode, pcm, hop->frames, hop->sampleRate, now,
             hop->work, hop->meterFrames, hop->gridBits, hop->fftSize);
     }
-    if (hop->work == quantapSpectrumGatherPushMetersAndFFT && band != nullptr && pcm != nullptr && hop->frames > 0) {
-        int span = hop->frames;
-        if (hop->meterFrames > 0 && hop->meterFrames < hop->frames) {
-            span = hop->meterFrames;
-        }
-        const double mRate = pcmRateLive(hop->sampleRate) ? hop->sampleRate : kPCMMinRate;
-        quantap_spectrum_meter_kernel_set_rate(band->trio.meters, mRate);
-        quantap_spectrum_meter_kernel_push(
-            band->trio.meters,
-            pcm + static_cast<ptrdiff_t>(hop->frames - span) * 2,
-            span,
-            mRate,
-            overlayMode->rmsTauSeconds,
-            hop->gridBits);
-    }
     const int pipeHit = pushHop(
         pipe,
         overlayMode,

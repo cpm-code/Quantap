@@ -169,7 +169,7 @@ void sample(void* ctx, int32_t kind, void* facts) {
     hostPipeCommitFillNestedDefaults(kind, facts);
 }
 
-void install(Env* env) {
+void install() {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.sample = sample;
     cb.perform = hostPipeCommitLogPerform;
@@ -181,7 +181,7 @@ void testIdleHoldsSilent() {
     env.facts.dacEngaged = 0;
     env.facts.isStreaming = 1;
     env.facts.fadeThenWipe = 1;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(&env);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
@@ -192,7 +192,7 @@ void testStreamingFadesThenWipes() {
     env.facts.dacEngaged = 1;
     env.facts.isStreaming = 1;
     env.facts.fadeThenWipe = 1;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(&env);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostFadeThenWipe);
@@ -204,7 +204,7 @@ void testStreamingSilentHolds() {
     env.facts.isStreaming = 1;
     env.facts.digitallySilent = 1;
     env.facts.fadeThenWipe = 0;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(&env);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
@@ -215,7 +215,7 @@ void testMonitoringAudibleFadesOut() {
     env.facts.dacEngaged = 1;
     env.facts.isStreaming = 0;
     env.facts.digitallySilent = 0;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(&env);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostFadeOutThenHold);
@@ -226,7 +226,7 @@ void testMonitoringSilentHolds() {
     env.facts.dacEngaged = 1;
     env.facts.isStreaming = 0;
     env.facts.digitallySilent = 1;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(&env);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
@@ -234,7 +234,7 @@ void testMonitoringSilentHolds() {
 
 void testNullIsNoop() {
     Env env;
-    install(&env);
+    install();
     quantap_pipe_mute_switch_flow(nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
 }

@@ -16,6 +16,8 @@ final class SessionAnalyserModel {
     var spectrumMode = SpectrumMode.default
     var spectrumEnable = SpectrumEnable.default
     var spectrumTall = false
+    @ObservationIgnored private var analyserPanelShown = false
+    @ObservationIgnored private var toneLiveSpectrumShown = false
 }
 
 private struct SpectrumDefaultsField: Sendable {
@@ -135,7 +137,13 @@ extension SessionAnalyserModel {
     }
 
     func setSpectrumPanelShown(_ shown: Bool) {
-        session.meterPump.setSpectrumPanelShown(shown)
+        analyserPanelShown = shown
+        session.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
+    }
+
+    func setToneLiveSpectrumShown(_ shown: Bool) {
+        toneLiveSpectrumShown = shown
+        session.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
     }
 
     func setSpectrumEnable(_ enable: SpectrumEnable) {

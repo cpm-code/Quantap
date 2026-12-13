@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SpectrumFFT.h"
+#include "RTHandoff.hpp"
 
 #include <Accelerate/Accelerate.h>
 #include <arm_neon.h>
@@ -23,9 +24,7 @@ struct QuantapSpectrumRing {
     int maxWriteFrames = 32768;
     std::vector<uint32_t> samples;
     std::vector<float> scratch;
-    uint32_t seq = 0;
-    uint32_t clearEpoch = 0;
-    uint32_t seenClearEpoch = 0;
+    alignas(kQuantapCacheLineBytes) uint32_t seq = 0;
     uint32_t writeIndex = 0;
     uint32_t filled = 0;
     uint64_t framesWritten = 0;
@@ -35,6 +34,8 @@ struct QuantapSpectrumRing {
     uint64_t stampSource[kStampCapacity]{};
     uint32_t stampIndex = 0;
     uint32_t stampCount = 0;
+    alignas(kQuantapCacheLineBytes) uint32_t clearEpoch = 0;
+    uint32_t seenClearEpoch = 0;
     uint32_t armedFlag = 0;
 
     QuantapSpectrumRing(int capFrames, int maxWrite)
@@ -103,11 +104,15 @@ inline void smoothPower(
     if (n <= 0 || mag == nullptr || out == nullptr) {
         return;
     }
-    if (out != mag) {
-        std::memcpy(out, mag, static_cast<size_t>(n) * sizeof(double));
-    }
     if (n <= 2 || fractionOfOctave <= 0.0 || sampleRate < kPCMMinRate) {
+        if (out != mag) {
+            std::memcpy(out, mag, static_cast<size_t>(n) * sizeof(double));
+        }
         return;
+    }
+    if (out != mag) {
+        out[0] = mag[0];
+        out[n - 1] = mag[n - 1];
     }
     prefix[0] = 0;
     finitePrefix[0] = 0;
@@ -135,8 +140,14 @@ inline void smoothPower(
                     static_cast<double>(c1)};
                 vst1q_f64(out + k, vsqrtq_f64(vdivq_f64(sums, cnts)));
             } else {
-                if (c0 > 0) out[k] = std::sqrt((prefix[hi0 + 1] - prefix[lo0]) / static_cast<double>(c0));
-                if (c1 > 0) out[k + 1] = std::sqrt((prefix[hi1 + 1] - prefix[lo1]) / static_cast<double>(c1));
+                if (c0 > 0)
+                    out[k] = std::sqrt((prefix[hi0 + 1] - prefix[lo0]) / static_cast<double>(c0));
+                else
+                    out[k] = mag[k];
+                if (c1 > 0)
+                    out[k + 1] = std::sqrt((prefix[hi1 + 1] - prefix[lo1]) / static_cast<double>(c1));
+                else
+                    out[k + 1] = mag[k + 1];
             }
         }
         for (; k < n - 1; ++k) {
@@ -145,6 +156,8 @@ inline void smoothPower(
             const int count = finitePrefix[hi + 1] - finitePrefix[lo];
             if (count > 0) {
                 out[k] = std::sqrt((prefix[hi + 1] - prefix[lo]) / static_cast<double>(count));
+            } else {
+                out[k] = mag[k];
             }
         }
         return;

@@ -38,6 +38,7 @@ struct QuantapToneEQ {
     RTRing<ToneStage*, kRetireSlots> retired;
     double postedRate = kPCMMinRate;
     int postedGraphicFFT = 0;
+    std::atomic<int> postedGroupDelay{0};
     char postedKind[64] = "bypass";
     Seqlock<QuantapToneStatus> status;
 

@@ -9,6 +9,7 @@
 #include "SourceToSinkClockTest.h"
 #include "SourceToSinkInternal.hpp"
 #include "GridHuntListen.h"
+#include "MusicAutomationDoor.h"
 #include "MusicPostLockDoor.h"
 #include "PCMRingDoor.h"
 #include "TapPath.h"
@@ -201,8 +202,58 @@ Yield runOp(Slot* slot) {
         }
         halPrepare(slot);
         return Yield::kOpDone;
-    case quantapStartIngestOpMusicVolumeForce:
+    case quantapStartIngestOpMusicVolumeForce: {
+#if QUANTAP_TEST_HOOKS
+        if (testIsNativeRunner() != 0) {
+            return Yield::kOpDone;
+        }
+#endif
+        if (slot->control != nullptr && slot->control->isVirtual() != 0) {
+            return Yield::kOpDone;
+        }
+        const int tapInstalled = slot->hal.tap != 0 ? 1 : 0;
+        const int ioArmed = slot->hal.ioArmed != 0 ? 1 : 0;
+        const int pidLive = slot->hal.pid > 0 ? 1 : 0;
+        const int loopback = halMixDumpIsLoopback(slot);
+        const int onMix = halDefaultOnMixDump(slot);
+        if (quantap_music_volume_force_route_safe(tapInstalled, ioArmed, pidLive, loopback, onMix) == 0) {
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentMusic,
+                "music volume force skipped — route not isolated tap=%d armed=%d pid=%d loopback=%d defaultOnMix=%d",
+                tapInstalled,
+                ioArmed,
+                pidLive,
+                loopback,
+                onMix);
+            return Yield::kOpDone;
+        }
+        const int access = quantap_music_automation_access(1);
+        if (access != quantapMusicAutomationGranted) {
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentMusic,
+                "music volume force skipped — automation=%d",
+                access);
+            return Yield::kOpDone;
+        }
+        int32_t outcome = quantapMusicVolumeOutcomeScriptFailed;
+        int32_t volume = -1;
+        int32_t didWrite = 0;
+        quantap_music_automation_force_volume(access, 100, &outcome, &volume, &didWrite);
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentMusic,
+            "music volume force outcome=%d vol=%d didWrite=%d",
+            (int)outcome,
+            (int)volume,
+            (int)didWrite);
+        if (outcome == quantapMusicVolumeOutcomeAlreadyMax || outcome == quantapMusicVolumeOutcomeSetConfirmed) {
+            slot->musicControlsSeq += 1;
+            quantap_control_nudge_main(slot->control);
+        }
         return Yield::kOpDone;
+    }
     case quantapStartIngestOpParkHunt:
         halPark(slot);
         return Yield::kOpDone;
@@ -482,7 +533,10 @@ void halDrainHunt(Slot* slot) {
             return;
         }
         if (exhausted) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "grid-hunt resweep hz=%d reason=exhausted", quantap_round_hz(next));
+            if (slot->huntSweeps < 9999) {
+                slot->huntSweeps += 1;
+            }
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt, "grid-hunt resweep hz=%d reason=exhausted sweeps=%d", quantap_round_hz(next), (int)slot->huntSweeps);
         }
         // Negative armListenTriedMask preserves triedMask across Step re-arms (wipe would circle 44.1↔48).
         halHuntStepTo(slot, next, exhausted ? 0 : -1);

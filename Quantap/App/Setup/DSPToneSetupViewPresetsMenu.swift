@@ -99,9 +99,6 @@ extension DSPToneSetupView {
         if session.dsp.dspTone.usesConvolution {
             return "Clears the imported IR and returns to the default PEQ grid."
         }
-        if session.dsp.dspTone.usesGraphicEQ {
-            return "Zero gains and unused cuts. GraphicEQ restores the 10-band grid."
-        }
         return "Zero gains and unused cuts. GraphicEQ restores the 10-band grid."
     }
 

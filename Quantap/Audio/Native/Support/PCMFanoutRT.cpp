@@ -6,6 +6,7 @@
 #include "LockFreePCMRingBuffer.hpp"
 #include "QuantapHeap.hpp"
 #include "QuantapRTLog.h"
+#include "RTHandoff.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -33,11 +34,11 @@ struct QuantapFanout {
     std::atomic<int> isFloat{0};
     std::atomic<int> chunkFrames{quantap_fanout_max_chunk_frames()};
     std::atomic<int> leadFrames{0};
-    alignas(128) std::atomic<int> running{0};
-    alignas(128) std::atomic<int> stop{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> running{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> stop{0};
     /// Dekker pair with `wipeIdle` (seq_cst) so begin never misses an in-flight copy.
-    alignas(128) std::atomic<int> wipeBarrier{0};
-    alignas(128) std::atomic<int> wipeIdle{1};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> wipeBarrier{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> wipeIdle{1};
     QuantapWake wipeWake;
     QuantapWake dataWake;
     std::atomic<double> emptySeconds{quantap_fanout_empty_poll_floor_seconds()};

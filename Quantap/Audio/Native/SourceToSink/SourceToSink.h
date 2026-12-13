@@ -47,6 +47,8 @@ typedef struct QuantapSourceToSinkSourceChrome {
     int32_t modified24;
     int32_t cadenceReady;
     int32_t huntWhy;
+    int32_t huntSweeps;
+    uint32_t musicControlsSeq;
     double ioCycleUsage;
     double ioCyclePeak;
     int32_t ioBufferFrames;
@@ -190,6 +192,10 @@ typedef struct QuantapSourceToSinkLiveRun {
     int32_t peakB;
     int32_t crossfeedCode;
     QuantapLivePipelineKernelSnap compare;
+    int32_t abListenLane;
+    int32_t compareCrossfeedOverride;
+    double compareGainDb;
+    uint32_t compareToneGen;
 } QuantapSourceToSinkLiveRun;
 
 void quantap_source_to_sink_stage_dsp_kernel(
@@ -197,6 +203,7 @@ void quantap_source_to_sink_stage_dsp_kernel(
     QuantapSourceToSinkLiveRun live);
 
 void quantap_source_to_sink_stage_tone(const QuantapToneBlob* _Nullable blob, double designHz);
+void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* _Nullable blob, double designHz);
 
 double quantap_source_to_sink_tone_rate(int32_t* _Nullable stale);
 

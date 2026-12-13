@@ -402,13 +402,14 @@ void quantap_dsp_run_wait_readers(QuantapDSPRun* run) {
     run->readerCv.wait(lock, [&] { return run->readers.load(std::memory_order_acquire) == 0; });
 }
 
-template <typename Sample>
-static void takeDelay(RTMailbox<FrameDelay<Sample>>& box, FrameDelay<Sample>& live, bool didReset) QUANTAP_RT {
-    FrameDelay<Sample>* staged = box.take();
-    if (staged == nullptr) return;
+template <typename Delay>
+static bool takeDelay(RTMailbox<Delay>& box, Delay& live, bool didReset) QUANTAP_RT {
+    Delay* staged = box.take();
+    if (staged == nullptr) return false;
     live.swapFrom(*staged);
     if (didReset) live.clear();
     box.retire(staged);
+    return true;
 }
 
 static void serviceCompareTone(QuantapDSPRun* run, const QuantapDSPBlock* b) QUANTAP_RT {
@@ -423,7 +424,10 @@ static void serviceCompareTone(QuantapDSPRun* run, const QuantapDSPBlock* b) QUA
 void dspRunApplyHandoffsRT(QuantapDSPRun* run, QuantapDSPBlock* b, bool didReset) QUANTAP_RT {
     takeDelay(run->tapDelayBox, run->tapDelay, didReset);
     takeDelay(run->dryDelayBox, run->dryDelay, didReset);
-    takeDelay(run->compareDelayBox, run->compareDelay, didReset);
+    if (takeDelay(run->egressDelayABox, run->egressDelayA, didReset) || didReset) {
+        run->egressDelayAFill = 0;
+    }
+    takeDelay(run->egressDelayBBox, run->egressDelayB, didReset);
     if (b != nullptr && b->tone != nullptr) toneEQServiceRT(b->tone);
     serviceCompareTone(run, b);
     if (b == nullptr) return;
@@ -462,7 +466,8 @@ void dspRunDetachTones(QuantapDSPRun* run) {
     run->rateBox.collect();
     run->tapDelayBox.collect();
     run->dryDelayBox.collect();
-    run->compareDelayBox.collect();
+    run->egressDelayABox.collect();
+    run->egressDelayBBox.collect();
 }
 
 void quantap_dsp_run_publish_rate(QuantapDSPRun* run, double rate, const double* xoTaps, int xoTapCount, const QuantapToneBlob* tone) {
@@ -487,22 +492,36 @@ void quantap_dsp_run_publish_rate(QuantapDSPRun* run, double rate, const double*
     run->wake.signal();
 }
 
-void quantap_dsp_run_set_compare(QuantapDSPRun* run, QuantapDSPBlock* compare, int padB, int needTapFrames, int toneBypass) {
+void quantap_dsp_run_set_compare_aligned(
+    QuantapDSPRun* run, QuantapDSPBlock* compare, int padAOut, int padBOut, int needTapFrames, int toneBypass) {
     if (run == nullptr) return;
-    int pad = std::max(padB, 0);
-    int block = run->block != nullptr ? run->block->blockFrames : 4096;
+    const int padA = std::max(padAOut, 0);
+    const int padB = std::max(padBOut, 0);
+    const int outFrames = run->block != nullptr ? std::max(run->block->outFrames, 1) : 65536;
     const bool started = run->started != 0;
     if (!started) {
-        if (pad > 0)
-            run->compareDelay.reset(pad, block);
+        if (padA > 0)
+            run->egressDelayA.reset(padA, outFrames);
         else
-            run->compareDelay.clear();
-    } else if (pad > 0) {
-        auto staged = std::make_unique<WordDelay>();
-        staged->reset(pad, block);
-        run->compareDelayBox.post(staged.release());
+            run->egressDelayA.clear();
+        if (padB > 0)
+            run->egressDelayB.reset(padB, outFrames);
+        else
+            run->egressDelayB.clear();
+    } else {
+        if (padA > 0 && padA != run->comparePadA.load(std::memory_order_relaxed)) {
+            auto stagedA = std::make_unique<PlanarDoubleDelay>();
+            stagedA->reset(padA, outFrames);
+            run->egressDelayABox.post(stagedA.release());
+        }
+        if (padB > 0) {
+            auto stagedB = std::make_unique<PlanarDoubleDelay>();
+            stagedB->reset(padB, outFrames);
+            run->egressDelayBBox.post(stagedB.release());
+        }
     }
-    run->comparePad.store(pad, std::memory_order_release);
+    run->comparePadA.store(padA, std::memory_order_release);
+    run->comparePadB.store(padB, std::memory_order_release);
     run->compareNeed.store(std::max(needTapFrames, 0), std::memory_order_release);
     run->compareBypass.store(toneBypass ? 1 : 0, std::memory_order_release);
     if (started && compare != nullptr) toneEQAttach(compare->tone);
@@ -518,6 +537,23 @@ void quantap_dsp_run_set_compare(QuantapDSPRun* run, QuantapDSPBlock* compare, i
         run->compareWaiters.fetch_sub(1, std::memory_order_seq_cst);
     }
     if (started && prev != nullptr) toneEQDetach(prev->tone);
+}
+
+void quantap_dsp_run_set_compare(QuantapDSPRun* run, QuantapDSPBlock* compare, int padB, int needTapFrames, int toneBypass) {
+    if (run == nullptr) return;
+    const int mult = run->block != nullptr ? std::max(run->block->multiplier, 1) : 1;
+    quantap_dsp_run_set_compare_aligned(run, compare, 0, std::max(padB, 0) * mult, needTapFrames, toneBypass);
+}
+
+void quantap_dsp_run_set_compare_gain(QuantapDSPRun* run, double gainB) {
+    if (run == nullptr) return;
+    const double safe = std::isfinite(gainB) && gainB >= 0.0 ? gainB : 1.0;
+    run->compareGainB.store(safe, std::memory_order_release);
+}
+
+void quantap_dsp_run_set_compare_crossfeed(QuantapDSPRun* run, int code) {
+    if (run == nullptr) return;
+    run->compareCrossfeed.store(code < 0 ? -1 : quantap_crossfeed_code_clamp(code), std::memory_order_release);
 }
 
 void quantap_dsp_run_set_hold_delay(QuantapDSPRun* run, int delayFrames) {

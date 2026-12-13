@@ -255,8 +255,6 @@ void testVolumeProfileResolve() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_profile_resolve(1, 1, &stages), quantapDACVolumeProfileBuiltin);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_profile_resolve(0, 0, &stages), quantapDACVolumeProfileUnknown);
     QUANTAP_NATIVE_EXPECT_EQ(stages, 1);
-    const uint32_t stacked[] = {0, 1, 2};
-    const uint32_t masterOnly[] = {0};
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_serial_attenuator_stages(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_serial_attenuator_stages(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_element_db(0, 1, -30.f), -30.f);

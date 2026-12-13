@@ -69,11 +69,9 @@ enum DACAUHALPolicy {
         wantRate: Double
     ) -> (clearDecline: Bool, forceRestart: Bool, alignRing: Bool) {
         let bits = quantap_dac_auhal_integer_retry_plan(
-            declined ? 1 : 0,
             haveInteger ? 1 : 0,
             clockMatched ? 1 : 0,
             clientRateMatched ? 1 : 0,
-            declineRateHz,
             currentRateHz,
             policyCode(phase),
             phaseTargetHz,

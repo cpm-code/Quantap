@@ -91,6 +91,7 @@
 		18CCFF1FEED880497BE375FC /* HALDeviceVolumeTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4388E6D3D80ED81B58F37D8A /* HALDeviceVolumeTargets.swift */; };
 		18D6CBA4665FB9A81EC74276 /* HALDeviceVolumeUSBTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B073084CF9D1278A67ACD81 /* HALDeviceVolumeUSBTests.swift */; };
 		18F91FC4D4AF0B14E6B7E50B /* DashboardStabilityChromeSurfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FB009EAD18CCB120FA54ADD /* DashboardStabilityChromeSurfaceTests.swift */; };
+		1960A6972AF661F4A0BB1590 /* DSPToneLiveSpectrumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7409A31726A0F4F03D45508E /* DSPToneLiveSpectrumView.swift */; };
 		1973016539FD2ED55A466C99 /* SessionOutputControllerMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E2050EB599A539F66ECAED /* SessionOutputControllerMonitor.swift */; };
 		1A3360B01815B71B70AEBEDE /* DashboardKeyPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A34D430772B71A56940F1B6 /* DashboardKeyPolicy.swift */; };
 		1A470EF20C2462814F441009 /* DomainTypingWAVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D113B5BD23A177B71E9922B /* DomainTypingWAVTests.swift */; };
@@ -303,6 +304,7 @@
 		5E9FA90910C1C42B3C96BF8A /* InfoHoverPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6A40E1A63E1142E67AF59B /* InfoHoverPanel.swift */; };
 		5EF3EFEF36653107043FE406 /* DSPTruePeakLimiterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7D15A1F4AFC3D0EFDD972D /* DSPTruePeakLimiterTests.swift */; };
 		5F28DD14449F2EE48789731B /* EgressRun.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E259765B9D95E094DE719780 /* EgressRun.cpp */; };
+		5F640489F6072BFA6F50405B /* TestingExpectationTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA690B527197C103A4CB498E /* TestingExpectationTestSupport.swift */; };
 		606409141C22F77E36CCD42F /* AudioDeadlineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61A05C42A8922F33E5202CA3 /* AudioDeadlineTests.swift */; };
 		6088DB0B0C644A9B270F29DA /* CaptureChromeTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660405FD028D16E2D8E505C1 /* CaptureChromeTrace.swift */; };
 		60B106396CF50444359B66AD /* DashboardSetupChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4184983A9C5C1E254040F12C /* DashboardSetupChrome.swift */; };
@@ -527,7 +529,6 @@
 		AC67C3042E4388DFF8CFE207 /* HALMonitorListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C9F62D8BC2DDA0992A2A402 /* HALMonitorListTests.swift */; };
 		ACABE5B61CD2E3C2C7D75F88 /* PlayPathDoor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 697E97699B54032F2FCBEB09 /* PlayPathDoor.cpp */; };
 		ACB9CDCAD0EF3311062D2AE0 /* TestSourceLayoutTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */; };
-		A2A9E27EA886F132DF28011F /* TestingExpectationTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */; };
 		AD11C2E5CA6135597B03698A /* SpectrumFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC2BD5D1741E1C0C752C887 /* SpectrumFrame.swift */; };
 		AD1A831B9A56F746C8F2D345 /* SignalPathFeatureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A4061E74580D59643916553 /* SignalPathFeatureTests.swift */; };
 		ADD876F981F7AD1858CEB6BA /* SpectrumFFTMeter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B45C1DD7EFB374A51D52BA57 /* SpectrumFFTMeter.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
@@ -1180,6 +1181,7 @@
 		73427B1705D3A9AB7FD7735E /* MenuBarPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopoverView.swift; sourceTree = "<group>"; };
 		73662C1D8FB204067E975660 /* DSPCrossfeed.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPCrossfeed.cpp; sourceTree = "<group>"; };
 		73A9167E645144F79BD2751C /* SpectrumPlotNSViewDrawTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumPlotNSViewDrawTrace.swift; sourceTree = "<group>"; };
+		7409A31726A0F4F03D45508E /* DSPToneLiveSpectrumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPToneLiveSpectrumView.swift; sourceTree = "<group>"; };
 		742B73BA864CB1CF09F9E8D5 /* DashboardStabilityStatusBadgeHidesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardStabilityStatusBadgeHidesTests.swift; sourceTree = "<group>"; };
 		74677712091C65998EFE5B3C /* GridHuntKeepScrubSeek.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GridHuntKeepScrubSeek.cpp; sourceTree = "<group>"; };
 		749D04DE6366BDDF832DFA1E /* SignalPathFeatureField2Locked192CadenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalPathFeatureField2Locked192CadenceTests.swift; sourceTree = "<group>"; };
@@ -1436,6 +1438,7 @@
 		C977DF086B0C56E2C7D02B54 /* ChromeHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeHealth.swift; sourceTree = "<group>"; };
 		CA2BDD9CD2C035D57920A977 /* MusicInsightDiscogsTokenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicInsightDiscogsTokenTests.swift; sourceTree = "<group>"; };
 		CA4FB1A4866352CC02381FE9 /* DSPABCompareCompareKindMutexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPABCompareCompareKindMutexTests.swift; sourceTree = "<group>"; };
+		CA690B527197C103A4CB498E /* TestingExpectationTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestingExpectationTestSupport.swift; sourceTree = "<group>"; };
 		CAE01FF3965E030642347528 /* QuantapCoreWAV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantapCoreWAV.swift; sourceTree = "<group>"; };
 		CB168B1780B500D056113E62 /* DSPPrepareCommitDoor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPPrepareCommitDoor.cpp; sourceTree = "<group>"; };
 		CB31C14EE84A882049144C78 /* DSPSetupViewABControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPSetupViewABControls.swift; sourceTree = "<group>"; };
@@ -1571,7 +1574,6 @@
 		FB6CFF4EE1B8020647383354 /* PackedPipeDepth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackedPipeDepth.swift; sourceTree = "<group>"; };
 		FBBC917E648736922F801F3A /* DSPToneGraphicFFT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPToneGraphicFFT.cpp; sourceTree = "<group>"; };
 		FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSourceLayoutTestSupport.swift; sourceTree = "<group>"; };
-		B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestingExpectationTestSupport.swift; sourceTree = "<group>"; };
 		FC12474FE47357D8E53C26C3 /* LockedBoundedCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockedBoundedCacheTests.swift; sourceTree = "<group>"; };
 		FC1D08B4A04BD9070A08C5D3 /* EgressRateDoorSession.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = EgressRateDoorSession.cpp; sourceTree = "<group>"; };
 		FC2C9FFC248CF4E8C1247A8B /* HPSSOverlap.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HPSSOverlap.cpp; sourceTree = "<group>"; };
@@ -1812,6 +1814,7 @@
 				1843FEF6E1E71FA94DEEB473 /* DSPSetupView.swift */,
 				CB31C14EE84A882049144C78 /* DSPSetupViewABControls.swift */,
 				C1814448314CF7966D85B081 /* DSPSetupViewInterpolatorControls.swift */,
+				7409A31726A0F4F03D45508E /* DSPToneLiveSpectrumView.swift */,
 				F9DE7AD24B5AF241277E57A5 /* DSPToneMagnitudeSketch.swift */,
 				6B1E238C1603D6A40E8D3835 /* DSPToneSetupView.swift */,
 				000D24DE2F93163AC53F521B /* DSPToneSetupViewPlot.swift */,
@@ -2811,8 +2814,8 @@
 				9D113B5BD23A177B71E9922B /* DomainTypingWAVTests.swift */,
 				5A4AB19A689210EA0870FD85 /* SharedPrimitivesIsLiveRateTests.swift */,
 				94D31C7429845DE9DE35DA3D /* SharedPrimitivesTests.swift */,
+				CA690B527197C103A4CB498E /* TestingExpectationTestSupport.swift */,
 				FBF244C390E3DEC77CB5A868 /* TestSourceLayoutTestSupport.swift */,
-				B4741C0E6C058596F4BF5D9F /* TestingExpectationTestSupport.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -2925,7 +2928,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1600;
+				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					08D1BBBF71E50F7C2AC065DD = {
 						ProvisioningStyle = Manual;
@@ -3248,7 +3251,7 @@
 				5A16D79BAA810C2304E7EC01 /* TapProbeTestSupport.swift in Sources */,
 				4C4BCE6E14654DF2F815C000 /* TapSlidingGridTests.swift in Sources */,
 				ACB9CDCAD0EF3311062D2AE0 /* TestSourceLayoutTestSupport.swift in Sources */,
-				A2A9E27EA886F132DF28011F /* TestingExpectationTestSupport.swift in Sources */,
+				5F640489F6072BFA6F50405B /* TestingExpectationTestSupport.swift in Sources */,
 				E42D8BBF0C90AB08111D94D8 /* ToneInterpExportTestSupport.swift in Sources */,
 				710A0BBF80051C691DA08014 /* TrackRateLookupRaceLatencyTests.swift in Sources */,
 				0EEEDDE0EF44137B98083899 /* TrackRateLookupStoreIdentityTests.swift in Sources */,
@@ -3377,6 +3380,7 @@
 				D6842EEC83364D7A4DED6965 /* DSPToneGraphicFFTOverlap.cpp in Sources */,
 				779BC3E53784028EF1BD20DF /* DSPToneImport.swift in Sources */,
 				51638862B904100EA9565E82 /* DSPToneImportDoor.cpp in Sources */,
+				1960A6972AF661F4A0BB1590 /* DSPToneLiveSpectrumView.swift in Sources */,
 				6F414266608FFC68A890399D /* DSPToneMagnitudeSketch.swift in Sources */,
 				928FAF17B128674A4CADAB88 /* DSPToneSetupView.swift in Sources */,
 				BDB266692D43E6AF202640FB /* DSPToneSetupViewPlot.swift in Sources */,
@@ -4019,6 +4023,7 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -4026,6 +4031,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/Frameworks",
 				);
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu23 gnu++23";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.core;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SDKROOT = macosx;
@@ -4095,6 +4101,7 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -4102,6 +4109,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/Frameworks",
 				);
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu23 gnu++23";
 				PRODUCT_BUNDLE_IDENTIFIER = com.quantap.core;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SDKROOT = macosx;

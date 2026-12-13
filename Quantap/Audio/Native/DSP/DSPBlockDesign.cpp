@@ -3,6 +3,7 @@
 #include "HPSSOverlap.hpp"
 #include "MixPlaybackDoor.h"
 #include "QuantapHannWindow.hpp"
+#include "UpsamplerDSP.h"
 
 #pragma clang fp contract(off)
 
@@ -59,25 +60,13 @@ static double hannDCReference(int length, int multiplier) {
 }
 
 static void dcMatchTo(std::vector<double>& kernel, double toSum) {
-    double sumK = 0.0;
-    for (double v : kernel) sumK += v;
-    if (!(std::fabs(sumK) > 1e-18)) return;
-    const double scale = toSum / sumK;
-    if (std::fabs(scale - 1.0) < 1e-18) return;
-    for (double& v : kernel) v *= scale;
+    if (!kernel.empty()) {
+        quantap_dspdc_match_to_sum(kernel.data(), static_cast<long>(kernel.size()), toSum);
+    }
 }
 
 static int peakIndexOf(const std::vector<double>& taps) {
-    int best = 0;
-    double mag = 0.0;
-    for (int i = 0; i < static_cast<int>(taps.size()); i++) {
-        const double a = std::fabs(taps[static_cast<size_t>(i)]);
-        if (a > mag) {
-            mag = a;
-            best = i;
-        }
-    }
-    return best;
+    return taps.empty() ? 0 : static_cast<int>(quantap_dsp_peak_index(taps.data(), static_cast<long>(taps.size())));
 }
 
 static void fillPrototype(double* taps, int count, int multiplier, double cutoff, int prototype) {
@@ -163,16 +152,19 @@ QuantapHybrid* quantap_hybrid_assemble(
         const int mixDelay = std::max(0, linPeak);
         auto linL = std::make_unique<InterpolatorDSP>(taps, frames, L);
         auto linR = std::make_unique<InterpolatorDSP>(taps, frames, L);
-        auto minL = std::make_unique<InterpolatorDSP>(taps, frames, L);
-        auto minR = std::make_unique<InterpolatorDSP>(taps, frames, L);
         linL->loadKernel(linK.data(), taps);
         if (!linR->adoptPrimaryKernel(*linL)) linR->loadKernel(linK.data(), taps);
+        std::unique_ptr<InterpolatorDSP> minL;
+        std::unique_ptr<InterpolatorDSP> minR;
         if (spectralMix) {
             linL->loadSecondKernel(minK.data(), taps);
             if (!linR->adoptSecondKernel(*linL)) linR->loadSecondKernel(minK.data(), taps);
+        } else {
+            minL = std::make_unique<InterpolatorDSP>(taps, frames, L);
+            minR = std::make_unique<InterpolatorDSP>(taps, frames, L);
+            minL->loadKernel(minK.data(), taps);
+            if (!minR->adoptPrimaryKernel(*minL)) minR->loadKernel(minK.data(), taps);
         }
-        minL->loadKernel(minK.data(), taps);
-        if (!minR->adoptPrimaryKernel(*minL)) minR->loadKernel(minK.data(), taps);
         // Fixed 255-tap 5 kHz crossover avoids adding full-interpolator group delay before band split.
         std::vector<double> xo(255, 0.0);
         quantap_crossover_design(xo.data(), 255, sampleRate, 5000.0);

@@ -95,40 +95,6 @@ struct DashboardControlGroup<Content: View>: View {
     }
 }
 
-struct DSPABSlotRadioRow<Menu: View>: View {
-    var title: String
-    @Binding var selection: DSPABSlot
-    var titleForSlot: (DSPABSlot) -> String
-    var help: String
-    var value: String
-    var radiosEnabled: Bool
-    @ViewBuilder var menu: () -> Menu
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 88, alignment: .leading)
-            Picker(selection: $selection) {
-                ForEach(DSPABSlot.allCases) { slot in
-                    Text(titleForSlot(slot)).tag(slot)
-                }
-            } label: {
-                EmptyView()
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .disabled(!radiosEnabled)
-            .opacity(radiosEnabled ? 1 : 0.45)
-            .infoHover(help, title: title)
-            .accessibilityLabel("\(title) Live, preset, or Bypass")
-            .accessibilityValue(value)
-            menu()
-        }
-    }
-}
-
 enum DSPSectionNotice: Equatable {
     case off
     case oneX

@@ -93,6 +93,7 @@ int quantap_dspab_gate_action_resolve(int dspOn, int wantOn, int interp, int peq
 int quantap_dspab_should_kick_second_interpolator(int hasPipeline, int kind);
 
 QuantapDSPABTapPad quantap_dspab_tap_pad_frames(int groupDelayA, int groupDelayB);
+QuantapDSPABTapPad quantap_dspab_egress_pad_frames(int delayOutA, int delayOutB);
 
 int quantap_dspab_resolved_l_matches(
     int liveMode, int liveL, int presetMode, int presetResolvedL);

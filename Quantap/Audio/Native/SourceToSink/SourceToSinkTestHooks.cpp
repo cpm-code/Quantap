@@ -452,6 +452,7 @@ void halPrepare(Slot* slot) {
 }
 
 void halPark(Slot* slot) {
+    slot->huntSweeps = 0;
     if (slot->hal.ioArmed != 0 || slot->hal.aggregate == 0) {
         return;
     }

@@ -31,16 +31,19 @@ struct MusicCardChromeTests {
     }
 
     @Test func settingsChromeCasesAndBadges() {
-        #expect(MusicCardSettingsChrome.allCases.map(\.rawValue) == ["ok", "conflict"])
+        #expect(MusicCardSettingsChrome.allCases.map(\.rawValue) == ["ok", "unverified", "conflict"])
         for paint in MusicCardSettingsChrome.allCases {
             #expect(!(paint.badge.isEmpty))
             #expect(MusicCardSettingsChrome(rawValue: paint.rawValue) == paint)
         }
         #expect(MusicCardSettingsChrome.ok.badge == "ok")
+        #expect(MusicCardSettingsChrome.unverified.badge == "check vol")
         #expect(MusicCardSettingsChrome.conflict.badge == "Music settings")
         #expect(MusicCardSettingsChrome.ok.usesClearTone)
+        #expect(!(MusicCardSettingsChrome.unverified.usesClearTone))
         #expect(!(MusicCardSettingsChrome.conflict.usesClearTone))
         #expect(MusicCardSettingsChrome.ok.helpWhenClear == MusicCardSettingsChrome.okHelp)
+        #expect(MusicCardSettingsChrome.unverified.helpWhenClear == nil)
         #expect(MusicCardSettingsChrome.conflict.helpWhenClear == nil)
         #expect(MusicCardSettingsChrome.okHelp.contains("Source"))
         #expect(!(MusicCardSettingsChrome.okHelp.contains("TAP")))
@@ -48,8 +51,11 @@ struct MusicCardChromeTests {
 
     @Test func settingsChromeResolveAndHelpEveryBranch() {
         #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: true) == .ok)
+        #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: true, controlsVerified: false) == .unverified)
         #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: false) == .conflict)
+        #expect(MusicCardSettingsChrome.resolve(conflictsEmpty: false, controlsVerified: false) == .conflict)
         #expect(MusicCardSettingsChrome.resolve(conflicts: []) == .ok)
+        #expect(MusicCardSettingsChrome.resolve(conflicts: [], controlsVerified: false) == .unverified)
 
         let losslessOff = MusicPlaybackConflict(
             kind: .lossless,
@@ -67,6 +73,7 @@ struct MusicCardChromeTests {
         #expect(MusicCardSettingsChrome.resolve(conflicts: [losslessOff, atmosOn]) == .conflict)
 
         #expect(MusicCardSettingsChrome.help(conflicts: []) == MusicCardSettingsChrome.okHelp)
+        #expect(MusicCardSettingsChrome.help(conflicts: [], controlsVerified: false) == MusicCardSettingsChrome.unverifiedHelp)
         #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff]) == losslessOff.logLine)
         #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff, atmosOn]) == "\(losslessOff.logLine)\n\(atmosOn.logLine)")
         for kind in (0...5).compactMap({ MusicPlaybackConflictKind(rawValue: $0) }) {

@@ -132,6 +132,59 @@ void testLifecycleAndVolumeGate() {
         quantap_music_automation_restart_if_past(quantapMusicAutomationQueryFailed, 0.25), 0);
 }
 
+void testParseAndReadControls() {
+    int32_t vol = 0;
+    int32_t eq = 0;
+
+    quantap_music_automation_parse_controls_script("100|false", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, 100);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 0);
+
+    quantap_music_automation_parse_controls_script("  50|TRUE \n", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, 50);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 1);
+
+    quantap_music_automation_parse_controls_script("0|0", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 0);
+
+    quantap_music_automation_parse_controls_script("fail", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    quantap_music_automation_parse_controls_script(nullptr, &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    quantap_music_automation_parse_controls_script("101|false", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 0);
+
+    quantap_music_automation_parse_controls_script("50x|true", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 1);
+
+    vol = 99;
+    eq = 1;
+    quantap_music_automation_read_controls(quantapMusicAutomationDenied, &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    int32_t outcome = -1;
+    int32_t didWrite = -1;
+    quantap_music_automation_parse_volume_script("airplay", 100, &outcome, &vol, &didWrite);
+    QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeScriptFailed);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(didWrite, 0);
+
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(1, 1, 1, 1, 1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(0, 1, 1, 1, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(1, 0, 1, 1, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(1, 1, 0, 1, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(1, 1, 1, 0, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_volume_force_route_safe(1, 1, 1, 1, 0), 0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(MusicAutomationDoorPolicyTests) {
@@ -142,6 +195,7 @@ QUANTAP_NATIVE_BELT_VOID(MusicAutomationDoorPolicyTests) {
     testForceVolumeUngranted();
     testRunNullSource();
     testLifecycleAndVolumeGate();
+    testParseAndReadControls();
 }
 
 } // namespace sub_0

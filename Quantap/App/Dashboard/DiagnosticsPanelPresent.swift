@@ -204,10 +204,10 @@ extension DiagnosticsPanel {
     }
 
     var tapProbeSection: some View {
-        let rawPath = session.telemetry.tapProbeLogPath
-        let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)
-        let sizeText = TapProbeFileStatus.sizeLabel(bytes: TapProbeFileStatus.liveSizeBytes(atPath: rawPath))
-        return DashboardNestedSection.panel(.tapProbe, spacing: 8, defaultExpanded: false) {
+        DashboardNestedSection.panel(.tapProbe, spacing: 8, defaultExpanded: false) {
+            let rawPath = session.telemetry.tapProbeLogPath
+            let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)
+            let sizeText = TapProbeFileStatus.sizeLabel(bytes: TapProbeFileStatus.liveSizeBytes(atPath: rawPath))
             HStack(spacing: 8) {
                 Button("Show in Finder") {
                     session.revealTapProbeLog()

@@ -34,6 +34,7 @@ void quantap_tone_eq_push(QuantapToneEQ* _Nullable eq, const QuantapToneBlob* _N
 void quantap_tone_eq_move_rate(QuantapToneEQ* _Nullable eq, double sampleRate, const QuantapToneBlob* _Nullable blob);
 void quantap_tone_eq_reset(QuantapToneEQ* _Nullable eq);
 void quantap_tone_eq_process(QuantapToneEQ* _Nullable eq, double* _Nonnull left, double* _Nonnull right, int frames);
+int quantap_tone_eq_group_delay_tap_frames(const QuantapToneEQ* _Nullable eq);
 
 typedef struct QuantapToneStatus {
     int hasPending;

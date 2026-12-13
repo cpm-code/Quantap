@@ -112,10 +112,10 @@ final class SpectrumPlotNSView: NSView {
         cursorOverlay.layer?.isOpaque = false
         let nc = NotificationCenter.default
         nc.removeObserver(self, name: LiveScroll.didChange, object: nil)
-        nc.addObserver(self, selector: #selector(liveScrollDidChange), name: LiveScroll.didChange, object: nil)
         nc.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
         nc.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if let window {
+            nc.addObserver(self, selector: #selector(liveScrollDidChange), name: LiveScroll.didChange, object: nil)
             nc.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: window)
             nc.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: window)
             SpectrumPlotClock.add(self)

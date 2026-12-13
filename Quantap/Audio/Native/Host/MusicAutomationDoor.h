@@ -100,9 +100,27 @@ void quantap_music_automation_parse_volume_script(
     int32_t* _Nonnull volume_out,
     int32_t* _Nonnull did_write_out);
 
+void quantap_music_automation_parse_controls_script(
+    const char* _Nullable raw,
+    int32_t* _Nonnull volume_out,
+    int32_t* _Nonnull eq_enabled_out);
+
+/// Read Music `sound volume` (0..100) and `EQ enabled` (0/1) when `automation` is granted; -1 if unknown.
+void quantap_music_automation_read_controls(
+    int32_t automation,
+    int32_t* _Nonnull volume_out,
+    int32_t* _Nonnull eq_enabled_out);
+
 int quantap_music_automation_lifecycle_action(int event, int musicAlreadyLive);
 
 int quantap_music_volume_force_gate(int permitsTell, int automation);
+
+int quantap_music_volume_force_route_safe(
+    int tapInstalled,
+    int ioArmed,
+    int musicPIDLive,
+    int mixDumpIsLoopback,
+    int defaultOnMixDump);
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

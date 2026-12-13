@@ -52,7 +52,6 @@ inline void packExactInterleavedInt24Replace(
             storeExactInt32Shift4(out + i * 8, l, r);
         }
     } else if (srcCh == 2 && outBPS == 3) {
-        const uint32x4_t mask = vdupq_n_u32(0x00FFFFFFu);
         for (; i + 4 <= frames; i += 4) {
             int32x4_t l;
             int32x4_t r;
@@ -69,8 +68,8 @@ inline void packExactInterleavedInt24Replace(
             *peakR = std::max(*peakR, peakOfInt24x4(r));
             storeStereoInt24x4(
                 out + i * 6,
-                vandq_u32(vreinterpretq_u32_s32(l), mask),
-                vandq_u32(vreinterpretq_u32_s32(r), mask));
+                vreinterpretq_u32_s32(l),
+                vreinterpretq_u32_s32(r));
         }
     }
     for (; i < frames; i++) {

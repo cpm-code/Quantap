@@ -173,8 +173,9 @@ extension StreamSession {
             pushDSPSettingsToCapture()
             let line = quantapBridgedFixedCString(plan.logLine)
             if !line.isEmpty { log(.format, line) }
+        } else {
+            postSourceToSinkControlSettingsIfOwned()
         }
-        postSourceToSinkControlSettingsIfOwned()
     }
 
     private func decideDSPLimitCeiling(_ pendingDb: Double) -> QuantapDSPLimitCeilingPlanOut {

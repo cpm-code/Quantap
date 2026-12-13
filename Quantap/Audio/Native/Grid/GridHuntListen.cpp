@@ -150,10 +150,7 @@ int quantap_grid_hunt_cadence_ready(const QuantapGridHunt* hunt) {
 
 int quantap_grid_hunt_hunting_off_grace_remaining(
     const QuantapGridHunt* hunt,
-    double packHz,
-    int packBits,
-    double candidateHz,
-    int candidateBits) {
+    double candidateHz) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
     if (!hunt->huntingOffGraceArmed) return 0;

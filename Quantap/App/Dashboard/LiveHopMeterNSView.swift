@@ -129,12 +129,12 @@ final class LiveHopMeterNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: LiveScroll.didChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(liveScrollDidChange), name: LiveScroll.didChange, object: nil)
         guard window != nil else {
             hoverInside = false
             InfoHover.hide(from: self)
             return
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(liveScrollDidChange), name: LiveScroll.didChange, object: nil)
         applyBackingScale()
         LiveMeterClock.add(self)
         let now = CACurrentMediaTime()

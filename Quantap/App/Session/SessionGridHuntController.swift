@@ -7,12 +7,11 @@ import os
 final class SessionGridHuntController {
     @ObservationIgnored weak var session: StreamSession!
 
-    var armCadenceSeq: UInt64 = 0
     var trackIdentity: TrackRateIdentity?
-    var seedIdentity: TrackRateIdentity?
-    var parkSeedHz: Double?
-    var pendingLockHz: Double?
-    var pendingLockAt: Date?
+    @ObservationIgnored var seedIdentity: TrackRateIdentity?
+    @ObservationIgnored var parkSeedHz: Double?
+    @ObservationIgnored var pendingLockHz: Double?
+    @ObservationIgnored var pendingLockAt: Date?
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var pendingSpawn: (() async -> Void)?
     var signalPathHadProvenLock = false

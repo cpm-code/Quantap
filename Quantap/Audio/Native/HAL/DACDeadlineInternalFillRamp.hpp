@@ -20,16 +20,6 @@ inline double gainScale(double from, double to, int n, int i, double inv) {
     return gainAt(from, to, n, i) * inv;
 }
 
-/// Four contiguous little-endian int24 words. Copies 12 bytes, then sign-extends.
-inline int32x4_t loadMonoInt24x4(const uint8_t* s) {
-    alignas(16) uint8_t tmp[16] = {};
-    std::memcpy(tmp, s, 12);
-    alignas(16) constexpr uint8_t idx[16] = {
-        0, 1, 2, 0xFF, 3, 4, 5, 0xFF, 6, 7, 8, 0xFF, 9, 10, 11, 0xFF};
-    const int32x4_t w = vreinterpretq_s32_u8(vqtbl1q_u8(vld1q_u8(tmp), vld1q_u8(idx)));
-    return vshrq_n_s32(vshlq_n_s32(w, 8), 8);
-}
-
 inline void note4(int32x4_t w, int32_t& peak) {
     peak = std::max(peak, absPeakS32x4(w));
 }
@@ -76,7 +66,7 @@ inline bool loadMono4(const uint8_t* packed, int frame, int pipeBPS, int32_t* wo
         const auto* src = reinterpret_cast<const int16_t*>(packed);
         w = vmovl_s16(vld1_s16(src + frame));
     } else if (pipeBPS == 3) {
-        w = loadMonoInt24x4(packed + frame * 3);
+        w = loadPlanarInt24x4(packed + frame * 3);
     } else if (pipeBPS == 4) {
         const auto* src = reinterpret_cast<const int32_t*>(packed);
         w = vld1q_s32(src + frame);

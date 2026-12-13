@@ -32,7 +32,7 @@ void testRunCallsFunctionOnPumpAndCompletesWithItsResult() {
     QuantapControlCommand command{};
     command.kind = quantapControlCommandRun;
     command.token = 6;
-    const QuantapControlRunPayload payload{addSeven, &value};
+    const QuantapControlRunPayload payload{addSeven, &value, nullptr};
     std::memcpy(command.payload, static_cast<const void*>(&payload), sizeof(payload));
     QUANTAP_NATIVE_EXPECT(loop.post(command));
     QUANTAP_NATIVE_EXPECT_EQ(value, 5);

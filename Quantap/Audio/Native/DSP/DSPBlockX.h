@@ -217,6 +217,15 @@ void quantap_dsp_run_set_compare(
     int padB,
     int needTapFrames,
     int toneBypass);
+void quantap_dsp_run_set_compare_aligned(
+    QuantapDSPRun* _Nullable run,
+    QuantapDSPBlock* _Nullable compare,
+    int padAOut,
+    int padBOut,
+    int needTapFrames,
+    int toneBypass);
+void quantap_dsp_run_set_compare_gain(QuantapDSPRun* _Nullable run, double gainB);
+void quantap_dsp_run_set_compare_crossfeed(QuantapDSPRun* _Nullable run, int code);
 void quantap_dsp_run_set_hold_delay(QuantapDSPRun* _Nullable run, int delayFrames);
 void quantap_dsp_run_set_compare_chrome(QuantapDSPRun* _Nullable run, int on);
 int quantap_dsp_run_take_compare_chrome(

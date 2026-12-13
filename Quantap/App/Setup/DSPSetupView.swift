@@ -95,6 +95,20 @@ struct DSPSetupView: View {
 
     var abToggle: some View {
         HStack(alignment: .center, spacing: 8) {
+            if session.dspAB.abArmed {
+                Picker("", selection: Binding(
+                    get: { session.dspAB.abMode },
+                    set: { session.setDSPABMode($0) }
+                )) {
+                    ForEach(DSPABMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 112)
+                .labelsHidden()
+            }
             DashboardHeaderSwitch(
                 isOn: Binding(
                     get: { session.dspAB.dspABGateOn },
@@ -104,7 +118,7 @@ struct DSPSetupView: View {
                 title: DSPABCopy.gateLabel
             )
             .disabled(!session.dspAB.canDSPAB)
-            if session.dspAB.dspABReminderTriangle {
+            if session.dspAB.dspABReminderTriangle, !session.dspAB.abxBlindActive {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.orange)
                     .imageScale(.medium)
@@ -139,56 +153,50 @@ struct DSPSetupView: View {
     }
 
     /// One FIR Δ line. Hold measures the packed pipe (expect 0, 0).
+    @ViewBuilder
     var abPipeRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(session.dspAB.dspABModeRow)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(
-                        session.dspAB.dspABBypass || session.dspAB.dspABSecondInterpolatorLive
-                            ? Color.orange
-                            : Color.primary
-                    )
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(.caption)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("FIR")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, alignment: .leading)
-                if session.dspAB.dspABSecondInterpolatorLive {
-                    Text("AB Δ \(session.dspAB.dspABCompareDeltaText) · vs \(session.dspAB.dspABCompareName)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text("hold Δ \(session.dspAB.dspABFIRHoldText.trimmingCharacters(in: .whitespaces)) · Source Δ \(session.dspAB.dspABFIRTapText.trimmingCharacters(in: .whitespaces))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.caption)
-            if !session.dspAB.dspABStatusNote.isEmpty {
-                Text(session.dspAB.dspABStatusNote)
-                    .font(.caption2)
-                    .foregroundStyle(
-                        session.dspAB.dspABBypass && (
-                            session.dspAB.dspABSecondInterpolatorLive
-                                ? !session.dspAB.dspABPipeCompare
-                                : !session.dspAB.dspABPipeHold
+        if !session.dspAB.abxBlindActive {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(session.dspAB.dspABModeRow)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(
+                            session.dspAB.abEffectiveListenIsB
+                                ? Color.orange
+                                : Color.primary
                         )
-                            ? Color.orange
-                            : Color.secondary
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("FIR")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, alignment: .leading)
+                    if session.dspAB.dspABSecondInterpolatorLive {
+                        Text("AB Δ \(session.dspAB.dspABCompareDeltaText) · vs \(session.dspAB.dspABCompareName)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text("hold Δ \(session.dspAB.dspABFIRHoldText.trimmingCharacters(in: .whitespaces)) · Source Δ \(session.dspAB.dspABFIRTapText.trimmingCharacters(in: .whitespaces))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+                if !session.dspAB.dspABStatusNote.isEmpty {
+                    Text(session.dspAB.dspABStatusNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(DSPABCopy.outlineTitle) pipe")
+            .accessibilityValue(session.dspAB.dspABModeRow)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(DSPABCopy.outlineTitle) pipe")
-        .accessibilityValue(session.dspAB.dspABModeRow)
     }
 
     /// When DSP is off the body says why and what brings controls back; the 1× case keeps the L picker.
@@ -314,6 +322,7 @@ struct DSPSetupView: View {
     }
 }
 
+/// Isolated so 10 Hz fill updates do not rebuild the DSP knobs.
 private struct DSPFillRowView: View {
     var session: StreamSession
     var split: Bool
@@ -351,8 +360,6 @@ private struct DSPFillRowView: View {
         }
     }
 }
-
-// Isolated so 10 Hz fill updates do not rebuild the DSP knobs.
 
 struct DashboardHeaderSwitch: View {
     @Binding var isOn: Bool

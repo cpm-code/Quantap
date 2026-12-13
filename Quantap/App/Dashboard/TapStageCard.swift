@@ -1,5 +1,21 @@
 import SwiftUI
 
+enum SourceHuntSweepBadge {
+    static func resolve(
+        rateOrigin: CaptureChrome.RateOrigin?,
+        sweeps: Int,
+        active: Bool
+    ) -> (badge: String, color: Color, help: String)? {
+        guard rateOrigin == nil, active, sweeps > 0 else { return nil }
+        let plural = sweeps == 1 ? "" : "s"
+        return (
+            badge: "All rates · \(sweeps)×",
+            color: .orange,
+            help: "Tried all sample rates (\(sweeps) full sweep\(plural)) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), and EQ (off)."
+        )
+    }
+}
+
 extension StageStatusView {
     var alwaysWidenPicker: some View {
         let allow32 = PackedPipe.always32Allowed(rendererMax: session.rendererMaxBitDepth)
@@ -74,6 +90,11 @@ extension StageStatusView {
             && !session.telemetry.bufferHolding
             && (session.telemetry.syncOffsetMs >= 0.5 || dspCushion)
         let chrome = session.captureChrome
+        let sweepBadge = SourceHuntSweepBadge.resolve(
+            rateOrigin: chrome.rateOrigin,
+            sweeps: session.telemetry.tapHuntSweeps,
+            active: session.isStreaming || session.captureModel.tapIOStartArmed
+        )
         return StageCard(
             title: session.usesLoopback ? "Loopback" : "Source",
             systemImage: DashboardSymbol.tap,
@@ -99,9 +120,9 @@ extension StageStatusView {
                 "Buffer": TapBufferLine.help,
                 SourceIoprocRow.label: SourceIoprocRow.help,
             ],
-            rateOriginBadge: chrome.rateOrigin?.badge,
-            rateOriginBadgeColor: chrome.rateOrigin?.tone.color ?? .secondary,
-            rateOriginBadgeHelp: chrome.rateOrigin?.help,
+            rateOriginBadge: chrome.rateOrigin?.badge ?? sweepBadge?.badge,
+            rateOriginBadgeColor: chrome.rateOrigin?.tone.color ?? sweepBadge?.color ?? .secondary,
+            rateOriginBadgeHelp: chrome.rateOrigin?.help ?? sweepBadge?.help,
             extraBadge: session.alwaysWidenBadgeName,
             extraBadgeColor: .blue,
             extraBadgeHelp: session.alwaysWidenBadgeHelp,

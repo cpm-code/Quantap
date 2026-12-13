@@ -61,8 +61,30 @@ struct StagedTone {
 };
 
 StagedTone gStagedTone;
+StagedTone gStagedCompareTone;
 QuantapToneEQ* gLiveTone = nullptr;
 double gLiveToneHz = 0;
+QuantapToneEQ* gCompareToneMirror = nullptr;
+double gCompareToneMirrorHz = 0;
+
+void assignStagedTone(StagedTone& t, const QuantapToneBlob* blob, double designHz) {
+    const auto assignOrClear = [](std::vector<double>& dst, const double* src, int count) {
+        if (src != nullptr && count > 0) {
+            dst.assign(src, src + count);
+        } else {
+            dst.clear();
+        }
+    };
+    assignOrClear(t.sos, blob->sos, blob->nSections * 5);
+    assignOrClear(t.ir, blob->ir, blob->nTaps);
+    assignOrClear(t.irR, blob->irR, blob->nTaps);
+    t.kind = blob->kind != nullptr ? blob->kind : "bypass";
+    t.trimGain = blob->trimGain;
+    t.bypass = blob->bypass;
+    t.hz = designHz;
+    t.gen += 1;
+    t.staged = true;
+}
 
 int stagedToneMatchesLive() {
     return gLiveTone != nullptr && gStagedTone.staged &&
@@ -113,17 +135,43 @@ void halDetachTone(QuantapToneEQ*& eq) {
     eq = nullptr;
 }
 
-QuantapToneEQ* halCompareTone(double hz, bool bypass) {
+QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone) {
     QuantapToneEQ* eq = quantap_tone_eq_create(hz, 0);
     if (bypass || eq == nullptr) {
         return eq;
     }
     std::lock_guard<std::mutex> lock(gDSPStageMu);
-    if (gStagedTone.staged && quantap_hal_rate_matches(gStagedTone.hz, hz) != 0) {
+    if (useCustomCompareTone && gStagedCompareTone.staged &&
+        quantap_hal_rate_matches(gStagedCompareTone.hz, hz) != 0) {
+        const QuantapToneBlob blob = gStagedCompareTone.blob();
+        quantap_tone_eq_load(eq, &blob);
+    } else if (gStagedTone.staged && quantap_hal_rate_matches(gStagedTone.hz, hz) != 0) {
         const QuantapToneBlob blob = gStagedTone.blob();
         quantap_tone_eq_load(eq, &blob);
     }
+    if (!useCustomCompareTone) {
+        gCompareToneMirror = eq;
+        gCompareToneMirrorHz = hz;
+    } else if (gCompareToneMirror == eq) {
+        gCompareToneMirror = nullptr;
+        gCompareToneMirrorHz = 0;
+    }
     return eq;
+}
+
+void halDetachCompareTone(QuantapToneEQ*& eq) {
+    if (eq == nullptr) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        if (gCompareToneMirror == eq) {
+            gCompareToneMirror = nullptr;
+            gCompareToneMirrorHz = 0;
+        }
+    }
+    quantap_tone_eq_destroy(eq);
+    eq = nullptr;
 }
 
 float halVolumeGain(const Slot* slot) {
@@ -178,28 +226,28 @@ void quantap_source_to_sink_stage_tone(const QuantapToneBlob* blob, double desig
     }
     std::lock_guard<std::mutex> lock(gDSPStageMu);
     StagedTone& t = gStagedTone;
-    const auto assignOrClear = [](std::vector<double>& dst, const double* src, int count) {
-        if (src != nullptr && count > 0) {
-            dst.assign(src, src + count);
-        } else {
-            dst.clear();
-        }
-    };
-    assignOrClear(t.sos, blob->sos, blob->nSections * 5);
-    assignOrClear(t.ir, blob->ir, blob->nTaps);
-    assignOrClear(t.irR, blob->irR, blob->nTaps);
-    t.kind = blob->kind != nullptr ? blob->kind : "bypass";
-    t.trimGain = blob->trimGain;
-    t.bypass = blob->bypass;
-    t.hz = designHz;
-    t.gen += 1;
-    t.staged = true;
+    assignStagedTone(t, blob, designHz);
     const int match = stagedToneMatchesLive();
     if (match != 0) {
         const QuantapToneBlob live = t.blob();
         quantap_tone_eq_push(gLiveTone, &live, 0);
     }
+    if (gCompareToneMirror != nullptr && quantap_hal_rate_matches(t.hz, gCompareToneMirrorHz) != 0) {
+        const QuantapToneBlob live = t.blob();
+        quantap_tone_eq_push(gCompareToneMirror, &live, 0);
+    }
     logToneApply(match, gLiveTone != nullptr ? 1 : 0);
+}
+
+void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* blob, double designHz) {
+    using namespace quantap::sourcesink;
+    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    if (blob == nullptr) {
+        gStagedCompareTone.staged = false;
+        gStagedCompareTone.gen += 1;
+        return;
+    }
+    assignStagedTone(gStagedCompareTone, blob, designHz);
 }
 
 double quantap_source_to_sink_tone_rate(int32_t* stale) {

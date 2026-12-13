@@ -167,19 +167,22 @@ enum MusicCardStatusChrome: String, Equatable, Sendable, CaseIterable {
 
 enum MusicCardSettingsChrome: String, Equatable, Sendable, CaseIterable {
     case ok
+    case unverified
     case conflict
 
-    static func resolve(conflictsEmpty: Bool) -> Self {
-        conflictsEmpty ? .ok : .conflict
+    static func resolve(conflictsEmpty: Bool, controlsVerified: Bool = true) -> Self {
+        if !conflictsEmpty { return .conflict }
+        return controlsVerified ? .ok : .unverified
     }
 
-    static func resolve(conflicts: [MusicPlaybackConflict]) -> Self {
-        resolve(conflictsEmpty: conflicts.isEmpty)
+    static func resolve(conflicts: [MusicPlaybackConflict], controlsVerified: Bool = true) -> Self {
+        resolve(conflictsEmpty: conflicts.isEmpty, controlsVerified: controlsVerified)
     }
 
     var badge: String {
         switch self {
         case .ok: "ok"
+        case .unverified: "check vol"
         case .conflict: "Music settings"
         }
     }
@@ -190,16 +193,18 @@ enum MusicCardSettingsChrome: String, Equatable, Sendable, CaseIterable {
 
     static let okHelp =
         "Music → Settings → Playback looks clear for bit-perfect Source."
+    static let unverifiedHelp =
+        "Music playback plist looks clear, but Apple Music volume (100%) and EQ (off) could not be read. Allow Automation for Music or verify Music volume is 100% and EQ is off."
 
-    static func help(conflicts: [MusicPlaybackConflict]) -> String {
-        if conflicts.isEmpty { return okHelp }
-        return conflicts.map(\.logLine).joined(separator: "\n")
+    static func help(conflicts: [MusicPlaybackConflict], controlsVerified: Bool = true) -> String {
+        if !conflicts.isEmpty { return conflicts.map(\.logLine).joined(separator: "\n") }
+        return controlsVerified ? okHelp : unverifiedHelp
     }
 
     var helpWhenClear: String? {
         switch self {
         case .ok: Self.okHelp
-        case .conflict: nil
+        case .unverified, .conflict: nil
         }
     }
 }
@@ -212,14 +217,19 @@ struct MusicCardBody {
     var status: MusicCardStatusChrome
     var settings: MusicCardSettingsChrome
 
-    static func make(musicPlaying: Bool, trackKnown: Bool, conflicts: [MusicPlaybackConflict]) -> MusicCardBody {
+    static func make(
+        musicPlaying: Bool,
+        trackKnown: Bool,
+        conflicts: [MusicPlaybackConflict],
+        controlsVerified: Bool = true
+    ) -> MusicCardBody {
         MusicCardBody(
             showsRateDepth: false,
             format: nil,
             rows: [],
             rateOriginBadge: nil,
             status: MusicCardStatusChrome.resolve(musicPlaying: musicPlaying, trackKnown: trackKnown),
-            settings: MusicCardSettingsChrome.resolve(conflicts: conflicts)
+            settings: MusicCardSettingsChrome.resolve(conflicts: conflicts, controlsVerified: controlsVerified)
         )
     }
 }

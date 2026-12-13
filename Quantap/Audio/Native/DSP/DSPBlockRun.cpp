@@ -6,6 +6,7 @@
 #include "SourceToSinkHTTPFeed.hpp"
 #include "QuantapHeap.hpp"
 #include "QuantapPCMWord.hpp"
+#include "QuantapStereoMix.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -43,8 +44,9 @@ static int toneShapesRT(const QuantapDSPBlock* b, int toneABBypass) QUANTAP_RT {
 /// One contiguous, zeroed, prefaulted block holds every per-block buffer the DSP thread
 /// uses, sized once for the block and output frame counts; allocation failure fails closed.
 struct RunScratch {
-    int32_t *words = nullptr, *delayed = nullptr;
+    int32_t* words = nullptr;
     float *tone = nullptr, *holdFloat = nullptr, *dryIn = nullptr, *dryHold = nullptr;
+    double *aL = nullptr, *aR = nullptr, *bL = nullptr, *bR = nullptr, *mixL = nullptr, *mixR = nullptr;
     uint8_t *packed = nullptr, *comparePacked = nullptr, *holdPacked = nullptr;
     QuantapHeapPtr<void> base;
 
@@ -53,8 +55,10 @@ struct RunScratch {
     bool carve(int blockFrames, int outFrames) {
         const size_t wordBytes = static_cast<size_t>(std::max(blockFrames, 0)) * 2 * sizeof(int32_t);
         const size_t floatBytes = static_cast<size_t>(std::max(blockFrames, 0)) * 2 * sizeof(float);
+        const size_t doubleOutBytes = static_cast<size_t>(std::max(outFrames, 0)) * sizeof(double);
         const size_t packBytes = static_cast<size_t>(std::max(outFrames, 0)) * 8;
-        const size_t total = 2 * aligned(wordBytes) + 4 * aligned(floatBytes) + 3 * aligned(packBytes);
+        const size_t total =
+            aligned(wordBytes) + 4 * aligned(floatBytes) + 6 * aligned(doubleOutBytes) + 3 * aligned(packBytes);
         if (total == 0) return true;
         base.reset(std::calloc(total, 1));
         if (base == nullptr) return false;
@@ -65,11 +69,16 @@ struct RunScratch {
             return p;
         };
         words = reinterpret_cast<int32_t*>(take(wordBytes));
-        delayed = reinterpret_cast<int32_t*>(take(wordBytes));
         tone = reinterpret_cast<float*>(take(floatBytes));
         holdFloat = reinterpret_cast<float*>(take(floatBytes));
         dryIn = reinterpret_cast<float*>(take(floatBytes));
         dryHold = reinterpret_cast<float*>(take(floatBytes));
+        aL = reinterpret_cast<double*>(take(doubleOutBytes));
+        aR = reinterpret_cast<double*>(take(doubleOutBytes));
+        bL = reinterpret_cast<double*>(take(doubleOutBytes));
+        bR = reinterpret_cast<double*>(take(doubleOutBytes));
+        mixL = reinterpret_cast<double*>(take(doubleOutBytes));
+        mixR = reinterpret_cast<double*>(take(doubleOutBytes));
         packed = take(packBytes);
         comparePacked = take(packBytes);
         holdPacked = take(packBytes);
@@ -91,7 +100,6 @@ void* runMain(void* arg) {
         return nullptr;
     }
     int32_t* const words = scratch.words;
-    int32_t* const delayed = scratch.delayed;
     float* const tone = scratch.tone;
     float* const holdFloat = scratch.holdFloat;
     float* const dryIn = scratch.dryIn;
@@ -113,7 +121,9 @@ void* runMain(void* arg) {
             dspRunCompareDone(run);
             run->tapDelay.clear();
             run->dryDelay.clear();
-            run->compareDelay.clear();
+            run->egressDelayA.clear();
+            run->egressDelayAFill = 0;
+            run->egressDelayB.clear();
             quantap_dsp_lane_clear(&run->lane, &run->lanePrimed);
             run->compareFrames = 0;
             run->tapFrames.store(0, std::memory_order_relaxed);
@@ -208,6 +218,12 @@ void* runMain(void* arg) {
         const uint8_t* comparePtr = nullptr;
         QuantapDSPBlock* cmp = nullptr;
         int compareNeed = 0;
+        int compareReady = 0;
+        const double* effAL = b != nullptr ? b->outL.data() : nullptr;
+        const double* effAR = b != nullptr ? b->outR.data() : nullptr;
+        const double* effBL = nullptr;
+        const double* effBR = nullptr;
+        int padAOut = 0;
         // Keep compareBusy held across meter/chrome reads of cmp (including early reset continue).
         struct CompareBusyGuard {
             QuantapDSPRun* run;
@@ -225,23 +241,37 @@ void* runMain(void* arg) {
                 run->seenCompare = cmp;
                 run->seenCompareEpoch = cmpEpoch;
                 run->compareFrames = 0;
-                run->compareDelay.clear();
+                run->egressDelayB.clear();
             }
             compareNeed = run->compareNeed.load(std::memory_order_acquire);
             if (cmp != nullptr) {
-                quantap_dsp_block_set_crossfeed(cmp, run->crossfeed.load(std::memory_order_acquire));
-                const int32_t* srcB = words;
-                int pad = run->comparePad.load(std::memory_order_acquire);
-                if (pad > 0) {
-                    run->compareDelay.push(words, b->blockFrames);
-                    run->compareDelay.read(delayed, b->blockFrames, pad);
-                    srcB = delayed;
-                }
+                const int cmpXfeed = run->compareCrossfeed.load(std::memory_order_acquire);
+                quantap_dsp_block_set_crossfeed(cmp, cmpXfeed >= 0 ? cmpXfeed : run->crossfeed.load(std::memory_order_acquire));
                 float cL = 0, cR = 0;
+                uint8_t* const cmpPackDst = (hearingHold || leavingHold) ? comparePacked : nullptr;
                 quantap_dsp_block_process_words(
-                    cmp, srcB, comparePacked, nullptr,
+                    cmp, words, cmpPackDst, nullptr,
                     run->compareBypass.load(std::memory_order_acquire),
                     nullptr, &cL, &cR);
+                padAOut = run->comparePadA.load(std::memory_order_acquire);
+                const int padBOut = run->comparePadB.load(std::memory_order_acquire);
+                if (padAOut > 0 && b != nullptr) {
+                    run->egressDelayA.push(b->outL.data(), b->outR.data(), frames);
+                    run->egressDelayAFill = std::min(run->egressDelayAFill + frames, padAOut + frames);
+                    if (run->egressDelayAFill >= padAOut) {
+                        run->egressDelayA.read(scratch.aL, scratch.aR, frames, padAOut);
+                        effAL = scratch.aL;
+                        effAR = scratch.aR;
+                    }
+                }
+                effBL = cmp->outL.data();
+                effBR = cmp->outR.data();
+                if (padBOut > 0) {
+                    run->egressDelayB.push(cmp->outL.data(), cmp->outR.data(), frames);
+                    run->egressDelayB.read(scratch.bL, scratch.bR, frames, padBOut);
+                    effBL = scratch.bL;
+                    effBR = scratch.bR;
+                }
                 run->compareFrames += (uint64_t)cmp->blockFrames;
                 if (quantap_dsp_run_compare_chrome_due(run->compareChromeOn.load(std::memory_order_acquire), chromeOn) != 0) {
                     dspRunPublishCompareChromeRT(run, cmp);
@@ -251,6 +281,7 @@ void* runMain(void* arg) {
                         run->hearCompare.load(std::memory_order_acquire),
                         run->compareFrames,
                         compareNeed)) {
+                    compareReady = 1;
                     comparePtr = comparePacked;
                     pL = cL;
                     pR = cR;
@@ -288,9 +319,64 @@ void* runMain(void* arg) {
             run->abHold.load(std::memory_order_acquire),
             comparePtr != nullptr ? 1 : 0);
         int fadeFrames = quantap_dsp_lane_fade_frames(b->sampleRate * b->multiplier, frames);
-        int lane = applyDSPLane(
-            &run->lane, &run->lanePrimed, run->laneDither, want,
-            packed, comparePtr, holdPtr, frames, fadeFrames, container, nullptr);
+        int lane = quantapDSPLaneLive;
+        if (cmp != nullptr && effAL != nullptr && effAR != nullptr && effBL != nullptr && effBR != nullptr &&
+            want != quantapDSPLaneHold && run->lane != quantapDSPLaneHold) {
+            const double gainB = run->compareGainB.load(std::memory_order_acquire);
+            const int from = run->lane;
+            const int primed = run->lanePrimed;
+            run->lane = want;
+            run->lanePrimed = 1;
+            lane = want;
+            if (!primed || from == want || fadeFrames <= 0) {
+                if (want == quantapDSPLaneCompare) {
+                    if (gainB == 1.0) {
+                        dspBlockPackPlanar(b, effBL, effBR, packed, &pL, &pR);
+                    } else {
+                        vDSP_vsmulD(effBL, 1, &gainB, scratch.mixL, 1, (vDSP_Length)frames);
+                        vDSP_vsmulD(effBR, 1, &gainB, scratch.mixR, 1, (vDSP_Length)frames);
+                        dspBlockPackPlanar(b, scratch.mixL, scratch.mixR, packed, &pL, &pR);
+                    }
+                } else if (padAOut > 0) {
+                    dspBlockPackPlanar(b, effAL, effAR, packed, &pL, &pR);
+                }
+            } else {
+                const int nFade = std::min(fadeFrames, frames);
+                constexpr int kFadeChunk = 64;
+                double weights[kFadeChunk];
+                const double* bSrcL = effBL;
+                const double* bSrcR = effBR;
+                if (gainB != 1.0) {
+                    vDSP_vsmulD(effBL, 1, &gainB, scratch.bL, 1, (vDSP_Length)frames);
+                    vDSP_vsmulD(effBR, 1, &gainB, scratch.bR, 1, (vDSP_Length)frames);
+                    bSrcL = scratch.bL;
+                    bSrcR = scratch.bR;
+                }
+                const double* outL = want == quantapDSPLaneCompare ? effAL : bSrcL;
+                const double* outR = want == quantapDSPLaneCompare ? effAR : bSrcR;
+                const double* inL = want == quantapDSPLaneCompare ? bSrcL : effAL;
+                const double* inR = want == quantapDSPLaneCompare ? bSrcR : effAR;
+                for (int off = 0; off < nFade; off += kFadeChunk) {
+                    const int chunk = std::min(kFadeChunk, nFade - off);
+                    for (int k = 0; k < chunk; ++k) {
+                        weights[k] = quantap_dsp_lane_incoming_weight(off + k, nFade);
+                    }
+                    quantap::mix::lerp(scratch.mixL + off, outL + off, inL + off, weights, chunk);
+                    quantap::mix::lerp(scratch.mixR + off, outR + off, inR + off, weights, chunk);
+                }
+                if (nFade < frames) {
+                    const size_t tailBytes = (size_t)(frames - nFade) * sizeof(double);
+                    memcpy(scratch.mixL + nFade, inL + nFade, tailBytes);
+                    memcpy(scratch.mixR + nFade, inR + nFade, tailBytes);
+                }
+                dspBlockPackPlanar(b, scratch.mixL, scratch.mixR, packed, &pL, &pR);
+            }
+            (void)compareReady;
+        } else {
+            lane = applyDSPLane(
+                &run->lane, &run->lanePrimed, run->laneDither, want,
+                packed, comparePtr, holdPtr, frames, fadeFrames, container, nullptr);
+        }
         int nbytes = frames * bpf;
         LockFreePCMRingBuffer* egressRing =
             run->egressRing.load(std::memory_order_acquire);

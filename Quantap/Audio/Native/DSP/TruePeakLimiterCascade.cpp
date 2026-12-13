@@ -115,7 +115,7 @@ double TruePeakLimiter::releaseCoeffFor(double mix) {
     return mReleaseCoeff;
 }
 
-void TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
+double TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
     // `gain` enters as stereo peak, leaves as gain. Locals keep serial recursion in registers.
     // Monotonic deque gives O(1) sliding min over [t-n, t]; 3-box B-spline is C² with exact per-lap re-sum.
     // Once-per-chunk guards handle rate-hop/teardown races (mBoxIndex >= mBox, deque head, short rings).
@@ -170,6 +170,7 @@ void TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
     double g = mG;
     int64_t t = mT;
     int64_t unity = mUnitySamples;
+    double blockMin = 1.0;
     for (int i = 0; i < nOS; ++i, ++t) {
         const double tp = gain[i];
         fp = std::max(tp, fp * fd);
@@ -245,6 +246,7 @@ void TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
             unity = 0;
         }
         gain[i] = g;
+        blockMin = std::min(blockMin, g);
     }
     mFastPeak = fp;
     mSlowPeak = sp;
@@ -259,6 +261,7 @@ void TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
         mBoxIndex[j] = idx[j];
         mBoxSum[j] = sum[j];
     }
+    return blockMin;
 }
 
 void TruePeakLimiter::upsample(const double* in, int n, double* out, int ch) {
@@ -503,9 +506,7 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
 
     // Gain lands in `peak` as each requirement is consumed.
     double* gain = peak;
-    envelopeGains(gain, nOS, brick);
-    double blockMin = 1.0;
-    vDSP_minvD(gain, 1, &blockMin, n);
+    const double blockMin = envelopeGains(gain, nOS, brick);
     minG = std::min(minG, blockMin);
 
     const double lo = -brick;

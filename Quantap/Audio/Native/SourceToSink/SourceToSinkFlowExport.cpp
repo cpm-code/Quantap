@@ -99,6 +99,8 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     out->gridPhase = slot->facts.gridPhase;
     out->lockedHz = slot->facts.lockedHz;
     out->huntArmed = slot->facts.huntArmed;
+    out->huntSweeps = slot->huntSweeps;
+    out->musicControlsSeq = slot->musicControlsSeq;
     out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
     out->dspLive = slot->hal.dspRun != nullptr ? 1 : 0;
     out->egressHz = quantap::sourcesink::halEgressRate(slot);

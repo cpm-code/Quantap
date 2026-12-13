@@ -34,8 +34,21 @@ enum AnalyserChromeMetrics {
         return ceil(labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0)
     }
 
+    private struct MenuWidthKey: Hashable {
+        let sizeRaw: UInt
+        let labels: [String]
+    }
+
+    @MainActor
+    private static var menuWidthCache: [MenuWidthKey: CGFloat] = [:]
+
+    @MainActor
     static func menuWidth(_ labels: [String], size: NSControl.ControlSize = .regular) -> CGFloat {
-        textWidth(labels, fontSize: NSFont.systemFontSize(for: size)) + (size == .small ? 36 : 30)
+        let key = MenuWidthKey(sizeRaw: size.rawValue, labels: labels)
+        if let cached = menuWidthCache[key] { return cached }
+        let width = textWidth(labels, fontSize: NSFont.systemFontSize(for: size)) + (size == .small ? 36 : 30)
+        menuWidthCache[key] = width
+        return width
     }
 }
 

@@ -4,10 +4,113 @@ import Foundation
 import Network
 import Observation
 
+enum DSPABMode: String, CaseIterable, Identifiable {
+    case ab = "A | B"
+    case abx = "ABX"
+
+    var id: String {
+        rawValue
+    }
+}
+
+enum DSPABListenTarget: String, CaseIterable, Identifiable {
+    case a = "A"
+    case b = "B"
+    case x = "X"
+
+    var id: String {
+        rawValue
+    }
+}
+
+struct DSPABXSession: Equatable {
+    struct Trial: Equatable {
+        let secretIsB: Bool
+        let guessIsB: Bool
+        var correct: Bool {
+            secretIsB == guessIsB
+        }
+    }
+
+    var totalTrials: Int = 10
+    private(set) var trials: [Trial] = []
+    private(set) var currentSecretIsB: Bool = false
+    private(set) var isRunning: Bool = false
+    private(set) var isRevealed: Bool = false
+
+    var correctCount: Int {
+        trials.count(where: \.correct)
+    }
+
+    /// Exact one-tailed binomial probability P(X >= k | n, p = 0.5).
+    var pValue: Double {
+        let n = trials.count
+        let k = correctCount
+        guard n > 0, k > 0 else { return 1.0 }
+        let logTwo = Double(n) * Foundation.log(2.0)
+        var sum = 0.0
+        for i in k...n {
+            let logChoose = lgamma(Double(n + 1)) - lgamma(Double(i + 1)) - lgamma(Double(n - i + 1))
+            sum += Foundation.exp(logChoose - logTwo)
+        }
+        return min(max(sum, 0.0), 1.0)
+    }
+
+    mutating func start(totalTrials: Int? = nil, nextRandom: () -> Bool = { Bool.random() }) {
+        if let totalTrials {
+            self.totalTrials = min(max(totalTrials, 1), 50)
+        }
+        trials.removeAll()
+        currentSecretIsB = nextRandom()
+        isRunning = true
+        isRevealed = false
+    }
+
+    mutating func vote(guessIsB: Bool, nextRandom: () -> Bool = { Bool.random() }) {
+        guard isRunning else { return }
+        trials.append(Trial(secretIsB: currentSecretIsB, guessIsB: guessIsB))
+        if trials.count >= totalTrials {
+            isRunning = false
+            isRevealed = true
+        } else {
+            currentSecretIsB = nextRandom()
+        }
+    }
+
+    mutating func revealEarly() {
+        guard isRunning || !trials.isEmpty else { return }
+        isRunning = false
+        isRevealed = true
+    }
+
+    mutating func reset() {
+        trials.removeAll()
+        currentSecretIsB = false
+        isRunning = false
+        isRevealed = false
+    }
+
+    func effectiveListenIsB(for target: DSPABListenTarget) -> Bool {
+        switch target {
+        case .a: false
+        case .b: true
+        case .x: currentSecretIsB
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class SessionDSPABModel {
     @ObservationIgnored weak var session: StreamSession!
+
+    var abArmed = false
+    var abMode: DSPABMode = .ab
+    var abListen: DSPABListenTarget = .a
+    var abCompareCrossfeedCode: Int32 = -1
+    var abCompareGainDb: Double = 0.0
+    var abCompareToneGen: UInt32 = 0
+    var abx = DSPABXSession()
 
     var dspABBypass = false
     var dspABInterpSlot: DSPABSlot = .live
@@ -19,10 +122,18 @@ final class SessionDSPABModel {
     var dspABCompareDesigning = false
     var dspABPipeCompare = false
     var dspABCompareDelta: Float = 0
-    var dspABHoldTapDelta: Float = 0
     var dspABFIRHoldDelta: Float = 0
     var dspABFIRTapDelta: Float = 0
     var dspABPipeHold = false
+
+    var abxBlindActive: Bool {
+        abArmed && abMode == .abx && abx.isRunning && !abx.isRevealed
+    }
+
+    var abEffectiveListenIsB: Bool {
+        guard abArmed else { return false }
+        return abMode == .abx ? abx.effectiveListenIsB(for: abListen) : (abListen == .b)
+    }
 
     var compareTarget: DSPABCompareTarget {
         DSPABCompare.target(
@@ -76,7 +187,7 @@ extension SessionDSPABModel {
     }
 
     var dspABEffectiveOutput: Int32 {
-        effectiveOutput(toneShaping: session.dsp.dspTone.isShaping)
+        abArmed ? effectiveOutput(toneShaping: session.dsp.dspTone.isShaping) : Int32(quantapDSPABOutputLiveFIR)
     }
 
     var dspABUsesSecondInterpolator: Bool {
@@ -84,7 +195,7 @@ extension SessionDSPABModel {
     }
 
     var dspABSecondInterpolatorLive: Bool {
-        secondInterpolatorLive(toneShaping: session.dsp.dspTone.isShaping, running: !session.isPreview)
+        abArmed && !session.isPreview && dspABInterpSlot != .bypass
     }
 
     var dspABCostCaption: String {
@@ -189,12 +300,8 @@ extension SessionDSPABModel {
         )
     }
 
-    var dspABRadiosEnabled: Bool {
-        DSPABCompare.radiosEnabled(dspOn: session.dsp.isUpsamplingEnabled)
-    }
-
     var dspABGateOn: Bool {
-        DSPABCompare.gateOn(interp: session.dspAB.dspABInterpSlot, peq: session.dspAB.dspABPEQSlot)
+        abArmed
     }
 
     var dspABReminderTriangle: Bool {
@@ -307,6 +414,9 @@ extension SessionDSPABModel {
 
     /// PEQ is on and shaping, and Bypass is not holding the curve out.
     var isHearingToneShaping: Bool {
+        guard abEffectiveListenIsB else {
+            return session.dsp.dspTone.isShaping && !dspToneABBypass
+        }
         switch dspABPEQSlot {
         case .bypass:
             return false
@@ -359,9 +469,7 @@ extension SessionDSPABModel {
     /// A/B flags and delay peaks for the Source→Sink run; C++ builds lane B itself.
     func stageSourceToSinkControlAB(_ live: inout QuantapSourceToSinkLiveRun) {
         let L = max(session.dsp.upsampleMultiplier, 1)
-        live.abOutput = session.isPreview ? Int32(quantapDSPABOutputLiveFIR) : dspABEffectiveOutput
-        live.abKind = DSPABCompare.kind(interp: session.dspAB.dspABInterpSlot, peq: session.dspAB.dspABPEQSlot)
-        live.abToneBypass = DSPABCompare.compareToneBypass(interp: session.dspAB.dspABInterpSlot, peq: session.dspAB.dspABPEQSlot) ? 1 : 0
+        let hearB = abEffectiveListenIsB
         live.holdPeak = Int32(DSPSincKernel.delayVisual(
             length: session.dsp.upsampleFilterLength,
             multiplier: SpectrumLRebin.stride(L),
@@ -370,17 +478,60 @@ extension SessionDSPABModel {
             allowImaging: session.dsp.dspAllowImaging
         ).peakIndex)
         live.peakA = Int32(session.analyser.resolveDSPDelayVisual()?.peakIndex ?? 0)
-        live.peakB = Int32(session.analyser.resolveDSPCompareDelayVisual()?.visual.peakIndex ?? 0)
-        guard let id = dspABCompareTarget.dspID, let config = session.dspConfig(id: id) else { return }
-        live.compare.phase = config.phase.doorCode
-        live.compare.filterLength = Int32(DSPSincKernel.TapLength.clamped(config.taps))
-        live.compare.multiplier = Int32(L)
-        live.compare.passband = config.passband.designCode
-        live.compare.allowImaging = config.allowImaging ? 1 : 0
-        live.compare.prototype = config.prototype.designCode
-        live.compare.phaseMath = config.phaseMath.doorCode
-        live.compare.hybridSplit = config.hybridSplit.doorCode
-        live.compare.convolve = DSPCompatible.clampConvolve(config.convolve, phase: config.phase).doorCode
-        live.compare.blockFrames = Int32(DSPLive.blockFrames)
+        guard abArmed, !session.isPreview else {
+            live.abOutput = Int32(quantapDSPABOutputLiveFIR)
+            live.abKind = Int32(quantapDSPABKindNone)
+            live.abToneBypass = 0
+            live.abListenLane = 0
+            live.compareCrossfeedOverride = 0
+            live.compareGainDb = 0
+            live.compareToneGen = 0
+            return
+        }
+        if dspABInterpSlot == .bypass, hearB {
+            live.abOutput = Int32(quantapDSPABOutputHold)
+        } else if dspABInterpSlot == .bypass {
+            live.abOutput = Int32(quantapDSPABOutputLiveFIR)
+        } else {
+            live.abOutput = Int32(quantapDSPABOutputDual)
+        }
+        if dspABInterpSlot == .preset, let id = dspABInterpPresetID, let config = session.dspConfig(id: id) {
+            live.abKind = Int32(quantapDSPABKindDSP)
+            live.peakB = Int32(session.analyser.resolveDSPCompareDelayVisual()?.visual.peakIndex ?? 0)
+            live.compare.phase = config.phase.doorCode
+            live.compare.filterLength = Int32(DSPSincKernel.TapLength.clamped(config.taps))
+            live.compare.multiplier = Int32(L)
+            live.compare.passband = config.passband.designCode
+            live.compare.allowImaging = config.allowImaging ? 1 : 0
+            live.compare.prototype = config.prototype.designCode
+            live.compare.phaseMath = config.phaseMath.doorCode
+            live.compare.hybridSplit = config.hybridSplit.doorCode
+            live.compare.convolve = DSPCompatible.clampConvolve(config.convolve, phase: config.phase).doorCode
+            live.compare.blockFrames = Int32(DSPLive.blockFrames)
+        } else {
+            live.abKind = if dspABPEQSlot == .bypass {
+                Int32(quantapDSPABKindPEQOff)
+            } else if dspABPEQSlot == .preset, dspABPEQPresetID != nil {
+                Int32(quantapDSPABKindPEQCurve)
+            } else {
+                Int32(quantapDSPABKindDSP)
+            }
+            live.peakB = live.peakA
+            live.compare.phase = session.dsp.dspPhase.doorCode
+            live.compare.filterLength = Int32(DSPSincKernel.TapLength.clamped(session.dsp.upsampleFilterLength))
+            live.compare.multiplier = Int32(L)
+            live.compare.passband = session.dsp.dspPassband.designCode
+            live.compare.allowImaging = session.dsp.dspAllowImaging ? 1 : 0
+            live.compare.prototype = session.dsp.dspPrototype.designCode
+            live.compare.phaseMath = session.dsp.dspPhaseMath.doorCode
+            live.compare.hybridSplit = session.dsp.dspHybridSplit.doorCode
+            live.compare.convolve = DSPCompatible.clampConvolve(session.dsp.dspConvolve, phase: session.dsp.dspPhase).doorCode
+            live.compare.blockFrames = Int32(DSPLive.blockFrames)
+        }
+        live.abToneBypass = (dspABInterpSlot != .bypass && dspABPEQSlot == .bypass) ? 1 : 0
+        live.abListenLane = hearB ? 2 : 1
+        live.compareCrossfeedOverride = abCompareCrossfeedCode >= 0 ? (abCompareCrossfeedCode + 1) : 0
+        live.compareGainDb = abCompareGainDb
+        live.compareToneGen = abCompareToneGen
     }
 }

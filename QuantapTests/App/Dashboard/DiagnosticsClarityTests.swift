@@ -171,7 +171,7 @@ struct DiagnosticsClarityTests {
     }
 
     @MainActor
-    @Test func summaryReportResetPeaksAndClearEvents() {
+    @Test func summaryReportResetPeaksAndClearEvents() throws {
         let session = StreamSession(preview: .idle)
         let fakeUserRoot = ["", "Users", "sample"].joined(separator: "/")
         session.diagnostics.events = [
@@ -185,9 +185,39 @@ struct DiagnosticsClarityTests {
 
         let report = DiagnosticsSummaryReport.build(session: session)
         #expect(report.contains("Quantap Diagnostics Summary"))
+        #expect(report.contains("Version: Quantap "))
+        #expect(report.contains("Tap: idle"))
+        #expect(report.contains("ioproc=0/0/0 · sweeps=0"))
+        #expect(report.contains("Music: vol=unverified · eq=unverified · verified=0 · conflicts=none"))
         #expect(report.contains("--- Recent Events ---"))
         #expect(!(report.contains("sample")), "\(report)")
         #expect(report.contains("~/Library/Application Support/Quantap/tap-probe.log"), "\(report)")
+
+        var spamEvents: [SessionEvent] = (0..<20).map { _ in
+            SessionEvent(date: Date(), kind: .error, message: "stream — DMR did not take exclusive Mojo2")
+        }
+        spamEvents.append(SessionEvent(date: Date(), kind: .stream, message: "play — tap armed"))
+        let deduped = DiagnosticsSummaryReport.deduplicatedEventLines(spamEvents)
+        #expect(deduped.count == 2)
+        #expect(deduped[0].contains("stream — DMR did not take exclusive Mojo2 (×20)"))
+        #expect(deduped[1].contains("play — tap armed"))
+
+        let tempLog = FileManager.default.temporaryDirectory.appendingPathComponent("quantap-probe-tail-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: tempLog) }
+        let sampleLog = [
+            "2026-12-12T13:07:40.000Z spectrum present stall interval=17ms skipped=1 work=0ms views=2",
+            "2026-12-12T13:07:40.100Z grid-hunt skip-play 44100 Hz reason=dark cad=44100",
+            "2026-12-12T13:07:40.200Z meter-clock vsync-wait stopped reason=scroll",
+            "2026-12-12T13:07:40.300Z dac-error reason=stream — DMR did not take exclusive Mojo2",
+            "2026-12-12T13:07:41.300Z dac-error reason=stream — DMR did not take exclusive Mojo2",
+            "2026-12-12T13:07:41.500Z log path \(fakeUserRoot)/Library/Application Support/Quantap/tap-probe.log",
+        ].joined(separator: "\n")
+        try sampleLog.write(to: tempLog, atomically: true, encoding: .utf8)
+        let tail = DiagnosticsSummaryReport.probeLogTail(atPath: tempLog.path)
+        #expect(tail.count == 2, "\(tail)")
+        #expect(tail[0].contains("dac-error reason=stream — DMR did not take exclusive Mojo2 (×2)"))
+        #expect(tail[1].contains("~/Library/Application Support/Quantap/tap-probe.log"))
+        #expect(!(tail.joined(separator: "\n").contains("sample")))
 
         let liveSession = StreamSession(preview: .streaming)
         liveSession.telemetry.pipelineLatencyMs = 14

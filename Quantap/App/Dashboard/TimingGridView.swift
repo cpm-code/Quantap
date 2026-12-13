@@ -153,6 +153,7 @@ private struct TimingGridLiveTable: View {
     let snapshot: TimingGridView.Snapshot
     @Binding var gridHeight: Double
     @Binding var dragStart: CGFloat?
+    @State private var hoveringResize = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -191,7 +192,17 @@ private struct TimingGridLiveTable: View {
             .fill(Color.secondary.opacity(0.35))
             .frame(maxWidth: .infinity, minHeight: 5, maxHeight: 5)
             .contentShape(Rectangle())
-            .onHover { hovering in hovering ? NSCursor.resizeUpDown.push() : NSCursor.pop() }
+            .onHover { hovering in
+                guard hovering != hoveringResize else { return }
+                hoveringResize = hovering
+                if hovering { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+            }
+            .onDisappear {
+                if hoveringResize {
+                    hoveringResize = false
+                    NSCursor.pop()
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 1)
                     .onChanged { value in

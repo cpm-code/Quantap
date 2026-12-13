@@ -172,7 +172,7 @@ void sample(void* ctx, int32_t kind, void* facts) {
     }
 }
 
-void install(Env* env) {
+void install(Env*) {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.sample = sample;
     cb.perform = hostPipeCommitLogPerform;
@@ -443,7 +443,7 @@ void sample(void* ctx, int32_t kind, void* facts) {
     hostPipeCommitFillNestedDefaults(kind, facts);
 }
 
-void install(Env* env) {
+void install(Env*) {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.sample = sample;
     cb.perform = hostPipeCommitLogPerform;

@@ -78,6 +78,7 @@ final class SessionDSPModel {
     var dspConvolve: DSPConvolve = DSPSettings.default.advanced.convolve
     var dspUserConfigs: [DSPUserConfig] = []
     var dspTone = DSPToneCurve.default
+    var toneUndoStack = DSPToneUndoStack()
     var dspToneUserConfigs: [DSPToneUserConfig] = []
     var toneSoloBandIndex: Int?
     var lastOPRAGhostCurve: DSPToneCurve?
@@ -166,6 +167,8 @@ final class SessionTelemetryModel {
     var tapCadenceLost = false
     var tapNoData = true
     var tapZeroData = false
+    var tapHuntSweeps = 0
+    @ObservationIgnored var lastMusicControlsSeq: UInt32 = 0
     var tapSampleDump = ""
     var tapProbeLogPath = ""
 }
@@ -187,6 +190,7 @@ extension SessionTelemetryModel {
         session.setIfChanged(\.telemetry.tapCadenceLost, false)
         session.setIfChanged(\.telemetry.tapNoData, true)
         session.setIfChanged(\.telemetry.tapZeroData, false)
+        session.setIfChanged(\.telemetry.tapHuntSweeps, 0)
     }
 
     func applySourceSlidingTelemetry(_ chrome: QuantapSourceToSinkSourceChrome) {
@@ -208,6 +212,11 @@ extension SessionTelemetryModel {
         session.setIfChanged(\.telemetry.tapCadenceLost, chrome.cadenceLost != 0)
         session.setIfChanged(\.telemetry.tapNoData, chrome.noData != 0)
         session.setIfChanged(\.telemetry.tapZeroData, chrome.zeroData != 0)
+        session.setIfChanged(\.telemetry.tapHuntSweeps, Int(chrome.huntSweeps))
+        if chrome.musicControlsSeq != lastMusicControlsSeq {
+            lastMusicControlsSeq = chrome.musicControlsSeq
+            session.music.refreshMusicPlaybackSettings(force: true)
+        }
     }
 }
 
@@ -219,13 +228,20 @@ final class SessionDiagnosticsModel {
     var bitExactDiagnosticActive = false
     var bitExactDiagnosticDepth: SyntheticBitDepth = .int24
     var bitExactDiagnosticStereo: SyntheticStereoMode = .identical
-    var bitExactDiagnosticTask: Task<Void, Never>?
+    @ObservationIgnored var bitExactDiagnosticTask: Task<Void, Never>?
     var bitExactDiagnosticSnapshot: EngineDiagnosticSnapshot?
     var bitExactDiagnosticPipeFormat: StreamFormat?
     var bitExactDiagnosticEndsAt: Date?
     var bitExactDiagnosticSourceLabel = ""
     var bitExactDiagnosticSource: BitExactDiagnosticSourceKind?
     var bitExactDiagnosticLastResult = ""
+    var bitExactLastWAVURL: URL? = {
+        guard let path = AppSettingsStore.defaults.string(forKey: StreamSession.bitExactLastWAVPathKey),
+              !path.isEmpty,
+              FileManager.default.fileExists(atPath: path)
+        else { return nil }
+        return URL(fileURLWithPath: path)
+    }()
 
     var tapPCMTraceEnabled = false
     var tapPackTraceEnabled = false

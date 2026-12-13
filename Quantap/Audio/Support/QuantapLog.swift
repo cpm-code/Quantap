@@ -240,7 +240,7 @@ enum QuantapLog {
 
     /// Enqueues a note onto the RT log ring; call from control or HAL worker threads, not IOProc.
     static func fieldTrace(
-        _ line: String,
+        _ line: @autoclosure () -> String,
         amount: QuantapLogAmount = .general,
         component: QuantapLogComponent? = nil
     ) {
@@ -249,47 +249,48 @@ enum QuantapLog {
         record.amount = UInt8(amount.rawValue)
         record.kind = UInt8(quantapRTLogKindNote)
         record.component = component?.mask ?? 0
-        line.withCString { quantap_rt_log_record_set_text(&record, $0) }
+        line().withCString { quantap_rt_log_record_set_text(&record, $0) }
         _ = push(&record)
     }
 
     static func fieldTraceLine(
         token: String,
         where site: String,
-        _ fields: String,
+        _ fields: @autoclosure () -> String,
         amount: QuantapLogAmount = .general,
         component: QuantapLogComponent? = nil
     ) {
-        fieldTrace("\(token) where=\(site) \(fields)", amount: amount, component: component)
+        fieldTrace("\(token) where=\(site) \(fields())", amount: amount, component: component)
     }
 
     static func mixClock(
         _ amount: QuantapLogAmount,
-        _ message: String,
+        _ message: @autoclosure () -> String,
         component: QuantapLogComponent? = nil
     ) {
-        fieldTrace(message, amount: amount, component: component)
+        fieldTrace(message(), amount: amount, component: component)
     }
 
     static func write(
         _ amount: QuantapLogAmount,
         _ channel: QuantapLogChannel,
         _ level: QuantapLogOSLevel,
-        _ message: String
+        _ message: @autoclosure () -> String
     ) {
         guard allows(amount) else { return }
+        let msg = message()
         let logger = logger(channel)
         switch level {
         case .debug:
-            logger.debug("\(message, privacy: .public)")
+            logger.debug("\(msg, privacy: .public)")
         case .info:
-            logger.info("\(message, privacy: .public)")
+            logger.info("\(msg, privacy: .public)")
         case .notice:
-            logger.notice("\(message, privacy: .public)")
+            logger.notice("\(msg, privacy: .public)")
         case .warning:
-            logger.warning("\(message, privacy: .public)")
+            logger.warning("\(msg, privacy: .public)")
         case .error:
-            logger.error("\(message, privacy: .public)")
+            logger.error("\(msg, privacy: .public)")
         }
     }
 

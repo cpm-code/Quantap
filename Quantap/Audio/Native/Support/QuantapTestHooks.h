@@ -41,6 +41,14 @@ void quantap_float_delay_probe(
     int blocks,
     int blockFrames,
     int delayFrames);
+void quantap_planar_double_delay_probe(
+    const double* _Nullable inL,
+    const double* _Nullable inR,
+    double* _Nullable outL,
+    double* _Nullable outR,
+    int blocks,
+    int blockFrames,
+    int delayFrames);
 
 void quantap_dsp_run_test_bind_ingress_kick(void* _Nullable run, void* _Nullable ring);
 void quantap_dsp_run_test_set_asleep(void* _Nullable run, int asleep);

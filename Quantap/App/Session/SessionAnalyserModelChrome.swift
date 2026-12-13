@@ -82,8 +82,9 @@ extension SessionAnalyserModel {
         let live = displayLive ?? isDisplayChromeLive()
         let pump = session.meterPump
         if !live {
-            pump.stop()
-            pump.reset()
+            if pump.stop() {
+                pump.reset()
+            }
             return
         }
         if SessionChromeCadence.meterPumpShouldRun(
@@ -119,6 +120,9 @@ extension SessionAnalyserModel {
                || session.captureModel.status.hasPrefix("Monitoring ")
                || session.captureModel.status.hasPrefix("Waiting ") {
                 session.setIfChanged(\.captureModel.status, session.output.sourceToSinkLiveStatus)
+            } else if dacChrome.live == 0,
+                      session.captureModel.status.hasPrefix("Opening ") {
+                session.setIfChanged(\.captureModel.status, session.output.sourceToSinkWaitingStatus)
             }
         } else if session.isStreaming {
             session.setIfChanged(\.isStreaming, false)
@@ -246,7 +250,6 @@ extension SessionAnalyserModel {
         session.setIfChanged(\.telemetry.bufferSeconds, SessionChromeCadence.rounded(snap.seconds, places: 1))
         session.setIfChanged(\.telemetry.bufferHolding, snap.holding)
         // Packed A/B sample deltas are not published by Source→Sink — leave 0.
-        session.setIfChanged(\.dspAB.dspABHoldTapDelta, 0)
         session.setIfChanged(\.dspAB.dspABFIRHoldDelta, 0)
         session.setIfChanged(\.dspAB.dspABFIRTapDelta, 0)
         session.setIfChanged(\.dspAB.dspABPipeHold, dspChrome.laneHold != 0)

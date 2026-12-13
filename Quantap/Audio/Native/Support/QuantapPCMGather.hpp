@@ -77,11 +77,24 @@ inline void gatherStridedStereo(
                          floatSpansOverlap(rightStart, rightBytes, dest, destBytes);
     int i = 0;
     if (!overlap) {
-        for (; i + 4 <= frames; i += 4) {
-            float32x4x2_t pair;
-            pair.val[0] = loadStrided4(left + i * leftStride, leftStride);
-            pair.val[1] = loadStrided4(right + i * rightStride, rightStride);
-            vst2q_f32(dest + i * 2, pair);
+        if (leftStride == 2 && rightStride == 2 && right == left + 1) {
+            std::memcpy(dest, left, destBytes);
+            return;
+        }
+        if (leftStride == 1 && rightStride == 1) {
+            for (; i + 4 <= frames; i += 4) {
+                float32x4x2_t pair;
+                pair.val[0] = vld1q_f32(left + i);
+                pair.val[1] = vld1q_f32(right + i);
+                vst2q_f32(dest + i * 2, pair);
+            }
+        } else {
+            for (; i + 4 <= frames; i += 4) {
+                float32x4x2_t pair;
+                pair.val[0] = loadStrided4(left + i * leftStride, leftStride);
+                pair.val[1] = loadStrided4(right + i * rightStride, rightStride);
+                vst2q_f32(dest + i * 2, pair);
+            }
         }
     }
     for (; i < frames; ++i) {

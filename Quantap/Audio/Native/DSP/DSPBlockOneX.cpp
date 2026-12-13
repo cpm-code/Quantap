@@ -122,18 +122,24 @@ void dspOneXRelease(QuantapDSPBlock* b) {
     b->oneXMix = 0;
 }
 
-void dspBlockPack(QuantapDSPBlock* b, uint8_t* packed, float* peakL, float* peakR) {
+void dspBlockPackPlanar(
+    QuantapDSPBlock* b, const double* outL, const double* outR, uint8_t* packed, float* peakL, float* peakR) {
+    if (packed == nullptr) return;
     float pL = 0, pR = 0;
     auto* q = (QuantapDSPQuantizerState*)b->quantizer;
     if (b->outputBits >= 32) {
-        quantap_dsp_quantizer_state_pack_stereo32(q, b->outL.data(), b->outR.data(), b->outFrames, packed, &pL, &pR);
+        quantap_dsp_quantizer_state_pack_stereo32(q, outL, outR, b->outFrames, packed, &pL, &pR);
     } else if (b->containerBits >= 32) {
-        packStereo24In32(q, b->outL.data(), b->outR.data(), b->outFrames, packed, &pL, &pR);
+        packStereo24In32(q, outL, outR, b->outFrames, packed, &pL, &pR);
     } else {
-        quantap_dsp_quantizer_state_pack_stereo24(q, b->outL.data(), b->outR.data(), b->outFrames, packed, &pL, &pR);
+        quantap_dsp_quantizer_state_pack_stereo24(q, outL, outR, b->outFrames, packed, &pL, &pR);
     }
     if (peakL) *peakL = pL;
     if (peakR) *peakR = pR;
+}
+
+void dspBlockPack(QuantapDSPBlock* b, uint8_t* packed, float* peakL, float* peakR) {
+    dspBlockPackPlanar(b, b->outL.data(), b->outR.data(), packed, peakL, peakR);
 }
 
 void dspOneXLimitAndPack(

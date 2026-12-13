@@ -167,6 +167,8 @@ codesign --force --sign - \
   "$dest"
 image="build/Quantap/${version}/Quantap-${version}.dmg"
 "$script_dir/make-release-dmg.sh" "$dest" "$image"
+checksums="build/Quantap/${version}/SHA256SUMS.txt"
+(cd "build/Quantap/${version}" && shasum -a 256 "Quantap-${version}.dmg" > SHA256SUMS.txt)
 
 if [[ -n "$(git status --porcelain | grep -v '^ M Quantap/Version.xcconfig$' || true)" ]]; then
   echo "Release build changed more than Quantap/Version.xcconfig." >&2
@@ -231,4 +233,5 @@ git push origin "v${version}"
 echo "Tagged v${version} and pushed it to origin."
 echo "App: ${dest}"
 echo "Disk image: ${image}"
+echo "Checksums: ${checksums}"
 "$script_dir/release-notes.sh"

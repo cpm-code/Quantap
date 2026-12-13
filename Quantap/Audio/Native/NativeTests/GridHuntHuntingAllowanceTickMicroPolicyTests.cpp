@@ -401,7 +401,6 @@ void testProveKeepTickArmedReturnsHoldOrRelease() {
         return;
     }
     quantap_grid_hunt_keep_arm(hunt, kPCMRate44100, 16);
-    const uint32_t gen = hunt->keepGen.load(std::memory_order_acquire);
     const int code = quantap_grid_hunt_prove_keep_tick(
         hunt, 2048, 16, kPCMRate44100, kPCMRate44100, 0, 0, 1, 1, 1);
     QUANTAP_NATIVE_EXPECT(code != quantapKeepProveLeave);
@@ -426,7 +425,6 @@ void testProveScrubTickDropOnWrongRatePunch() {
         return;
     }
     quantap_grid_hunt_scrub_arm(hunt, kPCMRate44100, 16);
-    const uint32_t gen = hunt->scrubGen.load(std::memory_order_acquire);
     const int code = quantap_grid_hunt_prove_scrub_tick(hunt, kPCMRate48000, 0);
     QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveDrop);
 }

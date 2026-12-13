@@ -1,5 +1,7 @@
 #pragma once
 
+#include "RTHandoff.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -84,6 +86,6 @@ class LockFreeMPSC {
     }
 
     Slot mSlots[N];
-    alignas(128) std::atomic<size_t> mEnqueuePos;
-    alignas(128) std::atomic<size_t> mDequeuePos;
+    alignas(kQuantapCacheLineBytes) std::atomic<size_t> mEnqueuePos;
+    alignas(kQuantapCacheLineBytes) std::atomic<size_t> mDequeuePos;
 };

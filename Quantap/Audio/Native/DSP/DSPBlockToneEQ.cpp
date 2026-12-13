@@ -1,5 +1,6 @@
 #include "DSPBlockInternal.hpp"
 #include "QuantapStereoMix.hpp"
+#include "UpsamplerDSP.h"
 
 #include <memory>
 
@@ -246,10 +247,16 @@ static void collectRetired(QuantapToneEQ* eq) {
     }
 }
 
+static int toneStageGroupDelay(const ToneStage* stage) {
+    if (stage == nullptr || stage->bypass || stage->ir.empty()) return 0;
+    return static_cast<int>(quantap_dsp_peak_index(stage->ir.data(), static_cast<long>(stage->ir.size())));
+}
+
 static void notePosted(QuantapToneEQ* eq, const ToneCommand& c) {
     if (c.kind == kToneCommandMoveRate) eq->postedRate = c.sampleRate;
     if (c.stage == nullptr) return;
     eq->postedGraphicFFT = c.stage->graphicIsFFT();
+    eq->postedGroupDelay.store(toneStageGroupDelay(c.stage), std::memory_order_release);
     memcpy(eq->postedKind, c.stage->kind, sizeof(eq->postedKind));
 }
 
@@ -312,6 +319,7 @@ QuantapToneEQ* quantap_tone_eq_create(double sampleRate, int useFFT) {
     eq->current = toneStageBuild(b, eq->wantFFT, eq->blockHint);
     eq->postedRate = eq->sampleRate;
     eq->postedGraphicFFT = eq->current->graphicIsFFT();
+    eq->postedGroupDelay.store(toneStageGroupDelay(eq->current), std::memory_order_release);
     memcpy(eq->postedKind, eq->current->kind, sizeof(eq->postedKind));
     publishStatus(eq.get());
     return eq.release();
@@ -331,6 +339,7 @@ void quantap_tone_eq_destroy(QuantapToneEQ* eq) {
     auto current = std::unique_ptr<ToneStage>(owned->current);
     auto incoming = std::unique_ptr<ToneStage>(owned->incoming);
     auto pending = std::unique_ptr<ToneStage>(owned->pending);
+    auto warming = std::unique_ptr<ToneStage>(owned->warming);
 }
 
 void quantap_tone_eq_load(QuantapToneEQ* eq, const QuantapToneBlob* blob) {
@@ -389,10 +398,15 @@ void quantap_tone_eq_status(const QuantapToneEQ* eq, QuantapToneStatus* out) {
     out->kind[sizeof(out->kind) - 1] = 0;
 }
 
+int quantap_tone_eq_group_delay_tap_frames(const QuantapToneEQ* eq) {
+    return eq != nullptr ? eq->postedGroupDelay.load(std::memory_order_acquire) : 0;
+}
+
 void toneEQNoteRateBundle(QuantapToneEQ* eq, double sampleRate, const ToneStage* stage) {
     if (eq == nullptr || stage == nullptr) return;
     std::lock_guard<std::mutex> hold(eq->control);
     eq->postedRate = sampleRate > 1 ? sampleRate : 1;
     eq->postedGraphicFFT = stage->graphicIsFFT();
+    eq->postedGroupDelay.store(toneStageGroupDelay(stage), std::memory_order_release);
     memcpy(eq->postedKind, stage->kind, sizeof(eq->postedKind));
 }

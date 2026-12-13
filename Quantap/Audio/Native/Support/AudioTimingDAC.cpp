@@ -23,6 +23,14 @@ const os_log_t gSignpostLog = []() {
     return log;
 }();
 
+bool signpostEnabled() QUANTAP_RT {
+#if defined(QUANTAP_NATIVE_RTSAN_BUILD)
+    return false;
+#else
+    return os_signpost_enabled(gSignpostLog);
+#endif
+}
+
 std::atomic<int> gFIRFrames{-1};
 std::atomic<int> gFIRMultiplier{1};
 std::atomic<int> gLimiterFrames{-1};
@@ -181,49 +189,49 @@ double quantap_timing_device_safety_ms(double dacHz) {
 }
 
 void quantap_signpost_tap_begin(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_IOProc");
     }
 }
 
 void quantap_signpost_tap_end(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_IOProc");
     }
 }
 
 void quantap_signpost_dsp_begin(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DSP_Block");
     }
 }
 
 void quantap_signpost_dsp_end(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DSP_Block");
     }
 }
 
 void quantap_signpost_dac_begin(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_begin(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Render");
     }
 }
 
 void quantap_signpost_dac_end(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_interval_end(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Render");
     }
 }
 
 void quantap_signpost_event_underrun(void) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         os_signpost_event_emit(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "DAC_Underrun");
     }
 }
 
 void quantap_signpost_event_overload(int tap) QUANTAP_RT {
-    if (os_signpost_enabled(gSignpostLog)) {
+    if (signpostEnabled()) {
         if (tap != 0) {
             os_signpost_event_emit(gSignpostLog, OS_SIGNPOST_ID_EXCLUSIVE, "TAP_Overload");
         } else {

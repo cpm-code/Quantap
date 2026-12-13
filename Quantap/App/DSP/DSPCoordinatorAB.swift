@@ -15,29 +15,108 @@ extension StreamSession {
 
     func setDSPABGate(_ on: Bool) {
         guard !diagnostics.bitExactDiagnosticActive else { return }
-        switch DSPABCompare.gateAction(
-            dspOn: dsp.isUpsamplingEnabled,
-            wantOn: on,
-            interp: dspAB.dspABInterpSlot,
-            peq: dspAB.dspABPEQSlot
-        ) {
-        case Int32(quantapDSPABGateNeedsDSP):
+        guard dsp.isUpsamplingEnabled else {
             log(.format, "A/B needs DSP on — Source and the pipe clock stay put. Turn DSP on first.")
-        case Int32(quantapDSPABGateAlreadyOn):
-            break
-        case Int32(quantapDSPABGateHold):
-            setDSPABBankSlot(.interpolator, .bypass)
-        case Int32(quantapDSPABGateLive):
+            return
+        }
+        if on {
+            guard !dspAB.abArmed else { return }
+            dspAB.abArmed = true
+            dspAB.abListen = .a
+            applyDSPABSlots()
+            log(.format, "A | B armed — System B running in parallel.")
+        } else {
             clearDSPAB()
-            log(.format, "A | B off — Live interpolator and Live PEQ.")
-        default:
-            break
+            log(.format, "A | B off — Live system only.")
         }
     }
 
     func clearDSPAB() {
+        dspAB.abArmed = false
+        dspAB.abMode = .ab
+        dspAB.abListen = .a
+        dspAB.abx.reset()
         dspAB.dspABInterpSlot = .live
         dspAB.dspABPEQSlot = .live
+        applyDSPABSlots()
+    }
+
+    func setDSPABMode(_ mode: DSPABMode) {
+        guard dspAB.abMode != mode else { return }
+        dspAB.abMode = mode
+        if mode == .ab {
+            dspAB.abx.reset()
+            if dspAB.abListen == .x { dspAB.abListen = .a }
+        } else {
+            dspAB.abListen = .a
+        }
+        applyDSPABSlots()
+    }
+
+    func setDSPABListen(_ target: DSPABListenTarget) {
+        guard dspAB.abArmed else { return }
+        if dspAB.abMode == .ab, target == .x { return }
+        guard dspAB.abListen != target else { return }
+        dspAB.abListen = target
+        applyDSPABSlots()
+    }
+
+    func setDSPABCompareCrossfeed(_ code: Int32) {
+        let next: Int32 = if code < 0 {
+            -1
+        } else {
+            DSPCrossfeedCode.presets.contains(where: { $0.code == code }) ? code : 0
+        }
+        guard dspAB.abCompareCrossfeedCode != next else { return }
+        dspAB.abCompareCrossfeedCode = next
+        if dspAB.abArmed { applyDSPABSlots() }
+    }
+
+    func setDSPABCompareGainDb(_ db: Double) {
+        let clamped = min(max((db * 10).rounded() / 10, -12.0), 12.0)
+        guard abs(dspAB.abCompareGainDb - clamped) >= 0.01 else { return }
+        dspAB.abCompareGainDb = clamped
+        if dspAB.abArmed { applyDSPABSlots() }
+    }
+
+    func autoLevelMatchDSPAB() {
+        let sr = dsp.toneSampleRate >= StreamFormat.minRate ? dsp.toneSampleRate : StreamFormat.dvdRate
+        let matchA = DSPToneCurve.bypassLevelMatchDb(curve: dsp.dspTone, sampleRate: sr)
+        let matchB: Double = switch dspAB.dspABPEQSlot {
+        case .live: matchA
+        case .bypass: 0.0
+        case .preset:
+            dspAB.dspABPEQPresetID.flatMap { peqConfig(id: $0)?.curve }.map {
+                DSPToneCurve.bypassLevelMatchDb(curve: $0, sampleRate: sr)
+            } ?? matchA
+        }
+        // Negative diff compensates for louder B relative to A.
+        setDSPABCompareGainDb(matchB - matchA)
+    }
+
+    func startDSPABX(trials: Int = 10) {
+        guard dspAB.abArmed else { return }
+        dspAB.abMode = .abx
+        dspAB.abx.start(totalTrials: trials)
+        dspAB.abListen = .x
+        applyDSPABSlots()
+    }
+
+    func voteDSPABX(guessIsB: Bool) {
+        guard dspAB.abxBlindActive else { return }
+        dspAB.abx.vote(guessIsB: guessIsB)
+        if dspAB.abx.isRevealed {
+            dspAB.abListen = .a
+        } else {
+            dspAB.abListen = .x
+        }
+        applyDSPABSlots()
+    }
+
+    func revealDSPABX() {
+        guard dspAB.abMode == .abx else { return }
+        dspAB.abx.revealEarly()
+        dspAB.abListen = .a
         applyDSPABSlots()
     }
 
@@ -62,7 +141,12 @@ extension StreamSession {
             return
         }
         if slot == dspAB.dspABSlot(bank) { return }
-        if bank == .interpolator { dspAB.dspABInterpSlot = slot } else { dspAB.dspABPEQSlot = slot }
+        if bank == .interpolator {
+            dspAB.dspABInterpSlot = slot
+        } else {
+            dspAB.dspABPEQSlot = slot
+            dspAB.abCompareToneGen &+= 1
+        }
         applyDSPABSlots()
         let title = bank == .interpolator ? "Interpolator" : "PEQ"
         log(.format, "\(title) \(dspAB.dspABHearingLabel(bank)) — \(dspAB.dspABCostCaption).")
@@ -70,23 +154,23 @@ extension StreamSession {
 
     func setDSPABBankPreset(_ bank: DSPABBank, _ id: UUID) {
         guard !diagnostics.bitExactDiagnosticActive else { return }
-        if bank == .interpolator { dspAB.dspABInterpPresetID = id } else { dspAB.dspABPEQPresetID = id }
-        let verdict = dspABCompareVerdict(bank == .interpolator ? .dsp(id) : .peq(id))
-        switch verdict {
-        case .block:
-            if bank == .interpolator, dspAB.dspABInterpSlot == .preset {
-                dspAB.dspABInterpSlot = .live
-                applyDSPABSlots()
-            } else if bank == .peq, dspAB.dspABPEQSlot == .preset {
-                dspAB.dspABPEQSlot = .live
-                applyDSPABSlots()
+        if bank == .interpolator {
+            dspAB.dspABInterpPresetID = id
+            let verdict = dspABCompareVerdict(.dsp(id))
+            if case .block(let code, _, _) = verdict, code == quantapDSPABBlockPresetDifferentL {
+                if dspAB.dspABInterpSlot == .preset {
+                    dspAB.dspABInterpSlot = .live
+                    applyDSPABSlots()
+                }
+                log(.format, verdict.message)
+                return
             }
-            log(.format, verdict.message)
-            return
-        case .allow:
-            break
+            dspAB.dspABInterpSlot = .preset
+        } else {
+            dspAB.dspABPEQPresetID = id
+            dspAB.dspABPEQSlot = .preset
+            dspAB.abCompareToneGen &+= 1
         }
-        if bank == .interpolator { dspAB.dspABInterpSlot = .preset } else { dspAB.dspABPEQSlot = .preset }
         applyDSPABSlots()
         let title = bank == .interpolator ? "Interpolator" : "PEQ"
         let label = dspAB.dspABHearingLabel(bank)
@@ -96,36 +180,59 @@ extension StreamSession {
     func applyDSPABSlots() {
         volume.unitVolumeCurveToken &+= 1
         guard dsp.isUpsamplingEnabled else {
+            dspAB.abArmed = false
+            dspAB.abMode = .ab
+            dspAB.abListen = .a
+            dspAB.abx.reset()
             parkDSPABHearing()
             dspAB.dspABInterpSlot = .live
             dspAB.dspABPEQSlot = .live
+            stageSourceToSinkCompareTone()
             stageSourceToSinkHearingTone()
             return
         }
-        let output = dspAB.dspABEffectiveOutput
-        let hearingB = output != Int32(quantapDSPABOutputLiveFIR)
-        dspAB.dspABBypass = hearingB
-        let holdToneBypass = DSPABCompare.liveToneABBypass(interp: dspAB.dspABInterpSlot, peq: dspAB.dspABPEQSlot)
-        dspAB.dspToneABBypass = DSPSourceToSinkHearingTone.choice(
-            holdToneBypass: holdToneBypass,
-            levelMatchDb: toneBypassLevelMatchDb,
-            hasPreset: false,
-            hasSolo: false
-        ).choice == Int32(quantapHearingToneBypass)
-        if DSPABCompare.keepDualPipeline(output: output), !isPreview {
-            armDSPABComparePipeline()
-        } else {
-            dspAB.dspABCompareDesigning = false
-            dspAB.dspABCompareReady = false
-            dspAB.dspABPipeCompare = false
+        guard dspAB.abArmed else {
+            parkDSPABHearing()
+            analyser.publishDSPDelayVisual()
+            stageSourceToSinkHearingTone()
+            volume.syncUnitVolumeDACBump()
+            return
         }
+        let hearB = dspAB.abEffectiveListenIsB
+        dspAB.dspABBypass = hearB
+        dspAB.dspToneABBypass = false
+        dspAB.dspABCompareDesigning = dspAB.dspABInterpSlot != .bypass && !isPreview
         analyser.publishDSPDelayVisual()
+        stageSourceToSinkCompareTone()
         postSourceToSinkControlSettingsIfOwned()
-        stageSourceToSinkHearingTone()
         volume.syncUnitVolumeDACBump()
     }
 
-    /// PEQ preset compare plays on lane A, so stage the preset curve here.
+    func stageSourceToSinkCompareTone(rate: Double? = nil) {
+        guard !isPreview else { return }
+        let engine = output.sourceToSinkToneRate()
+        let hz = rate ?? LocalDACClock.liveRate(engine.hz, or: dsp.toneSampleRate)
+        guard hz >= StreamFormat.minRate else { return }
+        guard dspAB.abArmed, dspAB.dspABPEQSlot != .live else {
+            output.stageSourceToSinkCompareTone(nil, rate: hz)
+            return
+        }
+        if dspAB.dspABPEQSlot == .preset, let id = dspAB.dspABPEQPresetID, let curve = peqConfig(id: id)?.curve {
+            let design = DSPToneDesign.make(curve: curve, sampleRate: hz)
+            design.withToneBlob { blob in
+                self.output.stageSourceToSinkCompareTone(blob, rate: hz)
+            }
+        } else {
+            var design = DSPToneDesign.make(curve: .default, sampleRate: hz)
+            design.bypass = true
+            design.kindLabel = "bypass"
+            design.withToneBlob { blob in
+                self.output.stageSourceToSinkCompareTone(blob, rate: hz)
+            }
+        }
+    }
+
+    /// Lane A always runs Live PEQ; System B's PEQ is staged via `stageSourceToSinkCompareTone`.
     func stageSourceToSinkHearingTone(rate: Double? = nil) {
         guard !isPreview else { return }
         let engine = output.sourceToSinkToneRate()
@@ -134,9 +241,9 @@ extension StreamSession {
         let planned = DSPSourceToSinkHearingTone.plan(
             dspTone: dsp.dspTone,
             soloBand: dsp.toneSoloBandIndex,
-            peqSlot: dspAB.dspABPEQSlot,
-            peqPreset: dspAB.dspABPEQSlot == .preset ? dspAB.dspABPEQPresetID.flatMap { peqConfig(id: $0)?.curve } : nil,
-            holdToneBypass: DSPABCompare.liveToneABBypass(interp: dspAB.dspABInterpSlot, peq: dspAB.dspABPEQSlot),
+            peqSlot: .live,
+            peqPreset: nil,
+            holdToneBypass: false,
             levelMatchDb: toneBypassLevelMatchDb
         )
         var design = DSPToneDesign.make(curve: planned.curve, sampleRate: hz)
@@ -222,44 +329,6 @@ extension StreamSession {
             return verdict.message
         }
         return nil
-    }
-
-    func armDSPABComparePipeline() {
-        guard dsp.isUpsamplingEnabled, !isPreview, dspAB.dspABEffectiveOutput == Int32(quantapDSPABOutputDual) else {
-            dspAB.dspABCompareDesigning = false
-            dspAB.dspABCompareReady = false
-            return
-        }
-        let kind = DSPABCompare.kind(interp: dspAB.dspABInterpSlot, peq: dspAB.dspABPEQSlot)
-        let frozen: DSPToneCurve? = if dspAB.dspABPEQSlot == .preset, let id = dspAB.dspABPEQPresetID, let config = peqConfig(id: id) {
-            config.curve
-        } else {
-            nil
-        }
-        switch kind {
-        case Int32(quantapDSPABKindNone):
-            dspAB.dspABCompareDesigning = false
-            dspAB.dspABCompareReady = false
-        case Int32(quantapDSPABKindPEQOff):
-            dspAB.dspABCompareDesigning = true
-        case Int32(quantapDSPABKindPEQCurve):
-            guard frozen != nil else {
-                dspAB.dspABPEQSlot = .live
-                applyDSPABSlots()
-                return
-            }
-            dspAB.dspABCompareDesigning = true
-        case Int32(quantapDSPABKindDSP):
-            guard let id = dspAB.dspABInterpPresetID, dspConfig(id: id) != nil else {
-                dspAB.dspABInterpSlot = .live
-                applyDSPABSlots()
-                return
-            }
-            dspAB.dspABCompareDesigning = true
-        default:
-            dspAB.dspABCompareDesigning = false
-            dspAB.dspABCompareReady = false
-        }
     }
 
     func dropDSPABInterpPreset(reason: String) {

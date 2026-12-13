@@ -27,7 +27,7 @@ enum SlotState : int {
     kSlotProbeHold = 4,
 };
 
-struct TapSlot {
+struct alignas(kQuantapCacheLineBytes) TapSlot {
     std::atomic<int> state{kSlotEmpty};
     std::atomic<uint64_t> seq{0};
     /// Owners of a Packing/ProbeHold slot; last release stores Empty.

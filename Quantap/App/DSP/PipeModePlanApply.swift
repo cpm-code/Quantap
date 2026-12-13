@@ -36,17 +36,6 @@ private func pipeModePlanDidClamp(
     }
 }
 
-private func pipeModePlanText<T>(_ value: T) -> String {
-    var copy = value
-    return withUnsafeBytes(of: &copy) { raw in
-        let bytes = raw.bindMemory(to: CChar.self)
-        let count = bytes.firstIndex(of: 0) ?? bytes.count
-        guard count > 0, let base = bytes.baseAddress else { return "" }
-        let chars = UnsafeBufferPointer(start: base, count: count)
-        return String(decoding: chars.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-}
-
 extension StreamSession {
     func fillPipeModeHostWork(_ work: UnsafeMutablePointer<QuantapPipeModeHostWork>) {
         let music = analyser.tapClockFormat()
@@ -186,9 +175,9 @@ extension StreamSession {
         if result.persistEnabledValid != 0, DSPEnablePersist.mayWriteEnabled(fromAutoClamp: false) {
             persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspEnabled: result.persistEnabled != 0))
         }
-        let block = pipeModePlanText(result.blockLog)
+        let block = quantapBridgedFixedCString(result.blockLog)
         if !block.isEmpty { log(.format, block) }
-        let enabled = pipeModePlanText(result.enabledLog)
+        let enabled = quantapBridgedFixedCString(result.enabledLog)
         if !enabled.isEmpty { log(.format, enabled) }
         applyPipeModeChainResult(result)
         if result.bufferValid != 0 {

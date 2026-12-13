@@ -242,8 +242,6 @@ void quantap_spectrum_meter_snapshot(
     }
     QuantapSpectrumMeterAccum acc{};
     quantap_spectrum_meter_kernel_copy(in->meters, &acc);
-    QuantapSpectrumHopLane lane{};
-    quantap_spectrum_hop_state_lane(in->hop, 0, 0, &lane);
     snapshotFromAccum(acc, *in, out);
 }
 

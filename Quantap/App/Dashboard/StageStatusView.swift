@@ -90,10 +90,12 @@ struct StageStatusView: View {
     }
 
     private var musicCardBody: some View {
+        let controlsVerified = music.lastMusicPlaybackSnapshot?.controlsVerified ?? false
         let card = MusicCardBody.make(
             musicPlaying: music.musicPlaying,
             trackKnown: CaptureChrome.musicTrackKnown(cardName: session.musicCardTrackName),
-            conflicts: music.musicPlaybackConflicts
+            conflicts: music.musicPlaybackConflicts,
+            controlsVerified: controlsVerified
         )
         let status = card.status
         let settings = card.settings
@@ -110,7 +112,8 @@ struct StageStatusView: View {
             extraBadge: settings.badge,
             extraBadgeColor: settings.usesClearTone ? .green : .orange,
             extraBadgeHelp: MusicCardSettingsChrome.help(
-                conflicts: music.musicPlaybackConflicts
+                conflicts: music.musicPlaybackConflicts,
+                controlsVerified: controlsVerified
             ),
             meter: nil,
             artwork: AnyView(MusicCardCover(session: session)),

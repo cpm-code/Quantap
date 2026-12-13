@@ -474,4 +474,20 @@ extension DashboardStabilityTests {
             httpOutCollapsed: false, httpInCollapsed: false
         )), "no HTTP hops → keep idle one-liner")
     }
+
+    @Test func sourceHuntSweepBadgeStates() {
+        #expect(SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 0, active: true) == nil)
+        #expect(SourceHuntSweepBadge.resolve(rateOrigin: .discovered, sweeps: 2, active: true) == nil)
+        #expect(SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 2, active: false) == nil)
+
+        let one = SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 1, active: true)
+        #expect(one?.badge == "All rates · 1×")
+        #expect(one?.color == .orange)
+        #expect(one?.help.contains("1 full sweep)") == true)
+
+        let three = SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 3, active: true)
+        #expect(three?.badge == "All rates · 3×")
+        #expect(three?.color == .orange)
+        #expect(three?.help.contains("3 full sweeps)") == true)
+    }
 }

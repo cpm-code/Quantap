@@ -39,18 +39,17 @@ final class SessionLANController {
     var streamURL: URL?
     var httpStreamBody: HTTPStreamBody = .default
     var httpWAVUnknownLength = false
-    var httpRearmAfter: Date?
 
     var remoteCaps = RendererCapabilities.unknown {
         didSet { session?.output.refreshHTTPIdleRearmFacts() }
     }
 
     var advertisedRemoteCaps = RendererCapabilities.unknown
-    var remoteCapsRendererID: String?
+    @ObservationIgnored var remoteCapsRendererID: String?
     var rendererProfiles: [String: RendererProfile] = [:]
     var remoteRendererMaxRateChoice: Double?
     var remoteRendererMaxDepthChoice: Int?
-    var applyingRendererProfile = false
+    @ObservationIgnored var applyingRendererProfile = false
 
     init() {
         noteHTTPIdleRearmOutput()

@@ -76,8 +76,7 @@ inline void storeStereoInt24x4(uint8_t* p, uint32x4_t left, uint32x4_t right) {
 
 inline void storePlanarInt24x4(uint8_t* dest, int32x4_t words) {
     alignas(16) constexpr uint8_t packIdx[16] = {0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0, 0, 0, 0};
-    const uint32x4_t masked = vandq_u32(vreinterpretq_u32_s32(words), vdupq_n_u32(0x00FFFFFFu));
-    const uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_u32(masked), vld1q_u8(packIdx));
+    const uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_s32(words), vld1q_u8(packIdx));
     alignas(16) uint8_t tmp[16];
     vst1q_u8(tmp, packed);
     std::memcpy(dest, tmp, 12);

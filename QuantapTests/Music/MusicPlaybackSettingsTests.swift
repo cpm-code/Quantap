@@ -81,14 +81,20 @@ struct MusicPlaybackSettingsTests {
     }
 
     @Test func downloadQualityIsNotAConflict() {
-        let snap = MusicPlaybackSnapshot.fromPlist([
+        let plistOnly = MusicPlaybackSnapshot.fromPlist([
             "losslessEnabled": true,
             "preferredStreamPlaybackAudioQuality": 30,
             "preferredDownloadAudioQuality": 20,
             "preferredDolbyAtmosPlaySetting": 30,
             "optimizeSongVolume": 0,
         ])
+        #expect(plistOnly.conflicts.isEmpty)
+        #expect(!plistOnly.controlsVerified)
+        #expect(!plistOnly.looksConfirmedLossless)
+
+        let snap = plistOnly.merging(volume: 100, eqEnabled: false)
         #expect(snap.conflicts.isEmpty)
+        #expect(snap.controlsVerified)
         #expect(snap.looksConfirmedHiRes)
     }
 

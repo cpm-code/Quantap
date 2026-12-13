@@ -1,5 +1,6 @@
 #include "DSPABDoor.h"
 #include "NativeTestAssert.hpp"
+#include "QuantapTestHooks.h"
 #include "DSPBlock.h"
 #include "DSPCrossfeed.h"
 #include "DSPKernelDoor.h"
@@ -156,12 +157,64 @@ void testVerdict() {
     QUANTAP_NATIVE_EXPECT_EQ(v.block, quantapDSPABBlockAllow);
 }
 
+void testSymmetricEgressAlignmentAndToneDelay() {
+    const QuantapDSPABTapPad padA = quantap_dspab_egress_pad_frames(13, 47);
+    QUANTAP_NATIVE_EXPECT_EQ(padA.padA, 34);
+    QUANTAP_NATIVE_EXPECT_EQ(padA.padB, 0);
+    const QuantapDSPABTapPad padB = quantap_dspab_egress_pad_frames(100, 25);
+    QUANTAP_NATIVE_EXPECT_EQ(padB.padA, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(padB.padB, 75);
+    const QuantapDSPABTapPad padEqual = quantap_dspab_egress_pad_frames(42, 42);
+    QUANTAP_NATIVE_EXPECT_EQ(padEqual.padA, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(padEqual.padB, 0);
+
+    // Non-multiple-of-L DAC-sample delay (37 samples across 32-sample blocks).
+    constexpr int kBlocks = 4;
+    constexpr int kBlockFrames = 32;
+    constexpr int kTotal = kBlocks * kBlockFrames;
+    constexpr int kDelay = 37;
+    std::vector<double> inL(kTotal, 0.0), inR(kTotal, 0.0), outL(kTotal, 0.0), outR(kTotal, 0.0);
+    for (int i = 0; i < kTotal; ++i) {
+        inL[static_cast<size_t>(i)] = static_cast<double>(i + 1);
+        inR[static_cast<size_t>(i)] = -static_cast<double>(i + 1);
+    }
+    quantap_planar_double_delay_probe(inL.data(), inR.data(), outL.data(), outR.data(), kBlocks, kBlockFrames, kDelay);
+    for (int i = 0; i < kDelay; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ(outL[static_cast<size_t>(i)], 0.0);
+        QUANTAP_NATIVE_EXPECT_EQ(outR[static_cast<size_t>(i)], 0.0);
+    }
+    for (int i = kDelay; i < kTotal; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ(outL[static_cast<size_t>(i)], static_cast<double>(i - kDelay + 1));
+        QUANTAP_NATIVE_EXPECT_EQ(outR[static_cast<size_t>(i)], -static_cast<double>(i - kDelay + 1));
+    }
+
+    // ToneEQ group delay: 0 for bypass, peak index for IR.
+    QuantapToneEQ* eq = quantap_tone_eq_create(48'000.0, 1);
+    QUANTAP_NATIVE_EXPECT(eq != nullptr);
+    if (eq != nullptr) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_eq_group_delay_tap_frames(eq), 0);
+        double ir[129] = {};
+        ir[64] = 1.0;
+        QuantapToneBlob blob{};
+        blob.bypass = 0;
+        blob.trimGain = 1.0;
+        blob.nTaps = 129;
+        blob.ir = ir;
+        quantap_tone_eq_load(eq, &blob);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_eq_group_delay_tap_frames(eq), 64);
+        quantap_tone_eq_destroy(eq);
+    }
+
+    quantap_dsp_run_set_compare_crossfeed(nullptr, 2);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DSPABDoorPolicyTests) {
     testSlotCycleAndOutput();
     testKindGateKickPadResolved();
     testVerdict();
+    testSymmetricEgressAlignmentAndToneDelay();
 }
 
 } // namespace sub_0

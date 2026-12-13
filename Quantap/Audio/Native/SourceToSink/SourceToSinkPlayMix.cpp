@@ -462,6 +462,7 @@ void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDe
          slot->facts.gridPhase == quantapTrackRatePhaseHandingOff) &&
         slot->facts.lockedHz >= quantap_pcm_min_rate() &&
         quantap_hal_rate_matches(slot->facts.lockedHz, hz) != 0;
+    slot->huntSweeps = 0;
     slot->facts.lockedHz = hz;
     slot->facts.candidateHz = hz;
     slot->facts.measuredHz = hz;

@@ -2,6 +2,18 @@ import Foundation
 import Synchronization
 
 enum StageEMA {
+    private static func apply(
+        destination: UnsafeMutablePointer<Double>,
+        source: UnsafePointer<Double>,
+        count: Int32,
+        dt: Double,
+        primed: inout Bool
+    ) {
+        var flag: Int32 = primed ? 1 : 0
+        quantap_stage_ema_bank(destination, source, count, dt, &flag)
+        primed = flag != 0
+    }
+
     static func apply(
         values: inout [Double],
         samples: [Double],
@@ -10,14 +22,51 @@ enum StageEMA {
     ) {
         let n = min(values.count, samples.count)
         guard n > 0 else { return }
-        var flag: Int32 = primed ? 1 : 0
         values.withUnsafeMutableBufferPointer { destination in
             samples.withUnsafeBufferPointer { source in
-                quantap_stage_ema_bank(destination.baseAddress, source.baseAddress, Int32(n), dt, &flag)
+                guard let dst = destination.baseAddress, let src = source.baseAddress else { return }
+                apply(destination: dst, source: src, count: Int32(n), dt: dt, primed: &primed)
             }
         }
-        primed = flag != 0
     }
+
+    static func applyScalar(
+        _ value: inout Double,
+        sample: Double,
+        dt: Double,
+        primed: inout Bool
+    ) {
+        var src = sample
+        apply(destination: &value, source: &src, count: 1, dt: dt, primed: &primed)
+    }
+
+    static func applyPair(
+        _ a: inout Double,
+        _ b: inout Double,
+        sampleA: Double,
+        sampleB: Double,
+        dt: Double,
+        primed: inout Bool
+    ) {
+        var dst = (a, b)
+        var src = (sampleA, sampleB)
+        withUnsafeMutableBytes(of: &dst) { dstRaw in
+            withUnsafeBytes(of: &src) { srcRaw in
+                guard let dstPtr = dstRaw.bindMemory(to: Double.self).baseAddress,
+                      let srcPtr = srcRaw.bindMemory(to: Double.self).baseAddress
+                else { return }
+                apply(destination: dstPtr, source: srcPtr, count: 2, dt: dt, primed: &primed)
+            }
+        }
+        a = dst.0
+        b = dst.1
+    }
+}
+
+private func healthMsBucket(_ ms: Double) -> Int {
+    if ms < 0.1 { return Int((ms * 100).rounded()) }
+    if ms < 10 { return 100 + Int((ms * 10).rounded()) }
+    return 1_000 + Int(ms.rounded())
 }
 
 func healthMilliseconds(_ ms: Double) -> String {
@@ -53,7 +102,7 @@ struct ChromeHealth: Equatable, Sendable {
     }
 
     func sameShownCost(as other: ChromeHealth) -> Bool {
-        healthMilliseconds(chromeMs) == healthMilliseconds(other.chromeMs)
+        healthMsBucket(chromeMs) == healthMsBucket(other.chromeMs)
             && dspDelayMisses == other.dspDelayMisses
             && ticks / 5 == other.ticks / 5
     }
@@ -85,9 +134,7 @@ final nonisolated class ChromeHealthMonitor: Sendable {
         let dt = 1.0 / Self.chromeTickHz
 
         gate.withLock { g in
-            var chrome = [g.health.chromeMs]
-            StageEMA.apply(values: &chrome, samples: [ms], dt: dt, primed: &g.stageEMAReady)
-            g.health.chromeMs = chrome[0]
+            StageEMA.applyScalar(&g.health.chromeMs, sample: ms, dt: dt, primed: &g.stageEMAReady)
             g.health.ticks &+= 1
         }
     }
@@ -119,7 +166,7 @@ struct SpectrumHealth: Equatable, Sendable {
     }
 
     func sameShownCost(as other: SpectrumHealth) -> Bool {
-        healthMilliseconds(tickMs) == healthMilliseconds(other.tickMs)
+        healthMsBucket(tickMs) == healthMsBucket(other.tickMs)
             && hopsLast == other.hopsLast
             && ticks / 400 == other.ticks / 400
     }
@@ -151,9 +198,7 @@ final nonisolated class SpectrumHealthMonitor: Sendable {
         let dt = 1.0 / Self.tickHz
 
         gate.withLock { g in
-            var tick = [g.health.tickMs]
-            StageEMA.apply(values: &tick, samples: [ms], dt: dt, primed: &g.stageEMAReady)
-            g.health.tickMs = tick[0]
+            StageEMA.applyScalar(&g.health.tickMs, sample: ms, dt: dt, primed: &g.stageEMAReady)
             g.health.hopsLast = max(hops, 0)
             g.health.ticks &+= 1
         }
@@ -167,8 +212,8 @@ struct MeterPresentHealth: Equatable, Sendable {
     var hertz: Double = 0
 
     func sameShownCost(as other: MeterPresentHealth) -> Bool {
-        healthMilliseconds(workMs) == healthMilliseconds(other.workMs)
-            && healthMilliseconds(lateMs) == healthMilliseconds(other.lateMs)
+        healthMsBucket(workMs) == healthMsBucket(other.workMs)
+            && healthMsBucket(lateMs) == healthMsBucket(other.lateMs)
             && ticks / 400 == other.ticks / 400
     }
 }
@@ -203,11 +248,16 @@ final nonisolated class MeterPresentHealthMonitor: Sendable {
         let haveInterval = intervalSeconds > 0
         let lateMs = haveInterval ? max(0, intervalSeconds - period) * 1_000 : 0
         gate.withLock { g in
-            var values = [g.health.workMs, g.health.lateMs]
-            let samples = [workMs, haveInterval ? lateMs : g.health.lateMs]
-            StageEMA.apply(values: &values, samples: samples, dt: period, primed: &g.stageEMAReady)
-            g.health.workMs = values[0]
-            if haveInterval { g.health.lateMs = values[1] }
+            var late = g.health.lateMs
+            StageEMA.applyPair(
+                &g.health.workMs,
+                &late,
+                sampleA: workMs,
+                sampleB: haveInterval ? lateMs : g.health.lateMs,
+                dt: period,
+                primed: &g.stageEMAReady
+            )
+            if haveInterval { g.health.lateMs = late }
             g.health.hertz = hz
             g.health.ticks &+= 1
         }

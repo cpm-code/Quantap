@@ -28,7 +28,7 @@ inline void storeIngressStereo4(int32_t* dst, int32x4_t left, int32x4_t right) {
 }
 
 inline int32x4_t ingressLow24x4(int32x4_t words) {
-    return vshlq_n_s32(vshrq_n_s32(vshlq_n_s32(words, 8), 8), 8);
+    return vshlq_n_s32(words, 8);
 }
 
 struct PlanarIngressLoader {

@@ -10,8 +10,7 @@ namespace quantap {
 namespace sourcesink {
 
 inline bool abWantsCompare(const QuantapSourceToSinkLiveRun& live) {
-    return live.abOutput == quantapDSPABOutputDual &&
-           (live.abKind == quantapDSPABKindDSP || live.abKind == quantapDSPABKindPEQOff);
+    return live.abOutput == quantapDSPABOutputDual && live.abKind != quantapDSPABKindNone;
 }
 
 inline bool abCompareToneBypass(const QuantapSourceToSinkLiveRun& live) {
@@ -20,6 +19,7 @@ inline bool abCompareToneBypass(const QuantapSourceToSinkLiveRun& live) {
 
 inline bool abSameCompare(const QuantapSourceToSinkLiveRun& a, const QuantapSourceToSinkLiveRun& b) {
     return a.abKind == b.abKind && a.abToneBypass == b.abToneBypass &&
+           a.compareToneGen == b.compareToneGen &&
            std::memcmp(&a.compare, &b.compare, sizeof(a.compare)) == 0;
 }
 
@@ -37,22 +37,26 @@ inline QuantapLivePipelineKernelSnap abCompareSnap(const Slot* slot) {
 }
 
 struct ABAlign {
-    int padB;
+    int padAOut;
+    int padBOut;
     int needTapFrames;
 };
 
-/// Group delay in TAP frames: peak / L + limiter look-ahead.
-inline ABAlign abAlign(int peakA, int peakB, int multiplier, int lookA, int lookB) {
+/// Exact DAC-sample egress alignment across Tone IR, interpolator, and limiter look-ahead.
+inline ABAlign abAlign(
+    int peakA, int peakB, int multiplier, int lookA, int lookB, int toneDelayTapA = 0, int toneDelayTapB = 0) {
     const int L = std::max(multiplier, 1);
-    const int delayA = std::max(peakA, 0) / L + std::max(lookA, 0);
-    const int delayB = std::max(peakB, 0) / L + std::max(lookB, 0);
-    const QuantapDSPABTapPad pad = quantap_dspab_tap_pad_frames(delayA, delayB);
-    return {pad.padB, std::max(delayB, 0) + pad.padB};
+    const int delayOutA = std::max(toneDelayTapA, 0) * L + std::max(peakA, 0) + std::max(lookA, 0) * L;
+    const int delayOutB = std::max(toneDelayTapB, 0) * L + std::max(peakB, 0) + std::max(lookB, 0) * L;
+    const QuantapDSPABTapPad pad = quantap_dspab_egress_pad_frames(delayOutA, delayOutB);
+    const int needTapFrames = (std::max(delayOutA, delayOutB) + L - 1) / L;
+    return {pad.padA, pad.padB, needTapFrames};
 }
 
 void halApplyAB(Slot* slot);
 void halDropCompare(Slot* slot);
-QuantapToneEQ* halCompareTone(double hz, bool bypass);
+QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone);
+void halDetachCompareTone(QuantapToneEQ*& eq);
 
 } // namespace sourcesink
 } // namespace quantap

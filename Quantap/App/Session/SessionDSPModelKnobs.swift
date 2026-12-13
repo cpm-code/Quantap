@@ -200,11 +200,11 @@ extension SessionDSPModel {
         guard plan.matches == 0 else { return }
         if plan.configOn == 0 {
             session.clearDSPAB()
-        } else {
-            session.dspAB.dspABInterpSlot = .live
-            if session.dspAB.dspABInterpPresetID == config.id {
-                session.dspAB.dspABInterpPresetID = nil
+        } else if session.dspAB.dspABInterpPresetID == config.id {
+            if session.dspAB.dspABInterpSlot == .preset {
+                session.dspAB.dspABInterpSlot = .live
             }
+            session.dspAB.dspABInterpPresetID = nil
         }
         var applied = DSPSettings(knobs: plan.nextKnobs, upsampleMultiplier: session.dsp.upsampleMultiplier, limitCeiling: session.dsp.dspLimitCeiling).clamped()
         if plan.enableChanged != 0 {

@@ -89,10 +89,11 @@ void quantap_dsp_run_start(QuantapDSPRun* run, QuantapDSPBlock* block, void* ing
     run->ingressRing.store((LockFreePCMRingBuffer*)ingressRing, std::memory_order_release);
     run->egressRing.store((LockFreePCMRingBuffer*)egressRing, std::memory_order_release);
     int blockFrames = block ? block->blockFrames : 4096;
+    int outFrames = block ? std::max(block->outFrames, 1) : 65536;
     run->tapDelay.reset(run->holdDelay.load(std::memory_order_relaxed), blockFrames);
     run->dryDelay.reset(run->holdDelay.load(std::memory_order_relaxed), blockFrames);
-    run->compareDelay.reset(run->comparePad.load(std::memory_order_relaxed), blockFrames);
-    int outFrames = block ? std::max(block->outFrames, 1) : 65536;
+    run->egressDelayA.reset(run->comparePadA.load(std::memory_order_relaxed), outFrames);
+    run->egressDelayB.reset(run->comparePadB.load(std::memory_order_relaxed), outFrames);
     int toneFrames = block ? std::max(block->blockFrames, 1) : 4096;
     for (int i = 0; i < QuantapDSPRun::kChromeSlots; i++) {
         ChromeSlot& s = run->slots[i];
@@ -239,6 +240,17 @@ void quantap_float_delay_probe(const float* in, float* out, int blocks, int bloc
         size_t at = (size_t)i * (size_t)blockFrames * 2;
         d.push(in + at, blockFrames);
         d.read(out + at, blockFrames, delayFrames);
+    }
+}
+void quantap_planar_double_delay_probe(
+    const double* inL, const double* inR, double* outL, double* outR, int blocks, int blockFrames, int delayFrames) {
+    if (inL == nullptr || inR == nullptr || outL == nullptr || outR == nullptr || blocks <= 0 || blockFrames <= 0) return;
+    PlanarDoubleDelay d;
+    d.reset(delayFrames, blockFrames);
+    for (int i = 0; i < blocks; i++) {
+        size_t at = (size_t)i * (size_t)blockFrames;
+        d.push(inL + at, inR + at, blockFrames);
+        d.read(outL + at, outR + at, blockFrames, delayFrames);
     }
 }
 #endif // QUANTAP_TEST_HOOKS

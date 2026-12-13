@@ -526,7 +526,7 @@ void testPostSoftKeepClearCadenceBlipWaitsAt192() {
     QUANTAP_NATIVE_EXPECT_EQ(held.action, quantapGridHuntActionWait);
     QUANTAP_NATIVE_EXPECT_EQ(held.apply, 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_apply_pending(hunt), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_tried_mask(hunt), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_tried_mask(hunt), 0u);
     blip.measuredHz = hz;
     blip.cadenceSeq = 3;
     blip.nowNs = 42200000000ull;

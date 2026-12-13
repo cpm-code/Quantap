@@ -25,16 +25,16 @@ final class SessionMusicController {
         }
     }
 
-    var lastTrackKey: String?
-    var lastMusicPlaybackLog = ""
+    @ObservationIgnored var lastTrackKey: String?
+    @ObservationIgnored var lastMusicPlaybackLog = ""
 
     @ObservationIgnored var pendingTrackChrome: PendingTrackChrome?
     @ObservationIgnored var heldPlayerInfo: MusicPlayerInfo?
     @ObservationIgnored private var applyingHeldPlayerInfo = false
-    @ObservationIgnored var lastMusicPlaybackSnapshot: MusicPlaybackSnapshot?
+    var lastMusicPlaybackSnapshot: MusicPlaybackSnapshot?
     @ObservationIgnored var lastMusicSettingsReadAt = Date.distantPast
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
-    var watchedMusicPID: pid_t = 0
+    @ObservationIgnored var watchedMusicPID: pid_t = 0
 
     private func replaceSettingsRefreshTask(_ next: Task<Void, Never>?) {
         teardownBag.replaceTask(next, forKey: "settingsRefresh")
@@ -132,9 +132,13 @@ final class SessionMusicController {
     }
 
     func applyPlaybackSnapshot(_ snap: MusicPlaybackSnapshot, log: (SessionEvent.Kind, String) -> Void) {
-        lastMusicPlaybackSnapshot = snap
+        if lastMusicPlaybackSnapshot != snap {
+            lastMusicPlaybackSnapshot = snap
+        }
         let conflicts = snap.conflicts
-        musicPlaybackConflicts = conflicts
+        if musicPlaybackConflicts != conflicts {
+            musicPlaybackConflicts = conflicts
+        }
         let signature = conflicts.map(\.key).joined(separator: ",")
         guard signature != lastMusicPlaybackLog else { return }
         lastMusicPlaybackLog = signature
@@ -271,7 +275,19 @@ extension SessionMusicController {
         let previous = session.music.lastMusicPlaybackSnapshot
         let task = Task { [weak self] in
             let snap = await Task.detached {
-                MusicPlaybackSettings.snapshot(previous: previous)
+                var volume: Int?
+                var eqEnabled: Bool?
+                if !NSRunningApplication.runningApplications(withBundleIdentifier: QuantapMusicAutomationProbe.musicBundleID).isEmpty {
+                    let access = QuantapMusicAutomationProbe.musicAutomationAccess(askUserIfNeeded: false)
+                    if access == .granted {
+                        var vol: Int32 = -1
+                        var eq: Int32 = -1
+                        quantap_music_automation_read_controls(access.code, &vol, &eq)
+                        if vol >= 0 { volume = Int(vol) }
+                        if eq >= 0 { eqEnabled = eq != 0 }
+                    }
+                }
+                return MusicPlaybackSettings.snapshot(volume: volume, eqEnabled: eqEnabled, previous: previous)
             }.value
             guard !Task.isCancelled else { return }
             self?.applyMusicPlaybackSnapshot(snap)

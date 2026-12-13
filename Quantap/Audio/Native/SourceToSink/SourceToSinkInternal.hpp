@@ -217,6 +217,8 @@ struct Slot {
     std::atomic<double> pubLockedHz{0};
     std::atomic<int32_t> pubPlaying{0};
     std::atomic<int32_t> huntWaitAudio{0};
+    int32_t huntSweeps = 0;
+    uint32_t musicControlsSeq = 0;
     void* spectrumArmedPath = nullptr;
     uint32_t* spectrumArmedWord = nullptr;
     int32_t spectrumLogged = 0;

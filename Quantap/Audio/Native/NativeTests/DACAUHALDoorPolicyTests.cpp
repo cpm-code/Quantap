@@ -132,13 +132,13 @@ void testIntegerRetryPlan() {
     const int go = quantapDACIntegerRetryClearDecline | quantapDACIntegerRetryForceRestart;
     const int align = go | quantapDACIntegerRetryAlignRing;
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_integer_retry_plan(1, 1, 0, 0, 0, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), 0);
+        quantap_dac_auhal_integer_retry_plan(1, 0, 0, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_integer_retry_plan(1, 0, 1, 1, 0, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), 0);
+        quantap_dac_auhal_integer_retry_plan(0, 1, 1, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_integer_retry_plan(1, 0, 1, 0, 0, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), go);
+        quantap_dac_auhal_integer_retry_plan(0, 1, 0, kPCMRate44100, 0, kPCMRate44100, kPCMRate44100, kPCMRate44100), go);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_integer_retry_plan(1, 0, 1, 0, 0, kPCMRate48000, 0, kPCMRate48000, kPCMRate44100, kPCMRate48000), align);
+        quantap_dac_auhal_integer_retry_plan(0, 1, 0, kPCMRate48000, 0, kPCMRate48000, kPCMRate44100, kPCMRate48000), align);
 }
 
 void testClaimAndPlay() {

@@ -167,16 +167,8 @@ extension SessionDiagnosticsModel {
         }
     }
 
-    var bitExactLastWAVURL: URL? {
-        guard let path = AppSettingsStore.defaults.string(forKey: StreamSession.bitExactLastWAVPathKey),
-              !path.isEmpty,
-              FileManager.default.fileExists(atPath: path)
-        else { return nil }
-        return URL(fileURLWithPath: path)
-    }
-
     var bitExactLastWAVReplayLabel: String {
-        guard let url = bitExactLastWAVURL else { return "Replay last WAV" }
+        guard let url = session.diagnostics.bitExactLastWAVURL else { return "Replay last WAV" }
         let name = url.lastPathComponent
         if name.count <= 24 { return "Replay \(name)" }
         return "Replay \(name.prefix(20))…"
@@ -190,6 +182,7 @@ extension SessionDiagnosticsModel {
 
     private func rememberBitExactWAV(_ url: URL) {
         rememberBitExactWAVDirectory(url)
+        session.diagnostics.bitExactLastWAVURL = url
         AppSettingsStore.defaults.set(url.path, forKey: StreamSession.bitExactLastWAVPathKey)
     }
 

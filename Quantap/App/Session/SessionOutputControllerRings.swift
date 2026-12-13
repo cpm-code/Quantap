@@ -75,6 +75,7 @@ extension SessionOutputController {
     func startPlayBind(reason: String) {
         guard session.isStreaming else { return }
         if session.output.monitorLive { return }
+        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) { return }
         if session.output.sourceToSinkDeadline() != nil {
             session.output.monitorLive = true
             return
@@ -103,12 +104,19 @@ extension SessionOutputController {
             session.log(.stream, "\(reason) — Source→Sink owns \(session.devices.monitorOutputName)")
             return
         }
+        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+            session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+            return
+        }
         await resumeOrStartLocalDAC()
         guard session.isStreaming, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
         session.output.monitorLive = session.volume.isRendererLive
         if !session.output.monitorLive {
             session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+            if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+                return
+            }
             session.captureModel.status = "\(Self.localDACFailedPrefix)\(session.devices.monitorOutputName) — check Local DAC"
             session.log(.error, "\(reason) — DMR did not take exclusive \(session.devices.monitorOutputName)")
             return
@@ -140,6 +148,14 @@ extension SessionOutputController {
                 : "Streaming \(session.format.shortLabel) → \(session.devices.monitorOutputName)"
         }
         return "Streaming — \(session.captureSourceName) → Local DAC \(session.devices.monitorOutputName)"
+    }
+
+    var sourceToSinkWaitingStatus: String {
+        let sinkName = session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName
+        if session.isMusicSource {
+            return "Waiting for Music — \(sinkName) armed"
+        }
+        return "Waiting for \(session.captureSourceName) — \(sinkName) armed"
     }
 
     func resetPackedRings(to format: StreamFormat) {

@@ -131,6 +131,10 @@ QuantapDSPABTapPad quantap_dspab_tap_pad_frames(int groupDelayA, int groupDelayB
     return out;
 }
 
+QuantapDSPABTapPad quantap_dspab_egress_pad_frames(int delayOutA, int delayOutB) {
+    return quantap_dspab_tap_pad_frames(delayOutA, delayOutB);
+}
+
 int quantap_dspab_resolved_l_matches(int liveMode, int liveL, int presetMode, int presetResolvedL) {
     if (clampMultiplierMode(liveMode) == clampMultiplierMode(presetMode)) {
         return 1;

@@ -130,6 +130,7 @@ int postStop(Slot* slot) {
     slot->job = Job::kStop;
     slot->sub = 0;
     slot->playing = 0;
+    slot->huntSweeps = 0;
     slot->pendingKick = 0;
     slot->cancel.store(1, std::memory_order_release);
     if (slot->waitToken != 0) {

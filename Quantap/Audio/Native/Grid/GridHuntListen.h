@@ -133,10 +133,7 @@ int quantap_grid_hunt_cadence_ready(const QuantapGridHunt* _Nullable hunt);
 
 int quantap_grid_hunt_hunting_off_grace_remaining(
     const QuantapGridHunt* _Nullable hunt,
-    double packHz,
-    int packBits,
-    double candidateHz,
-    int candidateBits);
+    double candidateHz);
 
 int quantap_grid_hunt_budget_ioproc_used(const QuantapGridHunt* _Nullable hunt);
 

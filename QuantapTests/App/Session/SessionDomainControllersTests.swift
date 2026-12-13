@@ -410,4 +410,72 @@ extension SessionDomainControllersTests {
         }
         await testingWait(for: [exp], timeout: 2.0)
     }
+
+    @Test func playbackSnapshotObservationFiresOnControlsVerifiedChange() {
+        let controller = SessionMusicController()
+        let unverified = MusicPlaybackSnapshot(
+            losslessEnabled: true,
+            streamQuality: .hiResLossless,
+            downloadQuality: .lossless,
+            atmos: .off,
+            soundCheck: false,
+            eqEnabled: nil,
+            soundVolume: nil
+        )
+        let verified = MusicPlaybackSnapshot(
+            losslessEnabled: true,
+            streamQuality: .hiResLossless,
+            downloadQuality: .lossless,
+            atmos: .off,
+            soundCheck: false,
+            eqEnabled: false,
+            soundVolume: 100
+        )
+
+        controller.applyPlaybackSnapshot(unverified) { _, _ in }
+        #expect(controller.musicPlaybackConflicts.isEmpty)
+        #expect(controller.lastMusicPlaybackSnapshot?.controlsVerified == false)
+
+        let observationCount = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = controller.lastMusicPlaybackSnapshot?.controlsVerified
+        } onChange: {
+            observationCount.withLock { $0 += 1 }
+        }
+
+        controller.applyPlaybackSnapshot(verified) { _, _ in }
+        #expect(observationCount.withLock { $0 } == 1)
+        #expect(controller.musicPlaybackConflicts.isEmpty)
+        #expect(controller.lastMusicPlaybackSnapshot?.controlsVerified == true)
+
+        let repeatObservationCount = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = controller.lastMusicPlaybackSnapshot?.controlsVerified
+        } onChange: {
+            repeatObservationCount.withLock { $0 += 1 }
+        }
+        controller.applyPlaybackSnapshot(verified) { _, _ in }
+        #expect(repeatObservationCount.withLock { $0 } == 0)
+    }
+
+    @Test func openingChromeTransitionsToWaitingThenLive() {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.devices.monitorOutputName = "Mojo 2"
+        session.captureModel.status = "Opening Mojo 2…"
+
+        var armedChrome = QuantapSourceToSinkDACChrome()
+        armedChrome.playing = 1
+        armedChrome.live = 0
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: armedChrome, syncMenuBar: false)
+        #expect(session.isStreaming)
+        #expect(session.phase == .playing)
+        #expect(session.captureModel.status == session.output.sourceToSinkWaitingStatus)
+        #expect(session.captureModel.status == "Waiting for Music — Mojo 2 armed")
+
+        var liveChrome = QuantapSourceToSinkDACChrome()
+        liveChrome.playing = 1
+        liveChrome.live = 1
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: liveChrome, syncMenuBar: false)
+        #expect(session.captureModel.status == session.output.sourceToSinkLiveStatus)
+    }
 }

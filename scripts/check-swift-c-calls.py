@@ -568,7 +568,7 @@ def _abi_from_path(path: Path, seen: set[Path], recurse: bool) -> set[str]:
 def load_abi() -> set[str]:
     names: set[str] = set()
     seen: set[Path] = set()
-    for inc in re.findall(r'#import\s+"([^"]+)"', BRIDGE.read_text(encoding="utf-8")):
+    for inc in re.findall(r'#(?:import|include)\s+"([^"]+)"', BRIDGE.read_text(encoding="utf-8")):
         path = ROOT / "Quantap" / inc
         names |= _abi_from_path(path, seen, path.name in _BRIDGE_RECURSE_ROOTS)
     swift_types = _swift_type_names()

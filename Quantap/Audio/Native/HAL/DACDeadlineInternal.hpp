@@ -179,7 +179,7 @@ struct QuantapDACDeadline : DACGainState {
     long long readFramesTotal = 0;
     long long halFramesTotal = 0;
 
-    std::atomic<int> prerollEpoch{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> prerollEpoch{0};
     int seenPrerollEpoch = 0;
     Dither dither;
 

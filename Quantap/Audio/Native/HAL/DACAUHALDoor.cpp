@@ -186,11 +186,9 @@ int quantap_dac_auhal_force_integer_retry(
 }
 
 int quantap_dac_auhal_integer_retry_plan(
-    int declined,
     int haveInteger,
     int clockMatched,
     int clientRateMatched,
-    double declineRateHz,
     double currentRateHz,
     int phase,
     double phaseTargetHz,
@@ -468,9 +466,9 @@ int quantap_dac_mute_teardown_plan(int alreadySilent, float gain) {
 namespace {
 
 std::atomic<QuantapDACQuitCloseFn> gQuitClose{quantap_dac_quit_close};
-std::atomic<int> gHooksInstalled{0};
 
 #if !defined(QUANTAP_TEST_HOOKS)
+std::atomic<int> gHooksInstalled{0};
 void onQuitSignal(void*) {
     quantap_dac_quit_hooks_fire();
     signal(SIGTERM, SIG_DFL);

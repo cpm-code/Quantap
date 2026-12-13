@@ -259,13 +259,15 @@ final nonisolated class VUMeterPump: Sendable {
         spectrum.notePumpWanted(true)
     }
 
-    func stop() {
-        guard lane.disarm() else { return }
+    @discardableResult
+    func stop() -> Bool {
+        guard lane.disarm() else { return false }
         let lane = lane
         queue.async {
             lane.stopTap()
         }
         spectrum.notePumpWanted(false)
+        return true
     }
 
     func setSpectrumEnable(_ enable: SpectrumEnable) {

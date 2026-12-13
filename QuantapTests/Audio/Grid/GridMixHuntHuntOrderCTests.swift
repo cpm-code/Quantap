@@ -240,7 +240,7 @@ extension GridMixHuntTests {
         sensors.ioprocBadCount = bad.count
         sensors.ioprocFrames = Int32(quantapTapIOProcFrames)
         sensors.ioprocFirstOff = bad.first
-        #expect(quantap_grid_hunt_hunting_off_grace_remaining(hunt, StreamFormat.cdRate, 16, StreamFormat.cdRate, 16) > 0, "fixture must sit inside hunting Off grace")
+        #expect(quantap_grid_hunt_hunting_off_grace_remaining(hunt, StreamFormat.cdRate) > 0, "fixture must sit inside hunting Off grace")
         seq += 1
         sensors.cadenceSeq = seq
         sensors.nowNs = startNs + 40_000_000
