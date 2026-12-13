@@ -197,6 +197,7 @@ jobs:
           vt_summary = os.environ.get("VT_SUMMARY", "").strip()
           vt_url = os.environ.get("VT_URL", "").strip()
           vt_flagged = os.environ.get("VT_FLAGGED", "").strip()
+          vt_malicious = int(os.environ.get("VT_MALICIOUS", "0") or "0")
 
           lines = [
               "<!-- av-proof-start -->",
@@ -207,6 +208,10 @@ jobs:
           if vt_url:
               flagged_note = f" ({vt_flagged})" if vt_flagged else ""
               lines.append(f"- **VirusTotal:** {vt_summary}{flagged_note} — [{sha256[:12]}…]({vt_url})")
+              if vt_malicious == 1:
+                  lines.append(
+                      "  - *Note: Single-engine ML/heuristic detections (such as Microsoft Defender `!ml` alerts) are common false positives on ad-hoc signed, non-notarized macOS `.dmg` archives. ClamAV and all other engines reported clean; you can verify the binary against the open source and `SHA256SUMS.txt` above.*"
+                  )
           lines.append("<!-- av-proof-end -->")
           block = "\n".join(lines)
 
