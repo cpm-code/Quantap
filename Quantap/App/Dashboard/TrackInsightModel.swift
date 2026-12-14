@@ -14,6 +14,16 @@ final class TrackInsightModel {
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     private var shown: MusicInsightQuery.Request?
     private var noteState = TrackNoteState()
+    private var lastNoteAvailable: Bool?
+
+    func follow(session: StreamSession) {
+        follow(
+            artist: session.music.track?.artist ?? "",
+            title: session.music.track?.name ?? "",
+            cardLine: session.musicCardTrackName,
+            album: session.music.musicAlbumName
+        )
+    }
 
     func follow(artist: String, title: String, cardLine: String, album: String) {
         let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album)
@@ -65,6 +75,15 @@ final class TrackInsightModel {
     }
 
     private func followNote(query: MusicInsightQuery.Request?, available: Bool) {
+        if query == noteState.query, lastNoteAvailable == available {
+            switch noteState.phase {
+            case .loading, .note:
+                return
+            case .idle, .unavailable, .missed, .saveFailed:
+                break
+            }
+        }
+        lastNoteAvailable = available
         let file = OnDeviceNoteClient.notesFileURL()
         teardownBag.cancelTask(forKey: "note")
         let spawned = Task { [weak self] in

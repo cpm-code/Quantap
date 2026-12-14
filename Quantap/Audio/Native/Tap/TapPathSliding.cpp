@@ -95,7 +95,7 @@ int quantap_tap_path_sliding_confirm_bits(const QuantapTapPath* path) {
 
 } // extern "C"
 
-void feedSlidingGrid(
+bool feedSlidingGrid(
 
     QuantapTapPath* path,
     const AudioBufferList* abl,
@@ -104,9 +104,9 @@ void feedSlidingGrid(
     double measuredHz,
     int lost,
     uint64_t hostNs) {
-    if (path == nullptr || path->slidingGrid == nullptr || abl == nullptr || frames <= 0) return;
+    if (path == nullptr || path->slidingGrid == nullptr || abl == nullptr || frames <= 0) return false;
     QuantapTapPathPlan feedPlan = plan;
-    if (frames <= 0) return;
+    if (frames <= 0) return false;
     logTapClassifyDump(path, abl, plan, feedPlan, frames);
     quantap_sliding_grid_begin_ioproc(path->slidingGrid);
     quantap_sliding_grid_presented_ioproc(path->slidingGrid);
@@ -142,7 +142,7 @@ void feedSlidingGrid(
     int rightStride = 1;
     if (feedPlan.isFloat && feedPlan.containerBytes >= 4) {
         if (feedPlan.planar) {
-            if (abl->mBuffers[0].mData == nullptr) return;
+            if (abl->mBuffers[0].mData == nullptr) return false;
             left = (const float*)abl->mBuffers[0].mData;
             right = left;
             if (channels > 1 && abl->mNumberBuffers > 1 && abl->mBuffers[1].mData != nullptr) {
@@ -153,9 +153,9 @@ void feedSlidingGrid(
                 huntIOProcOffIfSettled(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
                 notePreRollRecovery(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
             }
-            return;
+            return false;
         }
-        if (abl->mBuffers[0].mData == nullptr) return;
+        if (abl->mBuffers[0].mData == nullptr) return false;
         left = (const float*)abl->mBuffers[0].mData;
         leftStride = channels;
         right = channels > 1 ? left + 1 : left;
@@ -172,33 +172,33 @@ void feedSlidingGrid(
             huntIOProcOffIfSettled(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
             notePreRollRecovery(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
         }
-        return;
+        return false;
     }
     if (!feedPlan.isFloat) {
         if (path->gridFloatScratch != nullptr && frames > 0 && frames <= kPathFrames) {
             float* dstL = path->gridFloatScratch.get();
             float* dstR = path->gridFloatScratch.get() + frames;
             if (!widenTapIntegerABLToPlanarFloatNeon(abl, feedPlan, frames, dstL, dstR)) {
-                return;
+                return false;
             }
             const bool sameMono = !feedPlan.planar && channels <= 1;
             float* feedR = sameMono ? dstL : dstR;
             if (!huntingStepOff || skipOffVote) {
                 quantap_sliding_grid_feed_integer(path->slidingGrid, dstL, 1, feedR, 1, frames, feedCadenceGood);
-                return;
+                return true;
             }
             // Hunt can stop mid-buffer; convert once, then feed a frame at a time.
             for (int i = 0; i < frames; i++) {
                 quantap_sliding_grid_feed_integer(path->slidingGrid, dstL + i, 1, feedR + i, 1, 1, feedCadenceGood);
                 if (huntIOProcOffIfSettled(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood)) {
-                    return;
+                    return true;
                 }
             }
             notePreRollRecovery(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
-            return;
+            return true;
         }
         if (feedPlan.planar) {
-            if (abl->mBuffers[0].mData == nullptr) return;
+            if (abl->mBuffers[0].mData == nullptr) return false;
             const int container = std::max((int)feedPlan.containerBytes, 1);
             const auto* lBase = (const uint8_t*)abl->mBuffers[0].mData;
             const uint8_t* rBase = lBase;
@@ -213,15 +213,15 @@ void feedSlidingGrid(
                     (float)wr / quantap::pcm::kInt32FullScaleF};
                 quantap_sliding_grid_feed_integer(path->slidingGrid, pair, 1, pair + 1, 1, 1, feedCadenceGood);
                 if (huntingStepOff && !skipOffVote && huntIOProcOffIfSettled(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood)) {
-                    return;
+                    return false;
                 }
             }
             if (huntingStepOff && !skipOffVote) {
                 notePreRollRecovery(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
             }
-            return;
+            return false;
         }
-        if (abl->mBuffers[0].mData == nullptr) return;
+        if (abl->mBuffers[0].mData == nullptr) return false;
         const int container = std::max((int)feedPlan.containerBytes, 1);
         const auto* base = (const uint8_t*)abl->mBuffers[0].mData;
         const int stride = container * channels;
@@ -236,11 +236,12 @@ void feedSlidingGrid(
                 (float)wr / quantap::pcm::kInt32FullScaleF};
             quantap_sliding_grid_feed_integer(path->slidingGrid, pair, 1, pair + 1, 1, 1, feedCadenceGood);
             if (huntingStepOff && !skipOffVote && huntIOProcOffIfSettled(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood)) {
-                return;
+                return false;
             }
         }
         if (huntingStepOff && !skipOffVote) {
             notePreRollRecovery(path, feedPlan, measuredHz, lost, hostNs, frames, cadenceGood);
         }
     }
+    return false;
 }

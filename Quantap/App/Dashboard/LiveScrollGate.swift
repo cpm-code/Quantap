@@ -2,10 +2,6 @@ import AppKit
 import Foundation
 
 struct LiveScrollGate {
-    static var scrollIdleDelay: TimeInterval {
-        HostWait.seconds(.liveScrollIdle)
-    }
-
     static var liveIdleTimeout: TimeInterval {
         HostWait.seconds(.liveScrollWatchdog)
     }
@@ -139,14 +135,6 @@ enum LiveScrollHit {
         if isScroller(view) { return .scroller }
         if isControl(view) { return .control }
         return .textOrChrome
-    }
-
-    static func isInteractiveControl(_ event: NSEvent) -> Bool {
-        pointerKind(event) == .control
-    }
-
-    static func isInteractiveControl(_ view: NSView) -> Bool {
-        pointerKind(view) == .control
     }
 
     static func isTextSelection(_ event: NSEvent) -> Bool {

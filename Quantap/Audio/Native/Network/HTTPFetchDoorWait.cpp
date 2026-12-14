@@ -66,8 +66,6 @@ extern "C" void quantap_http_fetch_wait(
     *out = slot.result;
 }
 
-#import <Foundation/Foundation.h>
-
 namespace {
 
 struct FetchCallbackJob {

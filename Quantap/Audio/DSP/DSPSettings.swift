@@ -270,15 +270,12 @@ extension QuantapDSPPersistedKnobs: Equatable {
         dspConvolveRaw: String? = nil
     ) -> DSPPersistedKnobs {
         var out = QuantapDSPPersistedKnobs()
-        func withOpt(_ s: String?, _ body: (UnsafePointer<CChar>?) -> Void) {
-            if let s { s.withCString(body) } else { body(nil) }
-        }
-        withOpt(dspPhaseRaw) { phase in
-            withOpt(dspPassbandRaw) { passband in
-                withOpt(dspPrototypeRaw) { prototype in
-                    withOpt(dspPhaseMathRaw) { math in
-                        withOpt(dspHybridSplitRaw) { hybrid in
-                            withOpt(dspConvolveRaw) { convolve in
+        dspPhaseRaw.withOptionalCString { phase in
+            dspPassbandRaw.withOptionalCString { passband in
+                dspPrototypeRaw.withOptionalCString { prototype in
+                    dspPhaseMathRaw.withOptionalCString { math in
+                        dspHybridSplitRaw.withOptionalCString { hybrid in
+                            dspConvolveRaw.withOptionalCString { convolve in
                                 quantap_dsp_persisted_settings_restore(
                                     isUpsamplingEnabled == nil ? 0 : 1,
                                     (isUpsamplingEnabled ?? false) ? 1 : 0,

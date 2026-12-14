@@ -17,6 +17,10 @@ struct QuantapDSPQuantizerState {
     double prevRandR;
     double errorHistoryL;
     double errorHistoryR;
+    double psychoErrL[3]{};
+    double psychoErrR[3]{};
+    double sampleRate{48000.0};
+    int outputBits{24};
     QuantapDitherMode mode;
 };
 

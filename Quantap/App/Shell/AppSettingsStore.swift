@@ -42,6 +42,26 @@ final class AppSettingsStore {
         panelOrder = DashboardPanelOrder.defaultOrder
     }
 
+    func applyPanelMove(_ id: DashboardPanelID, _ action: DashboardPanelMove) {
+        commitPanelOrder(DashboardPanelOrder.moved(panelOrder, id: id, action: action))
+    }
+
+    func dropPanel(sourceRaw: String?, onto target: DashboardPanelID) {
+        commitPanelOrder(DashboardPanelOrder.dropped(panelOrder, sourceRaw: sourceRaw, onto: target))
+    }
+
+    func resetPanelOrder() {
+        DashboardPanelOrder.reset(defaults: defaults)
+        commitPanelOrder(DashboardPanelOrder.defaultOrder)
+    }
+
+    private func commitPanelOrder(_ next: [DashboardPanelID]) {
+        guard next != panelOrder else { return }
+        DashboardLayout.snap {
+            panelOrder = next
+        }
+    }
+
     func exportJSON() throws -> Data {
         let payload = ExportPayload(
             prefersGlassChrome: prefersGlassChrome,

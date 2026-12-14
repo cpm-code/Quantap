@@ -190,15 +190,13 @@ enum DiagnosticsSummaryReport {
         var idx = 0
         while idx < events.count, out.count < limit {
             let head = events[idx]
-            let clean = TapProbeFileStatus.redactHomePath(head.message)
             var count = 1
             while idx + count < events.count {
                 let next = events[idx + count]
-                guard next.kind == head.kind,
-                      TapProbeFileStatus.redactHomePath(next.message) == clean
-                else { break }
+                guard next.kind == head.kind, next.message == head.message else { break }
                 count += 1
             }
+            let clean = TapProbeFileStatus.redactHomePath(head.message)
             let stamp = HALHealth.formatTime(head.date)
             let suffix = count > 1 ? " (×\(count))" : ""
             out.append("[\(stamp)] [\(head.kind.shortBadge)] \(clean)\(suffix)")
@@ -278,9 +276,14 @@ enum DiagnosticsSummaryReport {
         lines.append(
             "Music: vol=\(musicVol) · eq=\(musicEQ) · verified=\(snap?.controlsVerified == true ? 1 : 0) · conflicts=\(conflictText)"
         )
-        lines.append(
-            "Output: \(session.devices.monitorOutputName) · \(session.devices.dacHALClientKind.isInteger ? "Integer AUHAL" : "Float32 AUHAL") · \(session.volume.usesHardwareVolume ? "USB hardware volume" : "Software volume") · \(session.devices.dacExclusive ? "Exclusive" : "Shared")"
-        )
+        if session.usesLocalDAC {
+            lines.append(
+                "Output: \(session.devices.monitorOutputName) · \(session.devices.dacHALClientKind.isInteger ? "Integer AUHAL" : "Float32 AUHAL") · \(session.volume.usesHardwareVolume ? "USB hardware volume" : "Software volume") · \(session.devices.dacExclusive ? "Exclusive" : "Shared")"
+            )
+        } else {
+            let renderer = session.lan.selectedRenderer?.name ?? "None"
+            lines.append("Output: \(session.lan.outputMode.title) · Renderer: \(renderer)")
+        }
         lines.append(
             "DSP: \(t.dspHealth.loadLabel) · Capture: \(t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
         )

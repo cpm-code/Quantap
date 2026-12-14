@@ -60,18 +60,11 @@ class MetalLayerHostView: NSView {
 /// Shared Metal device, command queue, and alpha-blended pixel-space `{x, y, r, g, b, a}`
 /// triangle pipeline used across VU meters, fill bars, and spectrum trace presenters.
 nonisolated struct MetalAlphaPipeline: Sendable {
-    private final class ClearPass: Sendable {
-        let lock: Mutex<MetalHandle<MTLRenderPassDescriptor>>
-
-        init() {
-            lock = Mutex(MetalHandle(MetalAlphaPipeline.makeClearPassDescriptor()))
-        }
-    }
-
     let device: MTLDevice
     let pipeline: MTLRenderPipelineState
     let commandQueue: MTLCommandQueue
-    private let clearPass = ClearPass()
+    /// Mutated exclusively on `Self.presentQueue`.
+    private nonisolated(unsafe) let clearPass = MetalAlphaPipeline.makeClearPassDescriptor()
 
     static let shared: MetalAlphaPipeline? = make(
         shaderSource: pixelSpaceTriangleShader,
@@ -215,7 +208,8 @@ nonisolated struct MetalAlphaPipeline: Sendable {
                         viewport: vp,
                         checkout: borrowed,
                         vertexCount: count,
-                        pool: vertexPool
+                        pool: vertexPool,
+                        onCommitted: onCommitted
                     )
                 }
             )
@@ -230,14 +224,10 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         else {
             return false
         }
-        let tex = MetalHandle(drawable.texture)
-        let cmdBuf = MetalHandle(commandBuffer)
-        guard let encoder = clearPass.lock.withLock({ box -> MetalHandle<MTLRenderCommandEncoder?> in
-            box.value.colorAttachments[0].texture = tex.value
-            let enc = cmdBuf.value.makeRenderCommandEncoder(descriptor: box.value)
-            box.value.colorAttachments[0].texture = nil
-            return MetalHandle(enc)
-        }).value else {
+        clearPass.colorAttachments[0].texture = drawable.texture
+        let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: clearPass)
+        clearPass.colorAttachments[0].texture = nil
+        guard let encoder else {
             return false
         }
         encoder.setRenderPipelineState(pipeline)

@@ -8,6 +8,7 @@
 
 #include <CoreAudio/AudioHardware.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 #include <vector>
 #include "FixedText.hpp"
+#include "TextOps.hpp"
 
 namespace quantap {
 namespace dacprog {
@@ -40,28 +42,12 @@ Script gScript{};
 
 namespace {
 
-constexpr int kFormatCap = 96;
-
 int containsBlackhole(const char* text) {
-    if (text == nullptr) return 0;
-    char buf[256];
-    copyCStr(buf, sizeof buf, text);
-    for (char* p = buf; *p; ++p) {
-        if (*p >= 'A' && *p <= 'Z') *p = static_cast<char>(*p - 'A' + 'a');
-    }
-    return std::strstr(buf, "blackhole") != nullptr;
+    return (text != nullptr && quantap::textOps::asciiIcontains(text, "blackhole")) ? 1 : 0;
 }
 
 inline void insertRate(double* list, int* n, int cap, double rate) {
     quantap::hal::insertRate(list, n, cap, rate, quantap_pcm_min_rate());
-}
-
-int cmpDouble(const void* a, const void* b) {
-    const double da = *static_cast<const double*>(a);
-    const double db = *static_cast<const double*>(b);
-    if (da < db) return -1;
-    if (da > db) return 1;
-    return 0;
 }
 
 QuantapPhysicalASBD scriptPod() {
@@ -78,36 +64,18 @@ QuantapPhysicalASBD scriptPod() {
     return pod;
 }
 
-int copyRanged(
-    uint32_t stream, uint32_t selector, uint32_t element, QuantapRangedPhysicalFormat* out, int cap) {
+int copySelector(uint32_t stream, uint32_t selector, QuantapRangedPhysicalFormat* out, int cap) {
     if (out == nullptr || cap <= 0 || stream == 0) return 0;
-    AudioObjectPropertyAddress addr{selector, kAudioObjectPropertyScopeGlobal, element};
-    UInt32 size = 0;
-    if (AudioObjectGetPropertyDataSize(stream, &addr, 0, nullptr, &size) != noErr) return 0;
-    const int count = static_cast<int>(size / sizeof(AudioStreamRangedDescription));
-    if (count <= 0) return 0;
-    std::vector<AudioStreamRangedDescription> items(static_cast<size_t>(count));
-    UInt32 bytes = static_cast<UInt32>(items.size() * sizeof(AudioStreamRangedDescription));
-    if (AudioObjectGetPropertyData(stream, &addr, 0, nullptr, &bytes, items.data()) != noErr) return 0;
-    const int got = static_cast<int>(bytes / sizeof(AudioStreamRangedDescription));
-    int wrote = 0;
-    for (int i = 0; i < got && wrote < cap; ++i) {
+    const auto items = quantap::hal::copyStreamRangedFormats(stream, selector);
+    const int wrote = static_cast<int>(std::min(items.size(), static_cast<size_t>(cap)));
+    for (int i = 0; i < wrote; ++i) {
         QuantapRangedPhysicalFormat row{};
         row.format = podFromASBD(items[static_cast<size_t>(i)].mFormat);
         row.rateMin = items[static_cast<size_t>(i)].mSampleRateRange.mMinimum;
         row.rateMax = items[static_cast<size_t>(i)].mSampleRateRange.mMaximum;
-        out[wrote++] = row;
+        out[i] = row;
     }
     return wrote;
-}
-
-int copySelector(uint32_t stream, uint32_t selector, QuantapRangedPhysicalFormat* out, int cap) {
-    const uint32_t elements[] = {kAudioObjectPropertyElementMain, kAudioObjectPropertyElementWildcard};
-    for (uint32_t element : elements) {
-        const int n = copyRanged(stream, selector, element, out, cap);
-        if (n > 0) return n;
-    }
-    return 0;
 }
 
 } // namespace
@@ -267,55 +235,21 @@ int copyDeviceFormats(uint32_t device, QuantapRangedPhysicalFormat* out, int cap
     uint32_t streams[8];
     const int n = copyOutputStreams(device, streams, 8);
     int wrote = 0;
-    const uint32_t selectors[] = {
-        kAudioStreamPropertyAvailablePhysicalFormats, kAudioStreamPropertyAvailableVirtualFormats};
     for (int s = 0; s < n && wrote < cap; ++s) {
-        for (uint32_t selector : selectors) {
-            if (wrote >= cap) break;
-            wrote += copySelector(streams[s], selector, out + wrote, cap - wrote);
-        }
+        wrote += copyStreamFormats(streams[s], out + wrote, cap - wrote);
     }
     return wrote;
 }
 
 int copyNominalRates(uint32_t device, double* out, int cap) {
     if (out == nullptr || cap <= 0) return 0;
-    int n = 0;
     if (gScript.enabled) {
+        int n = 0;
         for (int i = 0; i < gScript.rateCount; ++i) insertRate(out, &n, cap, gScript.rates[i]);
-        if (n > 1) std::qsort(out, static_cast<size_t>(n), sizeof(double), cmpDouble);
+        if (n > 1) std::sort(out, out + n);
         return n;
     }
-    AudioValueRange ranges[32];
-    uint32_t rangeCount = 0;
-    quantap_mix_hal_copy_available_nominal_rate_ranges(device, ranges, 32, &rangeCount);
-    if (rangeCount > 32) rangeCount = 32;
-    for (uint32_t i = 0; i < rangeCount; ++i) {
-        double grid[16];
-        const int gn = quantap_usb_rates_in_range(ranges[i].mMinimum, ranges[i].mMaximum, grid, 16);
-        const int use = gn < 16 ? gn : 16;
-        for (int g = 0; g < use; ++g) insertRate(out, &n, cap, grid[g]);
-    }
-    QuantapRangedPhysicalFormat formats[kFormatCap];
-    const int fn = copyDeviceFormats(device, formats, kFormatCap);
-    for (int i = 0; i < fn; ++i) {
-        if (formats[i].format.sampleRate >= quantap_pcm_min_rate()) {
-            insertRate(out, &n, cap, formats[i].format.sampleRate);
-        }
-        double grid[16];
-        const int gn = quantap_usb_rates_in_range(formats[i].rateMin, formats[i].rateMax, grid, 16);
-        const int use = gn < 16 ? gn : 16;
-        for (int g = 0; g < use; ++g) insertRate(out, &n, cap, grid[g]);
-    }
-    uint32_t transport = 0;
-    if (quantap_mix_hal_get_transport_type(device, &transport) == noErr &&
-        transport == kAudioDeviceTransportTypeUSB) {
-        double usb[16];
-        const int usbCount = quantap_usb_pcm_rates(usb, 16);
-        for (int i = 0; i < usbCount; ++i) insertRate(out, &n, cap, usb[i]);
-    }
-    if (n > 1) std::qsort(out, static_cast<size_t>(n), sizeof(double), cmpDouble);
-    return n;
+    return quantap_hal_device_nominal_rates(device, out, cap, nullptr);
 }
 
 } // namespace dacprog

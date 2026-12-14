@@ -3,6 +3,7 @@
 #include "LocalDACProgram.h"
 
 #include "AudioDeadlinePolicy.h"
+#include "AudioHALProperty.hpp"
 #include "DACAUHALDoor.h"
 #include "EgressRateDoor.h"
 #include "MixPlaybackDoor.h"
@@ -32,33 +33,8 @@ void setOutputBuffer(uint32_t device, double rate);
 int32_t setStreamPhysical(uint32_t stream, const QuantapPhysicalASBD* format);
 int32_t getStreamPhysical(uint32_t stream, QuantapPhysicalASBD* out);
 
-inline AudioStreamBasicDescription asbdFromPod(const QuantapPhysicalASBD& pod) {
-    AudioStreamBasicDescription asbd{};
-    asbd.mSampleRate = pod.sampleRate;
-    asbd.mFormatID = pod.formatID;
-    asbd.mFormatFlags = pod.formatFlags;
-    asbd.mBytesPerPacket = pod.bytesPerPacket;
-    asbd.mFramesPerPacket = pod.framesPerPacket;
-    asbd.mBytesPerFrame = pod.bytesPerFrame;
-    asbd.mChannelsPerFrame = pod.channelsPerFrame;
-    asbd.mBitsPerChannel = pod.bitsPerChannel;
-    asbd.mReserved = pod.reserved;
-    return asbd;
-}
-
-inline QuantapPhysicalASBD podFromASBD(const AudioStreamBasicDescription& asbd) {
-    QuantapPhysicalASBD pod{};
-    pod.sampleRate = asbd.mSampleRate;
-    pod.formatID = asbd.mFormatID;
-    pod.formatFlags = asbd.mFormatFlags;
-    pod.bytesPerPacket = asbd.mBytesPerPacket;
-    pod.framesPerPacket = asbd.mFramesPerPacket;
-    pod.bytesPerFrame = asbd.mBytesPerFrame;
-    pod.channelsPerFrame = asbd.mChannelsPerFrame;
-    pod.bitsPerChannel = asbd.mBitsPerChannel;
-    pod.reserved = asbd.mReserved;
-    return pod;
-}
+using quantap::hal::asbdFromPod;
+using quantap::hal::podFromASBD;
 
 int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits);
 int setOutputSampleRate(

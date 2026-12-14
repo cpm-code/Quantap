@@ -7,6 +7,7 @@
 #include "QuantapPCMWord.hpp"
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <vector>
 #include <AudioToolbox/AudioToolbox.h>
 #include <cstddef>
@@ -145,6 +146,70 @@ void testUnityInt24FourWideKeepsBytesAndPeaks() {
     }
 }
 
+void testFillIntegerNeonMatrixAndExtremes() {
+    const int pipeBpsList[] = {2, 3, 4};
+    const int containerList[] = {2, 3, 4};
+    const int alignedList[] = {0, 1};
+    const int gotList[] = {0, 1, 3, 4, 7, 8, 9, 15, 17};
+
+    for (int pipeBPS : pipeBpsList) {
+        for (int containerBytes : containerList) {
+            if (pipeBPS > containerBytes) continue;
+            for (int alignedHigh : alignedList) {
+                if (containerBytes < 4 && alignedHigh != 0) continue;
+                const int outBits = alignedHigh ? 32 : (pipeBPS * 8);
+                for (int got : gotList) {
+                    const int total = 17;
+                    std::vector<uint8_t> packed(static_cast<size_t>(std::max(got, 1) * pipeBPS * 2), 0);
+                    for (int f = 0; f < got; ++f) {
+                        const int32_t wl = (f == 0) ? INT32_MIN : ((f * 131071) & 0x7FFFFFFF);
+                        const int32_t wr = (f == 1) ? INT32_MIN : (-(f * 65537));
+                        const uint32_t ul = static_cast<uint32_t>(wl) >> (32 - pipeBPS * 8);
+                        const uint32_t ur = static_cast<uint32_t>(wr) >> (32 - pipeBPS * 8);
+                        for (int b = 0; b < pipeBPS; ++b) {
+                            packed[static_cast<size_t>(f * 2 * pipeBPS + b)] = static_cast<uint8_t>(ul >> (b * 8));
+                            packed[static_cast<size_t>((f * 2 + 1) * pipeBPS + b)] = static_cast<uint8_t>(ur >> (b * 8));
+                        }
+                    }
+                    std::vector<uint8_t> out(static_cast<size_t>(total * containerBytes * 2), 0xAA);
+                    auto abl = quantap::native_test::makeStereoABL(out.data(), static_cast<UInt32>(out.size()));
+                    uint32_t rng = 0x5EEDA11Du;
+                    double prevL = 0.0;
+                    double prevR = 0.0;
+                    const QuantapDACFillPeaks peaks = quantap_dac_fill_integer(
+                        &abl,
+                        packed.data(),
+                        got,
+                        total,
+                        pipeBPS,
+                        containerBytes,
+                        outBits,
+                        0,
+                        0.75f,
+                        0.75f,
+                        &rng,
+                        &prevL,
+                        &prevR);
+                    QUANTAP_NATIVE_EXPECT(std::isfinite(peaks.peakL));
+                    QUANTAP_NATIVE_EXPECT(std::isfinite(peaks.peakR));
+                    QUANTAP_NATIVE_EXPECT(peaks.peakL >= 0.f && peaks.peakR >= 0.f);
+                }
+            }
+        }
+    }
+
+    // Extreme / non-finite gains stay finite and safe on INT16_MIN and INT32_MIN.
+    const int16_t min16[4] = {INT16_MIN, INT16_MIN, 32767, -32768};
+    uint8_t outBuf[16] = {};
+    auto abl = quantap::native_test::makeStereoABL(outBuf, sizeof(outBuf));
+    for (float g : {0.0f, 1.0f, 1e6f, -1.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        const QuantapDACFillPeaks p = quantap_dac_fill_integer(
+            &abl, reinterpret_cast<const uint8_t*>(min16), 2, 2, 2, 4, 32, 0, g, g, nullptr, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(std::isfinite(p.peakL));
+        QUANTAP_NATIVE_EXPECT(std::isfinite(p.peakR));
+    }
+}
+
 } // namespace
 
 int runDACDeviceGridFillPolicyTests() {
@@ -153,6 +218,7 @@ int runDACDeviceGridFillPolicyTests() {
     testDeviceGridSoftwareVolumeAndUnity();
     testIntegerFillPeaksOnOneStereoFrame();
     testUnityInt24FourWideKeepsBytesAndPeaks();
+    testFillIntegerNeonMatrixAndExtremes();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_DACDeviceGridFillPolicyTests

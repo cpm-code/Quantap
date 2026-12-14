@@ -161,7 +161,11 @@ final class SSDPBrowser: @unchecked Sendable {
     private var bonjour: NWBrowser?
     private var retrySearchWhenLocalNetworkReady = false
     private let queue = DispatchQueue(label: "com.quantap.ssdp.ui")
-    private(set) var renderers: [DLNARenderer] = []
+    private let renderersLock = Mutex<[DLNARenderer]>([])
+    var renderers: [DLNARenderer] {
+        renderersLock.withLock { $0 }
+    }
+
     var onUpdate: (([DLNARenderer]) -> Void)?
     var onSearch: ((String) -> Void)?
 
@@ -205,9 +209,13 @@ final class SSDPBrowser: @unchecked Sendable {
 
     private func add(_ renderer: DLNARenderer) {
         queue.async { [weak self] in
-            guard let self, !renderers.contains(where: { $0.id == renderer.id }) else { return }
-            renderers.append(renderer)
-            let list = renderers
+            guard let self else { return }
+            let list: [DLNARenderer]? = renderersLock.withLock { current in
+                guard !current.contains(where: { $0.id == renderer.id }) else { return nil }
+                current.append(renderer)
+                return current
+            }
+            guard let list else { return }
             DispatchQueue.main.async { [weak self] in self?.onUpdate?(list) }
         }
     }
@@ -236,7 +244,7 @@ final class SSDPBrowser: @unchecked Sendable {
             self.startBonjourProbeLocked()
             self.retrySearchWhenLocalNetworkReady = true
             if reset {
-                self.renderers = []
+                self.renderersLock.withLock { $0 = [] }
                 DispatchQueue.main.async { self.onUpdate?([]) }
             }
             self.startSearchLocked()

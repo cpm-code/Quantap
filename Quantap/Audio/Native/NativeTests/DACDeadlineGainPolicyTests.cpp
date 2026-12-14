@@ -380,6 +380,61 @@ void testSafetyCeilingClampsGainAndLeavesUnityUntouchedAtOne() {
     quantap_dac_deadline_destroy(deadline);
     quantap_pcm_ring_storage_destroy(ring);
 }
+
+void testUnderrunRecoveryRequiresCushionBeforeReopeningPreroll() {
+    QuantapPCMRing* ring = quantap_pcm_ring_storage_create(4096);
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
+    const int leadFrames = 16;
+    const int kFrames = 4;
+    const int bpf = 8;
+    quantap_dac_deadline_set_transport(
+        deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate48000, 2, bpf, 1, 4, 32, 1, 1, 1, 0);
+    quantap_dac_deadline_set_egress_accepting(deadline, 1);
+    quantap_dac_deadline_set_egress_lead(deadline, leadFrames, 0);
+    quantap_dac_deadline_snap_gain(deadline, 1.f);
+
+    std::vector<float> zeroBuf((size_t)kFrames * 2, 0.f);
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = (UInt32)(zeroBuf.size() * sizeof(float));
+    abl.mBuffers[0].mData = zeroBuf.data();
+
+    // Initial start opens preroll with lead + 1 slice (kFrames).
+    std::vector<uint8_t> initData((size_t)(leadFrames + kFrames) * bpf, 0x11);
+    QUANTAP_NATIVE_EXPECT(quantap_pcm_ring_storage_write(ring, initData.data(), initData.size()) == initData.size());
+    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+    QuantapDACStatus status{};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &status), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(status.preRollMet, 1);
+
+    // Trigger a live underrun streak (kUnderrunStreak = 3 short reads while avail == leadFrames),
+    // then drain completely -> preroll closes and underrunRecovering engages.
+    for (int i = 0; i < 3; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+    }
+    quantap_pcm_ring_storage_wipe(ring);
+    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &status), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(status.preRollMet, 0);
+
+    // Writing only lead + 1 slice must NOT reopen preroll while recovering from underrun.
+    QUANTAP_NATIVE_EXPECT(quantap_pcm_ring_storage_write(ring, initData.data(), initData.size()) == initData.size());
+    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &status), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(status.preRollMet, 0);
+
+    // Writing 3 more slices (lead + 4*kFrames total) reopens preroll cleanly.
+    std::vector<uint8_t> cushion((size_t)(3 * kFrames) * bpf, 0x22);
+    QUANTAP_NATIVE_EXPECT(quantap_pcm_ring_storage_write(ring, cushion.data(), cushion.size()) == cushion.size());
+    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &status), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(status.preRollMet, 1);
+
+    quantap_dac_deadline_destroy(deadline);
+    quantap_pcm_ring_storage_destroy(ring);
+}
 } // namespace
 
 int runDACDeadlineGainPolicyTestsMore() {
@@ -387,6 +442,7 @@ int runDACDeadlineGainPolicyTestsMore() {
     testPrerollResetRestoresGainAfterAGapFade();
     testRingPlacesInDeviceOnlyWhenTheIntegerFrameMatches();
     testSafetyCeilingClampsGainAndLeavesUnityUntouchedAtOne();
+    testUnderrunRecoveryRequiresCushionBeforeReopeningPreroll();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_DACDeadlineGainPolicyTestsMore

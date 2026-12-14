@@ -221,4 +221,65 @@ extension TrackRateLookupTests {
         #expect(MusicPlayerInfo.persistentID(userInfo: ["Name": "Song"]) == nil)
         #expect(MusicPlayerInfo.persistentID(userInfo: ["PersistentID": "  "]) == nil)
     }
+
+    @MainActor
+    @Test func nowPlayingTrackClearsLocalFileMetadataOnStreamingTrackChange() {
+        let session = StreamSession(preview: .streaming)
+        var localInfo = MusicPlayerInfo()
+        localInfo.trackKey = "Artist A\u{1e}Local Track"
+        localInfo.persistentID = "local-1"
+        localInfo.hasFilePath = 1
+        localInfo.filePath = "/tmp/test.flac"
+        localInfo.hasSampleRate = 1
+        localInfo.sampleRate = 192_000
+        session.music.handlePlayerInfo(localInfo)
+        #expect(session.music.track?.sampleRate == 192_000)
+        #expect(session.music.track?.artist == "Artist A")
+        #expect(session.music.track?.name == "Local Track")
+
+        var streamInfo = MusicPlayerInfo()
+        streamInfo.trackKey = "Artist B\u{1e}Stream Track"
+        streamInfo.persistentID = "stream-2"
+        session.music.handlePlayerInfo(streamInfo)
+        #expect(session.music.track == nil)
+    }
+
+    @Test(arguments: [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0, 352_800.0, 384_000.0, 705_600.0, 768_000.0])
+    func streamFormatAcceptsAllTenPCMRates(_ rate: Double) {
+        let fmt = StreamFormat(sampleRate: rate, bitDepth: 24, channels: 2)
+        #expect(fmt.sampleRate == rate)
+        #expect(fmt.bitDepth == 24)
+        #expect(fmt.channels == 2)
+        #expect(fmt.framesPerSecond == Int(rate))
+        #expect(StreamFormat.isLiveRate(rate))
+    }
+
+    @Test(arguments: [
+        (rate: 0.0, bits: 0, ch: 0),
+        (rate: -48_000.0, bits: -8, ch: -2),
+        (rate: Double.nan, bits: 16, ch: 2),
+        (rate: Double.infinity, bits: 32, ch: 2),
+    ])
+    func streamFormatSanitizesDegenerateInputs(_ c: (rate: Double, bits: Int, ch: Int)) {
+        let fmt = StreamFormat(sampleRate: c.rate, bitDepth: c.bits, channels: c.ch)
+        #expect(fmt.sampleRate.isFinite && fmt.sampleRate > 0)
+        #expect(fmt.bitDepth > 0)
+        #expect(fmt.channels > 0)
+        #expect(fmt.bytesPerFrame > 0)
+    }
+
+    @Test func trackRateStoreHandlesNonGridRatesAndCorruptDB() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quantap-rate-store-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let corruptURL = tmpDir.appendingPathComponent("corrupt.sqlite")
+        try Data("not a sqlite database".utf8).write(to: corruptURL)
+        let store = TrackRateStore(url: corruptURL)
+        _ = store.warmOpen()
+        let id = TrackRateIdentity.make(persistentID: nil, trackKey: "Artist\u{1e}Track")
+        #expect(store.remember(id, rateHz: 44_099.0) == false)
+        #expect(store.remember(nil, rateHz: 48_000.0) == false)
+    }
 }

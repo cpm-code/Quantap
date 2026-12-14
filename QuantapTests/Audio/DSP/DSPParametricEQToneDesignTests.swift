@@ -473,4 +473,49 @@ extension DSPParametricEQTests {
         #expect(abx.isRevealed)
         #expect(abx.trials.count == 1)
     }
+
+    @Test func toneUndoStackReferencedConvolutionIDsAndCoalesceBoundaries() {
+        var stack = DSPToneUndoStack()
+        let id1 = UUID()
+        let id2 = UUID()
+        let base = DSPToneCurve.default
+
+        var conv1 = base
+        conv1.convolution = DSPToneConvolution(
+            id: id1, name: "IR 1", fileName: "ir1.wav", fileSampleRate: 48_000, channelCount: 2, tapCountAtFileRate: 64
+        )
+        var conv2 = base
+        conv2.convolution = DSPToneConvolution(
+            id: id2, name: "IR 2", fileName: "ir2.wav", fileSampleRate: 48_000, channelCount: 2, tapCountAtFileRate: 64
+        )
+
+        stack.record(previous: base, current: conv1, coalesceKey: "conv", now: 100.0)
+        stack.record(previous: conv1, current: conv2, coalesceKey: "band:0", now: 100.1)
+        stack.record(previous: conv2, current: base, coalesceKey: "band:0", now: 101.0)
+        #expect(stack.referencedConvolutionIDs.contains(id1))
+        #expect(stack.referencedConvolutionIDs.contains(id2))
+
+        _ = stack.undo(current: conv2)
+        #expect(stack.referencedConvolutionIDs.contains(id2))
+        stack.record(previous: base, current: conv1, coalesceKey: "band:1", now: 101.1)
+        #expect(!stack.referencedConvolutionIDs.contains(id2))
+    }
+
+    @Test func liveSpectrumSamplerEdgeCases() {
+        let scratch = DSPToneLiveSpectrumSampler.Scratch()
+        let zeroPlot = DSPTonePlot(size: .zero, minHz: DSPToneBand.minHz, maxHz: 20_000)
+        DSPToneLiveSpectrumSampler.sample(frame: .silent, plot: zeroPlot, count: 8, into: scratch)
+        #expect(scratch.points.isEmpty)
+
+        let plot = DSPTonePlot(size: CGSize(width: 240, height: 120), minHz: DSPToneBand.minHz, maxHz: 20_000)
+        DSPToneLiveSpectrumSampler.sample(frame: .silent, plot: plot, count: 1, into: scratch)
+        #expect(scratch.points.isEmpty)
+
+        var frame = SpectrumFrame.silent
+        frame.tap = SpectrumLane(db: [-40, .nan, -30], dbSecondary: [], sampleRate: 48_000, fftSize: 8)
+        DSPToneLiveSpectrumSampler.sample(frame: frame, plot: plot, count: 16, into: scratch)
+        #expect(scratch.points.count == 16)
+        #expect(scratch.points.allSatisfy { $0.tapY != nil && $0.toneY == nil && $0.deltaDb == nil })
+        #expect(scratch.points.allSatisfy { $0.x.isFinite && ($0.tapY?.isFinite ?? true) })
+    }
 }

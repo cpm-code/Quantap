@@ -164,6 +164,25 @@ void testParseAndReadControls() {
     QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
     QUANTAP_NATIVE_EXPECT_EQ(eq, 1);
 
+    quantap_music_automation_parse_controls_script("-1|false", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, 0);
+
+    quantap_music_automation_parse_controls_script("100", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    quantap_music_automation_parse_controls_script("100|", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, 100);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    quantap_music_automation_parse_controls_script("100|maybe", &vol, &eq);
+    QUANTAP_NATIVE_EXPECT_EQ(vol, 100);
+    QUANTAP_NATIVE_EXPECT_EQ(eq, -1);
+
+    quantap_music_automation_parse_controls_script("75|true", nullptr, &eq);
+    quantap_music_automation_parse_controls_script("75|true", &vol, nullptr);
+
     vol = 99;
     eq = 1;
     quantap_music_automation_read_controls(quantapMusicAutomationDenied, &vol, &eq);

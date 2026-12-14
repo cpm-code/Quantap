@@ -222,4 +222,24 @@ struct SpectrumPlotExportTests {
             #expect(AnalyserChromeMetrics.legendChipWidth(item) == expected, "\(item)")
         }
     }
+
+    @MainActor
+    @Test func accessibilityValueAndOverlayNyquistPullFromStoreWithoutHover() {
+        let store = Self.publishedStore()
+        let view = SpectrumPlotNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        view.store = store
+        view.mode = .default
+        view.role = .spectrum
+        let value = view.accessibilityValue() as? String
+        #expect(value?.contains("Active, up to 24.0 kHz") == true)
+
+        var frame = store.snapshot()
+        let bins = [Float](repeating: -20, count: 2_049)
+        frame.dsp = SpectrumLane(db: bins, dbSecondary: bins, sampleRate: 192_000, fftSize: 4_096)
+        frame.dspLive = true
+        frame.hopSeq = 2
+        store.publish(frame)
+        view.scheduleMetalTrace(force: true, presentHop: 2)
+        #expect(view.currentRange().hi >= 96_000)
+    }
 }

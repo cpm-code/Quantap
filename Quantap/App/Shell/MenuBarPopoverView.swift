@@ -18,7 +18,7 @@ struct MenuBarPopoverView: View {
                     .font(.headline)
                 Spacer()
             }
-            SignalPathStrip(snapshot: capture.signalPathChrome)
+            compactSignalSummary(snapshot: capture.signalPathChrome)
             if !session.musicCardTrackName.isEmpty {
                 Text(session.musicCardTrackName)
                     .font(.caption)
@@ -55,6 +55,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(vol.outputMuted ? .red : .secondary)
+                .disabled(!session.showsDAC)
                 .help("Panic Mute (⌘.)")
                 .accessibilityLabel("Panic Mute")
             }
@@ -73,7 +74,36 @@ struct MenuBarPopoverView: View {
             }
             .font(.caption)
         }
-        .padding(14)
-        .frame(width: 300)
+        .padding(16)
+        .frame(width: 348)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func compactSignalSummary(snapshot: SignalPathSnapshot) -> some View {
+        let hops = snapshot.hopsList
+        let dotColor: Color = if hops.contains(where: \.isDegraded) {
+            .orange
+        } else if hops.contains(where: { $0.tone == Int32(quantapSignalPathToneBlue) }) {
+            .blue
+        } else if hops.allSatisfy(\.isGood) && !hops.isEmpty {
+            .green
+        } else {
+            .secondary
+        }
+        let summary = hops.isEmpty ? "Idle" : hops.map(\.label).joined(separator: " · ")
+        return HStack(alignment: .top, spacing: 6) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 7, height: 7)
+                .padding(.top, 4)
+                .accessibilityHidden(true)
+            Text(summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Signal Path: \(summary)")
     }
 }

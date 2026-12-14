@@ -48,13 +48,16 @@ extension StreamSession {
         let vol = volume.outputMuted
             ? "Muted · \(volMode)"
             : String(format: "%.0f%% · %@", volume.outputVolume * 100, volMode)
+        let destination = usesLocalDAC
+            ? devices.monitorOutputName
+            : (lan.selectedRenderer?.name ?? lan.outputMode.title)
         return SetupLiveFacts(
             musicLabel: music,
             tapLabel: tap,
             pipeLabel: pipe,
             dspLabel: dsp,
             volumeLabel: vol,
-            dacLabel: devices.monitorOutputName,
+            destinationLabel: destination,
             outputModeLabel: lan.outputMode.title,
             loopbackLabel: devices.loopbackDeviceName,
             huntOrderLabel: GridHuntOrder.label(for: GridSession.huntRates),
@@ -67,16 +70,17 @@ extension StreamSession {
         return uid.isEmpty ? nil : uid
     }
 
-    var setupClearAPIReady: Bool {
-        SetupSettingsBridge.clearAPIReady
-    }
-
     func performSetupClear(_ action: SetupClearAction) {
         SetupSettingsBridge.perform(action, session: self)
     }
 
     var liveChainBoringFacts: LiveChainBoringFacts {
-        LiveChainBoringFacts(
+        let clockMatches = !telemetry.tapCadenceLost
+            && (telemetry.tapCadenceExpectedHz <= 0
+                || telemetry.tapCadenceMeasuredHz <= 0
+                || abs(telemetry.tapCadenceMeasuredHz - telemetry.tapCadenceExpectedHz)
+                <= max(telemetry.tapCadenceExpectedHz * 0.005, 50.0))
+        return LiveChainBoringFacts(
             isStreaming: isStreaming,
             isPreview: isPreview,
             phase: phase,
@@ -88,7 +92,7 @@ extension StreamSession {
             tapSilent: telemetry.tapSilent,
             gridConfirmed: isTapSlidingOnGrid,
             modified24: telemetry.tapModified24,
-            clockMatches: true,
+            clockMatches: clockMatches,
             localDACHolding: captureModel.mixLocalDACHolding,
             usesHTTPOut: usesHTTPOut,
             httpSinkIdle: output.httpSinkIdle,
@@ -145,7 +149,10 @@ extension StreamSession {
     }
 
     var signalPathSnapshot: SignalPathSnapshot {
-        let chrome = captureChrome
+        signalPathSnapshot(chrome: captureChrome)
+    }
+
+    func signalPathSnapshot(chrome: CaptureChrome, generation precomputedGeneration: UInt64? = nil) -> SignalPathSnapshot {
         let hunting = signalPathIsHunting(chrome)
         let sourceProven = signalPathSourceProven(chrome, hunting: hunting)
         let mixDetail = signalPathMixDetail(chrome: chrome, hunting: hunting)
@@ -163,7 +170,7 @@ extension StreamSession {
             multiplier: dsp.upsampleMultiplier
         )
         return QuantapSignalPathPaint.make(
-            generation: signalPathGeneration(chrome: chrome),
+            generation: precomputedGeneration ?? signalPathGeneration(chrome: chrome),
             hunting: hunting,
             musicConflicts: music.musicPlaybackConflicts,
             musicSnapshot: music.lastMusicPlaybackSnapshot,
@@ -251,6 +258,8 @@ extension StreamSession {
         hasher.combine(music.lastMusicPlaybackSnapshot?.downloadQuality?.rawValue)
         hasher.combine(music.lastMusicPlaybackSnapshot?.atmos?.rawValue)
         hasher.combine(music.lastMusicPlaybackSnapshot?.soundCheck)
+        hasher.combine(music.lastMusicPlaybackSnapshot?.soundEnhancer)
+        hasher.combine(music.lastMusicPlaybackSnapshot?.transitions)
         hasher.combine(music.lastMusicPlaybackSnapshot?.eqEnabled)
         hasher.combine(music.lastMusicPlaybackSnapshot?.soundVolume)
         hasher.combine(dsp.dspPipeGeneration)
@@ -327,12 +336,16 @@ extension StreamSession {
         )
     }
 
-    func refreshSignalPathChrome() {
+    func refreshSignalPathChrome(chrome preloaded: CaptureChrome? = nil) {
         guard LiveScroll.allowsPaint else { return }
-        let generation = signalPathGeneration(chrome: captureChrome)
+        let chrome = preloaded ?? captureChrome
+        if chrome.showsBitPerfect {
+            gridHunt.signalPathHadProvenLock = true
+        }
+        let generation = signalPathGeneration(chrome: chrome)
         if generation != 0, generation == captureModel.signalPathChrome.generation {
             return
         }
-        setIfChanged(\.captureModel.signalPathChrome, signalPathSnapshot)
+        setIfChanged(\.captureModel.signalPathChrome, signalPathSnapshot(chrome: chrome, generation: generation))
     }
 }

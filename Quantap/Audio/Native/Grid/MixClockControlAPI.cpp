@@ -13,9 +13,9 @@
 #include "MixPlaybackDoor.h"
 #include "PolicyTables.h"
 #include <algorithm>
-#include <mutex>
 #include <vector>
 #include "FixedText.hpp"
+#include "UnfairLock.hpp"
 
 struct QuantapTapPath;
 
@@ -194,13 +194,13 @@ int quantap_mix_clock_follow_reads(const QuantapMixClockFollowState* state) {
 namespace {
 std::vector<QuantapMixClockFollowState*> gFollowStack;
 QuantapMixClockFollowState* gFollowBound = nullptr;
-std::mutex gFollowMu;
+quantap::support::UnfairLock gFollowMu;
 } // namespace
 
 extern "C" {
 
 void quantap_mix_clock_follow_bind(QuantapMixClockFollowState* state) {
-    std::lock_guard<std::mutex> lock(gFollowMu);
+    quantap::support::UnfairLockGuard lock(gFollowMu);
     if (state == nullptr) {
         gFollowStack.clear();
         gFollowBound = nullptr;
@@ -212,7 +212,7 @@ void quantap_mix_clock_follow_bind(QuantapMixClockFollowState* state) {
 }
 
 void quantap_mix_clock_follow_unbind(QuantapMixClockFollowState* state) {
-    std::lock_guard<std::mutex> lock(gFollowMu);
+    quantap::support::UnfairLockGuard lock(gFollowMu);
     if (state == nullptr) {
         return;
     }
@@ -221,7 +221,7 @@ void quantap_mix_clock_follow_unbind(QuantapMixClockFollowState* state) {
 }
 
 int quantap_mix_clock_follow_bound_reads(void) {
-    std::lock_guard<std::mutex> lock(gFollowMu);
+    quantap::support::UnfairLockGuard lock(gFollowMu);
     if (gFollowBound == nullptr) {
         return 1;
     }

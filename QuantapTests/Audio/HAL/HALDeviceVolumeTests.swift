@@ -280,4 +280,27 @@ struct HALDeviceVolumeTests {
     }
 
     // decline→integer retry contracts at Mix and Mix×L (policy + Wire).
+
+    @Test @MainActor func sessionVolumeHandoffClampingBumpAndModeTransitions() {
+        let session = StreamSession(preview: .idle)
+        session.volume.outputVolume = 1.5
+        #expect(session.volume.clampedLocalDACHoldGain() <= 1.0)
+        #expect(session.volume.clampedHardwareUnitScalar() >= 0.0)
+        _ = session.volume.unitVolumeCeilingDb()
+        _ = session.volume.unitVolumeDACBumpDecision()
+        _ = session.volume.hardwareUnitScalar()
+        _ = session.volume.unitVolumeDACBumpCaption
+        _ = session.volume.unitVolumePEQLowersDb()
+        _ = session.volume.volumePEQCapChrome
+
+        session.volume.setDACPhysicalBits(24)
+        session.volume.handoffHardwareToSoftware()
+        session.volume.handoffSoftwareToHardware()
+        session.volume.remapOutputVolumeIfNeeded()
+        session.volume.persistOutputVolumeMode(.software, uid: "test-uid-\(UUID().uuidString)")
+        session.volume.applyResolvedVolumeMode(wasLive: false)
+        session.volume.applyVolumeHandoff(wasLive: false)
+        session.volume.applyPhysicalDepthForVolumeMode()
+        session.volume.syncUnitVolumeDACBump()
+    }
 }

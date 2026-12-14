@@ -143,7 +143,7 @@ int runDSPPrepareCommitPerformDoorPolicyTests() {
 namespace {
 using namespace DSPPrepareCommitSessionPolicyTestsSupport;
 
-void install(Env* env) {
+void install(Env*) {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.sample = sample;
     cb.perform = hostPipeCommitLogPerform;

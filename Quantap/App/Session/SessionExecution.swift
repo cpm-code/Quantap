@@ -153,6 +153,11 @@ enum QuantapCString {
         }
     }
 
+    static func fillNonEmpty(_ capacity: Int, _ body: (UnsafeMutablePointer<CChar>, Int32) -> Void) -> String? {
+        let text = fill(capacity, body)
+        return text.isEmpty ? nil : text
+    }
+
     static func fillIf(_ capacity: Int, _ body: (UnsafeMutablePointer<CChar>, Int32) -> Bool) -> String? {
         let cap = max(1, capacity)
         return withBuffer(cap) { base, n in
@@ -220,6 +225,21 @@ enum QuantapCString {
         a.withCString { pa in
             b.withCString { pb in c.withCString { pc in d.withCString { pd in body(pa, pb, pc, pd) } } }
         }
+    }
+}
+
+enum QuantapCBuffer {
+    static func fill<T>(
+        _ capacity: Int,
+        default value: T,
+        _ body: (UnsafeMutablePointer<T>, Int32) -> Int32
+    ) -> [T] {
+        let cap = max(1, capacity)
+        var out = [T](repeating: value, count: cap)
+        let count = out.withUnsafeMutableBufferPointer { buf in
+            body(buf.baseAddress!, Int32(cap))
+        }
+        return Array(out.prefix(max(0, min(cap, Int(count)))))
     }
 }
 

@@ -59,6 +59,14 @@ inline bool pcmRateLive(double rate) noexcept {
     return std::isfinite(rate) && rate >= kPCMMinRate;
 }
 
+inline bool pcmRatesMatch(double have, double want) noexcept {
+    // Two non-finite rates match (`fabs(NaN - NaN)` is NaN and would otherwise mismatch).
+    if (!std::isfinite(have) || !std::isfinite(want)) {
+        return !std::isfinite(have) && !std::isfinite(want);
+    }
+    return std::fabs(have - want) < 1.0;
+}
+
 inline constexpr int kMaxSliceFrames = 4096;
 inline constexpr int kMaxBytesPerFrame = 32;
 inline constexpr int kScratchBytes = kMaxSliceFrames * kMaxBytesPerFrame;

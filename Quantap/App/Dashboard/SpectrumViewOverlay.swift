@@ -106,6 +106,52 @@ final class SpectrumBitFloorOverlay: NSView {
         )
     }
 
+    private static func paintHorizontalMark(
+        plot: CGRect,
+        floorDb: Double,
+        ceilDb: Double,
+        markDb: Double,
+        color: NSColor,
+        dashOn: Double,
+        dashOff: Double,
+        caption: String,
+        captionOriginY: (Double, Double) -> Double,
+        captionInset: Double,
+        captionWidth: Double,
+        captionHeight: Double,
+        captionPointSize: Double
+    ) {
+        let span = max(ceilDb - floorDb, 1)
+        let rawY = plot.maxY - CGFloat((markDb - floorDb) / span) * plot.height
+        guard let y = PlotLineStroke.inside(Double(rawY), lo: Double(plot.minY), hi: Double(plot.maxY)),
+              let x0 = PlotLineStroke.inside(Double(plot.minX), lo: Double(plot.minX), hi: Double(plot.maxX)),
+              let x1 = PlotLineStroke.inside(Double(plot.maxX), lo: Double(plot.minX), hi: Double(plot.maxX))
+        else { return }
+        color.setStroke()
+        strokePlotLine(
+            from: CGPoint(x: x0, y: y),
+            to: CGPoint(x: x1, y: y),
+            width: 1,
+            dashOn: dashOn,
+            dashOff: dashOff
+        )
+        guard !caption.isEmpty else { return }
+        let textY = captionOriginY(Double(y), Double(plot.minY))
+        PlotNSLabel.draw(
+            caption,
+            in: CGRect(
+                x: plot.minX + CGFloat(captionInset),
+                y: CGFloat(textY),
+                width: CGFloat(captionWidth),
+                height: CGFloat(captionHeight)
+            ),
+            size: CGFloat(captionPointSize),
+            weight: .medium,
+            color: color,
+            align: .left
+        )
+    }
+
     private static func paintBitHairline(
         plot: CGRect,
         floorDb: Double,
@@ -114,35 +160,20 @@ final class SpectrumBitFloorOverlay: NSView {
         alpha: Double,
         caption: String
     ) {
-        let span = max(ceilDb - floorDb, 1)
-        let rawY = plot.maxY - CGFloat((markDb - floorDb) / span) * plot.height
-        guard let y = PlotLineStroke.inside(Double(rawY), lo: Double(plot.minY), hi: Double(plot.maxY)),
-              let x0 = PlotLineStroke.inside(Double(plot.minX), lo: Double(plot.minX), hi: Double(plot.maxX)),
-              let x1 = PlotLineStroke.inside(Double(plot.maxX), lo: Double(plot.minX), hi: Double(plot.maxX))
-        else { return }
-        let color = NSColor.secondaryLabelColor.withAlphaComponent(alpha)
-        color.setStroke()
-        strokePlotLine(
-            from: CGPoint(x: x0, y: y),
-            to: CGPoint(x: x1, y: y),
-            width: 1,
+        paintHorizontalMark(
+            plot: plot,
+            floorDb: floorDb,
+            ceilDb: ceilDb,
+            markDb: markDb,
+            color: NSColor.secondaryLabelColor.withAlphaComponent(alpha),
             dashOn: SpectrumBitFloor.dashOn,
-            dashOff: SpectrumBitFloor.dashOff
-        )
-        guard !caption.isEmpty else { return }
-        let textY = SpectrumBitFloor.captionOriginY(lineY: Double(y), plotMinY: Double(plot.minY))
-        PlotNSLabel.draw(
-            caption,
-            in: CGRect(
-                x: plot.minX + CGFloat(SpectrumBitFloor.captionInset),
-                y: CGFloat(textY),
-                width: CGFloat(SpectrumBitFloor.captionWidth),
-                height: CGFloat(SpectrumBitFloor.captionHeight)
-            ),
-            size: CGFloat(SpectrumBitFloor.captionPointSize),
-            weight: .medium,
-            color: color,
-            align: .left
+            dashOff: SpectrumBitFloor.dashOff,
+            caption: caption,
+            captionOriginY: { SpectrumBitFloor.captionOriginY(lineY: $0, plotMinY: $1) },
+            captionInset: SpectrumBitFloor.captionInset,
+            captionWidth: SpectrumBitFloor.captionWidth,
+            captionHeight: SpectrumBitFloor.captionHeight,
+            captionPointSize: SpectrumBitFloor.captionPointSize
         )
     }
 
@@ -158,34 +189,20 @@ final class SpectrumBitFloorOverlay: NSView {
             floor: floorDb,
             ceiling: ceilDb
         ) else { return }
-        let span = max(ceilDb - floorDb, 1)
-        let rawY = plot.maxY - CGFloat((paintDb - floorDb) / span) * plot.height
-        guard let y = PlotLineStroke.inside(Double(rawY), lo: Double(plot.minY), hi: Double(plot.maxY)),
-              let x0 = PlotLineStroke.inside(Double(plot.minX), lo: Double(plot.minX), hi: Double(plot.maxX)),
-              let x1 = PlotLineStroke.inside(Double(plot.maxX), lo: Double(plot.minX), hi: Double(plot.maxX))
-        else { return }
-        let color = NSColor.systemTeal.withAlphaComponent(SpectrumRecordingFloor.markAlpha)
-        color.setStroke()
-        strokePlotLine(
-            from: CGPoint(x: x0, y: y),
-            to: CGPoint(x: x1, y: y),
-            width: 1,
+        paintHorizontalMark(
+            plot: plot,
+            floorDb: floorDb,
+            ceilDb: ceilDb,
+            markDb: paintDb,
+            color: NSColor.systemTeal.withAlphaComponent(SpectrumRecordingFloor.markAlpha),
             dashOn: SpectrumRecordingFloor.dashOn,
-            dashOff: SpectrumRecordingFloor.dashOff
-        )
-        let textY = SpectrumRecordingFloor.captionOriginY(lineY: Double(y), plotMinY: Double(plot.minY))
-        PlotNSLabel.draw(
-            SpectrumRecordingFloor.caption(levelDb: paintDb),
-            in: CGRect(
-                x: plot.minX + CGFloat(SpectrumRecordingFloor.captionInset),
-                y: CGFloat(textY),
-                width: CGFloat(SpectrumRecordingFloor.captionWidth),
-                height: CGFloat(SpectrumRecordingFloor.captionHeight)
-            ),
-            size: CGFloat(SpectrumRecordingFloor.captionPointSize),
-            weight: .medium,
-            color: color,
-            align: .left
+            dashOff: SpectrumRecordingFloor.dashOff,
+            caption: SpectrumRecordingFloor.caption(levelDb: paintDb),
+            captionOriginY: { SpectrumRecordingFloor.captionOriginY(lineY: $0, plotMinY: $1) },
+            captionInset: SpectrumRecordingFloor.captionInset,
+            captionWidth: SpectrumRecordingFloor.captionWidth,
+            captionHeight: SpectrumRecordingFloor.captionHeight,
+            captionPointSize: SpectrumRecordingFloor.captionPointSize
         )
     }
 }

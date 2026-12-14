@@ -55,14 +55,13 @@ extension DSPABCompareTests {
         let story = dspPaintHold(multiplier: 4, outputRateLabel: "176.4 kHz")
         #expect(story.headline.contains("Hold"))
         #expect(story.chips.contains("A/B Hold"))
-        #expect(story.extra.contains("Press I"))
+        #expect(story.extra.contains("System B Filter"))
         #expect(!(story.extra.contains("Press B")))
     }
 
     @Test func pEQToggleHelpNamesSecondInterpolator() {
-        #expect(DSPABCopy.peqToggleHelp.contains("second interpolator"))
-        #expect(DSPABCopy.peqToggleHelp.contains("P cycles"))
-        #expect(DSPABCopy.peqToggleHelp.contains("Orange triangle while that filter is kicking."))
+        #expect(DSPABCopy.peqToggleHelp.contains("second parallel interpolator"))
+        #expect(DSPABCopy.peqToggleHelp.contains("System B PEQ"))
         #expect(!(DSPABCopy.peqToggleHelp.contains("A | B")))
         #expect(!(DSPABCopy.peqToggleHelp.contains("Compare")))
         #expect(!(DSPABCopy.peqToggleHelp.contains("Simple")))
@@ -101,7 +100,7 @@ extension DSPABCompareTests {
                 }
             }
         }
-        #expect(DSPABCopy.secondInterpolatorWarning.contains("Live on both banks"))
+        #expect(DSPABCopy.secondInterpolatorWarning.contains("Switch to Hold or disarm A|B"))
         #expect(!(DSPABCopy.secondInterpolatorWarning.contains("A | B off")))
         #expect(!(DSPABCopy.secondInterpolatorWarning.contains("Compare off")))
         #expect(!(DSPABCopy.secondInterpolatorWarning.contains("1 min")))
@@ -152,7 +151,6 @@ extension DSPABCompareTests {
                         #expect(!(got.contains("Simple")))
                         #expect(!(got.contains("May smear")))
                         #expect(!(got.contains("A | B")))
-                        #expect(!(got.contains(DSPABCopy.gateLabel)))
                     }
                 }
             }
@@ -271,7 +269,7 @@ extension DSPABCompareTests {
         #expect(peq.extra.contains("second interpolator"))
         let named = dspPaintCompare(name: "Linear-phase", multiplier: 4, outputRateLabel: "176.4 kHz", peqOff: false)
         #expect(named.chips.contains("A/B Linear-phase"))
-        #expect(named.extra.contains("I and P"))
+        #expect(named.extra.contains("System B menus"))
         #expect(!(named.extra.contains("Press B")))
         let filling = dspPaintCompare(name: "Linear-phase", multiplier: 4, outputRateLabel: "176.4 kHz", peqOff: false, filling: true)
         #expect(filling.chips.contains("Filling"))
@@ -371,8 +369,8 @@ extension DSPABCompareTests {
         #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostSecondInterpolator), live: true).contains("running"))
         #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostLiveOnly), live: false) == "Live interpolator — no second interpolator")
         #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostLiveOnly), live: true) == "Live interpolator — no second interpolator")
-        #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostHoldPack), live: false) == "Hold pack — no second interpolator")
-        #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostHoldPack), live: true) == "Hold pack — no second interpolator")
+        #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostHoldPack), live: false) == "Hold (16/24/32-bit lossless pass-through) — no second interpolator")
+        #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostHoldPack), live: true) == "Hold (16/24/32-bit lossless pass-through) — no second interpolator")
         #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostSecondInterpolator), live: false) == "Second interpolator while Bypass or a preset needs it")
         #expect(DSPABCopy.costCaption(cost: Int32(quantapDSPABCostSecondInterpolator), live: true) == "Second interpolator running")
     }

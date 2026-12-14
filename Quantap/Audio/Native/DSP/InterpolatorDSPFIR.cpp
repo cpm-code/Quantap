@@ -52,6 +52,8 @@ void* firWorker(void* arg) {
     int id = (int)(intptr_t)arg;
     int appliedPri = -1;
     quantap_prefer_path_worker_refresh(&appliedPri);
+    QuantapWorkgroupMember wg;
+    wg.refresh();
     pthread_setname_np("Quantap.FIR");
     FIRFanout* self = held.load(std::memory_order_acquire);
     if (self == nullptr) return nullptr;
@@ -59,6 +61,7 @@ void* firWorker(void* arg) {
         self->go[id].wait();
         if (self->stop.load(std::memory_order_acquire) != 0) return nullptr;
         quantap_prefer_path_worker_refresh(&appliedPri);
+        wg.refresh();
         int lane = id + 1;
         if (self->posted[lane].v.exchange(0, std::memory_order_acquire) != 0) {
             firRunLane(self->lane[lane]);

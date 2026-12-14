@@ -281,6 +281,86 @@ extension HTTPStreamBodyTests {
         #expect(idleURLs.lan == nil)
         #expect(idleURLs.description == nil)
     }
+
+    @Test(arguments: [
+        (raw: "Play", want: UPnPSOAPAction.play),
+        (raw: "SetVolume", want: UPnPSOAPAction.setVolume),
+        (raw: "CustomAction", want: UPnPSOAPAction.other("CustomAction")),
+        (raw: "", want: UPnPSOAPAction.none),
+    ])
+    func upnpSOAPActionParsesSpecAndCustomTokens(_ c: (raw: String, want: UPnPSOAPAction)) {
+        #expect(UPnPSOAPAction.parse(c.raw) == c.want)
+    }
+
+    @Test func upnpSOAPReplyAndRemoteRendererSelectionParsing() throws {
+        var errResult = QuantapHTTPFetchResult()
+        errResult.error = 5
+        #expect(throws: UPnPSOAP.SOAPError.self) {
+            try UPnPSOAP.reply(errResult)
+        }
+
+        var httpResult = QuantapHTTPFetchResult()
+        httpResult.status = 500
+        #expect(throws: UPnPSOAP.SOAPError.self) {
+            try UPnPSOAP.reply(httpResult)
+        }
+
+        var okResult = QuantapHTTPFetchResult()
+        okResult.status = 200
+        let okBytes = Array("<ok/>".utf8)
+        let okBuf = malloc(okBytes.count)?.assumingMemoryBound(to: UInt8.self)
+        okBytes.withUnsafeBufferPointer { src in
+            if let okBuf, let base = src.baseAddress {
+                okBuf.initialize(from: base, count: okBytes.count)
+            }
+        }
+        okResult.body = okBuf
+        okResult.bodyLen = Int32(okBytes.count)
+        #expect(try UPnPSOAP.reply(okResult) == "<ok/>")
+
+        let chooseRate = RemoteRendererPCMRateMenuSelection.choose
+        #expect(RemoteRendererPCMRateMenuSelection.parse(chooseRate.tag) == chooseRate)
+        let rate192 = QuantapRemoteRendererPCMRateMenu(isChoose: 0, hertz: 192_000)
+        #expect(RemoteRendererPCMRateMenuSelection.parse(rate192.tag) == rate192)
+        #expect(RemoteRendererPCMRateMenuSelection.parse("bogus") == nil)
+        let chooseDepth = RemoteRendererPCMDepthMenuSelection.choose
+        #expect(RemoteRendererPCMDepthMenuSelection.parse(chooseDepth.tag) == chooseDepth)
+        let depth24 = RemoteRendererPCMDepthMenuSelection.bits(24)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse(depth24.tag) == depth24)
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("bogus") == nil)
+    }
+
+    @Test @MainActor func rendererProfileKeyMergeAndDIDLXMLEscaping() throws {
+        let urlA = try #require(URL(string: "http://192.168.1.50:49152/desc.xml"))
+        let ctrlA = try #require(URL(string: "http://192.168.1.50:49152/AVT"))
+        let cmA = try #require(URL(string: "http://192.168.1.50:49152/CM"))
+        let withUDN = DLNARenderer(
+            name: "Living Room",
+            location: urlA,
+            controlURL: ctrlA,
+            connectionManagerURL: cmA,
+            udn: "UUID:ABC-123"
+        )
+        #expect(withUDN.profileKey == "udn:abc-123")
+        let noUDN = DLNARenderer(name: "DAC & Amp", location: urlA, controlURL: ctrlA, connectionManagerURL: cmA)
+        #expect(noUDN.profileKey == "host:192.168.1.50|name:dac & amp")
+
+        let session = StreamSession()
+        session.lan.mergeRenderers([withUDN], localDevice: nil)
+        #expect(session.lan.renderers.contains(where: { $0.id == withUDN.id }))
+
+        let hiRes = StreamFormat(sampleRate: 768_000, bitDepth: 32, channels: 2)
+        let streamURL = try #require(URL(string: "http://192.168.1.10:9000/stream.pcm"))
+        let didl = HTTPStreamBody.lpcm.didlLite(
+            streamURL: streamURL,
+            format: hiRes,
+            title: "Tom & Jerry <3",
+            artist: "A \"B\" 'C'"
+        )
+        #expect(didl.contains("&amp;"))
+        #expect(didl.contains("&lt;3"))
+        #expect(didl.contains("768000"))
+    }
 }
 
 enum WAVHeader {

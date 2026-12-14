@@ -11,7 +11,7 @@ inline void signalPathCopy(char* dst, int cap, const char* src) {
     paintCopy(dst, cap > 0 ? std::size_t(cap) : 0, src);
 }
 
-const char* signalPathTrim(const char* s) {
+inline const char* signalPathTrim(const char* s) {
     if (s == nullptr) {
         return "";
     }
@@ -21,11 +21,11 @@ const char* signalPathTrim(const char* s) {
     return s;
 }
 
-int signalPathIsDash(const char* s) {
+inline int signalPathIsDash(const char* s) {
     return std::strcmp(signalPathTrim(s), "—") == 0 ? 1 : 0;
 }
 
-void signalPathAddHop(QuantapSignalPathPaint* out, int32_t id, const char* detail, int32_t tone) {
+inline void signalPathAddHop(QuantapSignalPathPaint* out, int32_t id, const char* detail, int32_t tone) {
     if (out->hopCount >= 8) {
         return;
     }
@@ -35,12 +35,12 @@ void signalPathAddHop(QuantapSignalPathPaint* out, int32_t id, const char* detai
     hop->tone = tone;
 }
 
-const char* signalPathOrDash(const char* s) {
+inline const char* signalPathOrDash(const char* s) {
     const char* t = signalPathTrim(s);
     return (*t == '\0') ? "—" : t;
 }
 
-void signalPathHygieneDetail(
+inline void signalPathHygieneDetail(
     int hasSnapshot,
     int looksConfirmedLossless,
     int musicHasConflicts,

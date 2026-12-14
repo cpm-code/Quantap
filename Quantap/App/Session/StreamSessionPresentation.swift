@@ -109,9 +109,8 @@ extension StreamSession {
         return analyser.pipeFormat(for: analyser.tapClockFormat())
     }
 
-    var menuBarGrid: MenuBarStatus.Grid {
-        let chrome = captureChrome
-        return MenuBarStatus.grid(
+    func menuBarGrid(chrome: CaptureChrome) -> MenuBarStatus.Grid {
+        MenuBarStatus.grid(
             streaming: chrome.streaming,
             holdCause: chrome.holdCause,
             silent: chrome.silent,
@@ -121,13 +120,24 @@ extension StreamSession {
         )
     }
 
+    var menuBarGrid: MenuBarStatus.Grid {
+        menuBarGrid(chrome: captureChrome)
+    }
+
+    func menuBarSampleRate(chrome: CaptureChrome) -> Double {
+        LocalDACClock.liveRate(chrome.clockHz, or: chrome.inputFormat?.sampleRate ?? chrome.lastMusicFormat.sampleRate)
+    }
+
     var menuBarSampleRate: Double {
-        let chrome = captureChrome
-        return LocalDACClock.liveRate(chrome.clockHz, or: chrome.inputFormat?.sampleRate ?? chrome.lastMusicFormat.sampleRate)
+        menuBarSampleRate(chrome: captureChrome)
+    }
+
+    func menuBarRate(sampleRate: Double) -> MenuBarStatus.Rate {
+        MenuBarStatus.rate(sampleRate: sampleRate, caps: analyser.endpointCaps())
     }
 
     var menuBarRate: MenuBarStatus.Rate {
-        MenuBarStatus.rate(sampleRate: menuBarSampleRate, caps: analyser.endpointCaps())
+        menuBarRate(sampleRate: menuBarSampleRate)
     }
 
     var menuBarClient: MenuBarStatus.Client {
@@ -243,10 +253,6 @@ extension StreamSession {
 
     var tapQualityLabel: String {
         captureChrome.qualityLabel
-    }
-
-    var tapBitDepthLabel: String {
-        captureModel.tapHandoff.ingest.label
     }
 
     var tapNativeBits: Int {

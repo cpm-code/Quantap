@@ -35,14 +35,6 @@ extension UserDefaults {
     func restore(_ target: inout Bool, forKey key: String) {
         if let stored = object(forKey: key) as? Bool { target = stored }
     }
-
-    func codable<T: Decodable>(_ type: T.Type, forKey key: String) -> T? {
-        QuantapJSON.decode(type, from: data(forKey: key))
-    }
-
-    func setCodable<T: Encodable>(_ value: T, forKey key: String) {
-        if let data = QuantapJSON.encode(value) { set(data, forKey: key) }
-    }
 }
 
 enum DSPEnablePersist {
@@ -201,8 +193,24 @@ extension QuantapLocalDACEndpointRecord: Equatable, Codable {
         try box.encodeIfPresent(crossfeedCode, forKey: .crossfeedCode)
     }
 
+    private struct DecodedRecordsCache: Sendable {
+        var rawData = Data()
+        var records: [String: LocalDACEndpointRecord] = [:]
+    }
+
+    private static let decodedCache = Mutex(DecodedRecordsCache())
+
     static func records(from data: Data?) -> [String: LocalDACEndpointRecord] {
-        QuantapJSON.decode([String: LocalDACEndpointRecord].self, from: data) ?? [:]
+        guard let data, !data.isEmpty else { return [:] }
+        if let hit = decodedCache.withLock({ $0.rawData == data ? $0.records : nil }) {
+            return hit
+        }
+        let decoded = QuantapJSON.decode([String: LocalDACEndpointRecord].self, from: data) ?? [:]
+        decodedCache.withLock {
+            $0.rawData = data
+            $0.records = decoded
+        }
+        return decoded
     }
 
     static func data(from records: [String: LocalDACEndpointRecord]) -> Data {

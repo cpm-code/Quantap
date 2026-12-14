@@ -9,27 +9,22 @@
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
 #include <atomic>
-#include <mutex>
 #include <time.h>
+#include "UnfairLock.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "HuntPackFormat.h"
 #include "OutputPolicyDoor.h"
 #include "PCMRingDoor.h"
 #include "PolicyTables.h"
 #include "QuiescedGlobal.hpp"
+#include "QuantapNow.h"
 #include "RendererCapabilitiesDoor.h"
 
 namespace {
 
 quantap::support::QuiescedGlobal<QuantapPCMHTTPServer> gServer;
-std::mutex gDueLock;
+quantap::support::UnfairLock gDueLock;
 double gDue = 0;
-
-double wallNow() {
-    timespec ts{};
-    clock_gettime(CLOCK_UPTIME_RAW, &ts);
-    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
-}
 
 int reclockReady() {
     QuantapSessionExecutionPlayBindings path{};
@@ -87,7 +82,7 @@ int quantap_http_idle_rearm_needs_now(void) {
     const int waiting = quantap_http_idle_rearm_pcm_waiting_now();
     int needs = 0;
     gServer.withBorrowed([&](QuantapPCMHTTPServer* server) {
-        needs = quantap_pcmhttp_server_needs_rearm(server, wallNow(), waiting);
+        needs = quantap_pcmhttp_server_needs_rearm(server, quantap_now_sec(), waiting);
     });
     return needs;
 }
@@ -116,7 +111,7 @@ static int routeAllows(int requireIdleGet) {
         return 0;
     }
     const int waiting = quantap_http_idle_rearm_pcm_waiting_now();
-    const double now = wallNow();
+    const double now = quantap_now_sec();
     int needs = 0;
     int live = 0;
     gServer.withBorrowed([&](QuantapPCMHTTPServer* server) {
@@ -149,9 +144,9 @@ static int timerEligible() {
 void quantap_http_idle_rearm_service(void) {
     int fire = 0;
     const int eligible = timerEligible();
-    const double now = wallNow();
+    const double now = quantap_now_sec();
     {
-        std::lock_guard<std::mutex> lock(gDueLock);
+        quantap::support::UnfairLockGuard lock(gDueLock);
         quantap_http_idle_rearm_advance(eligible, now, &gDue, &fire);
     }
     if (fire == 0) {
@@ -164,13 +159,13 @@ void quantap_http_idle_rearm_service(void) {
 uint64_t quantap_http_idle_rearm_delay_ns(void) {
     double due = 0;
     {
-        std::lock_guard<std::mutex> lock(gDueLock);
+        quantap::support::UnfairLockGuard lock(gDueLock);
         due = gDue;
     }
     if (due == 0) {
         return UINT64_MAX;
     }
-    const double left = due - wallNow();
+    const double left = due - quantap_now_sec();
     if (left <= 0) {
         return 0;
     }
@@ -181,7 +176,7 @@ void quantap_http_idle_rearm_after_abort(void* ctx) {
     if (quantap_http_idle_rearm_http_out_now() == 0 || quantap_http_idle_rearm_sink_idle_now() != 0) {
         return;
     }
-    const double now = wallNow();
+    const double now = quantap_now_sec();
     int needs = 0;
     int live = 0;
     const bool hasServer = gServer.withBorrowed([&](QuantapPCMHTTPServer* server) {
@@ -201,7 +196,7 @@ void quantap_http_idle_rearm_after_abort(void* ctx) {
 
 namespace {
 
-std::mutex gMu;
+quantap::support::UnfairLock gMu;
 int gMode = quantapOutputModeLocalDAC;
 int gLANMonitor = 1;
 int gRemote = 0;
@@ -212,7 +207,7 @@ int gMusicChannels = 0;
 int gMusicFloat = 0;
 int gMusicHave = 0;
 int gBind = 0;
-std::mutex gPackLock;
+quantap::support::UnfairLock gPackLock;
 void* gRing = nullptr;
 void* gMeter = nullptr;
 
@@ -229,7 +224,7 @@ int httpOutFrom(int mode, int lan, int remote) {
 extern "C" {
 
 void quantap_http_idle_rearm_note_output(int outputMode, int lanMonitorEnabled, int remoteSelected) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gMode = outputMode;
     gLANMonitor = lanMonitorEnabled != 0 ? 1 : 0;
     gRemote = remoteSelected != 0 ? 1 : 0;
@@ -237,7 +232,7 @@ void quantap_http_idle_rearm_note_output(int outputMode, int lanMonitorEnabled, 
 }
 
 void quantap_http_idle_rearm_note_music(double sampleRate, int bits, int channels, int isFloat) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gMusicRate = sampleRate;
     gMusicBits = bits;
     gMusicChannels = channels;
@@ -246,18 +241,18 @@ void quantap_http_idle_rearm_note_music(double sampleRate, int bits, int channel
 }
 
 void quantap_http_idle_rearm_note_bind(int inProgress) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gBind = inProgress != 0 ? 1 : 0;
 }
 
 void quantap_http_idle_rearm_bind_pack(void* ring, void* meter) {
-    std::lock_guard<std::mutex> lock(gPackLock);
+    quantap::support::UnfairLockGuard lock(gPackLock);
     gRing = ring;
     gMeter = meter;
 }
 
 void quantap_http_idle_rearm_unbind_pack(void* ring) {
-    std::lock_guard<std::mutex> lock(gPackLock);
+    quantap::support::UnfairLockGuard lock(gPackLock);
     if (gRing == ring) {
         gRing = nullptr;
         gMeter = nullptr;
@@ -269,7 +264,7 @@ double quantap_http_idle_rearm_pcm_cushion_seconds(void) {
 }
 
 int quantap_http_idle_rearm_http_out_now(void) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (gOutputHave == 0) {
         return 0;
     }
@@ -277,7 +272,7 @@ int quantap_http_idle_rearm_http_out_now(void) {
 }
 
 int quantap_http_idle_rearm_local_dac_now(void) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (gOutputHave == 0) {
         return 0;
     }
@@ -292,7 +287,7 @@ int quantap_http_idle_rearm_sink_idle_now(void) {
     int isFloat = 0;
     int haveMusic = 0;
     {
-        std::lock_guard<std::mutex> lock(gMu);
+        quantap::support::UnfairLockGuard lock(gMu);
         if (gOutputHave == 0) {
             return 0;
         }
@@ -337,7 +332,7 @@ int quantap_http_idle_rearm_sink_idle_now(void) {
 }
 
 int quantap_http_idle_rearm_bind_now(void) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     return gBind;
 }
 
@@ -349,7 +344,7 @@ int quantap_http_idle_rearm_route_open(void) {
 }
 
 int quantap_http_idle_rearm_pcm_waiting_now(void) {
-    std::lock_guard<std::mutex> lock(gPackLock);
+    quantap::support::UnfairLockGuard lock(gPackLock);
     auto* ring = static_cast<QuantapPCMRing*>(gRing);
     auto* meter = static_cast<QuantapPCMRingMeter*>(gMeter);
     if (meter != nullptr) {
@@ -376,7 +371,7 @@ int quantap_http_idle_rearm_pcm_waiting_now(void) {
 
 void quantap_http_idle_rearm_reset_facts(void) {
     {
-        std::lock_guard<std::mutex> lock(gMu);
+        quantap::support::UnfairLockGuard lock(gMu);
         gMode = quantapOutputModeLocalDAC;
         gLANMonitor = 1;
         gRemote = 0;
@@ -389,7 +384,7 @@ void quantap_http_idle_rearm_reset_facts(void) {
         gBind = 0;
     }
     {
-        std::lock_guard<std::mutex> packLock(gPackLock);
+        quantap::support::UnfairLockGuard packLock(gPackLock);
         gRing = nullptr;
         gMeter = nullptr;
     }

@@ -194,6 +194,7 @@ extension StreamSession {
         guard dspAB.abArmed else {
             parkDSPABHearing()
             analyser.publishDSPDelayVisual()
+            stageSourceToSinkCompareTone()
             stageSourceToSinkHearingTone()
             volume.syncUnitVolumeDACBump()
             return
@@ -203,6 +204,7 @@ extension StreamSession {
         dspAB.dspToneABBypass = false
         dspAB.dspABCompareDesigning = dspAB.dspABInterpSlot != .bypass && !isPreview
         analyser.publishDSPDelayVisual()
+        stageSourceToSinkHearingTone()
         stageSourceToSinkCompareTone()
         postSourceToSinkControlSettingsIfOwned()
         volume.syncUnitVolumeDACBump()

@@ -61,17 +61,10 @@ struct URLParts {
     std::string path;
 };
 
-std::string asciiLower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
-
 bool splitURL(std::string_view url, URLParts* out) {
     const size_t sep = url.find("://");
     if (sep == std::string_view::npos || sep == 0) return false;
-    out->scheme = asciiLower(url.substr(0, sep));
+    out->scheme = quantap::textOps::lower(url.substr(0, sep));
     const std::string_view rest = url.substr(sep + 3);
     const size_t slash = rest.find_first_of("/?#");
     out->authority = std::string(rest.substr(0, slash));
@@ -83,7 +76,7 @@ bool splitURL(std::string_view url, URLParts* out) {
         const size_t close = auth.find(']');
         colon = close == std::string_view::npos ? std::string_view::npos : close + 1;
     }
-    out->host = asciiLower(auth.substr(0, colon));
+    out->host = quantap::textOps::lower(auth.substr(0, colon));
     return !out->host.empty();
 }
 
@@ -102,11 +95,9 @@ void quantap_upnp_soap_invoke(
     *out = QuantapHTTPFetchResult{};
     const char* svc = service != nullptr ? service : "";
     const char* act = actionWire != nullptr ? actionWire : "";
-    const std::string envelope = std::string("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n") +
-                                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-                                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n" +
-                                 "  <s:Body>\n    <u:" + act + " xmlns:u=\"" + svc + "\">" + (body != nullptr ? body : "") + "</u:" + act +
-                                 ">\n  </s:Body>\n</s:Envelope>";
+    const std::string envelope = std::string(quantap::upnp::kSOAPEnvelopeOpen) +
+                                 "    <u:" + act + " xmlns:u=\"" + svc + "\">" + (body != nullptr ? body : "") + "</u:" + act +
+                                 ">\n" + quantap::upnp::kSOAPEnvelopeClose;
     const std::string headers = std::string("Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPACTION: \"") + svc +
                                 "#" + act + "\"\r\n";
     quantap_http_fetch_wait(

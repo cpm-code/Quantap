@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "SerialQueueSources.hpp"
+#include "TextOps.hpp"
 #include "UnfairLock.hpp"
 #include <IOKit/IOKitLib.h>
 #include <dispatch/dispatch.h>
@@ -14,30 +15,7 @@
 namespace {
 
 int containsInsensitive(const char* text, const char* token) {
-    if (!text || !token || !token[0]) {
-        return 0;
-    }
-    const size_t tokenLen = std::strlen(token);
-    for (const char* cursor = text; *cursor; ++cursor) {
-        size_t i = 0;
-        while (i < tokenLen) {
-            const char a = cursor[i];
-            const char b = token[i];
-            if (!a) {
-                return 0;
-            }
-            const char la = (a >= 'A' && a <= 'Z') ? static_cast<char>(a - 'A' + 'a') : a;
-            const char lb = (b >= 'A' && b <= 'Z') ? static_cast<char>(b - 'A' + 'a') : b;
-            if (la != lb) {
-                break;
-            }
-            ++i;
-        }
-        if (i == tokenLen) {
-            return 1;
-        }
-    }
-    return 0;
+    return (text != nullptr && token != nullptr && quantap::textOps::asciiIcontains(text, token)) ? 1 : 0;
 }
 
 } // namespace

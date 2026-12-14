@@ -456,35 +456,7 @@ void testListenStartActionMatrix() {
 }
 
 void testSilenceResetNeverCutsFDL() {
-    const int frames[] = {
-        std::numeric_limits<int>::min(),
-        -8,
-        -1,
-        0,
-        1,
-        63,
-        64,
-        4095,
-        4096,
-        8192,
-        std::numeric_limits<int>::max(),
-    };
-    const int blocks[] = {
-        std::numeric_limits<int>::min(),
-        -1,
-        0,
-        1,
-        64,
-        4096,
-        std::numeric_limits<int>::max(),
-    };
-    for (int silent = 0; silent <= 1; ++silent) {
-        for (int silentFrames : frames) {
-            for (int blockFrames : blocks) {
-                QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_silence_reset_action(), 0);
-            }
-        }
-    }
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_silence_reset_action(), 0);
 }
 
 void testMixClockBroadcastAndDumpIdentity() {
@@ -543,30 +515,13 @@ void testSpectrumHoldAndImageSplit() {
 
 void testDSPLoadQualityNeverSacrifices() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_diagnostic_hold_stride(), 8);
-    const double usages[] = {
-        NAN, INFINITY, -INFINITY, -1, 0, 0.5, 0.999, 1.0, 1.0000001, 1.5, 16};
-    const uint64_t overBudget[] = {0, 1, 7, 8, 9, UINT64_MAX};
-    const int lengths[] = {16, 1048576};
-    const int multipliers[] = {1, 2, 3, 4, 8, 16, 32};
-    for (double usage : usages) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_demote_qos(), 0);
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_use_time_constraint(), 0);
-        for (int L : multipliers) {
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_dsp_load_may_degrade_last_stage(), 0);
-        }
-        for (int length : lengths) {
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_dsp_load_may_shorten_taps(), 0);
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_dsp_load_tap_length(length), length);
-        }
-        for (uint64_t blocks : overBudget) {
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_dsp_load_may_change_l(), 0);
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_dsp_load_may_change_l(), 0);
-        }
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_demote_qos(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_use_time_constraint(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_degrade_last_stage(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_shorten_taps(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_change_l(), 0);
+    for (int length : {16, 1048576}) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_tap_length(length), length);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dsp_load_dither(2), quantapDSPDitherHPTPDF);

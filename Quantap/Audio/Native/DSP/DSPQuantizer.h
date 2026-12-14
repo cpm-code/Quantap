@@ -14,12 +14,19 @@ enum {
     quantapDitherModeHPTPDF = 1,
     quantapDitherModeTPDF = 2,
     quantapDitherModeRPDF = 3,
-    quantapDitherModeTruncate = 4
+    quantapDitherModeTruncate = 4,
+    quantapDitherModePsychoacoustic = 5
 };
 
 QuantapDSPQuantizerState* _Nonnull quantap_dsp_quantizer_create(uint32_t seed);
 void quantap_dsp_quantizer_state_destroy(QuantapDSPQuantizerState* _Nonnull state);
 void quantap_dsp_quantizer_state_set_dither(QuantapDSPQuantizerState* _Nonnull state, QuantapDitherMode mode);
+void quantap_dsp_quantizer_state_set_format(
+    QuantapDSPQuantizerState* _Nonnull state, int outputBits, double sampleRate);
+
+/// Quantize one 16-bit sample (`channel` 0=L, 1=R) with safety-gated psychoacoustic shaping.
+int16_t quantap_dsp_quantizer_state_quantize16(
+    QuantapDSPQuantizerState* _Nonnull state, double sample, int channel);
 
 /// Quantize one sample: `bits32 != 0` uses the `2^31` grid; `0` uses `2^23`.
 int32_t quantap_dsp_quantizer_quantize_sample(
@@ -57,6 +64,16 @@ int quantap_dsp_shaped_pcm_decode(
 /// Zero-order-hold pack of float TAP frames (`outputBits >= 32` packs `i24 << 8` in int32, else 3-byte int24).
 void quantap_dsp_pack_hold(
     const float* _Nullable interleavedTap,
+    int tapFrames,
+    int multiplier,
+    int outputBits,
+    uint8_t* _Nullable dest,
+    float* _Nullable peakL,
+    float* _Nullable peakR);
+
+/// Zero-order-hold pack of interleaved `int32_t` words (`outputBits >= 32` is 32-bit bit-exact).
+void quantap_dsp_pack_hold_words(
+    const int32_t* _Nullable interleavedWords,
     int tapFrames,
     int multiplier,
     int outputBits,

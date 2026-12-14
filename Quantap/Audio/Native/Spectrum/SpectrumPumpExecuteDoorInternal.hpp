@@ -20,7 +20,8 @@ constexpr int kTrioSolo = 5;
 constexpr int kTrioShaped = 6;
 constexpr int kTrioShapedPipe = 7;
 constexpr int kTrioDSPPipe = 8;
-constexpr int kTrioCount = 9;
+constexpr int kTrioDSPBPipe = 9;
+constexpr int kTrioCount = 10;
 
 constexpr int kGatherJobTrioSlot[] = {
     kTrioTap,

@@ -21,16 +21,18 @@ enum FillBarMesh {
     static let orangeWait = SIMD4<Float>(1, 0.62, 0.15, 0.16)
     static let purpleWait = SIMD4<Float>(0.62, 0.36, 0.86, 0.16)
 
-    static func triangles(
+    static func write(
         lanes: [FillBarLane],
         bounds: CGSize,
-        scale: Double
-    ) -> [VUMeterGPUVertex] {
-        var verts = [VUMeterGPUVertex](
-            repeating: VUMeterGPUVertex(),
-            count: Int(quantapFillBarVerticesPerLane) * lanes.count
-        )
-        let count = withUnsafeTemporaryAllocation(of: QuantapFillBarLane.self, capacity: lanes.count) { cLanes in
+        scale: Double,
+        into rawBuffer: UnsafeMutableRawPointer,
+        byteCapacity: Int
+    ) -> Int {
+        guard !lanes.isEmpty else { return 0 }
+        let vertexCap = byteCapacity / MemoryLayout<VUMeterGPUVertex>.stride
+        guard vertexCap > 0 else { return 0 }
+        let outPtr = rawBuffer.assumingMemoryBound(to: QuantapMeterVertex.self)
+        return withUnsafeTemporaryAllocation(of: QuantapFillBarLane.self, capacity: lanes.count) { cLanes in
             for i in lanes.indices {
                 let lane = lanes[i]
                 cLanes[i] = QuantapFillBarLane(
@@ -42,17 +44,29 @@ enum FillBarMesh {
                     marker: meterColor(lane.marker)
                 )
             }
-            return verts.withUnsafeMutableBufferPointer { buf in
-                Int(quantap_fill_bar_build(
-                    cLanes.baseAddress,
-                    Int32(lanes.count),
-                    Double(bounds.width),
-                    Double(bounds.height),
-                    scale,
-                    buf.baseAddress,
-                    Int32(buf.count)
-                ))
-            }
+            return Int(quantap_fill_bar_build(
+                cLanes.baseAddress,
+                Int32(lanes.count),
+                Double(bounds.width),
+                Double(bounds.height),
+                scale,
+                outPtr,
+                Int32(vertexCap)
+            ))
+        }
+    }
+
+    static func triangles(
+        lanes: [FillBarLane],
+        bounds: CGSize,
+        scale: Double
+    ) -> [VUMeterGPUVertex] {
+        guard !lanes.isEmpty else { return [] }
+        let cap = Int(quantapFillBarVerticesPerLane) * lanes.count
+        var verts = [VUMeterGPUVertex](repeating: VUMeterGPUVertex(), count: cap)
+        let count = verts.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress else { return 0 }
+            return write(lanes: lanes, bounds: bounds, scale: scale, into: base, byteCapacity: raw.count)
         }
         verts.removeSubrange(count...)
         return verts
@@ -89,9 +103,7 @@ final class FillBarNSView: MetalLayerHostView {
     var lanes: (SyncFillSmoothState) -> [FillBarLane] = { _ in [] }
     let syncSmooth = SyncFillSmoothState()
     private let bars = FillBarMetalPresenter()
-    private var lastLanes: [FillBarLane]?
     private var lastBounds: CGSize = .zero
-    private var lastScale: CGFloat = 0
 
     override var isFlipped: Bool {
         true
@@ -100,7 +112,7 @@ final class FillBarNSView: MetalLayerHostView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         if newWindow == nil {
-            invalidateLastPaint()
+            lastBounds = .zero
             FillBarClock.remove(self)
             bars.detach()
         }
@@ -111,7 +123,7 @@ final class FillBarNSView: MetalLayerHostView {
         setAccessibilityElement(true)
         setAccessibilityRole(.levelIndicator)
         setAccessibilityLabel("Buffer fill level")
-        invalidateLastPaint()
+        lastBounds = .zero
         if window != nil {
             FillBarClock.add(self)
         }
@@ -122,21 +134,15 @@ final class FillBarNSView: MetalLayerHostView {
         let scale = window?.backingScaleFactor ?? 2
         let drawableChanged = syncDrawableSize(scale: scale)
         if drawableChanged || bounds.size != lastBounds || metalLayer.device == nil {
-            invalidateLastPaint()
+            lastBounds = bounds.size
             bars.bind(metalLayer)
         }
-    }
-
-    private func invalidateLastPaint() {
-        lastLanes = nil
-        lastBounds = .zero
-        lastScale = 0
     }
 
     func paintFrame() {
         let scale = window?.backingScaleFactor ?? 2
         if bounds.width > 1, syncDrawableSize(scale: scale) {
-            invalidateLastPaint()
+            lastBounds = bounds.size
             bars.bind(metalLayer)
         }
         var nextLanes = lanes(syncSmooth)
@@ -147,14 +153,7 @@ final class FillBarNSView: MetalLayerHostView {
                 nextLanes[i].peak = (nextLanes[i].peak * pixelSteps).rounded() / pixelSteps
             }
         }
-        if nextLanes == lastLanes, bounds.size == lastBounds, scale == lastScale {
-            return
-        }
-        lastLanes = nextLanes
-        lastBounds = bounds.size
-        lastScale = scale
-        let verts = FillBarMesh.triangles(lanes: nextLanes, bounds: bounds.size, scale: Double(scale))
-        bars.schedule(verts)
+        bars.schedule(FillBarGPUPresent(lanes: nextLanes, bounds: bounds.size, scale: Double(scale)))
     }
 }
 
@@ -231,14 +230,15 @@ enum FillBarClock {
             target: targetHostSeconds,
             preferredHertz: hz
         ) else { return }
-        let list = clock.allViews
-        if let fps = list.first?.window?.screen?.maximumFramesPerSecond, fps > 0 {
-            lastScreenMaxFPS = fps
+        clock.withLiveViews { list in
+            if let fps = list.first?.window?.screen?.maximumFramesPerSecond, fps > 0 {
+                lastScreenMaxFPS = fps
+            }
+            sharedVsyncPresentCount += 1
+            lastSharedVsyncTarget = targetHostSeconds
+            lastSharedPaintTarget = targetHostSeconds
+            paint(list, wrapTransaction: false)
         }
-        sharedVsyncPresentCount += 1
-        lastSharedVsyncTarget = targetHostSeconds
-        lastSharedPaintTarget = targetHostSeconds
-        paint(list, wrapTransaction: false)
     }
 
     private static func paint(_ list: [FillBarNSView], wrapTransaction: Bool) {

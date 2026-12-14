@@ -34,8 +34,8 @@ struct DSPKernelGuideDetail: View {
                             phase: session.dsp.dspPhase,
                             multiplier: session.dspSettings.soloClampMultiplier
                         )
-                            ? "Sets Kernel to this interpolator."
-                            : "Switch Structure to Polyphase FFT first. Halfband and Transient bandwidth ignore Kernel.",
+                            ? "Sets Timing (kernel) to this interpolator."
+                            : "Switch Engine (structure) to Polyphase FFT first. Halfband and Transient bandwidth ignore Timing (kernel).",
                         title: "Use this kernel"
                     )
                 } else if topic == .soloDelta {
@@ -210,7 +210,6 @@ struct DSPKernelGuideView: View {
                             soloDelta: session.dsp.dspSoloDelta,
                             passband: session.dsp.dspPassband,
                             allowImaging: session.dsp.dspAllowImaging,
-                            dither: session.dsp.dspDither,
                             prototype: session.dsp.dspPrototype,
                             phaseMath: session.dsp.dspPhaseMath,
                             hybridSplit: session.dsp.dspHybridSplit,

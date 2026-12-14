@@ -273,4 +273,5 @@ struct QuantapDSPBlock {
     double oneXMix = 0;
     double oneXFadeFrom = 0;
     double oneXFadeTo = 0;
+    int oneXTransparent = 0;
 };

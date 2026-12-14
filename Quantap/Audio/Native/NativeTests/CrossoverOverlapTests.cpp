@@ -2,6 +2,7 @@
 #include "DSPBlockInternal.hpp"
 #include "DSPOverlapTestSupport.hpp"
 #include "NativeTestAssert.hpp"
+#include "QuantapOverlapFeeder.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -92,8 +93,42 @@ void testOverlapMatchesSerial() {
     QUANTAP_NATIVE_EXPECT(z == 2.5);
 }
 
+void testSharedFanHeterogeneousMultiplexing() {
+    struct JobA {
+        int ftz = 0;
+        int input = 0;
+        int* output = nullptr;
+        static void run(const JobA& j) { *j.output = j.input * 3 + 1; }
+    };
+    struct JobB {
+        int ftz = 0;
+        double input = 0.0;
+        double* output = nullptr;
+        static void run(const JobB& j) { *j.output = j.input * 0.5 - 2.0; }
+    };
+    quantapOverlap::Feeder<JobA, true> feederA;
+    quantapOverlap::Feeder<JobB, true> feederB;
+    feederA.prepare(&JobA::run, "TestA");
+    feederB.prepare(&JobB::run, "TestB");
+    QUANTAP_NATIVE_EXPECT(feederA.workerLive() && feederB.workerLive());
+    for (int i = 1; i <= 8; ++i) {
+        int outA = 0;
+        double outB = 0.0;
+        QUANTAP_NATIVE_EXPECT(feederA.post(JobA{0, i, &outA}));
+        // SharedFan is already claimed by feederA until feederA.wait() completes.
+        QUANTAP_NATIVE_EXPECT(!feederB.post(JobB{0, static_cast<double>(i * 4), &outB}));
+        feederA.wait();
+        QUANTAP_NATIVE_EXPECT_EQ(outA, i * 3 + 1);
+
+        QUANTAP_NATIVE_EXPECT(feederB.post(JobB{0, static_cast<double>(i * 4), &outB}));
+        feederB.wait();
+        QUANTAP_NATIVE_EXPECT(std::abs(outB - (static_cast<double>(i * 4) * 0.5 - 2.0)) < 1e-12);
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(CrossoverOverlapTests) {
     testOverlapMatchesSerial();
+    testSharedFanHeterogeneousMultiplexing();
 }

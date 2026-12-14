@@ -30,44 +30,14 @@ private let leaveLockRows: [LeaveLockRateRow] = [
 ]
 
 extension GridMixHuntTests {
-    @Test func leaveLockAfterProveAt44100StepsToward96() {
-        assertLeaveLockAfterProve(leaveLockRows[0])
+    @Test(arguments: leaveLockRows)
+    func leaveLockAfterProveStepsTowardNext(_ row: LeaveLockRateRow) {
+        assertLeaveLockAfterProve(row)
     }
 
-    @Test func leaveLockAt44100StaleFullMaskRefreshesToward96() {
-        assertLeaveLockStaleMask(leaveLockRows[0])
-    }
-
-    @Test func leaveLockAfterProveAt48000StepsToward88200() {
-        assertLeaveLockAfterProve(leaveLockRows[1])
-    }
-
-    @Test func leaveLockAt48000StaleFullMaskRefreshesToward88200() {
-        assertLeaveLockStaleMask(leaveLockRows[1])
-    }
-
-    @Test func leaveLockAfterProveAt88200StepsToward96000() {
-        assertLeaveLockAfterProve(leaveLockRows[2])
-    }
-
-    @Test func leaveLockAt88200StaleFullMaskRefreshesToward96000() {
-        assertLeaveLockStaleMask(leaveLockRows[2])
-    }
-
-    @Test func leaveLockAfterProveAt96000StepsToward176400() {
-        assertLeaveLockAfterProve(leaveLockRows[3])
-    }
-
-    @Test func leaveLockAt96000StaleFullMaskRefreshesToward176400() {
-        assertLeaveLockStaleMask(leaveLockRows[3])
-    }
-
-    @Test func leaveLockAfterProveAt176400StepsToward192000() {
-        assertLeaveLockAfterProve(leaveLockRows[4])
-    }
-
-    @Test func leaveLockAt176400StaleFullMaskRefreshesToward192000() {
-        assertLeaveLockStaleMask(leaveLockRows[4])
+    @Test(arguments: leaveLockRows)
+    func leaveLockStaleFullMaskRefreshesTowardNext(_ row: LeaveLockRateRow) {
+        assertLeaveLockStaleMask(row)
     }
 
     func assertLeaveLockAfterProve(_ row: LeaveLockRateRow, sourceLocation: SourceLocation = #_sourceLocation) {

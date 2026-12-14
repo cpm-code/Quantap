@@ -247,6 +247,7 @@ struct QuantapAboutView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(content.acknowledgements) { link in
                 Button {
+                    showsAcknowledgements = false
                     onOpenLink(link)
                 } label: {
                     VStack(alignment: .leading, spacing: 1) {
@@ -292,7 +293,7 @@ enum QuantapAboutWindow {
             window.contentView = host
             window.setContentSize(host.fittingSize)
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
         let panel = NSWindow(
@@ -314,6 +315,6 @@ enum QuantapAboutWindow {
         panel.center()
         window = panel
         panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 }

@@ -184,14 +184,14 @@ extension DSPABCompareTests {
             peqLabel: "Live",
             cheapCurveOff: false,
             peqOn: true
-        ) == "Hearing Linear-phase · Live")
+        ) == nil)
         #expect(DSPABCopy.cardBadge(
             output: Int32(quantapDSPABOutputHold),
             interpLabel: "Bypass",
             peqLabel: "Live",
             cheapCurveOff: false,
             peqOn: true
-        ) == "Hearing Hold")
+        ) == nil)
         #expect(DSPABCopy.cardBadge(
             output: Int32(quantapDSPABOutputLiveFIR),
             interpLabel: "Live",
@@ -229,7 +229,7 @@ extension DSPABCompareTests {
                     )
                     switch output {
                     case Int32(quantapDSPABOutputHold), Int32(quantapDSPABOutputDual):
-                        #expect(badge != nil, "\(output)")
+                        #expect(badge == nil, "\(output)")
                     case Int32(quantapDSPABOutputLiveFIR):
                         if cheap || peqOn {
                             #expect(badge != nil, "live cheap=\(cheap) peq=\(peqOn)")
@@ -242,5 +242,178 @@ extension DSPABCompareTests {
                 }
             }
         }
+    }
+
+    @MainActor
+    @Test func overwriteActiveComparePEQPresetBumpsGeneration() {
+        let session = StreamSession(preview: .streaming)
+        session.dsp.isUpsamplingEnabled = true
+        session.dsp.dspTone = DSPToneCurve(on: true, trimDb: 0, bands: [
+            DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 3.0, q: 1.0),
+        ])
+        #expect(session.saveDSPToneUserConfig(named: "CustomB"))
+        let presetID = session.dsp.dspToneUserConfigs.first { $0.name == "CustomB" }?.id
+        #expect(presetID != nil)
+        session.dspAB.abArmed = true
+        session.dspAB.dspABPEQSlot = .preset
+        session.dspAB.dspABPEQPresetID = presetID
+        let genBefore = session.dspAB.abCompareToneGen
+
+        session.dsp.dspTone = DSPToneCurve(on: true, trimDb: -1.5, bands: [
+            DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 4.5, q: 1.0),
+        ])
+        #expect(session.saveDSPToneUserConfig(named: "customb"))
+        #expect(session.dspAB.abCompareToneGen == genBefore &+ 1)
+    }
+
+    @Test(arguments: [
+        (trials: 0, correct: 0, wantP: 1.0),
+        (trials: 10, correct: 0, wantP: 1.0),
+        (trials: 10, correct: 10, wantP: pow(0.5, 10)),
+        (trials: 1, correct: 1, wantP: 0.5),
+    ])
+    func abxSessionPValueBoundaries(_ c: (trials: Int, correct: Int, wantP: Double)) {
+        var abx = DSPABXSession()
+        if c.trials > 0 {
+            abx.start(totalTrials: c.trials, nextRandom: { true })
+            for i in 0..<c.trials {
+                let guess = i < c.correct
+                abx.vote(guessIsB: guess, nextRandom: { true })
+            }
+            #expect(!abx.isRunning)
+            #expect(abx.isRevealed)
+        }
+        #expect(abs(abx.pValue - c.wantP) < 1e-12)
+    }
+
+    @Test func abxSessionStartClampsTrialsVoteNoOpAndRevealEarly() {
+        var abx = DSPABXSession()
+        abx.revealEarly()
+        #expect(!abx.isRevealed)
+        abx.vote(guessIsB: true)
+        #expect(abx.trials.isEmpty)
+
+        abx.start(totalTrials: 0, nextRandom: { false })
+        #expect(abx.totalTrials == 1)
+        abx.start(totalTrials: 999, nextRandom: { true })
+        #expect(abx.totalTrials == 50)
+        #expect(abx.isRunning)
+        #expect(abx.effectiveListenIsB(for: .a) == false)
+        #expect(abx.effectiveListenIsB(for: .b) == true)
+        #expect(abx.effectiveListenIsB(for: .x) == true)
+
+        abx.vote(guessIsB: true, nextRandom: { false })
+        abx.revealEarly()
+        #expect(!abx.isRunning)
+        #expect(abx.isRevealed)
+        let countAfterReveal = abx.trials.count
+        abx.vote(guessIsB: false)
+        #expect(abx.trials.count == countAfterReveal)
+
+        abx.reset()
+        #expect(abx.trials.isEmpty)
+        #expect(!abx.isRunning)
+        #expect(!abx.isRevealed)
+    }
+
+    @Test @MainActor func coordinatorABDisarmCompareGainClampingAndCrossfeedFallback() {
+        let session = StreamSession()
+        session.setDSPABCompareGainDb(25.0)
+        #expect(session.dspAB.abCompareGainDb == 12.0)
+        session.setDSPABCompareGainDb(-25.0)
+        #expect(session.dspAB.abCompareGainDb == -12.0)
+
+        session.setDSPABCompareCrossfeed(9_999)
+        #expect(session.dspAB.abCompareCrossfeedCode == 0)
+        session.setDSPABCompareCrossfeed(-1)
+        #expect(session.dspAB.abCompareCrossfeedCode == -1)
+
+        session.dspAB.abArmed = true
+        session.dspAB.abMode = .abx
+        session.dspAB.abListen = .x
+        session.dspAB.abx.start(totalTrials: 4, nextRandom: { true })
+        session.clearDSPAB()
+        #expect(!session.dspAB.abArmed)
+        #expect(session.dspAB.abMode == .ab)
+        #expect(session.dspAB.abListen == .a)
+        #expect(session.dspAB.abx.trials.isEmpty)
+        #expect(session.dspAB.dspABInterpSlot == .live)
+        #expect(session.dspAB.dspABPEQSlot == .live)
+
+        session.autoLevelMatchDSPAB()
+        #expect(abs(session.dspAB.abCompareGainDb) <= 12.0)
+    }
+
+    @Test(arguments: [
+        (interp: DSPABSlot.live, peq: DSPABSlot.live, toneShaping: false, running: false),
+        (interp: DSPABSlot.live, peq: DSPABSlot.bypass, toneShaping: true, running: true),
+        (interp: DSPABSlot.preset, peq: DSPABSlot.live, toneShaping: true, running: true),
+        (interp: DSPABSlot.bypass, peq: DSPABSlot.bypass, toneShaping: false, running: true),
+    ])
+    @MainActor func abModelOutputAndCostMatrix(
+        _ c: (interp: DSPABSlot, peq: DSPABSlot, toneShaping: Bool, running: Bool)
+    ) {
+        let session = StreamSession(preview: .idle)
+        session.dspAB.dspABInterpSlot = c.interp
+        session.dspAB.dspABPEQSlot = c.peq
+        let output = session.dspAB.effectiveOutput(toneShaping: c.toneShaping)
+        let usesSecond = session.dspAB.usesSecondInterpolator(toneShaping: c.toneShaping)
+        let secondLive = session.dspAB.secondInterpolatorLive(toneShaping: c.toneShaping, running: c.running)
+        let caption = session.dspAB.costCaption(toneShaping: c.toneShaping, running: c.running)
+        #expect(usesSecond == (output == Int32(quantapDSPABOutputDual)))
+        if !c.running {
+            #expect(!secondLive)
+        }
+        #expect(!caption.isEmpty)
+    }
+
+    @Test @MainActor func dspKnobsSettersUserConfigClampAndDiagnosticRestore() async {
+        let session = StreamSession(preview: .idle)
+        session.dsp.setUpsampleFilterLength(127)
+        session.dsp.setDSPPassband(.steep)
+        session.dsp.setDSPAllowImaging(true)
+        session.dsp.applyDSPSoloDelta(true)
+        session.dsp.setDSPPhase(.minimum)
+        session.dsp.setDSPPrototype(.kaiser)
+        session.dsp.setDSPPhaseMath(session.dsp.dspPhaseMath)
+        session.dsp.setDSPHybridSplit(session.dsp.dspHybridSplit)
+        session.dsp.setDSPConvolve(session.dsp.dspConvolve)
+
+        let cfg = DSPUserConfig(
+            id: UUID(),
+            name: "Custom",
+            isUpsamplingEnabled: true,
+            upsampleMultiplierMode: session.dsp.upsampleMultiplierMode,
+            taps: 16_384,
+            phase: .linear,
+            passband: .steep,
+            allowImaging: false,
+            prototype: .hann,
+            phaseMath: session.dsp.dspPhaseMath,
+            hybridSplit: session.dsp.dspHybridSplit,
+            convolve: session.dsp.dspConvolve
+        )
+        session.dsp.applyDSPUserConfig(cfg)
+        #expect(session.dsp.upsampleFilterLength == 16_384)
+        #expect(session.dsp.dspPhase == DSPPhase.linear)
+        _ = session.dsp.applyDSPClamp()
+
+        let snap = EngineDiagnosticSnapshot(
+            dspEnabled: false,
+            dspABBypass: true,
+            toneABBypass: true,
+            toneShaping: false,
+            outputVolume: 0.5,
+            allowAboveSafety: false,
+            outputMuted: true,
+            always24BitPipe: true,
+            always32BitPipe: false
+        )
+        await session.dsp.restoreDiagnosticSnapshot(snap, rebuildPipe: false)
+        #expect(session.volume.outputMuted == true)
+        #expect(session.dsp.always24BitPipe == true)
+        session.diagnostics.bitExactDiagnosticPipeFormat = StreamFormat(sampleRate: 48_000, bitDepth: 24, channels: 2)
+        await session.dsp.restoreDiagnosticPipeFormat(rebuild: false)
+        #expect(session.diagnostics.bitExactDiagnosticPipeFormat == nil)
     }
 }

@@ -59,10 +59,6 @@ struct HALHealth: Equatable {
         "\(Int((ioCyclePeak * 100).rounded()))%"
     }
 
-    var framesText: String {
-        ioBufferFrames > 0 ? "\(ioBufferFrames) fr" : "—"
-    }
-
     var loadLabel: String {
         let frames = ioBufferFrames > 0 ? "\(ioBufferFrames) frames" : "— frames"
         return "\(nowPercentText) now · \(peakPercentText) peak · \(frames)"

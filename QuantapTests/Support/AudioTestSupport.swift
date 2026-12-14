@@ -667,3 +667,12 @@ extension AudioTestHelpers {
         return data
     }
 }
+
+extension AudioTestHelpers {
+    static func withEphemeralDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let suiteName = "com.quantap.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        try body(defaults)
+    }
+}

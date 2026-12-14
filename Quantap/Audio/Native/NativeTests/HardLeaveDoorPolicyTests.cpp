@@ -365,62 +365,43 @@ void bind() {
     quantap_host_post_lock_register(&table);
 }
 
-void testDACReadyFirst() {
-    bind();
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 1);
-    expectLog("post-lock dac-ready ok");
-    QUANTAP_NATIVE_EXPECT_EQ(gSleeps, 0);
-    QUANTAP_NATIVE_EXPECT(hasLog("post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1") == 0);
-}
-
-void testDACReadySecond() {
-    bind();
-    gReadyAt = 2;
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 1);
-    expectLog("post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1");
-    expectLog("post-lock dac-ready ok");
-    QUANTAP_NATIVE_EXPECT_EQ(gSleeps, 1);
-}
-
-void testDACTimeout() {
-    bind();
-    gReadyAt = -1;
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 0);
-    expectLog("post-lock dac-ready timeout rendering=0 clock=0 idle=0 wants=1");
-    QUANTAP_NATIVE_EXPECT(hasLog("post-lock dac-ready ok") == 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gSenseN, 61);
-}
-
-void testDACReadyOnFinalCheck() {
-    bind();
-    gReadyAt = 61;
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 1);
-    QUANTAP_NATIVE_EXPECT(hasLog("post-lock dac-ready ok") == 0);
-    QUANTAP_NATIVE_EXPECT(hasLog("post-lock dac-ready timeout rendering=0 clock=0 idle=0 wants=1") == 0);
-    expectLog("post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1");
-}
-
-void testDACCancel() {
-    bind();
-    gCancel = 1;
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gSenseN, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gLog.count, 0);
-}
-
-void testNonDACReadyWithoutRender() {
-    bind();
-    gLocal = 0;
-    gReadyAt = -1;
-    QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), 1);
-    expectLog("post-lock dac-ready ok");
-    QUANTAP_NATIVE_EXPECT_EQ(gSleeps, 0);
+void testDACReadyMatrix() {
+    struct Case {
+        int local;
+        int readyAt;
+        int cancel;
+        int wantRet;
+        int wantSleeps;
+        int wantSenseN;
+        int wantLogCount;
+        const char* present1;
+        const char* present2;
+        const char* absent1;
+        const char* absent2;
+    };
+    const Case cases[] = {
+        {1, 1, 0, 1, 0, -1, -1, "post-lock dac-ready ok", nullptr, "post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1", nullptr},
+        {1, 2, 0, 1, 1, -1, -1, "post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1", "post-lock dac-ready ok", nullptr, nullptr},
+        {1, -1, 0, 0, -1, 61, -1, "post-lock dac-ready timeout rendering=0 clock=0 idle=0 wants=1", nullptr, "post-lock dac-ready ok", nullptr},
+        {1, 61, 0, 1, -1, -1, -1, "post-lock dac-ready wait rendering=0 clock=0 idle=0 wants=1", nullptr, "post-lock dac-ready ok", "post-lock dac-ready timeout rendering=0 clock=0 idle=0 wants=1"},
+        {1, 1, 1, 0, -1, 0, 0, nullptr, nullptr, nullptr, nullptr},
+        {0, -1, 0, 1, 0, -1, -1, "post-lock dac-ready ok", nullptr, nullptr, nullptr},
+    };
+    for (const auto& c : cases) {
+        bind();
+        gLocal = c.local;
+        gReadyAt = c.readyAt;
+        gCancel = c.cancel;
+        QuantapHostPostLockPipe pipe{kPCMRate44100, 24, 2};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_host_post_lock_wait_dac_ready(session(), &pipe), c.wantRet);
+        if (c.wantSleeps >= 0) QUANTAP_NATIVE_EXPECT_EQ(gSleeps, c.wantSleeps);
+        if (c.wantSenseN >= 0) QUANTAP_NATIVE_EXPECT_EQ(gSenseN, c.wantSenseN);
+        if (c.wantLogCount >= 0) QUANTAP_NATIVE_EXPECT_EQ(gLog.count, c.wantLogCount);
+        if (c.present1 != nullptr) expectLog(c.present1);
+        if (c.present2 != nullptr) expectLog(c.present2);
+        if (c.absent1 != nullptr) QUANTAP_NATIVE_EXPECT(hasLog(c.absent1) == 0);
+        if (c.absent2 != nullptr) QUANTAP_NATIVE_EXPECT(hasLog(c.absent2) == 0);
+    }
 }
 
 void testCancelToken() {
@@ -436,12 +417,7 @@ void testCancelToken() {
 
 QUANTAP_NATIVE_BELT_VOID(HostPostLockFlowPolicyTests) {
     quantap_host_post_lock_cancel_set(0);
-    hostPostLockTest::testDACReadyFirst();
-    hostPostLockTest::testDACReadySecond();
-    hostPostLockTest::testDACTimeout();
-    hostPostLockTest::testDACReadyOnFinalCheck();
-    hostPostLockTest::testDACCancel();
-    hostPostLockTest::testNonDACReadyWithoutRender();
+    hostPostLockTest::testDACReadyMatrix();
     hostPostLockTest::testCancelToken();
     quantap_host_post_lock_set_sleep(nullptr);
     quantap_host_post_lock_register(nullptr);

@@ -34,90 +34,47 @@ void testMayKeepLockAcrossTrackOnlyWhenOwnsLockRate() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_track_rate_may_keep_lock_across_track(quantapTrackRatePhasePlaying, 800000.0, 1), 0);
 }
 
-void testPlayingSeedMismatchReparks() {
-    QuantapTrackRateNotifyInput in{};
-    zeroInput(&in);
-    in.hasNextIdentity = 1;
-    in.hasPreviousIdentity = 1;
-    in.identitiesEqual = 0;
-    in.sessionPhase = quantapTrackRatePhasePlaying;
-    in.gridClean = 1;
-    in.hasLockedHz = 1;
-    in.lockedHz = 192000.0;
-    in.hasNextSeedHz = 1;
-    in.nextSeedHz = kPCMRate44100;
-    in.hasCandidateHz = 1;
-    in.candidateHz = 192000.0;
-    QuantapTrackRateNotifyDecision out{};
-    decide(in, &out);
-    QUANTAP_NATIVE_EXPECT_EQ(out.action, quantapTrackRateNotifySwitchTrackRepark);
-    QUANTAP_NATIVE_EXPECT_EQ(out.flushPendingToNew, 0);
-}
-
-void testPlayingUnconfirmedSeedKeepsLock() {
-    QuantapTrackRateNotifyInput in{};
-    zeroInput(&in);
-    in.hasNextIdentity = 1;
-    in.hasPreviousIdentity = 1;
-    in.identitiesEqual = 0;
-    in.sessionPhase = quantapTrackRatePhasePlaying;
-    in.gridClean = 1;
-    in.hasLockedHz = 1;
-    in.lockedHz = 192000.0;
-    in.hasNextSeedHz = 0;
-    in.nextSeedHz = 0.0;
-    in.hasCandidateHz = 1;
-    in.candidateHz = 192000.0;
-    QuantapTrackRateNotifyDecision out{};
-    decide(in, &out);
-    QUANTAP_NATIVE_EXPECT_EQ(out.action, quantapTrackRateNotifySwitchTrackKeepLock);
-}
-
-void testPlayingGaplessSameRateSeedKeepsLock() {
-    QuantapTrackRateNotifyInput in{};
-    zeroInput(&in);
-    in.hasNextIdentity = 1;
-    in.hasPreviousIdentity = 1;
-    in.identitiesEqual = 0;
-    in.sessionPhase = quantapTrackRatePhasePlaying;
-    in.hasLockedHz = 1;
-    in.lockedHz = 96000.0;
-    in.hasNextSeedHz = 1;
-    in.nextSeedHz = 96000.0;
-    in.hasCandidateHz = 1;
-    in.candidateHz = 96000.0;
-    QuantapTrackRateNotifyDecision out{};
-    decide(in, &out);
-    QUANTAP_NATIVE_EXPECT_EQ(out.action, quantapTrackRateNotifySwitchTrackKeepLock);
-}
-
-void testHuntingTrustedSeedMismatchReparks() {
-    QuantapTrackRateNotifyInput in{};
-    zeroInput(&in);
-    in.hasNextIdentity = 1;
-    in.hasPreviousIdentity = 1;
-    in.identitiesEqual = 0;
-    in.sessionPhase = quantapTrackRatePhaseHunting;
-    in.hasLockedHz = 0;
-    in.hasNextSeedHz = 1;
-    in.nextSeedHz = kPCMRate44100;
-    in.hasCandidateHz = 1;
-    in.candidateHz = 176400.0;
-    QuantapTrackRateNotifyDecision out{};
-    decide(in, &out);
-    QUANTAP_NATIVE_EXPECT_EQ(out.action, quantapTrackRateNotifySwitchTrackRepark);
-}
-
-void testIdleCrossTrackAdoptsNewTrack() {
-    QuantapTrackRateNotifyInput in{};
-    zeroInput(&in);
-    in.hasNextIdentity = 1;
-    in.hasPreviousIdentity = 1;
-    in.identitiesEqual = 0;
-    in.sessionPhase = quantapTrackRatePhaseIdle;
-    QuantapTrackRateNotifyDecision out{};
-    decide(in, &out);
-    QUANTAP_NATIVE_EXPECT_EQ(out.action, quantapTrackRateNotifyAdoptNewTrackIdle);
+void testNotifyDecideCrossTrackMatrix() {
+    struct Case {
+        int32_t phase;
+        int32_t gridClean;
+        int32_t hasLocked;
+        double lockedHz;
+        int32_t hasNextSeed;
+        double nextSeedHz;
+        int32_t hasCandidate;
+        double candidateHz;
+        int32_t wantAction;
+        int32_t wantFlush;
+    };
+    const Case cases[] = {
+        {quantapTrackRatePhasePlaying, 1, 1, 192000.0, 1, kPCMRate44100, 1, 192000.0, quantapTrackRateNotifySwitchTrackRepark, 0},
+        {quantapTrackRatePhasePlaying, 1, 1, 192000.0, 0, 0.0, 1, 192000.0, quantapTrackRateNotifySwitchTrackKeepLock, -1},
+        {quantapTrackRatePhasePlaying, 0, 1, 96000.0, 1, 96000.0, 1, 96000.0, quantapTrackRateNotifySwitchTrackKeepLock, -1},
+        {quantapTrackRatePhaseHunting, 0, 0, 0.0, 1, kPCMRate44100, 1, 176400.0, quantapTrackRateNotifySwitchTrackRepark, -1},
+        {quantapTrackRatePhaseIdle, 0, 0, 0.0, 0, 0.0, 0, 0.0, quantapTrackRateNotifyAdoptNewTrackIdle, -1},
+    };
+    for (const auto& c : cases) {
+        QuantapTrackRateNotifyInput in{};
+        zeroInput(&in);
+        in.hasNextIdentity = 1;
+        in.hasPreviousIdentity = 1;
+        in.identitiesEqual = 0;
+        in.sessionPhase = c.phase;
+        in.gridClean = c.gridClean;
+        in.hasLockedHz = c.hasLocked;
+        in.lockedHz = c.lockedHz;
+        in.hasNextSeedHz = c.hasNextSeed;
+        in.nextSeedHz = c.nextSeedHz;
+        in.hasCandidateHz = c.hasCandidate;
+        in.candidateHz = c.candidateHz;
+        QuantapTrackRateNotifyDecision out{};
+        decide(in, &out);
+        QUANTAP_NATIVE_EXPECT_EQ(out.action, c.wantAction);
+        if (c.wantFlush >= 0) {
+            QUANTAP_NATIVE_EXPECT_EQ(out.flushPendingToNew, c.wantFlush);
+        }
+    }
 }
 
 void testSoftKeepPlanSessionOwnsLockRate() {
@@ -307,13 +264,9 @@ QUANTAP_NATIVE_BELT(TrackRateNotifyPolicyTests) {
     testGridBitPerfectForStoreUsesConfirmWindows();
     testFirstIdentityWhileActivePaths();
     testNotifyDecideIgnoresWithoutNextIdentity();
-    testPlayingSeedMismatchReparks();
-    testPlayingUnconfirmedSeedKeepsLock();
-    testPlayingGaplessSameRateSeedKeepsLock();
+    testNotifyDecideCrossTrackMatrix();
     testNotifyDecideHandingOffCrossTrackKeepLock();
     testNotifyDecideHeldSeedMismatchReparks();
-    testHuntingTrustedSeedMismatchReparks();
-    testIdleCrossTrackAdoptsNewTrack();
     testSoftKeepPlanSessionOwnsLockRate();
     testSoftKeepPlanLockedSeedDisagreeBlocksGaplessPath();
     testSoftKeepPlanPidCrossTrackBitPerfect();

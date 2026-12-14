@@ -337,7 +337,7 @@ extension StreamSession {
         setIfChanged(\.telemetry.sourceToSinkSilence, chrome.silence)
         setIfChanged(\.telemetry.tapModified24, chrome.modified24 != 0)
         setIfChanged(\.captureModel.tapLooksInteger, chrome.payloadKind == 16 || chrome.payloadKind == 24)
-        setIfChanged(\.telemetry.tapFloatPCMUnitDyadic, chrome.sawOffUnitDyadic != 0)
+        setIfChanged(\.telemetry.tapFloatPCMUnitDyadic, chrome.payloadKind == 32 && chrome.sawOffUnitDyadic == 0)
         setIfChanged(
             \.captureModel.huntCadenceChrome,
             MixHuntCadenceSnapshot(

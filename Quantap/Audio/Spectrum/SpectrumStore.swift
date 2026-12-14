@@ -85,13 +85,15 @@ final nonisolated class SpectrumStore: Sendable {
         }
     }
 
+    static let toneLiveLaneMask: UInt32 = (1 << UInt32(quantapSpectrumLaneTap)) | (1 << UInt32(quantapSpectrumLaneTone))
+
     func snapshot() -> SpectrumFrame {
         var fresh = SpectrumFrame.silent
         return pullFrame(present: nil, recycling: &fresh)
     }
 
-    func refreshSnapshot(_ existing: inout SpectrumFrame) {
-        existing = pullFrame(present: nil, recycling: &existing)
+    func refreshSnapshot(_ existing: inout SpectrumFrame, laneMask: UInt32 = .max) {
+        existing = pullFrame(present: nil, recycling: &existing, laneMask: laneMask)
     }
 
     private func buildTraceRaw(
@@ -186,7 +188,7 @@ final nonisolated class SpectrumStore: Sendable {
     }
 
     /// Sized from the last frame so steady-state needs one C call; retries only if a lane grew.
-    private func pullFrame(present: UInt64?, recycling recycled: inout SpectrumFrame) -> SpectrumFrame {
+    private func pullFrame(present: UInt64?, recycling recycled: inout SpectrumFrame, laneMask: UInt32 = .max) -> SpectrumFrame {
         let n = Int(quantapSpectrumLaneCount)
         var scalars = SpectrumFrame.silentPolicyScalars()
         var (dbArrays, secArrays) = recycled.takeBins()
@@ -194,7 +196,7 @@ final nonisolated class SpectrumStore: Sendable {
             for attempt in 0..<3 {
                 dbArrays.withUnsafeMutableBufferPointer { dbOuter in
                     secArrays.withUnsafeMutableBufferPointer { secOuter in
-                        Self.bindLanes(0, outs, dbOuter.baseAddress!, secOuter.baseAddress!) {
+                        Self.bindLanes(0, outs, dbOuter.baseAddress!, secOuter.baseAddress!, laneMask: laneMask) {
                             copyLanes(present: present, lanes: outs.baseAddress!, scalars: &scalars)
                         }
                     }
@@ -203,6 +205,12 @@ final nonisolated class SpectrumStore: Sendable {
                 // Last try keeps what was written (truncated) rather than grow unread bins.
                 let last = attempt == 2
                 for i in 0..<n {
+                    if (laneMask & (1 << UInt32(i))) == 0 {
+                        if !dbArrays[i].isEmpty { dbArrays[i].removeAll(keepingCapacity: false) }
+                        if !secArrays[i].isEmpty { secArrays[i].removeAll(keepingCapacity: false) }
+                        outs[i] = QuantapSpectrumLaneOut()
+                        continue
+                    }
                     let wantDb = last ? min(Int(outs[i].dbCount), dbArrays[i].count) : Int(outs[i].dbTotal)
                     let wantSec = last
                         ? min(Int(outs[i].dbSecondaryCount), secArrays[i].count) : Int(outs[i].dbSecondaryTotal)
@@ -231,10 +239,16 @@ final nonisolated class SpectrumStore: Sendable {
         _ outs: UnsafeMutableBufferPointer<QuantapSpectrumLaneOut>,
         _ dbOuter: UnsafeMutablePointer<[Float]>,
         _ secOuter: UnsafeMutablePointer<[Float]>,
+        laneMask: UInt32,
         _ body: () -> Void
     ) {
         guard idx < outs.count else {
             body()
+            return
+        }
+        if (laneMask & (1 << UInt32(idx))) == 0 {
+            outs[idx] = QuantapSpectrumLaneOut()
+            bindLanes(idx + 1, outs, dbOuter, secOuter, laneMask: laneMask, body)
             return
         }
         (dbOuter + idx).pointee.withUnsafeMutableBufferPointer { dbBuf in
@@ -245,7 +259,7 @@ final nonisolated class SpectrumStore: Sendable {
                     dbSecondaryCap: Int32(secBuf.count), dbSecondaryCount: 0,
                     sampleRate: 0, fftSize: 0, dbTotal: 0, dbSecondaryTotal: 0
                 )
-                bindLanes(idx + 1, outs, dbOuter, secOuter, body)
+                bindLanes(idx + 1, outs, dbOuter, secOuter, laneMask: laneMask, body)
             }
         }
     }

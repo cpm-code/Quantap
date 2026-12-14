@@ -152,12 +152,7 @@ func quantapGridVerdict(from probe: TapGridProbe) -> QuantapGridVerdict {
 
 extension TapProbeLog {
     static func noteText(_ record: QuantapRTLogRecord) -> String {
-        withUnsafeBytes(of: record.text) { raw in
-            guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else {
-                return ""
-            }
-            return QuantapCString.decode(base)
-        }
+        quantapBridgedFixedCString(record.text)
     }
 
     func logMusicNotify(trackKey: String?, playing: Bool?, newTrack: Bool) {
@@ -318,5 +313,103 @@ extension TapProbeLog {
     private static let probeDrainTrampoline: QuantapRTLogDrain.ProbeFn = { ctx, record in
         guard let log = CBridgeTokenRegistry.lookup(ctx, as: TapProbeLog.self) else { return }
         log.consumeRT(record.pointee)
+    }
+}
+
+final class AudioFormatAnalyzer: @unchecked Sendable {
+    static let gridThresholds = quantap_grid_thresholds()
+    static let windowFrames = Int(gridThresholds.windowFrames)
+    static let confirmWindows = Int(gridThresholds.confirmWindows)
+    static let maxMeanResidual: Float = gridThresholds.maxMeanResidual
+    static let useShapeGridVote = gridThresholds.useShapeGridVote != 0
+    static let minShapeUnitDyadicMass: Float = gridThresholds.minShapeUnitDyadicMass, maxShapeMessy: Float = gridThresholds.maxShapeMessy
+    static let maxVolumeMean: Float = gridThresholds.maxVolumeMean, maxBimodalMean: Float = gridThresholds.maxBimodalMean
+    static let maxHotChorusMean: Float = gridThresholds.maxHotChorusMean, minHotChorusMass: Float = gridThresholds.minHotChorusMass
+    static let maxHotChorusMessy: Float = gridThresholds.maxHotChorusMessy, minBimodalHitRate: Float = gridThresholds.minBimodalHitRate
+    static let minBimodalMass: Float = gridThresholds.minBimodalMass, maxBimodalMessy: Float = gridThresholds.maxBimodalMessy
+    static let residualQuarterHi: Float = gridThresholds.residualQuarterHi, residualUnitDyadic25Hi: Float = gridThresholds.residualUnitDyadic25Hi
+    static let minHalfResidual: Float = gridThresholds.minHalfResidual, minPadRateForScaled16: Float = gridThresholds.minPadRateForScaled16
+    static let scale24: Float = gridThresholds.scale24, maxInt24: Float = gridThresholds.maxInt24
+    static let scale16: Float = gridThresholds.scale16, maxInt16: Float = gridThresholds.maxInt16
+
+    let capacity: Int
+    var scaled: [Float]
+    var rounded: [Float]
+    var residual: [Float]
+    var fixed: [Int32]
+    var lsbBins: [Int]
+    private(set) var lastProbeCount = 0
+
+    init(maxSamples: Int) {
+        capacity = max(maxSamples, 64)
+        scaled = [Float](repeating: 0, count: capacity)
+        rounded = [Float](repeating: 0, count: capacity)
+        residual = [Float](repeating: 0, count: capacity)
+        fixed = [Int32](repeating: 0, count: capacity)
+        lsbBins = [Int](repeating: 0, count: 256)
+    }
+
+    func probe(buffer: UnsafePointer<Float>, stride: Int = 1, count: Int, knownPeak: Float? = nil, isFloatTap: Bool = true) -> TapGridProbe {
+        lastProbeCount = 0
+        var verdict = QuantapGridVerdict()
+        let havePeak = knownPeak == nil ? 0 : 1
+        let peak = knownPeak ?? 0
+        scaled.withUnsafeMutableBufferPointer { scaledBuf in
+            rounded.withUnsafeMutableBufferPointer { roundedBuf in
+                residual.withUnsafeMutableBufferPointer { residualBuf in
+                    fixed.withUnsafeMutableBufferPointer { fixedBuf in
+                        lsbBins.withUnsafeMutableBufferPointer { bins in
+                            quantap_grid_probe(buffer, Int32(stride), Int32(count), Int32(havePeak), peak, isFloatTap ? 1 : 0, scaledBuf.baseAddress, roundedBuf.baseAddress, residualBuf.baseAddress, fixedBuf.baseAddress, bins.baseAddress, Int32(capacity), &verdict)
+                        }
+                    }
+                }
+            }
+        }
+        lastProbeCount = Int(verdict.examined)
+        return TapGridProbe(grid: verdict)
+    }
+
+    static func isOnGridWindow(_ probe: TapGridProbe) -> Bool {
+        isOnGridWindow(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate, floatPCMUnitDyadic: probe.floatPCMUnitDyadic)
+    }
+
+    static func isOnGridWindow(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float, floatPCMUnitDyadic: Bool = false) -> Bool {
+        if floatPCMUnitDyadic { return true }
+        return quantap_grid_on_window(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
+    }
+
+    static func isOnUnitDyadicWindow(hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
+        quantap_grid_window_on_unit_dyadic(hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
+    }
+
+    static func isBimodalFloatULP(_ probe: TapGridProbe) -> Bool {
+        isBimodalFloatULP(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate)
+    }
+
+    static func isBimodalFloatULP(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
+        quantap_grid_bimodal(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
+    }
+
+    static func offGridWhy(meanBest: Float, hitRate: Float, quarterRate: Float, unitDyadic25Rate: Float, messyRate: Float, halfRate: Float, isFloatTap: Bool = false, floatPCMUnitDyadic: Bool = false) -> String {
+        String(cString: quantap_grid_off_why(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate, isFloatTap ? 1 : 0, floatPCMUnitDyadic ? 1 : 0))
+    }
+
+    static func floatResidual(_ f: Float, scale: Float) -> Float {
+        quantap_tap_float_residual(f, scale)
+    }
+
+    static func onGrid(_ f: Float) -> Bool {
+        floatResidual(f, scale: scale24) < maxMeanResidual
+    }
+
+    static func recoveredInt24(_ f: Float) -> Int32 {
+        quantap_tap_recovered_int24(f)
+    }
+
+    struct WindowCommit {
+        var window: TapGridProbe
+        var padZeros: Int
+        var padConsidered: Int
+        var depthKind: TapDepthKind
     }
 }

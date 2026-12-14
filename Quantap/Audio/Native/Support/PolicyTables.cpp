@@ -63,9 +63,8 @@ QuantapMixClockPlanC quantap_mix_clock_plan_for_path(
     switch (path) {
     case quantapMixPathIdleLastLog:
         (void)originIsLog;
-        if (hasStoredHz && liveRate(storedHz)) {
-            return plan(1, quantapMixAuthorityNone, 0);
-        }
+        (void)hasStoredHz;
+        (void)storedHz;
         return plan(1, quantapMixAuthorityNone, 0);
     case quantapMixPathFollowMusicMenu:
         (void)originIsLog;

@@ -478,4 +478,52 @@ extension SessionDomainControllersTests {
         session.analyser.applySourceToSinkOpeningChrome(dacChrome: liveChrome, syncMenuBar: false)
         #expect(session.captureModel.status == session.output.sourceToSinkLiveStatus)
     }
+
+    @Test func slidingTelemetryQuantizesCadenceDeduplicatesSeqAndResets() {
+        let session = StreamSession(preview: .idle)
+        var chrome = QuantapSourceToSinkSourceChrome()
+        chrome.cadenceMeasuredHz = 44_100.26
+        chrome.cadenceExpectedHz = 44_100
+        chrome.cadenceLost = 1
+        chrome.noData = 1
+        chrome.zeroData = 1
+        chrome.huntSweeps = 3
+        chrome.musicControlsSeq = 1
+        session.telemetry.applySourceSlidingTelemetry(chrome)
+        #expect(abs(session.telemetry.tapCadenceMeasuredHz - 44_100.3) < 1e-6)
+        #expect(session.telemetry.tapCadenceLost)
+        #expect(session.telemetry.tapNoData)
+        #expect(session.telemetry.tapZeroData)
+        #expect(session.telemetry.tapHuntSweeps == 3)
+        #expect(session.telemetry.lastMusicControlsSeq == 1)
+
+        chrome.cadenceMeasuredHz = 0
+        chrome.musicControlsSeq = 1
+        session.telemetry.applySourceSlidingTelemetry(chrome)
+        #expect(session.telemetry.tapCadenceMeasuredHz == 0)
+        #expect(session.telemetry.lastMusicControlsSeq == 1)
+
+        session.telemetry.resetSourceSlidingTelemetry()
+        #expect(session.telemetry.tapCadenceMeasuredHz == 0)
+        #expect(!session.telemetry.tapCadenceLost)
+        #expect(session.telemetry.tapNoData)
+        #expect(!session.telemetry.tapZeroData)
+        #expect(session.telemetry.tapHuntSweeps == 0)
+    }
+
+    @Test func waitingStatusUsesSelectedRendererOrMonitorName() throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.devices.monitorOutputName = "Mojo 2"
+        #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Mojo 2 armed")
+
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Living Room armed")
+    }
 }

@@ -19,9 +19,6 @@ enum DSPCoordinator {
         "DSPCoordinatorEndpoint.swift",
         "SessionDSPModelKnobs.swift",
     ]
-    static func dspABDeltaText(_ value: Float) -> String {
-        String(format: "%5.3f", min(max(value, 0), 99.999))
-    }
 }
 
 enum DSPPipeGeneration {

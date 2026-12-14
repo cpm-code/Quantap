@@ -60,13 +60,18 @@ final class SpectrumPlotNSView: NSView {
     }
 
     override func accessibilityValue() -> Any? {
+        let chrome = store?.snapshotChrome()
         if role == .delta {
-            return frameSnapshot.deltaTitle.isEmpty ? "Delta inactive" : frameSnapshot.deltaTitle
+            let title = chrome?.deltaTitle ?? frameSnapshot.deltaTitle
+            return title.isEmpty ? "Delta inactive" : title
         }
-        let maxNyquist = max(frameSnapshot.tap.nyquist, frameSnapshot.overlayNyquist)
+        let tapNyquist = chrome?.tapNyquist ?? frameSnapshot.tap.nyquist
+        let overlayNyquist = chrome?.overlayNyquist ?? frameSnapshot.overlayNyquist
+        let hold = chrome?.hold ?? frameSnapshot.hold
+        let maxNyquist = max(tapNyquist, overlayNyquist)
         guard maxNyquist > 0 else { return "Silent" }
         let nyquistKhz = String(format: "%.1f kHz", maxNyquist / 1_000.0)
-        return frameSnapshot.hold ? "Active, up to \(nyquistKhz), hold on" : "Active, up to \(nyquistKhz)"
+        return hold ? "Active, up to \(nyquistKhz), hold on" : "Active, up to \(nyquistKhz)"
     }
 
     override init(frame frameRect: NSRect) {
@@ -161,8 +166,9 @@ final class SpectrumPlotNSView: NSView {
     override func mouseEntered(with event: NSEvent) {
         hoverInside = true
         updateCursor(event)
+        let deltaTitle = role == .delta ? (store?.snapshotChrome().deltaTitle ?? frameSnapshot.deltaTitle) : ""
         let title = role == .delta
-            ? (frameSnapshot.deltaTitle.isEmpty ? "Δ" : frameSnapshot.deltaTitle)
+            ? (deltaTitle.isEmpty ? "Δ" : deltaTitle)
             : "Spectrum"
         let text = role == .delta ? SpectrumCopy.deltaPaneHelp : SpectrumCopy.cursorHelp
         InfoHover.schedule(title: title, text: text, from: self)
@@ -244,7 +250,9 @@ final class SpectrumPlotNSView: NSView {
         ) {
             frameSnapshot.dspLive = chromeDSPLive
             frameSnapshot.tap.sampleRate = chrome.tapSampleRate
-            frameSnapshot.dspPipeSampleRate = chrome.dspPipeSampleRate
+            frameSnapshot.dspPipeSampleRate = chrome.dspPipeSampleRate > 0
+                ? chrome.dspPipeSampleRate
+                : (chrome.overlayNyquist > chrome.tapNyquist ? chrome.overlayNyquist * 2 : 0)
             frameSnapshot.sourceOutBits = Int(chrome.sourceOutBits)
             frameSnapshot.recordingFloorDb = chrome.recordingFloorDb
             paintedTapNyquist = chrome.tapNyquist

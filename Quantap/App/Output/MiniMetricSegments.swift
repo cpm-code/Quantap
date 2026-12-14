@@ -98,6 +98,30 @@ struct WireBitSegments: View {
     }
 }
 
+struct DSPOutputBitsSegments: View {
+    var session: StreamSession
+    var choices: [Int]
+    var regular = false
+
+    var body: some View {
+        let followed = session.dspOutFollowsSink
+            ? DSPOutputDepth.following(rendererMax: session.dspOutputCeiling)
+            : nil
+        WireBitSegments(
+            selection: session.dspOutPickerSelection,
+            followed: followed,
+            choices: choices,
+            regular: regular,
+            label: { bits in DSPOutputDepth.pickerLabel(bits, followed: followed) },
+            isFollow: DSPOutputDepth.isFollow,
+            enabled: { DSPOutputDepth.isEnabled($0, rendererMax: session.rendererMaxBitDepth) },
+            onSelect: { bits in
+                MainActor.assumeIsolated { session.setDSPOutputBits(bits) }
+            }
+        )
+    }
+}
+
 enum DACClientBadgeTone: Equatable {
     case integer
     case float

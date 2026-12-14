@@ -108,6 +108,9 @@ struct DSPSetupView: View {
                 .controlSize(.small)
                 .frame(width: 112)
                 .labelsHidden()
+            } else {
+                Spacer(minLength: 0)
+                    .frame(width: 112)
             }
             DashboardHeaderSwitch(
                 isOn: Binding(
@@ -129,133 +132,66 @@ struct DSPSetupView: View {
     }
 
     func abSection(state: DSPSectionBody) -> some View {
-        DashboardPanel(
+        DashboardNestedSection.panel(
             .abCompare,
             title: DSPABCopy.outlineTitle,
             systemImage: DashboardSymbol.abCompare,
-            boxed: false,
-            padding: 0,
-            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
+            spacing: 12,
             defaultExpanded: false,
             accessory: { abToggle },
             toolbar: { EmptyView() }
         ) {
-            VStack(alignment: .leading, spacing: 12) {
+            if let notice = state.notice {
+                DashboardSectionNoticeView(notice: notice.chrome(for: .abCompare))
+            } else {
                 DSPABOutlineBox(session: session)
-                if let notice = state.notice {
-                    DashboardSectionNoticeView(notice: notice.chrome(for: .abCompare))
-                } else {
-                    abPipeRow
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// One FIR Δ line. Hold measures the packed pipe (expect 0, 0).
-    @ViewBuilder
-    var abPipeRow: some View {
-        if !session.dspAB.abxBlindActive {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(session.dspAB.dspABModeRow)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(
-                            session.dspAB.abEffectiveListenIsB
-                                ? Color.orange
-                                : Color.primary
-                        )
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .font(.caption)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("FIR")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, alignment: .leading)
-                    if session.dspAB.dspABSecondInterpolatorLive {
-                        Text("AB Δ \(session.dspAB.dspABCompareDeltaText) · vs \(session.dspAB.dspABCompareName)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Text("hold Δ \(session.dspAB.dspABFIRHoldText.trimmingCharacters(in: .whitespaces)) · Source Δ \(session.dspAB.dspABFIRTapText.trimmingCharacters(in: .whitespaces))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .font(.caption)
-                if !session.dspAB.dspABStatusNote.isEmpty {
-                    Text(session.dspAB.dspABStatusNote)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(DSPABCopy.outlineTitle) pipe")
-            .accessibilityValue(session.dspAB.dspABModeRow)
         }
     }
 
     /// When DSP is off the body says why and what brings controls back; the 1× case keeps the L picker.
     func interpolatorSection(snap: DSPComboSnapshot, live: DSPSetupLive, state: DSPSectionBody) -> some View {
-        DashboardPanel(
+        DashboardNestedSection.panel(
             .interpolator,
-            title: "Interpolator",
             systemImage: DashboardSymbol.dsp,
-            boxed: false,
-            padding: 0,
-            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
+            spacing: 12,
             defaultExpanded: false,
             accessory: { EmptyView() },
             toolbar: { headerToolbar }
         ) {
-            VStack(alignment: .leading, spacing: 12) {
-                DSPHearingLiveCard(session: session, snap: snap)
-                let oneXLive = state == .controls && session.resolvedDSPLiveL() == 1
-                if let notice = state.notice {
-                    DashboardSectionNoticeView(notice: notice.chrome(for: .interpolator))
-                } else if oneXLive {
-                    DashboardSectionNoticeView(notice: DSPSectionNotice.oneX.chrome(for: .interpolator))
-                }
-                if oneXLive {
-                    controlGroup("Oversampling") {
-                        controlGrid {
-                            oversamplingLPicker
-                        }
+            DSPHearingLiveCard(session: session, snap: snap)
+            let oneXLive = state == .controls && session.resolvedDSPLiveL() == 1
+            if let notice = state.notice {
+                DashboardSectionNoticeView(notice: notice.chrome(for: .interpolator))
+            } else if oneXLive {
+                DashboardSectionNoticeView(notice: DSPSectionNotice.oneX.chrome(for: .interpolator))
+            }
+            if oneXLive {
+                controlGroup("Oversampling") {
+                    controlGrid {
+                        oversamplingLPicker
                     }
                 }
-                if state == .controls, !oneXLive {
-                    interpolatorControls(live: live)
-                    DSPFillRowView(session: session, split: live.split)
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if state == .controls, !oneXLive {
+                interpolatorControls(live: live)
+                DSPFillRowView(session: session, split: live.split)
+            }
         }
     }
 
     func outputSection(state: DSPSectionBody) -> some View {
-        DashboardPanel(
+        DashboardNestedSection.panel(
             .dspOutput,
-            title: "Output",
             systemImage: DashboardSymbol.dspOutput,
-            boxed: false,
-            padding: 0,
-            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
-            defaultExpanded: false,
-            accessory: { EmptyView() },
-            toolbar: { EmptyView() }
+            spacing: 8,
+            defaultExpanded: false
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                if let notice = state.notice {
-                    DashboardSectionNoticeView(notice: notice.chrome(for: .output))
-                } else {
-                    outputControls
-                }
+            if let notice = state.notice {
+                DashboardSectionNoticeView(notice: notice.chrome(for: .output))
+            } else {
+                outputControls
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -263,18 +199,13 @@ struct DSPSetupView: View {
         let code = dsp.dspCrossfeed
         let preset = DSPCrossfeedCode.preset(code)
         let bassCentre = DSPCrossfeedCode.bassCentre(code)
-        return DashboardPanel(
+        return DashboardNestedSection.panel(
             .crossfeed,
-            title: "Crossfeed",
             systemImage: DashboardSymbol.crossfeed,
-            boxed: false,
-            padding: 0,
-            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
-            defaultExpanded: false,
-            accessory: { EmptyView() },
-            toolbar: { EmptyView() }
+            spacing: 8,
+            defaultExpanded: false
         ) {
-            VStack(alignment: .leading, spacing: 8) {
+            Group {
                 Picker("", selection: .mainActor(
                     get: { preset },
                     set: { session.setDSPCrossfeed(preset: $0, bassCentre: bassCentre) }
@@ -303,7 +234,6 @@ struct DSPSetupView: View {
                 )
             }
             .disabled(!dsp.isUpsamplingEnabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -329,16 +259,7 @@ private struct DSPFillRowView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            DSPTapFillView(
-                store: session.meterStore,
-                multiplier: session.resolvedDSPLiveL(),
-                peakFraction: session.telemetry.dspPeakFraction,
-                delaySeconds: session.telemetry.dspDelaySeconds,
-                remainingSeconds: session.telemetry.dspDelayRemainingSeconds,
-                tapCount: session.dsp.upsampleFilterLength,
-                compact: true,
-                compare: session.dspAB.dspABCompareFillLane
-            )
+            DSPTapFillView(session: session)
             if split {
                 Toggle(isOn: .mainActor(
                     get: { session.dsp.dspSoloDelta },

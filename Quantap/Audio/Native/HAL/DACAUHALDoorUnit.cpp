@@ -4,6 +4,8 @@
 #include "AudioDeadlinePolicy.h"
 #include "AudioHALAUHAL.hpp"
 #include "MixPlaybackDoor.h"
+#include "QuantapRTLog.h"
+#include "QuantapThreadPolicy.hpp"
 
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/AudioHardware.h>
@@ -120,7 +122,29 @@ OSStatus quantap_dac_auhal_start(AudioUnit unit) {
     if (quantap_dac_auhal_test_start(unit, &ts)) return ts;
 #endif
     if (unit == nullptr) return illegalNullUnit();
-    return AudioOutputUnitStart(unit);
+    const OSStatus status = AudioOutputUnitStart(unit);
+    if (status == noErr) {
+        AudioDeviceID dacDevice = kAudioObjectUnknown;
+        UInt32 devSize = sizeof(AudioDeviceID);
+        if (AudioUnitGetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dacDevice, &devSize) ==
+                noErr &&
+            dacDevice != kAudioObjectUnknown) {
+            AudioObjectPropertyAddress address{
+                kAudioDevicePropertyIOThreadOSWorkgroup,
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyElementMain};
+            os_workgroup_t workgroup = nullptr;
+            UInt32 size = sizeof(os_workgroup_t);
+            if (AudioObjectGetPropertyData(dacDevice, &address, 0, nullptr, &size, &workgroup) == noErr &&
+                workgroup != nullptr) {
+                quantap_thread_workgroup_publish(dacDevice, workgroup);
+                quantap_rt_log_notef_at(
+                    quantapLogAmountGeneral, quantapLogComponentDAC, "dac workgroup dev=%u", (unsigned)dacDevice);
+            }
+        }
+    }
+    return status;
 }
 
 OSStatus quantap_dac_auhal_stop_uninitialize(AudioUnit unit) {

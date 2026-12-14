@@ -120,9 +120,9 @@ extension CaptureChromeTests {
             ("setupClear", SetupClearChrome.help(for: .resetListeningDefaults)),
             ("settingsReset", SettingsManager.help(for: .resetListeningDefaults)),
         ]
-        let setupSurfaces: [(String, String)] = SetupSettingsTopic.allCases.map { topic in
-            ("setupSettings.\(topic)", SetupSettingsOverview.caption(for: topic))
-        }
+        let setupSurfaces: [(String, String)] = [
+            ("setupSettings.neverClear", SetupSettingsOverview.neverClearCaption),
+        ]
         let convertHop = BitExactPathSnapshot(
             source: .synthetic(depth: .int24, rateLabel: "44.1 kHz", stereo: .identical),
             tapOutWidth: .int24, tapQuality: "bit-perfect", handoffWidth: .int24, packedWidth: .int24,

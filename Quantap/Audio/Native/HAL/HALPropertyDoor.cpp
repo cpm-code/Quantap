@@ -104,48 +104,15 @@ int mergeRates(const double* rates, int rateCount, int expandUSB, double* out, i
     return wrote;
 }
 
-int copyRangedFormats(
-    uint32_t stream,
-    uint32_t selector,
-    uint32_t element,
-    AudioStreamRangedDescription* out,
-    int cap) {
-    if (out == nullptr || cap <= 0 || stream == 0) return 0;
-    uint32_t size = 0;
-    if (quantap_hal_get_property_data_size(
-            stream, selector, kAudioObjectPropertyScopeGlobal, element, &size) != noErr) {
-        return 0;
-    }
-    const int count = static_cast<int>(size / sizeof(AudioStreamRangedDescription));
-    if (count <= 0) return 0;
-    std::vector<AudioStreamRangedDescription> items(static_cast<size_t>(count));
-    uint32_t bytes = static_cast<uint32_t>(items.size() * sizeof(AudioStreamRangedDescription));
-    if (quantap_hal_get_property_data(
-            stream,
-            selector,
-            kAudioObjectPropertyScopeGlobal,
-            element,
-            items.data(),
-            &bytes) != noErr) {
-        return 0;
-    }
-    const int got = static_cast<int>(bytes / sizeof(AudioStreamRangedDescription));
-    int wrote = 0;
-    for (int i = 0; i < got && wrote < cap; ++i) {
-        out[wrote++] = items[static_cast<size_t>(i)];
-    }
-    return wrote;
-}
-
 int copyStreamFormats(
     uint32_t stream, uint32_t selector, AudioStreamRangedDescription* out, int cap) {
-    const uint32_t elements[] = {
-        kAudioObjectPropertyElementMain, kAudioObjectPropertyElementWildcard};
-    for (uint32_t element : elements) {
-        const int n = copyRangedFormats(stream, selector, element, out, cap);
-        if (n > 0) return n;
+    if (out == nullptr || cap <= 0 || stream == 0) return 0;
+    const auto formats = quantap::hal::copyStreamRangedFormats(stream, selector);
+    const int wrote = static_cast<int>(std::min(formats.size(), static_cast<size_t>(cap)));
+    for (int i = 0; i < wrote; ++i) {
+        out[i] = formats[static_cast<size_t>(i)];
     }
-    return 0;
+    return wrote;
 }
 
 int isUSBDevice(uint32_t device) {
@@ -333,12 +300,14 @@ extern "C" int32_t quantap_hal_output_modes_from_formats(
     QuantapHALOutputMode* out,
     int32_t cap) {
     std::vector<Mode> modes;
+    std::vector<double> rates;
+    rates.reserve(17);
     const int count = formats == nullptr ? 0 : std::max(formatCount, int32_t{0});
     for (int i = 0; i < count; ++i) {
         const int32_t depth = quantap_hal_pcm_depth(
             formats[i].formatID, formats[i].formatFlags, formats[i].bitsPerChannel);
         if (depth == 0) continue;
-        std::vector<double> rates;
+        rates.clear();
         addFormatRates(rates, formats[i]);
         for (double rate : rates) pushMode(modes, rate, depth);
     }
@@ -372,40 +341,6 @@ extern "C" int32_t quantap_hal_output_modes_from_formats(
     }
     return wrote;
 }
-
-namespace {
-
-std::vector<AudioStreamRangedDescription> rangedFormats(
-    uint32_t stream, uint32_t selector, uint32_t element) {
-    uint32_t size = 0;
-    if (quantap_hal_get_property_data_size(
-            stream, selector, kAudioObjectPropertyScopeGlobal, element, &size) != noErr ||
-        size < sizeof(AudioStreamRangedDescription)) {
-        return {};
-    }
-    const size_t count = size / sizeof(AudioStreamRangedDescription);
-    std::vector<AudioStreamRangedDescription> items(count);
-    uint32_t bytes = static_cast<uint32_t>(count * sizeof(AudioStreamRangedDescription));
-    if (quantap_hal_get_property_data(
-            stream, selector, kAudioObjectPropertyScopeGlobal, element, items.data(), &bytes) != noErr) {
-        return {};
-    }
-    const size_t got = bytes / sizeof(AudioStreamRangedDescription);
-    if (got < items.size()) items.resize(got);
-    return items;
-}
-
-std::vector<AudioStreamRangedDescription> selectorFormats(uint32_t stream, uint32_t selector) {
-    const uint32_t elements[] = {
-        kAudioObjectPropertyElementMain, kAudioObjectPropertyElementWildcard};
-    for (uint32_t element : elements) {
-        auto formats = rangedFormats(stream, selector, element);
-        if (!formats.empty()) return formats;
-    }
-    return {};
-}
-
-} // namespace
 
 extern "C" int32_t quantap_hal_device_output_modes(
     uint32_t device,
@@ -451,7 +386,7 @@ extern "C" int32_t quantap_hal_device_output_modes(
     for (uint32_t stream : streams) {
         if (stream == 0) continue;
         for (uint32_t selector : selectors) {
-            for (const AudioStreamRangedDescription& desc : selectorFormats(stream, selector)) {
+            for (const AudioStreamRangedDescription& desc : quantap::hal::copyStreamRangedFormats(stream, selector)) {
                 const AudioStreamBasicDescription& format = desc.mFormat;
                 samples.push_back(QuantapHALFormatSample{
                     format.mSampleRate,

@@ -1,76 +1,11 @@
 #include "SignalPathPaintDoor.h"
-
-#include "FixedText.hpp"
+#include "SignalPathPaintInternal.hpp"
 
 #include "DSPPolicyDoor.h"
-#include "PaintTable.hpp"
 
 #include <cctype>
 #include <cstdio>
 #include <cstring>
-
-namespace {
-
-const char* trim(const char* s) {
-    if (s == nullptr) {
-        return "";
-    }
-    while (*s == ' ' || *s == '\t' || *s == '\n') {
-        ++s;
-    }
-    return s;
-}
-
-int isDash(const char* s) {
-    return std::strcmp(trim(s), "—") == 0 ? 1 : 0;
-}
-
-void addHop(QuantapSignalPathPaint* out, int32_t id, const char* detail, int32_t tone) {
-    if (out->hopCount >= 8) {
-        return;
-    }
-    QuantapSignalPathHopPaint* hop = &out->hops[out->hopCount++];
-    hop->id = id;
-    paintCopy(hop->detail, sizeof(hop->detail), detail);
-    hop->tone = tone;
-}
-
-const char* orDash(const char* s) {
-    const char* t = trim(s);
-    return (*t == '\0') ? "—" : t;
-}
-
-void hygieneDetail(
-    int hasSnapshot,
-    int looksConfirmedLossless,
-    int musicHasConflicts,
-    int streamQualityIsHiRes,
-    int losslessEnabled,
-    int soundVolume,
-    char* out,
-    int cap) {
-    if (hasSnapshot == 0 || looksConfirmedLossless != 0 || musicHasConflicts == 0) {
-        paintCopy(out, std::size_t(cap), "");
-        return;
-    }
-    const char* quality = "—";
-    if (streamQualityIsHiRes != 0) {
-        quality = "Hi-Res";
-    } else if (losslessEnabled == 0) {
-        quality = "Lossy";
-    } else if (losslessEnabled == 1) {
-        quality = "Lossless";
-    }
-    char vol[16];
-    if (soundVolume < 0) {
-        paintCopy(vol, sizeof(vol), "—");
-    } else {
-        (void)formatInto(vol, "{:d}%", int(soundVolume));
-    }
-    (void)formatInto(std::span<char>(out, size_t(cap)), "{} · {}", quality, vol);
-}
-
-} // namespace
 
 extern "C" {
 
@@ -83,7 +18,7 @@ void quantap_signal_path_music_hygiene_detail(
     int soundVolume,
     char* out,
     int cap) {
-    hygieneDetail(
+    signalPathHygieneDetail(
         hasSnapshot,
         looksConfirmedLossless,
         musicHasConflicts,
@@ -95,7 +30,7 @@ void quantap_signal_path_music_hygiene_detail(
 }
 
 void quantap_signal_path_sink_detail(const char* deviceName, char* out, int cap) {
-    const char* t = trim(deviceName);
+    const char* t = signalPathTrim(deviceName);
     if (*t == '\0' || std::strcmp(t, "—") == 0) {
         paintCopy(out, std::size_t(cap), "—");
         return;
@@ -122,7 +57,7 @@ void quantap_signal_path_dsp_filter_name(
     int multiplier,
     char* out,
     int cap) {
-    const char* name = trim(matchedPreset);
+    const char* name = signalPathTrim(matchedPreset);
     const char* base = (*name == '\0') ? "Live" : name;
     const int L = multiplier > 1 ? multiplier : 1;
     if (quantap_dsp_applies_halfband(convolve, phase, L) != 0) {
@@ -134,7 +69,7 @@ void quantap_signal_path_dsp_filter_name(
 
 void quantap_signal_path_dsp_status_filter_short(const char* filterName, char* out, int cap) {
     char buf[80];
-    paintCopy(buf, sizeof(buf), trim(filterName));
+    paintCopy(buf, sizeof(buf), signalPathTrim(filterName));
     size_t n = std::strlen(buf);
     while (n > 0 && (buf[n - 1] == ' ' || buf[n - 1] == '\t')) {
         buf[--n] = '\0';
@@ -176,7 +111,7 @@ void quantap_signal_path_idle(QuantapSignalPathPaint* out) {
     }
     *out = QuantapSignalPathPaint{};
     for (int32_t id = 0; id < quantapSignalPathHopCount; ++id) {
-        addHop(out, id, "—", quantapSignalPathToneNeutral);
+        signalPathAddHop(out, id, "—", quantapSignalPathToneNeutral);
     }
 }
 
@@ -198,10 +133,10 @@ void quantap_signal_path_paint(
                                 : quantapSignalPathToneNeutral;
 
     if (facts->musicUnsafe != 0 && facts->musicConflictDetail[0] != '\0') {
-        addHop(out, quantapSignalPathHopMusic, facts->musicConflictDetail, quantapSignalPathToneRed);
+        signalPathAddHop(out, quantapSignalPathHopMusic, facts->musicConflictDetail, quantapSignalPathToneRed);
     } else {
         char hygiene[80];
-        hygieneDetail(
+        signalPathHygieneDetail(
             facts->hasMusicSnapshot,
             facts->looksConfirmedLossless,
             facts->musicHasConflicts,
@@ -214,11 +149,11 @@ void quantap_signal_path_paint(
         const int32_t tone = (facts->musicUnsafe != 0)
                                  ? quantapSignalPathToneNeutral
                                  : quantapSignalPathToneGreen;
-        addHop(out, quantapSignalPathHopMusic, hygiene, tone);
+        signalPathAddHop(out, quantapSignalPathHopMusic, hygiene, tone);
     }
 
-    addHop(out, quantapSignalPathHopMix, orDash(facts->mixDetail), provenGreen);
-    addHop(out, quantapSignalPathHopSource, orDash(facts->sourceDetail), provenGreen);
+    signalPathAddHop(out, quantapSignalPathHopMix, signalPathOrDash(facts->mixDetail), provenGreen);
+    signalPathAddHop(out, quantapSignalPathHopSource, signalPathOrDash(facts->sourceDetail), provenGreen);
 
     if (facts->dspOn != 0) {
         const int L = facts->dspMultiplier > 1 ? facts->dspMultiplier : 1;
@@ -233,40 +168,40 @@ void quantap_signal_path_paint(
         } else {
             (void)formatInto(detail, "×{:d}", L);
         }
-        const char* conv = trim(facts->convolutionName);
+        const char* conv = signalPathTrim(facts->convolutionName);
         if (L > 1 && *conv != '\0') {
             char withConv[80];
             (void)formatInto(withConv, "{} Conv {}", detail, conv);
             paintCopy(detail, sizeof(detail), withConv);
         }
-        addHop(out, quantapSignalPathHopDSP, detail, quantapSignalPathToneBlue);
+        signalPathAddHop(out, quantapSignalPathHopDSP, detail, quantapSignalPathToneBlue);
     }
 
     // A known egress rate stays visible while the grid hunts. Only a missing rate is a dash.
-    const char* egress = orDash(facts->egressDetail);
-    const int egressGreen = (provenGreen == quantapSignalPathToneGreen && isDash(egress) == 0 && *trim(facts->egressDetail) != '\0')
+    const char* egress = signalPathOrDash(facts->egressDetail);
+    const int egressGreen = (provenGreen == quantapSignalPathToneGreen && signalPathIsDash(egress) == 0 && *signalPathTrim(facts->egressDetail) != '\0')
                                 ? 1
                                 : 0;
-    addHop(
+    signalPathAddHop(
         out,
         quantapSignalPathHopEgress,
         egress,
         egressGreen != 0 ? quantapSignalPathToneGreen : quantapSignalPathToneNeutral);
 
-    addHop(
+    signalPathAddHop(
         out,
         quantapSignalPathHopSink,
-        orDash(facts->sinkDetail),
+        signalPathOrDash(facts->sinkDetail),
         (provenGreen == quantapSignalPathToneGreen && facts->sinkArmed != 0)
             ? quantapSignalPathToneGreen
             : quantapSignalPathToneNeutral);
 
     if (facts->volumeIsDAC != 0) {
-        addHop(out, quantapSignalPathHopVolume, "DAC", provenGreen);
+        signalPathAddHop(out, quantapSignalPathHopVolume, "DAC", provenGreen);
     } else if (facts->hunting != 0 || facts->musicUnsafe != 0) {
-        addHop(out, quantapSignalPathHopVolume, "Software", quantapSignalPathToneNeutral);
+        signalPathAddHop(out, quantapSignalPathHopVolume, "Software", quantapSignalPathToneNeutral);
     } else {
-        addHop(out, quantapSignalPathHopVolume, "Software", quantapSignalPathToneAmber);
+        signalPathAddHop(out, quantapSignalPathHopVolume, "Software", quantapSignalPathToneAmber);
     }
 }
 

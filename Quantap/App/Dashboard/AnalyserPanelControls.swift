@@ -194,11 +194,6 @@ extension AnalyserPanel {
             .buttonStyle(.bordered)
             .disabled(!session.analyser.spectrumEnable.runsFFT)
             Spacer(minLength: 8)
-            if let headerStatus {
-                DashboardCapsuleBadge(text: headerStatus.title, color: .blue, reservedTitles: SpectrumPanelBadge.reservedTitles)
-                    .infoHover(headerStatus.help, title: headerStatus.title)
-                    .accessibilityLabel(headerStatus.title)
-            }
         }
     }
 

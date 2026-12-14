@@ -73,6 +73,43 @@ void testSSDPBrowserStopPreservesReuse() {
     quantap_ssdp_browser_destroy(browser);
 }
 
+void testXMLEscapeElementAndTagPrefixBoundaries() {
+    const char* raw = "A & B < C > \"D\" 'E'";
+    const int rawLen = static_cast<int>(std::strlen(raw));
+    const int need = quantap_upnp_xml_escape(raw, rawLen, nullptr, 0);
+    QUANTAP_NATIVE_EXPECT(need > rawLen);
+    std::string escaped(static_cast<size_t>(need), '\0');
+    const int written = quantap_upnp_xml_escape(raw, rawLen, escaped.data(), need);
+    QUANTAP_NATIVE_EXPECT_EQ(written, need);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(escaped.c_str(), "A &amp; B &lt; C &gt; &quot;D&quot; &apos;E&apos;") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_escape(nullptr, 1, escaped.data(), need), 0);
+    char tiny[4] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_escape(raw, rawLen, tiny, 4), need);
+
+    const char* soap =
+        "<s:Envelope><s:Body><u:SetAVTransportURIResponse><Track>Hi</Track></u:SetAVTransportURIResponse></s:Body></s:Envelope>";
+    const int soapLen = static_cast<int>(std::strlen(soap));
+    char tagBuf[64] = {};
+    const int tagLen = quantap_upnp_xml_tag_prefix(soap, soapLen, "u:", tagBuf, sizeof(tagBuf));
+    QUANTAP_NATIVE_EXPECT(tagLen > 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(tagBuf, "SetAVTransportURIResponse") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_tag_prefix(soap, soapLen, "z:", tagBuf, sizeof(tagBuf)), -1);
+
+    char elemBuf[16] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_element(soap, soapLen, "Track", nullptr, 0), 2);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_element(soap, soapLen, "Track", elemBuf, sizeof(elemBuf)), 2);
+    QUANTAP_NATIVE_EXPECT(std::strncmp(elemBuf, "Hi", 2) == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_element(soap, soapLen, "Missing", elemBuf, sizeof(elemBuf)), -1);
+
+    const int maxClose = quantap_upnp_xml_max_close_name();
+    QUANTAP_NATIVE_EXPECT(maxClose >= 64);
+    const std::string longTag(static_cast<size_t>(maxClose) + 16, 'a');
+    const std::string overMaxXML = "<" + longTag + ">val</" + longTag + ">";
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_upnp_xml_element(overMaxXML.c_str(), static_cast<int>(overMaxXML.size()), longTag.c_str(), elemBuf, sizeof(elemBuf)),
+        -1);
+}
+
 } // namespace
 
 int runUPnPDoorXMLPolicyTests() {
@@ -81,5 +118,6 @@ int runUPnPDoorXMLPolicyTests() {
     testMalformedNumericReferencesStayLiteral();
     testDeviceParseRendererUnescapesEntities();
     testSSDPBrowserStopPreservesReuse();
+    testXMLEscapeElementAndTagPrefixBoundaries();
     return quantap::native_test::failureCount() - start;
 }

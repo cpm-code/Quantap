@@ -12,14 +12,9 @@ enum DACIntegerFill {
         rate: Double
     ) -> [AudioStreamBasicDescription] {
         var physical = physical
-        var buffer = [AudioStreamBasicDescription](
-            repeating: AudioStreamBasicDescription(),
-            count: 2
-        )
-        let count = buffer.withUnsafeMutableBufferPointer { raw in
-            quantap_dac_integer_client_candidates(&physical, rate, raw.baseAddress, 2)
+        return QuantapCBuffer.fill(2, default: AudioStreamBasicDescription()) { raw, cap in
+            quantap_dac_integer_client_candidates(&physical, rate, raw, cap)
         }
-        return Array(buffer.prefix(Int(count)))
     }
 
     static func layout(from asbd: AudioStreamBasicDescription) -> DACIntegerLayout? {

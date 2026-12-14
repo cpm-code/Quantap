@@ -102,6 +102,15 @@ enum DSPOutputDepth {
         isFollow(bits) ? "Auto" : String(StreamFormat.pcmWidth(bits))
     }
 
+    static func pickerHelp(choicesEmpty: Bool, allows32: Bool) -> String {
+        if choicesEmpty {
+            return "This endpoint is 16-bit only. DSP cannot emit 24 or 32 into a 16-bit pipe."
+        }
+        return allows32
+            ? "Auto is the best emit this path can take (32 when the sink lists it, else 24). Manual 24 is fine on a 32-bit Wire. 32 only when the sink lists 32."
+            : "Auto is 24 on this 24-bit endpoint. 32 is not offered."
+    }
+
     static func allowed(rendererMax: Int) -> [Int] {
         pipeInts(2) { quantap_dsp_output_allowed(pipeInt(rendererMax), $0, $1) }
     }

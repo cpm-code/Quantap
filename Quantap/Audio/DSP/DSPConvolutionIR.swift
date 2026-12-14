@@ -59,10 +59,8 @@ enum DSPConvolutionStore {
     }
 
     static func directory() -> URL {
-        let root = QuantapPaths.applicationSupportDirectory()
+        QuantapPaths.applicationSupportDirectory()
             .appendingPathComponent(folderName, isDirectory: true)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
     }
 
     static func url(for id: UUID) -> URL {
@@ -93,6 +91,7 @@ enum DSPConvolutionStore {
             right.withUnsafeBytes { data.append(contentsOf: $0) }
         }
         let dest = url(for: id)
+        try FileManager.default.createDirectory(at: directory(), withIntermediateDirectories: true)
         try data.write(to: dest, options: .atomic)
         DSPConvolutionImport.invalidateCache(id: id)
         DSPParametricEQ.clearTraceCache()

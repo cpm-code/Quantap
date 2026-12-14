@@ -257,7 +257,7 @@ typealias DSPDither = QuantapDSPDither
 
 extension QuantapDSPDither: CaseIterable, Codable, DSPKnobEnum {
     public static var allCases: [QuantapDSPDither] {
-        [.hpTPDFShaped, .hpTPDF, .tpdf, .rpdf, .truncate]
+        [.hpTPDFShaped, .psychoacoustic, .hpTPDF, .tpdf, .rpdf, .truncate]
     }
 
     static let `default`: QuantapDSPDither = .hpTPDFShaped

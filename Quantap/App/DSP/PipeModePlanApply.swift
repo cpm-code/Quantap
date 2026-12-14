@@ -255,44 +255,6 @@ extension StreamSession {
     }
 
     func pipeModeSettingsTemplate() -> QuantapControlSessionPayload {
-        let on = dsp.isUpsamplingEnabled
-        var payload = QuantapControlSessionPayload()
-        payload.op = Int32(quantapControlSessionSettings)
-        payload.dspOn = on ? 1 : 0
-        payload.followsMusic = mixClockFollowsMusic ? 1 : 0
-        let modeOnWire = dsp.upsampleMultiplierMode
-        payload.multiplier = on ? Int32(modeOnWire.rawValue) : 1
-        payload.pipeMode = on ? Int32(quantapPipeModeMixTimesLReady) : Int32(quantapPipeModeMixReady)
-        let fmt: StreamFormat = switch analyser.lockedMusicSeed() {
-        case .ready(let locked):
-            locked
-        case .awaitingBits(let hz, channels: let channels):
-            StreamFormat(sampleRate: hz, bitDepth: 0, channels: channels)
-        case .none:
-            analyser.fileSeedFormatForDSPHop() ?? StreamFormat(sampleRate: 0, bitDepth: 0, channels: 2)
-        }
-        payload.endpointRate = fmt.sampleRate
-        payload.endpointBits = Int32(fmt.bitDepth)
-        payload.outputDevice = devices.selectedMonitorID
-        let loopbackPick = devices.selectedLoopbackID != 0
-            ? devices.selectedLoopbackID
-            : HALAudioDevice.pickLoopback(from: devices.loopbackDevices)?.id ?? 0
-        payload.loopbackDevice = loopbackPick
-        var dacMaxHz = 0.0
-        if usesLocalDAC, devices.selectedMonitorID != 0 {
-            if !devices.dacCaps.isUnknown, let maxHz = devices.dacCaps.rates.max() {
-                dacMaxHz = maxHz
-            } else {
-                let caps = HALAudioDevice.capabilities(of: devices.selectedMonitorID)
-                if !caps.isUnknown {
-                    devices.dacCaps = caps
-                    dacMaxHz = caps.rates.max() ?? 0
-                }
-            }
-        }
-        payload.dacMaxRateHz = UInt32(max(0, dacMaxHz.rounded()))
-        payload.dspOutputBits = Int32(dsp.dspOutputBits.rawValue)
-        payload.dspOutputCeilingBits = Int32(dspOutputCeiling)
-        return payload
+        makeControlSessionPayload(op: Int32(quantapControlSessionSettings))
     }
 }

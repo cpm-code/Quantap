@@ -75,6 +75,18 @@ struct DSPTapFillView: View {
     var compact: Bool = false
     var compare: DSPDelayFillLane?
 
+    @MainActor
+    init(session: StreamSession, compact: Bool = true) {
+        store = session.meterStore
+        multiplier = session.resolvedDSPLiveL()
+        peakFraction = session.telemetry.dspPeakFraction
+        delaySeconds = session.telemetry.dspDelaySeconds
+        remainingSeconds = session.telemetry.dspDelayRemainingSeconds
+        tapCount = session.dsp.upsampleFilterLength
+        self.compact = compact
+        compare = session.dspAB.dspABCompareFillLane
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 3 : 5) {
             FillBarRepresentable {
@@ -146,14 +158,20 @@ struct DSPTapFillView: View {
         return laneCaption(name: nil, delay: delaySeconds, remaining: remainingSeconds)
     }
 
-    private func laneCaption(name: String?, delay: Double, remaining: Double) -> String {
-        let body = if remaining >= 0.05 {
-            "\(DSPSincKernel.DelayVisual.formatSeconds(remaining)) left · \(DSPSincKernel.DelayVisual.formatSeconds(delay))"
-        } else if delay < 0.015 {
-            "Tracks Music"
-        } else {
-            "Delay \(DSPSincKernel.DelayVisual.formatSeconds(delay))"
+    static func delayText(delay: Double, remaining: Double, verbose: Bool = false) -> String {
+        if remaining >= 0.05 {
+            let left = "\(DSPSincKernel.DelayVisual.formatSeconds(remaining)) left"
+            return verbose ? "\(left) · \(DSPSincKernel.DelayVisual.formatSeconds(delay))" : left
         }
+        if delay < 0.015 {
+            return "Tracks Music"
+        }
+        let formatted = DSPSincKernel.DelayVisual.formatSeconds(delay)
+        return verbose ? "Delay \(formatted)" : formatted
+    }
+
+    private func laneCaption(name: String?, delay: Double, remaining: Double) -> String {
+        let body = Self.delayText(delay: delay, remaining: remaining, verbose: true)
         return name.map { "\($0) \(body)" } ?? body
     }
 }
@@ -169,7 +187,7 @@ struct ScrubWitnessDot: View {
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
             }
-            .help("This IOProc saw an off-unit-dyadic sample.")
+            .infoHover("This IOProc saw an off-unit-dyadic sample.", title: "Off-unit-dyadic")
             .accessibilityLabel("Off unit-dyadic sample")
     }
 }
@@ -203,7 +221,7 @@ extension StageCard {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(format?.rateLabel ?? "— kHz")
-                    .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                    .font(.system(size: StageCardMetrics.hopHeroSize, weight: .semibold, design: .rounded))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
                 Text(rateCaption ?? "Sample rate")
@@ -219,12 +237,12 @@ extension StageCard {
                 Spacer(minLength: 0)
             }
         }
-        .frame(minHeight: artwork == nil ? 48 : nil, alignment: .topLeading)
+        .frame(minHeight: hasArtwork ? nil : 48, alignment: .topLeading)
     }
 
     var meterSlot: some View {
         Group {
-            if let meter, metersOn != false {
+            if metersOn == true {
                 meter
             } else if metersOn == false {
                 Color.clear
@@ -235,21 +253,19 @@ extension StageCard {
                 Color.clear
             }
         }
-        .frame(maxWidth: .infinity, minHeight: Self.meterHeight, maxHeight: Self.meterHeight, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: StageCardMetrics.meterHeight, maxHeight: StageCardMetrics.meterHeight, alignment: .top)
     }
 
     var detailRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(rows, id: \.0) { row in
-                DashboardCaptionRow(
-                    label: row.0,
-                    value: row.1,
-                    labelWidth: Self.rowLabelWidth,
-                    help: rowHelps[row.0],
-                    accentSuffix: rowAccentSuffixes[row.0]
+            ForEach(rows, id: \.label) { row in
+                StageCardRowView(
+                    row: row,
+                    help: rowHelps[row.label],
+                    accentSuffix: rowAccentSuffixes[row.label]
                 )
             }
-            if let accessory {
+            if hasAccessory {
                 accessory
             }
         }
@@ -261,7 +277,7 @@ extension StageCard {
         let depthColor: Color = bitDepthCaption != nil ? bitDepthCaptionColor : .primary
         VStack(alignment: .leading, spacing: 1) {
             Text(bitDepthText ?? (showBitDepth ? (format?.depthLabel ?? "—") : "—"))
-                .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                .font(.system(size: StageCardMetrics.hopHeroSize, weight: .semibold, design: .rounded))
                 .foregroundStyle(depthColor)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
@@ -275,7 +291,7 @@ extension StageCard {
 
     var hopHeroRule: some View {
         Text("|")
-            .font(.system(size: Self.hopHeroSize, weight: .regular, design: .rounded))
+            .font(.system(size: StageCardMetrics.hopHeroSize, weight: .regular, design: .rounded))
             .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
     }
@@ -295,7 +311,7 @@ extension StageCard {
         Image(systemName: "chevron.right")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.tertiary)
-            .frame(height: Self.hopHeroSize)
+            .frame(height: StageCardMetrics.hopHeroSize)
             .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 4 }
             .accessibilityHidden(true)
     }
@@ -304,7 +320,7 @@ extension StageCard {
     func hopLaneColumn(_ lane: HopLane) -> some View {
         let stack = VStack(alignment: .leading, spacing: 1) {
             Text(lane.width)
-                .font(.system(size: Self.hopHeroSize, weight: .semibold, design: .rounded))
+                .font(.system(size: StageCardMetrics.hopHeroSize, weight: .semibold, design: .rounded))
                 .foregroundStyle(lane.color ?? .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

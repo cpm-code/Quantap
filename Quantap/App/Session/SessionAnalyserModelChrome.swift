@@ -37,10 +37,11 @@ extension SessionAnalyserModel {
             MainActor.assumeIsolated {
                 guard let session = self?.session else { return }
                 if NSApp.isHidden, !session.isStreaming { return }
-                session.analyser.syncMeterPump()
+                let windowVisible = SessionChromeCadence.anyDashboardWindowVisible()
+                session.analyser.syncMeterPump(anyWindowVisible: windowVisible)
                 session.analyser.logDACStatus()
                 if LiveScroll.allowsLayout {
-                    session.analyser.refreshSessionChrome()
+                    session.analyser.refreshSessionChrome(anyWindowVisible: windowVisible)
                     session.analyser.runSessionPolicyIfDue()
                 } else {
                     session.analyser.applySourceToSinkOpeningChrome()
@@ -64,8 +65,8 @@ extension SessionAnalyserModel {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.session != nil, !NSApp.isHidden, SessionChromeCadence.anyDashboardWindowVisible() else { return }
-                    self.syncMeterPump()
-                    self.refreshSessionChrome()
+                    self.syncMeterPump(anyWindowVisible: true)
+                    self.refreshSessionChrome(anyWindowVisible: true)
                 }
             }
         }
@@ -78,7 +79,7 @@ extension SessionAnalyserModel {
 
     /// Stops the analyser pump when no dashboard window is visible, and resets it
     /// only when chrome is no longer live.
-    func syncMeterPump(displayLive: Bool? = nil) {
+    func syncMeterPump(displayLive: Bool? = nil, anyWindowVisible: Bool? = nil) {
         let live = displayLive ?? isDisplayChromeLive()
         let pump = session.meterPump
         if !live {
@@ -90,7 +91,7 @@ extension SessionAnalyserModel {
         if SessionChromeCadence.meterPumpShouldRun(
             streamingOrMonitoring: true,
             appHidden: NSApp.isHidden,
-            anyWindowVisible: SessionChromeCadence.anyDashboardWindowVisible()
+            anyWindowVisible: anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible()
         ) {
             pump.start()
         } else {
@@ -143,13 +144,13 @@ extension SessionAnalyserModel {
     }
 
     /// Reads lock-free/cached snapshots only; never call `AudioObjectGet`/`Set` here because they contend with the HAL IOProc workloop lock.
-    func refreshSessionChrome() {
+    func refreshSessionChrome(anyWindowVisible: Bool? = nil) {
         let dacChrome = session.output.currentSourceToSinkDACChrome()
         applySourceToSinkOpeningChrome(dacChrome: dacChrome, syncMenuBar: false)
-        MenuBarStatusController.shared.sync()
+        MenuBarStatusController.shared.sync(chrome: session.captureChrome)
         guard LiveScroll.allowsPaint,
               !NSApp.isHidden,
-              SessionChromeCadence.anyDashboardWindowVisible() else { return }
+              anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible() else { return }
         session.music.flushHeldPlayerInfo()
         // Update cached physical rate before the HAL-busy guard so the DAC card stays current during clock writes.
         if dacChrome.physicalHz >= StreamFormat.minRate {
@@ -184,9 +185,9 @@ extension SessionAnalyserModel {
             }
         }
         session.syncCaptureUI(paintSource: false, dacChrome: dacChrome)
-        let httpURLs = session.http.snapshotURLs()
-        session.setIfChanged(\.lan.streamURL, httpURLs.loopback ?? httpURLs.lan)
-        session.setIfChanged(\.telemetry.httpClientCount, session.http.connectedClients)
+        let httpSnap = session.http.chromeSnapshot(lanHost: session.lan.cachedLANIPv4)
+        session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? httpSnap.lan : httpSnap.loopback)
+        session.setIfChanged(\.telemetry.httpClientCount, httpSnap.connectedClients)
         session.setIfChanged(\.lan.dmrState, session.localRenderer.hopState)
         session.setIfChanged(\.devices.dacExclusive, dacChrome.exclusive != 0)
         session.setIfChanged(\.devices.localDACLive, session.meterPump.store.dacIsLive)
@@ -209,8 +210,8 @@ extension SessionAnalyserModel {
         } else {
             session.setIfChanged(\.devices.dacPhysicalWidth, DACPhysicalDepth.deviceWidth(session.liveDACPhysicalBits))
         }
-        session.setIfChanged(\.lan.serverDescriptionURL, httpURLs.description)
-        session.setIfChanged(\.lan.serverLANURL, httpURLs.lan)
+        session.setIfChanged(\.lan.serverDescriptionURL, httpSnap.description)
+        session.setIfChanged(\.lan.serverLANURL, httpSnap.lan)
         session.setIfChanged(\.lan.rendererLocation, session.localRenderer.location)
         session.setIfChanged(\.lan.rendererControlURL, session.localRenderer.controlURL)
         session.setIfChanged(\.lan.dmrURI, session.localRenderer.hopURI)
@@ -244,24 +245,22 @@ extension SessionAnalyserModel {
             session.setIfChanged(\.tapIOFormat, session.tapIOFormat ?? running)
         }
         if session.lan.streamURL != nil {
-            session.setIfChanged(\.lan.dlnaFormat, session.http.format)
+            session.setIfChanged(\.lan.dlnaFormat, httpSnap.format)
         }
         session.setIfChanged(\.telemetry.bufferFill, SessionChromeCadence.rounded(snap.fill, places: 2))
         session.setIfChanged(\.telemetry.bufferSeconds, SessionChromeCadence.rounded(snap.seconds, places: 1))
         session.setIfChanged(\.telemetry.bufferHolding, snap.holding)
-        // Packed A/B sample deltas are not published by Source→Sink — leave 0.
-        session.setIfChanged(\.dspAB.dspABFIRHoldDelta, 0)
-        session.setIfChanged(\.dspAB.dspABFIRTapDelta, 0)
         session.setIfChanged(\.dspAB.dspABPipeHold, dspChrome.laneHold != 0)
         session.setIfChanged(\.dspAB.dspABCompareReady, dspChrome.compareReady != 0)
-        session.setIfChanged(\.dspAB.dspABCompareDesigning, false)
+        if dspChrome.compareReady != 0 {
+            session.setIfChanged(\.dspAB.dspABCompareDesigning, false)
+        }
         session.setIfChanged(\.dspAB.dspABPipeCompare, dspChrome.laneCompare != 0)
-        session.setIfChanged(\.dspAB.dspABCompareDelta, 0)
         let tonePeak = (session.dsp.isUpsamplingEnabled && session.dspAB.isHearingToneShaping)
             ? SessionChromeCadence.rounded(dspChrome.tonePeak, places: 2)
             : 0
         session.setIfChanged(\.telemetry.dspTonePeak, tonePeak)
-        sampleHopRates()
+        sampleHopRates(tx: httpSnap.bytesSent)
         publishDSPDelayVisual(
             tapFrames: Int(dspChrome.tapFrames),
             compareFrames: Int(dspChrome.compareFrames),
@@ -279,5 +278,206 @@ extension SessionAnalyserModel {
         }
         session.setIfChanged(\.telemetry.pipelineLatencyMs, latencyMs)
         session.refreshSignalPathChrome()
+    }
+
+    func dspDelayPaintMultiplier(live: Int? = nil) -> Int {
+        let chromeL: Int
+        if let live {
+            chromeL = live
+        } else {
+            var chrome = QuantapSourceToSinkDSPChrome()
+            chromeL = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome) ? Int(chrome.multiplier) : 0
+        }
+        return DelayFillPaint.resolvedMultiplier(live: chromeL, fallback: session.resolvedDSPLiveL())
+    }
+
+    func publishDSPDelayVisual() {
+        var chrome = QuantapSourceToSinkDSPChrome()
+        _ = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome)
+        publishDSPDelayVisual(
+            tapFrames: Int(chrome.tapFrames),
+            compareFrames: Int(chrome.compareFrames),
+            multiplier: Int(chrome.multiplier)
+        )
+    }
+
+    func publishDSPDelayVisual(tapFrames: Int, compareFrames: Int, multiplier: Int? = nil) {
+        guard session.dsp.isUpsamplingEnabled else {
+            clearDSPDelayVisualCache()
+            session.setIfChanged(\.telemetry.dspKernelFill, 0)
+            session.setIfChanged(\.telemetry.dspPeakFraction, 0)
+            session.setIfChanged(\.telemetry.dspDelaySeconds, 0)
+            session.setIfChanged(\.telemetry.dspDelayRemainingSeconds, 0)
+            clearDSPCompareDelayVisual()
+            return
+        }
+        let L = dspDelayPaintMultiplier(live: multiplier)
+        guard let visual = resolveDSPDelayVisual(multiplier: L) else { return }
+        let rate = dspDelayPaintRate()
+        publishDSPDelayVisualFields(visual: visual, rate: rate, multiplier: L, tapFrames: tapFrames)
+        publishDSPCompareDelayVisual(rate: rate, multiplier: L, tapFrames: compareFrames)
+    }
+
+    func clearDSPDelayVisualCache() {
+        session.dsp.dspDelayVisualKey = nil
+        session.dsp.dspDelayVisualCached = nil
+        session.dsp.dspCompareDelayVisualKey = nil
+        session.dsp.dspCompareDelayVisualCached = nil
+    }
+
+    func resolveDSPDelayVisual(multiplier: Int? = nil) -> DSPSincKernel.DelayVisual? {
+        guard session.dsp.isUpsamplingEnabled else {
+            clearDSPDelayVisualCache()
+            return nil
+        }
+        let key = DSPSincKernel.DelayVisualKey(
+            length: session.dsp.upsampleFilterLength,
+            multiplier: dspDelayPaintMultiplier(live: multiplier),
+            phase: session.dsp.dspPhase,
+            passband: session.dsp.dspPassband,
+            allowImaging: session.dsp.dspAllowImaging,
+            convolve: session.dsp.dspConvolve
+        )
+        if key == session.dsp.dspDelayVisualKey, let cached = session.dsp.dspDelayVisualCached {
+            session.chromeHealthMonitor.recordDSPDelayCache(hit: true)
+            return cached
+        }
+        session.chromeHealthMonitor.recordDSPDelayCache(hit: false)
+        let visual = DSPSincKernel.delayVisual(for: key)
+        session.dsp.dspDelayVisualKey = key
+        session.dsp.dspDelayVisualCached = visual
+        return visual
+    }
+
+    func resolveDSPCompareDelayVisual(multiplier: Int? = nil) -> DSPCompareDelayVisualSpec? {
+        guard session.dspAB.dspABSecondInterpolatorLive, let key = dspCompareDelayVisualCacheKey(multiplier: multiplier) else {
+            session.dsp.dspCompareDelayVisualKey = nil
+            session.dsp.dspCompareDelayVisualCached = nil
+            return nil
+        }
+        if key == session.dsp.dspCompareDelayVisualKey, let cached = session.dsp.dspCompareDelayVisualCached {
+            return cached
+        }
+        let spec = dspCompareDelayVisualSpec(for: key)
+        session.dsp.dspCompareDelayVisualKey = key
+        session.dsp.dspCompareDelayVisualCached = spec
+        return spec
+    }
+
+    func dspCompareDelayVisualCacheKey(multiplier: Int? = nil) -> DSPCompareDelayVisualKey? {
+        guard session.dspAB.dspABUsesSecondInterpolator else { return nil }
+        let L = dspDelayPaintMultiplier(live: multiplier)
+        if session.dspAB.dspABCompareTarget.isHold {
+            return nil
+        }
+        if session.dspAB.dspABCompareTarget.isPEQCompare {
+            return DSPCompareDelayVisualKey(
+                target: session.dspAB.dspABCompareTarget,
+                visual: DSPSincKernel.DelayVisualKey(
+                    length: session.dsp.upsampleFilterLength,
+                    multiplier: L,
+                    phase: session.dsp.dspPhase,
+                    passband: session.dsp.dspPassband,
+                    allowImaging: session.dsp.dspAllowImaging,
+                    convolve: session.dsp.dspConvolve
+                )
+            )
+        }
+        guard let id = session.dspAB.dspABCompareTarget.dspID, let config = session.dspConfig(id: id) else { return nil }
+        let taps = DSPSincKernel.TapLength.clamped(config.taps)
+        let conv = DSPCompatible.clampConvolve(config.convolve, phase: config.phase)
+        return DSPCompareDelayVisualKey(
+            target: session.dspAB.dspABCompareTarget,
+            visual: DSPSincKernel.DelayVisualKey(
+                length: taps,
+                multiplier: L,
+                phase: config.phase,
+                passband: config.passband,
+                allowImaging: config.allowImaging,
+                convolve: conv
+            )
+        )
+    }
+
+    func dspCompareDelayVisualSpec(for key: DSPCompareDelayVisualKey) -> DSPCompareDelayVisualSpec {
+        DSPCompareDelayVisualSpec(visual: DSPSincKernel.delayVisual(for: key.visual), taps: key.visual.length)
+    }
+
+    func dspDelayPaintRate() -> Double {
+        session.devices.tapSampleRate >= StreamFormat.minRate
+            ? session.devices.tapSampleRate
+            : (session.inputFormat?.sampleRate ?? StreamFormat.cdRate)
+    }
+
+    func publishDSPDelayVisualFields(
+        visual: DSPSincKernel.DelayVisual,
+        rate: Double,
+        multiplier: Int,
+        tapFrames: Int
+    ) {
+        let L = max(multiplier, 1)
+        session.setIfChanged(\.telemetry.dspPeakFraction, SessionChromeCadence.rounded(visual.peakFraction, places: 3))
+        publishDSPDelayVisualFillFields(visual: visual, rate: rate, multiplier: L, tapFrames: tapFrames)
+    }
+
+    func publishDSPDelayVisualFillFields(
+        visual: DSPSincKernel.DelayVisual,
+        rate: Double,
+        multiplier: Int,
+        tapFrames: Int
+    ) {
+        let L = max(multiplier, 1)
+        session.setIfChanged(\.telemetry.dspKernelFill, SessionChromeCadence.rounded(visual.fillFraction(
+            tapFrames: tapFrames,
+            multiplier: L
+        ), places: 2))
+        session.setIfChanged(\.telemetry.dspDelaySeconds, SessionChromeCadence.rounded(
+            visual.delaySeconds(inputRate: rate, multiplier: L), places: 3
+        ))
+        session.setIfChanged(\.telemetry.dspDelayRemainingSeconds, SessionChromeCadence.rounded(visual.remainingSeconds(
+            tapFrames: tapFrames,
+            multiplier: L,
+            inputRate: rate
+        ), places: 2))
+    }
+
+    func clearDSPCompareDelayVisual() {
+        session.setIfChanged(\.telemetry.dspCompareKernelFill, 0)
+        session.setIfChanged(\.telemetry.dspComparePeakFraction, 0)
+        session.setIfChanged(\.telemetry.dspCompareDelaySeconds, 0)
+        session.setIfChanged(\.telemetry.dspCompareRemainingSeconds, 0)
+        session.setIfChanged(\.telemetry.dspCompareTapCount, 0)
+    }
+
+    func publishDSPCompareDelayVisual(rate: Double, multiplier: Int, tapFrames: Int) {
+        guard let spec = resolveDSPCompareDelayVisual(multiplier: multiplier) else {
+            clearDSPCompareDelayVisual()
+            return
+        }
+        publishDSPCompareDelayVisualFields(spec: spec, rate: rate, multiplier: multiplier, tapFrames: tapFrames)
+    }
+
+    func publishDSPCompareDelayVisualFields(
+        spec: DSPCompareDelayVisualSpec,
+        rate: Double,
+        multiplier: Int,
+        tapFrames: Int
+    ) {
+        let L = max(multiplier, 1)
+        let visual = spec.visual
+        session.setIfChanged(\.telemetry.dspComparePeakFraction, SessionChromeCadence.rounded(visual.peakFraction, places: 3))
+        session.setIfChanged(\.telemetry.dspCompareKernelFill, SessionChromeCadence.rounded(visual.fillFraction(
+            tapFrames: tapFrames,
+            multiplier: L
+        ), places: 2))
+        session.setIfChanged(\.telemetry.dspCompareDelaySeconds, SessionChromeCadence.rounded(
+            visual.delaySeconds(inputRate: rate, multiplier: L), places: 3
+        ))
+        session.setIfChanged(\.telemetry.dspCompareRemainingSeconds, SessionChromeCadence.rounded(visual.remainingSeconds(
+            tapFrames: tapFrames,
+            multiplier: L,
+            inputRate: rate
+        ), places: 2))
+        session.setIfChanged(\.telemetry.dspCompareTapCount, spec.taps)
     }
 }

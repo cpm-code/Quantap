@@ -230,6 +230,81 @@ void testRejectInvalidMaxBytes() {
     QUANTAP_NATIVE_EXPECT_EQ(seenError, EINVAL);
 }
 
+void testReadVerdictSplitHeadersUTF8AndNulHeader() {
+    const char* part1 = "POST /ctl HTTP/1.1\r\nx-utf8: \xF0\x9F\x8E\xB5\r\nContent-Length: 4\r\n";
+    const char* part2 = "POST /ctl HTTP/1.1\r\nx-utf8: \xF0\x9F\x8E\xB5\r\nContent-Length: 4\r\n\r\nbody";
+    QuantapHTTPReadCursor cursor{};
+    quantap_http_read_cursor_init(&cursor);
+    char pairs[256] = {};
+    int32_t kind = 0;
+    int32_t reject = 0;
+    int32_t method = 0;
+    int32_t bodyLen = 0;
+    uint8_t body[8] = {};
+    const int32_t ok1 = quantap_http_read_verdict(
+        reinterpret_cast<const uint8_t*>(part1),
+        static_cast<int32_t>(std::strlen(part1)),
+        &cursor,
+        &kind,
+        &reject,
+        &method,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        pairs,
+        sizeof(pairs),
+        body,
+        static_cast<int32_t>(sizeof(body)),
+        &bodyLen);
+    QUANTAP_NATIVE_EXPECT_EQ(ok1, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(kind, quantapHTTPReadNeedMore);
+
+    const int32_t ok2 = quantap_http_read_verdict(
+        reinterpret_cast<const uint8_t*>(part2),
+        static_cast<int32_t>(std::strlen(part2)),
+        &cursor,
+        &kind,
+        &reject,
+        &method,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        pairs,
+        sizeof(pairs),
+        body,
+        static_cast<int32_t>(sizeof(body)),
+        &bodyLen);
+    QUANTAP_NATIVE_EXPECT_EQ(ok2, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(kind, quantapHTTPReadRequest);
+    QUANTAP_NATIVE_EXPECT_EQ(bodyLen, 4);
+    const char* utf8Val = quantap_http_header_pairs_find(pairs, "x-utf8");
+    QUANTAP_NATIVE_EXPECT(utf8Val != nullptr && std::strcmp(utf8Val, "\xF0\x9F\x8E\xB5") == 0);
+
+    const uint8_t withNul[] = "GET / HTTP/1.1\r\nx-bad: a\0b\r\n\r\n";
+    QuantapHTTPReadCursor nulCursor{};
+    quantap_http_read_cursor_init(&nulCursor);
+    const int32_t okNul = quantap_http_read_verdict(
+        withNul,
+        static_cast<int32_t>(sizeof(withNul) - 1),
+        &nulCursor,
+        &kind,
+        &reject,
+        &method,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        pairs,
+        sizeof(pairs),
+        body,
+        static_cast<int32_t>(sizeof(body)),
+        &bodyLen);
+    QUANTAP_NATIVE_EXPECT_EQ(okNul, 1);
+    QUANTAP_NATIVE_EXPECT(quantap_http_header_pairs_find(pairs, "x-missing") == nullptr);
+}
+
 } // namespace
 
 int runHTTPWireRequestPolicyTests() {
@@ -241,5 +316,6 @@ int runHTTPWireRequestPolicyTests() {
     testGETKeepsIdentityHeadersAndRedirectDropsSecrets();
     testRejectNullURL();
     testRejectInvalidMaxBytes();
+    testReadVerdictSplitHeadersUTF8AndNulHeader();
     return quantap::native_test::failureCount() - start;
 }

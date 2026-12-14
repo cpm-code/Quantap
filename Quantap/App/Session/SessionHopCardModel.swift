@@ -396,7 +396,10 @@ extension SessionOutputController {
         } else if session.dsp.dspUserChoseOff {
             wantOS = false
         } else {
-            let uid = AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey) ?? ""
+            let activeUID = session.devices.monitorUID(for: session.devices.selectedMonitorID)
+            let uid = activeUID.isEmpty
+                ? (AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey) ?? "")
+                : activeUID
             let records = LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
             let row = LocalDACEndpointRecord.record(in: records, uid: uid)
             let global = AppSettingsStore.defaults.object(forKey: StreamSession.isUpsamplingEnabledKey) as? Bool

@@ -309,7 +309,7 @@ struct UISpectrumMetricsGrid: View {
             + (spec.ticks > 0 ? spec.tickMs * SpectrumPumpCadence.fft.hertz / 10 : 0)
             + (meters.ticks > 0 ? meters.workMs * meterHz / 10 : 0)
         VStack(alignment: .leading, spacing: 2) {
-            Text("% is of that tick's allowed period, shown on each group. Other is unused allowance. Delay is audio wait, not compute.")
+            Text("% is of that tick's allowed period, shown on each group. Other is unused allowance. VU delay is vsync frame lateness.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 1) {
                 DiagMetricsGrid.line(DiagMetricsGrid.headers, kind: -1, warn: false)

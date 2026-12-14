@@ -60,15 +60,7 @@ extern "C" int32_t quantap_mix_hal_get_stream_format(
     const int32_t status = quantap::hal::getASBD(
         device, kAudioDevicePropertyStreamFormat, scope, &asbd);
     if (status != noErr) return status;
-    out->sampleRate = asbd.mSampleRate;
-    out->formatID = asbd.mFormatID;
-    out->formatFlags = asbd.mFormatFlags;
-    out->bytesPerPacket = asbd.mBytesPerPacket;
-    out->framesPerPacket = asbd.mFramesPerPacket;
-    out->bytesPerFrame = asbd.mBytesPerFrame;
-    out->channelsPerFrame = asbd.mChannelsPerFrame;
-    out->bitsPerChannel = asbd.mBitsPerChannel;
-    out->reserved = asbd.mReserved;
+    *out = quantap::hal::podFromASBD(asbd);
     return status;
 }
 

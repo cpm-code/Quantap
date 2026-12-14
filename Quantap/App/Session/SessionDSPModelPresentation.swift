@@ -103,8 +103,16 @@ extension SessionDSPModel {
     }
 
     var matchedDSPUserConfig: DSPUserConfig? {
-        session.dsp.dspUserConfigs.first { session.configMatches($0) }
-            ?? DSPUserConfig.factory.first { session.configMatches($0) }
+        let settings = session.dspSettings
+        let configs = session.dsp.dspUserConfigs
+        if let key = matchedConfigKey, key.settings == settings, key.configs == configs {
+            return matchedConfigCached
+        }
+        let found = configs.first { settings.matchesPreset($0) }
+            ?? DSPUserConfig.factory.first { settings.matchesPreset($0) }
+        matchedConfigKey = (settings, configs)
+        matchedConfigCached = found
+        return found
     }
 
     var dspComboSnapshot: DSPComboSnapshot {
@@ -191,24 +199,10 @@ extension SessionDSPModel {
     }
 
     func unitVolumeHearingCurve() -> DSPToneCurve? {
-        guard !session.dspAB.abArmed, session.dspAB.abEffectiveListenIsB else {
-            if let solo = session.dsp.toneSoloBandIndex {
-                return session.dsp.dspTone.soloing(band: solo)
-            }
-            return session.dsp.dspTone
+        if let solo = session.dsp.toneSoloBandIndex {
+            return session.dsp.dspTone.soloing(band: solo)
         }
-        switch session.dspAB.dspABPEQSlot {
-        case .preset:
-            guard let id = session.dspAB.dspABPEQPresetID else { return nil }
-            return session.peqConfig(id: id)?.curve
-        case .live:
-            if let solo = session.dsp.toneSoloBandIndex {
-                return session.dsp.dspTone.soloing(band: solo)
-            }
-            return session.dsp.dspTone
-        case .bypass:
-            return nil
-        }
+        return session.dsp.dspTone
     }
 
     /// Average level of the heard curve versus a flat bypass. Negative means quieter.
@@ -266,16 +260,59 @@ extension QuantapDSPHearingStoryPaint {
 
 struct RendererCapabilities: Equatable, Sendable {
     var rates: [Double]
-    var bitDepths: [Int]
+    var bitDepths: [Int] {
+        didSet { bitDepths32 = bitDepths.map { pipeInt($0) } }
+    }
+
     var channels: Int
-    var modes: [StreamFormat] = []
-    var pcmRateOpen = false
-    var userCeiling = false
+    var modes: [StreamFormat] {
+        didSet {
+            modeRates = modes.map(\.sampleRate)
+            modeDepths32 = modes.map { pipeInt($0.bitDepth) }
+        }
+    }
+
+    var pcmRateOpen: Bool
+    var userCeiling: Bool
+    var noSharedModes: Bool
+
+    private(set) var bitDepths32: [Int32]
+    private(set) var modeRates: [Double]
+    private(set) var modeDepths32: [Int32]
+
+    init(
+        rates: [Double],
+        bitDepths: [Int],
+        channels: Int,
+        modes: [StreamFormat] = [],
+        pcmRateOpen: Bool = false,
+        userCeiling: Bool = false,
+        noSharedModes: Bool = false
+    ) {
+        self.rates = rates
+        self.bitDepths = bitDepths
+        self.channels = channels
+        self.modes = modes
+        self.pcmRateOpen = pcmRateOpen
+        self.userCeiling = userCeiling
+        self.noSharedModes = noSharedModes
+        bitDepths32 = bitDepths.map { pipeInt($0) }
+        modeRates = modes.map(\.sampleRate)
+        modeDepths32 = modes.map { pipeInt($0.bitDepth) }
+    }
+
+    static func == (lhs: RendererCapabilities, rhs: RendererCapabilities) -> Bool {
+        lhs.rates == rhs.rates
+            && lhs.bitDepths == rhs.bitDepths
+            && lhs.channels == rhs.channels
+            && lhs.modes == rhs.modes
+            && lhs.pcmRateOpen == rhs.pcmRateOpen
+            && lhs.userCeiling == rhs.userCeiling
+            && lhs.noSharedModes == rhs.noSharedModes
+    }
 
     static let unknown = RendererCapabilities(rates: [], bitDepths: [], channels: 2)
     static let none = RendererCapabilities(rates: [], bitDepths: [], channels: 2, noSharedModes: true)
-
-    var noSharedModes = false
 
     var isUnknown: Bool {
         !noSharedModes && rates.isEmpty && bitDepths.isEmpty && modes.isEmpty
@@ -287,6 +324,153 @@ struct RendererCapabilities: Equatable, Sendable {
 }
 
 extension RendererCapabilities {
+    func resolvedMultiplier(mode: DSPMultiplierMode, nativeRate: Double, allowed: [Int]) -> Int {
+        resolveMultiplier(typed: 1, factorOrZero: Int32(mode.factor ?? 0), rawMode: 0, nativeRate: nativeRate, allowed: allowed)
+    }
+
+    func resolvedMultiplier(mode: Int, nativeRate: Double, allowed: [Int]) -> Int {
+        if let typed = DSPMultiplierMode.knownCase(mode) {
+            return resolvedMultiplier(mode: typed, nativeRate: nativeRate, allowed: allowed)
+        }
+        return resolveMultiplier(typed: 0, factorOrZero: 0, rawMode: pipeInt(mode), nativeRate: nativeRate, allowed: allowed)
+    }
+
+    func resolveMultiplier(
+        typed: Int32,
+        factorOrZero: Int32,
+        rawMode: Int32,
+        nativeRate: Double,
+        allowed: [Int]
+    ) -> Int {
+        let native = StreamFormat.sanitizedRate(nativeRate)
+        let allowed32 = allowed.map { pipeInt($0) }
+        return allowed32.withUnsafeBufferPointer { allowedBuf in
+            formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+                Int(quantap_resolved_multiplier(
+                    typed, factorOrZero, rawMode,
+                    self.isUnknown ? 1 : 0, self.rates.isEmpty ? 1 : 0,
+                    self.pcmRateOpen ? 1 : 0, self.noSharedModes ? 1 : 0,
+                    native, allowedBuf.baseAddress, Int32(allowedBuf.count),
+                    Int32(DSPEnableGate.minLiveMultiplier),
+                    ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount
+                ))
+            }
+        }
+    }
+
+    func formatArrays<R>(
+        _ body: (
+            UnsafePointer<Double>?, Int32,
+            UnsafePointer<Double>?, UnsafePointer<Int32>?, Int32,
+            UnsafePointer<Int32>?, Int32
+        ) -> R
+    ) -> R {
+        rates.withUnsafeBufferPointer { rateBuf in
+            modeRates.withUnsafeBufferPointer { modeRateBuf in
+                modeDepths32.withUnsafeBufferPointer { modeDepthBuf in
+                    bitDepths32.withUnsafeBufferPointer { depthBuf in
+                        body(
+                            rateBuf.baseAddress, Int32(rateBuf.count),
+                            modeRateBuf.baseAddress, modeDepthBuf.baseAddress, Int32(modeRateBuf.count),
+                            depthBuf.baseAddress, Int32(depthBuf.count)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func dspPointless(nativeRate: Double, allowed: [Int]) -> Bool {
+        let native = StreamFormat.sanitizedRate(nativeRate)
+        let allowed32 = allowed.map { pipeInt($0) }
+        return allowed32.withUnsafeBufferPointer { allowedBuf in
+            formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+                quantap_dsp_pointless(
+                    self.isUnknown ? 1 : 0, self.rates.isEmpty ? 1 : 0,
+                    self.pcmRateOpen ? 1 : 0, self.noSharedModes ? 1 : 0,
+                    native, allowedBuf.baseAddress, Int32(allowedBuf.count),
+                    ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount
+                ) != 0
+            }
+        }
+    }
+
+    var sinkProtocolInfo: String {
+        formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+            QuantapCString.fill(4_096) { buf, n in
+                _ = quantap_renderer_sink_protocol_info(
+                    Int32(channels), modeRates, modeDepths, modeCount,
+                    ratesPtr, rateCount, depths, depthCount, buf, n
+                )
+            }
+        }
+    }
+
+    static func fromBridged(
+        rateCap: Int,
+        depthCap: Int,
+        modeCap: Int,
+        userCeiling: Bool = false,
+        noSharedModes: Bool = false,
+        _ fill: (
+            UnsafeMutablePointer<Double>?, Int32, inout Int32,
+            UnsafeMutablePointer<Int32>?, Int32, inout Int32,
+            UnsafeMutablePointer<QuantapStreamMode>?, Int32, inout Int32,
+            inout Int32, inout Int32
+        ) -> Bool
+    ) -> RendererCapabilities? {
+        var rates = [Double](repeating: 0, count: rateCap)
+        var depths = [Int32](repeating: 0, count: depthCap)
+        var modes = [QuantapStreamMode](repeating: QuantapStreamMode(), count: modeCap)
+        var rateCount: Int32 = 0
+        var depthCount: Int32 = 0
+        var modeCount: Int32 = 0
+        var channels: Int32 = 2
+        var pcmOpen: Int32 = 0
+        let ok = rates.withUnsafeMutableBufferPointer { rateBuf in
+            depths.withUnsafeMutableBufferPointer { depthBuf in
+                modes.withUnsafeMutableBufferPointer { modeBuf in
+                    fill(
+                        rateBuf.baseAddress, Int32(rateBuf.count), &rateCount,
+                        depthBuf.baseAddress, Int32(depthBuf.count), &depthCount,
+                        modeBuf.baseAddress, Int32(modeBuf.count), &modeCount,
+                        &channels, &pcmOpen
+                    )
+                }
+            }
+        }
+        guard ok else { return nil }
+        return RendererCapabilities(
+            rates: Array(rates.prefix(Int(rateCount))),
+            bitDepths: depths.prefix(Int(depthCount)).map(Int.init),
+            channels: Int(channels != 0 ? channels : 2),
+            modes: modes.prefix(Int(modeCount)).map {
+                StreamFormat.live(
+                    sampleRate: $0.sampleRate,
+                    bitDepth: Int($0.bitDepth),
+                    channels: Int($0.channels)
+                )
+            },
+            pcmRateOpen: pcmOpen != 0,
+            userCeiling: userCeiling,
+            noSharedModes: noSharedModes
+        )
+    }
+
+    static func parse(sinkProtocolInfo raw: String) -> RendererCapabilities {
+        fromBridged(rateCap: 64, depthCap: 16, modeCap: 256) {
+            rPtr, rCap, rCount, dPtr, dCap, dCount, mPtr, mCap, mCount, channels, pcmOpen in
+            raw.withCString { cstr in
+                quantap_renderer_parse_sink_protocol_info(
+                    cstr, rPtr, rCap, &rCount,
+                    dPtr, dCap, &dCount,
+                    mPtr, mCap, &mCount,
+                    &channels, &pcmOpen
+                ) != 0
+            }
+        } ?? .unknown
+    }
+
     func capsLabelPaint() -> QuantapRendererCapsLabelPaint {
         formatArrays { ratesPtr, rateCount, _, modeDepths, modeCount, depths, depthCount in
             var facts = QuantapRendererCapsLabelFacts()

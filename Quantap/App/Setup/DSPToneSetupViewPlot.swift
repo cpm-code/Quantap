@@ -26,6 +26,7 @@ struct DSPToneBandRow: View {
                 }
                 .buttonStyle(.plain)
                 .infoHover("Select this band — the sketch dots match these colours")
+                .accessibilityLabel("Select band \(index + 1)")
                 Toggle(isOn: Binding(
                     get: { band.enabled },
                     set: { var next = band; next.enabled = $0; onChange(next) }
@@ -36,6 +37,7 @@ struct DSPToneBandRow: View {
                 .controlSize(.small)
                 .labelsHidden()
                 .infoHover("Enable this band")
+                .accessibilityLabel("Enable band \(index + 1)")
                 Picker("", selection: Binding(
                     get: { band.kind },
                     set: { var next = band; next.kind = $0; onChange(next) }
@@ -47,6 +49,7 @@ struct DSPToneBandRow: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .frame(width: 108, alignment: .leading)
+                .accessibilityLabel("Band \(index + 1) filter type")
                 TextField(
                     "Hz",
                     value: Binding(
@@ -95,6 +98,7 @@ struct DSPToneBandRow: View {
                 )
                 .controlSize(.mini)
                 .infoHover("Frequency")
+                .accessibilityLabel("Band \(index + 1) frequency")
                 if band.kind.usesGain {
                     Text("G")
                         .font(.caption2)
@@ -109,6 +113,7 @@ struct DSPToneBandRow: View {
                     )
                     .controlSize(.mini)
                     .infoHover("Gain")
+                    .accessibilityLabel("Band \(index + 1) gain")
                 }
                 Text("Q")
                     .font(.caption2)
@@ -123,6 +128,7 @@ struct DSPToneBandRow: View {
                 )
                 .controlSize(.mini)
                 .infoHover("Q / width")
+                .accessibilityLabel("Band \(index + 1) Q")
                 if soloed {
                     Text("SOLO")
                         .font(.caption2.weight(.bold))
@@ -164,7 +170,7 @@ struct DSPToneBandRow: View {
     }
 
     private var topologyHelp: String {
-        if !band.kind.usesTopology { return "Notch is Cookbook (RBJ)." }
+        if !band.kind.usesTopology { return "\(band.kind.pickerLabel) is Cookbook (RBJ)." }
         return band.topology == .analogMatched ? "Analog-matched" : "Cookbook (RBJ)"
     }
 
@@ -185,7 +191,14 @@ enum PlotLineCanvas {
         dashOn: Double = 0,
         dashOff: Double = 0
     ) {
-        stroke(&context, points: [start, end], color: color, width: width, dashOn: dashOn, dashOff: dashOff)
+        var path = Path()
+        path.move(to: start)
+        path.addLine(to: end)
+        if dashOn > 0, dashOff > 0 {
+            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, dash: [CGFloat(dashOn), CGFloat(dashOff)]))
+        } else {
+            context.stroke(path, with: .color(color), lineWidth: width)
+        }
     }
 
     static func stroke(
@@ -229,29 +242,17 @@ extension PlotLineCanvas {
         quantap_dsp_tone_plot_max_db()
     }
 
-    static let tonePlotMajorHz: [Double] = {
-        var out = [Double](repeating: 0, count: 4)
-        let n = out.withUnsafeMutableBufferPointer { ptr in
-            quantap_dsp_tone_plot_major_hz(ptr.baseAddress, Int32(ptr.count))
-        }
-        return Array(out.prefix(Int(n)))
-    }()
+    static let tonePlotMajorHz: [Double] = QuantapCBuffer.fill(4, default: 0) {
+        quantap_dsp_tone_plot_major_hz($0, $1)
+    }
 
-    static let tonePlotMinorHz: [Double] = {
-        var out = [Double](repeating: 0, count: 8)
-        let n = out.withUnsafeMutableBufferPointer { ptr in
-            quantap_dsp_tone_plot_minor_hz(ptr.baseAddress, Int32(ptr.count))
-        }
-        return Array(out.prefix(Int(n)))
-    }()
+    static let tonePlotMinorHz: [Double] = QuantapCBuffer.fill(8, default: 0) {
+        quantap_dsp_tone_plot_minor_hz($0, $1)
+    }
 
-    static let tonePlotDbTicks: [Double] = {
-        var out = [Double](repeating: 0, count: 8)
-        let n = out.withUnsafeMutableBufferPointer { ptr in
-            quantap_dsp_tone_plot_db_ticks(ptr.baseAddress, Int32(ptr.count))
-        }
-        return Array(out.prefix(Int(n)))
-    }()
+    static let tonePlotDbTicks: [Double] = QuantapCBuffer.fill(8, default: 0) {
+        quantap_dsp_tone_plot_db_ticks($0, $1)
+    }
 
     static func hz(atFraction t: Double, minHz: Double, maxHz: Double) -> Double {
         quantap_dsp_tone_plot_hz_at_fraction(t, minHz, maxHz)

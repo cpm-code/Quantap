@@ -147,11 +147,13 @@ enum SpectrumPlotClock {
     }
 
     /// Presents staged traces inside the caller's vsync transaction (the meter clock).
-    static func presentAlongsideMeters(targetHostSeconds: CFTimeInterval) {
-        guard SpectrumPlotPaint.presentsOnMeterVsync() else { return }
+    @discardableResult
+    static func presentAlongsideMeters(targetHostSeconds: CFTimeInterval) -> UInt64? {
+        guard SpectrumPlotPaint.presentsOnMeterVsync() else { return nil }
         sharedVsyncPresentCount += 1
         lastSharedVsyncTarget = targetHostSeconds
         present(clock.allViews, targetHostSeconds: targetHostSeconds, wrapTransaction: false)
+        return lastPresentHop
     }
 
     static func scheduleAfterMeterCommit() {

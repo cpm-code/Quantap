@@ -3,7 +3,7 @@ import SwiftUI
 
 struct StageCardLabeledRow<Control: View>: View {
     var title: String
-    var labelWidth: CGFloat = StageCard.rowLabelWidth
+    var labelWidth: CGFloat = StageCardMetrics.rowLabelWidth
     @ViewBuilder var control: () -> Control
 
     var body: some View {
@@ -133,7 +133,7 @@ enum DSPSectionNotice: Equatable {
         switch section {
         case .interpolator: "DSP is off. Turn it on to set the interpolator."
         case .output: "DSP is off. Last-stage bits and limit apply when DSP is on."
-        case .abCompare: "DSP is off. Turn it on to compare interpolators and PEQ."
+        case .abCompare: "DSP is off. Turn it on to compare interpolators, PEQ, Crossfeed, or ABX."
         }
     }
 

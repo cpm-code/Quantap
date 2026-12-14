@@ -233,16 +233,21 @@ extern "C" void quantap_tap_path_retain(QuantapTapPath* path) {
 
 extern "C" void quantap_tap_path_release(QuantapTapPath* path) {
     if (path == nullptr) return;
-    std::lock_guard<std::mutex> lock(path->readerMutex);
-    if (path->readers.fetch_sub(1, std::memory_order_acq_rel) - 1 == 0) {
+    if (path->readers.fetch_sub(1, std::memory_order_seq_cst) - 1 == 0 &&
+        path->readerWaiters.load(std::memory_order_seq_cst) > 0) {
+        std::lock_guard<std::mutex> lock(path->readerMutex);
         path->readerCv.notify_all();
     }
 }
 
 static void waitPathReaders(QuantapTapPath* path) {
     if (path == nullptr) return;
-    std::unique_lock<std::mutex> lock(path->readerMutex);
-    path->readerCv.wait(lock, [&] { return path->readers.load(std::memory_order_acquire) == 0; });
+    path->readerWaiters.fetch_add(1, std::memory_order_seq_cst);
+    {
+        std::unique_lock<std::mutex> lock(path->readerMutex);
+        path->readerCv.wait(lock, [&] { return path->readers.load(std::memory_order_acquire) == 0; });
+    }
+    path->readerWaiters.fetch_sub(1, std::memory_order_release);
 }
 
 extern "C" void quantap_tap_path_destroy(QuantapTapPath* path) {

@@ -134,44 +134,23 @@ extension DSPSetupView {
     }
 
     var outputControls: some View {
-        controlGrid {
-            pickerColumn(title: DSPOutputDepth.cardLabel, titleMinHeight: 0) {
-                let choices = session.dspOutPickerChoices
+        controlGrid(columns: 2) {
+            let choices = session.dspOutPickerChoices
+            controlColumn(title: DSPOutputDepth.cardLabel, titleMinHeight: 0) {
                 if choices.isEmpty {
                     Text("16-bit sink — DSP off")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    WireBitSegments(
-                        selection: session.dspOutPickerSelection,
-                        followed: session.dspOutFollowsSink
-                            ? DSPOutputDepth.following(rendererMax: session.dspOutputCeiling)
-                            : nil,
-                        choices: choices,
-                        regular: true,
-                        label: { bits in
-                            let followed = session.dspOutFollowsSink
-                                ? DSPOutputDepth.following(rendererMax: session.dspOutputCeiling)
-                                : nil
-                            return DSPOutputDepth.pickerLabel(bits, followed: followed)
-                        },
-                        isFollow: DSPOutputDepth.isFollow,
-                        enabled: {
-                            DSPOutputDepth.isEnabled($0, rendererMax: session.rendererMaxBitDepth)
-                        },
-                        onSelect: { bits in
-                            Task { @MainActor in session.setDSPOutputBits(bits) }
-                        }
-                    )
+                    DSPOutputBitsSegments(session: session, choices: choices, regular: true)
                 }
             }
-            .disabled(session.dspOutPickerChoices.isEmpty)
+            .disabled(choices.isEmpty)
             .infoHover(
-                session.dspOutPickerChoices.isEmpty
-                    ? "This endpoint is 16-bit only. DSP cannot emit 24 or 32 into a 16-bit pipe."
-                    : session.allowedDSPOutputBits.contains(32)
-                    ? "Auto is the best emit this path can take (32 when the sink lists it, else 24). Manual 24 is fine on a 32-bit Wire. 32 only when the sink lists 32."
-                    : "Auto is 24 on this 24-bit endpoint. 32 is not offered.",
+                DSPOutputDepth.pickerHelp(
+                    choicesEmpty: choices.isEmpty,
+                    allows32: session.allowedDSPOutputBits.contains(32)
+                ),
                 title: DSPOutputDepth.cardLabel
             )
             pickerColumn(title: "True-peak ceiling", titleMinHeight: 0) {
@@ -190,50 +169,25 @@ extension DSPSetupView {
 
     var presetsMenu: some View {
         Menu {
-            ForEach(DSPUserConfig.factory) { config in
-                Button {
+            QuantapPresetMenuItems(
+                factory: DSPUserConfig.factory,
+                user: session.dsp.dspUserConfigs,
+                matchedID: session.dsp.matchedDSPUserConfig?.id,
+                onSelect: { config in
                     Task { @MainActor in session.dsp.applyDSPUserConfig(config) }
-                } label: {
-                    if session.dsp.matchedDSPUserConfig?.id == config.id {
-                        Label(config.name, systemImage: "checkmark")
+                },
+                onSave: {
+                    if let matched = session.dsp.matchedDSPUserConfig,
+                       !DSPUserConfig.isFactoryName(matched.name) {
+                        dspConfigName = matched.name
                     } else {
-                        Text(config.name)
+                        dspConfigName = ""
                     }
-                }
-            }
-            if !session.dsp.dspUserConfigs.isEmpty {
-                Divider()
-                ForEach(session.dsp.dspUserConfigs) { config in
-                    Button {
-                        Task { @MainActor in session.dsp.applyDSPUserConfig(config) }
-                    } label: {
-                        if session.dsp.matchedDSPUserConfig?.id == config.id {
-                            Label(config.name, systemImage: "checkmark")
-                        } else {
-                            Text(config.name)
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button("Save current as…") {
-                if let matched = session.dsp.matchedDSPUserConfig,
-                   !DSPUserConfig.isFactoryName(matched.name) {
-                    dspConfigName = matched.name
-                } else {
-                    dspConfigName = ""
-                }
-                showSaveDSPConfig = true
-            }
-            if !session.dsp.dspUserConfigs.isEmpty {
-                Menu("Delete") {
-                    ForEach(session.dsp.dspUserConfigs) { config in
-                        Button("Delete “\(config.name)”", role: .destructive) {
-                            session.deleteDSPUserConfig(config)
-                        }
-                    }
-                }
-            }
+                    showSaveDSPConfig = true
+                },
+                onDelete: { session.deleteDSPUserConfig($0) },
+                extraItems: { EmptyView() }
+            )
         } label: {
             Text(session.dsp.matchedDSPUserConfig?.name ?? "Presets")
         }
@@ -248,12 +202,12 @@ extension DSPSetupView {
         DashboardControlGroup(title: title, content: content)
     }
 
-    var controlGridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 128), spacing: 12, alignment: .top), count: 3)
+    func controlGridColumns(count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 128), spacing: 12, alignment: .top), count: count)
     }
 
-    func controlGrid(@ViewBuilder content: () -> some View) -> some View {
-        LazyVGrid(columns: controlGridColumns, alignment: .leading, spacing: 10) {
+    func controlGrid(columns: Int = 3, @ViewBuilder content: () -> some View) -> some View {
+        LazyVGrid(columns: controlGridColumns(count: columns), alignment: .leading, spacing: 10) {
             content()
         }
     }

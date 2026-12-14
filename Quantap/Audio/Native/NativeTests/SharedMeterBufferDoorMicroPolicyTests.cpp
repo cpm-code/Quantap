@@ -80,19 +80,18 @@ void testSilentAndRoundTrip() {
 void testDisplayTickPublishesFrameAndDelay() {
     QuantapVUMeterStore* store = quantap_vu_meter_store_create();
     QUANTAP_NATIVE_EXPECT(store != nullptr);
-    QuantapVUMeterTickInputs in{
-        .tapL = 0.4f,
-        .tapR = 0.3f,
-        .dspOn = 1,
-        .dspInputL = 0.2f,
-        .dspInputR = 0.25f,
-        .fill = 0.5,
-        .holding = 1,
-        .delayDSPOn = 1,
-        .delayTapFrames = 100,
-        .delayCompareFrames = 50,
-        .delayMultiplier = 16,
-    };
+    QuantapVUMeterTickInputs in{};
+    in.tapL = 0.4f;
+    in.tapR = 0.3f;
+    in.dspOn = 1;
+    in.dspInputL = 0.2f;
+    in.dspInputR = 0.25f;
+    in.fill = 0.5;
+    in.holding = 1;
+    in.delayDSPOn = 1;
+    in.delayTapFrames = 100;
+    in.delayCompareFrames = 50;
+    in.delayMultiplier = 16;
     quantap_vu_meter_store_display_tick(store, &in);
     QuantapVUMeterFrame out{};
     quantap_vu_meter_store_snapshot(store, &out);
@@ -158,6 +157,7 @@ void testSilentChromeAndRoundTrip() {
     QUANTAP_NATIVE_EXPECT_EQ(chrome.hopSeq, 0u);
     QUANTAP_NATIVE_EXPECT(chrome.tapLive == 0);
     QuantapSpectrumFrameScalars silent = quantap_spectrum_frame_scalars_silent();
+    QUANTAP_NATIVE_EXPECT_EQ(silent.hopSeq, 0u);
     publishTapSpectrumFixture(store);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_store_hop_seq(store), 42u);
     quantap_spectrum_store_snapshot_chrome(store, &chrome);
@@ -273,12 +273,11 @@ void testDisplayPumpPublishRoundTrip() {
     lanes[quantapSpectrumLaneTap].dbCount = 4;
     lanes[quantapSpectrumLaneTap].sampleRate = kPCMRate44100;
     lanes[quantapSpectrumLaneTap].fftSize = 8;
-    QuantapSpectrumPublishScalarsIn scalarsIn{
-        .dspLive = 1,
-        .deltaKind = 1,
-        .hopSeq = 42,
-        .meters = {.rmsDb = -6.0},
-    };
+    QuantapSpectrumPublishScalarsIn scalarsIn{};
+    scalarsIn.dspLive = 1;
+    scalarsIn.deltaKind = 1;
+    scalarsIn.hopSeq = 42;
+    scalarsIn.meters.rmsDb = -6.0;
     std::strncpy(scalarsIn.deltaTitle, "DSP − Source", sizeof(scalarsIn.deltaTitle) - 1);
     quantap_spectrum_store_display_publish(store, lanes, &scalarsIn);
     QUANTAP_NATIVE_EXPECT(quantap_spectrum_store_hop_seq(store) == 42u);

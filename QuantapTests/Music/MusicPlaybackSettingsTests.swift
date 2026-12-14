@@ -117,14 +117,35 @@ struct MusicPlaybackSettingsTests {
     }
 
     @Test func conflictChromeIsTheTypedKind() {
-        #expect((0...5).compactMap { MusicPlaybackConflictKind(rawValue: $0) }.map { $0.chrome(found: "x") } == [
+        #expect((0...7).compactMap { MusicPlaybackConflictKind(rawValue: $0) }.map { $0.chrome(found: "x") } == [
             "Lossless off",
             "Streaming x",
             "Atmos x",
             "Sound Check on",
             "EQ on",
             "Volume x",
+            "Sound Enhancer on",
+            "Song Transitions on",
         ])
+        let enhancerPlist = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 30,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+            "soundEnhancerEnabled": true,
+            "TransitionsEnabled": true,
+        ]).merging(volume: 100, eqEnabled: false)
+        #expect(enhancerPlist.conflicts.map(\.kind) == [.soundEnhancer, .transitions])
+        #expect(!enhancerPlist.looksConfirmedLossless)
+
+        let crossfadePlist = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 20,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "crossfadeEnabled": true,
+        ]).merging(volume: 100, eqEnabled: false)
+        #expect(crossfadePlist.conflicts.map(\.kind) == [.transitions])
+        #expect(!crossfadePlist.looksConfirmedLossless)
         #expect(MusicPlaybackSnapshot(
             losslessEnabled: false,
             streamQuality: nil,

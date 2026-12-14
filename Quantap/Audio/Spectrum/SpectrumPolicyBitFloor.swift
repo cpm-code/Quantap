@@ -27,8 +27,6 @@ enum SpectrumBitFloor {
     static let gutterMajorLabelAlpha = 0.55
     static let gutterActiveMajorLabelAlpha = 0.72
     static let gutterActiveMajorTickLength = 6.0
-    static let gutterMinLabelSpacingPt = 10.0
-    static let gutterLabelBudgetMax = 72
     struct ScaleMark: Equatable, Sendable {
         var bits: Int
         var levelDb: Double
@@ -199,12 +197,11 @@ enum SpectrumBitFloor {
     }
 
     static func visibleScaleMarks(floor: Double, ceiling: Double) -> [ScaleMark] {
-        var bits = [Int32](repeating: 0, count: scaleMarks.count)
-        let n = bits.withUnsafeMutableBufferPointer { buf in
-            quantap_spectrum_bit_floor_visible_scale_bits(floor, ceiling, buf.baseAddress, Int32(buf.count))
+        let bits = QuantapCBuffer.fill(scaleMarks.count, default: 0) {
+            quantap_spectrum_bit_floor_visible_scale_bits(floor, ceiling, $0, $1)
         }
-        return (0..<Int(n)).compactMap { index in
-            scaleMarks.first { $0.bits == Int(bits[index]) }
+        return bits.compactMap { b in
+            scaleMarks.first { $0.bits == Int(b) }
         }
     }
 

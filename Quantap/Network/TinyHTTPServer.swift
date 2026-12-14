@@ -148,7 +148,7 @@ final nonisolated class TinyHTTPServer: Sendable {
     }
 
     var port: UInt16 {
-        sync { serverRaw.map { quantap_http_tcp_server_port($0) } ?? 0 }
+        boundPort
     }
 
     func setBindAddress(_ ipv4: String?) -> Bool {
@@ -162,9 +162,14 @@ final nonisolated class TinyHTTPServer: Sendable {
         try sync { try startLocked() }
     }
 
+    private func readServerPortLocked() -> UInt16 {
+        serverRaw.map { quantap_http_tcp_server_port($0) } ?? 0
+    }
+
     func startLocked() throws {
         stopLocked()
-        boundPort = quantap_http_tcp_server_ensure(serverRaw, 0)
+        _ = quantap_http_tcp_server_ensure(serverRaw, 0)
+        boundPort = readServerPortLocked()
         guard boundPort != 0 else { throw URLError(.cannotConnectToHost) }
     }
 

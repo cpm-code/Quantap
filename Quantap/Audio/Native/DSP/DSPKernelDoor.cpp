@@ -1,6 +1,7 @@
 #include "DSPKernelDoor.h"
 #include "DSPKnobPaintDoor.h"
 #include "DSPToneEQ.h"
+#include "DSPToneEQInternal.hpp"
 #include <cmath>
 #include <cstdlib>
 #include "DSPBlock.h"
@@ -22,7 +23,6 @@ constexpr double kLimitDbTight = -0.05;
 constexpr double kLimitDbStandard = -0.1;
 constexpr double kLimitDbDACMargin = -0.3;
 constexpr double kCascadeQ = 0.707;
-constexpr double kGainEps = 0.05;
 
 constexpr int kTap16 = 16384;
 constexpr int kTap32 = 32768;
@@ -32,22 +32,10 @@ constexpr int kTap256 = 262144;
 constexpr int kTap1M = 1048576;
 constexpr int kTapAllowed[] = {kTap16, kTap32, kTap64, kTap128, kTap256, kTap1M};
 
-bool usesGain(int kind) {
-    QuantapDSPKnobPaint paint{};
-    quantap_dsp_tone_kind_paint(kind, &paint);
-    return paint.usesGain != 0;
-}
-
 bool usesSlope(int kind) {
     QuantapDSPKnobPaint paint{};
     quantap_dsp_tone_kind_paint(kind, &paint);
     return paint.usesSlope != 0;
-}
-
-bool shapes(int kind, int enabled, double gainDb) {
-    if (enabled == 0) return false;
-    if (usesGain(kind)) return std::fabs(gainDb) >= kGainEps;
-    return true;
 }
 
 double limitDb(int code) {

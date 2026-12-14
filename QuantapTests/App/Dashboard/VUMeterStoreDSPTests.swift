@@ -66,7 +66,7 @@ extension VUMeterStoreTests {
                     format: nil,
                     metersOn: metersOn,
                     onToggleMeters: {},
-                    meterDot: AnyView(VUDotFixture(tone: VUHiddenDot.tone(left: level, right: 0))),
+                    meterDot: VUDotFixture(tone: VUHiddenDot.tone(left: level, right: 0)),
                     collapsed: true,
                     onToggleCollapsed: {}
                 )
@@ -85,7 +85,7 @@ extension VUMeterStoreTests {
 
     /// Pixels of each meter tone in a hidden-card render.
     @MainActor
-    static func toneInk(_ card: StageCard) throws -> [VUMeterGPUTone: Int] {
+    static func toneInk(_ card: some View) throws -> [VUMeterGPUTone: Int] {
         let sized = card.frame(width: HopCardSlice.width, height: MusicCardArtChrome.siblingCardHeight)
         let host = NSHostingView(rootView: sized)
         let size = NSSize(width: HopCardSlice.width, height: MusicCardArtChrome.siblingCardHeight)

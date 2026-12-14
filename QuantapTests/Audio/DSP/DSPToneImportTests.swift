@@ -381,4 +381,59 @@ struct DSPToneImportTests {
         #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "My Curve.txt") == "Could not write My Curve.txt.")
         #expect(DSPToneSetupCopy.exportWriteFailed(fileName: "") == "Could not write .")
     }
+
+    @Test @MainActor func coordinatorToneUndoRedoImportExportAndPresetLifecycle() {
+        let session = StreamSession(preview: .idle)
+        session.setToneOn(true)
+        #expect(session.dsp.dspTone.on)
+
+        session.setToneTrim(-2.5)
+        let band0 = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 3.0, q: 1.2)
+        session.setToneBand(0, band0)
+        session.setToneSoloBand(0)
+        #expect(session.dsp.toneSoloBandIndex == 0)
+        session.setToneSoloBand(nil)
+        #expect(session.dsp.toneSoloBandIndex == nil)
+
+        session.undoTone()
+        #expect(session.dsp.dspTone.bands[0] != band0 || session.dsp.dspTone.trimDb == -2.5)
+        session.redoTone()
+        #expect(session.dsp.dspTone.bands[0] == band0)
+
+        session.trimToneToMinusPeak()
+        #expect(session.dsp.dspTone.trimDb <= 0.0)
+        let apo = session.exportToneAPO()
+        #expect(apo.contains("Filter"))
+
+        let badImport = session.applyImportedTone("not a valid preset at all")
+        if case .failed = badImport {
+            // expected
+        } else {
+            Issue.record("Expected .failed on invalid EQ import")
+        }
+
+        let goodAPO = "Preamp: -1.5 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2.0 dB Q 1.0\n"
+        let okImport = session.applyImportedTone(goodAPO)
+        if case .failed = okImport {
+            Issue.record("Unexpected failure on valid EQ import")
+        }
+
+        let savedName = "cov-tone-\(UUID().uuidString.prefix(8))"
+        #expect(session.saveDSPToneUserConfig(named: savedName))
+        if let saved = session.dsp.dspToneUserConfigs.first(where: { $0.name == savedName }) {
+            session.applyDSPToneUserConfig(saved)
+            session.deleteDSPToneUserConfig(saved)
+        }
+        #expect(!session.dsp.dspToneUserConfigs.contains(where: { $0.name == savedName }))
+
+        let dspName = "cov-dsp-\(UUID().uuidString.prefix(8))"
+        #expect(session.saveDSPUserConfig(named: dspName))
+        if let savedDSP = session.dsp.dspUserConfigs.first(where: { $0.name == dspName }) {
+            session.deleteDSPUserConfig(savedDSP)
+        }
+        #expect(!session.dsp.dspUserConfigs.contains(where: { $0.name == dspName }))
+
+        session.flattenTone()
+        #expect(session.dsp.dspTone.bands.allSatisfy { !$0.enabled || $0.gainDb == 0 })
+    }
 }

@@ -27,12 +27,12 @@ extern "C" OSStatus quantap_hal_remove_property_listener_block(
 }
 
 #include <cstring>
-#include <mutex>
+#include "UnfairLock.hpp"
 
 namespace {
 
 constexpr int kCap = quantapHALHealthListenerCap;
-std::mutex gStoreLock;
+quantap::support::UnfairLock gStoreLock;
 
 void recount(QuantapHALHealthListenerStore* store) {
     int32_t n = 0;
@@ -83,7 +83,7 @@ void dropMatching(QuantapHALHealthListenerStore* store,
     PendingRemove pending[kCap]{};
     int pendingCount = 0;
     {
-        std::lock_guard<std::mutex> lock(gStoreLock);
+        quantap::support::UnfairLockGuard lock(gStoreLock);
         for (int i = 0; i < kCap; ++i) {
             QuantapHALHealthListenerEntry& e = store->entries[i];
             if (e.occupied == 0) continue;
@@ -111,7 +111,7 @@ extern "C" {
 
 void quantap_hal_health_listener_store_clear(QuantapHALHealthListenerStore* store) {
     if (store == nullptr) return;
-    std::lock_guard<std::mutex> lock(gStoreLock);
+    quantap::support::UnfairLockGuard lock(gStoreLock);
     std::memset(store, 0, sizeof(*store));
 }
 
@@ -126,7 +126,7 @@ OSStatus quantap_hal_health_listener_listen(
         return kAudioHardwareIllegalOperationError;
     }
     {
-        std::lock_guard<std::mutex> lock(gStoreLock);
+        quantap::support::UnfairLockGuard lock(gStoreLock);
         if (firstFree(store) < 0) return kAudioHardwareIllegalOperationError;
     }
     AudioObjectPropertyAddress addr{
@@ -134,7 +134,7 @@ OSStatus quantap_hal_health_listener_listen(
     const OSStatus status = quantap_hal_add_property_listener_block(id, &addr, queue, block);
     OSStatus recorded = noErr;
     {
-        std::lock_guard<std::mutex> lock(gStoreLock);
+        quantap::support::UnfairLockGuard lock(gStoreLock);
         recorded = recordStatus(store, id, selector, tap, status);
     }
     if (status == noErr && recorded != noErr) {
@@ -162,7 +162,7 @@ void quantap_hal_health_listener_detach_all(
 
 int32_t quantap_hal_health_listener_count(const QuantapHALHealthListenerStore* store) {
     if (store == nullptr) return 0;
-    std::lock_guard<std::mutex> lock(gStoreLock);
+    quantap::support::UnfairLockGuard lock(gStoreLock);
     return store->count;
 }
 
@@ -174,7 +174,7 @@ int32_t quantap_test_hal_health_listener_record(
     int32_t tap,
     int32_t addStatus) {
     if (store == nullptr || id == 0) return kAudioHardwareIllegalOperationError;
-    std::lock_guard<std::mutex> lock(gStoreLock);
+    quantap::support::UnfairLockGuard lock(gStoreLock);
     return recordStatus(store, id, selector, tap, addStatus);
 }
 

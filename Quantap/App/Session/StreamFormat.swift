@@ -26,14 +26,6 @@ struct StreamFormat: Equatable, Hashable, Sendable, CustomStringConvertible {
 
     static let cdRateHz = Int(quantapPCMIntRate44100)
     static let dvdRateHz = Int(quantapPCMIntRate48000)
-    static let cdTimes2Hz = Int(quantapPCMIntRate88200)
-    static let dvdTimes2Hz = Int(quantapPCMIntRate96000)
-    static let cdTimes4Hz = Int(quantapPCMIntRate176400)
-    static let dvdTimes4Hz = Int(quantapPCMIntRate192000)
-    static let cdTimes8Hz = Int(quantapPCMIntRate352800)
-    static let dvdTimes8Hz = Int(quantapPCMIntRate384000)
-    static let cdTimes16Hz = Int(quantapPCMIntRate705600)
-    static let dvdTimes16Hz = Int(quantapPCMIntRate768000)
 
     static let fallback = StreamFormat(sampleRate: cdRate, bitDepth: 16, channels: 2)
     static let minRate: Double = quantap_pcm_min_rate()

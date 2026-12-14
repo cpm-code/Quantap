@@ -232,6 +232,7 @@ struct DiagnosticsLiveTickRow: View {
 enum DashboardNestedSection {
     static func panel<Accessory: View, Toolbar: View, Content: View>(
         _ id: DashboardPanelID,
+        title: String? = nil,
         systemImage: String? = nil,
         spacing: CGFloat = 6,
         defaultExpanded: Bool = true,
@@ -241,7 +242,7 @@ enum DashboardNestedSection {
     ) -> some View {
         DashboardPanel(
             id,
-            title: id.displayName,
+            title: title ?? id.displayName,
             systemImage: systemImage ?? id.diagnosticsSymbol,
             boxed: false,
             padding: 0,
@@ -257,13 +258,14 @@ enum DashboardNestedSection {
 
     static func panel<Content: View>(
         _ id: DashboardPanelID,
+        title: String? = nil,
         systemImage: String? = nil,
         spacing: CGFloat = 6,
         defaultExpanded: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         panel(
-            id, systemImage: systemImage, spacing: spacing, defaultExpanded: defaultExpanded,
+            id, title: title, systemImage: systemImage, spacing: spacing, defaultExpanded: defaultExpanded,
             accessory: { EmptyView() }, toolbar: { EmptyView() }, content: content
         )
     }

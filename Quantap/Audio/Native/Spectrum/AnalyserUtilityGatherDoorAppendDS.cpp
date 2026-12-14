@@ -88,6 +88,40 @@ void appendShapedHop(const HopGates& gates, SpectrumPumpGatherState* state, HopB
     pushHop(build, hop);
 }
 
+void applyPassbandRebin(
+    const HopGates& gates, const HopBuild* build, double pipeRate, QuantapSpectrumGatherHop* hop) {
+    const int L = quantap_spectrum_lrebin_stride(gates.decide.multiplier);
+    const QuantapSpectrumUsagePlan nativeTap =
+        quantap_spectrum_usage_resolve(gates.decide.tapPlan.sampleRate);
+    const int samePCMMixHop =
+        gates.decide.tapPlan.live != 0 && nativeTap.live != 0 ? 1 : 0;
+    if (samePCMMixHop == 0 || L <= 1) {
+        return;
+    }
+    double mixRate = gates.decide.tapPlan.sampleRate;
+    int wantFFT = gates.decide.tapPlan.fftSize;
+    if (build->samePCMMixFrames > 0 && liveRate(build->samePCMMixRate)) {
+        mixRate = build->samePCMMixRate;
+        wantFFT = build->samePCMMixFFT;
+    } else {
+        const double candMix = gatherMixRateForStride(gates, pipeRate, L);
+        if (liveRate(candMix)) {
+            mixRate = candMix;
+            if (quantap_hal_rate_matches(gates.decide.tapPlan.sampleRate, mixRate) == 0) {
+                const QuantapSpectrumUsagePlan mp = quantap_spectrum_usage_matching_dsp(
+                    quantap_spectrum_usage_resolve(mixRate),
+                    gates.decide.dspPlan);
+                if (mp.live != 0) wantFFT = mp.fftSize;
+            }
+        }
+    }
+    if (liveRate(mixRate) && wantFFT > 0) {
+        hop->passbandRate = mixRate;
+        hop->passbandFFT = wantFFT;
+        hop->passbandStride = L;
+    }
+}
+
 void appendDSPHop(const HopGates& gates, SpectrumPumpGatherState* state, HopBuild* build) {
     if (state == nullptr || build == nullptr) {
         return;
@@ -160,35 +194,7 @@ void appendDSPHop(const HopGates& gates, SpectrumPumpGatherState* state, HopBuil
         hop.work = pushWork(quantapSpectrumGatherJobDSP);
         hop.meterFrames = meterFrames;
         hop.scratchID = quantapSpectrumGatherScratchDSP;
-        const int L = quantap_spectrum_lrebin_stride(gates.decide.multiplier);
-        const QuantapSpectrumUsagePlan nativeTap =
-            quantap_spectrum_usage_resolve(gates.decide.tapPlan.sampleRate);
-        const int samePCMMixHop =
-            gates.decide.tapPlan.live != 0 && nativeTap.live != 0 ? 1 : 0;
-        if (samePCMMixHop != 0 && L > 1) {
-            double mixRate = gates.decide.tapPlan.sampleRate;
-            int wantFFT = gates.decide.tapPlan.fftSize;
-            if (build->samePCMMixFrames > 0 && liveRate(build->samePCMMixRate)) {
-                mixRate = build->samePCMMixRate;
-                wantFFT = build->samePCMMixFFT;
-            } else {
-                const double candMix = gatherMixRateForStride(gates, dsp.sampleRate, L);
-                if (liveRate(candMix)) {
-                    mixRate = candMix;
-                    if (quantap_hal_rate_matches(gates.decide.tapPlan.sampleRate, mixRate) == 0) {
-                        const QuantapSpectrumUsagePlan mp = quantap_spectrum_usage_matching_dsp(
-                            quantap_spectrum_usage_resolve(mixRate),
-                            gates.decide.dspPlan);
-                        if (mp.live != 0) wantFFT = mp.fftSize;
-                    }
-                }
-            }
-            if (liveRate(mixRate) && wantFFT > 0) {
-                hop.passbandRate = mixRate;
-                hop.passbandFFT = wantFFT;
-                hop.passbandStride = L;
-            }
-        }
+        applyPassbandRebin(gates, build, dsp.sampleRate, &hop);
         pushHop(build, hop);
     }
     build->dspLive = state->lastDSPSeq != 0 ? 1 : 0;
@@ -223,14 +229,14 @@ void appendCompareHop(const HopGates& gates, SpectrumPumpGatherState* state, Hop
         }
         if (got.frames > 0) {
             state->lastDSPBSeq = bEnd.end;
-            pushHop(
-                build,
-                makeFFTOnlyHop(
-                    quantapSpectrumGatherJobCompare,
-                    got.frames,
-                    got.sampleRate,
-                    gates.decide.comparePlan.fftSize,
-                    quantapSpectrumGatherScratchDSPB));
+            QuantapSpectrumGatherHop hop = makeFFTOnlyHop(
+                quantapSpectrumGatherJobCompare,
+                got.frames,
+                got.sampleRate,
+                gates.decide.comparePlan.fftSize,
+                quantapSpectrumGatherScratchDSPB);
+            applyPassbandRebin(gates, build, got.sampleRate, &hop);
+            pushHop(build, hop);
         }
     }
     build->abLive = state->lastDSPBSeq != 0 ? 1 : 0;

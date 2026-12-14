@@ -1,4 +1,6 @@
 #include "UPnPDMRRendererInternal.hpp"
+
+#include "TextOps.hpp"
 #include <memory>
 #include "FixedText.hpp"
 #include "SerialQueueDispatch.hpp"
@@ -85,8 +87,7 @@ bool splitURI(const std::string& uri, URIParts* out) {
     if (pathEnd == std::string::npos) pathEnd = uri.size();
     const std::string rawPath = uri.substr(authEnd, pathEnd - authEnd);
     out->path = percentDecode(rawPath);
-    out->encodedLower = rawPath;
-    for (char& c : out->encodedLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    out->encodedLower = quantap::textOps::lower(rawPath);
     return true;
 }
 
@@ -278,15 +279,17 @@ void appendCarryBytes(void* ctx, const void* bytes, int length) {
 /// Frame-align into the play ring. A TCP read can end mid-frame; only the
 /// sub-frame tail is carried so the ring stride never shifts.
 void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t generation) {
+    uint8_t bridge[64];
+    size_t bridgeLen = 0;
     std::vector<uint8_t> aligned;
     const uint8_t* emitPtr = nullptr;
     size_t emitLen = 0;
     {
         std::lock_guard<std::mutex> guard(r->lock);
         if (generation != r->generation) return;
-        const int bpf = std::max(r->bytesPerFrame, 1);
+        const size_t bpf = static_cast<size_t>(std::max(r->bytesPerFrame, 1));
         if (r->carry.empty()) {
-            const size_t whole = (len / static_cast<size_t>(bpf)) * static_cast<size_t>(bpf);
+            const size_t whole = (len / bpf) * bpf;
             const size_t tail = len - whole;
             if (tail > 0) {
                 r->carry.assign(data + whole, data + len);
@@ -295,14 +298,37 @@ void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t 
             r->publishedBytes.store(r->bytesReceived, std::memory_order_release);
             emitPtr = data;
             emitLen = whole;
+        } else if (bpf <= sizeof(bridge) && r->carry.size() < bpf) {
+            const size_t carryLen = r->carry.size();
+            const size_t need = bpf - carryLen;
+            if (len < need) {
+                r->carry.insert(r->carry.end(), data, data + len);
+                return;
+            }
+            std::memcpy(bridge, r->carry.data(), carryLen);
+            std::memcpy(bridge + carryLen, data, need);
+            bridgeLen = bpf;
+            const uint8_t* rest = data + need;
+            const size_t restLen = len - need;
+            const size_t whole = (restLen / bpf) * bpf;
+            const size_t tail = restLen - whole;
+            if (tail > 0) {
+                r->carry.assign(rest + whole, rest + restLen);
+            } else {
+                r->carry.clear();
+            }
+            r->bytesReceived += static_cast<int64_t>(bpf + whole);
+            r->publishedBytes.store(r->bytesReceived, std::memory_order_release);
+            emitPtr = rest;
+            emitLen = whole;
         } else {
-            const size_t cap = std::max(r->carry.size(), static_cast<size_t>(bpf));
+            const size_t cap = std::max(r->carry.size(), bpf);
             if (r->carryScratch.size() < cap) r->carryScratch.resize(cap, 0);
             std::memcpy(r->carryScratch.data(), r->carry.data(), r->carry.size());
             int carryLen = static_cast<int>(r->carry.size());
-            aligned.reserve(len + static_cast<size_t>(bpf));
+            aligned.reserve(len + bpf);
             const int written = quantap_http_pcm_frame_carry_write(
-                data, static_cast<int>(len), bpf, r->carryScratch.data(), &carryLen, static_cast<int>(cap), appendCarryBytes, &aligned);
+                data, static_cast<int>(len), static_cast<int>(bpf), r->carryScratch.data(), &carryLen, static_cast<int>(cap), appendCarryBytes, &aligned);
             if (r->carry.capacity() < cap) r->carry.reserve(cap);
             r->carry.assign(r->carryScratch.begin(), r->carryScratch.begin() + std::max(carryLen, 0));
             r->bytesReceived += std::max(written, 0);
@@ -310,6 +336,12 @@ void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t 
             emitPtr = aligned.data();
             emitLen = aligned.size();
         }
+    }
+    if (bridgeLen > 0) {
+        QuantapDMREvent ev{};
+        ev.bytes = bridge;
+        ev.len = static_cast<int32_t>(bridgeLen);
+        quantap_dmr::emit(r, quantapDMREventWrite, ev);
     }
     if (emitLen > 0 && emitPtr != nullptr) {
         QuantapDMREvent ev{};

@@ -17,6 +17,7 @@ final class OPRACatalogStore: Identifiable {
     @ObservationIgnored private let networkFetch: OPRACatalogNetworkFetch
     @ObservationIgnored private var indexKey = ""
     @ObservationIgnored private var indexedHeadphones: [OPRACatalog.IndexedHeadphone] = []
+    @ObservationIgnored private var eqsByProductID: [String: [OPRACatalog.EQProfile]] = [:]
     @ObservationIgnored private var lastSearchKey = ""
     @ObservationIgnored private var lastSearchRows: [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] = []
 
@@ -169,17 +170,24 @@ final class OPRACatalogStore: Identifiable {
     }
 
     func eqs(forProductID id: String) -> [OPRACatalog.EQProfile] {
-        (snapshot?.eqs.filter { $0.productID == id } ?? []).sorted { lhs, rhs in
-            let authors = lhs.author.localizedStandardCompare(rhs.author)
-            if authors != .orderedSame { return authors == .orderedAscending }
-            return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
-        }
+        guard let snap = snapshot else { return [] }
+        _ = indexedRows(snap)
+        return eqsByProductID[id] ?? []
     }
 
     private func indexedRows(_ snap: OPRACatalog.Snapshot) -> [OPRACatalog.IndexedHeadphone] {
-        let key = "\(snap.fetchedAt.timeIntervalSinceReferenceDate)|\(snap.vendors.count)|\(snap.products.count)"
+        let key = "\(snap.fetchedAt.timeIntervalSinceReferenceDate)|\(snap.vendors.count)|\(snap.products.count)|\(snap.eqs.count)"
         if key == indexKey { return indexedHeadphones }
         indexedHeadphones = OPRACatalog.buildSearchIndex(snap)
+        var grouped = Dictionary(grouping: snap.eqs, by: \.productID)
+        for (productID, list) in grouped {
+            grouped[productID] = list.sorted { lhs, rhs in
+                let authors = lhs.author.localizedStandardCompare(rhs.author)
+                if authors != .orderedSame { return authors == .orderedAscending }
+                return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
+            }
+        }
+        eqsByProductID = grouped
         indexKey = key; lastSearchKey = ""; lastSearchRows = []
         return indexedHeadphones
     }

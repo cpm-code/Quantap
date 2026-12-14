@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Synchronization
 
 // Quantap's own UPnP MediaRenderer on this Mac; SOAP control and the stream pull run in C++ `UPnPDMRRenderer`.
 
@@ -8,9 +9,23 @@ private func setSourceToSinkEgressAccepting(_ on: Bool) {
 }
 
 final nonisolated class LocalMediaRenderer: @unchecked Sendable {
+    private struct LoopbackURLCache: Sendable {
+        var port: UInt16 = 0
+        var location: URL?
+        var controlURL: URL?
+        var connectionManagerURL: URL?
+    }
+
+    private struct CachedURIState: Sendable {
+        var generation: UInt64 = 0
+        var value: String?
+    }
+
     let http = TinyHTTPServer(label: "com.quantap.http.renderer")
     let playRing = PCMRingBuffer(capacitySeconds: 1.0, format: .fallback)
     private let callbackToken: UInt
+    private let loopbackCache = Mutex(LoopbackURLCache())
+    private let cachedURI = Mutex(CachedURIState())
     private(set) var raw: OpaquePointer!
 
     var outputDeviceID: AudioDeviceID {
@@ -54,43 +69,75 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
     }
 
     var hopURI: String {
-        QuantapCString.fill(1_024) { quantap_dmr_renderer_uri(raw, $0, $1) }
+        let (gen, cached) = cachedURI.withLock { ($0.generation, $0.value) }
+        if let cached {
+            return cached
+        }
+        let uri = QuantapCString.fill(1_024) { quantap_dmr_renderer_uri(raw, $0, $1) }
+        cachedURI.withLock { state in
+            if state.generation == gen {
+                state.value = uri
+            }
+        }
+        return uri
     }
 
     var device: DLNARenderer? {
-        guard let location, let controlURL else { return nil }
+        let urls = cachedLoopbackURLs()
+        guard let location = urls.location, let controlURL = urls.controlURL else { return nil }
         return DLNARenderer(
             name: UPnPIdentity.rendererName,
             location: location,
             controlURL: controlURL,
-            connectionManagerURL: connectionManagerURL,
+            connectionManagerURL: urls.connectionManagerURL,
             kind: .localRenderer
         )
     }
 
     var location: URL? {
-        loopback("description.xml")
+        cachedLoopbackURLs().location
     }
 
     var lanLocation: URL? {
-        http.port != 0 ? URL(string: "http://\(LANAddress.ipv4()):\(http.port)/description.xml") : nil
+        let currentPort = http.port
+        return currentPort != 0 ? URL(string: "http://\(LANAddress.ipv4()):\(currentPort)/description.xml") : nil
     }
 
     var controlURL: URL? {
-        loopback("AVTransport/control")
+        cachedLoopbackURLs().controlURL
     }
 
     var connectionManagerURL: URL? {
-        loopback("ConnectionManager/control")
+        cachedLoopbackURLs().connectionManagerURL
     }
 
-    private func loopback(_ path: String) -> URL? {
-        http.port != 0 ? URL(string: "http://127.0.0.1:\(http.port)/\(path)") : nil
+    private func cachedLoopbackURLs() -> LoopbackURLCache {
+        let port = http.port
+        return loopbackCache.withLock { cache in
+            if cache.port == port {
+                return cache
+            }
+            if port == 0 {
+                cache = LoopbackURLCache()
+            } else {
+                cache = LoopbackURLCache(
+                    port: port,
+                    location: URL(string: "http://127.0.0.1:\(port)/description.xml"),
+                    controlURL: URL(string: "http://127.0.0.1:\(port)/AVTransport/control"),
+                    connectionManagerURL: URL(string: "http://127.0.0.1:\(port)/ConnectionManager/control")
+                )
+            }
+            return cache
+        }
     }
 
     /// Drop an outstanding HTTP GET without touching DAC exclusive or IO.
     func cancelPull() {
         quantap_dmr_renderer_halt(raw)
+        cachedURI.withLock {
+            $0.generation &+= 1
+            $0.value = nil
+        }
     }
 
     func transport(blocking: Bool) -> DMRTransportState {
@@ -120,15 +167,21 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
 
     func handle(_ request: HTTPRequest, _ connection: HTTPTCPConnection) {
         let lan = LANAddress.ipv4(), base = "http://\(lan):\(http.port)/", body = request.body
-        request.path.withCString { path in request.action.soap.withCString { soap in lan.withCString { lanC in base.withCString { baseC in
-            UPnPIdentity.rendererUUID.withCString { uuid in body.withUnsafeBytes { bytes in
-                quantap_dmr_renderer_handle(
-                    raw, request.method.kind, path, soap,
-                    bytes.bindMemory(to: UInt8.self).baseAddress, Int32(body.count),
-                    lanC, baseC, uuid, connection.rawHandle
-                )
-            } }
-        } } } }
+        QuantapCString.withCStrings(request.path, request.action.soap, lan, base) { path, soap, lanC, baseC in
+            UPnPIdentity.rendererUUID.withCString { uuid in
+                body.withUnsafeBytes { bytes in
+                    quantap_dmr_renderer_handle(
+                        raw, request.method.kind, path, soap,
+                        bytes.bindMemory(to: UInt8.self).baseAddress, Int32(body.count),
+                        lanC, baseC, uuid, connection.rawHandle
+                    )
+                }
+            }
+        }
+        cachedURI.withLock {
+            $0.generation &+= 1
+            $0.value = nil
+        }
     }
 
     func startSink(format: StreamFormat) {

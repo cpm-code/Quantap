@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-private struct OrchSlot<T: Equatable> {
+struct OrchSlot<T: Equatable> {
     var last: T?
 
     mutating func observe(_ current: T, _ readRev: () -> UInt64) -> T {
@@ -10,8 +10,8 @@ private struct OrchSlot<T: Equatable> {
         return current
     }
 
-    mutating func note(previous: T, current: T, _ bump: () -> Void) {
-        let changed = last.map { $0 != current } ?? (previous != current)
+    mutating func note(current: T, readPrevious: () -> T, _ bump: () -> Void) {
+        let changed = last.map { $0 != current } ?? (readPrevious() != current)
         last = current
         if changed { bump() }
     }
@@ -42,124 +42,53 @@ final class SessionOrchestrationChrome {
     var aliveWindows: Int32 = 0
     var identityTrusted: Int32 = 0
 
-    @ObservationIgnored private var holdCause = OrchSlot<LocalDACHoldCause>()
-    @ObservationIgnored private var reclockPhase = OrchSlot<ReclockPhase>()
-    @ObservationIgnored private var sessionPhase = OrchSlot<SessionPhase>()
-    @ObservationIgnored private var sourceRateOrigin = OrchSlot<CaptureChrome.RateOrigin?>()
-    @ObservationIgnored private var gridHuntState = OrchSlot<GridSessionPhase>()
-    @ObservationIgnored private var gridLockedHz = OrchSlot<Double>()
-    @ObservationIgnored private var gridProveState = OrchSlot<Int32>()
-    @ObservationIgnored private var gridProveKind = OrchSlot<Int32>()
+    @ObservationIgnored var holdCause = OrchSlot<LocalDACHoldCause>()
+    @ObservationIgnored var reclockPhase = OrchSlot<ReclockPhase>()
+    @ObservationIgnored var sessionPhase = OrchSlot<SessionPhase>()
+    @ObservationIgnored var sourceRateOrigin = OrchSlot<CaptureChrome.RateOrigin?>()
+    @ObservationIgnored var gridHuntState = OrchSlot<GridSessionPhase>()
+    @ObservationIgnored var gridLockedHz = OrchSlot<Double>()
+    @ObservationIgnored var gridProveState = OrchSlot<Int32>()
+    @ObservationIgnored var gridProveKind = OrchSlot<Int32>()
 
-    func observeHoldCause(_ v: LocalDACHoldCause) -> LocalDACHoldCause {
-        holdCause.observe(v) { holdCauseRev }
+    func observe<T: Equatable>(
+        _ current: T,
+        slot: ReferenceWritableKeyPath<SessionOrchestrationChrome, OrchSlot<T>>,
+        rev: KeyPath<SessionOrchestrationChrome, UInt64>
+    ) -> T {
+        self[keyPath: slot].observe(current) { self[keyPath: rev] }
     }
 
-    func noteHoldCause(previous: LocalDACHoldCause, current: LocalDACHoldCause) {
-        holdCause.note(previous: previous, current: current) { holdCauseRev &+= 1 }
+    func note<T: Equatable>(
+        current: T,
+        slot: ReferenceWritableKeyPath<SessionOrchestrationChrome, OrchSlot<T>>,
+        rev: ReferenceWritableKeyPath<SessionOrchestrationChrome, UInt64>,
+        previous: @autoclosure () -> T
+    ) {
+        self[keyPath: slot].note(current: current, readPrevious: previous) { self[keyPath: rev] &+= 1 }
     }
 
-    func syncHoldCause(_ v: LocalDACHoldCause) {
-        holdCause.sync(v) { holdCauseRev &+= 1 }
-    }
-
-    func observeReclockPhase(_ v: ReclockPhase) -> ReclockPhase {
-        reclockPhase.observe(v) { reclockPhaseRev }
-    }
-
-    func noteReclockPhase(previous: ReclockPhase, current: ReclockPhase) {
-        reclockPhase.note(previous: previous, current: current) { reclockPhaseRev &+= 1 }
-    }
-
-    func syncReclockPhase(_ v: ReclockPhase) {
-        reclockPhase.sync(v) { reclockPhaseRev &+= 1 }
-    }
-
-    func observeSessionPhase(_ v: SessionPhase) -> SessionPhase {
-        sessionPhase.observe(v) { sessionPhaseRev }
-    }
-
-    func noteSessionPhase(previous: SessionPhase, current: SessionPhase) {
-        sessionPhase.note(previous: previous, current: current) { sessionPhaseRev &+= 1 }
-    }
-
-    func syncSessionPhase(_ v: SessionPhase) {
-        sessionPhase.sync(v) { sessionPhaseRev &+= 1 }
-    }
-
-    func observeSourceRateOrigin(_ v: CaptureChrome.RateOrigin?) -> CaptureChrome.RateOrigin? {
-        sourceRateOrigin.observe(v) { sourceRateOriginRev }
-    }
-
-    func noteSourceRateOrigin(previous: CaptureChrome.RateOrigin?, current: CaptureChrome.RateOrigin?) {
-        sourceRateOrigin.note(previous: previous, current: current) { sourceRateOriginRev &+= 1 }
-    }
-
-    func syncSourceRateOrigin(_ v: CaptureChrome.RateOrigin?) {
-        sourceRateOrigin.sync(v) { sourceRateOriginRev &+= 1 }
-    }
-
-    func observeGridHuntState(_ v: GridSessionPhase) -> GridSessionPhase {
-        gridHuntState.observe(v) { gridHuntStateRev }
-    }
-
-    func noteGridHuntState(previous: GridSessionPhase, current: GridSessionPhase) {
-        gridHuntState.note(previous: previous, current: current) { gridHuntStateRev &+= 1 }
-    }
-
-    func syncGridHuntState(_ v: GridSessionPhase) {
-        gridHuntState.sync(v) { gridHuntStateRev &+= 1 }
-    }
-
-    func observeGridLockedHz(_ v: Double) -> Double {
-        gridLockedHz.observe(v) { gridLockedHzRev }
-    }
-
-    func noteGridLockedHz(previous: Double, current: Double) {
-        gridLockedHz.note(previous: previous, current: current) { gridLockedHzRev &+= 1 }
-    }
-
-    func syncGridLockedHz(_ v: Double) {
-        gridLockedHz.sync(v) { gridLockedHzRev &+= 1 }
-    }
-
-    func observeGridProveState(_ v: Int32) -> Int32 {
-        gridProveState.observe(v) { gridProveStateRev }
-    }
-
-    func noteGridProveState(previous: Int32, current: Int32) {
-        gridProveState.note(previous: previous, current: current) { gridProveStateRev &+= 1 }
-    }
-
-    func syncGridProveState(_ v: Int32) {
-        gridProveState.sync(v) { gridProveStateRev &+= 1 }
-    }
-
-    func observeGridProveKind(_ v: Int32) -> Int32 {
-        gridProveKind.observe(v) { gridProveKindRev }
-    }
-
-    func noteGridProveKind(previous: Int32, current: Int32) {
-        gridProveKind.note(previous: previous, current: current) { gridProveKindRev &+= 1 }
-    }
-
-    func syncGridProveKind(_ v: Int32) {
-        gridProveKind.sync(v) { gridProveKindRev &+= 1 }
+    func sync<T: Equatable>(
+        _ current: T,
+        slot: ReferenceWritableKeyPath<SessionOrchestrationChrome, OrchSlot<T>>,
+        rev: ReferenceWritableKeyPath<SessionOrchestrationChrome, UInt64>
+    ) {
+        self[keyPath: slot].sync(current) { self[keyPath: rev] &+= 1 }
     }
 
     func syncExecutionSnapshot(_ snap: QuantapSessionExecutionSnapshot) {
         if snap.hasOrchestration != 0 {
-            syncHoldCause(LocalDACHoldCause(cCode: snap.holdCause))
-            syncReclockPhase(ReclockPhase(gateCode: snap.reclockPhase))
-            syncSessionPhase(policyFromCode(snap.sessionPhase, unknown: .idle))
+            sync(LocalDACHoldCause(cCode: snap.holdCause), slot: \.holdCause, rev: \.holdCauseRev)
+            sync(ReclockPhase(gateCode: snap.reclockPhase), slot: \.reclockPhase, rev: \.reclockPhaseRev)
+            sync(policyFromCode(snap.sessionPhase, unknown: .idle), slot: \.sessionPhase, rev: \.sessionPhaseRev)
             let origin: CaptureChrome.RateOrigin? = snap.hasSourceRateOrigin != 0
                 ? policyFromCode(snap.sourceRateOrigin, unknown: .discovered)
                 : nil
-            syncSourceRateOrigin(origin)
-            syncGridHuntState(policyFromCode(snap.huntPhase, unknown: .idle))
-            syncGridLockedHz(snap.lockedHz)
-            syncGridProveState(snap.proveState)
-            syncGridProveKind(snap.proveKind)
+            sync(origin, slot: \.sourceRateOrigin, rev: \.sourceRateOriginRev)
+            sync(policyFromCode(snap.huntPhase, unknown: .idle), slot: \.gridHuntState, rev: \.gridHuntStateRev)
+            sync(snap.lockedHz, slot: \.gridLockedHz, rev: \.gridLockedHzRev)
+            sync(snap.proveState, slot: \.gridProveState, rev: \.gridProveStateRev)
+            sync(snap.proveKind, slot: \.gridProveKind, rev: \.gridProveKindRev)
         }
         if snap.hasDecisionMetrics != 0 || snap.candidateHz != 0 || snap.aliveWindows != 0 {
             if candidateHz != snap.candidateHz { candidateHz = snap.candidateHz }
@@ -225,60 +154,54 @@ extension StreamSession {
     }
 
     var mixLocalDACHoldCause: LocalDACHoldCause {
-        get { orchestrationChrome.observeHoldCause(StreamSession.readOrchHoldCause()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchHoldCause(), slot: \.holdCause, rev: \.holdCauseRev) }
         set {
-            let previous = StreamSession.readOrchHoldCause()
+            orchestrationChrome.note(current: newValue, slot: \.holdCause, rev: \.holdCauseRev, previous: StreamSession.readOrchHoldCause())
             StreamSession.writeOrchHoldCause(newValue)
-            orchestrationChrome.noteHoldCause(previous: previous, current: newValue)
         }
     }
 
     var reclockPhase: ReclockPhase {
-        get { orchestrationChrome.observeReclockPhase(StreamSession.readOrchReclockPhase()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchReclockPhase(), slot: \.reclockPhase, rev: \.reclockPhaseRev) }
         set {
-            let previous = StreamSession.readOrchReclockPhase()
+            orchestrationChrome.note(current: newValue, slot: \.reclockPhase, rev: \.reclockPhaseRev, previous: StreamSession.readOrchReclockPhase())
             StreamSession.writeOrchReclockPhase(newValue)
-            orchestrationChrome.noteReclockPhase(previous: previous, current: newValue)
         }
     }
 
     var phase: SessionPhase {
-        get { orchestrationChrome.observeSessionPhase(StreamSession.readOrchSessionPhase()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchSessionPhase(), slot: \.sessionPhase, rev: \.sessionPhaseRev) }
         set {
-            let previous = StreamSession.readOrchSessionPhase()
+            orchestrationChrome.note(current: newValue, slot: \.sessionPhase, rev: \.sessionPhaseRev, previous: StreamSession.readOrchSessionPhase())
             StreamSession.writeOrchSessionPhase(newValue)
-            orchestrationChrome.noteSessionPhase(previous: previous, current: newValue)
         }
     }
 
     var sourceRateOrigin: CaptureChrome.RateOrigin? {
-        get { orchestrationChrome.observeSourceRateOrigin(StreamSession.readOrchSourceRateOrigin()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchSourceRateOrigin(), slot: \.sourceRateOrigin, rev: \.sourceRateOriginRev) }
         set {
-            let previous = StreamSession.readOrchSourceRateOrigin()
+            orchestrationChrome.note(current: newValue, slot: \.sourceRateOrigin, rev: \.sourceRateOriginRev, previous: StreamSession.readOrchSourceRateOrigin())
             if let origin = newValue {
                 StreamSession.writeOrchSourceRateOriginPresent(origin)
             } else {
                 StreamSession.clearOrchSourceRateOrigin()
             }
-            orchestrationChrome.noteSourceRateOrigin(previous: previous, current: newValue)
         }
     }
 
     var gridProveState: Int32 {
-        get { orchestrationChrome.observeGridProveState(StreamSession.readOrchProveState()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchProveState(), slot: \.gridProveState, rev: \.gridProveStateRev) }
         set {
-            let previous = StreamSession.readOrchProveState()
+            orchestrationChrome.note(current: newValue, slot: \.gridProveState, rev: \.gridProveStateRev, previous: StreamSession.readOrchProveState())
             StreamSession.writeOrchProveState(newValue)
-            orchestrationChrome.noteGridProveState(previous: previous, current: newValue)
         }
     }
 
     var gridProveKind: Int32 {
-        get { orchestrationChrome.observeGridProveKind(StreamSession.readOrchProveKind()) }
+        get { orchestrationChrome.observe(StreamSession.readOrchProveKind(), slot: \.gridProveKind, rev: \.gridProveKindRev) }
         set {
-            let previous = StreamSession.readOrchProveKind()
+            orchestrationChrome.note(current: newValue, slot: \.gridProveKind, rev: \.gridProveKindRev, previous: StreamSession.readOrchProveKind())
             StreamSession.writeOrchProveKind(newValue)
-            orchestrationChrome.noteGridProveKind(previous: previous, current: newValue)
         }
     }
 

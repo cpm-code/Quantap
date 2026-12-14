@@ -46,11 +46,11 @@ extension StageStatusView {
             outHelp: "Same PCM as the previous stage. Same rate — no SRC.",
             outID: .httpOutOut,
             rows: [
-                ("GET", httpOutGetRow),
-                ("TX", session.lan.streamURL == nil ? "—" : session.httpTxRateLabel),
-                ("Caps", session.dsp.remoteCapsSummary),
-                ("MIME", session.httpContentType),
-                ("Path", session.output.httpSinkIdle ? session.output.httpSinkIdleReason : httpGetPath),
+                StageCardRow("GET", httpOutGetRow),
+                StageCardRow("TX", live: { session.lan.streamURL == nil ? "—" : session.httpTxRateLabel }),
+                StageCardRow("Caps", session.dsp.remoteCapsSummary),
+                StageCardRow("MIME", session.httpContentType),
+                StageCardRow("Path", session.output.httpSinkIdle ? session.output.httpSinkIdleReason : httpGetPath),
             ],
             meterKind: .httpTx
         )
@@ -75,10 +75,10 @@ extension StageStatusView {
             outHelp: "Same PCM as the previous stage. Same rate — no SRC.",
             outID: .httpInOut,
             rows: [
-                ("SOAP", session.lan.dmrState.chromeSOAPRow()),
-                ("RX", session.httpRxRateLabel),
-                ("Renderer", session.lan.selectedRenderer?.name ?? "None selected"),
-                ("URI", httpInURIRow),
+                StageCardRow("SOAP", session.lan.dmrState.chromeSOAPRow()),
+                StageCardRow("RX", live: { session.httpRxRateLabel }),
+                StageCardRow("Renderer", session.lan.selectedRenderer?.name ?? "None selected"),
+                StageCardRow("URI", httpInURIRow),
             ],
             meterKind: .httpRx
         )
@@ -93,7 +93,7 @@ extension StageStatusView {
         inID: HopLaneID,
         outHelp: String,
         outID: HopLaneID,
-        rows: [(String, String)],
+        rows: [StageCardRow],
         meterKind: LiveMeterHop
     ) -> some View {
         StageCard(
@@ -110,7 +110,7 @@ extension StageStatusView {
                     showRate: false
                 ),
             ],
-            rows: rows,
+            liveRows: rows,
             extraBadge: nil,
             extraBadgeColor: .blue,
             extraBadgeHelp: nil,
@@ -175,11 +175,11 @@ extension StageStatusView {
                         + " Read back from the DAC\(session.devices.dacPhysicalAlignedHigh ? ", aligned high" : "")."
                 ),
             ],
-            rows: [
-                ("Device", session.devices.monitorOutputName),
-                ("Caps", session.dsp.dacCapsSummary),
-                ("Volume", session.volume.dacVolumeRow),
-            ] + session.devices.dacCardRows,
+            liveRows: [
+                StageCardRow("Device", session.devices.monitorOutputName),
+                StageCardRow("Caps", session.dsp.dacCapsSummary),
+                StageCardRow("Volume", live: { session.volume.dacVolumeRow }),
+            ] + session.devices.dacCardRows.map { StageCardRow($0.0, $0.1) },
             rowHelps: [
                 "Caps": session.dsp.dacCapsHelp,
                 "Volume": VolumeRowChrome.rowHelp(base: volumeHelp, note: peq.note),
@@ -196,11 +196,9 @@ extension StageStatusView {
             extraBadgeHelp: session.volume.dacClientBadgeHelp,
             accessory: session.allowedDACPhysicalBits.isEmpty
                 ? nil
-                : AnyView(
-                    VStack(alignment: .leading, spacing: 4) {
-                        dacPhysicalBitsPicker
-                    }
-                ),
+                : VStack(alignment: .leading, spacing: 4) {
+                    dacPhysicalBitsPicker
+                },
             meter: stageMeter(.dac),
             metersOn: session.hopCards.isStageMeterEnabled(.dac),
             onToggleMeters: { session.hopCards.toggleStageMeter(.dac) },
@@ -218,9 +216,9 @@ extension StageStatusView {
     }
 
     var httpOutGetRow: String {
-        if let missing = httpOutMissingRemoteLabel { return missing }
-        if session.output.httpSinkIdle { return "Idle" }
-        if session.lan.streamURL == nil { return "Down" }
+        if httpOutMissingRemoteLabel != nil || session.output.httpSinkIdle || session.lan.streamURL == nil {
+            return "—"
+        }
         if !session.outputRouter.usesHTTPOut { return "No GET" }
         return "\(session.telemetry.httpClientCount) client\(session.telemetry.httpClientCount == 1 ? "" : "s")"
     }

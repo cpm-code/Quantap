@@ -3,28 +3,37 @@ import Testing
 
 @MainActor
 struct MusicCardChromeHopOverflowTests {
-    @Test func dashboardMinWidthHidesHTTPKeepsDSP() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .httpTx, .httpRx, .dac]
-        let hide = HopCardOverflow.hideMask(totalWidth: 800, present: present, userCollapsed: [], musicHugWidth: 260)
-        #expect(hide == [.httpTx, .httpRx, .dsp, .tap])
+    struct HideMaskCase: Sendable {
+        let totalWidth: CGFloat
+        let present: Set<HopCardSlot>
+        let userCollapsed: Set<HopCardSlot>
+        let expected: Set<HopCardSlot>
     }
 
-    @Test func wideRowHidesNothing() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .httpTx, .httpRx, .dac]
-        let hide = HopCardOverflow.hideMask(totalWidth: 1_520, present: present, userCollapsed: [], musicHugWidth: 260)
-        #expect(hide.isEmpty)
-    }
+    private nonisolated static let allHops: Set<HopCardSlot> = [.music, .tap, .dsp, .httpTx, .httpRx, .dac]
+    private nonisolated static let dacOnlyHops: Set<HopCardSlot> = [.music, .tap, .dsp, .dac]
 
-    @Test func userCollapsedBitsAreNotReported() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .httpTx, .httpRx, .dac]
-        let hide = HopCardOverflow.hideMask(totalWidth: 800, present: present, userCollapsed: [.httpTx, .httpRx], musicHugWidth: 260)
-        #expect(hide == [.dsp, .tap])
-        #expect(hide.isDisjoint(with: [.httpTx, .httpRx]))
-    }
+    private nonisolated static let hideMaskCases: [HideMaskCase] = [
+        HideMaskCase(totalWidth: 800, present: allHops, userCollapsed: [], expected: [.httpTx, .httpRx, .dsp, .tap]),
+        HideMaskCase(totalWidth: 1_520, present: allHops, userCollapsed: [], expected: []),
+        HideMaskCase(totalWidth: 800, present: allHops, userCollapsed: [.httpTx, .httpRx], expected: [.dsp, .tap]),
+        HideMaskCase(totalWidth: 0, present: [.music, .tap, .dsp], userCollapsed: [], expected: []),
+        HideMaskCase(totalWidth: 640, present: allHops, userCollapsed: [], expected: [.httpTx, .httpRx, .dsp, .tap, .dac]),
+        HideMaskCase(totalWidth: 880, present: dacOnlyHops, userCollapsed: [], expected: [.dsp]),
+        HideMaskCase(totalWidth: 760, present: dacOnlyHops, userCollapsed: [], expected: [.dsp, .tap]),
+        HideMaskCase(totalWidth: 640, present: dacOnlyHops, userCollapsed: [], expected: [.dsp, .tap]),
+    ]
 
-    @Test func zeroWidthHidesNothing() {
-        let hide = HopCardOverflow.hideMask(totalWidth: 0, present: [.music, .tap, .dsp], userCollapsed: [], musicHugWidth: 260)
-        #expect(hide.isEmpty)
+    @Test(arguments: hideMaskCases)
+    func hideMaskMatchesWidthAndCollapsedRules(_ c: HideMaskCase) {
+        let hide = HopCardOverflow.hideMask(
+            totalWidth: c.totalWidth,
+            present: c.present,
+            userCollapsed: c.userCollapsed,
+            musicHugWidth: 260
+        )
+        #expect(hide == c.expected)
+        #expect(hide.isDisjoint(with: c.userCollapsed))
     }
 
     @Test func toggleDoesNotPersistOverflowHide() {
@@ -33,23 +42,5 @@ struct MusicCardChromeHopOverflowTests {
         session.hopCards.toggleHopCardCollapsed(.httpRx)
         #expect(!(session.hopCards.collapsedHopCards.contains(.httpRx)))
         #expect(session.hopCards.isHopCardLayoutCollapsed(.httpRx))
-    }
-
-    @Test func narrowerRowHidesHTTPAndDSPKeepsTapAndDAC() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .httpTx, .httpRx, .dac]
-        let hide = HopCardOverflow.hideMask(totalWidth: 640, present: present, userCollapsed: [], musicHugWidth: 260)
-        #expect(hide == [.httpTx, .httpRx, .dsp, .tap, .dac])
-    }
-
-    @Test func dashboardInnerWidthHidesDSPKeepsSourceAndDAC() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .dac]
-        #expect(HopCardOverflow.hideMask(totalWidth: 880, present: present, userCollapsed: [], musicHugWidth: 260) == [.dsp])
-        #expect(HopCardOverflow.hideMask(totalWidth: 760, present: present, userCollapsed: [], musicHugWidth: 260) == [.dsp, .tap])
-    }
-
-    @Test func hiddenDSPLeavesRowSoSourceFitsAt640() {
-        let present: Set<HopCardSlot> = [.music, .tap, .dsp, .dac]
-        let hide = HopCardOverflow.hideMask(totalWidth: 640, present: present, userCollapsed: [], musicHugWidth: 260)
-        #expect(hide == [.dsp, .tap])
     }
 }

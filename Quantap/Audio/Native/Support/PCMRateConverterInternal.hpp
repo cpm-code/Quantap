@@ -268,10 +268,10 @@ inline double ditherSample(uint32_t* state, double* prev) {
 
 inline std::shared_ptr<const QuantapSRCTable> cachedIRKernelTable(double inRate, double outRate) {
     constexpr size_t kMaxCachedIRTables = 8;
-    static std::mutex sLock;
+    static quantap::support::UnfairLock sLock;
     static std::vector<std::shared_ptr<const QuantapSRCTable>> sCache;
     {
-        std::lock_guard<std::mutex> guard(sLock);
+        quantap::support::UnfairLockGuard guard(sLock);
         for (size_t i = 0; i < sCache.size(); ++i) {
             if (quantap_src_table_kernel_matches(sCache[i].get(), inRate, outRate) != 0) {
                 auto hit = sCache[i];
@@ -286,15 +286,19 @@ inline std::shared_ptr<const QuantapSRCTable> cachedIRKernelTable(double inRate,
     std::shared_ptr<const QuantapSRCTable> built(
         quantap_src_kernel_table_create(inRate, outRate),
         [](const QuantapSRCTable* t) { auto owned = std::unique_ptr<const QuantapSRCTable>(t); });
-    std::lock_guard<std::mutex> guard(sLock);
-    for (const auto& entry : sCache) {
-        if (quantap_src_table_kernel_matches(entry.get(), inRate, outRate) != 0) {
-            return entry;
+    std::shared_ptr<const QuantapSRCTable> evicted;
+    {
+        quantap::support::UnfairLockGuard guard(sLock);
+        for (const auto& entry : sCache) {
+            if (quantap_src_table_kernel_matches(entry.get(), inRate, outRate) != 0) {
+                return entry;
+            }
         }
+        if (sCache.size() >= kMaxCachedIRTables) {
+            evicted = std::move(sCache.front());
+            sCache.erase(sCache.begin());
+        }
+        sCache.push_back(built);
     }
-    if (sCache.size() >= kMaxCachedIRTables) {
-        sCache.erase(sCache.begin());
-    }
-    sCache.push_back(built);
     return built;
 }

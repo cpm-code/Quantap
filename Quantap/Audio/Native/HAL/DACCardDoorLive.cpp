@@ -237,7 +237,7 @@ int quantap_dac_card_copy(AudioObjectID device, const char* uid, QuantapDACCardL
     static int cachedHaveRates = 0;
     static double cachedNominalHz = 0;
     static double cachedActualHz = 0;
-    static int lastPushedMs = -1;
+    static uint64_t lastHistoryNs = 0;
     const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     double nominalHz = 0;
     double actualHz = 0;
@@ -266,14 +266,16 @@ int quantap_dac_card_copy(AudioObjectID device, const char* uid, QuantapDACCardL
         copyCStr(cachedUID, resolved);
         inspectUSB(device, resolved, &cachedClass, &cachedSync);
         haveCache = 1;
-        lastPushedMs = -1;
+        lastHistoryNs = 0;
     }
     if (haveBuffer) {
-        const int ms = static_cast<int>(std::llround(availSeconds * 1000.0));
-        if (quantap_dac_card_history_may_push(ms, lastPushedMs) != 0) {
+        if (quantap_dac_card_history_may_push(nowNs, lastHistoryNs) != 0) {
             quantap_dac_card_history_push(&history, availSeconds);
-            lastPushedMs = ms;
+            lastHistoryNs = nowNs;
         }
+    } else if (history.count > 0) {
+        quantap_dac_card_history_clear(&history);
+        lastHistoryNs = 0;
     }
     quantap_dac_card_format(
         cachedClass,

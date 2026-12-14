@@ -23,7 +23,7 @@ void runInverse(const InvJob& job) {
     vDSP_fft_zripD(job.setup, &spec, 1, job.log2n, kFFTDirection_Inverse);
 }
 
-quantapOverlap::Feeder<InvJob> feeder;
+quantapOverlap::Feeder<InvJob, false> feeder;
 
 bool specApart(const double* harmRe, const double* harmIm, const double* percRe, const double* percIm, int n) {
     return quantapOverlap::rangesApart(harmRe, n, percRe, n) &&

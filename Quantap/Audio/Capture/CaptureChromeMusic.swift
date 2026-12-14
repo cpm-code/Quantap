@@ -205,13 +205,13 @@ extension CaptureChrome {
         case file
 
         var badge: String {
-            CaptureChromePaint.cString(cap: 16) { buf, cap in
+            QuantapCString.fill(16) { buf, cap in
                 quantap_capture_rate_origin_badge(policyCode(self), buf, cap)
             }
         }
 
         var help: String {
-            CaptureChromePaint.cString(cap: 128) { buf, cap in
+            QuantapCString.fill(128) { buf, cap in
                 quantap_capture_rate_origin_help(policyCode(self), buf, cap)
             }
         }
@@ -303,13 +303,13 @@ enum TapIOBuffer {
 
 enum TapBufferLine {
     static func caption(holding: Bool, queuedSeconds: Double, targetSeconds: Double) -> String {
-        CaptureChromePaint.cString(cap: 48) { buf, cap in
+        QuantapCString.fill(48) { buf, cap in
             quantap_tap_buffer_caption(holding ? 1 : 0, queuedSeconds, targetSeconds, buf, cap)
         }
     }
 
     static var help: String {
-        CaptureChromePaint.cString(cap: 96) { buf, cap in
+        QuantapCString.fill(96) { buf, cap in
             quantap_tap_buffer_help(buf, cap)
         }
     }

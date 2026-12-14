@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension DiagnosticsPanel {
-    @MainActor
+@MainActor
+enum QuantapFilePanel {
     static func present(_ panel: NSSavePanel, onOK: @escaping @MainActor (URL) -> Void) {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             MainActor.assumeIsolated {
@@ -18,15 +18,52 @@ extension DiagnosticsPanel {
         }
     }
 
-    func saveQuantapWAV() {
+    static func openFile(
+        allowedContentTypes: [UTType],
+        message: String? = nil,
+        prompt: String? = nil,
+        configure: ((NSOpenPanel) -> Void)? = nil,
+        onOK: @escaping @MainActor (URL) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = allowedContentTypes
+        if let message { panel.message = message }
+        if let prompt { panel.prompt = prompt }
+        configure?(panel)
+        present(panel, onOK: onOK)
+    }
+
+    static func saveFile(
+        name: String,
+        allowedContentTypes: [UTType],
+        message: String? = nil,
+        prompt: String? = nil,
+        configure: ((NSSavePanel) -> Void)? = nil,
+        onOK: @escaping @MainActor (URL) -> Void
+    ) {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.wav]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = session.diagnostics.bitExactExportWAVSuggestedName
-        panel.message = "Quantap walking-bit/PRBS at the current depth, stereo, and Source rate. Play from Music to test decode→Source. Not an RME Bit Test file. Full-scale 0 dBFS — amp or headphones off or very low."
-        panel.prompt = "Save"
-        applyBitExactWAVDirectory(panel)
-        Self.present(panel) { url in
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = allowedContentTypes
+        if let message { panel.message = message }
+        if let prompt { panel.prompt = prompt }
+        configure?(panel)
+        present(panel, onOK: onOK)
+    }
+}
+
+extension DiagnosticsPanel {
+    func saveQuantapWAV() {
+        QuantapFilePanel.saveFile(
+            name: session.diagnostics.bitExactExportWAVSuggestedName,
+            allowedContentTypes: [.wav],
+            message: "Quantap walking-bit/PRBS at the current depth, stereo, and Source rate. Play from Music to test decode→Source. Not an RME Bit Test file. Full-scale 0 dBFS — amp or headphones off or very low.",
+            prompt: "Save",
+            configure: { applyBitExactWAVDirectory($0) }
+        ) { url in
             session.diagnostics.exportBitExactPatternWAV(to: url)
         }
     }
@@ -43,23 +80,23 @@ extension DiagnosticsPanel {
     }
 
     var tapTraceSection: some View {
-        let state = TapPCMTracePresentation.resolve(
-            enabled: session.diagnostics.tapPCMTraceEnabled,
-            demotedWhileLive: session.digTraceShouldDemote(),
-            sampleDump: session.telemetry.tapSampleDump,
-            waitingLine: tapTraceWaitingLine
-        )
-        return DashboardNestedSection.panel(.diagTrace, defaultExpanded: false, accessory: { EmptyView() }, toolbar: { EmptyView() }) {
+        DashboardNestedSection.panel(.diagTrace, defaultExpanded: false, accessory: { EmptyView() }, toolbar: { EmptyView() }) {
+            let state = TapPCMTracePresentation.resolve(
+                enabled: session.diagnostics.tapPCMTraceEnabled,
+                demotedWhileLive: session.digTraceShouldDemote(),
+                sampleDump: session.telemetry.tapSampleDump,
+                waitingLine: tapTraceWaitingLine
+            )
             switch state {
             case .off:
-                Text("Off — PCM rows hidden; summaries follow Log amount")
+                Text("Off — PCM rows hidden; summaries follow Log level")
                     .dashboardTertiaryCaption2()
             case .autoPaused:
                 HStack(spacing: 6) {
                     Image(systemName: "pause.circle")
                         .font(.caption2)
                         .foregroundStyle(.orange)
-                    Text("Auto-paused while live to protect real-time buffers — enable “Keep traces while live” in Settings → Logging to sample live audio.")
+                    Text("Auto-paused while live to protect real-time buffers — enable “Keep traces while live” in Setup → Logging to sample live audio.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +133,7 @@ extension DiagnosticsPanel {
     var loggingSection: some View {
         DashboardNestedSection.panel(.diagLogging, defaultExpanded: false) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Level and component toggles are in Settings → Logging.")
+                Text("Level and component toggles are in Setup → Logging.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 eventFilterToolbar
@@ -107,43 +144,48 @@ extension DiagnosticsPanel {
     }
 
     private var eventFilterToolbar: some View {
-        HStack(spacing: 6) {
-            TextField("Search logs", text: $logSearch)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 180)
-                .controlSize(.mini)
-                .accessibilityLabel("Search logs")
-            ForEach(DiagnosticsEventFilter.allCases) { filter in
-                let count = filter.count(in: session.diagnostics.events)
-                let selected = eventFilter == filter
-                Button {
-                    eventFilter = filter
-                } label: {
-                    Text(count > 0 ? "\(filter.label) (\(count))" : filter.label)
-                        .font(.caption2.monospacedDigit())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                TextField("Search logs", text: $logSearch)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity)
+                    .controlSize(.mini)
+                    .textEntryFocusGate("diagLogSearch")
+                    .accessibilityLabel("Search logs")
+                Button("Copy") {
+                    let rows = eventFilter.filtered(session.diagnostics.events, search: logSearch, limit: 80).map { event in
+                        let stamp = HALHealth.formatTime(event.date)
+                        return "[\(stamp)] [\(event.kind.shortBadge)] \(TapProbeFileStatus.redactHomePath(event.message))"
+                    }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(rows.joined(separator: "\n"), forType: .string)
                 }
                 .controlSize(.mini)
                 .buttonStyle(.bordered)
-                .tint(selected ? .accentColor : nil)
-            }
-            Spacer(minLength: 4)
-            Button("Copy") {
-                let rows = eventFilter.filtered(session.diagnostics.events, search: logSearch, limit: 80).map { event in
-                    let stamp = HALHealth.formatTime(event.date)
-                    return "[\(stamp)] [\(event.kind.shortBadge)] \(TapProbeFileStatus.redactHomePath(event.message))"
+                .disabled(session.diagnostics.events.isEmpty)
+                Button("Clear") {
+                    session.clearEvents()
                 }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(rows.joined(separator: "\n"), forType: .string)
+                .controlSize(.mini)
+                .buttonStyle(.bordered)
+                .disabled(session.diagnostics.events.isEmpty)
             }
-            .controlSize(.mini)
-            .buttonStyle(.bordered)
-            .disabled(session.diagnostics.events.isEmpty)
-            Button("Clear") {
-                session.clearEvents()
+            HStack(spacing: 6) {
+                ForEach(DiagnosticsEventFilter.allCases) { filter in
+                    let count = filter.count(in: session.diagnostics.events)
+                    let selected = eventFilter == filter
+                    Button {
+                        eventFilter = filter
+                    } label: {
+                        Text(count > 0 ? "\(filter.label) (\(count))" : filter.label)
+                            .font(.caption2.monospacedDigit())
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.bordered)
+                    .tint(selected ? .accentColor : nil)
+                }
+                Spacer(minLength: 0)
             }
-            .controlSize(.mini)
-            .buttonStyle(.bordered)
-            .disabled(session.diagnostics.events.isEmpty)
         }
     }
 
@@ -207,9 +249,10 @@ extension DiagnosticsPanel {
         DashboardNestedSection.panel(.tapProbe, spacing: 8, defaultExpanded: false) {
             let rawPath = session.telemetry.tapProbeLogPath
             let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)
-            let sizeText = TapProbeFileStatus.sizeLabel(bytes: TapProbeFileStatus.liveSizeBytes(atPath: rawPath))
+            let sizeText = TapProbeFileStatus.sizeLabel(bytes: tapProbeSizeBytes)
             HStack(spacing: 8) {
                 Button("Show in Finder") {
+                    tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
                     session.revealTapProbeLog()
                 }
                 .buttonStyle(.bordered)
@@ -217,12 +260,18 @@ extension DiagnosticsPanel {
                 .infoHover(
                     rawPath.isEmpty
                         ? "Append-only probe file. Available once the first probe line is written."
-                        : "Reveal tap-probe.log in Finder. Volume follows Log amount; PCM rows follow Trace.",
+                        : "Reveal tap-probe.log in Finder. Volume follows Log level; PCM rows follow PCM Trace.",
                     title: "tap-probe.log"
                 )
                 Text(sizeText)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
+            }
+            .onAppear {
+                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
+            }
+            .onChange(of: rawPath) { _, next in
+                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: next)
             }
             Text(cleanPath.isEmpty ? "No probe lines yet — path appears after the first write." : cleanPath)
                 .dashboardSecondaryCaption(useCaption2: true)
@@ -230,103 +279,5 @@ extension DiagnosticsPanel {
                 .lineLimit(2)
                 .truncationMode(.middle)
         }
-    }
-}
-
-final class AudioFormatAnalyzer: @unchecked Sendable {
-    static let gridThresholds = quantap_grid_thresholds()
-    static let windowFrames = Int(gridThresholds.windowFrames)
-    static let confirmWindows = Int(gridThresholds.confirmWindows)
-    static let maxMeanResidual: Float = gridThresholds.maxMeanResidual
-    static let useShapeGridVote = gridThresholds.useShapeGridVote != 0
-    static let minShapeUnitDyadicMass: Float = gridThresholds.minShapeUnitDyadicMass, maxShapeMessy: Float = gridThresholds.maxShapeMessy
-    static let maxVolumeMean: Float = gridThresholds.maxVolumeMean, maxBimodalMean: Float = gridThresholds.maxBimodalMean
-    static let maxHotChorusMean: Float = gridThresholds.maxHotChorusMean, minHotChorusMass: Float = gridThresholds.minHotChorusMass
-    static let maxHotChorusMessy: Float = gridThresholds.maxHotChorusMessy, minBimodalHitRate: Float = gridThresholds.minBimodalHitRate
-    static let minBimodalMass: Float = gridThresholds.minBimodalMass, maxBimodalMessy: Float = gridThresholds.maxBimodalMessy
-    static let residualQuarterHi: Float = gridThresholds.residualQuarterHi, residualUnitDyadic25Hi: Float = gridThresholds.residualUnitDyadic25Hi
-    static let minHalfResidual: Float = gridThresholds.minHalfResidual, minPadRateForScaled16: Float = gridThresholds.minPadRateForScaled16
-    static let scale24: Float = gridThresholds.scale24, maxInt24: Float = gridThresholds.maxInt24
-    static let scale16: Float = gridThresholds.scale16, maxInt16: Float = gridThresholds.maxInt16
-
-    let capacity: Int
-    var scaled: [Float]
-    var rounded: [Float]
-    var residual: [Float]
-    var fixed: [Int32]
-    var lsbBins: [Int]
-    private(set) var lastProbeCount = 0
-
-    init(maxSamples: Int) {
-        capacity = max(maxSamples, 64)
-        scaled = [Float](repeating: 0, count: capacity)
-        rounded = [Float](repeating: 0, count: capacity)
-        residual = [Float](repeating: 0, count: capacity)
-        fixed = [Int32](repeating: 0, count: capacity)
-        lsbBins = [Int](repeating: 0, count: 256)
-    }
-
-    func probe(buffer: UnsafePointer<Float>, stride: Int = 1, count: Int, knownPeak: Float? = nil, isFloatTap: Bool = true) -> TapGridProbe {
-        lastProbeCount = 0
-        var verdict = QuantapGridVerdict()
-        let havePeak = knownPeak == nil ? 0 : 1
-        let peak = knownPeak ?? 0
-        scaled.withUnsafeMutableBufferPointer { scaledBuf in
-            rounded.withUnsafeMutableBufferPointer { roundedBuf in
-                residual.withUnsafeMutableBufferPointer { residualBuf in
-                    fixed.withUnsafeMutableBufferPointer { fixedBuf in
-                        lsbBins.withUnsafeMutableBufferPointer { bins in
-                            quantap_grid_probe(buffer, Int32(stride), Int32(count), Int32(havePeak), peak, isFloatTap ? 1 : 0, scaledBuf.baseAddress, roundedBuf.baseAddress, residualBuf.baseAddress, fixedBuf.baseAddress, bins.baseAddress, Int32(capacity), &verdict)
-                        }
-                    }
-                }
-            }
-        }
-        lastProbeCount = Int(verdict.examined)
-        return TapGridProbe(grid: verdict)
-    }
-
-    static func isOnGridWindow(_ probe: TapGridProbe) -> Bool {
-        isOnGridWindow(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate, floatPCMUnitDyadic: probe.floatPCMUnitDyadic)
-    }
-
-    static func isOnGridWindow(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float, floatPCMUnitDyadic: Bool = false) -> Bool {
-        if floatPCMUnitDyadic { return true }
-        return quantap_grid_on_window(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
-    }
-
-    static func isOnUnitDyadicWindow(hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
-        quantap_grid_window_on_unit_dyadic(hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
-    }
-
-    static func isBimodalFloatULP(_ probe: TapGridProbe) -> Bool {
-        isBimodalFloatULP(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate)
-    }
-
-    static func isBimodalFloatULP(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
-        quantap_grid_bimodal(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
-    }
-
-    static func offGridWhy(meanBest: Float, hitRate: Float, quarterRate: Float, unitDyadic25Rate: Float, messyRate: Float, halfRate: Float, isFloatTap: Bool = false, floatPCMUnitDyadic: Bool = false) -> String {
-        String(cString: quantap_grid_off_why(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate, isFloatTap ? 1 : 0, floatPCMUnitDyadic ? 1 : 0))
-    }
-
-    static func floatResidual(_ f: Float, scale: Float) -> Float {
-        quantap_tap_float_residual(f, scale)
-    }
-
-    static func onGrid(_ f: Float) -> Bool {
-        floatResidual(f, scale: scale24) < maxMeanResidual
-    }
-
-    static func recoveredInt24(_ f: Float) -> Int32 {
-        quantap_tap_recovered_int24(f)
-    }
-
-    struct WindowCommit {
-        var window: TapGridProbe
-        var padZeros: Int
-        var padConsidered: Int
-        var depthKind: TapDepthKind
     }
 }

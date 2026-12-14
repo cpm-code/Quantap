@@ -110,21 +110,21 @@ struct DashboardPanelOrderTests {
     }
 
     @Test func loadSaveResetUsesSuiteDefaults() throws {
-        let defaults = try #require(UserDefaults(suiteName: "quantap.tests.dashboardPanelOrder"))
-        defaults.removePersistentDomain(forName: "quantap.tests.dashboardPanelOrder")
-        #expect(DashboardPanelOrder.load(defaults: defaults) == DashboardPanelOrder.defaultOrder)
+        try AudioTestHelpers.withEphemeralDefaults { defaults in
+            #expect(DashboardPanelOrder.load(defaults: defaults) == DashboardPanelOrder.defaultOrder)
 
-        let custom: [DashboardPanelID] = [.analyser, .outputs, .dsp, .diagnostics]
-        DashboardPanelOrder.save(custom, defaults: defaults)
-        #expect(DashboardPanelOrder.load(defaults: defaults) == custom)
-        #expect(defaults.stringArray(forKey: DashboardPanelOrder.storageKey) == custom.map(\.rawValue))
+            let custom: [DashboardPanelID] = [.analyser, .outputs, .dsp, .diagnostics]
+            DashboardPanelOrder.save(custom, defaults: defaults)
+            #expect(DashboardPanelOrder.load(defaults: defaults) == custom)
+            #expect(defaults.stringArray(forKey: DashboardPanelOrder.storageKey) == custom.map(\.rawValue))
 
-        DashboardPanelOrder.save([.tone, .analyser], defaults: defaults)
-        #expect(DashboardPanelOrder.load(defaults: defaults) == [.analyser, .outputs, .dsp, .diagnostics])
+            DashboardPanelOrder.save([.tone, .analyser], defaults: defaults)
+            #expect(DashboardPanelOrder.load(defaults: defaults) == [.analyser, .outputs, .dsp, .diagnostics])
 
-        DashboardPanelOrder.reset(defaults: defaults)
-        #expect(defaults.stringArray(forKey: DashboardPanelOrder.storageKey) == nil)
-        #expect(DashboardPanelOrder.load(defaults: defaults) == DashboardPanelOrder.defaultOrder)
+            DashboardPanelOrder.reset(defaults: defaults)
+            #expect(defaults.stringArray(forKey: DashboardPanelOrder.storageKey) == nil)
+            #expect(DashboardPanelOrder.load(defaults: defaults) == DashboardPanelOrder.defaultOrder)
+        }
     }
 
     @Test func canMoveEveryActionAtEachEdge() {

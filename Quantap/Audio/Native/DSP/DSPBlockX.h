@@ -168,7 +168,22 @@ QuantapDSPRun* _Nullable quantap_dsp_run_create(void);
 void quantap_dsp_run_destroy(QuantapDSPRun* _Nullable run);
 void quantap_dsp_run_retain(QuantapDSPRun* _Nullable run);
 void quantap_dsp_run_release(QuantapDSPRun* _Nullable run);
+enum {
+    quantapDSPChromeMaskOut = 1 << 0,
+    quantapDSPChromeMaskTone = 1 << 1,
+    quantapDSPChromeMaskHold = 1 << 2,
+    quantapDSPChromeMaskDry = 1 << 3,
+    quantapDSPChromeMaskPacked = 1 << 4,
+    quantapDSPChromeMaskCompare = 1 << 5,
+    quantapDSPChromeMaskAll = 0x3F
+};
+
 void quantap_dsp_run_set_chrome_wanted(QuantapDSPRun* _Nullable run, int wanted);
+void quantap_dsp_run_set_chrome_mask(QuantapDSPRun* _Nullable run, uint32_t mask);
+int quantap_dsp_run_peek_chrome(QuantapDSPRun* _Nullable run, QuantapDSPChrome* _Nullable chrome);
+void quantap_dsp_run_pop_chrome(QuantapDSPRun* _Nullable run);
+int quantap_dsp_run_peek_compare_chrome(QuantapDSPRun* _Nullable run, QuantapDSPChrome* _Nullable chrome);
+void quantap_dsp_run_pop_compare_chrome(QuantapDSPRun* _Nullable run);
 /// Wake the DSP worker if it is waiting on this ingress ring.
 void quantap_dsp_run_kick_ingress(void* _Nullable ring);
 void quantap_dsp_run_start(
@@ -194,6 +209,7 @@ int quantap_dsp_run_take_chrome(
     int packedCap);
 void quantap_dsp_run_set_ingest(QuantapDSPRun* _Nullable run, int on);
 void quantap_dsp_run_set_ab(QuantapDSPRun* _Nullable run, int hold, int hearCompare);
+void quantap_dsp_run_set_hold_dry(QuantapDSPRun* _Nullable run, int dry);
 void quantap_dsp_run_set_solo(QuantapDSPRun* _Nullable run, int solo);
 /// Crossfeed code for the main and compare blocks (see DSPCrossfeed.h).
 void quantap_dsp_run_set_crossfeed(QuantapDSPRun* _Nullable run, int code);

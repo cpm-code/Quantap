@@ -76,19 +76,7 @@ extern "C" OSStatus quantap_tap_create_aggregate(
 }
 
 extern "C" OSStatus quantap_tap_device_start(AudioObjectID device, AudioDeviceIOProcID procID) {
-    const OSStatus status = AudioDeviceStart(device, procID);
-    // Publish the TAP IO workgroup. No worker joins it: pack, DSP, FIR,
-    // and fanout stay off the IO deadline.
-    if (status == noErr) {
-        AudioObjectPropertyAddress address{
-            kAudioDevicePropertyIOThreadOSWorkgroup, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-        os_workgroup_t workgroup = nullptr;
-        UInt32 size = sizeof(os_workgroup_t);
-        if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &workgroup) == noErr && workgroup != nullptr) {
-            quantap_thread_workgroup_publish(device, workgroup);
-        }
-    }
-    return status;
+    return AudioDeviceStart(device, procID);
 }
 
 extern "C" OSStatus quantap_tap_create_io_proc(
@@ -159,15 +147,7 @@ extern "C" OSStatus quantap_tap_get_format(AudioObjectID tap, QuantapPhysicalASB
     if (status != noErr) {
         return status;
     }
-    out->sampleRate = asbd.mSampleRate;
-    out->formatID = asbd.mFormatID;
-    out->formatFlags = asbd.mFormatFlags;
-    out->bytesPerPacket = asbd.mBytesPerPacket;
-    out->framesPerPacket = asbd.mFramesPerPacket;
-    out->bytesPerFrame = asbd.mBytesPerFrame;
-    out->channelsPerFrame = asbd.mChannelsPerFrame;
-    out->bitsPerChannel = asbd.mBitsPerChannel;
-    out->reserved = asbd.mReserved;
+    *out = quantap::hal::podFromASBD(asbd);
     return status;
 }
 

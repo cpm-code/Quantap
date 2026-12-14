@@ -44,12 +44,7 @@ struct TrackInsightView: View {
     }
 
     func follow() {
-        model.follow(
-            artist: session.music.track?.artist ?? "",
-            title: session.music.track?.name ?? "",
-            cardLine: session.musicCardTrackName,
-            album: session.music.musicAlbumName
-        )
+        model.follow(session: session)
     }
 
     @ViewBuilder
@@ -101,7 +96,6 @@ struct TrackInsightView: View {
                         .id(feedbackTick)
                     }
                 } else {
-                    albumHero(nil)
                     Text(TrackInsightAlbumChrome.emptyArtworkCopy)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -173,8 +167,11 @@ struct TrackInsightView: View {
                 backgroundSection(insight)
             }
             if !insight.albumNotes.isEmpty, insight.albumNotes != insight.editorialNotes {
+                let heading = insight.editorialNotes.isEmpty
+                    ? AppleMusicEditorialChrome.albumHeading(insight.album)
+                    : "Album notes · AudioDB"
                 section(
-                    AppleMusicEditorialChrome.albumHeading(insight.album),
+                    heading,
                     insight.albumNotes,
                     sectionID: MusicInsightFeedback.SectionID.albumNotes,
                     source: MusicInsightSource.audioDB.rawValue,

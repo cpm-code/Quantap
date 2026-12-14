@@ -348,11 +348,7 @@ int quantap_hal_transport_is_wireless(uint32_t transportType) {
 }
 
 int quantap_hal_rate_matches(double have, double want) {
-    // Treat two non-finite rates as matching (`fabs(NaN - NaN)` is NaN and would mismatch).
-    if (!std::isfinite(have) || !std::isfinite(want)) {
-        return c(!std::isfinite(have) && !std::isfinite(want));
-    }
-    return c(std::fabs(have - want) < 1.0);
+    return c(pcmRatesMatch(have, want));
 }
 
 int quantap_hal_loopback_sort_rank(int isPreferred, int isDriver) {

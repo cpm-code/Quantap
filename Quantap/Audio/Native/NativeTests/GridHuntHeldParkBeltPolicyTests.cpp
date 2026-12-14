@@ -333,116 +333,61 @@ namespace {
 
 using namespace quantap::grid_hunt_test;
 
-void testSoftKeepPackBitsZeroGraceHoldAt44100() {
-    resetHarness();
-    const double hz = kPCMRate44100;
-    const int scrub = quantap_grid_ioproc_count(hz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
-    }
-    quantap_grid_hunt_keep_arm(hunt, hz, 16);
-    for (int n = 1; n <= scrub + 2; ++n) {
-        const int code = quantap_grid_hunt_keep_note(
-            hunt, kPin, 0, hz, hz, 0, 0, 1, 0, 0);
-        QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveHold);
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_keep_peek(hunt), quantapKeepProveHold);
-    }
-}
+struct KeepProve44100Case {
+    bool useRideArm;
+    double preferredHz;
+    int preferredValid;
+    int notePackBits;
+    double noteMeasuredHz;
+    int notePlayReady;
+    int noteHopConfirmReady;
+    bool expectHold;
+};
 
-void testSoftRidePlayReadyHopConfirmPackNotReadyGraceHoldAt44100() {
-    resetHarness();
-    const double hz = kPCMRate44100;
-    const int scrub = quantap_grid_ioproc_count(hz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
-    }
-    quantap_grid_hunt_keep_arm_ride(hunt, hz, 16, 1, 0.0, 0);
-    for (int n = 1; n <= scrub + 2; ++n) {
-        const int code = quantap_grid_hunt_keep_note(
-            hunt, kPin, 0, hz, hz, 0, 0, 1, 1, 1);
-        QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveHold);
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_keep_peek(hunt), quantapKeepProveHold);
-    }
-}
-
-void testSoftRidePlayReadyCadenceOutStillLeavesAt44100() {
-    resetHarness();
+void testKeepProve44100Matrix() {
     const double hz = kPCMRate44100;
     const double outside = hz * 1.05;
     const int scrub = quantap_grid_ioproc_count(hz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
+    const KeepProve44100Case kCases[] = {
+        {false, 0.0, 0, 0, hz, 0, 0, true},
+        {true, 0.0, 0, 0, hz, 1, 1, true},
+        {false, 0.0, 0, 24, hz, 0, 0, true},
+        {true, 0.0, 0, 16, outside, 1, 1, false},
+        {true, 192000.0, 1, 0, hz, 1, 1, false},
+        {false, 0.0, 0, 16, outside, 1, 1, false},
+    };
+    for (const auto& c : kCases) {
+        resetHarness();
+        GridHuntScope hunt;
+        if (!hunt) {
+            return;
+        }
+        if (c.useRideArm) {
+            quantap_grid_hunt_keep_arm_ride(hunt, hz, 16, 1, c.preferredHz, c.preferredValid);
+        } else {
+            quantap_grid_hunt_keep_arm(hunt, hz, 16);
+        }
+        if (c.expectHold) {
+            for (int n = 1; n <= scrub + 2; ++n) {
+                const int code = quantap_grid_hunt_keep_note(
+                    hunt, kPin, c.notePackBits, hz, c.noteMeasuredHz, 0, 0, 1, c.notePlayReady,
+                    c.noteHopConfirmReady);
+                QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveHold);
+                QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_keep_peek(hunt), quantapKeepProveHold);
+            }
+        } else {
+            int code = quantapKeepProveHold;
+            int ticks = 0;
+            while (code == quantapKeepProveHold && ticks < scrub * 2) {
+                code = quantap_grid_hunt_keep_note(
+                    hunt, kPin, c.notePackBits, hz, c.noteMeasuredHz, 0, 0, 1, c.notePlayReady,
+                    c.noteHopConfirmReady);
+                ++ticks;
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveLeave);
+            QUANTAP_NATIVE_EXPECT_EQ(ticks, scrub);
+        }
     }
-    quantap_grid_hunt_keep_arm_ride(hunt, hz, 16, 1, 0.0, 0);
-    int code = quantapKeepProveHold;
-    int ticks = 0;
-    while (code == quantapKeepProveHold && ticks < scrub * 2) {
-        code = quantap_grid_hunt_keep_note(hunt, kPin, 16, hz, outside, 0, 0, 1, 1, 1);
-        ++ticks;
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveLeave);
-    QUANTAP_NATIVE_EXPECT_EQ(ticks, scrub);
-}
-
-void testSoftKeepTransientHigherDepthGraceHoldAt44100() {
-    resetHarness();
-    const double hz = kPCMRate44100;
-    const int scrub = quantap_grid_ioproc_count(hz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
-    }
-    quantap_grid_hunt_keep_arm(hunt, hz, 16);
-    for (int n = 1; n <= scrub + 2; ++n) {
-        const int code = quantap_grid_hunt_keep_note(
-            hunt, kPin, 24, hz, hz, 0, 0, 1, 0, 0);
-        QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveHold);
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_keep_peek(hunt), quantapKeepProveHold);
-    }
-}
-
-void testSoftRidePreferredDisagreesInBandLeavesAt44100() {
-    resetHarness();
-    const double lockHz = kPCMRate44100;
-    const double preferredHz = 192000.0;
-    const int scrub = quantap_grid_ioproc_count(lockHz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
-    }
-    quantap_grid_hunt_keep_arm_ride(hunt, lockHz, 16, 1, preferredHz, 1);
-    int code = quantapKeepProveHold;
-    int ticks = 0;
-    while (code == quantapKeepProveHold && ticks < scrub * 2) {
-        code = quantap_grid_hunt_keep_note(
-            hunt, kPin, 0, lockHz, lockHz, 0, 0, 1, 1, 1);
-        ++ticks;
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveLeave);
-    QUANTAP_NATIVE_EXPECT_EQ(ticks, scrub);
-}
-
-void testHardKeepPlayReadyCadenceOutStillLeavesAt44100() {
-    resetHarness();
-    const double hz = kPCMRate44100;
-    const double outside = hz * 1.05;
-    const int scrub = quantap_grid_ioproc_count(hz, quantapIOProcDialScrub);
-    GridHuntScope hunt;
-    if (!hunt) {
-        return;
-    }
-    quantap_grid_hunt_keep_arm(hunt, hz, 16);
-    int code = quantapKeepProveHold;
-    int ticks = 0;
-    while (code == quantapKeepProveHold && ticks < scrub * 2) {
-        code = quantap_grid_hunt_keep_note(hunt, kPin, 16, hz, outside, 0, 0, 1, 1, 1);
-        ++ticks;
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(code, quantapKeepProveLeave);
-    QUANTAP_NATIVE_EXPECT_EQ(ticks, scrub);
 }
 
 using quantap::grid_hunt_test::armLockedCadence;
@@ -537,12 +482,7 @@ void testPostSoftKeepClearCadenceBlipWaitsAt192() {
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(GridHuntKeepProveMicroPolicyTests) {
-    testSoftKeepPackBitsZeroGraceHoldAt44100();
-    testSoftRidePlayReadyHopConfirmPackNotReadyGraceHoldAt44100();
-    testSoftRidePlayReadyCadenceOutStillLeavesAt44100();
-    testHardKeepPlayReadyCadenceOutStillLeavesAt44100();
-    testSoftKeepTransientHigherDepthGraceHoldAt44100();
-    testSoftRidePreferredDisagreesInBandLeavesAt44100();
+    testKeepProve44100Matrix();
     testLockedCadenceBlipWaitsNoPendingWrongHz();
     testSustainedWrongHzQueuesStepWithWhy();
     testKeepWatchSuppressesWrongHzStep();

@@ -2,14 +2,14 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "RendererCapabilitiesDoor.h"
+#include "UnfairLock.hpp"
 
 #include <algorithm>
 #include <cstring>
-#include <mutex>
 
 namespace {
 
-std::mutex gMu;
+quantap::support::UnfairLock gMu;
 QuantapHuntPackFormatFactsLive gFacts{};
 int gHave = 0;
 
@@ -152,7 +152,7 @@ void quantap_hunt_pack_caps_load(
 }
 
 void quantap_hunt_pack_format_facts_publish(const QuantapHuntPackFormatFactsLive* facts) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (facts == nullptr) {
         gHave = 0;
         gFacts = QuantapHuntPackFormatFactsLive{};
@@ -163,7 +163,7 @@ void quantap_hunt_pack_format_facts_publish(const QuantapHuntPackFormatFactsLive
 }
 
 int quantap_hunt_pack_format_facts_copy(QuantapHuntPackFormatFactsLive* out) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (out == nullptr) {
         return gHave;
     }

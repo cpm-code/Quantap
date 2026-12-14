@@ -95,54 +95,35 @@ struct LocalDACVolumeView: View {
     var body: some View {
         let shown = isEditing ? draft : sliderPosition
         let peq = session.volume.volumePEQCapChrome
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Picker("Volume", selection: .mainActor(
-                    get: { session.volume.outputVolumeMode },
-                    set: { session.volume.setOutputVolumeMode($0) }
-                )) {
-                    Text("Software").tag(DACVolumeMode.software)
-                    Text(session.volume.hardwareVolumePickerLabel).tag(DACVolumeMode.hardware)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
-                .disabled(!session.volume.hardwareVolumeAvailable)
-                .infoHover(
-                    VolumeRowChrome.modePickerHelp(
-                        hardwareAvailable: session.volume.hardwareVolumeAvailable,
-                        deviceName: session.devices.monitorOutputName,
-                        help: session.volume.outputVolumeModeHelp
-                    ),
-                    title: "Volume"
-                )
-                Picker("Volume cap", selection: Binding(
-                    get: { session.volume.outputVolumeSafetyPercent },
-                    set: { percent in
-                        session.volume.setOutputVolumeSafetyPercent(percent)
-                        draft = sliderPosition
+        VStack(alignment: .leading, spacing: menuBar ? 6 : 4) {
+            if menuBar {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("Mode")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        volumeModePicker
                     }
-                )) {
-                    Text("40%").tag(40)
-                    Text("60%").tag(60)
-                    Text("80%").tag(80)
-                    Text("100%").tag(100)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("Cap")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        volumeCapPicker(draft: $draft)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
-                .infoHover(
-                    "Stops the slider at this level. Does not change the audio itself.",
-                    title: "Volume cap"
-                )
-                Text(session.volume.outputVolumePathCaption)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .infoHover(session.volume.outputVolumeModeHelp, title: "Volume")
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    volumeModePicker
+                    volumeCapPicker(draft: $draft)
+                    Text(session.volume.outputVolumePathCaption)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .infoHover(session.volume.outputVolumeModeHelp, title: "Volume")
+                }
             }
             HStack(spacing: 8) {
                 Button(action: session.volume.toggleOutputMute) {
@@ -207,7 +188,7 @@ struct LocalDACVolumeView: View {
                 .infoHover(nudgeHelp(down: false))
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
-                    .frame(width: 92, alignment: .trailing)
+                    .frame(width: menuBar ? 84 : 92, alignment: .trailing)
                     .infoHover(peq.note, title: "Volume")
             }
             .accessibilityElement(children: .combine)
@@ -259,6 +240,52 @@ struct LocalDACVolumeView: View {
         }
     }
 
+    private var volumeModePicker: some View {
+        Picker("Volume", selection: .mainActor(
+            get: { session.volume.outputVolumeMode },
+            set: { session.volume.setOutputVolumeMode($0) }
+        )) {
+            Text("Software").tag(DACVolumeMode.software)
+            Text(session.volume.hardwareVolumePickerLabel).tag(DACVolumeMode.hardware)
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .labelsHidden()
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(!session.volume.hardwareVolumeAvailable)
+        .infoHover(
+            VolumeRowChrome.modePickerHelp(
+                hardwareAvailable: session.volume.hardwareVolumeAvailable,
+                deviceName: session.devices.monitorOutputName,
+                help: session.volume.outputVolumeModeHelp
+            ),
+            title: "Volume"
+        )
+    }
+
+    private func volumeCapPicker(draft: Binding<Double>) -> some View {
+        Picker("Volume cap", selection: Binding(
+            get: { session.volume.outputVolumeSafetyPercent },
+            set: { percent in
+                session.volume.setOutputVolumeSafetyPercent(percent)
+                draft.wrappedValue = sliderPosition
+            }
+        )) {
+            Text("40%").tag(40)
+            Text("60%").tag(60)
+            Text("80%").tag(80)
+            Text("100%").tag(100)
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .labelsHidden()
+        .fixedSize(horizontal: true, vertical: false)
+        .infoHover(
+            "Stops the slider at this level. Does not change the audio itself.",
+            title: "Volume cap"
+        )
+    }
+
     private var sliderPosition: Double {
         min(sliderMax, max(0, session.volume.outputVolume * 100))
     }
@@ -274,7 +301,9 @@ struct LocalDACVolumeView: View {
     private var volumeHelp: String {
         let cap = session.volume.outputVolumeSafetyPercent
         let whereStopped = menuBar ? "Menu stops" : "Stops"
-        return "\(session.volume.outputVolumeModeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by 0.1 dB."
+        let step = session.volume.usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
+        let db = String(format: "%.1f", step)
+        return "\(session.volume.outputVolumeModeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB."
     }
 
     private func applyDraft(_ value: Double) {
@@ -341,11 +370,13 @@ struct SyncOffsetView: View {
                 Text("SYNC")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .infoHover("Adds delay to Local DAC output to align audio with external displays or AirPlay/LAN speakers.", title: "Sync")
                 Spacer()
                 Button("Match Music") { session.output.matchMusicTiming() }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(abs(shown) < 0.5)
+                    .infoHover("Resets the sync offset to 0 ms.", title: "Match Music")
             }
             HStack(spacing: 10) {
                 Button("−") { session.output.setSyncOffsetMs(shown - 50) }
@@ -358,6 +389,7 @@ struct SyncOffsetView: View {
                         session.output.setSyncOffsetMs(draft)
                     }
                 }
+                .infoHover("Adjusts Local DAC delay in 10 ms steps (0–2000 ms).", title: "Sync offset")
                 Button("+") { session.output.setSyncOffsetMs(shown + 50) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

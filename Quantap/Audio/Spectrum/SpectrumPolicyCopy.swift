@@ -12,7 +12,7 @@ enum SpectrumCopy {
     static let bitFloorSubtitle =
         String(localized: "Bit floors · 16 · 20 · 24")
     static let bitFloorSubtitleHelp =
-        String(localized: "Theoretical LSB floors (20·log₁₀(2^n) — exact dB stay in the engine). Dashed 16-bit line is always on when the Floor card includes it. Left gutter: quiet unmarked 1–2 dB ticks with subtle 16 / 20 / 24 majors. Live Source Out grid keeps a slightly stronger mark.")
+        String(localized: "Theoretical LSB floors (−20·log₁₀(2^n) — exact dB stay in the engine). Dashed 16-bit line is always on when the Floor scale includes it. Left gutter: quiet unmarked 1–2 dB ticks with subtle 16 / 20 / 24 majors. Live Source Out grid keeps a slightly stronger mark.")
     static let holdHelp = String(localized: "Freeze the live traces for comparison. Meters keep moving. Channel switches resume.")
     static let resetHelp = String(localized: "Clear all-time max, clip counts, crest, and integrated loudness.")
     static let tallHelp = String(localized: "Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them.")
@@ -46,7 +46,7 @@ enum SpectrumCopy {
     static let kernelHelp =
         String(localized: "Shaded bands are the live kernel: passband, transition, Images (Source→DSP Nyquist), and NS pile at L≥4.")
     static let deltaPaneHelp =
-        String(localized: "Always on while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed.")
+        String(localized: "Available while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed.")
 
     static func overlayLegendLine(
         _ chrome: SpectrumChrome,

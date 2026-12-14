@@ -304,41 +304,47 @@ extern "C" void quantap_tone_graphic_make(
     const double* hz, const double* db, int nodes, double sampleRate, double* ir) {
     if (ir == nullptr) return;
     const int n = graphicTapsForRate(sampleRate);
+    const int m = n * 4;
+    const int half = m / 2;
     const double fs = maxOf(sampleRate, 1.0);
-    std::vector<double> re(static_cast<size_t>(n), 0.0);
-    std::vector<double> im(static_cast<size_t>(n), 0.0);
-    const int half = n / 2;
+    std::vector<double> re(static_cast<size_t>(m), 0.0);
+    std::vector<double> im(static_cast<size_t>(m), 0.0);
     const ToneInterp curve(hz, db, nodes);
     for (int k = 0; k <= half; ++k) {
-        const double f = static_cast<double>(k) * fs / static_cast<double>(n);
-        const double mag = fromDb(curve.dbAt(f));
-        re[static_cast<size_t>(k)] = (k % 2 == 0) ? mag : -mag;
+        const double f = static_cast<double>(k) * fs / static_cast<double>(m);
+        const double mag = std::max(fromDb(curve.dbAt(f)), 1e-12);
+        re[static_cast<size_t>(k)] = std::log(mag);
     }
     for (int k = 1; k < half; ++k) {
-        re[static_cast<size_t>(n - k)] = re[static_cast<size_t>(k)];
+        re[static_cast<size_t>(m - k)] = re[static_cast<size_t>(k)];
     }
-    vDSP_Length log2n = 0;
-    while ((vDSP_Length{1} << log2n) < static_cast<vDSP_Length>(n)) ++log2n;
-    FFTSetupD setup = vDSP_create_fftsetupD(log2n, kFFTRadix2);
+    vDSP_Length log2m = 0;
+    while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
+    FFTSetupD setup = vDSP_create_fftsetupD(log2m, kFFTRadix2);
     if (setup == nullptr) {
         unitImpulse(ir, n);
         return;
     }
-    DSPDoubleSplitComplex split;
-    split.realp = re.data();
-    split.imagp = im.data();
-    vDSP_fft_zipD(setup, &split, 1, log2n, FFT_INVERSE);
-    vDSP_destroy_fftsetupD(setup);
-    double scale = 1.0 / static_cast<double>(n);
-    vDSP_vsmulD(re.data(), 1, &scale, ir, 1, static_cast<vDSP_Length>(n));
-    for (int i = 0; i < n; i++) {
-        if (!std::isfinite(ir[i])) {
-            unitImpulse(ir, n);
-            return;
-        }
+    DSPDoubleSplitComplex split{re.data(), im.data()};
+    vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
+    const double scale = 1.0 / static_cast<double>(m);
+    vDSP_vsmulD(re.data(), 1, &scale, re.data(), 1, static_cast<vDSP_Length>(m));
+    vDSP_vclrD(im.data(), 1, static_cast<vDSP_Length>(m));
+    for (int k = 1; k < half; ++k) {
+        re[static_cast<size_t>(k)] *= 2.0;
     }
-    quantap_dsp_make_minimum_phase(ir, n);
-    for (int i = 0; i < n; i++) {
+    vDSP_vclrD(re.data() + half + 1, 1, static_cast<vDSP_Length>(m - half - 1));
+    vDSP_fft_zipD(setup, &split, 1, log2m, FFT_FORWARD);
+    for (int k = 0; k < m; ++k) {
+        const double r = std::exp(re[static_cast<size_t>(k)]);
+        const double ang = im[static_cast<size_t>(k)];
+        re[static_cast<size_t>(k)] = r * std::cos(ang);
+        im[static_cast<size_t>(k)] = r * std::sin(ang);
+    }
+    vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
+    vDSP_destroy_fftsetupD(setup);
+    vDSP_vsmulD(re.data(), 1, &scale, ir, 1, static_cast<vDSP_Length>(n));
+    for (int i = 0; i < n; ++i) {
         if (!std::isfinite(ir[i])) {
             unitImpulse(ir, n);
             return;

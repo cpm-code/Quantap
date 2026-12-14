@@ -25,13 +25,13 @@ enum SetupWindowChrome {
 
     static func shows(
         _ section: SetupWindowSection,
-        firstRunFacts: FirstRunFacts,
-        firstRunDismissed: Bool,
-        liveChainFacts: LiveChainBoringFacts
+        firstRunFacts: @autoclosure () -> FirstRunFacts,
+        firstRunDismissed: @autoclosure () -> Bool,
+        liveChainFacts: @autoclosure () -> LiveChainBoringFacts
     ) -> Bool {
         switch section {
-        case .firstListen: FirstRunChrome.shows(.setupWindowChecklist, facts: firstRunFacts, dismissed: firstRunDismissed)
-        case .liveChain: LiveChainChrome.shows(.setupWindowChecklist, facts: liveChainFacts)
+        case .firstListen: FirstRunChrome.shows(.setupWindowChecklist, facts: firstRunFacts(), dismissed: firstRunDismissed())
+        case .liveChain: LiveChainChrome.shows(.setupWindowChecklist, facts: liveChainFacts())
         case .settingsOverview, .logging, .liveValues, .clearActions: true
         }
     }
@@ -47,8 +47,8 @@ enum SetupLiveOverview {
             ("Pipe", facts.pipeLabel),
             ("DSP", facts.dspLabel),
             ("Volume", facts.volumeLabel),
-            ("Local DAC", facts.dacLabel),
             ("Output", facts.outputModeLabel),
+            ("Destination", facts.destinationLabel),
             ("Loopback", facts.loopbackLabel),
             ("Hunt order", facts.huntOrderLabel),
             ("Ingest", facts.streaming ? "On" : "Off"),
@@ -62,7 +62,7 @@ struct SetupLiveFacts: Equatable, Sendable {
     var pipeLabel: String
     var dspLabel: String
     var volumeLabel: String
-    var dacLabel: String
+    var destinationLabel: String
     var outputModeLabel: String
     var loopbackLabel: String
     var huntOrderLabel: String
@@ -70,35 +70,9 @@ struct SetupLiveFacts: Equatable, Sendable {
 }
 
 enum SetupSettingsOverview {
-    static let title = "Settings"
-
-    static func title(for topic: SetupSettingsTopic) -> String {
-        switch topic {
-        case .listeningDefaults: "Listening defaults"
-        case .localDAC: "Local DAC memory"
-        case .remoteRenderers: "Remote renderer profiles"
-        case .trackSampleRateHistory: "Track sample-rate history"
-        case .gridHuntOrder: "Grid hunt order"
-        case .neverClear: "Never cleared here"
-        }
-    }
-
-    static func caption(for topic: SetupSettingsTopic) -> String {
-        switch topic {
-        case .listeningDefaults:
-            "DSP, Wire/Handoff/Always-24, volume globals, spectrum/chrome, dashboard layout, last Music rate."
-        case .localDAC:
-            "Per-UID endpoint and USB/software volume picks. Forget one DAC or all."
-        case .remoteRenderers:
-            "LAN renderer profiles and last profile key."
-        case .trackSampleRateHistory:
-            "Toggle use of Application Support track-rate.sqlite (default off). Clear all, or forget the current track so hunt parks cold at 44.1."
-        case .gridHuntOrder:
-            "Try-order for mix-hunt initial park (no seed) and steps after a reject. Production default is 44.1 → 48 → 88.2 → 96 → 176.4 → 192. Not Music catalog."
-        case .neverClear:
-            "Source-capture UUID / aggregate UID, UPnP UUIDs, Allow-once OS grants, diagnostic case files."
-        }
-    }
+    static let neverClearTitle = "Never cleared here"
+    static let neverClearCaption =
+        "Source-capture UUID / aggregate UID, UPnP UUIDs, Allow-once OS grants, diagnostic case files."
 }
 
 enum SetupClearChrome {
@@ -149,56 +123,14 @@ enum SetupClearChrome {
 
     static func isEnabled(
         _ action: SetupClearAction,
-        clearAPIReady: Bool,
         hasMonitorUID: Bool,
         hasTrackIdentity: Bool
     ) -> Bool {
-        guard clearAPIReady else { return false }
-        return switch action {
+        switch action {
         case .resetListeningDefaults, .forgetAllDACs, .clearTrackSampleRateHistory: true
         case .forgetThisDAC: hasMonitorUID
         case .clearCurrentTrackSampleRate: hasTrackIdentity
         }
-    }
-
-    static func unavailableHelp(clearAPIReady: Bool) -> String? {
-        clearAPIReady ? nil : "Reset and Forget need SettingsManager in this window."
-    }
-}
-
-enum SettingsManagerChrome {
-    static let title = "Settings"
-    static let overview =
-        "Toggle track sample-rate history, reset listening prefs, forget stored Local DAC / remote endpoints, clear track sample-rate history, or forget this track's sample rate. System Audio and Microphone grants stay with macOS."
-
-    static func liveLines(_ facts: SettingsLiveFacts) -> [String] {
-        let orDash = { (s: String?) in (s?.isEmpty == false) ? s! : "—" }
-        let dac = (facts.dacName?.isEmpty == false && facts.dacName != "—") ? facts.dacName! : "—"
-        return [
-            "Output  \(facts.outputModeLabel)",
-            "Music  \(orDash(facts.musicLabel))",
-            "Source  \(orDash(facts.tapLabel))",
-            "Wire  \(facts.wireLabel)",
-            "Handoff  \(facts.handoffLabel)",
-            "Always-24  \(facts.always24 ? "On" : "Off")",
-            "Always-32  \(facts.always32 ? "On" : "Off")",
-            "\(SetupClearChrome.useHistoryLiveLabel)  \(facts.useTrackSampleRateHistory ? "On" : "Off")",
-            facts.dspEnabled ? "DSP  On · \(facts.dspMultiplierLabel)" : "DSP  Off",
-            "Volume  \(facts.volumeModeLabel) · \(facts.volumePercent)%",
-            "DAC  \(dac)",
-        ]
-    }
-
-    static func canForgetCurrentDAC(_ facts: SettingsLiveFacts) -> Bool {
-        facts.dacUID?.isEmpty == false
-    }
-
-    static func canForgetCurrentRemote(_ facts: SettingsLiveFacts) -> Bool {
-        facts.remoteProfileKey?.isEmpty == false
-    }
-
-    static func canForgetCurrentTrackRate(_ facts: SettingsLiveFacts) -> Bool {
-        facts.hasTrackIdentity
     }
 }
 
@@ -261,25 +193,6 @@ struct SetupChecklistView<P: SetupChecklistPolicy>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(P.title)
     }
-}
-
-struct SettingsLiveFacts: Equatable, Sendable {
-    var musicLabel: String?
-    var tapLabel: String?
-    var wireLabel: String
-    var handoffLabel: String
-    var always24: Bool
-    var always32: Bool
-    var useTrackSampleRateHistory: Bool
-    var dspEnabled: Bool
-    var dspMultiplierLabel: String
-    var volumeModeLabel: String
-    var volumePercent: Int
-    var dacName: String?
-    var dacUID: String?
-    var outputModeLabel: String
-    var remoteProfileKey: String?
-    var hasTrackIdentity: Bool
 }
 
 enum FirstRunChecklist {
@@ -348,11 +261,11 @@ enum FirstRunChecklist {
         case (.microphone, _):
             "Local DAC AUHAL needs Microphone. Allow once; do not remint on Start/Stop or volume."
         case (.musicOpen, _):
-            "Playing is playerInfo — Quantap does not tell Music. Open Music so Source capture has a Music PID."
+            "Open Apple Music so Quantap can detect active playback and track sample rate."
         case (.systemAudioAllow, .waiting):
-            "tccd prompts on the first Start of the Source aggregate, not Create. Allow once; never Destroy+Create or second Start to “fix” a sheet."
+            "macOS prompts for System Audio Recording on the first Start. Click Allow once."
         case (.systemAudioAllow, _):
-            "System Audio Recording (not Screen Recording). First Start mints the client — Allow once while Quantap is idle if you can."
+            "Enable Quantap in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only."
         case (.outputArmed, _):
             "Pick Local DAC, Local renderer, or Remote renderer so Start can open ingest."
         }
@@ -368,5 +281,193 @@ enum FirstRunChecklist {
         if streaming { return nil }
         guard let next = nextIncomplete(facts) else { return nil }
         return help(for: next, state: state(for: next, facts: facts))
+    }
+}
+
+enum SetupSettingsTab: String, CaseIterable, Identifiable, Sendable {
+    case checklist
+    case general
+    case capture
+    case logging
+    case reset
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .checklist: "Checklist"
+        case .general: "General"
+        case .capture: "Capture"
+        case .logging: "Logging"
+        case .reset: "Reset"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .checklist: "checkmark.shield"
+        case .general: "gearshape"
+        case .capture: "waveform"
+        case .logging: "doc.text.magnifyingglass"
+        case .reset: "arrow.counterclockwise"
+        }
+    }
+}
+
+enum BitPerfectChecklist {
+    enum Status: Equatable, Sendable {
+        case pass
+        case warn
+        case unverified
+    }
+
+    enum Group: String, CaseIterable, Sendable {
+        case music = "Apple Music"
+        case route = "Audio Route"
+    }
+
+    struct Item: Identifiable, Equatable, Sendable {
+        var id: String
+        var group: Group
+        var title: String
+        var detail: String
+        var status: Status
+        var hint: String?
+    }
+
+    struct Summary: Equatable, Sendable {
+        var items: [Item]
+        var status: Status
+        var title: String
+        var subtitle: String
+    }
+
+    static func evaluate(
+        snapshot: MusicPlaybackSnapshot?,
+        loopbackName: String,
+        outputName: String,
+        outputMatchesLoopback: Bool
+    ) -> Summary {
+        var items: [Item] = []
+
+        let losslessItem: Item = {
+            if snapshot?.losslessEnabled == false {
+                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Off", status: .warn, hint: "Turn on Lossless in Music → Settings → Playback.")
+            }
+            if snapshot?.streamQuality == .highQuality {
+                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "High Quality AAC", status: .warn, hint: "Set Streaming quality to Lossless or Hi-Res Lossless.")
+            }
+            if snapshot?.losslessEnabled == true {
+                let q = snapshot?.streamQuality == .hiResLossless ? "Hi-Res Lossless" : "Lossless"
+                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: q, status: .pass, hint: nil)
+            }
+            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Lossless is on.")
+        }()
+        items.append(losslessItem)
+
+        let atmosItem = switch snapshot?.atmos {
+        case .off:
+            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Off", status: .pass, hint: nil)
+        case let mode?:
+            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: mode.label, status: .warn, hint: "Set Dolby Atmos to Off in Music → Settings → Playback.")
+        case nil:
+            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Dolby Atmos is Off.")
+        }
+        items.append(atmosItem)
+
+        let soundCheckItem: Item = if let snapshot {
+            snapshot.soundCheck == true
+                ? Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "On", status: .warn, hint: "Turn off Sound Check in Music → Settings → Playback.")
+                : Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "Off", status: .pass, hint: nil)
+        } else {
+            Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Sound Check is Off.")
+        }
+        items.append(soundCheckItem)
+
+        let soundEnhancerItem: Item = if let snapshot {
+            snapshot.soundEnhancer == true
+                ? Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "On", status: .warn, hint: "Turn off Sound Enhancer in Music → Settings → Playback.")
+                : Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "Off", status: .pass, hint: nil)
+        } else {
+            Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off.")
+        }
+        items.append(soundEnhancerItem)
+
+        let transitionsItem: Item = if let snapshot {
+            snapshot.transitions == true
+                ? Item(id: "transitions", group: .music, title: "Song Transitions", detail: "On", status: .warn, hint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.")
+                : Item(id: "transitions", group: .music, title: "Song Transitions", detail: "Off", status: .pass, hint: nil)
+        } else {
+            Item(id: "transitions", group: .music, title: "Song Transitions", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Song Transitions are Off.")
+        }
+        items.append(transitionsItem)
+
+        let eqItem = switch snapshot?.eqEnabled {
+        case false:
+            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Off", status: .pass, hint: nil)
+        case true:
+            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "On", status: .warn, hint: "Turn off EQ in Music → Window → Equalizer.")
+        case nil:
+            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm EQ is off in Music → Window → Equalizer.")
+        }
+        items.append(eqItem)
+
+        let volumeItem = switch snapshot?.soundVolume {
+        case 100:
+            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "100%", status: .pass, hint: nil)
+        case let vol?:
+            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "\(vol)%", status: .warn, hint: "Set Apple Music volume to 100% (Quantap sets this automatically on Start when isolated).")
+        case nil:
+            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm Apple Music's slider is at 100%.")
+        }
+        items.append(volumeItem)
+
+        let hasLoopback = !loopbackName.isEmpty && loopbackName != "—"
+        items.append(
+            hasLoopback
+                ? Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopbackName, status: .pass, hint: nil)
+                : Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
+        )
+
+        let hasOutput = !outputName.isEmpty && outputName != "—"
+        let outputItem: Item = {
+            if outputMatchesLoopback {
+                return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "Same as loopback", status: .warn, hint: "Pick your USB DAC or DLNA renderer instead of the loopback device.")
+            }
+            if hasOutput {
+                return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: outputName, status: .pass, hint: nil)
+            }
+            return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "None", status: .warn, hint: "Select your USB DAC or DLNA renderer.")
+        }()
+        items.append(outputItem)
+
+        let warnCount = items.filter { $0.status == .warn }.count
+        let unverifiedCount = items.filter { $0.status == .unverified }.count
+        if warnCount > 0 {
+            let plural = warnCount == 1 ? "" : "s"
+            let verb = warnCount == 1 ? "needs" : "need"
+            return Summary(
+                items: items,
+                status: .warn,
+                title: "\(warnCount) setting\(plural) \(verb) attention",
+                subtitle: "Fix the highlighted items for bit-perfect playback."
+            )
+        }
+        if unverifiedCount > 0 {
+            return Summary(
+                items: items,
+                status: .unverified,
+                title: "All readable settings clear (\(unverifiedCount) unverified)",
+                subtitle: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or verify unverified items manually."
+            )
+        }
+        return Summary(
+            items: items,
+            status: .pass,
+            title: "All good — ready for bit-perfect playback",
+            subtitle: "Apple Music and audio routing are clear for bit-perfect Source capture."
+        )
     }
 }

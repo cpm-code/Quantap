@@ -52,7 +52,7 @@ struct QuantapApp: App {
             SetupView(session: session)
                 .quantapSessionEnvironment(session, settings: settings)
         }
-        .defaultSize(width: 480, height: 640)
+        .defaultSize(width: 560, height: 640)
     }
 
     static let dashboardWindowID = "dashboard"

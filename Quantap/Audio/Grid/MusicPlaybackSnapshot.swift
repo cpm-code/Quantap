@@ -9,6 +9,8 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
     var soundCheck: Bool?
     var eqEnabled: Bool?
     var soundVolume: Int?
+    var soundEnhancer: Bool?
+    var transitions: Bool?
 
     var conflicts: [MusicPlaybackConflict] {
         var out: [MusicPlaybackConflict] = []
@@ -44,6 +46,22 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
                 logLine: "Music settings: Sound Check is on \u{2014} turn it off (alters Source)"
             ))
         }
+        if soundEnhancer == true {
+            out.append(MusicPlaybackConflict(
+                kind: .soundEnhancer,
+                found: "on",
+                want: "off",
+                logLine: "Music settings: Sound Enhancer is on \u{2014} turn it off (Music \u{2192} Settings \u{2192} Playback)"
+            ))
+        }
+        if transitions == true {
+            out.append(MusicPlaybackConflict(
+                kind: .transitions,
+                found: "on",
+                want: "off",
+                logLine: "Music settings: Song Transitions (Crossfade / AutoMix) is on \u{2014} turn it off (Music \u{2192} Settings \u{2192} Playback)"
+            ))
+        }
         if eqEnabled == true {
             out.append(MusicPlaybackConflict(
                 kind: .eq,
@@ -73,6 +91,8 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
             && streamQuality != .highQuality
             && atmos == .off
             && soundCheck != true
+            && soundEnhancer != true
+            && transitions != true
             && eqEnabled == false
             && soundVolume == 100
     }
@@ -91,7 +111,9 @@ extension MusicPlaybackSnapshot {
             atmos: .off,
             soundCheck: false,
             eqEnabled: false,
-            soundVolume: 100
+            soundVolume: 100,
+            soundEnhancer: false,
+            transitions: false
         )
     }
 }
@@ -301,9 +323,7 @@ extension QuantapMusicAutomationProbe: Equatable {
 
     static func unavailable(_ reason: String) -> Self {
         var probe = Self()
-        var bytes = Array(reason.utf8.prefix(63))
-        bytes.append(0)
-        withUnsafeMutableBytes(of: &probe.reasonBuf) { $0.copyBytes(from: bytes) }
+        quantapBridgedCopyFixedCString(&probe.reasonBuf, reason)
         return probe
     }
 

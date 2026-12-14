@@ -92,6 +92,7 @@ void quantap_dsp_run_start(QuantapDSPRun* run, QuantapDSPBlock* block, void* ing
     int outFrames = block ? std::max(block->outFrames, 1) : 65536;
     run->tapDelay.reset(run->holdDelay.load(std::memory_order_relaxed), blockFrames);
     run->dryDelay.reset(run->holdDelay.load(std::memory_order_relaxed), blockFrames);
+    run->dryWordsDelay.reset(run->holdDelay.load(std::memory_order_relaxed), blockFrames);
     run->egressDelayA.reset(run->comparePadA.load(std::memory_order_relaxed), outFrames);
     run->egressDelayB.reset(run->comparePadB.load(std::memory_order_relaxed), outFrames);
     int toneFrames = block ? std::max(block->blockFrames, 1) : 4096;
@@ -185,7 +186,12 @@ void quantap_dsp_run_set_egress_gen(QuantapDSPRun* run, uint32_t gen) {
     run->wake.signal();
 }
 void quantap_dsp_run_set_chrome_wanted(QuantapDSPRun* run, int wanted) {
-    if (run != nullptr) run->chromeWanted.store(wanted != 0 ? 1 : 0, std::memory_order_release);
+    if (run != nullptr) {
+        run->chromeMask.store(wanted != 0 ? (uint32_t)quantapDSPChromeMaskAll : 0u, std::memory_order_release);
+    }
+}
+void quantap_dsp_run_set_chrome_mask(QuantapDSPRun* run, uint32_t mask) {
+    if (run != nullptr) run->chromeMask.store(mask, std::memory_order_release);
 }
 
 void quantap_dsp_run_request_reset(QuantapDSPRun* run) {
@@ -205,6 +211,9 @@ void quantap_dsp_run_set_ab(QuantapDSPRun* run, int hold, int hearCompare) {
     run->abHold.store(hold ? 1 : 0, std::memory_order_release);
     run->hearCompare.store(hearCompare ? 1 : 0, std::memory_order_release);
     run->wake.signal();
+}
+void quantap_dsp_run_set_hold_dry(QuantapDSPRun* run, int dry) {
+    if (run != nullptr) run->holdDry.store(dry ? 1 : 0, std::memory_order_release);
 }
 #if QUANTAP_TEST_HOOKS
 void quantap_dsp_run_test_bind_ingress_kick(void* run, void* ring) {

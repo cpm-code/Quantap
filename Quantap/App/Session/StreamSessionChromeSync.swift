@@ -45,7 +45,9 @@ extension StreamSession {
             setIfChanged(\.telemetry.tapSampleDump, "")
         }
         applyDigTraceBudget()
-        setIfChanged(\.telemetry.tapProbeLogPath, TapProbeLog.shared.fileURL.path)
+        if telemetry.tapProbeLogPath.isEmpty {
+            telemetry.tapProbeLogPath = TapProbeLog.shared.fileURL.path
+        }
         publishDeviceChromeFromHAL(dacChrome: dacChrome)
         if paintSource {
             paintSourceToSinkSourceChrome()

@@ -188,25 +188,23 @@ struct DSPToneGoldenTests {
         #expect(abs(matched.magnitude(atHz: fs / 2, sampleRate: fs) - analog) < abs(cookbook.magnitude(atHz: fs / 2, sampleRate: fs) - analog))
     }
 
-    @Test func cookbookHighCutZerosNyquist() {
-        let sos = sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .cookbook)
-        assertSOS(sos, (0.62711011471657496, 1.2542202294331499, 0.62711011471657496, 0.98903586290398626, 0.51940459596231336))
-        #expect(abs((sos.magnitude(atHz: fs / 2, sampleRate: fs)) - 0) <= 1e-15)
-        #expect(abs((sos.magnitude(atHz: 16_000, sampleRate: fs)) - 1.2) <= 1e-12)
+    struct HighCutNyquistCase: Sendable {
+        let q: Double
+        let coeffs: (Double, Double, Double, Double, Double)
     }
 
-    @Test func cookbookHighCutButterworthZerosNyquist() {
-        let sos = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.707, .cookbook)
-        assertSOS(sos, (0.53711047952271751, 1.0742209590454350, 0.53711047952271751, 0.84709449604335052, 0.30134742204751952))
-        #expect(abs((sos.magnitude(atHz: fs / 2, sampleRate: fs)) - 0) <= 1e-15)
-        #expect(abs((sos.magnitude(atHz: 16_000, sampleRate: fs)) - 0.707) <= 1e-12)
-    }
+    private static let highCutNyquistCases: [HighCutNyquistCase] = [
+        HighCutNyquistCase(q: 1.2, coeffs: (0.62711011471657496, 1.2542202294331499, 0.62711011471657496, 0.98903586290398626, 0.51940459596231336)),
+        HighCutNyquistCase(q: 0.707, coeffs: (0.53711047952271751, 1.0742209590454350, 0.53711047952271751, 0.84709449604335052, 0.30134742204751952)),
+        HighCutNyquistCase(q: 0.4, coeffs: (0.42355265524018382, 0.84710531048036763, 0.42355265524018382, 0.66799873902540607, 0.026211881935329133)),
+    ]
 
-    @Test func cookbookHighCutLowQZerosNyquist() {
-        let sos = sos(.highCut, hz: 16_000, gainDb: 0, q: 0.4, .cookbook)
-        assertSOS(sos, (0.42355265524018382, 0.84710531048036763, 0.42355265524018382, 0.66799873902540607, 0.026211881935329133))
+    @Test(arguments: highCutNyquistCases)
+    func cookbookHighCutZerosNyquist(_ c: HighCutNyquistCase) {
+        let sos = sos(.highCut, hz: 16_000, gainDb: 0, q: c.q, .cookbook)
+        assertSOS(sos, c.coeffs)
         #expect(abs((sos.magnitude(atHz: fs / 2, sampleRate: fs)) - 0) <= 1e-15)
-        #expect(abs((sos.magnitude(atHz: 16_000, sampleRate: fs)) - 0.4) <= 1e-12)
+        #expect(abs((sos.magnitude(atHz: 16_000, sampleRate: fs)) - c.q) <= 1e-12)
     }
 
     @Test func massbergHighCutSixteenKilohertzKnownVector() {

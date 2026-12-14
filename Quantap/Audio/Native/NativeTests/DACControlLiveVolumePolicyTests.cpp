@@ -57,96 +57,56 @@ void testMuteFlagDoesNotMuteWhenEgressAccepting() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_request_mutes_output(0, 0), 0);
 }
 
-void testLiveHardwareMuteFlagKeepsBitPerfectGain() {
-    FakeHALPort hal;
-    (void)hal;
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto req = hardwareReq(0.5f, 1);
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, 1);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.99f);
-    QUANTAP_NATIVE_EXPECT(snap.gainTarget > 0.99f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.49f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.51f);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 1);
-    quantap_control_destroy(control);
-}
-
-void testLiveSoftwareMuteFlagKeepsRequestedGain() {
-    FakeHALPort hal;
-    (void)hal;
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 0);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto req = softwareReq(0.75f, 1);
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, 1);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.74f);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.76f);
-    QUANTAP_NATIVE_EXPECT(snap.gainTarget > 0.74f);
-    QUANTAP_NATIVE_EXPECT(snap.gainTarget < 0.76f);
-    quantap_control_destroy(control);
-}
-
-void testGatedHardwareMuteFlagSnapsCurrentKeepsIntended() {
-    FakeHALPort hal;
-    (void)hal;
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    (void)quantap_control_dac_enter_silent(control, 0.0);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto req = hardwareReq(0.5f, 1);
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.99f);
-    QUANTAP_NATIVE_EXPECT(snap.gainTarget < 0.01f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.49f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.51f);
-    quantap_control_destroy(control);
-}
-
-void testGatedSoftwareMuteFlagSnapsCurrentKeepsIntended() {
-    FakeHALPort hal;
-    (void)hal;
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 0);
-    quantap_control_pump(control, UINT32_MAX);
-    (void)quantap_control_dac_enter_silent(control, 0.0);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto req = softwareReq(0.6f, 1);
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.59f);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.61f);
-    QUANTAP_NATIVE_EXPECT(snap.gainTarget < 0.01f);
-    quantap_control_destroy(control);
+void testMuteFlagBehaviorTable() {
+    struct Case {
+        bool isHardware;
+        bool enterSilent;
+        float reqGain;
+        int wantEgress;
+        float wantGainMin;
+        float wantGainMax;
+        float wantTargetMin;
+        float wantTargetMax;
+        bool checkAnalog;
+        float wantAnalogMin;
+        float wantAnalogMax;
+        int wantAnalogOwned;
+    };
+    const Case cases[] = {
+        {true, false, 0.5f, 1, 0.99f, 1.01f, 0.99f, 1.01f, true, 0.49f, 0.51f, 1},
+        {false, false, 0.75f, 1, 0.74f, 0.76f, 0.74f, 0.76f, false, 0.f, 0.f, -1},
+        {true, true, 0.5f, 0, 0.99f, 1.01f, -0.01f, 0.01f, true, 0.49f, 0.51f, -1},
+        {false, true, 0.6f, 0, 0.59f, 0.61f, -0.01f, 0.01f, false, 0.f, 0.f, -1},
+    };
+    for (const auto& c : cases) {
+        FakeHALPort hal;
+        (void)hal;
+        QuantapControl* control =
+            quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+        QUANTAP_NATIVE_EXPECT(control != nullptr);
+        quantap_control_dac_bind(control, nullptr, c.isHardware ? 50 : 0);
+        quantap_control_pump(control, UINT32_MAX);
+        if (c.enterSilent) {
+            (void)quantap_control_dac_enter_silent(control, 0.0);
+            quantap_control_pump(control, UINT32_MAX);
+        }
+        const auto req = c.isHardware ? hardwareReq(c.reqGain, 1) : softwareReq(c.reqGain, 1);
+        (void)quantap_control_dac_set_volume(control, &req);
+        quantap_control_pump(control, UINT32_MAX);
+        QuantapDACControlSnapshot snap{};
+        quantap_control_dac_snapshot(control, &snap);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, c.wantEgress);
+        QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
+        QUANTAP_NATIVE_EXPECT(snap.volumeGain > c.wantGainMin && snap.volumeGain < c.wantGainMax);
+        QUANTAP_NATIVE_EXPECT(snap.gainTarget > c.wantTargetMin && snap.gainTarget < c.wantTargetMax);
+        if (c.checkAnalog) {
+            QUANTAP_NATIVE_EXPECT(snap.analogScalar > c.wantAnalogMin && snap.analogScalar < c.wantAnalogMax);
+        }
+        if (c.wantAnalogOwned >= 0) {
+            QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, c.wantAnalogOwned);
+        }
+        quantap_control_destroy(control);
+    }
 }
 
 void testSoftwareVolumeFromAttenuatedChipWaitsForFade() {
@@ -211,10 +171,7 @@ int runDACControlLiveVolumePolicyTestsMore();
 QUANTAP_NATIVE_BELT(DACControlLiveVolumePolicyTests) {
     const int start = quantap::native_test::failureCount();
     testMuteFlagDoesNotMuteWhenEgressAccepting();
-    testLiveHardwareMuteFlagKeepsBitPerfectGain();
-    testLiveSoftwareMuteFlagKeepsRequestedGain();
-    testGatedHardwareMuteFlagSnapsCurrentKeepsIntended();
-    testGatedSoftwareMuteFlagSnapsCurrentKeepsIntended();
+    testMuteFlagBehaviorTable();
     testSoftwareVolumeFromAttenuatedChipWaitsForFade();
     testRebindSameDeviceKeepsSoftwareHandoff();
     if (runDACControlLiveVolumePolicyTestsMore() != 0) return 1;

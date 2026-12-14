@@ -8,12 +8,26 @@ struct DSPABOutlineBox: View {
         let armed = session.dspAB.abArmed
         let blind = session.dspAB.abxBlindActive
         VStack(alignment: .leading, spacing: 10) {
-            hearingSwitcherRow(armed: armed, blind: blind)
-            if session.dspAB.abMode == .abx {
-                abxControlsRow(armed: armed)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    rowLabel("Listen")
+                    hearingSwitcherControls(armed: armed, blind: blind)
+                        .gridCellColumns(3)
+                }
+                if session.dspAB.abMode == .abx {
+                    GridRow {
+                        rowLabel("ABX")
+                        abxControlsRow(armed: armed)
+                            .gridCellColumns(3)
+                    }
+                }
+                systemSummaryRows
+                GridRow {
+                    rowLabel("B Trim")
+                    bGainTrimControls()
+                        .gridCellColumns(3)
+                }
             }
-            systemSummaryRows(armed: armed)
-            bGainTrimRow(armed: armed)
             if !blind {
                 Text(session.dspAB.dspABCostCaption)
                     .font(.caption2)
@@ -21,6 +35,12 @@ struct DSPABOutlineBox: View {
                         session.dspAB.dspABSecondInterpolatorLive ? Color.orange : Color.secondary
                     )
                     .fixedSize(horizontal: false, vertical: true)
+                if !session.dspAB.dspABStatusNote.isEmpty {
+                    Text(session.dspAB.dspABStatusNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -28,8 +48,15 @@ struct DSPABOutlineBox: View {
         .accessibilityLabel(DSPABCopy.outlineTitle)
     }
 
+    private func rowLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 64, alignment: .leading)
+    }
+
     @ViewBuilder
-    private func hearingSwitcherRow(armed: Bool, blind: Bool) -> some View {
+    private func hearingSwitcherControls(armed: Bool, blind: Bool) -> some View {
         let targets: [DSPABListenTarget] = session.dspAB.abMode == .abx && session.dspAB.abx.isRunning
             ? [.a, .b, .x]
             : [.a, .b]
@@ -44,11 +71,12 @@ struct DSPABOutlineBox: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: targets.count == 3 ? 160 : 112)
+            .fixedSize()
             .disabled(!armed)
+            .infoHover("Switch live listening between System A and System B (or X during blind ABX).", title: "Listen")
 
             if !armed {
-                Text("Arm A | B to run System B in parallel.")
+                Text("Arm A|B to run System B in parallel.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else if blind {
@@ -109,83 +137,108 @@ struct DSPABOutlineBox: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .disabled(!armed)
+                    .infoHover("Runs a blind ABX session comparing System A and System B.", title: "ABX")
                 Spacer(minLength: 0)
             }
         }
     }
 
-    private func systemSummaryRows(armed _: Bool) -> some View {
-        let xfeedName = DSPCrossfeedCode.presets.first { $0.code == session.dsp.dspCrossfeed }?.label ?? "Off"
-        let liveSummary = "\(session.dspAB.dspABLiveName(.peq)) · Crossfeed \(xfeedName) · \(session.dspAB.dspABLiveName(.interpolator))"
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("System A")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 64, alignment: .leading)
-                Text(liveSummary)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-            HStack(alignment: .center, spacing: 8) {
-                Text("System B")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 64, alignment: .leading)
-                peqBMenu
-                crossfeedBMenu
-                filterBMenu
-            }
+    @ViewBuilder
+    private var systemSummaryRows: some View {
+        let presetCode = DSPCrossfeedCode.preset(session.dsp.dspCrossfeed)
+        let baseLabel = DSPCrossfeedCode.presets.first { $0.code == presetCode }?.label ?? "Off"
+        let xfeedName = presetCode != 0 && DSPCrossfeedCode.bassCentre(session.dsp.dspCrossfeed)
+            ? "\(baseLabel) + Bass"
+            : baseLabel
+        GridRow {
+            rowLabel("System A")
+            systemACell(prefix: "PEQ", value: session.dspAB.dspABLiveName(.peq))
+            systemACell(prefix: "Xfeed", value: xfeedName)
+            systemACell(prefix: "Filter", value: session.dspAB.dspABLiveName(.interpolator))
         }
+        GridRow {
+            rowLabel("System B")
+            peqBMenu
+            crossfeedBMenu
+            filterBMenu
+        }
+    }
+
+    private func systemACell(prefix: String, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text("\(prefix):")
+                .foregroundStyle(.secondary)
+            Text(value)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
     }
 
     private var filterBMenu: some View {
-        let label = switch session.dspAB.dspABInterpSlot {
-        case .live: "Filter: Same"
-        case .bypass: "Filter: Bypass"
-        case .preset: "Filter: \(session.dspAB.dspABPresetName(.interpolator) ?? "Preset")"
-        }
-        return Menu(label) {
-            Button("Same as A") { session.setDSPABBankSlot(.interpolator, .live) }
-            Button("Bypass (Hold)") { session.setDSPABBankSlot(.interpolator, .bypass) }
-            Divider()
-            ForEach(DSPUserConfig.factory) { config in
-                compareButton(bank: .interpolator, config: config, selectedID: session.dspAB.dspABInterpPresetID)
-            }
-            if !session.dsp.dspUserConfigs.isEmpty {
-                Divider()
-                ForEach(session.dsp.dspUserConfigs) { config in
-                    compareButton(bank: .interpolator, config: config, selectedID: session.dspAB.dspABInterpPresetID)
-                }
-            }
-        }
-        .controlSize(.small)
-        .disabled(!session.dsp.isUpsamplingEnabled)
+        abBankMenu(
+            bank: .interpolator,
+            prefix: "Filter",
+            bypassTitle: "Bypass (Hold)",
+            slot: session.dspAB.dspABInterpSlot,
+            factory: DSPUserConfig.factory,
+            user: session.dsp.dspUserConfigs,
+            selectedID: session.dspAB.dspABInterpPresetID
+        )
     }
 
     private var peqBMenu: some View {
-        let label = switch session.dspAB.dspABPEQSlot {
-        case .live: "PEQ: Same"
-        case .bypass: "PEQ: Bypass"
-        case .preset: "PEQ: \(session.dspAB.dspABPresetName(.peq) ?? "Preset")"
+        abBankMenu(
+            bank: .peq,
+            prefix: "PEQ",
+            bypassTitle: "Bypass (Off)",
+            slot: session.dspAB.dspABPEQSlot,
+            factory: DSPToneUserConfig.factory,
+            user: session.dsp.dspToneUserConfigs,
+            selectedID: session.dspAB.dspABPEQPresetID
+        )
+    }
+
+    private func abBankMenu<P: QuantapNamedPreset>(
+        bank: DSPABBank,
+        prefix: String,
+        bypassTitle: String,
+        slot: DSPABSlot,
+        factory: [P],
+        user: [P],
+        selectedID: UUID?
+    ) -> some View {
+        let label = switch slot {
+        case .live: "\(prefix): Same"
+        case .bypass: "\(prefix): Bypass"
+        case .preset: "\(prefix): \(session.dspAB.dspABPresetName(bank) ?? "Preset")"
         }
         return Menu(label) {
-            Button("Same as A") { session.setDSPABBankSlot(.peq, .live) }
-            Button("Bypass (Off)") { session.setDSPABBankSlot(.peq, .bypass) }
+            Button("Same as A") { session.setDSPABBankSlot(bank, .live) }
+            Button(bypassTitle) { session.setDSPABBankSlot(bank, .bypass) }
             Divider()
-            ForEach(DSPToneUserConfig.factory) { config in
-                compareButton(bank: .peq, config: config, selectedID: session.dspAB.dspABPEQPresetID)
+            ForEach(factory) { config in
+                compareButton(bank: bank, config: config, selectedID: selectedID)
             }
-            if !session.dsp.dspToneUserConfigs.isEmpty {
+            if !user.isEmpty {
                 Divider()
-                ForEach(session.dsp.dspToneUserConfigs) { config in
-                    compareButton(bank: .peq, config: config, selectedID: session.dspAB.dspABPEQPresetID)
+                ForEach(user) { config in
+                    compareButton(bank: bank, config: config, selectedID: selectedID)
                 }
             }
         }
         .controlSize(.small)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!session.dsp.isUpsamplingEnabled)
+        .infoHover("Choose System B's \(prefix) setting (Same as A, Bypass, or a saved preset).", title: "System B \(prefix)")
     }
 
     private var crossfeedBMenu: some View {
@@ -211,24 +264,24 @@ struct DSPABOutlineBox: View {
             }
         }
         .controlSize(.small)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!session.dsp.isUpsamplingEnabled)
+        .infoHover("Choose System B's Crossfeed setting (Same as A or an independent preset).", title: "System B Crossfeed")
     }
 
-    private func bGainTrimRow(armed _: Bool) -> some View {
+    private func bGainTrimControls() -> some View {
         let gain = session.dspAB.abCompareGainDb
         return HStack(spacing: 8) {
-            Text("B Trim")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .leading)
             Button("Auto") { session.autoLevelMatchDSPAB() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!session.dsp.isUpsamplingEnabled)
+                .infoHover("Matches System B loudness to System A.", title: "Auto B Trim")
             Button("−0.1") { session.setDSPABCompareGainDb(gain - 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!session.dsp.isUpsamplingEnabled)
+                .infoHover("Lower System B level by 0.1 dB.", title: "B Trim −0.1 dB")
             Text(String(format: "%+.1f dB", gain))
                 .font(.caption.monospacedDigit())
                 .frame(width: 54, alignment: .center)
@@ -236,6 +289,7 @@ struct DSPABOutlineBox: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!session.dsp.isUpsamplingEnabled)
+                .infoHover("Raise System B level by 0.1 dB.", title: "B Trim +0.1 dB")
             if abs(gain) >= 0.05 {
                 Button("Reset") { session.setDSPABCompareGainDb(0.0) }
                     .buttonStyle(.borderless)
@@ -273,5 +327,51 @@ struct DSPABOutlineBox: View {
             }
         }
         .disabled(blocked != nil)
+    }
+}
+
+struct QuantapPresetMenuItems<P: QuantapNamedPreset, Extra: View>: View {
+    let factory: [P]
+    let user: [P]
+    let matchedID: UUID?
+    let onSelect: (P) -> Void
+    let onSave: () -> Void
+    let onDelete: (P) -> Void
+    @ViewBuilder let extraItems: () -> Extra
+
+    var body: some View {
+        ForEach(factory) { config in
+            row(config)
+        }
+        if !user.isEmpty {
+            Divider()
+            ForEach(user) { config in
+                row(config)
+            }
+        }
+        extraItems()
+        Divider()
+        Button("Save current as…", action: onSave)
+        if !user.isEmpty {
+            Menu("Delete") {
+                ForEach(user) { config in
+                    Button("Delete “\(config.name)”", role: .destructive) {
+                        onDelete(config)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ config: P) -> some View {
+        Button {
+            onSelect(config)
+        } label: {
+            if matchedID == config.id {
+                Label(config.name, systemImage: "checkmark")
+            } else {
+                Text(config.name)
+            }
+        }
     }
 }

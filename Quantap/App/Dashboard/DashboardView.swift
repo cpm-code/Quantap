@@ -7,33 +7,26 @@ import SwiftUI
 @MainActor
 @Observable
 final class DashboardChromeState {
-    private(set) var panelOrder: [DashboardPanelID]
-    private let defaults: UserDefaults
+    private let settings: AppSettingsStore
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        panelOrder = DashboardPanelOrder.load(defaults: defaults)
+    var panelOrder: [DashboardPanelID] {
+        settings.panelOrder
+    }
+
+    init(settings: AppSettingsStore = .shared) {
+        self.settings = settings
     }
 
     func apply(_ id: DashboardPanelID, _ action: DashboardPanelMove) {
-        commit(DashboardPanelOrder.moved(panelOrder, id: id, action: action))
+        settings.applyPanelMove(id, action)
     }
 
     func drop(sourceRaw: String?, onto target: DashboardPanelID) {
-        commit(DashboardPanelOrder.dropped(panelOrder, sourceRaw: sourceRaw, onto: target))
+        settings.dropPanel(sourceRaw: sourceRaw, onto: target)
     }
 
     func reset() {
-        DashboardPanelOrder.reset(defaults: defaults)
-        commit(DashboardPanelOrder.defaultOrder)
-    }
-
-    private func commit(_ next: [DashboardPanelID]) {
-        guard next != panelOrder else { return }
-        DashboardLayout.snap {
-            panelOrder = next
-            DashboardPanelOrder.save(next, defaults: defaults)
-        }
+        settings.resetPanelOrder()
     }
 }
 
@@ -216,6 +209,9 @@ struct DashboardHeader: View {
         if session.devices.loopbackDevices.isEmpty {
             return "Install a 2-channel loopback driver. Music must play into that device as System Default."
         }
+        if !session.devices.systemOutputIsLoopback {
+            return "Set \(session.devices.loopbackDeviceName) as System Default in System Settings → Sound → Output so Music routes into Quantap."
+        }
         return "\(session.devices.loopbackDeviceName) is System Default. \(HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)). Local DAC \(session.devices.monitorOutputName)."
     }
 
@@ -308,6 +304,8 @@ private struct ListenHeaderButton: View {
         .controlSize(DashboardChrome.headerControlSize)
         .tint(session.isStreaming ? .red : .accentColor)
         .disabled(!session.isStreaming && !session.output.canStartTap)
+        .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
+        .accessibilityIdentifier("quantap.listenButton")
         .infoHover(
             session.isStreaming
                 ? (LiveChainBoringChecklist.listenHover(session.liveChainBoringFacts, streaming: true)

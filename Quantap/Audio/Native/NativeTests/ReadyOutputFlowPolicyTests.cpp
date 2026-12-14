@@ -26,7 +26,7 @@ void readyOutputFlowReconfigure(void* ctx) {
     static_cast<ReadyOutputFlowProbe*>(ctx)->reconfigureCount += 1;
 }
 
-void installProbe(ReadyOutputFlowProbe* probe) {
+void installProbe(ReadyOutputFlowProbe*) {
     QuantapHostPipeCommitCallbacks cb = {};
     cb.perform = readyOutputFlowPerform;
     cb.runReconfigure = readyOutputFlowReconfigure;

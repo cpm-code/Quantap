@@ -60,7 +60,7 @@ void testLabelsAndHelp() {
             QUANTAP_NATIVE_EXPECT(n < 255);
         }
     }
-    const char* reasons[] = {"TAP buffers dropped", "ingest off", "held", "pre-roll closed", "cadence",
+    const char* reasons[] = {"Source buffers dropped", "ingest off", "held", "pre-roll closed", "cadence",
                              "pack failed", "rate mismatch", "no data", "bad frame count", "old format"};
     for (int32_t skip = 0; skip <= quantapTapWriteSkipStaleGen; ++skip) {
         char help[256];

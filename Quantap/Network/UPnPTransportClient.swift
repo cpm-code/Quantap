@@ -224,6 +224,18 @@ enum UPnPSOAP {
         quantap_upnp_soap_protocol_info_timeout()
     }
 
+    static func runAsync<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            ioQueue.async {
+                do {
+                    try continuation.resume(returning: work())
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     static func invoke(
         controlURL: URL,
         service: String,
@@ -231,18 +243,12 @@ enum UPnPSOAP {
         body: String = "",
         timeout: TimeInterval = defaultTimeout
     ) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            ioQueue.async {
-                var out = QuantapHTTPFetchResult()
-                controlURL.absoluteString.withCString { u in service.withCString { s in action.soap.withCString { a in body.withCString {
-                    quantap_upnp_soap_invoke(u, s, a, $0, timeout, &out)
-                } } } }
-                do {
-                    try continuation.resume(returning: reply(out))
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+        try await runAsync {
+            var out = QuantapHTTPFetchResult()
+            QuantapCString.withCStrings(controlURL.absoluteString, service, action.soap, body) { u, s, a, b in
+                quantap_upnp_soap_invoke(u, s, a, b, timeout, &out)
             }
+            return try reply(out)
         }
     }
 
@@ -262,8 +268,6 @@ enum UPnPSOAP {
 }
 
 enum AVTransport {
-    private static let ioQueue = DispatchQueue(label: "com.quantap.upnp.avtransport", qos: .userInitiated, attributes: .concurrent)
-
     static func setURI(controlURL: URL, streamURL: URL, format: StreamFormat, body: HTTPStreamBody = .default, title: String? = nil, artist: String? = nil) async throws {
         let didl = body.didlLite(streamURL: streamURL, format: format, title: title, artist: artist)
         try await sendAsync(controlURL, .setAVTransportURI, streamURL.absoluteString, didl)
@@ -286,15 +290,8 @@ enum AVTransport {
     }
 
     private static func sendAsync(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            ioQueue.async {
-                do {
-                    try send(control, action, stream, didl)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        try await UPnPSOAP.runAsync {
+            try send(control, action, stream, didl)
         }
     }
 
@@ -363,5 +360,191 @@ extension QuantapRemoteRendererPCMDepthMenu: Hashable {
         var out = QuantapRemoteRendererPCMDepthMenu()
         guard quantap_remote_renderer_pcm_depth_menu_parse(tag, &out) != 0 else { return nil }
         return out
+    }
+}
+
+/// ConnectionManager handshake: renderer SinkProtocolInfo is the DAC cap.
+enum ConnectionManager {
+    static func getProtocolInfo(controlURL: URL) async throws -> RendererCapabilities {
+        let xml = try await UPnPSOAP.invoke(
+            controlURL: controlURL,
+            service: UPnPIdentity.connectionManager,
+            action: UPnPSOAPAction.getProtocolInfo,
+            timeout: UPnPSOAP.protocolInfoTimeout
+        )
+        let sink = UPnPSOAPAction.element(xml, localName: "SinkProtocolInfo")
+            ?? UPnPSOAPAction.element(xml, localName: "Sink")
+            ?? ""
+        return RendererCapabilities.parse(sinkProtocolInfo: UPnPSOAPAction.unescape(sink))
+    }
+}
+
+typealias DMRTransportState = QuantapDMRTransportState
+typealias DLNATransportStatus = QuantapDLNATransportStatus
+
+extension QuantapDLNATransportStatus: Equatable, CaseIterable {
+    public static func == (lhs: QuantapDLNATransportStatus, rhs: QuantapDLNATransportStatus) -> Bool {
+        lhs.kind == rhs.kind && lhs.failedMessage == rhs.failedMessage
+    }
+
+    private var failedMessage: String {
+        kind == Int32(quantapDLNATransportFailed) ? quantapBridgedFixedCString(failedMessageBuf) : ""
+    }
+
+    private static func make(_ kind: Int32) -> QuantapDLNATransportStatus {
+        var status = QuantapDLNATransportStatus()
+        status.kind = kind
+        return status
+    }
+
+    static let idle = make(Int32(quantapDLNATransportIdle))
+    static let searching = make(Int32(quantapDLNATransportSearching))
+    static let selected = make(Int32(quantapDLNATransportSelected))
+    static let serverOnly = make(Int32(quantapDLNATransportServerOnly))
+    static let settingURI = make(Int32(quantapDLNATransportSettingURI))
+    static let playing = make(Int32(quantapDLNATransportPlaying))
+    static let stopped = make(Int32(quantapDLNATransportStopped))
+    static let switching = make(Int32(quantapDLNATransportSwitching))
+    static let noControlURL = make(Int32(quantapDLNATransportNoControlURL))
+
+    static func failed(_ message: String) -> QuantapDLNATransportStatus {
+        var status = make(Int32(quantapDLNATransportFailed))
+        quantapBridgedCopyFixedCString(&status.failedMessageBuf, message)
+        return status
+    }
+
+    public static var allCases: [QuantapDLNATransportStatus] {
+        [
+            .idle, .searching, .selected, .serverOnly, .settingURI,
+            .playing, .stopped, .switching, .noControlURL, .failed(""),
+        ]
+    }
+
+    var label: String {
+        QuantapCString.fill(256) { buf, n in
+            _ = failedMessage.withCString { quantap_dlna_transport_status_label(kind, $0, buf, n) }
+        }
+    }
+}
+
+/// Local DMR, MediaServer, and AVTransport match on this token instead of string equality.
+enum UPnPSOAPAction: Equatable, Hashable, Sendable {
+    case none
+    case getProtocolInfo
+    case getCurrentConnectionIDs
+    case getCurrentConnectionInfo
+    case browse
+    case search
+    case getSearchCapabilities
+    case getSortCapabilities
+    case getSystemUpdateID
+    case setAVTransportURI
+    case play
+    case pause
+    case stop
+    case getTransportInfo
+    case getPositionInfo
+    case getDeviceCapabilities
+    case getTransportSettings
+    case getMediaInfo
+    case seek
+    case next
+    case previous
+    case setVolume
+    case getVolume
+    case setMute
+    case getMute
+    case other(String)
+
+    /// Spec tokens. `none` / `other` are parse-only.
+    static let soapCases: [UPnPSOAPAction] = [
+        .getProtocolInfo, .getCurrentConnectionIDs, .getCurrentConnectionInfo,
+        .browse, .search, .getSearchCapabilities, .getSortCapabilities, .getSystemUpdateID,
+        .setAVTransportURI, .play, .pause, .stop,
+        .getTransportInfo, .getPositionInfo,
+        .getDeviceCapabilities, .getTransportSettings, .getMediaInfo,
+        .seek, .next, .previous,
+        .setVolume, .getVolume, .setMute, .getMute,
+    ]
+
+    var wireName: String? {
+        guard let cstr = quantap_soap_action_wire(policyCode) else { return nil }
+        return QuantapCString.decode(cstr)
+    }
+
+    var soap: String {
+        switch self {
+        case .none: ""
+        case .other(let raw): raw
+        default: wireName ?? ""
+        }
+    }
+
+    static func parse(_ raw: String) -> UPnPSOAPAction {
+        let code = raw.withCString { quantap_soap_action_parse($0) }
+        if code == Int32(quantapSOAPActionOther) { return .other(raw) }
+        return fromPolicy(code)
+    }
+
+    var policyCode: Int32 {
+        switch self {
+        case .none: Int32(quantapSOAPActionNone)
+        case .getProtocolInfo: Int32(quantapSOAPActionGetProtocolInfo)
+        case .getCurrentConnectionIDs: Int32(quantapSOAPActionGetCurrentConnectionIDs)
+        case .getCurrentConnectionInfo: Int32(quantapSOAPActionGetCurrentConnectionInfo)
+        case .browse: Int32(quantapSOAPActionBrowse)
+        case .search: Int32(quantapSOAPActionSearch)
+        case .getSearchCapabilities: Int32(quantapSOAPActionGetSearchCapabilities)
+        case .getSortCapabilities: Int32(quantapSOAPActionGetSortCapabilities)
+        case .getSystemUpdateID: Int32(quantapSOAPActionGetSystemUpdateID)
+        case .setAVTransportURI: Int32(quantapSOAPActionSetAVTransportURI)
+        case .play: Int32(quantapSOAPActionPlay)
+        case .pause: Int32(quantapSOAPActionPause)
+        case .stop: Int32(quantapSOAPActionStop)
+        case .getTransportInfo: Int32(quantapSOAPActionGetTransportInfo)
+        case .getPositionInfo: Int32(quantapSOAPActionGetPositionInfo)
+        case .getDeviceCapabilities: Int32(quantapSOAPActionGetDeviceCapabilities)
+        case .getTransportSettings: Int32(quantapSOAPActionGetTransportSettings)
+        case .getMediaInfo: Int32(quantapSOAPActionGetMediaInfo)
+        case .seek: Int32(quantapSOAPActionSeek)
+        case .next: Int32(quantapSOAPActionNext)
+        case .previous: Int32(quantapSOAPActionPrevious)
+        case .setVolume: Int32(quantapSOAPActionSetVolume)
+        case .getVolume: Int32(quantapSOAPActionGetVolume)
+        case .setMute: Int32(quantapSOAPActionSetMute)
+        case .getMute: Int32(quantapSOAPActionGetMute)
+        case .other: Int32(quantapSOAPActionOther)
+        }
+    }
+
+    fileprivate static func fromPolicy(_ code: Int32) -> UPnPSOAPAction {
+        switch code {
+        case Int32(quantapSOAPActionNone): .none
+        case Int32(quantapSOAPActionGetProtocolInfo): .getProtocolInfo
+        case Int32(quantapSOAPActionGetCurrentConnectionIDs): .getCurrentConnectionIDs
+        case Int32(quantapSOAPActionGetCurrentConnectionInfo): .getCurrentConnectionInfo
+        case Int32(quantapSOAPActionBrowse): .browse
+        case Int32(quantapSOAPActionSearch): .search
+        case Int32(quantapSOAPActionGetSearchCapabilities): .getSearchCapabilities
+        case Int32(quantapSOAPActionGetSortCapabilities): .getSortCapabilities
+        case Int32(quantapSOAPActionGetSystemUpdateID): .getSystemUpdateID
+        case Int32(quantapSOAPActionSetAVTransportURI): .setAVTransportURI
+        case Int32(quantapSOAPActionPlay): .play
+        case Int32(quantapSOAPActionPause): .pause
+        case Int32(quantapSOAPActionStop): .stop
+        case Int32(quantapSOAPActionGetTransportInfo): .getTransportInfo
+        case Int32(quantapSOAPActionGetPositionInfo): .getPositionInfo
+        case Int32(quantapSOAPActionGetDeviceCapabilities): .getDeviceCapabilities
+        case Int32(quantapSOAPActionGetTransportSettings): .getTransportSettings
+        case Int32(quantapSOAPActionGetMediaInfo): .getMediaInfo
+        case Int32(quantapSOAPActionSeek): .seek
+        case Int32(quantapSOAPActionNext): .next
+        case Int32(quantapSOAPActionPrevious): .previous
+        case Int32(quantapSOAPActionSetVolume): .setVolume
+        case Int32(quantapSOAPActionGetVolume): .getVolume
+        case Int32(quantapSOAPActionSetMute): .setMute
+        case Int32(quantapSOAPActionGetMute): .getMute
+        default: .none
+        }
     }
 }

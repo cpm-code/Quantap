@@ -1,7 +1,56 @@
 import AppKit
 import SwiftUI
 
-struct StageCard: View {
+@MainActor
+enum StageCardMetrics {
+    static let height: CGFloat = MusicCardArtChrome.siblingCardHeight
+    static let padding: CGFloat = MusicCardArtChrome.cardPadding
+    static let meterHeight: CGFloat = LiveHopMeterView.compactHeight
+    static let hopHeroSize: CGFloat = 20
+    static let rowLabelWidth: CGFloat = 56
+}
+
+struct StageCardRow {
+    let label: String
+    let staticValue: String?
+    let liveValue: (@MainActor () -> String)?
+
+    init(_ label: String, _ value: String) {
+        self.label = label
+        staticValue = value
+        liveValue = nil
+    }
+
+    init(_ label: String, live: @escaping @MainActor () -> String) {
+        self.label = label
+        staticValue = nil
+        liveValue = live
+    }
+}
+
+struct StageCardRowView: View {
+    let row: StageCardRow
+    let help: String?
+    let accentSuffix: String?
+
+    var body: some View {
+        DashboardCaptionRow(
+            label: row.label,
+            value: row.liveValue?() ?? row.staticValue ?? "",
+            labelWidth: StageCardMetrics.rowLabelWidth,
+            help: help,
+            accentSuffix: accentSuffix
+        )
+    }
+}
+
+struct StageCard<
+    Accessory: View,
+    Meter: View,
+    MeterDot: View,
+    HeaderAccessory: View,
+    Artwork: View
+>: View {
     var title: String
     var systemImage: String?
     var status: String
@@ -17,7 +66,7 @@ struct StageCard: View {
     var bitDepthCaption: String?
     var bitDepthCaptionColor: Color
     var bitDepthHelp: String?
-    var rows: [(String, String)]
+    var rows: [StageCardRow]
     var rowHelps: [String: String]
     var rowAccentSuffixes: [String: String]
     var rateOriginBadge: String?
@@ -26,13 +75,13 @@ struct StageCard: View {
     var extraBadge: String?
     var extraBadgeColor: Color
     var extraBadgeHelp: String?
-    var accessory: AnyView?
-    var meter: AnyView?
+    var accessory: Accessory
+    var meter: Meter
     var metersOn: Bool?
     var onToggleMeters: (() -> Void)?
-    var meterDot: AnyView?
-    var headerAccessory: AnyView?
-    var artwork: AnyView?
+    var meterDot: MeterDot
+    var headerAccessory: HeaderAccessory
+    var artwork: Artwork
     var collapsed: Bool
     var onToggleCollapsed: (() -> Void)?
 
@@ -53,6 +102,7 @@ struct StageCard: View {
         bitDepthCaptionColor: Color = .secondary,
         bitDepthHelp: String? = nil,
         rows: [(String, String)] = [],
+        liveRows: [StageCardRow]? = nil,
         rowHelps: [String: String] = [:],
         rowAccentSuffixes: [String: String] = [:],
         rateOriginBadge: String? = nil,
@@ -61,13 +111,13 @@ struct StageCard: View {
         extraBadge: String? = nil,
         extraBadgeColor: Color = .orange,
         extraBadgeHelp: String? = nil,
-        accessory: AnyView? = nil,
-        meter: AnyView? = nil,
+        accessory: Accessory = EmptyView(),
+        meter: Meter = EmptyView(),
         metersOn: Bool? = nil,
         onToggleMeters: (() -> Void)? = nil,
-        meterDot: AnyView? = nil,
-        headerAccessory: AnyView? = nil,
-        artwork: AnyView? = nil,
+        meterDot: MeterDot = EmptyView(),
+        headerAccessory: HeaderAccessory = EmptyView(),
+        artwork: Artwork = EmptyView(),
         collapsed: Bool = false,
         onToggleCollapsed: (() -> Void)? = nil
     ) {
@@ -86,7 +136,7 @@ struct StageCard: View {
         self.bitDepthCaption = bitDepthCaption
         self.bitDepthCaptionColor = bitDepthCaptionColor
         self.bitDepthHelp = bitDepthHelp
-        self.rows = rows
+        self.rows = liveRows ?? rows.map { StageCardRow($0.0, $0.1) }
         self.rowHelps = rowHelps
         self.rowAccentSuffixes = rowAccentSuffixes
         self.rateOriginBadge = rateOriginBadge
@@ -108,35 +158,36 @@ struct StageCard: View {
 
     @State var cardHovered = false
 
-    static let height: CGFloat = MusicCardArtChrome.siblingCardHeight
-    static let padding: CGFloat = MusicCardArtChrome.cardPadding
+    var hasArtwork: Bool {
+        Artwork.self != EmptyView.self
+    }
 
-    static let meterHeight: CGFloat = LiveHopMeterView.compactHeight
-    static let hopHeroSize: CGFloat = 20
-    static let rowLabelWidth: CGFloat = 56
+    var hasAccessory: Bool {
+        Accessory.self != EmptyView.self
+    }
 
     var showsArtworkDetailColumn: Bool {
-        MusicCardArtChrome.showsDetailColumn(rowsEmpty: rows.isEmpty, hasAccessory: accessory != nil)
+        MusicCardArtChrome.showsDetailColumn(rowsEmpty: rows.isEmpty, hasAccessory: hasAccessory)
     }
 
     var hugsCoverWidth: Bool {
-        artwork != nil
+        hasArtwork
             && MusicCardArtChrome.hugsCoverColumn(
                 rowsEmpty: rows.isEmpty,
-                hasAccessory: accessory != nil
+                hasAccessory: hasAccessory
             )
     }
 
     var musicCoverPlacement: MusicCardArtChrome.CoverPlacement {
-        MusicCardArtChrome.coverPlacement(rowsEmpty: rows.isEmpty, hasAccessory: accessory != nil)
+        MusicCardArtChrome.coverPlacement(rowsEmpty: rows.isEmpty, hasAccessory: hasAccessory)
     }
 
     var body: some View {
         if collapsed {
             collapsedSlice
-        } else if hugsCoverWidth, let artwork {
+        } else if hugsCoverWidth {
             MusicCoverAloneCardLayout {
-                coverAloneChrome(artwork)
+                coverAloneChrome
             }
         } else {
             cardChrome
@@ -144,7 +195,7 @@ struct StageCard: View {
     }
 
     @ViewBuilder var meterDotBadge: some View {
-        if let meterDot {
+        if MeterDot.self != EmptyView.self {
             meterDot
                 .frame(width: VUHiddenDot.diameter, height: VUHiddenDot.diameter)
                 .offset(x: 2, y: -1)
@@ -186,36 +237,32 @@ struct StageCard: View {
         .accessibilityHint(HopCardSlice.showHelp)
     }
 
-    func coverAloneChrome(_ artwork: AnyView) -> some View {
+    var coverAloneChrome: some View {
         VStack(alignment: .leading, spacing: MusicCardArtChrome.stackSpacing) {
             cardHeader
-            coverAloneBodySlot(artwork)
+            coverAloneBodySlot
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(Self.padding)
+        .padding(StageCardMetrics.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .quantapChromeCard(cornerRadius: QuantapChrome.Radius.card)
-        .clipShape(RoundedRectangle(cornerRadius: QuantapChrome.Radius.card))
-        .background {
-            HoverTrackingView { cardHovered = $0 }
-        }
+        .quantapStageCardSurface { cardHovered = $0 }
     }
 
     var cardChrome: some View {
-        VStack(alignment: .leading, spacing: artwork == nil ? 8 : MusicCardArtChrome.stackSpacing) {
-            if let artwork {
+        VStack(alignment: .leading, spacing: hasArtwork ? MusicCardArtChrome.stackSpacing : 8) {
+            if hasArtwork {
                 cardHeader
                 if showsRateDepth {
                     rateBlock
                 }
                 if showsArtworkDetailColumn {
                     HStack(alignment: .top, spacing: MusicCardArtChrome.detailSpacing) {
-                        artworkSlot(artwork)
+                        artworkSlot
                         detailRows
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                 } else {
-                    artworkSlot(artwork)
+                    artworkSlot
                         .frame(
                             maxWidth: .infinity,
                             maxHeight: .infinity,
@@ -226,21 +273,17 @@ struct StageCard: View {
                 cardBody
             }
         }
-        .padding(Self.padding)
+        .padding(StageCardMetrics.padding)
         .frame(
             minWidth: 0,
             maxWidth: .infinity,
-            minHeight: Self.height,
+            minHeight: StageCardMetrics.height,
             alignment: .topLeading
         )
-        .quantapChromeCard(cornerRadius: QuantapChrome.Radius.card)
-        .clipShape(RoundedRectangle(cornerRadius: QuantapChrome.Radius.card))
-        .background {
-            HoverTrackingView { cardHovered = $0 }
-        }
+        .quantapStageCardSurface { cardHovered = $0 }
     }
 
-    func coverAloneBodySlot(_ artwork: AnyView) -> some View {
+    var coverAloneBodySlot: some View {
         GeometryReader { geo in
             let side = MusicCardArtChrome.artSide(forBodySize: geo.size)
             artwork
@@ -256,7 +299,7 @@ struct StageCard: View {
         }
     }
 
-    func artworkSlot(_ artwork: AnyView) -> some View {
+    var artworkSlot: some View {
         artwork
             .frame(width: MusicCardArtChrome.maxSide, height: MusicCardArtChrome.maxSide)
             .clipShape(
@@ -270,7 +313,7 @@ struct StageCard: View {
             if showsRateDepth {
                 rateBlock
             }
-            if meter != nil || metersOn != nil {
+            if metersOn != nil {
                 meterSlot
             }
             detailRows
@@ -332,7 +375,7 @@ extension StageCard {
 
     var headerBadges: some View {
         HStack(spacing: StageCardHeaderTrail.spacing) {
-            if let headerAccessory {
+            if HeaderAccessory.self != EmptyView.self {
                 headerAccessory
             }
             if let rateOriginBadge, StageCardHeaderTrail.showsRateOrigin(rateOriginBadge) {
@@ -352,5 +395,15 @@ extension StageCard {
                 }
             }
         }
+    }
+}
+
+private extension View {
+    func quantapStageCardSurface(onHover: @escaping (Bool) -> Void) -> some View {
+        quantapChromeCard(cornerRadius: QuantapChrome.Radius.card)
+            .clipShape(RoundedRectangle(cornerRadius: QuantapChrome.Radius.card))
+            .background {
+                HoverTrackingView(onChange: onHover)
+            }
     }
 }

@@ -1,6 +1,7 @@
 #include "ControlHALPort.hpp"
 
 #include "AudioHALNominal.hpp"
+#include "AudioHALProperty.hpp"
 #include "HALPortVolumeTargets.hpp"
 #include "HALScopedPropertyListener.hpp"
 #include "MixHALDoor.h"
@@ -50,22 +51,7 @@ int32_t CoreAudioHALPort::setDefaultDevice(uint32_t selector, uint32_t device) {
 }
 
 int32_t CoreAudioHALPort::deviceUID(uint32_t device, char* out, uint32_t cap) {
-    if (out == nullptr || cap == 0) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    AudioObjectPropertyAddress address{
-        kAudioDevicePropertyDeviceUID,
-        kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain};
-    CFStringRef uid = nullptr;
-    UInt32 size = static_cast<UInt32>(sizeof(CFStringRef));
-    const OSStatus status = AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &uid);
-    if (status != noErr || uid == nullptr) {
-        return status != noErr ? status : static_cast<int32_t>(kAudioHardwareUnspecifiedError);
-    }
-    const Boolean ok = CFStringGetCString(uid, out, static_cast<CFIndex>(cap), kCFStringEncodingUTF8);
-    CFRelease(uid);
-    return ok ? 0 : static_cast<int32_t>(kAudioHardwareUnspecifiedError);
+    return quantap::hal::copyCFString(device, kAudioDevicePropertyDeviceUID, out, cap);
 }
 
 int32_t CoreAudioHALPort::deviceForUID(const char* uid, uint32_t* outDevice) {

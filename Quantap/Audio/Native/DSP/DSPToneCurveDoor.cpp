@@ -2,6 +2,7 @@
 
 #include "DSPKnobPaintDoor.h"
 #include "DSPToneEQ.h"
+#include "DSPToneEQInternal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,12 +67,6 @@ void clampBand(const QuantapDSPToneBand& in, double nyquist, QuantapDSPToneBand*
     quantap_dsp_tone_band_clamp(in, nyquist, paint.usesSlope, paint.usesTopology, out);
 }
 
-int usesGain(int32_t kind) {
-    QuantapDSPKnobPaint paint{};
-    quantap_dsp_tone_kind_paint(kind, &paint);
-    return paint.usesGain;
-}
-
 } // namespace
 
 extern "C" {
@@ -112,7 +107,7 @@ int32_t quantap_dsp_tone_curve_is_shaping(
         return 0;
     }
     for (int i = 0; i < bandCount; ++i) {
-        if (quantap_dsp_tone_band_shapes(bands[i].enabledCode, usesGain(bands[i].kindCode), bands[i].gainDb) != 0)
+        if (quantap_dsp_tone_band_shapes(bands[i].enabledCode, usesGain(bands[i].kindCode) ? 1 : 0, bands[i].gainDb) != 0)
             return 1;
     }
     return 0;
@@ -258,7 +253,7 @@ void quantap_dsp_tone_curve_flattened(
     for (int i = 0; i < n; ++i) {
         QuantapDSPToneBand row = bands[i];
         row.gainDb = 0;
-        if (usesGain(row.kindCode) == 0) row.enabledCode = 0;
+        if (!usesGain(row.kindCode)) row.enabledCode = 0;
         if (i < kSlots) {
             row.kindCode = bands[i].kindCode;
             row.frequency = bands[i].frequency;

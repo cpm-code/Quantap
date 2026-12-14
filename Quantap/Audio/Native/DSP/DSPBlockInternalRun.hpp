@@ -157,6 +157,7 @@ struct QuantapDSPRun {
     std::atomic<uint64_t> ceilingBits{0};
     std::atomic<uint64_t> ceilingEpoch{0};
     std::atomic<int> abHold{0};
+    std::atomic<int> holdDry{0};
     std::atomic<int> hearCompare{0};
     std::atomic<int> packedBpf{6};
     /// Minimum unread frames retained on `ingressRing` as pre-roll (0 when fanout holds pre-roll).
@@ -216,14 +217,15 @@ struct QuantapDSPRun {
     QuantapWake wake;
     /// Analyser chrome drains. Destroy waits until this is 0.
     std::atomic<int> readers{0};
+    std::atomic<int> readerWaiters{0};
     std::mutex readerMutex;
     std::condition_variable readerCv;
     static constexpr int kChromeSlots = 8;
     ChromeSlot slots[kChromeSlots];
     alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> chromeWrite{0};
     alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> chromeRead{0};
-    /// 1 while a spectrum feed is armed. Snapshots are not copied otherwise.
-    std::atomic<int> chromeWanted{0};
+    /// Bitmask of armed spectrum feeds (`quantapDSPChromeMask*`). Snapshots are not copied when 0.
+    std::atomic<uint32_t> chromeMask{0};
     /// 1 while the worker is about to wait for ingress. The pack thread signals then.
     alignas(kQuantapCacheLineBytes) std::atomic<int> asleep{0};
     /// Compare (B) blocks queue like A's, so the Analyser sees every B block.
@@ -236,6 +238,7 @@ struct QuantapDSPRun {
     RateBundle* heldRate = nullptr;
     RTMailbox<FloatDelay> tapDelayBox;
     RTMailbox<FloatDelay> dryDelayBox;
+    RTMailbox<WordDelay> dryWordsDelayBox;
     RTMailbox<PlanarDoubleDelay> egressDelayABox;
     RTMailbox<PlanarDoubleDelay> egressDelayBBox;
     QuantapToneEQ* attachedTone = nullptr;
@@ -246,11 +249,13 @@ struct QuantapDSPRun {
     FloatDelay tapDelay;
     /// Pre-PEQ TAP delayed like `tapDelay` (the Analyser's original Source).
     FloatDelay dryDelay;
+    WordDelay dryWordsDelay;
     PlanarDoubleDelay egressDelayA;
     int egressDelayAFill = 0;
     PlanarDoubleDelay egressDelayB;
     std::atomic<int> holdDelay{0};
     uint64_t seenCeiling = 0;
+    uint64_t seenCompareCeiling = 0;
     uint64_t compareFrames = 0;
     void* seenCompare = nullptr;
     uint32_t seenCompareEpoch = 0;
@@ -302,12 +307,19 @@ int dspRunMeterPop(QuantapDSPRun* run, float* l, float* r);
 void dspRunClearMeterWindows(QuantapDSPRun* run);
 void dspRunAttachTones(QuantapDSPRun* run);
 void dspRunDetachTones(QuantapDSPRun* run);
-void dspRunPublishCompareChromeRT(QuantapDSPRun* run, const QuantapDSPBlock* cmp) QUANTAP_RT;
+void dspRunPublishCompareChromeRT(
+    QuantapDSPRun* run,
+    const QuantapDSPBlock* cmp,
+    const double* outL = nullptr,
+    const double* outR = nullptr,
+    double gainB = 1.0) QUANTAP_RT;
 void dspRunNoteDisplay(QuantapDSPRun* run, const QuantapDSPChrome& src) QUANTAP_RT;
 void dspRunNoteTimingRT(QuantapDSPRun* run, QuantapDSPBlock* b, QuantapDSPNanos* nanos, uint64_t totalNs, int64_t inFrames) QUANTAP_RT;
 void dspRunPublishBlockChromeRT(
     QuantapDSPRun* run,
     QuantapDSPBlock* b,
+    const double* effAL,
+    const double* effAR,
     const QuantapDSPNanos& nanos,
     float pL,
     float pR,

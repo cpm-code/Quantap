@@ -26,7 +26,7 @@ enum MenuBarStatus: Equatable, Sendable {
             case .offUnitDyadic: Int32(quantapCaptureMenuGridOffUnitDyadic)
             case .bitPerfect: Int32(quantapCaptureMenuGridBitPerfect)
             }
-            return CaptureChromePaint.cString(cap: 48) { buf, cap in
+            return QuantapCString.fill(48) { buf, cap in
                 quantap_capture_menu_grid_label(code, buf, cap)
             }
         }
@@ -54,7 +54,7 @@ enum MenuBarStatus: Equatable, Sendable {
             let live = sampleRate >= StreamFormat.minRate
             let painted = live ? StreamFormat.rateLabel(for: sampleRate) : ""
             return painted.withCString { label in
-                CaptureChromePaint.cString(cap: 64) { buf, cap in
+                QuantapCString.fill(64) { buf, cap in
                     quantap_capture_menu_rate_label(policyCode(self), label, live ? 1 : 0, buf, cap)
                 }
             }
@@ -71,7 +71,7 @@ enum MenuBarStatus: Equatable, Sendable {
         }
 
         var label: String {
-            CaptureChromePaint.cString(cap: 32) { buf, cap in
+            QuantapCString.fill(32) { buf, cap in
                 quantap_capture_menu_client_label(policyCode(self), buf, cap)
             }
         }
@@ -199,7 +199,7 @@ enum LocalDACHoldCause: String, Equatable, Sendable, CaseIterable {
 
     var tapCardLabel: String? {
         guard self != .none else { return nil }
-        let text = CaptureChromePaint.cString(cap: 48) { buf, cap in
+        let text = QuantapCString.fill(48) { buf, cap in
             quantap_capture_hold_tap_card_label(paintCode, buf, cap)
         }
         return text.isEmpty ? nil : text
@@ -207,20 +207,20 @@ enum LocalDACHoldCause: String, Equatable, Sendable, CaseIterable {
 
     var qualityHelp: String? {
         guard self != .none else { return nil }
-        let text = CaptureChromePaint.cString(cap: 196) { buf, cap in
+        let text = QuantapCString.fill(196) { buf, cap in
             quantap_capture_hold_quality_help(paintCode, buf, cap)
         }
         return text.isEmpty ? nil : text
     }
 
     var menuBarLabel: String {
-        CaptureChromePaint.cString(cap: 96) { buf, cap in
+        QuantapCString.fill(96) { buf, cap in
             quantap_capture_hold_menu_bar_label(paintCode, buf, cap)
         }
     }
 
     var playReason: String {
-        CaptureChromePaint.cString(cap: 128) { buf, cap in
+        QuantapCString.fill(128) { buf, cap in
             quantap_capture_hold_play_reason(paintCode, buf, cap)
         }
     }
@@ -237,7 +237,7 @@ enum TapCardHuntLabel: Equatable, Sendable, CaseIterable {
         case .reclocking: Int32(quantapCaptureTapCardReclocking)
         case .matching: Int32(quantapCaptureTapCardMatching)
         }
-        return CaptureChromePaint.cString(cap: 32) { buf, cap in
+        return QuantapCString.fill(32) { buf, cap in
             quantap_capture_tap_card_hunt_label(code, buf, cap)
         }
     }
@@ -304,7 +304,7 @@ enum TapPCMTraceWaiting: Equatable, Sendable, CaseIterable {
     }
 
     func line(failedMessage: String = "") -> String {
-        CaptureChromePaint.cString(cap: 196) { buf, cap in
+        QuantapCString.fill(196) { buf, cap in
             if case .sourceFailed = self {
                 failedLine(failedMessage, buf, cap)
             } else {

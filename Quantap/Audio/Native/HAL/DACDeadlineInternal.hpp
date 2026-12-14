@@ -280,6 +280,7 @@ struct QuantapDACDeadline : DACGainState {
         if (epoch == seenPrerollEpoch) return;
         seenPrerollEpoch = epoch;
         preRollMet = 0;
+        underrunRecovering = false;
         underrunStreak = 0;
         // Pause reopen resets preroll after gap fade reached 0; keep gapRestoreGain so DAC isn't silent.
         if (gapRestoreGain > kGainSilent) {

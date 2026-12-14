@@ -3,10 +3,7 @@ import SwiftUI
 /// Settings live here, not in the icon window; these actions never touch HAL, TCC, AllowOnce, or tap Destroy.
 @MainActor
 enum SetupSettingsBridge {
-    static var clearAPIReady = true
-
     static func perform(_ action: SetupClearAction, session: StreamSession) {
-        guard clearAPIReady else { return }
         switch action {
         case .resetListeningDefaults:
             _ = session.applySettingsManager(.resetListeningDefaults)
@@ -24,7 +21,14 @@ enum SetupSettingsBridge {
 
 struct SetupView: View {
     var session: StreamSession
+    @State private var selectedTab: SetupSettingsTab
     @AppStorage(QuantapChrome.defaultsKey) private var prefersGlassChrome = QuantapChrome.defaultPrefersGlass
+
+    init(session: StreamSession, initialTab: SetupSettingsTab = .checklist) {
+        self.session = session
+        _selectedTab = State(initialValue: initialTab)
+    }
+
     @Environment(\.diagnosticsModel) private var envDiagnostics
     @Environment(\.analyserModel) private var envAnalyser
 
@@ -37,285 +41,403 @@ struct SetupView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                ForEach(SetupWindowSection.allCases, id: \.self) { section in
-                    if SetupWindowChrome.shows(
-                        section,
-                        firstRunFacts: session.firstRunFacts,
-                        firstRunDismissed: session.firstRunChecklistDismissed,
-                        liveChainFacts: session.liveChainBoringFacts
-                    ) {
-                        sectionBlock(section)
-                    }
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            tabBar
+            Divider()
+            tabContent
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .quantapChromeRoot()
-        .frame(minWidth: 420, minHeight: 480)
+        .frame(minWidth: 520, minHeight: 520)
         .navigationTitle(QuantapSetupWindow.title)
         .onAppear {
             session.latchFirstRunChecklistIfComplete()
+            session.music.refreshMusicPlaybackSettings(force: true)
         }
         .onChange(of: session.isStreaming) { _, _ in
             session.latchFirstRunChecklistIfComplete()
         }
     }
 
-    private func sectionBlock(_ section: SetupWindowSection) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle(section)
-            switch section {
-            case .firstListen:
-                SetupChecklistView<FirstRunChecklist>(facts: session.firstRunFacts)
-            case .liveChain:
-                SetupChecklistView<LiveChainBoringChecklist>(facts: session.liveChainBoringFacts)
-            case .settingsOverview:
-                settingsOverview
-            case .logging:
-                loggingControls
-            case .liveValues:
-                liveValues
-            case .clearActions:
-                clearActions
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(SetupSettingsTab.allCases) { tab in
+                let selected = selectedTab == tab
+                Button {
+                    selectedTab = tab
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 14, weight: .medium))
+                        Text(tab.title)
+                            .font(.caption2.weight(selected ? .semibold : .regular))
+                    }
+                    .frame(minWidth: 68, minHeight: 42)
+                    .padding(.horizontal, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(selected ? Color.accentColor.opacity(0.14) : Color.clear)
+                    )
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
 
     @ViewBuilder
-    private func sectionTitle(_ section: SetupWindowSection) -> some View {
-        let title = SetupWindowChrome.title(for: section)
-        let label = Text(title).font(.headline)
-        if let help = SetupWindowChrome.help(for: section) {
-            label.infoHover(help, title: title)
-        } else {
-            label
+    private var tabContent: some View {
+        switch selectedTab {
+        case .checklist:
+            checklistTab
+        case .general:
+            generalTab
+        case .capture:
+            captureTab
+        case .logging:
+            loggingTab
+        case .reset:
+            resetTab
         }
     }
 
-    private var settingsOverview: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DisplayPaintRatePicker()
-            ForEach(SetupSettingsTopic.allCases, id: \.self) { topic in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(SetupSettingsOverview.title(for: topic))
-                        .font(.subheadline.weight(.semibold))
-                    Text(SetupSettingsOverview.caption(for: topic))
+    private var checklistTab: some View {
+        let outputName = session.usesLocalDAC
+            ? session.devices.monitorOutputName
+            : (session.lan.selectedRenderer?.name ?? "")
+        let outputMatchesLoopback = session.usesLocalDAC
+            && session.devices.selectedMonitorID != 0
+            && session.devices.selectedMonitorID == session.devices.selectedLoopbackID
+        let summary = BitPerfectChecklist.evaluate(
+            snapshot: session.music.lastMusicPlaybackSnapshot,
+            loopbackName: session.devices.loopbackDeviceName,
+            outputName: outputName,
+            outputMatchesLoopback: outputMatchesLoopback
+        )
+        return Form {
+            Section {
+                checklistSummaryBanner(summary)
+            }
+            if SetupWindowChrome.shows(
+                .firstListen,
+                firstRunFacts: session.firstRunFacts,
+                firstRunDismissed: session.firstRunChecklistDismissed,
+                liveChainFacts: session.liveChainBoringFacts
+            ) {
+                Section(SetupWindowChrome.title(for: .firstListen)) {
+                    SetupChecklistView<FirstRunChecklist>(facts: session.firstRunFacts)
+                }
+            }
+            if SetupWindowChrome.shows(
+                .liveChain,
+                firstRunFacts: session.firstRunFacts,
+                firstRunDismissed: session.firstRunChecklistDismissed,
+                liveChainFacts: session.liveChainBoringFacts
+            ) {
+                Section(SetupWindowChrome.title(for: .liveChain)) {
+                    SetupChecklistView<LiveChainBoringChecklist>(facts: session.liveChainBoringFacts)
+                }
+            }
+            ForEach(BitPerfectChecklist.Group.allCases, id: \.self) { group in
+                let groupItems = summary.items.filter { $0.group == group }
+                Section(group.rawValue) {
+                    ForEach(groupItems) { item in
+                        checklistRow(item)
+                    }
+                }
+            }
+            Section(SetupWindowChrome.title(for: .liveValues)) {
+                SetupLiveValuesSection(session: session)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func checklistSummaryBanner(_ summary: BitPerfectChecklist.Summary) -> some View {
+        let tint: Color = switch summary.status {
+        case .pass: .green
+        case .warn: .orange
+        case .unverified: .secondary
+        }
+        let symbol = switch summary.status {
+        case .pass: "checkmark.seal.fill"
+        case .warn: "exclamationmark.triangle.fill"
+        case .unverified: "questionmark.circle.fill"
+        }
+        return HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary.title)
+                    .font(.headline)
+                Text(summary.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Recheck") {
+                session.music.refreshMusicPlaybackSettings(force: true)
+            }
+            .controlSize(.small)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func checklistRow(_ item: BitPerfectChecklist.Item) -> some View {
+        let tint: Color = switch item.status {
+        case .pass: .green
+        case .warn: .orange
+        case .unverified: .orange
+        }
+        let symbol = switch item.status {
+        case .pass: "checkmark.circle.fill"
+        case .warn: "exclamationmark.triangle.fill"
+        case .unverified: "questionmark.circle.fill"
+        }
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .font(.body)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.body)
+                if let hint = item.hint {
+                    Text(hint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            Spacer(minLength: 12)
+            Text(item.detail)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(item.status == .pass ? Color.secondary : tint)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var generalTab: some View {
+        Form {
+            Section("Display & Appearance") {
+                DisplayPaintRatePicker()
+                Toggle(QuantapChrome.setupToggleTitle, isOn: $prefersGlassChrome)
+                    .infoHover(QuantapChrome.setupToggleHelp, title: QuantapChrome.setupToggleTitle)
+                    .onChange(of: prefersGlassChrome) { _, next in
+                        AppSettingsStore.shared.prefersGlassChrome = next
+                        MenuBarStatusController.shared.sync()
+                    }
+            }
+            Section("Audio Engine") {
+                Toggle("Double device IO buffer", isOn: Binding(
+                    get: { session.tapIOBufferDoublePeriod },
+                    set: { session.setTapIOBufferDoublePeriod($0) }
+                ))
                 .infoHover(
-                    SetupSettingsOverview.caption(for: topic),
-                    title: SetupSettingsOverview.title(for: topic)
+                    "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next rate hop or when play starts.",
+                    title: "Double device IO buffer"
+                )
+                Toggle("Join DAC audio workgroup", isOn: Binding(
+                    get: { session.useAudioWorkgroup },
+                    set: { session.setUseAudioWorkgroup($0) }
+                ))
+                .infoHover(
+                    "Joins DSP worker threads to the Local DAC's CoreAudio workgroup so macOS keeps performance cores active even when Quantap is offscreen.",
+                    title: "Join DAC audio workgroup"
+                )
+                Toggle(SetupClearChrome.useHistoryTitle, isOn: Binding(
+                    get: { session.gridHunt.useTrackSampleRateHistory },
+                    set: { session.setUseTrackSampleRateHistory($0) }
+                ))
+                .infoHover(SetupClearChrome.useHistoryHelp, title: SetupClearChrome.useHistoryTitle)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var captureTab: some View {
+        Form {
+            Section {
+                Picker(
+                    SetupClearChrome.huntOrderTitle,
+                    selection: Binding(
+                        get: { session.gridHunt.orderPreset },
+                        set: { session.setGridHuntOrderPreset($0) }
+                    )
+                ) {
+                    ForEach(GridHuntOrderPreset.allCases, id: \.self) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                LabeledContent("Active order") {
+                    Text(GridHuntOrder.label(for: GridSession.huntRates))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if session.gridHunt.orderPreset == .custom {
+                    HuntOrderCustomView(
+                        order: Binding(
+                            get: { session.gridHunt.orderCustom },
+                            set: { session.setGridHuntOrderCustomOrder($0) }
+                        ),
+                        enabled: true
+                    )
+                }
+                HStack {
+                    Spacer()
+                    Button(SetupClearChrome.huntOrderResetTitle) {
+                        session.resetGridHuntOrderToProduction()
+                    }
+                    .disabled(session.gridHunt.orderPreset == .production
+                        && session.gridHunt.orderCustom == GridHuntOrder.productionRates)
+                    .infoHover(SetupClearChrome.huntOrderResetHelp, title: SetupClearChrome.huntOrderResetTitle)
+                }
+            } header: {
+                Text(SetupClearChrome.huntOrderTitle)
+                    .infoHover(SetupClearChrome.huntOrderHelp, title: SetupClearChrome.huntOrderTitle)
+            }
+
+            ForEach(IOProcFamily.allCases, id: \.self) { family in
+                Section {
+                    ForEach(IOProcDial.allCases, id: \.self) { dial in
+                        let key = IOProcAllowance.key(family: family, dial: dial)
+                        let count = session.gridHunt.srcClearOutWindows[key]
+                            ?? IOProcAllowance.defaultCount(hz: family.anchor, dial: dial)
+                        Stepper(
+                            value: Binding(
+                                get: {
+                                    session.gridHunt.srcClearOutWindows[key]
+                                        ?? IOProcAllowance.defaultCount(hz: family.anchor, dial: dial)
+                                },
+                                set: { session.setIOProcAllowance(hz: family.anchor, dial: dial, count: $0) }
+                            ),
+                            in: IOProcAllowance.stepperRange(hz: family.anchor, dial: dial)
+                        ) {
+                            Text(IOProcAllowance.familyLabel(family: family, dial: dial, count: count))
+                                .font(.caption.monospaced())
+                        }
+                        .controlSize(.small)
+                        .accessibilityLabel("\(dial.title) \(family.label)")
+                        .stepperFocusGate(key)
+                    }
+                } header: {
+                    Text("\(SetupClearChrome.srcClearOutTitle) · \(family.label)")
+                        .infoHover(SetupClearChrome.srcClearOutHelp, title: SetupClearChrome.srcClearOutTitle)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var loggingTab: some View {
+        Form {
+            Section {
+                Picker("Log level", selection: Binding(
+                    get: { diagnostics.logAmount },
+                    set: { analyser.setLogAmount($0) }
+                )) {
+                    ForEach(QuantapLogAmount.allCases) { amount in
+                        Text(amount.pickerLabel).tag(amount)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Log amount")
+            } header: {
+                Text(SetupWindowChrome.title(for: .logging))
+            } footer: {
+                Text("Tick an area below to include verbose Debug lines. Quiet and General leads stay on even when an area is off.")
+            }
+
+            Section("Debug Areas") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], alignment: .leading, spacing: 8) {
+                    ForEach(QuantapLogComponent.allCases) { component in
+                        Toggle(component.label, isOn: Binding(
+                            get: { diagnostics.logComponents & component.mask != 0 },
+                            set: { analyser.setLogComponent(component, enabled: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section("Traces") {
+                Toggle("Pack Trace", isOn: Binding(
+                    get: { diagnostics.tapPackTraceEnabled },
+                    set: { analyser.setTapPackTraceEnabled($0) }
+                ))
+                Toggle("PCM Trace", isOn: Binding(
+                    get: { diagnostics.tapPCMTraceEnabled },
+                    set: { analyser.setTapPCMTraceEnabled($0) }
+                ))
+                .infoHover("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log.", title: "PCM Trace")
+                Toggle("Keep traces while live", isOn: Binding(
+                    get: { diagnostics.keepDigTracesWhileLive },
+                    set: { analyser.setKeepDigTracesWhileLive($0) }
+                ))
+                .infoHover(
+                    "When off, pack-trace and PCM Trace auto-pause during live Source pack so handoff slots are not starved.",
+                    title: "Keep traces while live"
                 )
             }
         }
+        .formStyle(.grouped)
     }
 
-    private var loggingControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Log", selection: Binding(
-                get: { diagnostics.logAmount },
-                set: { analyser.setLogAmount($0) }
-            )) {
-                ForEach(QuantapLogAmount.allCases) { amount in
-                    Text(amount.pickerLabel).tag(amount)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("Log amount")
-            Text("Tick an area to include its verbose Debug lines. Quiet and General leads stay on even when an area is off.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 6) {
-                ForEach(QuantapLogComponent.allCases) { component in
-                    Toggle(component.label, isOn: Binding(
-                        get: { diagnostics.logComponents & component.mask != 0 },
-                        set: { analyser.setLogComponent(component, enabled: $0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                }
-            }
-            Toggle("Pack Trace", isOn: Binding(
-                get: { diagnostics.tapPackTraceEnabled },
-                set: { analyser.setTapPackTraceEnabled($0) }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            Toggle("PCM Trace", isOn: Binding(
-                get: { diagnostics.tapPCMTraceEnabled },
-                set: { analyser.setTapPCMTraceEnabled($0) }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .infoHover("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log.", title: "PCM Trace")
-            Toggle("Keep traces while live", isOn: Binding(
-                get: { diagnostics.keepDigTracesWhileLive },
-                set: { analyser.setKeepDigTracesWhileLive($0) }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .infoHover(
-                "When off, pack-trace and PCM Trace auto-pause during live Source pack so handoff slots are not starved.",
-                title: "Keep traces while live"
-            )
-        }
-    }
-
-    private var liveValues: some View {
-        let rows = SetupLiveOverview.rows(session.setupLiveFacts)
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                DashboardCaptionRow(label: row.0, value: row.1, labelWidth: 88, labelSpacing: 12, valueSelection: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(SetupLiveOverview.title)
-    }
-
-    private var clearActions: some View {
-        let ready = session.setupClearAPIReady
+    private var resetTab: some View {
         let uid = session.selectedMonitorUIDString
         let hasTrack = session.hasCurrentTrackRateIdentity
-        return VStack(alignment: .leading, spacing: 8) {
-            if let note = SetupClearChrome.unavailableHelp(clearAPIReady: ready) {
-                Text(note)
+        return Form {
+            Section(SetupWindowChrome.title(for: .clearActions)) {
+                ForEach(SetupClearAction.allCases, id: \.self) { action in
+                    let enabled = SetupClearChrome.isEnabled(
+                        action,
+                        hasMonitorUID: !(uid?.isEmpty ?? true),
+                        hasTrackIdentity: hasTrack
+                    )
+                    let destructive = action == .resetListeningDefaults
+                        || action == .forgetAllDACs
+                        || action == .clearTrackSampleRateHistory
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SetupClearChrome.title(for: action))
+                                .font(.body)
+                            Text(SetupClearChrome.help(for: action))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        if destructive {
+                            Button(SetupClearChrome.title(for: action), role: .destructive) {
+                                session.performSetupClear(action)
+                            }
+                            .disabled(!enabled)
+                        } else {
+                            Button(SetupClearChrome.title(for: action)) {
+                                session.performSetupClear(action)
+                            }
+                            .disabled(!enabled)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            Section(SetupSettingsOverview.neverClearTitle) {
+                Text(SetupSettingsOverview.neverClearCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            huntOrderControls(ready: ready)
-            srcClearOutControls(ready: ready)
-            Toggle(SetupClearChrome.useHistoryTitle, isOn: Binding(
-                get: { session.gridHunt.useTrackSampleRateHistory },
-                set: { session.setUseTrackSampleRateHistory($0) }
-            ))
-            .disabled(!ready)
-            .controlSize(.regular)
-            .infoHover(
-                SetupClearChrome.useHistoryHelp,
-                title: SetupClearChrome.useHistoryTitle
-            )
-            Toggle("Double device IO buffer", isOn: Binding(
-                get: { session.tapIOBufferDoublePeriod },
-                set: { session.setTapIOBufferDoublePeriod($0) }
-            ))
-            .controlSize(.regular)
-            .infoHover(
-                "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next rate hop or when play starts.",
-                title: "Double device IO buffer"
-            )
-            Toggle("Use audio workgroup", isOn: Binding(
-                get: { session.useAudioWorkgroup },
-                set: { session.setUseAudioWorkgroup($0) }
-            ))
-            .controlSize(.regular)
-            .infoHover(
-                "No thread joins the tap IO workgroup. The tap callback only copies. Packing on that deadline makes CoreAudio skip a Source cycle. Those samples never enter the ring the DAC plays from.",
-                title: "Use audio workgroup"
-            )
-            Toggle(QuantapChrome.setupToggleTitle, isOn: $prefersGlassChrome)
-                .controlSize(.regular)
-                .infoHover(
-                    QuantapChrome.setupToggleHelp,
-                    title: QuantapChrome.setupToggleTitle
-                )
-            ForEach(SetupClearAction.allCases, id: \.self) { action in
-                let enabled = SetupClearChrome.isEnabled(
-                    action,
-                    clearAPIReady: ready,
-                    hasMonitorUID: !(uid?.isEmpty ?? true),
-                    hasTrackIdentity: hasTrack
-                )
-                Button(SetupClearChrome.title(for: action)) {
-                    session.performSetupClear(action)
-                }
-                .disabled(!enabled)
-                .controlSize(.regular)
-                .infoHover(
-                    SetupClearChrome.help(for: action),
-                    title: SetupClearChrome.title(for: action)
-                )
-            }
         }
-    }
-
-    private func huntOrderControls(ready: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(SetupClearChrome.huntOrderTitle)
-                .font(.subheadline.weight(.semibold))
-                .infoHover(SetupClearChrome.huntOrderHelp, title: SetupClearChrome.huntOrderTitle)
-            Picker(
-                SetupClearChrome.huntOrderTitle,
-                selection: Binding(
-                    get: { session.gridHunt.orderPreset },
-                    set: { session.setGridHuntOrderPreset($0) }
-                )
-            ) {
-                ForEach(GridHuntOrderPreset.allCases, id: \.self) { preset in
-                    Text(preset.title).tag(preset)
-                }
-            }
-            .labelsHidden()
-            .disabled(!ready)
-            Text(GridHuntOrder.label(for: GridSession.huntRates))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            if session.gridHunt.orderPreset == .custom {
-                HuntOrderCustomView(
-                    order: Binding(
-                        get: { session.gridHunt.orderCustom },
-                        set: { session.setGridHuntOrderCustomOrder($0) }
-                    ),
-                    enabled: ready
-                )
-            }
-            Button(SetupClearChrome.huntOrderResetTitle) {
-                session.resetGridHuntOrderToProduction()
-            }
-            .disabled(!ready || session.gridHunt.orderPreset == .production
-                && session.gridHunt.orderCustom == GridHuntOrder.productionRates)
-            .controlSize(.regular)
-            .infoHover(SetupClearChrome.huntOrderResetHelp, title: SetupClearChrome.huntOrderResetTitle)
-        }
-    }
-
-    private func srcClearOutControls(ready: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(SetupClearChrome.srcClearOutTitle)
-                .font(.subheadline.weight(.semibold))
-                .infoHover(SetupClearChrome.srcClearOutHelp, title: SetupClearChrome.srcClearOutTitle)
-            ForEach(IOProcFamily.allCases, id: \.self) { family in
-                ForEach(IOProcDial.allCases, id: \.self) { dial in
-                    let key = IOProcAllowance.key(family: family, dial: dial)
-                    let count = session.gridHunt.srcClearOutWindows[key]
-                        ?? IOProcAllowance.defaultCount(hz: family.anchor, dial: dial)
-                    Stepper(
-                        value: Binding(
-                            get: {
-                                session.gridHunt.srcClearOutWindows[key]
-                                    ?? IOProcAllowance.defaultCount(hz: family.anchor, dial: dial)
-                            },
-                            set: { session.setIOProcAllowance(hz: family.anchor, dial: dial, count: $0) }
-                        ),
-                        in: IOProcAllowance.stepperRange(hz: family.anchor, dial: dial)
-                    ) {
-                        Text(IOProcAllowance.familyLabel(family: family, dial: dial, count: count))
-                            .font(.caption.monospaced())
-                    }
-                    .disabled(!ready)
-                    .controlSize(.small)
-                    .accessibilityLabel("\(dial.title) \(family.label)")
-                    .stepperFocusGate(key)
-                }
-            }
-        }
+        .formStyle(.grouped)
     }
 }
 
@@ -364,5 +486,21 @@ struct HuntOrderCustomView: View {
         var next = order
         next.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
         order = next
+    }
+}
+
+private struct SetupLiveValuesSection: View {
+    var session: StreamSession
+
+    var body: some View {
+        let rows = SetupLiveOverview.rows(session.setupLiveFacts)
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            LabeledContent(row.0) {
+                Text(row.1)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
     }
 }

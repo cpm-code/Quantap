@@ -62,7 +62,7 @@ final class SessionDSPModel {
 
     var isUpsamplingEnabled = DSPSettings.default.isUpsamplingEnabled
     var dspUserChoseOff = false
-    var dspPipeGeneration: UInt64 = 0
+    @ObservationIgnored var dspPipeGeneration: UInt64 = 0
     var dspAutoOffNotice: String?
     var upsampleMultiplierMode: DSPMultiplierMode = DSPSettings.default.upsampleMultiplierMode
     var upsampleMultiplier: Int = DSPSettings.default.upsampleMultiplier
@@ -93,6 +93,8 @@ final class SessionDSPModel {
     @ObservationIgnored var dspDelayVisualCached: DSPSincKernel.DelayVisual?
     @ObservationIgnored var dspCompareDelayVisualKey: DSPCompareDelayVisualKey?
     @ObservationIgnored var dspCompareDelayVisualCached: DSPCompareDelayVisualSpec?
+    @ObservationIgnored var matchedConfigKey: (settings: DSPSettings, configs: [DSPUserConfig])?
+    @ObservationIgnored var matchedConfigCached: DSPUserConfig?
 
     func sectionBody(block: DSPEnableBlock?, diagnosticHold: Bool) -> DSPSectionBody {
         DSPSectionBody.resolve(

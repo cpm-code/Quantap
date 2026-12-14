@@ -63,10 +63,26 @@ inline void expectEqual(std::source_location where, const char* label, T actual,
     }
 }
 
+template <typename T>
+inline constexpr bool kStdCmpInt =
+    std::integral<std::remove_cvref_t<T>> &&
+    !std::same_as<std::remove_cvref_t<T>, bool> &&
+    !std::same_as<std::remove_cvref_t<T>, char> &&
+    !std::same_as<std::remove_cvref_t<T>, char8_t> &&
+    !std::same_as<std::remove_cvref_t<T>, char16_t> &&
+    !std::same_as<std::remove_cvref_t<T>, char32_t> &&
+    !std::same_as<std::remove_cvref_t<T>, wchar_t>;
+
 template <typename A, typename B>
 inline void expectEqual(
     std::source_location where, const char* label, const A& actual, const B& expected) {
-    if (actual != expected) {
+    bool mismatch = false;
+    if constexpr (kStdCmpInt<A> && kStdCmpInt<B>) {
+        mismatch = std::cmp_not_equal(actual, expected);
+    } else {
+        mismatch = (actual != expected);
+    }
+    if (mismatch) {
         std::fprintf(
             stderr,
             "FAIL %s:%d: %s (got %lld expected %lld)\n",

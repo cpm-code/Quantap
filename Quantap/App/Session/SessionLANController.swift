@@ -10,7 +10,7 @@ final class SessionLANController {
 
     @ObservationIgnored let ssdp = SSDPAdvertiser()
     @ObservationIgnored let browser = SSDPBrowser()
-    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored let teardownBag = DeinitTeardownBag()
 
     var renderers: [DLNARenderer] = []
     var selectedRenderer: DLNARenderer? {
@@ -27,6 +27,7 @@ final class SessionLANController {
 
     var lanAdapters: [LANIPv4Interface] = []
     var selectedLANAdapterName = ""
+    @ObservationIgnored var cachedLANIPv4 = "127.0.0.1"
 
     var dlnaFormat: StreamFormat?
     var dlnaStatus: DLNATransportStatus = .idle
@@ -108,6 +109,7 @@ final class SessionLANController {
 
     func refreshLANAdapters() {
         lanAdapters = LANAddress.multicastIPv4Interfaces()
+        cachedLANIPv4 = LANAddress.ipv4()
     }
 
     func startLANPathMonitor(isPreview: Bool) {
@@ -118,9 +120,13 @@ final class SessionLANController {
         }
         monitor.pathUpdateHandler = { [weak self] _ in
             let adapters = LANAddress.multicastIPv4Interfaces()
+            let ip = LANAddress.ipv4()
             DispatchQueue.main.async {
-                guard let self, self.lanAdapters != adapters else { return }
-                self.lanAdapters = adapters
+                guard let self else { return }
+                self.cachedLANIPv4 = ip
+                if self.lanAdapters != adapters {
+                    self.lanAdapters = adapters
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.quantap.network.path"))

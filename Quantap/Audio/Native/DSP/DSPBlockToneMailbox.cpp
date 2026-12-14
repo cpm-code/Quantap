@@ -81,7 +81,8 @@ void dspRunNoteTimingRT(QuantapDSPRun* run, QuantapDSPBlock* b, QuantapDSPNanos*
 
 static void dspRunPublishChromeRT(QuantapDSPRun* run, const QuantapDSPChrome& src) {
     dspRunNoteDisplay(run, src);
-    if (run->chromeWanted.load(std::memory_order_acquire) == 0) return;
+    const uint32_t mask = run->chromeMask.load(std::memory_order_acquire);
+    if (mask == 0) return;
     const uint32_t w = run->chromeWrite.load(std::memory_order_relaxed);
     const uint32_t r = run->chromeRead.load(std::memory_order_acquire);
     if (w - r >= (uint32_t)QuantapDSPRun::kChromeSlots) return;
@@ -89,44 +90,59 @@ static void dspRunPublishChromeRT(QuantapDSPRun* run, const QuantapDSPChrome& sr
     int n = src.outFrames;
     if (n > (int)s.outL.size()) n = (int)s.outL.size();
     if (n > (int)s.outR.size()) n = (int)s.outR.size();
-    if (src.outL && n > 0) memcpy(s.outL.data(), src.outL, (size_t)n * sizeof(double));
-    if (src.outR && n > 0) memcpy(s.outR.data(), src.outR, (size_t)n * sizeof(double));
-    int toneFrames = src.toneFrames;
-    int toneSamples = toneFrames * 2;
-    if (toneSamples > (int)s.tone.size()) {
-        toneSamples = (int)s.tone.size();
-        toneFrames = toneSamples / 2;
+    const bool copyOut = (mask & (uint32_t)quantapDSPChromeMaskOut) != 0 && src.outL && src.outR && n > 0;
+    if (copyOut) {
+        memcpy(s.outL.data(), src.outL, (size_t)n * sizeof(double));
+        memcpy(s.outR.data(), src.outR, (size_t)n * sizeof(double));
     }
-    if (src.tone && toneSamples > 0) memcpy(s.tone.data(), src.tone, (size_t)toneSamples * sizeof(float));
-    int holdFrames = src.holdFrames;
-    int holdSamples = holdFrames * 2;
-    if (holdSamples > (int)s.hold.size()) {
-        holdSamples = (int)s.hold.size();
-        holdFrames = holdSamples / 2;
+    int toneFrames = 0;
+    if ((mask & (uint32_t)quantapDSPChromeMaskTone) != 0 && src.tone) {
+        toneFrames = src.toneFrames;
+        int toneSamples = toneFrames * 2;
+        if (toneSamples > (int)s.tone.size()) {
+            toneSamples = (int)s.tone.size();
+            toneFrames = toneSamples / 2;
+        }
+        if (toneSamples > 0) memcpy(s.tone.data(), src.tone, (size_t)toneSamples * sizeof(float));
     }
-    if (src.hold && holdSamples > 0) memcpy(s.hold.data(), src.hold, (size_t)holdSamples * sizeof(float));
-    int dryFrames = std::min(src.dryFrames, (int)s.dry.size() / 2);
-    if (src.dry && dryFrames > 0) memcpy(s.dry.data(), src.dry, (size_t)dryFrames * 2 * sizeof(float));
+    int holdFrames = 0;
+    if ((mask & (uint32_t)quantapDSPChromeMaskHold) != 0 && src.hold) {
+        holdFrames = src.holdFrames;
+        int holdSamples = holdFrames * 2;
+        if (holdSamples > (int)s.hold.size()) {
+            holdSamples = (int)s.hold.size();
+            holdFrames = holdSamples / 2;
+        }
+        if (holdSamples > 0) memcpy(s.hold.data(), src.hold, (size_t)holdSamples * sizeof(float));
+    }
+    int dryFrames = 0;
+    if ((mask & (uint32_t)quantapDSPChromeMaskDry) != 0 && src.dry) {
+        dryFrames = std::min(src.dryFrames, (int)s.dry.size() / 2);
+        if (dryFrames > 0) memcpy(s.dry.data(), src.dry, (size_t)dryFrames * 2 * sizeof(float));
+    }
     int bytes = n * (src.outputBits >= 32 ? 8 : 6);
     if (bytes > (int)s.packed.size()) bytes = (int)s.packed.size();
-    if (src.packed && bytes > 0) memcpy(s.packed.data(), src.packed, (size_t)bytes);
+    const bool copyPacked = (mask & (uint32_t)quantapDSPChromeMaskPacked) != 0 && src.packed && bytes > 0;
+    if (copyPacked) memcpy(s.packed.data(), src.packed, (size_t)bytes);
     s.view = src;
     s.view.outFrames = n;
     s.view.toneFrames = toneFrames;
     s.view.holdFrames = holdFrames;
     s.view.dryFrames = dryFrames > 0 ? dryFrames : 0;
-    s.view.outL = s.outL.data();
-    s.view.outR = s.outR.data();
-    s.view.tone = s.tone.data();
-    s.view.hold = s.hold.data();
-    s.view.dry = s.dry.data();
-    s.view.packed = s.packed.data();
+    s.view.outL = copyOut ? s.outL.data() : nullptr;
+    s.view.outR = copyOut ? s.outR.data() : nullptr;
+    s.view.tone = toneFrames > 0 ? s.tone.data() : nullptr;
+    s.view.hold = holdFrames > 0 ? s.hold.data() : nullptr;
+    s.view.dry = dryFrames > 0 ? s.dry.data() : nullptr;
+    s.view.packed = copyPacked ? s.packed.data() : nullptr;
     run->chromeWrite.store(w + 1, std::memory_order_release);
 }
 
 void dspRunPublishBlockChromeRT(
     QuantapDSPRun* run,
     QuantapDSPBlock* b,
+    const double* effAL,
+    const double* effAR,
     const QuantapDSPNanos& nanos,
     float pL,
     float pR,
@@ -145,8 +161,8 @@ void dspRunPublishBlockChromeRT(
     uint64_t totalNs) QUANTAP_RT {
     if (run == nullptr || b == nullptr) return;
     QuantapDSPChrome chrome{};
-    chrome.outL = b->outL.data();
-    chrome.outR = b->outR.data();
+    chrome.outL = effAL != nullptr ? effAL : b->outL.data();
+    chrome.outR = effAR != nullptr ? effAR : b->outR.data();
     chrome.outFrames = frames;
     chrome.tone = tone;
     chrome.toneFrames = b->blockFrames;
@@ -164,8 +180,9 @@ void dspRunPublishBlockChromeRT(
         vDSP_maxmgv(tone, 1, &tonePeak, (vDSP_Length)(b->blockFrames * 2));
     }
     chrome.tonePeak = tonePeak;
-    chrome.deltaPeak = b->deltaPeak;
-    chrome.limitGain = quantap_dsp_block_limiter_gain(b);
+    const QuantapDSPBlock* heardBlock = (lane == quantapDSPLaneCompare && cmp != nullptr) ? cmp : b;
+    chrome.deltaPeak = heardBlock->deltaPeak;
+    chrome.limitGain = quantap_dsp_block_limiter_gain(heardBlock);
     chrome.tapRate = b->sampleRate;
     chrome.pipeRate = b->sampleRate * b->multiplier;
     chrome.tapFrames = run->tapFrames.load(std::memory_order_relaxed);
@@ -390,16 +407,21 @@ void quantap_dsp_run_retain(QuantapDSPRun* run) {
 
 void quantap_dsp_run_release(QuantapDSPRun* run) {
     if (run == nullptr) return;
-    std::lock_guard<std::mutex> lock(run->readerMutex);
-    if (run->readers.fetch_sub(1, std::memory_order_acq_rel) - 1 == 0) {
+    if (run->readers.fetch_sub(1, std::memory_order_seq_cst) - 1 == 0 &&
+        run->readerWaiters.load(std::memory_order_seq_cst) > 0) {
+        std::lock_guard<std::mutex> lock(run->readerMutex);
         run->readerCv.notify_all();
     }
 }
 
 void quantap_dsp_run_wait_readers(QuantapDSPRun* run) {
     if (run == nullptr) return;
-    std::unique_lock<std::mutex> lock(run->readerMutex);
-    run->readerCv.wait(lock, [&] { return run->readers.load(std::memory_order_acquire) == 0; });
+    run->readerWaiters.fetch_add(1, std::memory_order_seq_cst);
+    {
+        std::unique_lock<std::mutex> lock(run->readerMutex);
+        run->readerCv.wait(lock, [&] { return run->readers.load(std::memory_order_acquire) == 0; });
+    }
+    run->readerWaiters.fetch_sub(1, std::memory_order_release);
 }
 
 template <typename Delay>
@@ -424,6 +446,7 @@ static void serviceCompareTone(QuantapDSPRun* run, const QuantapDSPBlock* b) QUA
 void dspRunApplyHandoffsRT(QuantapDSPRun* run, QuantapDSPBlock* b, bool didReset) QUANTAP_RT {
     takeDelay(run->tapDelayBox, run->tapDelay, didReset);
     takeDelay(run->dryDelayBox, run->dryDelay, didReset);
+    takeDelay(run->dryWordsDelayBox, run->dryWordsDelay, didReset);
     if (takeDelay(run->egressDelayABox, run->egressDelayA, didReset) || didReset) {
         run->egressDelayAFill = 0;
     }
@@ -466,6 +489,7 @@ void dspRunDetachTones(QuantapDSPRun* run) {
     run->rateBox.collect();
     run->tapDelayBox.collect();
     run->dryDelayBox.collect();
+    run->dryWordsDelayBox.collect();
     run->egressDelayABox.collect();
     run->egressDelayBBox.collect();
 }
@@ -564,32 +588,65 @@ void quantap_dsp_run_set_hold_delay(QuantapDSPRun* run, int delayFrames) {
     if (!run->started) {
         run->tapDelay.reset(delay, block);
         run->dryDelay.reset(delay, block);
+        run->dryWordsDelay.reset(delay, block);
         return;
     }
     auto staged = std::make_unique<FloatDelay>();
     staged->reset(delay, block);
     auto stagedDry = std::make_unique<FloatDelay>();
     stagedDry->reset(delay, block);
+    auto stagedDryWords = std::make_unique<WordDelay>();
+    stagedDryWords->reset(delay, block);
     run->tapDelayBox.post(staged.release());
     run->dryDelayBox.post(stagedDry.release());
+    run->dryWordsDelayBox.post(stagedDryWords.release());
     run->wake.signal();
 }
 
-void dspRunPublishCompareChromeRT(QuantapDSPRun* run, const QuantapDSPBlock* cmp) QUANTAP_RT {
+void dspRunPublishCompareChromeRT(
+    QuantapDSPRun* run,
+    const QuantapDSPBlock* cmp,
+    const double* outL,
+    const double* outR,
+    double gainB) QUANTAP_RT {
     const uint32_t w = run->compareWrite.load(std::memory_order_relaxed);
     const uint32_t r = run->compareRead.load(std::memory_order_acquire);
     if (w - r >= (uint32_t)QuantapDSPRun::kChromeSlots) return;
     ChromeSlot& s = run->compareSlots[w % (uint32_t)QuantapDSPRun::kChromeSlots];
     const int n = std::min({cmp->outFrames, (int)s.outL.size(), (int)s.outR.size()});
+    const double* srcL = outL != nullptr ? outL : cmp->outL.data();
+    const double* srcR = outR != nullptr ? outR : cmp->outR.data();
     if (n > 0) {
-        std::memcpy(s.outL.data(), cmp->outL.data(), (size_t)n * sizeof(double));
-        std::memcpy(s.outR.data(), cmp->outR.data(), (size_t)n * sizeof(double));
+        std::memcpy(s.outL.data(), srcL, (size_t)n * sizeof(double));
+        std::memcpy(s.outR.data(), srcR, (size_t)n * sizeof(double));
+        if (gainB != 1.0) {
+            vDSP_vsmulD(s.outL.data(), 1, &gainB, s.outL.data(), 1, (vDSP_Length)n);
+            vDSP_vsmulD(s.outR.data(), 1, &gainB, s.outR.data(), 1, (vDSP_Length)n);
+        }
     }
     s.view.outFrames = std::max(n, 0);
+    s.view.outL = n > 0 ? s.outL.data() : nullptr;
+    s.view.outR = n > 0 ? s.outR.data() : nullptr;
     s.view.pipeRate = cmp->sampleRate * cmp->multiplier;
     // Same moment as lane A's chrome (counted after this block).
     s.view.tapFrames = run->tapFrames.load(std::memory_order_relaxed) + (uint64_t)cmp->blockFrames;
     run->compareWrite.store(w + 1, std::memory_order_release);
+}
+
+int quantap_dsp_run_peek_compare_chrome(QuantapDSPRun* run, QuantapDSPChrome* chrome) {
+    if (run == nullptr || chrome == nullptr) return 0;
+    const uint32_t r = run->compareRead.load(std::memory_order_relaxed);
+    const uint32_t w = run->compareWrite.load(std::memory_order_acquire);
+    if (r == w) return 0;
+    *chrome = run->compareSlots[r % (uint32_t)QuantapDSPRun::kChromeSlots].view;
+    return 1;
+}
+
+void quantap_dsp_run_pop_compare_chrome(QuantapDSPRun* run) {
+    if (run == nullptr) return;
+    const uint32_t r = run->compareRead.load(std::memory_order_relaxed);
+    const uint32_t w = run->compareWrite.load(std::memory_order_acquire);
+    if (r != w) run->compareRead.store(r + 1, std::memory_order_release);
 }
 
 void quantap_dsp_run_set_compare_chrome(QuantapDSPRun* run, int on) {

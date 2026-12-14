@@ -87,7 +87,8 @@ typedef enum QuantapDSPDither : int32_t {
     quantapDSPDitherHPTPDF __attribute__((swift_name("hpTPDF"))) = 1,
     quantapDSPDitherTPDF __attribute__((swift_name("tpdf"))) = 2,
     quantapDSPDitherRPDF __attribute__((swift_name("rpdf"))) = 3,
-    quantapDSPDitherTruncate __attribute__((swift_name("truncate"))) = 4
+    quantapDSPDitherTruncate __attribute__((swift_name("truncate"))) = 4,
+    quantapDSPDitherPsychoacoustic __attribute__((swift_name("psychoacoustic"))) = 5
 } __attribute__((enum_extensibility(open))) QuantapDSPDither;
 
 void quantap_dsp_phase_paint(int32_t code, QuantapDSPKnobPaint* _Nullable out);

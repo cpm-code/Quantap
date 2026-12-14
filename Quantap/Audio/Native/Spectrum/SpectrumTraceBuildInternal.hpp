@@ -9,6 +9,11 @@
 
 namespace quantapSpectrumTrace {
 
+struct Placed {
+    float x = 0;
+    float y = 0;
+};
+
 struct LaneView {
     const float* db = nullptr;
     int dbCount = 0;
@@ -93,6 +98,7 @@ struct QuantapSpectrumTrace {
     std::vector<quantapSpectrumTrace::ColumnMap> columns;
     std::vector<double> sampleT;
     std::vector<double> sampleDb;
+    std::vector<quantapSpectrumTrace::Placed> placedPts;
 };
 
 namespace quantapSpectrumTrace {

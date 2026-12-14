@@ -73,7 +73,12 @@ extern "C" int quantap_tap_spectrum_feed_is_due(const uint32_t* armed) {
     return __atomic_load_n(armed, __ATOMIC_ACQUIRE) != 0 ? 1 : 0;
 }
 
-static void feedTapSpectrum(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan* plan, int frames) {
+static void feedTapSpectrum(
+    QuantapTapPath* path,
+    const AudioBufferList* abl,
+    const QuantapTapPathPlan* plan,
+    int frames,
+    bool alreadyWidened) {
     if (path->spectrumPCM == nullptr || path->spectrumRing == nullptr || plan == nullptr) return;
     if (quantap_tap_spectrum_feed_is_due(path->spectrumArmed) == 0) return;
     if (frames <= 0 || frames > kPathFrames) return;
@@ -98,7 +103,9 @@ static void feedTapSpectrum(QuantapTapPath* path, const AudioBufferList* abl, co
         if (base == nullptr) return;
         float* dstL = base;
         float* dstR = base + frames;
-        if (!widenTapIntegerABLToPlanarFloatNeon(abl, *plan, frames, dstL, dstR)) return;
+        if (!(alreadyWidened && path->gridFloatScratch != nullptr)) {
+            if (!widenTapIntegerABLToPlanarFloatNeon(abl, *plan, frames, dstL, dstR)) return;
+        }
         spectrumRingWritePlanar(path, dstL, dstR, frames, 1);
     } else {
         return;
@@ -171,7 +178,7 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     int cadenceLost = (cadenceWord & kCadenceLostBit) != 0;
     const int cutBefore = quantap_grid_hunt_cut_frames(path->gridHunt);
     const uint64_t gridStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, hostNs);
+    const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, hostNs);
     noteOpenHuntIOProc(path, plan, frames, measuredHz, cadenceLost, hostNs);
     ioHealth.gridNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - gridStart;
     noteCadence(path, plan, frames, hostNs);
@@ -184,7 +191,7 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     ablPeaks(abl, plan, frames, &vuL, &vuR);
     noteIngress(path, vuL, vuR);
     noteZeroRun(path, vuL, vuR, frames);
-    if (spectrum && !plan.muteMusicSpectrum) feedTapSpectrum(path, abl, &plan, frames);
+    if (spectrum && !plan.muteMusicSpectrum) feedTapSpectrum(path, abl, &plan, frames, widenedToGridScratch);
     int egressOpen = egressHoldAllowsWrite(path, abl, &plan, frames);
     if (!plan.ingestOn || !egressOpen) {
         ioHealth.writeSkip = quantap_tap_write_skip_reason(

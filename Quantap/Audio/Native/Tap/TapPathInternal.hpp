@@ -135,6 +135,7 @@ struct QuantapTapPath {
     std::atomic<int> spectrumGridBits{24};
     std::atomic<int> spectrumRingPlanar{0};
     std::atomic<int> readers{0};
+    std::atomic<int> readerWaiters{0};
     std::mutex readerMutex;
     std::condition_variable readerCv;
     int spectrumLastFeedPlanar = -1;
@@ -319,7 +320,7 @@ void foldProbeLSB(const QuantapTapPath* path, const QuantapGridVerdict* v, Quant
 
 void logTapClassifyDump(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan& prePlan, const QuantapTapPathPlan& feedPlan, int frames);
 
-void feedSlidingGrid(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan& plan, int frames, double measuredHz, int lost, uint64_t hostNs);
+bool feedSlidingGrid(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan& plan, int frames, double measuredHz, int lost, uint64_t hostNs);
 
 struct FloatStereoChannels {
     const float* left;

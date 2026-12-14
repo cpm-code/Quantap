@@ -8,24 +8,24 @@ enum DSPABCopy {
     static let outlineTitle = gateLabel
 
     static let peqToggleHelp =
-        "PEQ runs at Source rate before the interpolator. Off is flat. P cycles Live, a PEQ preset, and Bypass. Bypass is free until a curve is in the path — then a second interpolator keeps Live from smearing. Orange triangle while that filter is kicking."
+        "PEQ runs at Source rate before the interpolator. Off is flat. System B PEQ picks Same, a PEQ preset, or Bypass. Bypass runs a second parallel interpolator so System A and System B stay aligned."
 
     static let curveOffBanner =
-        "PEQ Bypass — curve loaded, not in the path. P for Live."
+        "PEQ Bypass — curve loaded, not in the path. Switch System B PEQ to Same to restore."
 
     static let secondInterpolatorWarning =
-        "Second interpolator is running so Live and Bypass line up. Live on both banks stops it. Hold does not use this path."
+        "Second interpolator is running so System A and System B stay aligned. Switch to Hold or disarm A|B to stop it."
 
     static func peqCompareBanner(name: String) -> String {
-        "Hearing \(name) — second interpolator filling or in the pipe. P for Live."
+        "Hearing \(name) — second interpolator filling or active. Switch System B PEQ to Same to restore."
     }
 
     static func costCaption(cost: Int32, live: Bool) -> String {
         switch (cost, live) {
         case (Int32(quantapDSPABCostHoldPack), false):
-            "Hold pack — no second interpolator"
+            "Hold (16/24/32-bit lossless pass-through) — no second interpolator"
         case (Int32(quantapDSPABCostHoldPack), true):
-            "Hold pack — no second interpolator"
+            "Hold (16/24/32-bit lossless pass-through) — no second interpolator"
         case (Int32(quantapDSPABCostSecondInterpolator), false):
             "Second interpolator while Bypass or a preset needs it"
         case (Int32(quantapDSPABCostSecondInterpolator), true):
@@ -63,9 +63,9 @@ enum DSPABCopy {
         if !dspOn { return "Turn DSP on first." }
         if secondLive { return secondInterpolatorWarning }
         if gateOn {
-            return "\(gateLabel) is on. Interpolator and PEQ radios pick the path. Orange triangle if a second interpolator is kicking. \(costCaption)."
+            return "\(gateLabel) is armed. System B menus pick PEQ, Crossfeed, and Filter (or Hold). Orange triangle indicates a second interpolator is running. \(costCaption)."
         }
-        return "\(gateLabel) on starts Hold. Preset and PEQ Bypass radios can turn on a second interpolator."
+        return "Arm \(gateLabel) (or ABX) to run System B in parallel for instant switching or blind testing."
     }
 
     static func abHelp(
@@ -211,20 +211,22 @@ enum DSPABCopy {
 
     static func cardBadge(
         output: Int32,
-        interpLabel: String,
-        peqLabel: String,
+        interpLabel _: String,
+        peqLabel _: String,
         cheapCurveOff: Bool,
         peqOn: Bool
     ) -> String? {
         switch output {
-        case Int32(quantapDSPABOutputHold):
-            return "Hearing Hold"
-        case Int32(quantapDSPABOutputDual):
-            return "Hearing \(interpLabel) · \(peqLabel)"
+        case Int32(quantapDSPABOutputHold), Int32(quantapDSPABOutputDual):
+            nil
         default:
-            if cheapCurveOff { return "PEQ Bypass" }
-            if peqOn { return "PEQ" }
-            return nil
+            if cheapCurveOff {
+                "PEQ Bypass"
+            } else if peqOn {
+                "PEQ"
+            } else {
+                nil
+            }
         }
     }
 }

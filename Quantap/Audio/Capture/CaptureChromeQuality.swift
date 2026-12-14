@@ -107,17 +107,7 @@ extension CaptureChrome {
     }
 
     var showsBitPerfect: Bool {
-        Self.showsBitPerfect(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            musicPlaying: musicPlaying,
-            silent: silent,
-            slidingOn: slidingOn,
-            slidingOff: slidingOff,
-            scrubProving: scrubProving,
-            noData: noData
-        )
+        MixHuntChrome.showsBitPerfect(tapHop)
     }
 
     static func statusHelp(holdCause: LocalDACHoldCause) -> String? {
@@ -143,6 +133,37 @@ extension CaptureChrome {
     }
 
     static func qualityHelp(
+        _ tapHop: TapHopChromeSnapshot,
+        floatPCMUnitDyadic: Bool,
+        payloadKind: TapPayloadKind,
+        handoff24: Bool
+    ) -> String {
+        if let huntHelp = MixHuntChrome.qualityHelp(tapHop) {
+            return huntHelp
+        }
+        let mayPaint = MixHuntChrome.mayPaintSlidingHopQuality(
+            huntCadence: tapHop.huntCadence,
+            streaming: tapHop.streaming,
+            gridPhase: tapHop.gridPhase,
+            scrubProving: tapHop.scrubProving
+        )
+        return QuantapCString.fill(192) { buf, cap in
+            quantap_capture_quality_tail_help(
+                tapHop.silent ? 1 : 0,
+                tapHop.musicPlaying ? 1 : 0,
+                tapHop.slidingOff ? 1 : 0,
+                tapHop.slidingOn ? 1 : 0,
+                mayPaint ? 1 : 0,
+                TapPayloadChrome.qualityIsInt16(payloadKind) ? 1 : 0,
+                handoff24 ? 1 : 0,
+                floatPCMUnitDyadic ? 1 : 0,
+                buf,
+                cap
+            )
+        }
+    }
+
+    static func qualityHelp(
         huntCadence: MixHuntCadenceSnapshot = .inactive,
         streaming: Bool = true,
         gridPhase: GridSessionPhase = .idle,
@@ -158,7 +179,7 @@ extension CaptureChrome {
         silence: Int32 = 0,
         noData: Bool = false
     ) -> String {
-        if let huntHelp = MixHuntChrome.qualityHelp(
+        qualityHelp(
             TapHopChromeSnapshot(
                 huntCadence: huntCadence,
                 streaming: streaming,
@@ -171,48 +192,19 @@ extension CaptureChrome {
                 scrubProving: scrubProving,
                 silence: silence,
                 noData: noData
-            )
-        ) {
-            return huntHelp
-        }
-        let mayPaint = MixHuntChrome.mayPaintSlidingHopQuality(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            scrubProving: scrubProving
+            ),
+            floatPCMUnitDyadic: floatPCMUnitDyadic,
+            payloadKind: payloadKind,
+            handoff24: handoff24
         )
-        return CaptureChromePaint.cString(cap: 192) { buf, cap in
-            quantap_capture_quality_tail_help(
-                silent ? 1 : 0,
-                musicPlaying ? 1 : 0,
-                slidingOff ? 1 : 0,
-                slidingOn ? 1 : 0,
-                mayPaint ? 1 : 0,
-                TapPayloadChrome.qualityIsInt16(payloadKind) ? 1 : 0,
-                handoff24 ? 1 : 0,
-                floatPCMUnitDyadic ? 1 : 0,
-                buf,
-                cap
-            )
-        }
     }
 
     func qualityHelp(handoff24: Bool) -> String {
         Self.qualityHelp(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            musicPlaying: musicPlaying,
-            silent: silent,
-            slidingOn: slidingOn,
-            slidingOff: slidingOff,
-            slidingBuilding: slidingBuilding,
+            tapHop,
             floatPCMUnitDyadic: floatPCMUnitDyadic,
             payloadKind: payloadKind,
-            handoff24: handoff24,
-            scrubProving: scrubProving,
-            silence: silence,
-            noData: noData
+            handoff24: handoff24
         )
     }
 
@@ -261,7 +253,7 @@ extension CaptureChrome {
         if let hunt = huntLabel(streaming: streaming, phase: phase, holdCause: holdCause) {
             return hunt
         }
-        return CaptureChromePaint.cString(cap: 48) { buf, cap in
+        return QuantapCString.fill(48) { buf, cap in
             quantap_capture_status_line(policyCode(stateKind), halPressure ? 1 : 0, streaming ? 1 : 0, tapAllowed ? 1 : 0, buf, cap)
         }
     }
@@ -345,7 +337,7 @@ extension CaptureChrome {
         return warning.withCString { warningPtr in
             musicLabel.withCString { musicPtr in
                 tapLabel.withCString { tapPtr in
-                    CaptureChromePaint.cString(cap: 160) { buf, cap in
+                    QuantapCString.fill(160) { buf, cap in
                         quantap_capture_match_row(
                             policyCode(stateKind),
                             musicSource ? 1 : 0,

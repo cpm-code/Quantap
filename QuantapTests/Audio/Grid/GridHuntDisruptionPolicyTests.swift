@@ -21,20 +21,29 @@ struct GridHuntDisruptionPolicyTests {
         )
     }
 
-    @Test func lockedClassMatchesMatrixTransientRow() {
-        #expect(lockedClass(packAtLock: true, cadenceOutside: true, playReady: false, preferredDisagrees: false) == 0)
+    struct LockedClassCase: Sendable {
+        let packAtLock: Bool
+        let cadenceOutside: Bool
+        let playReady: Bool
+        let preferredDisagrees: Bool
+        let expected: Int
     }
 
-    @Test func lockedClassWrongClockWhenPackMissesLock() {
-        #expect(lockedClass(packAtLock: false, cadenceOutside: false, playReady: false, preferredDisagrees: false) == 1)
-    }
+    private static let lockedClassCases: [LockedClassCase] = [
+        LockedClassCase(packAtLock: true, cadenceOutside: true, playReady: false, preferredDisagrees: false, expected: 0),
+        LockedClassCase(packAtLock: false, cadenceOutside: false, playReady: false, preferredDisagrees: false, expected: 1),
+        LockedClassCase(packAtLock: true, cadenceOutside: true, playReady: true, preferredDisagrees: false, expected: 1),
+        LockedClassCase(packAtLock: true, cadenceOutside: false, playReady: true, preferredDisagrees: true, expected: 1),
+    ]
 
-    @Test func lockedClassWrongClockWhenPlayReadyAndCadenceOut() {
-        #expect(lockedClass(packAtLock: true, cadenceOutside: true, playReady: true, preferredDisagrees: false) == 1)
-    }
-
-    @Test func lockedClassWrongClockWhenPreferredDisagrees() {
-        #expect(lockedClass(packAtLock: true, cadenceOutside: false, playReady: true, preferredDisagrees: true) == 1)
+    @Test(arguments: lockedClassCases)
+    func lockedClassMatchesMatrix(_ c: LockedClassCase) {
+        #expect(lockedClass(
+            packAtLock: c.packAtLock,
+            cadenceOutside: c.cadenceOutside,
+            playReady: c.playReady,
+            preferredDisagrees: c.preferredDisagrees
+        ) == c.expected)
     }
 }
 

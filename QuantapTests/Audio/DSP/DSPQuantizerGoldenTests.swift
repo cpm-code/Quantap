@@ -45,8 +45,9 @@ struct DSPQuantizerGoldenTests {
 
     @Test func constantsMatchPipeline() {
         #expect(Self.scale24 == Double(AudioFormatAnalyzer.scale24), "same grid as TAP recover")
+        let baseModes = Set(DSPDither.allCases.filter { $0 != .psychoacoustic })
         for table in [Self.silence24, Self.silence32, Self.signal24, Self.signal32, Self.dirty24] {
-            #expect(Set(table.keys) == Set(DSPDither.allCases))
+            #expect(Set(table.keys) == baseModes)
         }
     }
 
@@ -76,7 +77,7 @@ struct DSPQuantizerGoldenTests {
                 #expect(maxAbs <= 1)
             case .tpdf, .hpTPDF:
                 #expect(maxAbs <= 1)
-            case .hpTPDFShaped:
+            case .hpTPDFShaped, .psychoacoustic:
                 #expect(maxAbs <= 3, "error feedback adds at most the clamp")
             @unknown default:
                 Issue.record("dither \(mode)")

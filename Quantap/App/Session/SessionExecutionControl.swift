@@ -95,10 +95,17 @@ final class SessionExecutionControl {
         let token = nextToken
         onToken?(token)
         let box = SessionExecutionControlWaitBox(poll)
+        let stepNs = period == 0 ? timeout : min(period, timeout)
         let done: QuantapControlCompletion = if isManual {
-            await manualWait(box, period: period, timeout: timeout, token: token)
+            await manualPostedWait(
+                token: token,
+                stepNs: stepNs,
+                idleSleepNs: quantap_control_manual_sleep_ns(stepNs)
+            ) { loop.postWait(box, period: period, timeout: timeout, token: $0) }
         } else {
-            await threadedWait(box, period: period, timeout: timeout, token: token)
+            await threadedPostedWait(token: token) {
+                loop.postWait(box, period: period, timeout: timeout, token: $0)
+            }
         }
         switch done.status {
         case Int32(quantapControlWaitReady): return .ready
@@ -153,6 +160,8 @@ final class SessionExecutionControl {
 
     private func manualPostedWait(
         token: UInt64,
+        stepNs: UInt64 = manualAdvanceNs(),
+        idleSleepNs: UInt64 = manualIdleSleepNs(),
         post: (UInt64) -> Bool
     ) async -> QuantapControlCompletion {
         guard post(token) else {
@@ -168,63 +177,11 @@ final class SessionExecutionControl {
                 await Task.yield()
                 continue
             }
-            if loop.advance(nanoseconds: Self.manualAdvanceNs()) {
-                await Task.yield()
-            } else {
-                // Manual loop has no thread to wake us; idle until the next pump.
-                try? await Task.sleep(nanoseconds: Self.manualIdleSleepNs())
-            }
-        }
-    }
-
-    private func threadedWait(
-        _ box: SessionExecutionControlWaitBox,
-        period: UInt64,
-        timeout: UInt64,
-        token: UInt64
-    ) async -> QuantapControlCompletion {
-        let loop = loop
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                waiting[token] = continuation
-                guard loop.postWait(box, period: period, timeout: timeout, token: token) else {
-                    waiting[token] = nil
-                    continuation.resume(returning: Self.completion(status: Int32(quantapControlWaitRefused)))
-                    return
-                }
-                // Re-cancel if Task cancellation raced ahead of postWait.
-                if Task.isCancelled { _ = loop.cancelWait(token: token) }
-            }
-        } onCancel: {
-            _ = loop.cancelWait(token: token)
-        }
-    }
-
-    private func manualWait(
-        _ box: SessionExecutionControlWaitBox,
-        period: UInt64,
-        timeout: UInt64,
-        token: UInt64
-    ) async -> QuantapControlCompletion {
-        guard loop.postWait(box, period: period, timeout: timeout, token: token) else {
-            return Self.completion(status: Int32(quantapControlWaitRefused))
-        }
-        let stepNs = period == 0 ? timeout : min(period, timeout)
-        var cancelPosted = false
-        while true {
-            _ = loop.pump()
-            drainCompletions()
-            if let done = finished.removeValue(forKey: token) { return done }
-            if Task.isCancelled {
-                if !cancelPosted { cancelPosted = loop.cancelWait(token: token) }
-                await Task.yield()
-                continue
-            }
             if loop.advance(nanoseconds: stepNs) {
                 await Task.yield()
             } else {
                 // Manual loop has no thread to wake us; idle until the next pump.
-                try? await Task.sleep(nanoseconds: quantap_control_manual_sleep_ns(stepNs))
+                try? await Task.sleep(nanoseconds: idleSleepNs)
             }
         }
     }

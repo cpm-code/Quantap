@@ -182,9 +182,9 @@ struct DSPABCompareTests {
         let warning = DSPABCopy.secondInterpolatorWarning
         let cost = "cost"
         let wantOn = DSPABCopy.gateLabel
-            + " is on. Interpolator and PEQ radios pick the path. Orange triangle if a second interpolator is kicking. \(cost)."
-        let wantOff = DSPABCopy.gateLabel
-            + " on starts Hold. Preset and PEQ Bypass radios can turn on a second interpolator."
+            + " is armed. System B menus pick PEQ, Crossfeed, and Filter (or Hold). Orange triangle indicates a second interpolator is running. \(cost)."
+        let wantOff = "Arm " + DSPABCopy.gateLabel
+            + " (or ABX) to run System B in parallel for instant switching or blind testing."
         for dspOn in [false, true] {
             for gateOn in [false, true] {
                 for secondLive in [false, true] {
@@ -207,18 +207,84 @@ struct DSPABCompareTests {
             }
         }
         #expect(warning.hasPrefix("Second interpolator"), "\(warning)")
-        #expect(warning.contains("Hold does not use this path"), "\(warning)")
+        #expect(warning.contains("Switch to Hold or disarm A|B"), "\(warning)")
         #expect(!(warning.contains("Compare off")), "\(warning)")
         #expect(!(warning.contains("1 min")), "\(warning)")
     }
 
-    @Test func pEQToggleHelpNamesOrangeTriangle() {
+    @Test func pEQToggleHelpNamesSystemBPEQ() {
         let help = DSPABCopy.peqToggleHelp
-        #expect(help.contains("Orange triangle while that filter is kicking."))
-        #expect(help.contains("second interpolator"))
+        #expect(help.contains("System B PEQ"))
+        #expect(help.contains("second parallel interpolator"))
         #expect(!(help.contains("Simple")))
         #expect(!(help.contains("Time aligned")))
         #expect(!(help.contains("May smear")))
         #expect(!(help.contains("Compare")))
+    }
+
+    @MainActor
+    @Test func abCoordinatorMutatorsAndPEQIsolation() {
+        let session = StreamSession(preview: .idle)
+        session.dsp.isUpsamplingEnabled = false
+        session.setDSPABGate(true)
+        #expect(!session.dspAB.abArmed)
+
+        session.dsp.isUpsamplingEnabled = true
+        session.diagnostics.bitExactDiagnosticActive = true
+        session.setDSPABGate(true)
+        #expect(!session.dspAB.abArmed)
+
+        session.diagnostics.bitExactDiagnosticActive = false
+        session.setDSPABGate(true)
+        #expect(session.dspAB.abArmed)
+        #expect(session.dspAB.abListen == .a)
+
+        session.setDSPABMode(.ab)
+        session.setDSPABListen(.x)
+        #expect(session.dspAB.abListen == .a)
+
+        session.setDSPABMode(.abx)
+        session.startDSPABX()
+        #expect(session.dspAB.abx.isRunning)
+        #expect(session.dspAB.abListen == .x)
+        session.voteDSPABX(guessIsB: true)
+        session.revealDSPABX()
+        #expect(!session.dspAB.abx.isRunning)
+        #expect(session.dspAB.abx.isRevealed)
+        #expect(session.dspAB.abListen == .a)
+
+        session.setDSPABMode(.ab)
+        #expect(!session.dspAB.abx.isRunning)
+        #expect(!session.dspAB.abx.isRevealed)
+
+        session.setDSPABCompareCrossfeed(-1)
+        #expect(session.dspAB.abCompareCrossfeedCode == -1)
+        session.setDSPABCompareCrossfeed(999)
+        #expect(session.dspAB.abCompareCrossfeedCode == 0)
+
+        session.setDSPABCompareGainDb(15.26)
+        #expect(abs(session.dspAB.abCompareGainDb - 12.0) < 1e-6)
+        session.setDSPABCompareGainDb(-15.0)
+        #expect(abs(session.dspAB.abCompareGainDb + 12.0) < 1e-6)
+        session.setDSPABCompareGainDb(1.24)
+        #expect(abs(session.dspAB.abCompareGainDb - 1.2) < 1e-6)
+
+        var band0 = session.dsp.dspTone.bands[0]
+        band0.enabled = true
+        band0.gainDb = 4.0
+        session.setToneBand(0, band0)
+        session.setDSPABBankSlot(.peq, .bypass)
+        session.autoLevelMatchDSPAB()
+        #expect(session.dspAB.dspABPEQSlot == .bypass)
+        let expectedMatch = -DSPToneCurve.bypassLevelMatchDb(curve: session.dsp.dspTone, sampleRate: StreamFormat.dvdRate)
+        #expect(abs(session.dspAB.abCompareGainDb - expectedMatch) < 0.2)
+
+        band0.gainDb = 6.0
+        session.setToneBand(0, band0)
+        #expect(session.dspAB.dspABPEQSlot == .bypass)
+        session.undoTone()
+        #expect(session.dspAB.dspABPEQSlot == .bypass)
+        session.redoTone()
+        #expect(session.dspAB.dspABPEQSlot == .bypass)
     }
 }

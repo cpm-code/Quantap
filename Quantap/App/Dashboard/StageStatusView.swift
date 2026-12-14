@@ -115,8 +115,7 @@ struct StageStatusView: View {
                 conflicts: music.musicPlaybackConflicts,
                 controlsVerified: controlsVerified
             ),
-            meter: nil,
-            artwork: AnyView(MusicCardCover(session: session)),
+            artwork: MusicCardCover(session: session),
             collapsed: hopCards.isHopCardLayoutCollapsed(.music),
             onToggleCollapsed: { hopCards.toggleHopCardCollapsed(.music) }
         )
@@ -153,15 +152,18 @@ struct StageStatusView: View {
         return HopCardSlice.groupWeight(shown: shown, collapsed: collapsed)
     }
 
-    func stageMeter(_ hop: LiveMeterHop) -> AnyView? {
-        guard hopCards.isStageMeterEnabled(hop) else { return nil }
-        return AnyView(LiveHopMeterView(store: session.meterStore, hop: hop, compact: true).accessibilityLabel("\(hop.title) levels"))
+    @ViewBuilder
+    func stageMeter(_ hop: LiveMeterHop, active: Bool = true) -> some View {
+        if active, hopCards.isStageMeterEnabled(hop) {
+            LiveHopMeterView(store: session.meterStore, hop: hop, compact: true)
+                .accessibilityLabel("\(hop.title) levels")
+        }
     }
 
-    func stageMeterDot(_ hop: LiveMeterHop) -> AnyView? {
+    func stageMeterDot(_ hop: LiveMeterHop) -> LiveHopMeterDotView? {
         let cardHidden = HopCardSlot(rawValue: hop.rawValue).map(hopCards.isHopCardLayoutCollapsed) ?? false
         guard !hopCards.isStageMeterEnabled(hop) || cardHidden else { return nil }
-        return AnyView(LiveHopMeterDotView(store: session.meterStore, hop: hop))
+        return LiveHopMeterDotView(store: session.meterStore, hop: hop)
     }
 
     private func musicColor(for status: MusicCardStatusChrome) -> Color {
@@ -172,25 +174,15 @@ struct StageStatusView: View {
 
 extension StageStatusView {
     var dspDelayRow: String {
-        let current: String = {
-            if session.telemetry.dspDelayRemainingSeconds >= 0.05 {
-                return "\(DSPSincKernel.DelayVisual.formatSeconds(session.telemetry.dspDelayRemainingSeconds)) left"
-            }
-            if session.telemetry.dspDelaySeconds < 0.015 {
-                return "Tracks Music"
-            }
-            return DSPSincKernel.DelayVisual.formatSeconds(session.telemetry.dspDelaySeconds)
-        }()
+        let current = DSPTapFillView.delayText(
+            delay: session.telemetry.dspDelaySeconds,
+            remaining: session.telemetry.dspDelayRemainingSeconds
+        )
         guard let compare = session.dspAB.dspABCompareFillLane else { return current }
-        let other: String = {
-            if compare.remainingSeconds >= 0.05 {
-                return "\(DSPSincKernel.DelayVisual.formatSeconds(compare.remainingSeconds)) left"
-            }
-            if compare.delaySeconds < 0.015 {
-                return "Tracks Music"
-            }
-            return DSPSincKernel.DelayVisual.formatSeconds(compare.delaySeconds)
-        }()
+        let other = DSPTapFillView.delayText(
+            delay: compare.delaySeconds,
+            remaining: compare.remainingSeconds
+        )
         if current == other { return "\(current) · both" }
         return "\(current) · \(compare.name) \(other)"
     }
@@ -198,43 +190,26 @@ extension StageStatusView {
     var dspOutputBitsPicker: some View {
         let title = DSPOutputDepth.cardLabel
         let choices = session.dspOutPickerChoices
-        let ceiling = session.dspOutputCeiling
-        let followed = DSPOutputDepth.following(rendererMax: ceiling)
-        let depthHelp = OutputRouter.chainDepthHelp(
-            Int32(quantapChainDepthHandoff),
-            detail: session.allowedDSPOutputBits.contains(32)
-                ? "Auto is the best emit this path can take (32 when the sink lists it, else 24). Manual 24 is fine on a 32-bit Wire. 32 only when the sink lists 32."
-                : "Auto is 24 on this 24-bit endpoint. 32 is not offered."
+        let baseHelp = DSPOutputDepth.pickerHelp(
+            choicesEmpty: choices.isEmpty,
+            allows32: session.allowedDSPOutputBits.contains(32)
         )
-        let emptyHelp = "This endpoint is 16-bit only. DSP cannot emit 24 or 32 into a 16-bit pipe."
+        let help = choices.isEmpty
+            ? baseHelp
+            : OutputRouter.chainDepthHelp(Int32(quantapChainDepthHandoff), detail: baseHelp)
         return StageCardLabeledRow(title: title) {
             Group {
                 if choices.isEmpty {
                     Text("—")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .infoHover(emptyHelp, title: title)
+                        .infoHover(help, title: title)
                         .accessibilityLabel(title)
                 } else {
-                    WireBitSegments(
-                        selection: session.dspOutPickerSelection,
-                        followed: session.dspOutFollowsSink ? followed : nil,
-                        choices: choices,
-                        label: { bits in
-                            DSPOutputDepth.pickerLabel(
-                                bits,
-                                followed: session.dspOutFollowsSink ? followed : nil
-                            )
-                        },
-                        isFollow: DSPOutputDepth.isFollow,
-                        enabled: { DSPOutputDepth.isEnabled($0, rendererMax: session.rendererMaxBitDepth) },
-                        onSelect: { bits in
-                            MainActor.assumeIsolated { session.setDSPOutputBits(bits) }
-                        }
-                    )
-                    .fixedSize(horizontal: true, vertical: true)
-                    .infoHover(depthHelp, title: title)
-                    .accessibilityLabel(title)
+                    DSPOutputBitsSegments(session: session, choices: choices, regular: false)
+                        .fixedSize(horizontal: true, vertical: true)
+                        .infoHover(help, title: title)
+                        .accessibilityLabel(title)
                 }
             }
         }
@@ -258,9 +233,13 @@ extension StageStatusView {
     private var dspCardBody: some View {
         let hop = session.dspHop
         let story = session.dsp.dspHearingStory(session.dsp.dspComboSnapshot)
-        let dither = hop.isOn
-            ? DSPLastStage.cardRow(multiplier: session.dsp.upsampleMultiplier)
-            : "—"
+        let dither = if !hop.isOn {
+            "—"
+        } else if session.dspAB.dspABEffectiveOutput == Int32(quantapDSPABOutputHold) {
+            "Off (Hold)"
+        } else {
+            DSPLastStage.cardRow(multiplier: session.dsp.upsampleMultiplier)
+        }
         let stalled = MixHuntChrome.silencePaint(session.telemetry.sourceToSinkSilence, card: Int32(quantapSilenceCardDSP))
         return StageCard(
             title: "DSP",
@@ -275,11 +254,11 @@ extension StageStatusView {
             format: hop.isOn ? session.dspOutputFormat : nil,
             hopLanes: dspHopLanes(hop),
             rateCaption: hop.isOn ? "Sample rate · \(session.dsp.upsampleMultiplier)×" : nil,
-            rows: [
-                (DSPABCopy.outlineTitle, hop.isOn ? session.dspAB.dspABModeRow : "—"),
-                ("Filter", hop.isOn ? story.pipelineFilter : "—"),
-                ("Delay", hop.isOn ? dspDelayRow : "—"),
-                ("Dither", dither),
+            liveRows: [
+                StageCardRow(DSPABCopy.outlineTitle, hop.isOn ? session.dspAB.dspABModeRow : "—"),
+                StageCardRow("Filter", hop.isOn ? story.pipelineFilter : "—"),
+                StageCardRow("Delay", live: { hop.isOn ? dspDelayRow : "—" }),
+                StageCardRow("Dither", dither),
             ],
             extraBadge: hop.isOn ? session.dspAB.dspABCardBadge : nil,
             extraBadgeColor: session.dspAB.dspABBypass
@@ -287,34 +266,23 @@ extension StageStatusView {
                 || session.dspAB.dspToneABBypass ? .orange : .blue,
             extraBadgeHelp: hop.isOn ? session.dspAB.dspABCardBadgeHelp : nil,
             accessory: hop.isOn
-                ? AnyView(
-                    VStack(alignment: .leading, spacing: 6) {
-                        StageCardLabeledRow(title: "Kernel") { DSPTapFillView(
-                            store: session.meterStore,
-                            multiplier: session.resolvedDSPLiveL(),
-                            peakFraction: session.telemetry.dspPeakFraction,
-                            delaySeconds: session.telemetry.dspDelaySeconds,
-                            remainingSeconds: session.telemetry.dspDelayRemainingSeconds,
-                            tapCount: session.dsp.upsampleFilterLength,
-                            compact: true,
-                            compare: session.dspAB.dspABCompareFillLane
-                        ) }
-                        if let lane = session.dspAB.dspABCompareFillLane {
-                            Text("Teal \(session.dspAB.dspABLiveName) · purple \(lane.name)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        dspOutputBitsPicker
-                        dspLimitCeilingPicker
+                ? VStack(alignment: .leading, spacing: 6) {
+                    StageCardLabeledRow(title: "Kernel") { DSPCardKernelFillLeaf(session: session) }
+                    if let lane = session.dspAB.dspABCompareFillLane {
+                        Text("Teal \(session.dspAB.dspABLiveName) · purple \(lane.name)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                )
+                    dspOutputBitsPicker
+                    dspLimitCeilingPicker
+                }
                 : nil,
-            meter: hop.isOn ? stageMeter(.dsp) : nil,
+            meter: stageMeter(.dsp, active: hop.isOn),
             metersOn: hop.isOn ? hopCards.isStageMeterEnabled(.dsp) : nil,
             onToggleMeters: hop.isOn ? { hopCards.toggleStageMeter(.dsp) } : nil,
             meterDot: hop.isOn ? stageMeterDot(.dsp) : nil,
-            headerAccessory: hop.isOn ? DSPHearingCardBadge.crossfeedHeader(story.chips) : nil,
+            headerAccessory: DSPHearingCardBadge.crossfeedHeader(story.chips, active: hop.isOn),
             collapsed: hopCards.isHopCardLayoutCollapsed(.dsp),
             onToggleCollapsed: { hopCards.toggleHopCardCollapsed(.dsp) }
         )
@@ -335,5 +303,13 @@ struct StageCardScope<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         content()
+    }
+}
+
+private struct DSPCardKernelFillLeaf: View {
+    var session: StreamSession
+
+    var body: some View {
+        DSPTapFillView(session: session)
     }
 }

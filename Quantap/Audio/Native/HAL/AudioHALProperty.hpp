@@ -4,10 +4,12 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #include "QuantapHeap.hpp"
+#include "USBPhysicalFormatDoor.h"
 
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace quantap {
 namespace hal {
@@ -266,11 +268,40 @@ inline int32_t getAudioValueRange(
     return status;
 }
 
-inline int32_t copyObjectIDs(
+inline AudioStreamBasicDescription asbdFromPod(const QuantapPhysicalASBD& pod) {
+    AudioStreamBasicDescription asbd{};
+    asbd.mSampleRate = pod.sampleRate;
+    asbd.mFormatID = pod.formatID;
+    asbd.mFormatFlags = pod.formatFlags;
+    asbd.mBytesPerPacket = pod.bytesPerPacket;
+    asbd.mFramesPerPacket = pod.framesPerPacket;
+    asbd.mBytesPerFrame = pod.bytesPerFrame;
+    asbd.mChannelsPerFrame = pod.channelsPerFrame;
+    asbd.mBitsPerChannel = pod.bitsPerChannel;
+    asbd.mReserved = pod.reserved;
+    return asbd;
+}
+
+inline QuantapPhysicalASBD podFromASBD(const AudioStreamBasicDescription& asbd) {
+    QuantapPhysicalASBD pod{};
+    pod.sampleRate = asbd.mSampleRate;
+    pod.formatID = asbd.mFormatID;
+    pod.formatFlags = asbd.mFormatFlags;
+    pod.bytesPerPacket = asbd.mBytesPerPacket;
+    pod.framesPerPacket = asbd.mFramesPerPacket;
+    pod.bytesPerFrame = asbd.mBytesPerFrame;
+    pod.channelsPerFrame = asbd.mChannelsPerFrame;
+    pod.bitsPerChannel = asbd.mBitsPerChannel;
+    pod.reserved = asbd.mReserved;
+    return pod;
+}
+
+template <typename T>
+inline int32_t copyPropertyArray(
     AudioObjectID object,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
-    uint32_t* out,
+    T* out,
     uint32_t cap,
     uint32_t* out_count) {
     if (out_count == nullptr) {
@@ -289,24 +320,45 @@ inline int32_t copyObjectIDs(
     if (status != noErr) {
         return status;
     }
-    const uint32_t available = size / static_cast<UInt32>(sizeof(AudioObjectID));
+    const uint32_t available = size / static_cast<UInt32>(sizeof(T));
     *out_count = available;
     if (available == 0 || cap == 0) {
         return noErr;
     }
-    const uint32_t n = available < cap ? available : cap;
-    QuantapHeapPtr<AudioObjectID> buf = quantapHeapCalloc<AudioObjectID>(available);
+    if (available <= cap) {
+        size = static_cast<UInt32>(available * sizeof(T));
+        status = AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, out);
+        if (status == noErr) {
+            *out_count = size / static_cast<UInt32>(sizeof(T));
+        }
+        return status;
+    }
+    QuantapHeapPtr<T> buf = quantapHeapCalloc<T>(available);
     if (buf == nullptr) {
         return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
     }
-    size = static_cast<UInt32>(available * sizeof(AudioObjectID));
+    size = static_cast<UInt32>(available * sizeof(T));
     status = AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, buf.get());
     if (status == noErr) {
+        const uint32_t got = size / static_cast<UInt32>(sizeof(T));
+        *out_count = got;
+        const uint32_t n = got < cap ? got : cap;
         for (uint32_t i = 0; i < n; ++i) {
             out[i] = buf.get()[i];
         }
     }
     return status;
+}
+
+inline int32_t copyObjectIDs(
+    AudioObjectID object,
+    AudioObjectPropertySelector selector,
+    AudioObjectPropertyScope scope,
+    uint32_t* out,
+    uint32_t cap,
+    uint32_t* out_count) {
+    static_assert(sizeof(AudioObjectID) == sizeof(uint32_t));
+    return copyPropertyArray<uint32_t>(object, selector, scope, out, cap, out_count);
 }
 
 inline int32_t copyAudioValueRanges(
@@ -316,40 +368,7 @@ inline int32_t copyAudioValueRanges(
     AudioValueRange* out,
     uint32_t cap,
     uint32_t* out_count) {
-    if (out_count == nullptr) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    *out_count = 0;
-    if (cap > 0 && out == nullptr) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    if (object == 0) {
-        return static_cast<int32_t>(kAudioHardwareBadObjectError);
-    }
-    AudioObjectPropertyAddress addr = address(selector, scope);
-    UInt32 size = 0;
-    OSStatus status = AudioObjectGetPropertyDataSize(object, &addr, 0, nullptr, &size);
-    if (status != noErr) {
-        return status;
-    }
-    const uint32_t available = size / static_cast<UInt32>(sizeof(AudioValueRange));
-    *out_count = available;
-    if (available == 0 || cap == 0) {
-        return noErr;
-    }
-    const uint32_t n = available < cap ? available : cap;
-    QuantapHeapPtr<AudioValueRange> buf = quantapHeapCalloc<AudioValueRange>(available);
-    if (buf == nullptr) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    size = static_cast<UInt32>(available * sizeof(AudioValueRange));
-    status = AudioObjectGetPropertyData(object, &addr, 0, nullptr, &size, buf.get());
-    if (status == noErr) {
-        for (uint32_t i = 0; i < n; ++i) {
-            out[i] = buf.get()[i];
-        }
-    }
-    return status;
+    return copyPropertyArray<AudioValueRange>(object, selector, scope, out, cap, out_count);
 }
 
 inline void insertRate(double* list, int* n, int cap, double rate, double minRate) {
@@ -360,6 +379,30 @@ inline void insertRate(double* list, int* n, int cap, double rate, double minRat
         if (list[i] == rounded) return;
     }
     list[(*n)++] = rounded;
+}
+
+inline std::vector<AudioStreamRangedDescription> copyStreamRangedFormats(
+    uint32_t stream, uint32_t selector) {
+    if (stream == 0) return {};
+    const uint32_t elements[] = {
+        kAudioObjectPropertyElementMain, kAudioObjectPropertyElementWildcard};
+    for (uint32_t element : elements) {
+        uint32_t size = 0;
+        if (getPropertyDataSize(stream, selector, kAudioObjectPropertyScopeGlobal, element, &size) != noErr ||
+            size < sizeof(AudioStreamRangedDescription)) {
+            continue;
+        }
+        const size_t count = size / sizeof(AudioStreamRangedDescription);
+        std::vector<AudioStreamRangedDescription> items(count);
+        uint32_t bytes = static_cast<uint32_t>(count * sizeof(AudioStreamRangedDescription));
+        if (getPropertyData(stream, selector, kAudioObjectPropertyScopeGlobal, element, items.data(), &bytes) != noErr) {
+            continue;
+        }
+        const size_t got = bytes / sizeof(AudioStreamRangedDescription);
+        if (got < items.size()) items.resize(got);
+        if (!items.empty()) return items;
+    }
+    return {};
 }
 
 } // namespace hal

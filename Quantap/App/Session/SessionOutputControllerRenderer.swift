@@ -117,6 +117,7 @@ extension SessionOutputController {
                 let task = Task { [weak session, weak self] in
                     guard let session, let self else { return }
                     await handshakeRendererCaps()
+                    guard !Task.isCancelled else { return }
                     session.applyRememberedMusicChain()
                     if session.isStreaming {
                         try? await armRendererURI(play: true)
@@ -124,7 +125,7 @@ extension SessionOutputController {
                         try? await armRendererURI(play: false)
                     }
                 }
-                session.teardownBag.storeTask(task, forKey: "armRendererURI")
+                session.teardownBag.replaceTask(task, forKey: "armRendererURI")
             }
         @unknown default:
             break
@@ -181,12 +182,8 @@ extension SessionOutputController {
                 if !play {
                     session.lan.dlnaStatus = .selected
                     session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — exclusive at Start")
-                } else if skipLiveWait {
-                    let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
-                    session.lan.dlnaStatus = .playing
-                    session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
-                    session.output.monitorLive = session.output.sourceToSinkLive
                 } else {
+                    _ = skipLiveWait
                     let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
                     session.lan.dlnaStatus = .playing
                     session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
@@ -417,7 +414,8 @@ extension SessionOutputController {
         let scratch = session.hostPipeCommitScratch
         let staged = scratch.flow.mediaStaged ?? session.format
         let control = session.lan.selectedRenderer?.controlURL?.absoluteString ?? ""
-        let stream = (session.http.lanStreamURL ?? session.http.loopbackStreamURL)?.absoluteString ?? ""
+        let httpSnap = session.http.chromeSnapshot(lanHost: session.lan.cachedLANIPv4)
+        let stream = (session.usesRemoteHTTP ? httpSnap.lan : httpSnap.loopback)?.absoluteString ?? ""
         scratch.upnpAV.note(
             controlURL: control,
             streamURL: stream,
@@ -524,10 +522,6 @@ extension SessionOutputController {
         AudioDeviceID(currentSourceToSinkDACChrome().outputDevice)
     }
 
-    var sourceToSinkHALClientKind: DACHALClientKind {
-        halClientKind(from: currentSourceToSinkDACChrome())
-    }
-
     func halClientKind(from chrome: QuantapSourceToSinkDACChrome) -> DACHALClientKind {
         if chrome.clientKind == Int32(quantapDACHALClientInteger) {
             return .integer(
@@ -548,10 +542,6 @@ extension SessionOutputController {
             return .float32
         }
         return .idle
-    }
-
-    var sourceToSinkIntegerDeclineReason: String? {
-        integerDeclineReason(from: currentSourceToSinkDACChrome())
     }
 
     func integerDeclineReason(from chrome: QuantapSourceToSinkDACChrome) -> String? {

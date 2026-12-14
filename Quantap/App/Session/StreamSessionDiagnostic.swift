@@ -192,8 +192,8 @@ extension StreamSession {
         } catch {
             diagnostics.bitExactDiagnosticActive = false
             diagnostics.bitExactDiagnosticEndsAt = nil
-            await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: false)
-            await dsp.restoreDiagnosticPipeFormat(rebuild: false)
+            await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: true)
+            await dsp.restoreDiagnosticPipeFormat(rebuild: true)
             diagnostics.bitExactDiagnosticSnapshot = nil
             diagnostics.bitExactDiagnosticLastResult = "Failed to start — \(error.localizedDescription)"
             log(.error, "Bit tests failed to start: \(error.localizedDescription)")

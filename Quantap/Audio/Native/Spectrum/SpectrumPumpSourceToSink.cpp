@@ -114,7 +114,7 @@ int quantap_spectrum_pump_context_tick_source_to_sink(
     utilIn.sessionMultiplier = multiplier;
     utilIn.peakIndex = dsp.peakIndex;
     utilIn.limiterTapFrames = dsp.limiterTapFrames;
-    utilIn.pipeCompare = dsp.laneCompare != 0 ? 1 : 0;
+    utilIn.pipeCompare = (dsp.laneCompare != 0 || dsp.compareReady != 0) ? 1 : 0;
     utilIn.compareReady = dsp.compareReady != 0 ? 1 : 0;
     // Zero extra FIR lag only when Source actually reads the chrome Hold feed.
     utilIn.holdOutputAligned = (dspOn != 0 && holdPeek > 0) ? 1 : 0;

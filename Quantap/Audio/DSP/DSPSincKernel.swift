@@ -220,11 +220,9 @@ extension DSPSincKernel {
     static func delayedClickMix(length: Int, peakIndex: Int) -> [Double] {
         let n = max(length, 0)
         guard n > 0 else { return [] }
-        var out = [Double](repeating: 0, count: n)
-        let written = out.withUnsafeMutableBufferPointer { buf in
-            quantap_hybrid_delayed_click_mix(Int32(n), Int32(peakIndex), buf.baseAddress, Int32(n))
+        return QuantapCBuffer.fill(n, default: 0) { base, cap in
+            quantap_hybrid_delayed_click_mix(Int32(n), Int32(peakIndex), base, cap)
         }
-        return Array(out.prefix(Int(written)))
     }
 
     static func clickCombined(linear: [Double], alignedMin: [Double]) -> [Double] {

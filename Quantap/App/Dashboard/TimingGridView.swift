@@ -20,8 +20,9 @@ struct TimingGridView: View {
     }
 
     @AppStorage("diagnosticsTimingGridHeight") private var gridHeight = 210.0
+    @Environment(\.dashboardPanelExpanded) private var panelExpanded
     @State private var dragStart: CGFloat?
-    @State private var held: Snapshot?
+    @State private var snapshotState: Snapshot?
 
     static let countersGlossary =
         "skips: CoreAudio processor overloads on Source or DAC · "
@@ -31,21 +32,19 @@ struct TimingGridView: View {
             + "starve: DSP waited for incoming Source samples."
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let paintActive = LiveScroll.allowsPaint && !NSApp.isHidden && SessionChromeCadence.anyDashboardWindowVisible()
-            let sampled = paintActive ? Self.snapshot() : nil
-            let shown = paintActive ? sampled : held
-            Group {
-                if let shown, !shown.rows.isEmpty {
-                    TimingGridLiveTable(snapshot: shown, gridHeight: $gridHeight, dragStart: $dragStart)
-                } else {
-                    idlePlaceholder(title: shown?.title ?? "Timing · 2 s window")
-                }
+        Group {
+            if let shown = snapshotState, !shown.rows.isEmpty {
+                TimingGridLiveTable(snapshot: shown, gridHeight: $gridHeight, dragStart: $dragStart)
+            } else {
+                idlePlaceholder(title: snapshotState?.title ?? "Timing · 2 s window")
             }
-            .onChange(of: sampled, initial: true) { _, next in
-                if let next, !next.rows.isEmpty {
-                    held = next
-                }
+        }
+        .task(id: panelExpanded) {
+            guard panelExpanded else { return }
+            refreshIfActive()
+            while !Task.isCancelled {
+                if case .stop = await CancelledWait.sleep(nanoseconds: 500_000_000) { break }
+                refreshIfActive()
             }
         }
         .contextMenu {
@@ -55,7 +54,21 @@ struct TimingGridView: View {
             }
             Button("Reset Session Peaks") {
                 Self.resetPeaks()
+                refreshIfActive()
             }
+        }
+    }
+
+    private func refreshIfActive() {
+        guard LiveScroll.allowsPaint,
+              !NSApp.isHidden,
+              SessionChromeCadence.anyDashboardWindowVisible()
+        else { return }
+        let next = Self.snapshot()
+        if !next.rows.isEmpty, next != snapshotState {
+            snapshotState = next
+        } else if snapshotState == nil {
+            snapshotState = next
         }
     }
 

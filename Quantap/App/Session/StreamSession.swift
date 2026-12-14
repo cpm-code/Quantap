@@ -70,11 +70,11 @@ final class StreamSession {
     @ObservationIgnored let pipeSourceSnapshot = PipeSourceSnapshot()
 
     var gridHuntState: GridSessionPhase {
-        get { orchestrationChrome.observeGridHuntState(pipeSourceSnapshot.phase) }
+        get { orchestrationChrome.observe(pipeSourceSnapshot.phase, slot: \.gridHuntState, rev: \.gridHuntStateRev) }
         set {
             let previous = pipeSourceSnapshot.phase
             pipeSourceSnapshot.phase = newValue
-            orchestrationChrome.noteGridHuntState(previous: previous, current: newValue)
+            orchestrationChrome.note(current: newValue, slot: \.gridHuntState, rev: \.gridHuntStateRev, previous: previous)
         }
     }
 
@@ -90,11 +90,11 @@ final class StreamSession {
     }
 
     var gridLockedHz: Double {
-        get { orchestrationChrome.observeGridLockedHz(pipeSourceSnapshot.lockedHz) }
+        get { orchestrationChrome.observe(pipeSourceSnapshot.lockedHz, slot: \.gridLockedHz, rev: \.gridLockedHzRev) }
         set {
             let previous = pipeSourceSnapshot.lockedHz
             pipeSourceSnapshot.lockedHz = newValue
-            orchestrationChrome.noteGridLockedHz(previous: previous, current: newValue)
+            orchestrationChrome.note(current: newValue, slot: \.gridLockedHz, rev: \.gridLockedHzRev, previous: previous)
         }
     }
 
@@ -164,7 +164,7 @@ final class StreamSession {
     @ObservationIgnored var lastArmAttempt: Date?
     @ObservationIgnored var bringUpStarted = false
     @ObservationIgnored var metersBusy = false
-    var bindInProgress = false
+    @ObservationIgnored var bindInProgress = false
     @ObservationIgnored var bindTask: Task<Void, Never>? {
         didSet {
             teardownBag.storeTask(bindTask, forKey: "bind")
@@ -178,7 +178,7 @@ final class StreamSession {
         }
     }
 
-    var bindCooldownUntil: Date?
+    @ObservationIgnored var bindCooldownUntil: Date?
     @ObservationIgnored var sourceRefreshTick = 0
     @ObservationIgnored var lastPolicyAt = Date.distantPast
     @ObservationIgnored var hopSampleAt = Date()

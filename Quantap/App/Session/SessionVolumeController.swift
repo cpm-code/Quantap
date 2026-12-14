@@ -30,8 +30,8 @@ final class SessionVolumeController {
     @ObservationIgnored var lastVolumeDeviceID: AudioObjectID = 0
     @ObservationIgnored var lastVolumeDeviceUID = ""
     var unknownDACPrompt: UnknownDACSwitchPrompt?
-    var unknownDACHardwareEnabled = false
-    var userChoseHardware = false
+    @ObservationIgnored var unknownDACHardwareEnabled = false
+    @ObservationIgnored var userChoseHardware = false
     @ObservationIgnored var skipNextAnalogRemap = false
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var lastAppliedExternalVolumeSeq: UInt64 = 0

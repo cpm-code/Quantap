@@ -253,11 +253,8 @@ enum MixHuntChrome {
     /// Label, hover and tone the C++ silence door paints on `card`, or nil.
     static func silencePaint(_ code: Int32, card: Int32) -> (label: String, help: String, tone: CaptureChrome.Tone)? {
         var tone: Int32 = -1
-        var label = ""
-        let help = CaptureChromePaint.cString(cap: 256) { helpBuf, helpCap in
-            label = CaptureChromePaint.cString(cap: 32) { labelBuf, labelCap in
-                tone = quantap_silence_paint(code, card, labelBuf, labelCap, helpBuf, helpCap)
-            }
+        let (label, help) = QuantapCString.fillPair(32, 256) { labelBuf, labelCap, helpBuf, helpCap in
+            tone = quantap_silence_paint(code, card, labelBuf, labelCap, helpBuf, helpCap)
         }
         guard tone >= 0 else { return nil }
         return (label, help, tone == 3 ? .red : tone == 2 ? .orange : .secondary)

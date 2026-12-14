@@ -52,7 +52,8 @@ constexpr auto kDither = std::to_array<DSPKnobPaintRow>({
     {.code = quantapDSPDitherHPTPDF, .persist = "hpTpdf", .picker = "HP-TPDF", .shortLabel = "HP-TPDF", .whatItIs = "High-pass TPDF, no error feedback."},
     {.code = quantapDSPDitherTPDF, .persist = "tpdf", .picker = "TPDF", .shortLabel = "TPDF", .whatItIs = "Triangular PDF (±1 LSB)."},
     {.code = quantapDSPDitherRPDF, .persist = "rpdf", .picker = "RPDF", .shortLabel = "RPDF", .whatItIs = "Rectangular PDF (±0.5 LSB). Harmonics can remain."},
-    {.code = quantapDSPDitherTruncate, .persist = "truncate", .picker = "Truncate", .shortLabel = "truncate", .whatItIs = "Nearest int24, no dither. Not bit-perfect Source Out."},
+    {.code = quantapDSPDitherTruncate, .persist = "truncate", .picker = "Truncate", .shortLabel = "truncate", .whatItIs = "Nearest 24/32-bit integer, no dither. Not bit-perfect Source Out."},
+    {.code = quantapDSPDitherPsychoacoustic, .persist = "psychoacoustic", .picker = "Psychoacoustic (16-bit)", .shortLabel = "Psycho-NS", .whatItIs = "3rd-order F-weighted shaping for 16-bit/44.1-48k. Auto-falls back to HP-TPDF+NS at 24/32-bit or >=88.2 kHz."},
 });
 
 constexpr auto kPrototype = std::to_array<DSPKnobPaintRow>({

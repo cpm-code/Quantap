@@ -126,11 +126,9 @@ extension QuantapSpectrumMetering: CaseIterable, Equatable, SpectrumKnobPersiste
     }
 
     static func gridLevels(floor: Double, ceiling: Double, step: Double = 6) -> [Double] {
-        var buf = [Double](repeating: 0, count: 65)
-        let n = buf.withUnsafeMutableBufferPointer { dst in
-            Int(quantap_spectrum_metering_grid_levels(floor, ceiling, step, dst.baseAddress, Int32(dst.count)))
+        QuantapCBuffer.fill(65, default: 0) { dst, cap in
+            quantap_spectrum_metering_grid_levels(floor, ceiling, step, dst, cap)
         }
-        return Array(buf.prefix(n))
     }
 }
 

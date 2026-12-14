@@ -210,13 +210,14 @@ extension StreamSession {
             var updated = config
             updated.id = list[idx].id
             list[idx] = updated
+            if updated.id == dspAB.dspABPEQPresetID {
+                dspAB.abCompareToneGen &+= 1
+            }
         } else if list.count < DSPToneUserConfig.maxCount {
             list.insert(config, at: 0)
         }
         dsp.dspToneUserConfigs = list
-        if let data = DSPToneUserConfig.encodeList(list) {
-            AppSettingsStore.defaults.set(data, forKey: StreamSession.dspToneUserConfigsKey)
-        }
+        persistToneUserConfigs()
         pushToneLive()
         let author = config.author.map { " by \($0)" } ?? ""
         log(.format, "OPRA PEQ “\(config.name)”\(author)")
@@ -345,17 +346,23 @@ extension StreamSession {
     func saveDSPToneUserConfig(named rawName: String) -> Bool {
         var orphanedIR: UUID?
         var nextIR: UUID?
+        var replacedID: UUID?
         guard let name = upsertNamedPreset(
             rawName: rawName,
             into: &dsp.dspToneUserConfigs,
             defaultsKey: StreamSession.dspToneUserConfigsKey,
             makeSnapshot: { DSPToneUserConfig(id: UUID(), name: $0, curve: dsp.dspTone) },
             onReplaced: { old, updated in
+                replacedID = updated.id
                 orphanedIR = old.curve.convolution?.id
                 nextIR = updated.curve.convolution?.id
             }
         ) else {
             return false
+        }
+        if let replacedID, replacedID == dspAB.dspABPEQPresetID {
+            dspAB.abCompareToneGen &+= 1
+            syncDSPABCompareAfterLiveChange()
         }
         if let orphanedIR, orphanedIR != nextIR {
             DSPConvolutionStore.removeUnlessReferenced(
@@ -392,6 +399,7 @@ extension StreamSession {
 extension StreamSession {
     @discardableResult
     func saveDSPUserConfig(named rawName: String) -> Bool {
+        var replacedID: UUID?
         guard let name = upsertNamedPreset(
             rawName: rawName,
             into: &dsp.dspUserConfigs,
@@ -411,9 +419,15 @@ extension StreamSession {
                     hybridSplit: dsp.dspHybridSplit,
                     convolve: dsp.dspConvolve
                 )
+            },
+            onReplaced: { _, updated in
+                replacedID = updated.id
             }
         ) else {
             return false
+        }
+        if let replacedID, replacedID == dspAB.dspABInterpPresetID {
+            syncDSPABCompareAfterLiveChange()
         }
         if let line = HostPipePerformSwiftPolicy.dspUserConfigSavedLogFormat(name: name) {
             log(.format, line)
@@ -461,24 +475,19 @@ extension StreamSession {
         quantap_source_to_sink_stage_dsp_kernel(&snap, live)
     }
 
-    func postControlSession(
+    func makeControlSessionPayload(
         op: Int32,
         dspOn: Bool? = nil,
         multiplierMode: DSPMultiplierMode? = nil
-    ) {
+    ) -> QuantapControlSessionPayload {
         let on = dspOn ?? dsp.isUpsamplingEnabled
-        stageSourceToSinkControlDSPIfOwned(dspOn: on)
         var payload = QuantapControlSessionPayload()
         payload.op = op
         payload.dspOn = on ? 1 : 0
-        // Start and Settings replace the entire Control slot payload, so populate every live session field.
         payload.followsMusic = mixClockFollowsMusic ? 1 : 0
-        // Wire `multiplier` carries the mode factor (`0` = Auto, `2`/`4`/`8`/`16`) when DSP is on, or `1` when off.
         let modeOnWire = multiplierMode ?? dsp.upsampleMultiplierMode
         payload.multiplier = on ? Int32(modeOnWire.rawValue) : 1
-        payload.pipeMode = on
-            ? Int32(quantapPipeModeMixTimesLReady)
-            : Int32(quantapPipeModeMixReady)
+        payload.pipeMode = on ? Int32(quantapPipeModeMixTimesLReady) : Int32(quantapPipeModeMixReady)
         let fmt: StreamFormat = switch analyser.lockedMusicSeed() {
         case .ready(let locked):
             locked
@@ -494,10 +503,11 @@ extension StreamSession {
             ? devices.selectedLoopbackID
             : HALAudioDevice.pickLoopback(from: devices.loopbackDevices)?.id ?? 0
         payload.loopbackDevice = loopbackPick
-        // Query HAL capabilities synchronously if uncached so Control resolves Auto L against the real DAC ceiling on the first post.
         var dacMaxHz = 0.0
         if usesLocalDAC, devices.selectedMonitorID != 0 {
             if !devices.dacCaps.isUnknown, let maxHz = devices.dacCaps.rates.max() {
+                dacMaxHz = maxHz
+            } else if let maxHz = devices.monitorDevices.first(where: { $0.id == devices.selectedMonitorID })?.availableRates.max() {
                 dacMaxHz = maxHz
             } else {
                 let caps = HALAudioDevice.capabilities(of: devices.selectedMonitorID)
@@ -508,9 +518,20 @@ extension StreamSession {
             }
         }
         payload.dacMaxRateHz = UInt32(max(0, dacMaxHz.rounded()))
-        // Wire `0` means Follow sink up to `dspOutputCeilingBits`.
         payload.dspOutputBits = Int32(dsp.dspOutputBits.rawValue)
         payload.dspOutputCeilingBits = Int32(dspOutputCeiling)
+        return payload
+    }
+
+    func postControlSession(
+        op: Int32,
+        dspOn: Bool? = nil,
+        multiplierMode: DSPMultiplierMode? = nil
+    ) {
+        let on = dspOn ?? dsp.isUpsamplingEnabled
+        let modeOnWire = multiplierMode ?? dsp.upsampleMultiplierMode
+        stageSourceToSinkControlDSPIfOwned(dspOn: on)
+        let payload = makeControlSessionPayload(op: op, dspOn: on, multiplierMode: modeOnWire)
         logSourceToSinkControlWire(op: op, dspOn: on, modeOnWire: modeOnWire, forcedMode: multiplierMode != nil)
         _ = SessionExecutionControl.active.loop.postSession(payload)
     }

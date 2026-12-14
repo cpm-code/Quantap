@@ -54,6 +54,7 @@ struct DACGainState {
     int fadeFramesLeft = 0;
     int fadeFramesTotal = 0;
     int preRollMet = 0;
+    bool underrunRecovering = false;
     int underrunStreak = 0;
     int gapFading = 0;
     float gapRestoreGain = 0;

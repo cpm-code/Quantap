@@ -183,7 +183,7 @@ QuantapSilenceVerdict shown(const QuantapSilenceDoorState& s, uint64_t nowNs) {
     return v;
 }
 
-constexpr const char* kSkipNames[] = {"TAP buffers dropped", "ingest off", "held", "pre-roll closed", "cadence",
+constexpr const char* kSkipNames[] = {"Source buffers dropped", "ingest off", "held", "pre-roll closed", "cadence",
                                       "pack failed", "rate mismatch", "no data", "bad frame count", "old format"};
 static_assert(sizeof(kSkipNames) / sizeof(kSkipNames[0]) == quantapTapWriteSkipStaleGen + 1);
 const char* skipName(int32_t skip) {

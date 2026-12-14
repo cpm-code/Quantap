@@ -211,6 +211,14 @@ void quantapSharedBuffer::publishStamped(
     if (store == nullptr || lanes == nullptr || scalars == nullptr) {
         return;
     }
+    quantap::support::UnfairLockGuard pubGuard(store->publishLock);
+    for (int i = 0; i < kLaneCount; ++i) {
+        store->staging.lanes[i].assignFrom(lanes[i]);
+    }
+    store->staging.scalars = *scalars;
+    QuantapSpectrumChrome stagedChrome{};
+    deriveChrome(store->staging, &stagedChrome);
+
     quantap::support::UnfairLockGuard guard(store->lock);
     if (scalars->hopSeq == 0) {
         store->count = 0;
@@ -227,11 +235,11 @@ void quantapSharedBuffer::publishStamped(
     }
     FrameSlot& slot = store->slots[store->newest];
     for (int i = 0; i < kLaneCount; ++i) {
-        slot.lanes[i].assignFrom(lanes[i]);
+        std::swap(slot.lanes[i], store->staging.lanes[i]);
     }
     slot.scalars = *scalars;
     store->cachedHopSeq.store(scalars->hopSeq, std::memory_order_release);
-    deriveChrome(slot, &store->chrome);
+    store->chrome = stagedChrome;
     store->cachedChrome.store(store->chrome);
     store->generation += 1;
 }

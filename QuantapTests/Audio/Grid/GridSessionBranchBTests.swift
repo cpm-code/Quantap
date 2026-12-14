@@ -329,28 +329,25 @@ extension GridSessionTests {
         #expect(r.effects.contains(.park))
     }
 
-    @Test func handoffUnmuteEntersPlaying() {
-        let r = GridSession.transition(phase: .handingOff, event: .handoffUnmute, sensors: GridSessionSensors())
-        #expect(r.phase == .playing)
-        #expect(r.effects.contains(.unmute))
+    struct TransitionCase: Sendable {
+        let from: GridSessionPhase
+        let event: GridSessionEvent
+        let expectedPhase: GridSessionPhase
+        let expectedEffect: GridSessionEffect
     }
 
-    @Test func idleTapAliveParksIntoHunting() {
-        let r = GridSession.transition(phase: .idle, event: .tapAlive, sensors: GridSessionSensors())
-        #expect(r.phase == .hunting)
-        #expect(r.effects.contains(.park))
-    }
+    private static let transitionCases: [TransitionCase] = [
+        TransitionCase(from: .handingOff, event: .handoffUnmute, expectedPhase: .playing, expectedEffect: .unmute),
+        TransitionCase(from: .idle, event: .tapAlive, expectedPhase: .hunting, expectedEffect: .park),
+        TransitionCase(from: .held, event: .tapAlive, expectedPhase: .hunting, expectedEffect: .park),
+        TransitionCase(from: .hunting, event: .holdTimeout, expectedPhase: .held, expectedEffect: .hold),
+    ]
 
-    @Test func heldTapAliveResumesHunt() {
-        let r = GridSession.transition(phase: .held, event: .tapAlive, sensors: GridSessionSensors())
-        #expect(r.phase == .hunting)
-        #expect(r.effects.contains(.park))
-    }
-
-    @Test func holdTimeoutFromHunting() {
-        let r = GridSession.transition(phase: .hunting, event: .holdTimeout, sensors: GridSessionSensors())
-        #expect(r.phase == .held)
-        #expect(r.effects.contains(.hold))
+    @Test(arguments: transitionCases)
+    func transitionMatchesPhaseAndEffects(_ c: TransitionCase) {
+        let r = GridSession.transition(phase: c.from, event: c.event, sensors: GridSessionSensors())
+        #expect(r.phase == c.expectedPhase)
+        #expect(r.effects.contains(c.expectedEffect))
     }
 
     @Test func stopFromEveryPhase() {

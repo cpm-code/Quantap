@@ -18,6 +18,7 @@
 #include "MixPlaybackDoor.h"
 #include "LockFreePCMRingBuffer.hpp"
 #include "SessionExecutionPlayPath.h"
+#include "UnfairLock.hpp"
 #include <atomic>
 #include <mutex>
 
@@ -273,7 +274,7 @@ std::atomic<LockFreePCMRingBuffer*> gFeed{nullptr};
 std::atomic<LockFreePCMRingBuffer*> gSource{nullptr};
 std::atomic<LockFreePCMRingBuffer*> gRendererRing{nullptr};
 std::atomic<int> gArmedLog{0};
-std::mutex gNotedMu;
+quantap::support::UnfairLock gNotedMu;
 double gNotedRate = 0;
 int gNotedBits = 0;
 int gNotedChannels = 0;
@@ -312,13 +313,13 @@ int egressFormat(const quantap::sourcesink::Slot* slot, double* rate, int* bits,
 }
 
 int noteIfChanged(double rate, int bits, int channels, int bpf) {
+    double loadedRate = 0;
+    int loadedBits = 0;
+    int loadedCh = 0;
+    int loadedBpf = 0;
+    const int have = quantap_http_packed_pipe_load(&loadedRate, &loadedBits, &loadedCh, &loadedBpf);
     {
-        std::lock_guard<std::mutex> lock(gNotedMu);
-        double loadedRate = 0;
-        int loadedBits = 0;
-        int loadedCh = 0;
-        int loadedBpf = 0;
-        const int have = quantap_http_packed_pipe_load(&loadedRate, &loadedBits, &loadedCh, &loadedBpf);
+        quantap::support::UnfairLockGuard lock(gNotedMu);
         if (have != 0 && quantap_hal_rate_matches(loadedRate, rate) != 0 && loadedBits == bits &&
             loadedCh == channels && loadedBpf == bpf) {
             return 0;
@@ -413,7 +414,7 @@ extern "C" void quantap_source_to_sink_disarm_http_feed(void) {
     gFeed.store(nullptr, std::memory_order_release);
     gSource.store(nullptr, std::memory_order_release);
     gArmedLog.store(0, std::memory_order_relaxed);
-    std::lock_guard<std::mutex> lock(gNotedMu);
+    quantap::support::UnfairLockGuard lock(gNotedMu);
     gNotedRate = 0;
     gNotedBits = 0;
     gNotedChannels = 0;

@@ -8,11 +8,6 @@ extension DashboardStabilityTests {
         #expect(SetupWindowSection.allCases == [.firstListen, .liveChain, .settingsOverview, .logging, .liveValues, .clearActions])
         #expect(SetupWindowSection.allCases.allSatisfy { !SetupWindowChrome.title(for: $0).isEmpty })
         #expect(SetupWindowChrome.title(for: .liveChain) == LiveChainBoringChecklist.title)
-        #expect(SetupWindowChrome.help(for: .liveChain) == "Source → pack → Local DAC / HTTP is calm when every step is green. No HAL write or second Start to “fix” a sheet. MAJOR stays 0 until this stays boring.")
-        #expect(SetupWindowChrome.help(for: .logging) == "Quiet is errors and health pressure. General is the shipped default and still gives a lead on issues. Debug adds verbose lines only for the areas you tick, so you can isolate a path without the rest.")
-        for section in [SetupWindowSection.firstListen, .settingsOverview, .liveValues, .clearActions] {
-            #expect(SetupWindowChrome.help(for: section) == nil, "\(section)")
-        }
         var facts = Self.firstRunFacts(); let idleLive = Self.liveChainFacts()
         #expect(!(SetupWindowChrome.shows(
             .firstListen,
@@ -52,22 +47,10 @@ extension DashboardStabilityTests {
             liveChainFacts: boringLive
         )), "Live chain parked — Setup section stays off when complete")
 
-        #expect(SetupSettingsTopic.allCases.count == 6)
-        for topic in SetupSettingsTopic.allCases {
-            #expect(!(SetupSettingsOverview.title(for: topic).isEmpty), "\(topic)")
-            let caption = SetupSettingsOverview.caption(for: topic); #expect(!(caption.isEmpty), "\(topic)")
-            #expect(!(caption.contains("process-tap") || caption.contains("process tap")), "\(topic) must not paint process-tap product wording: \(caption)")
-            #expect(!(caption.contains("tap aggregate") || caption.contains("CATap")), "\(topic) must not paint tap-aggregate/CATap product wording: \(caption)")
-        }
-        #expect(SetupSettingsOverview.title(for: .trackSampleRateHistory) == "Track sample-rate history")
-        #expect(SetupSettingsOverview.caption(for: .trackSampleRateHistory).contains("track-rate.sqlite"))
-        #expect(SetupSettingsOverview.caption(for: .trackSampleRateHistory).contains("forget the current track"))
-        #expect(SetupSettingsOverview.caption(for: .trackSampleRateHistory).contains("default off"))
         #expect(SetupClearChrome.useHistoryTitle == "Use track sample-rate history"); #expect(!(SetupClearChrome.useHistoryDefault))
         #expect(SetupClearChrome.useHistoryHelp.contains("empty DB")); #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
-        #expect(SetupSettingsOverview.caption(for: .neverClear).contains("Source-capture UUID"))
-        #expect(SetupSettingsOverview.title(for: .gridHuntOrder) == "Grid hunt order")
-        #expect(SetupSettingsOverview.caption(for: .gridHuntOrder).contains("44.1")); #expect(!(SetupClearChrome.huntOrderHelp.contains("TAP")))
+        #expect(SetupSettingsOverview.neverClearCaption.contains("Source-capture UUID"))
+        #expect(!(SetupClearChrome.huntOrderHelp.contains("TAP")))
         #expect(!(SetupClearChrome.srcClearOutTitle.isEmpty)); #expect(SetupClearChrome.srcClearOutTitle == "IOProc allowances")
         #expect(SetupClearChrome.srcClearOutHelp.contains("44.1")); #expect(SetupClearChrome.srcClearOutHelp.contains("192"))
         #expect(SetupClearChrome.srcClearOutHelp.contains("2/2/2")); #expect(!(SetupClearChrome.srcClearOutHelp.contains("TAP")))
@@ -78,7 +61,7 @@ extension DashboardStabilityTests {
             pipeLabel: "44.1 kHz / 24",
             dspLabel: "Off",
             volumeLabel: "80% · Software",
-            dacLabel: "UA2",
+            destinationLabel: "UA2",
             outputModeLabel: "Local DAC",
             loopbackLabel: "BlackHole 2ch",
             huntOrderLabel: "44.1 kHz → 48 kHz → 88.2 kHz → 96 kHz → 176.4 kHz → 192 kHz",
@@ -87,12 +70,12 @@ extension DashboardStabilityTests {
         let rows = SetupLiveOverview.rows(live); #expect(rows.count == 10)
         #expect(rows.map(\.0) == [
             "Music", "Source", "Pipe", "DSP", "Volume",
-            "Local DAC", "Output", "Loopback", "Hunt order", "Ingest",
+            "Output", "Destination", "Loopback", "Hunt order", "Ingest",
         ])
         #expect(!(rows.map(\.0).contains("TAP"))); #expect(!(rows.map(\.0).contains("Phase"))); #expect(rows.last?.1 == "On")
         #expect(SetupLiveOverview.rows(SetupLiveFacts(
             musicLabel: "—", tapLabel: "—", pipeLabel: "—", dspLabel: "Off",
-            volumeLabel: "—", dacLabel: "—", outputModeLabel: "—",
+            volumeLabel: "—", destinationLabel: "—", outputModeLabel: "—",
             loopbackLabel: "—", huntOrderLabel: "—", streaming: false
         )).last?.1 == "Off")
 
@@ -100,12 +83,6 @@ extension DashboardStabilityTests {
         for action in SetupClearAction.allCases {
             #expect(!(SetupClearChrome.title(for: action).isEmpty), "\(action)"); #expect(!(SetupClearChrome.help(for: action).isEmpty), "\(action)")
             #expect(!(SetupClearChrome.help(for: action).contains("Destroy the tap")), "\(action)")
-            #expect(!(SetupClearChrome.isEnabled(
-                action,
-                clearAPIReady: false,
-                hasMonitorUID: true,
-                hasTrackIdentity: true
-            )), "\(action)")
         }
         #expect(SetupClearChrome.title(for: .clearTrackSampleRateHistory) == SettingsManager.title(for: .clearTrackSampleRateHistory))
         #expect(SetupClearChrome.help(for: .clearTrackSampleRateHistory) == SettingsManager.help(for: .clearTrackSampleRateHistory))
@@ -116,31 +93,26 @@ extension DashboardStabilityTests {
         #expect(SettingsManager.help(for: .resetListeningDefaults).contains("Source-capture identity"))
         #expect(SetupClearChrome.isEnabled(
             .resetListeningDefaults,
-            clearAPIReady: true,
             hasMonitorUID: false,
             hasTrackIdentity: false
         ))
         #expect(SetupClearChrome.isEnabled(
             .clearTrackSampleRateHistory,
-            clearAPIReady: true,
             hasMonitorUID: false,
             hasTrackIdentity: false
         ), "track-rate clear-all does not need a selected DAC or TrackId")
         #expect(!(SetupClearChrome.isEnabled(
             .clearCurrentTrackSampleRate,
-            clearAPIReady: true,
             hasMonitorUID: true,
             hasTrackIdentity: false
         )), "forget this track needs Music TrackId")
         #expect(SetupClearChrome.isEnabled(
             .clearCurrentTrackSampleRate,
-            clearAPIReady: true,
             hasMonitorUID: false,
             hasTrackIdentity: true
         ))
-        #expect(!(SetupClearChrome.isEnabled(.forgetThisDAC, clearAPIReady: true, hasMonitorUID: false, hasTrackIdentity: true)))
-        #expect(SetupClearChrome.isEnabled(.forgetThisDAC, clearAPIReady: true, hasMonitorUID: true, hasTrackIdentity: false))
-        #expect(SetupClearChrome.unavailableHelp(clearAPIReady: false) != nil); #expect(SetupClearChrome.unavailableHelp(clearAPIReady: true) == nil)
+        #expect(!(SetupClearChrome.isEnabled(.forgetThisDAC, hasMonitorUID: false, hasTrackIdentity: true)))
+        #expect(SetupClearChrome.isEnabled(.forgetThisDAC, hasMonitorUID: true, hasTrackIdentity: false))
     }
 
     @Test func hTTPBodyFooterToggleOnlyForWAV() {
@@ -240,8 +212,10 @@ extension DashboardStabilityTests {
         facts.usesProcessTap = true; #expect(FirstRunChecklist.state(for: .systemAudioAllow, facts: facts) == .todo)
         facts.musicRunning = true; #expect(FirstRunChecklist.state(for: .systemAudioAllow, facts: facts) == .todo)
         facts.tapInstalled = true; #expect(FirstRunChecklist.state(for: .systemAudioAllow, facts: facts) == .waiting)
-        let waitingHelp = FirstRunChecklist.help(for: .systemAudioAllow, state: .waiting); #expect(waitingHelp.contains("Source aggregate"), "\(waitingHelp)")
-        #expect(waitingHelp.contains("not Create"), "\(waitingHelp)"); #expect(waitingHelp.contains("Destroy+Create"), "\(waitingHelp)")
+        let waitingHelp = FirstRunChecklist.help(for: .systemAudioAllow, state: .waiting)
+        #expect(waitingHelp.contains("System Audio Recording"), "\(waitingHelp)")
+        #expect(waitingHelp.contains("Allow once"), "\(waitingHelp)")
+        #expect(!(waitingHelp.contains("tccd")), "\(waitingHelp)")
 
         facts.tccMinted = true; #expect(FirstRunChecklist.state(for: .systemAudioAllow, facts: facts) == .done)
         facts.hasLoopbackDriver = true; facts.systemOutputIsLoopback = true; facts.mic = .granted; facts.musicRunning = true
@@ -489,5 +463,58 @@ extension DashboardStabilityTests {
         #expect(three?.badge == "All rates · 3×")
         #expect(three?.color == .orange)
         #expect(three?.help.contains("3 full sweeps)") == true)
+    }
+
+    @Test func bitPerfectChecklistAllBranches() {
+        let clean = MusicPlaybackSnapshot.mockLossless100
+        let pass = BitPerfectChecklist.evaluate(
+            snapshot: clean,
+            loopbackName: "BlackHole 2ch",
+            outputName: "Mojo2",
+            outputMatchesLoopback: false
+        )
+        #expect(pass.status == .pass)
+        #expect(pass.title.contains("All good"))
+        #expect(pass.items.allSatisfy { $0.status == .pass })
+
+        var dirty = clean
+        dirty.soundEnhancer = true
+        dirty.transitions = true
+        dirty.soundVolume = 50
+        let warn = BitPerfectChecklist.evaluate(
+            snapshot: dirty,
+            loopbackName: "BlackHole 2ch",
+            outputName: "Mojo2",
+            outputMatchesLoopback: false
+        )
+        #expect(warn.status == .warn)
+        #expect(warn.items.first(where: { $0.id == "soundEnhancer" })?.status == .warn)
+        #expect(warn.items.first(where: { $0.id == "transitions" })?.status == .warn)
+        #expect(warn.items.first(where: { $0.id == "volume" })?.status == .warn)
+
+        let unverifiedSnap = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 20,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+        ])
+        let unverified = BitPerfectChecklist.evaluate(
+            snapshot: unverifiedSnap,
+            loopbackName: "BlackHole 2ch",
+            outputName: "Mojo2",
+            outputMatchesLoopback: false
+        )
+        #expect(unverified.status == .unverified)
+        #expect(unverified.items.first(where: { $0.id == "volume" })?.status == .unverified)
+        #expect(unverified.items.first(where: { $0.id == "eq" })?.status == .unverified)
+
+        let sameDevice = BitPerfectChecklist.evaluate(
+            snapshot: clean,
+            loopbackName: "BlackHole 2ch",
+            outputName: "BlackHole 2ch",
+            outputMatchesLoopback: true
+        )
+        #expect(sameDevice.status == .warn)
+        #expect(sameDevice.items.first(where: { $0.id == "output" })?.status == .warn)
     }
 }

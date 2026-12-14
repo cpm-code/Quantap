@@ -32,8 +32,9 @@ enum LiveMeterClock {
             for meter in list where isMeterVisible(meter) {
                 meter.applyMeterFrame(frame, dacLive: dacLive, dt: dt, now: now)
             }
-            SpectrumPlotClock.presentAlongsideMeters(targetHostSeconds: now)
+            let syncedHop = SpectrumPlotClock.presentAlongsideMeters(targetHostSeconds: now)
             FillBarClock.presentAlongsideMeters(targetHostSeconds: now)
+            DSPToneLiveSpectrumClock.presentAlongsideMeters(targetHostSeconds: now, syncedHop: syncedHop)
             SpectrumPlotClock.scheduleAfterMeterCommit()
         }
     )
@@ -46,24 +47,28 @@ enum LiveMeterClock {
         clock.add(meter)
         SpectrumPlotClock.updateRunning()
         FillBarClock.updateRunning()
+        DSPToneLiveSpectrumClock.updateRunning()
     }
 
     static func remove(_ meter: LiveHopMeterNSView) {
         clock.remove(meter)
         SpectrumPlotClock.updateRunning()
         FillBarClock.updateRunning()
+        DSPToneLiveSpectrumClock.updateRunning()
     }
 
     static func updateRunning() {
         clock.updateRunning()
         SpectrumPlotClock.updateRunning()
         FillBarClock.updateRunning()
+        DSPToneLiveSpectrumClock.updateRunning()
     }
 
     static func pauseLink() {
         clock.pauseLink()
         SpectrumPlotClock.updateRunning()
         FillBarClock.updateRunning()
+        DSPToneLiveSpectrumClock.updateRunning()
     }
 
     static func tick(duration: CFTimeInterval, targetTimestamp: CFTimeInterval = 0) {
@@ -205,6 +210,17 @@ final class LiveTickTextNSView: NSView {
     }
 }
 
+extension DashboardWindowVisibility {
+    static let visibilityNotifications: [Notification.Name] = [
+        NSWindow.didChangeOcclusionStateNotification,
+        NSWindow.didMiniaturizeNotification,
+        NSWindow.didDeminiaturizeNotification,
+        NSApplication.didUnhideNotification,
+        NSApplication.didBecomeActiveNotification,
+        NSApplication.didResignActiveNotification,
+    ]
+}
+
 @MainActor
 private enum LiveTickClock {
     private static let driver = LiveTickClockDriver()
@@ -217,15 +233,7 @@ private enum LiveTickClock {
         if !observersInstalled {
             observersInstalled = true
             let nc = NotificationCenter.default
-            for name in [
-                NSWindow.didChangeOcclusionStateNotification,
-                NSWindow.didMiniaturizeNotification,
-                NSWindow.didDeminiaturizeNotification,
-                NSApplication.didHideNotification,
-                NSApplication.didUnhideNotification,
-                NSApplication.didBecomeActiveNotification,
-                NSApplication.didResignActiveNotification,
-            ] {
+            for name in DashboardWindowVisibility.visibilityNotifications + [NSApplication.didHideNotification] {
                 nc.addObserver(driver, selector: #selector(LiveTickClockDriver.onVisibility), name: name, object: nil)
             }
             nc.addObserver(driver, selector: #selector(LiveTickClockDriver.onTick), name: LiveScroll.didChange, object: nil)

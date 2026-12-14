@@ -1,6 +1,27 @@
 import AppKit
 import SwiftUI
 
+private final class GhostTraceCache {
+    var curve: DSPToneCurve?
+    var sampleRate: Double = 0
+    var minHz: Double = 0
+    var maxHz: Double = 0
+    var trace: [(hz: Double, db: Double)] = []
+
+    func resolve(curve: DSPToneCurve, sampleRate: Double, minHz: Double, maxHz: Double) -> [(hz: Double, db: Double)] {
+        if self.curve == curve, self.sampleRate == sampleRate, self.minHz == minHz, self.maxHz == maxHz {
+            return trace
+        }
+        let built = DSPParametricEQ.magnitudeTrace(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: 160)
+        self.curve = curve
+        self.sampleRate = sampleRate
+        self.minHz = minHz
+        self.maxHz = maxHz
+        trace = built
+        return built
+    }
+}
+
 struct DSPToneMagnitudeSketch: View {
     var curve: DSPToneCurve
     var sampleRate: Double
@@ -18,23 +39,24 @@ struct DSPToneMagnitudeSketch: View {
     @Environment(\.dashboardPanelExpanded) private var panelExpanded
     @State private var dragIndex: Int? = nil
     @State private var dragStartQ: Double? = nil
+    @State private var ghostCache = GhostTraceCache()
 
     private var magnitudeHelp: (title: String, text: String) {
         if curve.usesConvolution {
             return (
                 "Convolution magnitude",
-                "Log Hz, dB magnitude from the imported IR (left ear) × Trim. Off and A/B Curve Off stay a flat 0 dB."
+                "Log Hz, dB magnitude from the imported IR (left ear) × Trim. Off and PEQ Bypass stay a flat 0 dB."
             )
         }
         if curve.usesGraphicEQ {
             return (
                 "GraphicEQ magnitude",
-                "Log Hz, dB magnitude. GraphicEQ is the imported polyline. Dashed line is without trim; solid is what Source gets. Off and A/B Curve Off stay a flat 0 dB."
+                "Log Hz, dB magnitude. GraphicEQ is the imported polyline. Dashed line is without trim; solid is what Source gets. Off and PEQ Bypass stay a flat 0 dB."
             )
         }
         return (
             "PEQ magnitude",
-            "Log Hz, dB magnitude. Parametric dots are band centers — drag Fc/gain; ⌥-drag for Q. Dashed line is the bands without trim; solid line is what Source gets. Off and A/B Curve Off stay a flat 0 dB."
+            "Log Hz, dB magnitude. Parametric dots are band centers — drag Fc/gain; ⌥-drag for Q. Dashed line is the bands without trim; solid line is what Source gets. Off and PEQ Bypass stay a flat 0 dB."
         )
     }
 
@@ -109,38 +131,29 @@ struct DSPToneMagnitudeSketch: View {
         let maxHz = max(minHz + 1, nyquist)
         let plot = DSPTonePlot(size: size, minHz: minHz, maxHz: maxHz)
 
+        var minorGrid = Path()
         for f in PlotLineCanvas.tonePlotMinorHz where f > minHz && f < maxHz {
             let px = plot.x(forHz: f)
-            PlotLineCanvas.stroke(
-                &context,
-                from: CGPoint(x: px, y: plot.topPad),
-                to: CGPoint(x: px, y: plot.topPad + plot.plotH),
-                color: Color.secondary.opacity(0.10),
-                width: 1
-            )
+            minorGrid.move(to: CGPoint(x: px, y: plot.topPad))
+            minorGrid.addLine(to: CGPoint(x: px, y: plot.topPad + plot.plotH))
         }
+        context.stroke(minorGrid, with: .color(Color.secondary.opacity(0.10)), lineWidth: 1)
 
+        var majorGrid = Path()
         for f in PlotLineCanvas.tonePlotMajorHz where f >= minHz && f <= maxHz {
             let px = plot.x(forHz: f)
-            PlotLineCanvas.stroke(
-                &context,
-                from: CGPoint(x: px, y: plot.topPad),
-                to: CGPoint(x: px, y: plot.topPad + plot.plotH),
-                color: Color.secondary.opacity(0.20),
-                width: 1
-            )
+            majorGrid.move(to: CGPoint(x: px, y: plot.topPad))
+            majorGrid.addLine(to: CGPoint(x: px, y: plot.topPad + plot.plotH))
         }
+        context.stroke(majorGrid, with: .color(Color.secondary.opacity(0.20)), lineWidth: 1)
 
+        var dbGrid = Path()
         for db in PlotLineCanvas.tonePlotDbTicks {
             let py = plot.y(forDb: db)
-            PlotLineCanvas.stroke(
-                &context,
-                from: CGPoint(x: plot.leftPad, y: py),
-                to: CGPoint(x: plot.leftPad + plot.plotW, y: py),
-                color: Color.secondary.opacity(0.12),
-                width: 1
-            )
+            dbGrid.move(to: CGPoint(x: plot.leftPad, y: py))
+            dbGrid.addLine(to: CGPoint(x: plot.leftPad + plot.plotW, y: py))
         }
+        context.stroke(dbGrid, with: .color(Color.secondary.opacity(0.12)), lineWidth: 1)
 
         let zY = plot.y(forDb: 0)
         PlotLineCanvas.stroke(
@@ -197,10 +210,9 @@ struct DSPToneMagnitudeSketch: View {
             )
             : []
         let bandsOnly: [(hz: Double, db: Double)]? = {
-            guard live, preview.isShaping, abs(curve.trimDb) >= 0.05 else { return nil }
-            var noTrim = preview
-            noTrim.trimDb = 0
-            return DSPParametricEQ.magnitudeTrace(noTrim, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: 160)
+            guard live, !playback.isEmpty, abs(curve.trimDb) >= 0.05 else { return nil }
+            let trim = curve.trimDb
+            return playback.map { (hz: $0.hz, db: $0.db - trim) }
         }()
 
         if let bandsOnly {
@@ -208,7 +220,7 @@ struct DSPToneMagnitudeSketch: View {
         }
 
         if let ghost = ghostCurve, ghost.isShaping {
-            let ghostTrace = DSPParametricEQ.magnitudeTrace(ghost, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: 160)
+            let ghostTrace = ghostCache.resolve(curve: ghost, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz)
             strokeTrace(ghostTrace, on: plot, in: &context, color: .purple.opacity(0.45), width: 1.2, dashed: true)
         }
 

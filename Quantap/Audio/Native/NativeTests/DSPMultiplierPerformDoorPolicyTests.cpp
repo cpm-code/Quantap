@@ -82,65 +82,40 @@ void testMultiplierPerformYieldRoutes() {
     QUANTAP_NATIVE_EXPECT_EQ(log.actions[0], quantapDSPMultiplierHostApply);
 }
 
-void testMultiplierApplySampleEnableGateAllowsResolvedL() {
-    QuantapDSPMultiplierSession session = {};
-    QuantapDSPMultiplierApplySampleIn sample = {};
-    sample.musicHz = kPCMRate48000;
-    sample.modeTyped = 1;
-    sample.modeFactorOrZero = 0;
-    sample.modeRaw = 0;
-    sample.currentMultiplier = 1;
-    sample.isAuto = 1;
-    sample.maxRendererRate = 192000;
+void testMultiplierApplySampleFillMatrix() {
+    struct Case {
+        int32_t noSharedModes;
+        int32_t expectedMayEnable;
+        int32_t expectedChanged;
+    };
+    const Case kCases[] = {
+        {0, 1, 1},
+        {1, 0, -1},
+    };
     double rates[] = {kPCMRate44100, kPCMRate48000, kPCMRate96000, kPCMRate192000};
     int depths[] = {24};
-    sample.rates = rates;
-    sample.rateCount = 4;
-    sample.bitDepths = depths;
-    sample.depthCount = 1;
-    quantap_dsp_multiplier_apply_sample_fill(&sample, &session);
-    QUANTAP_NATIVE_EXPECT_EQ(session.mayEnable, 1);
-    QUANTAP_NATIVE_EXPECT(session.liveMultiplier >= 2);
-}
-
-void testMultiplierApplySampleEnableGateBlocksNoSharedModes() {
-    QuantapDSPMultiplierSession session = {};
-    QuantapDSPMultiplierApplySampleIn sample = {};
-    sample.musicHz = kPCMRate48000;
-    sample.modeTyped = 1;
-    sample.noSharedModes = 1;
-    sample.currentMultiplier = 1;
-    sample.isAuto = 1;
-    sample.maxRendererRate = 192000;
-    double rates[] = {kPCMRate44100, kPCMRate48000, kPCMRate96000, kPCMRate192000};
-    int depths[] = {24};
-    sample.rates = rates;
-    sample.rateCount = 4;
-    sample.bitDepths = depths;
-    sample.depthCount = 1;
-    quantap_dsp_multiplier_apply_sample_fill(&sample, &session);
-    QUANTAP_NATIVE_EXPECT_EQ(session.mayEnable, 0);
-}
-
-void testMultiplierApplySampleFillResolvedL() {
-    QuantapDSPMultiplierSession session = {};
-    QuantapDSPMultiplierApplySampleIn sample = {};
-    sample.musicHz = kPCMRate48000;
-    sample.modeTyped = 1;
-    sample.modeFactorOrZero = 0;
-    sample.modeRaw = 0;
-    sample.currentMultiplier = 1;
-    sample.isAuto = 1;
-    sample.maxRendererRate = 192000;
-    double rates[] = {kPCMRate44100, kPCMRate48000, kPCMRate96000, kPCMRate192000};
-    int depths[] = {24};
-    sample.rates = rates;
-    sample.rateCount = 4;
-    sample.bitDepths = depths;
-    sample.depthCount = 1;
-    quantap_dsp_multiplier_apply_sample_fill(&sample, &session);
-    QUANTAP_NATIVE_EXPECT(session.liveMultiplier >= 2);
-    QUANTAP_NATIVE_EXPECT_EQ(session.changed, 1);
+    for (const auto& c : kCases) {
+        QuantapDSPMultiplierSession session = {};
+        QuantapDSPMultiplierApplySampleIn sample = {};
+        sample.musicHz = kPCMRate48000;
+        sample.modeTyped = 1;
+        sample.noSharedModes = c.noSharedModes;
+        sample.currentMultiplier = 1;
+        sample.isAuto = 1;
+        sample.maxRendererRate = 192000;
+        sample.rates = rates;
+        sample.rateCount = 4;
+        sample.bitDepths = depths;
+        sample.depthCount = 1;
+        quantap_dsp_multiplier_apply_sample_fill(&sample, &session);
+        QUANTAP_NATIVE_EXPECT_EQ(session.mayEnable, c.expectedMayEnable);
+        if (c.expectedMayEnable != 0) {
+            QUANTAP_NATIVE_EXPECT(session.liveMultiplier >= 2);
+        }
+        if (c.expectedChanged >= 0) {
+            QUANTAP_NATIVE_EXPECT_EQ(session.changed, c.expectedChanged);
+        }
+    }
 }
 
 void testMultiplierPerformLogStagesThenYields() {
@@ -272,9 +247,7 @@ static int runDSPMultiplierPerformDoorPolicyTestsBase() {
     testMultiplierFlowBoundCoalescesClampAndApplyEffects();
     testMultiplierPerformYieldRoutes();
     testMultiplierPerformLogStagesThenYields();
-    testMultiplierApplySampleEnableGateAllowsResolvedL();
-    testMultiplierApplySampleEnableGateBlocksNoSharedModes();
-    testMultiplierApplySampleFillResolvedL();
+    testMultiplierApplySampleFillMatrix();
     return quantap::native_test::failureCount() - start;
 }
 

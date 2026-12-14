@@ -180,22 +180,17 @@ enum DelayFillPaint {
     }
 }
 
+struct FillBarGPUPresent: Equatable, Sendable {
+    var lanes: [FillBarLane]
+    var bounds: CGSize
+    var scale: Double
+}
+
 final nonisolated class FillBarMetalPresenter: Sendable {
-    private let core = MetalSlotPresenter<[VUMeterGPUVertex]>()
+    private let core = MetalSlotPresenter<FillBarGPUPresent>()
 
     var scheduledCount: UInt64 {
         core.scheduledCount
-    }
-
-    private static func verticesMatch(_ lhs: [VUMeterGPUVertex]?, _ rhs: [VUMeterGPUVertex]) -> Bool {
-        guard let lhs, lhs.count == rhs.count else { return false }
-        if lhs.isEmpty { return true }
-        return lhs.withUnsafeBytes { lRaw in
-            rhs.withUnsafeBytes { rRaw in
-                guard let lBase = lRaw.baseAddress, let rBase = rRaw.baseAddress else { return false }
-                return memcmp(lBase, rBase, lRaw.count) == 0
-            }
-        }
     }
 
     func bind(_ metal: CAMetalLayer?) {
@@ -206,37 +201,45 @@ final nonisolated class FillBarMetalPresenter: Sendable {
         core.detach()
     }
 
-    func schedule(_ verts: [VUMeterGPUVertex]) {
-        core.schedule(verts, action: { lhs, rhs in
-            if lhs == nil, rhs.isEmpty { return .seedOnly }
-            return Self.verticesMatch(lhs, rhs) ? .skip : .enqueue
-        }) { verts, metal, gpu, pool in
-            _ = Self.encodePass(verts, metal: metal, gpu: gpu, pool: pool)
+    func schedule(_ present: FillBarGPUPresent) {
+        core.schedule(present, action: { lhs, rhs in
+            if lhs == nil, rhs.lanes.isEmpty { return .seedOnly }
+            return lhs == rhs ? .skip : .enqueue
+        }) { present, metal, gpu, pool in
+            _ = Self.encodePass(present, metal: metal, gpu: gpu, pool: pool)
         }
     }
 
     @discardableResult
-    func encodeNowForTest(_ verts: [VUMeterGPUVertex]) -> Bool {
-        core.syncEncodeForTest(verts) { verts, metal, gpu, pool in
-            Self.encodePass(verts, metal: metal, gpu: gpu, pool: pool)
+    func encodeNowForTest(_ present: FillBarGPUPresent) -> Bool {
+        core.syncEncodeForTest(present) { present, metal, gpu, pool in
+            Self.encodePass(present, metal: metal, gpu: gpu, pool: pool)
         }
     }
 
     private static func encodePass(
-        _ verts: [VUMeterGPUVertex],
+        _ present: FillBarGPUPresent,
         metal: CAMetalLayer?,
         gpu: MetalAlphaPipeline,
         pool: MetalVertexPool
     ) -> Bool {
-        if verts.count < 3 {
+        guard !present.lanes.isEmpty, present.scale > 0 else {
             return gpu.encodeTriangles(to: metal)
         }
-        let length = verts.count * MemoryLayout<VUMeterGPUVertex>.stride
-        guard let checkout = pool.checkout(byteCount: length) else { return false }
-        guard pool.store(verts, byteCount: length, in: checkout) else {
+        let maxVerts = Int(quantapFillBarVerticesPerLane) * present.lanes.count
+        let byteCount = maxVerts * MemoryLayout<VUMeterGPUVertex>.stride
+        guard let checkout = pool.checkout(byteCount: byteCount) else { return false }
+        let count = FillBarMesh.write(
+            lanes: present.lanes,
+            bounds: present.bounds,
+            scale: present.scale,
+            into: checkout.buffer.contents(),
+            byteCapacity: checkout.buffer.length
+        )
+        if count < 3 {
             pool.recycle(checkout.id)
-            return false
+            return gpu.encodeTriangles(to: metal)
         }
-        return gpu.encodeTriangles(to: metal, checkout: checkout, vertexCount: verts.count, pool: pool)
+        return gpu.encodeTriangles(to: metal, checkout: checkout, vertexCount: count, pool: pool)
     }
 }

@@ -43,6 +43,8 @@ final class DisplayLinkViewClock<View: NSView> {
     private let driver = DisplayLinkClockDriver()
     private let driverToken: UInt
     private var viewBoxes: [WeakBox] = []
+    private var scratchViews: [View] = []
+    private var scratchBusy = false
     private let teardownBag = DeinitTeardownBag()
     private var vsyncWait: UnsafeMutableRawPointer?
     private var clockSource = Int(quantapDisplayClockSourceNone)
@@ -124,6 +126,29 @@ final class DisplayLinkViewClock<View: NSView> {
         return result
     }
 
+    func withLiveViews(_ body: ([View]) -> Void) {
+        if scratchBusy {
+            body(allViews)
+            return
+        }
+        scratchBusy = true
+        scratchViews.removeAll(keepingCapacity: true)
+        var hasNil = false
+        for box in viewBoxes {
+            if let v = box.value {
+                scratchViews.append(v)
+            } else {
+                hasNil = true
+            }
+        }
+        if hasNil {
+            viewBoxes.removeAll { $0.value == nil }
+        }
+        body(scratchViews)
+        scratchViews.removeAll(keepingCapacity: true)
+        scratchBusy = false
+    }
+
     var currentHost: View? {
         host
     }
@@ -179,26 +204,27 @@ final class DisplayLinkViewClock<View: NSView> {
 
     func tick(duration: CFTimeInterval, targetTimestamp: CFTimeInterval) {
         guard LiveScroll.allowsPaint else { return }
-        let shown = allViews
-        let started = CACurrentMediaTime()
-        onTick(duration, targetTimestamp, shown)
-        if notesPresentStall {
-            let work = CACurrentMediaTime() - started
-            let hz = appliedHertz > 0 ? Double(appliedHertz) : currentPreferredHertz()
-            let interval = (lastTickTarget > 0 && targetTimestamp > lastTickTarget)
-                ? targetTimestamp - lastTickTarget : 0
-            MeterPresentHealthMonitor.shared.record(
-                workSeconds: work, intervalSeconds: interval, preferredHertz: hz
-            )
-            SpectrumPlotPaint.notePresentStall(
-                previousTarget: lastTickTarget,
-                target: targetTimestamp,
-                workSeconds: work,
-                preferredHertz: hz,
-                viewCount: shown.count,
-                nowSeconds: CACurrentMediaTime()
-            )
-            if targetTimestamp > 0 { lastTickTarget = targetTimestamp }
+        withLiveViews { shown in
+            let started = CACurrentMediaTime()
+            onTick(duration, targetTimestamp, shown)
+            if notesPresentStall {
+                let work = CACurrentMediaTime() - started
+                let hz = appliedHertz > 0 ? Double(appliedHertz) : currentPreferredHertz()
+                let interval = (lastTickTarget > 0 && targetTimestamp > lastTickTarget)
+                    ? targetTimestamp - lastTickTarget : 0
+                MeterPresentHealthMonitor.shared.record(
+                    workSeconds: work, intervalSeconds: interval, preferredHertz: hz
+                )
+                SpectrumPlotPaint.notePresentStall(
+                    previousTarget: lastTickTarget,
+                    target: targetTimestamp,
+                    workSeconds: work,
+                    preferredHertz: hz,
+                    viewCount: shown.count,
+                    nowSeconds: CACurrentMediaTime()
+                )
+                if targetTimestamp > 0 { lastTickTarget = targetTimestamp }
+            }
         }
     }
 
@@ -290,14 +316,8 @@ final class DisplayLinkViewClock<View: NSView> {
         guard !observersInstalled else { return }
         observersInstalled = true
         let nc = NotificationCenter.default
-        for name in [
-            NSWindow.didChangeOcclusionStateNotification,
-            NSWindow.didMiniaturizeNotification,
-            NSWindow.didDeminiaturizeNotification,
+        for name in DashboardWindowVisibility.visibilityNotifications + [
             NSWindow.didChangeScreenNotification,
-            NSApplication.didResignActiveNotification,
-            NSApplication.didBecomeActiveNotification,
-            NSApplication.didUnhideNotification,
             LiveScroll.didChange,
         ] {
             nc.addObserver(driver, selector: #selector(DisplayLinkClockDriver.chromeDidChange(_:)), name: name, object: nil)

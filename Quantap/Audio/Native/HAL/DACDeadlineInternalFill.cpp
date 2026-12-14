@@ -158,27 +158,22 @@ Peaks fillInteger(
                 auto* L = reinterpret_cast<int16_t*>(left);
                 auto* R = reinterpret_cast<int16_t*>(right);
                 int i = 0;
-                // vqabs matches magnitude(INT16_MIN) → 32768 as int32.
+                int32x4_t maxL = vdupq_n_s32(0);
+                int32x4_t maxR = vdupq_n_s32(0);
                 for (; i + 8 <= got; i += 8) {
                     int16x8x2_t z = vld2q_s16(src + i * 2);
                     vst1q_s16(L + i, z.val[0]);
                     vst1q_s16(R + i, z.val[1]);
-                    int32x4_t a0 = vmovl_s16(vget_low_s16(z.val[0]));
-                    int32x4_t a1 = vmovl_s16(vget_high_s16(z.val[0]));
-                    int32x4_t b0 = vmovl_s16(vget_low_s16(z.val[1]));
-                    int32x4_t b1 = vmovl_s16(vget_high_s16(z.val[1]));
-                    a0 = vabsq_s32(a0);
-                    a1 = vabsq_s32(a1);
-                    b0 = vabsq_s32(b0);
-                    b1 = vabsq_s32(b1);
-                    int32x4_t mL = vmaxq_s32(a0, a1);
-                    int32x4_t mR = vmaxq_s32(b0, b1);
-                    int32x2_t rL = vmax_s32(vget_low_s32(mL), vget_high_s32(mL));
-                    rL = vpmax_s32(rL, rL);
-                    int32x2_t rR = vmax_s32(vget_low_s32(mR), vget_high_s32(mR));
-                    rR = vpmax_s32(rR, rR);
-                    peakL = std::max(peakL, vget_lane_s32(rL, 0));
-                    peakR = std::max(peakR, vget_lane_s32(rR, 0));
+                    int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[0])));
+                    int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
+                    int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
+                    int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
+                    maxL = vmaxq_s32(maxL, vmaxq_s32(a0, a1));
+                    maxR = vmaxq_s32(maxR, vmaxq_s32(b0, b1));
+                }
+                if (i > 0) {
+                    peakL = std::max(peakL, vmaxvq_s32(maxL));
+                    peakR = std::max(peakR, vmaxvq_s32(maxR));
                 }
                 for (; i < got; i++) {
                     int16_t lv = src[i * 2];
@@ -193,18 +188,18 @@ Peaks fillInteger(
                 auto* L = reinterpret_cast<int32_t*>(left);
                 auto* R = reinterpret_cast<int32_t*>(right);
                 int i = 0;
+                int32x4_t maxL = vdupq_n_s32(0);
+                int32x4_t maxR = vdupq_n_s32(0);
                 for (; i + 4 <= got; i += 4) {
                     int32x4x2_t z = vld2q_s32(src + i * 2);
                     vst1q_s32(L + i, z.val[0]);
                     vst1q_s32(R + i, z.val[1]);
-                    int32x4_t a = vqabsq_s32(z.val[0]);
-                    int32x4_t b = vqabsq_s32(z.val[1]);
-                    int32x2_t rL = vmax_s32(vget_low_s32(a), vget_high_s32(a));
-                    rL = vpmax_s32(rL, rL);
-                    int32x2_t rR = vmax_s32(vget_low_s32(b), vget_high_s32(b));
-                    rR = vpmax_s32(rR, rR);
-                    peakL = std::max(peakL, vget_lane_s32(rL, 0));
-                    peakR = std::max(peakR, vget_lane_s32(rR, 0));
+                    maxL = vmaxq_s32(maxL, vqabsq_s32(z.val[0]));
+                    maxR = vmaxq_s32(maxR, vqabsq_s32(z.val[1]));
+                }
+                if (i > 0) {
+                    peakL = std::max(peakL, vmaxvq_s32(maxL));
+                    peakR = std::max(peakR, vmaxvq_s32(maxR));
                 }
                 for (; i < got; i++) {
                     int32_t lv = src[i * 2];
@@ -411,15 +406,27 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
     t.ring->setConsumerFloor(quantap_ring_consumer_floor_frames(openLead, frames) * bpf);
     bool spliced = t.ring->takeDiscontinuity();
     int avail = (int)t.ring->availableBytes();
-    if (t.egressLeadFrames > 0 && avail == 0) preRollMet = 0;
+    if (t.egressLeadFrames > 0 && avail == 0) {
+        if (preRollMet != 0 && underrunStreak >= kUnderrunStreak) underrunRecovering = true;
+        preRollMet = 0;
+    }
     if (!preRollMet) {
         // Leave lead unread; require armPlayable cushion past lead before opening preroll.
         int armPlayable = want;
         if (t.egressLeadFrames > 0 && t.prerollPlayableBytes > armPlayable) {
             armPlayable = t.prerollPlayableBytes;
         }
+        if (underrunRecovering) {
+            const int cap = (int)t.ring->capacity();
+            const int maxAboveLead = cap > openLeadBytes ? (cap - openLeadBytes) / 2 : want;
+            const int recoveryPlayable = std::min(want * 4, std::max(maxAboveLead, want));
+            if (recoveryPlayable > armPlayable) {
+                armPlayable = recoveryPlayable;
+            }
+        }
         if (avail > openLeadBytes && avail - openLeadBytes >= armPlayable) {
             preRollMet = 1;
+            underrunRecovering = false;
             if (place != 0) {
                 got = (int)t.ring->read(packed, (size_t)want);
             } else {

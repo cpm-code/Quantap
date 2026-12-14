@@ -319,7 +319,10 @@ void connectionSend(
         job = std::move(conn->spareSendJob);
     }
     if (!job) job = std::make_unique<SendJob>();
-    *job = SendJob{conn, {}, 0, cb, ctx};
+    job->conn = conn;
+    job->sent = 0;
+    job->cb = cb;
+    job->ctx = ctx;
     job->payload.assign(bytes, bytes + len);
     dispatch_async_f(conn->queue, job.release(), connectionSendRun);
 }

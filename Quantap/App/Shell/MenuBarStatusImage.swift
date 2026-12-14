@@ -136,14 +136,16 @@ final class MenuBarStatusController: NSObject {
         if popover == nil {
             let pop = NSPopover()
             pop.behavior = .transient
-            pop.contentSize = NSSize(width: 300, height: 240)
-            pop.contentViewController = NSHostingController(
+            let hosting = NSHostingController(
                 rootView: MenuBarPopoverView(session: session) { [weak self] in
                     self?.popover?.performClose(nil)
                     self?.activateApp()
                 }
                 .quantapSessionEnvironment(session)
+                .quantapChromeRoot()
             )
+            hosting.sizingOptions = .preferredContentSize
+            pop.contentViewController = hosting
             popover = pop
         }
         if themeObserver == nil {
@@ -178,17 +180,18 @@ final class MenuBarStatusController: NSObject {
         if let session {
             VolumeArrowKeyFocus.shared.bind(session)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
-    func sync() {
+    func sync(chrome preloaded: CaptureChrome? = nil) {
         guard let button = statusItem?.button, let session else { return }
-        let grid = session.menuBarGrid
-        let rate = session.menuBarRate
+        let chrome = preloaded ?? session.captureChrome
+        let grid = session.menuBarGrid(chrome: chrome)
+        let sampleRate = session.menuBarSampleRate(chrome: chrome)
+        let rate = session.menuBarRate(sampleRate: sampleRate)
         let client = session.menuBarClient
         let rateSymbol = session.lan.outputMode.systemImage
-        let sampleRate = session.menuBarSampleRate
-        let holdCause = session.mixLocalDACHoldCause
+        let holdCause = chrome.holdCause
         let darkMenu = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let key = StatusKey(
             grid: grid,

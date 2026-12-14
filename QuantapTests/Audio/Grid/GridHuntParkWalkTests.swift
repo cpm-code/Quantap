@@ -12,58 +12,31 @@ final class GridHuntParkWalkTests {
         _ = GridHuntOrder.apply(preset: .production, custom: GridHuntOrder.productionRates)
     }
 
-    @Test func noSeedParksWalkFirst() {
-        #expect(GridSession.parkCandidateHz(
-            preselectedHz: nil,
-            forceColdStart: false,
-            dbSeedHz: nil,
-            tapNativeHz: 0
-        ) == StreamFormat.cdRate)
+    struct ParkCase: Sendable {
+        let preselectedHz: Double?
+        let forceColdStart: Bool
+        let dbSeedHz: Double?
+        let tapNativeHz: Double
+        let expected: Double
     }
 
-    @Test func dbSeedParksThatHuntRate() {
-        #expect(GridSession.parkCandidateHz(
-            preselectedHz: nil,
-            forceColdStart: false,
-            dbSeedHz: 96_000,
-            tapNativeHz: StreamFormat.cdRate
-        ) == 96_000, "trusted DB seed wins over TAP native")
-    }
+    private static let parkCases: [ParkCase] = [
+        ParkCase(preselectedHz: nil, forceColdStart: false, dbSeedHz: nil, tapNativeHz: 0, expected: StreamFormat.cdRate),
+        ParkCase(preselectedHz: nil, forceColdStart: false, dbSeedHz: 96_000, tapNativeHz: StreamFormat.cdRate, expected: 96_000),
+        ParkCase(preselectedHz: nil, forceColdStart: false, dbSeedHz: nil, tapNativeHz: 192_000, expected: StreamFormat.cdRate),
+        ParkCase(preselectedHz: nil, forceColdStart: false, dbSeedHz: 12_000, tapNativeHz: 134_000, expected: StreamFormat.cdRate),
+        ParkCase(preselectedHz: nil, forceColdStart: true, dbSeedHz: 96_000, tapNativeHz: 192_000, expected: StreamFormat.cdRate),
+        ParkCase(preselectedHz: 88_200, forceColdStart: true, dbSeedHz: 96_000, tapNativeHz: 192_000, expected: 88_200),
+    ]
 
-    @Test func tapNativeDoesNotSeedWhenNoDb() {
+    @Test(arguments: parkCases)
+    func parkCandidateResolution(_ c: ParkCase) {
         #expect(GridSession.parkCandidateHz(
-            preselectedHz: nil,
-            forceColdStart: false,
-            dbSeedHz: nil,
-            tapNativeHz: 192_000
-        ) == StreamFormat.cdRate, "tap native is untrusted and must not seed the hunt")
-    }
-
-    @Test func offGridSeedFallsBackToWalkFirst() {
-        #expect(GridSession.parkCandidateHz(
-            preselectedHz: nil,
-            forceColdStart: false,
-            dbSeedHz: 12_000,
-            tapNativeHz: 134_000
-        ) == StreamFormat.cdRate)
-    }
-
-    @Test func forceColdStartIgnoresSeeds() {
-        #expect(GridSession.parkCandidateHz(
-            preselectedHz: nil,
-            forceColdStart: true,
-            dbSeedHz: 96_000,
-            tapNativeHz: 192_000
-        ) == StreamFormat.cdRate, "drop→rehunt parks gHuntOrder[0]")
-    }
-
-    @Test func preselectedBypassesSeedResolve() {
-        #expect(GridSession.parkCandidateHz(
-            preselectedHz: 88_200,
-            forceColdStart: true,
-            dbSeedHz: 96_000,
-            tapNativeHz: 192_000
-        ) == 88_200, "monitoring Start preselected wins even with forceColdStart")
+            preselectedHz: c.preselectedHz,
+            forceColdStart: c.forceColdStart,
+            dbSeedHz: c.dbSeedHz,
+            tapNativeHz: c.tapNativeHz
+        ) == c.expected)
     }
 
     @Test func customHuntOrderParkUsesGHuntOrder0() {

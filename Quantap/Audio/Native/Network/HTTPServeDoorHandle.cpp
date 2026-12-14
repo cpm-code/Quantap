@@ -4,6 +4,7 @@
 #include "HTTPStreamMath.h"
 #include "HTTPStreamPaintDoor.h"
 #include "HTTPWireDoor.h"
+#include "TextOps.hpp"
 #include "UPnPDoor.h"
 
 #include <stdio.h>
@@ -135,15 +136,11 @@ void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHT
             snprintf(fallback, sizeof(fallback), "http-get:*:audio/wav:*,http-get:*:%s:*", mime);
             src = fallback;
         }
-        const int srcLen = static_cast<int>(strlen(src));
-        const int escNeed = quantap_upnp_xml_escape(src, srcLen, nullptr, 0);
-        std::string escaped(static_cast<size_t>(std::max(escNeed, 1)), '\0');
-        const int n = quantap_upnp_xml_escape(src, srcLen, escaped.data(), static_cast<int>(escaped.size()));
-        const char* innerSrc = (n > 0 && n <= static_cast<int>(escaped.size())) ? escaped.c_str() : "";
+        const std::string escaped = quantap::textOps::escapeXML(src);
         std::string inner;
-        inner.reserve(std::strlen(innerSrc) + 32);
+        inner.reserve(escaped.size() + 32);
         inner += "<Source>";
-        inner += innerSrc;
+        inner += escaped;
         inner += "</Source><Sink></Sink>";
         sendSOAP(conn, kCM, action, inner.c_str());
         return;
@@ -185,15 +182,11 @@ void handleContentDirectory(
         quantap_http_stream_body_didl_lite(
             server->streamBody, url, mime, server->didlTitle, server->didlArtist, didl.data(), static_cast<int>(didl.size()));
         didl.resize(std::strlen(didl.c_str()));
-        const int escNeed = quantap_upnp_xml_escape(didl.c_str(), static_cast<int>(didl.size()), nullptr, 0);
-        std::string escaped(static_cast<size_t>(std::max(escNeed, 0)) + 1, '\0');
-        const int n = quantap_upnp_xml_escape(
-            didl.c_str(), static_cast<int>(didl.size()), escaped.data(), static_cast<int>(escaped.size()));
-        const char* safe = (n > 0 && n <= static_cast<int>(escaped.size())) ? escaped.c_str() : "";
+        const std::string escaped = quantap::textOps::escapeXML(didl);
         std::string inner;
-        inner.reserve(std::strlen(safe) + 128);
+        inner.reserve(escaped.size() + 128);
         inner += "<Result>";
-        inner += safe;
+        inner += escaped;
         inner += "</Result><NumberReturned>1</NumberReturned><TotalMatches>1</TotalMatches><UpdateID>1</UpdateID>";
         sendSOAP(conn, kCD, action, inner.c_str());
         return;

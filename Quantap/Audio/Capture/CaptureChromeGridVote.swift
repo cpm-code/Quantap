@@ -13,7 +13,7 @@ extension CaptureChrome {
             case .sourceOut: Int32(quantapCaptureGridVoteSourceOut)
             case .tapOutAlias: Int32(quantapCaptureGridVoteTapOutAlias)
             }
-            return CaptureChromePaint.cString(cap: 32) { buf, cap in
+            return QuantapCString.fill(32) { buf, cap in
                 quantap_capture_grid_vote_hop_title(code, buf, cap)
             }
         }
@@ -27,26 +27,26 @@ extension CaptureChrome {
         }
 
         static var aliasRule: String {
-            CaptureChromePaint.cString(cap: 160) { buf, cap in
+            QuantapCString.fill(160) { buf, cap in
                 quantap_capture_grid_vote_hop_alias_rule(buf, cap)
             }
         }
 
         static func hopHoverHelp(qualityDetail: String) -> String {
             let detail = qualityDetail.trimmingCharacters(in: .whitespacesAndNewlines)
-            return CaptureChromePaint.cString(cap: 384) { buf, cap in
+            return QuantapCString.fill(384) { buf, cap in
                 _ = quantap_capture_grid_vote_hop_hover_help(detail, buf, cap)
             }
         }
 
         static var spectrumSourceHopHelp: String {
-            CaptureChromePaint.cString(cap: 384) { buf, cap in
+            QuantapCString.fill(384) { buf, cap in
                 quantap_capture_grid_vote_spectrum_source_hop_help(buf, cap)
             }
         }
 
         static var spectrumSourceShortHelp: String {
-            CaptureChromePaint.cString(cap: 320) { buf, cap in
+            QuantapCString.fill(320) { buf, cap in
                 quantap_capture_grid_vote_spectrum_source_short_help(buf, cap)
             }
         }
@@ -180,24 +180,21 @@ enum GridHuntOrderPreset: String, CaseIterable, Equatable, Sendable {
     case custom
 
     var title: String {
-        CaptureChromePaint.cString(cap: 80) { buf, cap in
+        QuantapCString.fill(80) { buf, cap in
             quantap_grid_hunt_order_preset_title(policyCode(self), buf, cap)
         }
     }
 
     var help: String {
-        CaptureChromePaint.cString(cap: 128) { buf, cap in
+        QuantapCString.fill(128) { buf, cap in
             quantap_grid_hunt_order_preset_help(policyCode(self), buf, cap)
         }
     }
 
     var fixedRates: [Double]? {
-        var rates = [Double](repeating: 0, count: 6)
-        let count = rates.withUnsafeMutableBufferPointer { buf -> Int32 in
-            guard let base = buf.baseAddress else { return 0 }
-            return quantap_grid_hunt_order_preset_rates(policyCode(self), base, Int32(buf.count))
+        let rates = QuantapCBuffer.fill(6, default: 0) {
+            quantap_grid_hunt_order_preset_rates(policyCode(self), $0, $1)
         }
-        if count <= 0 { return nil }
-        return Array(rates.prefix(Int(count)))
+        return rates.isEmpty ? nil : rates
     }
 }

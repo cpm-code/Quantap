@@ -116,8 +116,9 @@ Network playback defaults to a live **WAV** stream (paced in real time, non-seek
 
 - **Off:** Passes Source audio straight through without upsampling (bit-perfect / bit-direct).
 - **Upsampling (On):** Whole-number upsampling (`2×`, `4×`, `8×`, `16×`) engaged only when every armed output supports the higher rate and 24-bit depth. The filter preset stays fixed for the session so there is never mid-track stepping.
-- **PEQ / Curves:** Source-rate Room and Headphone EQ applied *before* any upsampling, with **Live / Preset / Bypass** modes and **A/B** comparison. Includes built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0).
+- **PEQ / Curves:** Source-rate Room and Headphone EQ applied *before* any upsampling, with **Live / Preset / Bypass** modes and **A|B & ABX** parallel-pipeline comparison (covering **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference). Includes built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0).
 - **Impulse Response (Import IR…):** Load a WAV, AIFF, or FLAC impulse response as an exclusive Curve engine (replaces PEQ / OPRA / Graphic EQ rather than stacking).
+- **Dither & Noise Shaping:** Includes a **Psychoacoustic** dither option (3rd-order F-weighted noise shaping), automatically safety-gated to 16-bit output at 44.1 / 48 kHz with bit-identical fallback to HP-TPDF shaped at 24/32-bit or ≥ 88.2 kHz.
 
 ---
 

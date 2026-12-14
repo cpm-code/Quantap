@@ -11,8 +11,18 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
     var _streamBody: HTTPStreamBody = .default
     var _wavUnknownLength = false
     var _prerollSeconds: TimeInterval = HTTPStreamPace.loopbackLeadSeconds
+    private struct URLCache {
+        var port: UInt16 = 0
+        var lanHost = ""
+        var body: HTTPStreamBody = .default
+        var loopback: URL?
+        var lan: URL?
+        var description: URL?
+    }
+
     var _didlTitle: String?
     var _didlArtist: String?
+    private var _urlCache = URLCache()
 
     init(buffer: PCMRingBuffer, format: StreamFormat) {
         self.buffer = buffer
@@ -105,12 +115,20 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         set { http.sync { _didlArtist = newValue; pushState() } }
     }
 
+    private func connectedClientsLocked() -> Int {
+        Int(quantap_pcmhttp_server_connected_clients(server))
+    }
+
+    private func bytesSentLocked() -> Int {
+        Int(quantap_pcmhttp_server_bytes_sent(server))
+    }
+
     var connectedClients: Int {
-        http.sync { Int(quantap_pcmhttp_server_connected_clients(server)) }
+        http.sync { connectedClientsLocked() }
     }
 
     var bytesSent: Int {
-        http.sync { Int(quantap_pcmhttp_server_bytes_sent(server)) }
+        http.sync { bytesSentLocked() }
     }
 
     var port: UInt16 {
@@ -137,17 +155,48 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         return http.sync { makeURL(2, host) }
     }
 
+    private func cachedURLsLocked(port currentPort: UInt16, lanHost: String) -> (loopback: URL?, lan: URL?, description: URL?) {
+        guard currentPort != 0 else {
+            if _urlCache.port != 0 { _urlCache = URLCache() }
+            return (nil, nil, nil)
+        }
+        if _urlCache.port == currentPort, _urlCache.lanHost == lanHost, _urlCache.body == _streamBody {
+            return (_urlCache.loopback, _urlCache.lan, _urlCache.description)
+        }
+        applyPort(currentPort)
+        let loopback = urlString(0, nil).flatMap(URL.init(string:))
+        let lan = urlString(1, lanHost).flatMap(URL.init(string:))
+        let description = urlString(2, lanHost).flatMap(URL.init(string:))
+        _urlCache = URLCache(
+            port: currentPort,
+            lanHost: lanHost,
+            body: _streamBody,
+            loopback: loopback,
+            lan: lan,
+            description: description
+        )
+        return (loopback, lan, description)
+    }
+
+    func chromeSnapshot(lanHost: String) -> (
+        loopback: URL?,
+        lan: URL?,
+        description: URL?,
+        connectedClients: Int,
+        bytesSent: Int,
+        format: StreamFormat
+    ) {
+        http.sync {
+            let clients = connectedClientsLocked()
+            let sent = bytesSentLocked()
+            let urls = cachedURLsLocked(port: http.port, lanHost: lanHost)
+            return (urls.loopback, urls.lan, urls.description, clients, sent, _format)
+        }
+    }
+
     func snapshotURLs() -> (loopback: URL?, lan: URL?, description: URL?) {
         http.sync {
-            let currentPort = http.port
-            guard currentPort != 0 else { return (nil, nil, nil) }
-            applyPort(currentPort)
-            let host = LANAddress.ipv4()
-            return (
-                urlString(0, nil).flatMap(URL.init(string:)),
-                urlString(1, host).flatMap(URL.init(string:)),
-                urlString(2, host).flatMap(URL.init(string:))
-            )
+            cachedURLsLocked(port: http.port, lanHost: LANAddress.ipv4())
         }
     }
 
@@ -191,6 +240,7 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         http.stop()
         dropLive()
         applyPort(0)
+        _urlCache = URLCache()
     }
 
     func adoptFormat(_ pipe: StreamFormat, sinkContentBits: Int) {

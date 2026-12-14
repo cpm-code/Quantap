@@ -176,60 +176,32 @@ void install() {
     hostPipeCommitInstall(cb);
 }
 
-void testIdleHoldsSilent() {
-    Env env;
-    env.facts.dacEngaged = 0;
-    env.facts.isStreaming = 1;
-    env.facts.fadeThenWipe = 1;
-    install();
-    quantap_pipe_mute_switch_flow(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
-}
-
-void testStreamingFadesThenWipes() {
-    Env env;
-    env.facts.dacEngaged = 1;
-    env.facts.isStreaming = 1;
-    env.facts.fadeThenWipe = 1;
-    install();
-    quantap_pipe_mute_switch_flow(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostFadeThenWipe);
-}
-
-void testStreamingSilentHolds() {
-    Env env;
-    env.facts.dacEngaged = 1;
-    env.facts.isStreaming = 1;
-    env.facts.digitallySilent = 1;
-    env.facts.fadeThenWipe = 0;
-    install();
-    quantap_pipe_mute_switch_flow(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
-}
-
-void testMonitoringAudibleFadesOut() {
-    Env env;
-    env.facts.dacEngaged = 1;
-    env.facts.isStreaming = 0;
-    env.facts.digitallySilent = 0;
-    install();
-    quantap_pipe_mute_switch_flow(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostFadeOutThenHold);
-}
-
-void testMonitoringSilentHolds() {
-    Env env;
-    env.facts.dacEngaged = 1;
-    env.facts.isStreaming = 0;
-    env.facts.digitallySilent = 1;
-    install();
-    quantap_pipe_mute_switch_flow(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), quantapPipeMuteSwitchHostHoldSilent);
+void testMuteSwitchMatrix() {
+    struct Case {
+        int dacEngaged;
+        int isStreaming;
+        int digitallySilent;
+        int fadeThenWipe;
+        int32_t wantKind;
+    };
+    const Case cases[] = {
+        {0, 1, 0, 1, quantapPipeMuteSwitchHostHoldSilent},
+        {1, 1, 0, 1, quantapPipeMuteSwitchHostFadeThenWipe},
+        {1, 1, 1, 0, quantapPipeMuteSwitchHostHoldSilent},
+        {1, 0, 0, 0, quantapPipeMuteSwitchHostFadeOutThenHold},
+        {1, 0, 1, 0, quantapPipeMuteSwitchHostHoldSilent},
+    };
+    for (const auto& c : cases) {
+        Env env;
+        env.facts.dacEngaged = c.dacEngaged;
+        env.facts.isStreaming = c.isStreaming;
+        env.facts.digitallySilent = c.digitallySilent;
+        env.facts.fadeThenWipe = c.fadeThenWipe;
+        install();
+        quantap_pipe_mute_switch_flow(&env);
+        QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 0u);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mute_switch_kind(), c.wantKind);
+    }
 }
 
 void testNullIsNoop() {
@@ -243,11 +215,7 @@ void testNullIsNoop() {
 
 QUANTAP_NATIVE_BELT_VOID(PipeMuteSwitchSessionPolicyTests) {
     testNullIsNoop();
-    testIdleHoldsSilent();
-    testStreamingFadesThenWipes();
-    testStreamingSilentHolds();
-    testMonitoringAudibleFadesOut();
-    testMonitoringSilentHolds();
+    testMuteSwitchMatrix();
 }
 
 } // namespace sub_1

@@ -81,6 +81,8 @@ enum MusicPlaybackConflictKind: Int32, CaseIterable, Equatable, Sendable {
     case soundCheck = 3
     case eq = 4
     case volume = 5
+    case soundEnhancer = 6
+    case transitions = 7
 
     var persistName: String {
         switch self {
@@ -90,6 +92,8 @@ enum MusicPlaybackConflictKind: Int32, CaseIterable, Equatable, Sendable {
         case .soundCheck: "soundCheck"
         case .eq: "eq"
         case .volume: "volume"
+        case .soundEnhancer: "soundEnhancer"
+        case .transitions: "transitions"
         }
     }
 
@@ -101,6 +105,8 @@ enum MusicPlaybackConflictKind: Int32, CaseIterable, Equatable, Sendable {
         case .soundCheck: "Sound Check on"
         case .eq: "EQ on"
         case .lossless: "Lossless off"
+        case .soundEnhancer: "Sound Enhancer on"
+        case .transitions: "Song Transitions on"
         }
     }
 

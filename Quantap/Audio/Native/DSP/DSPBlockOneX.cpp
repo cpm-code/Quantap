@@ -79,6 +79,7 @@ void armDelay(QuantapDSPBlock* b) {
     b->oneXFadeTo = 0;
     b->oneXQuiet = D + frames;
     b->oneXWarm = 0;
+    b->oneXTransparent = 0;
 }
 
 } // namespace
@@ -120,19 +121,28 @@ void dspOneXRelease(QuantapDSPBlock* b) {
     b->oneXFadePos = 0;
     b->oneXFadeLen = 0;
     b->oneXMix = 0;
+    b->oneXTransparent = 0;
 }
 
 void dspBlockPackPlanar(
     QuantapDSPBlock* b, const double* outL, const double* outR, uint8_t* packed, float* peakL, float* peakR) {
-    if (packed == nullptr) return;
+    if (b == nullptr || packed == nullptr) return;
     float pL = 0, pR = 0;
     auto* q = (QuantapDSPQuantizerState*)b->quantizer;
+    const int transparent = (b->multiplier == 1 && b->oneXTransparent != 0) ? 1 : 0;
+    const QuantapDitherMode saved = q != nullptr ? q->mode : quantapDitherModeTruncate;
+    if (transparent && q != nullptr && saved != quantapDitherModeTruncate) {
+        quantap_dsp_quantizer_state_set_dither(q, quantapDitherModeTruncate);
+    }
     if (b->outputBits >= 32) {
         quantap_dsp_quantizer_state_pack_stereo32(q, outL, outR, b->outFrames, packed, &pL, &pR);
     } else if (b->containerBits >= 32) {
         packStereo24In32(q, outL, outR, b->outFrames, packed, &pL, &pR);
     } else {
         quantap_dsp_quantizer_state_pack_stereo24(q, outL, outR, b->outFrames, packed, &pL, &pR);
+    }
+    if (transparent && q != nullptr && saved != quantapDitherModeTruncate) {
+        quantap_dsp_quantizer_state_set_dither(q, saved);
     }
     if (peakL) *peakL = pL;
     if (peakR) *peakR = pR;
@@ -230,17 +240,9 @@ void dspOneXLimitAndPack(
     const uint64_t limitNs = monoNs() - t0;
     t0 = monoNs();
 
-    const int transparent =
-        b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames ? 1 : 0;
-    auto* q = (QuantapDSPQuantizerState*)b->quantizer;
-    const QuantapDitherMode saved = q != nullptr ? q->mode : quantapDitherModeTruncate;
-    if (transparent && q != nullptr && saved != quantapDitherModeTruncate) {
-        quantap_dsp_quantizer_state_set_dither(q, quantapDitherModeTruncate);
-    }
+    b->oneXTransparent =
+        (b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames) ? 1 : 0;
     dspBlockPack(b, packed, peakL, peakR);
-    if (transparent && q != nullptr && saved != quantapDitherModeTruncate) {
-        quantap_dsp_quantizer_state_set_dither(q, saved);
-    }
     if (nanos) {
         nanos->limit = limitNs;
         nanos->pack = monoNs() - t0;

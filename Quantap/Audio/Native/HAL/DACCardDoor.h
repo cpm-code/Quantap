@@ -62,17 +62,26 @@ int quantap_usb_config_parse(
 double quantap_dac_card_drift_ppm(double nominalHz, double actualHz);
 
 enum { quantapDACCardRateRefreshNs = 2000000000ULL };
+enum { quantapDACCardHistoryPushNs = 400000000ULL };
+
+static inline int quantap_dac_card_interval_due(
+    uint64_t nowNs, uint64_t lastNs, uint64_t intervalNs) {
+    if (lastNs == 0) {
+        return 1;
+    }
+    return nowNs - lastNs >= intervalNs ? 1 : 0;
+}
 
 static inline int quantap_dac_card_copy_may_refresh_rates(
     uint64_t nowNs, uint64_t lastNs, uint32_t device, uint32_t lastDevice) {
-    if (device != lastDevice || lastNs == 0) {
+    if (device != lastDevice) {
         return 1;
     }
-    return nowNs - lastNs >= (uint64_t)quantapDACCardRateRefreshNs ? 1 : 0;
+    return quantap_dac_card_interval_due(nowNs, lastNs, (uint64_t)quantapDACCardRateRefreshNs);
 }
 
-static inline int quantap_dac_card_history_may_push(int newMs, int lastMs) {
-    return newMs != lastMs ? 1 : 0;
+static inline int quantap_dac_card_history_may_push(uint64_t nowNs, uint64_t lastPushNs) {
+    return quantap_dac_card_interval_due(nowNs, lastPushNs, (uint64_t)quantapDACCardHistoryPushNs);
 }
 
 void quantap_dac_card_history_clear(QuantapDACCardHistory* history);

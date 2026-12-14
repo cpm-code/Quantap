@@ -1,7 +1,9 @@
 #pragma once
 
 #include "HostDiagPaintDoor.h"
+#include "QuantapNow.h"
 #include "SSDPWireDoor.h"
+#include "TextOps.hpp"
 #include "UPnPDoor.h"
 
 #include <arpa/inet.h>
@@ -29,9 +31,7 @@ inline int copyActiveNics(const char* prefer, QuantapLANIPv4* out, int cap) {
 }
 
 inline double uptimeSeconds() {
-    timespec ts{};
-    clock_gettime(CLOCK_UPTIME_RAW, &ts);
-    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
+    return quantap_now_sec();
 }
 
 struct SSDPRecord {
@@ -135,26 +135,14 @@ inline int headerValue(const char* text, const char* name, char* out, int cap) {
         const auto* colon = static_cast<const char*>(std::memchr(p, ':', linelen));
         if (colon != nullptr) {
             const size_t klen = static_cast<size_t>(colon - p);
-            if (klen == nlen) {
-                bool same = true;
-                for (size_t i = 0; i < klen; ++i) {
-                    const auto fold = [](char c) -> char {
-                        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-                    };
-                    if (fold(p[i]) != fold(name[i])) {
-                        same = false;
-                        break;
-                    }
-                }
-                if (same) {
-                    const char* v = colon + 1;
-                    const char* end = p + linelen;
-                    while (v < end && (*v == ' ' || *v == '\t')) ++v;
-                    int n = 0;
-                    while (v < end && n + 1 < cap) out[n++] = *v++;
-                    out[n] = 0;
-                    return 1;
-                }
+            if (klen == nlen && quantap::textOps::asciiIeq(std::string_view(p, klen), std::string_view(name, nlen))) {
+                const char* v = colon + 1;
+                const char* end = p + linelen;
+                while (v < end && (*v == ' ' || *v == '\t')) ++v;
+                int n = 0;
+                while (v < end && n + 1 < cap) out[n++] = *v++;
+                out[n] = 0;
+                return 1;
             }
         }
         if (eol == nullptr) break;

@@ -1,3 +1,4 @@
+#include "QuantapNow.h"
 #include "HTTPServeDoorInternal.hpp"
 #include <memory>
 #include "HTTPIdleRearm.h"
@@ -22,12 +23,6 @@
 #include <string_view>
 
 namespace {
-
-double wallNow() {
-    timespec ts{};
-    clock_gettime(CLOCK_UPTIME_RAW, &ts);
-    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
-}
 
 void liveFormat(const QuantapPCMHTTPServer* server, double* rate, int* bits, int* channels, int* contentBpf, int* ringBpf) {
     double loadedRate = 0;
@@ -126,7 +121,7 @@ void pcmHTTPPump(void* context) {
     if (job->generation != server->generation || server->live != conn || conn == nullptr) return;
     // TLS is per pump thread; stream-arm on the control path cannot pre-size it.
     quantap_pcm_ring_sink_scratch_reserve(quantap_pcm_ring_sink_scratch_arm_bytes());
-    const double now = wallNow();
+    const double now = quantap_now_sec();
     server->lastPumpAt.store(now, std::memory_order_release);
     double rate = 0;
     int bits = 0, channels = 0, contentBpf = 0, ringBpf = 0;
@@ -305,7 +300,7 @@ void quantap_pcmhttp_server_serve_stream(QuantapPCMHTTPServer* server, QuantapHT
     server->hasLive.store(1, std::memory_order_release);
     quantap_http_tcp_connection_bind_live_get(server->live);
     server->clients.store(1, std::memory_order_release);
-    const double now = wallNow();
+    const double now = quantap_now_sec();
     server->sendBudgetAt.store(now, std::memory_order_release);
     server->sendBudgetBytes = 0;
     server->lastChunkAt.store(-1e15, std::memory_order_release);

@@ -13,7 +13,7 @@
 #include "PlayPathDoor.h"
 #include "DACDeadline.h"
 #include "SessionExecutionPlayPath.h"
-#include <mutex>
+#include "UnfairLock.hpp"
 
 namespace {
 
@@ -199,7 +199,7 @@ void huntPackRunRebuild(void* ctx, QuantapHuntPackRebuildArgs* args) {
 
 namespace {
 
-std::mutex gHostMu;
+quantap::support::UnfairLock gHostMu;
 QuantapHostHuntPack gHost{};
 int gRegistered = 0;
 
@@ -225,7 +225,7 @@ struct ParkInFlight {
 
 const QuantapHostHuntPack* huntPackHostTable() {
     static thread_local QuantapHostHuntPack tlsSnapshot{};
-    std::lock_guard<std::mutex> lock(gHostMu);
+    quantap::support::UnfairLockGuard lock(gHostMu);
     if (gRegistered == 0) {
         return nullptr;
     }
@@ -234,7 +234,7 @@ const QuantapHostHuntPack* huntPackHostTable() {
 }
 
 extern "C" void quantap_host_hunt_pack_register(const QuantapHostHuntPack* table) {
-    std::lock_guard<std::mutex> lock(gHostMu);
+    quantap::support::UnfairLockGuard lock(gHostMu);
     if (table == nullptr) {
         gRegistered = 0;
         std::memset(&gHost, 0, sizeof gHost);

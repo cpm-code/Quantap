@@ -92,13 +92,18 @@ final class TrackRateStore: Sendable {
 
     @discardableResult
     func clearAll() -> Bool {
-        quantap_track_rate_store_clear_all(handle) != 0
+        lastRemembered.withLock { $0 = nil }
+        return quantap_track_rate_store_clear_all(handle) != 0
     }
 
     @discardableResult
     func remove(_ identity: TrackRateIdentity?) -> Bool {
         guard let identity else { return false }
-        return quantap_track_rate_store_remove(handle, identity.integerKey) != 0
+        let key = identity.integerKey
+        lastRemembered.withLock { prev in
+            if prev?.key == key { prev = nil }
+        }
+        return quantap_track_rate_store_remove(handle, key) != 0
     }
 
     static func recreatesAfterOpenFailure(_ code: Int32) -> Bool {
@@ -148,6 +153,15 @@ struct NowPlayingTrack: Equatable, Sendable {
             kind: info.kind ?? "",
             persistentID: info.persistentID ?? ""
         )
+        if let key = info.trackKey, !key.isEmpty {
+            let parts = key.split(separator: "\u{1e}", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2 {
+                let artist = String(parts[0])
+                let title = String(parts[1])
+                if !artist.isEmpty { track.artist = artist }
+                if !title.isEmpty { track.name = title }
+            }
+        }
         if let id = info.persistentID, !id.isEmpty { track.persistentID = id }
         if info.hasKind != 0 { track.kind = info.kind ?? track.kind }
         if info.hasSampleRate != 0 { track.sampleRate = info.sampleRate }
@@ -172,7 +186,17 @@ extension MusicPlaybackSnapshot {
         func int(_ key: String) -> Int? {
             switch dict[key] { case let v as Int: v; case let v as NSNumber: v.intValue; default: nil }
         }
-        return MusicPlaybackSnapshot(losslessEnabled: bool("losslessEnabled"), streamQuality: int("preferredStreamPlaybackAudioQuality").flatMap { MusicAudioQuality.knownCase($0) }, downloadQuality: int("preferredDownloadAudioQuality").flatMap { MusicAudioQuality.knownCase($0) }, atmos: int("preferredDolbyAtmosPlaySetting").flatMap { MusicAtmosMode.knownCase($0) }, soundCheck: bool("optimizeSongVolume"), eqEnabled: nil, soundVolume: nil)
+        return MusicPlaybackSnapshot(
+            losslessEnabled: bool("losslessEnabled"),
+            streamQuality: int("preferredStreamPlaybackAudioQuality").flatMap { MusicAudioQuality.knownCase($0) },
+            downloadQuality: int("preferredDownloadAudioQuality").flatMap { MusicAudioQuality.knownCase($0) },
+            atmos: int("preferredDolbyAtmosPlaySetting").flatMap { MusicAtmosMode.knownCase($0) },
+            soundCheck: bool("optimizeSongVolume"),
+            eqEnabled: nil,
+            soundVolume: nil,
+            soundEnhancer: bool("soundEnhancerEnabled"),
+            transitions: bool("TransitionsEnabled") ?? bool("crossfadeEnabled") ?? bool("crossFadeEnabled")
+        )
     }
 
     func merging(volume: Int?, eqEnabled: Bool?) -> MusicPlaybackSnapshot {

@@ -240,11 +240,11 @@ extension AnalyserPanel {
             alert.runModal()
             return
         }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = SpectrumExport.fileName(stamp: Date(), ext: SpectrumExport.pngExtension)
-        panel.allowedContentTypes = [.png]
-        panel.begin { response in
-            guard response == .OK, let url = panel.url, let data = rep.representation(using: .png, properties: [:]) else { return }
+        QuantapFilePanel.saveFile(
+            name: SpectrumExport.fileName(stamp: Date(), ext: SpectrumExport.pngExtension),
+            allowedContentTypes: [.png]
+        ) { url in
+            guard let data = rep.representation(using: .png, properties: [:]) else { return }
             do {
                 try data.write(to: url)
             } catch {

@@ -40,7 +40,6 @@ struct QuantapPCMHTTPServer {
     std::atomic<int> clients{0};
     std::atomic<int64_t> bytesSent{0};
     std::vector<uint8_t> scratch;
-    std::vector<uint8_t> chunkScratch;
 };
 
 struct QuantapPCMHTTPPumpJob {

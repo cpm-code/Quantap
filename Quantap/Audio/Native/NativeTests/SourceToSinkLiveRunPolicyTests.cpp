@@ -454,6 +454,112 @@ void testRestorePlaybackGainUsesSoftwareEquivalent() {
     quantap_dac_deadline_destroy(deadline);
 }
 
+void testABDualPathsKeepSeparateQuantizerAndOneXTransparency() {
+    QuantapLivePipelineKernelSnap snap{};
+    snap.phase = quantapDSPPhaseLinear;
+    snap.filterLength = 1024;
+    snap.multiplier = 1;
+    snap.blockFrames = 64;
+
+    QuantapToneEQ* toneA = quantap_tone_eq_create(kPCMRate48000, 64);
+    QuantapToneEQ* toneB = quantap_tone_eq_create(kPCMRate48000, 64);
+    QuantapToneSOSCoeff sos{};
+    quantap_tone_sos_make(0, 0, 1, 1000.0, 6.0, 1.0, kPCMRate48000, &sos);
+    const double rawSOS[5] = {sos.b0, sos.b1, sos.b2, sos.a1, sos.a2};
+    QuantapToneBlob blobB{};
+    blobB.bypass = 0;
+    blobB.trimGain = 1.0;
+    blobB.nSections = 1;
+    blobB.sos = rawSOS;
+    quantap_tone_eq_load(toneB, &blobB);
+
+    QuantapDSPLiveGraph* graphA = nullptr;
+    QuantapDSPLiveGraph* graphB = nullptr;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_live_open(&snap, toneA, kPCMRate48000, quantapDitherModeHPTPDFShaped, 1, -1.0, 1, &graphA), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_live_open(&snap, toneB, kPCMRate48000, quantapDitherModeHPTPDFShaped, 1, -1.0, 1, &graphB), 1);
+    QuantapDSPBlock* blockA = quantap_dsp_live_graph_block(graphA);
+    QuantapDSPBlock* blockB = quantap_dsp_live_graph_block(graphB);
+    QUANTAP_NATIVE_EXPECT(blockA != nullptr && blockB != nullptr);
+    QUANTAP_NATIVE_EXPECT(blockA != blockB);
+    QUANTAP_NATIVE_EXPECT(blockA->quantizer != blockB->quantizer);
+    QUANTAP_NATIVE_EXPECT(blockA->limiter != blockB->limiter);
+    QUANTAP_NATIVE_EXPECT(blockA->tone != blockB->tone);
+
+    quantap_dsp_block_set_bits(blockA, 24);
+    quantap_dsp_block_set_container(blockA, 32);
+    quantap_dsp_block_set_bits(blockB, 24);
+    quantap_dsp_block_set_container(blockB, 32);
+
+    constexpr int32_t kWord = 0x00200000;
+    std::vector<int32_t> words(64 * 2, kWord);
+    std::vector<uint8_t> packedA(64 * 8, 0);
+    std::vector<uint8_t> packedB(64 * 8, 0);
+    float pL = 0.f;
+    float pR = 0.f;
+    // Simulate deferred packing (nullptr during process_words, then dspBlockPackPlanar downstream).
+    for (int block = 0; block < 20; ++block) {
+        quantap_dsp_block_process_words(blockA, words.data(), nullptr, nullptr, 0, nullptr, &pL, &pR);
+        quantap_dsp_block_process_words(blockB, words.data(), nullptr, nullptr, 0, nullptr, &pL, &pR);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(blockA->oneXTransparent, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(blockB->oneXTransparent, 0);
+    dspBlockPackPlanar(blockA, blockA->outL.data(), blockA->outR.data(), packedA.data(), &pL, &pR);
+    dspBlockPackPlanar(blockB, blockB->outL.data(), blockB->outR.data(), packedB.data(), &pL, &pR);
+    const auto* outWordsA = reinterpret_cast<const int32_t*>(packedA.data());
+    for (int i = 0; i < 64 * 2; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ(outWordsA[i], kWord);
+    }
+
+    quantap_dsp_live_graph_destroy(graphB);
+    quantap_dsp_live_graph_destroy(graphA);
+    quantap_tone_eq_destroy(toneB);
+    quantap_tone_eq_destroy(toneA);
+}
+
+void testABHoldDryAndCompareGainMetering() {
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    QUANTAP_NATIVE_EXPECT(run != nullptr);
+    run->holdDry.store(0, std::memory_order_relaxed);
+    quantap_dsp_run_set_hold_dry(run, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(run->holdDry.load(std::memory_order_acquire), 1);
+    quantap_dsp_run_set_hold_dry(run, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(run->holdDry.load(std::memory_order_acquire), 0);
+
+    // Verify dspRunPublishCompareChromeRT scales compare chrome by gainB and uses cmp->outL/outR.
+    QuantapLivePipelineKernelSnap snap{};
+    snap.phase = quantapDSPPhaseLinear;
+    snap.filterLength = 1024;
+    snap.multiplier = 1;
+    snap.blockFrames = 64;
+    QuantapToneEQ* toneB = quantap_tone_eq_create(kPCMRate48000, 64);
+    QuantapDSPLiveGraph* graphB = nullptr;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_live_open(&snap, toneB, kPCMRate48000, quantapDitherModeTruncate, 1, -1.0, 1, &graphB), 1);
+    QuantapDSPBlock* cmp = quantap_dsp_live_graph_block(graphB);
+    QUANTAP_NATIVE_EXPECT(cmp != nullptr);
+    if (cmp != nullptr) {
+        cmp->outFrames = 64;
+        std::fill(cmp->outL.begin(), cmp->outL.end(), 0.5);
+        std::fill(cmp->outR.begin(), cmp->outR.end(), 0.5);
+        for (auto& s : run->compareSlots) {
+            s.outL.assign(64, 0.0);
+            s.outR.assign(64, 0.0);
+        }
+        dspRunPublishCompareChromeRT(run, cmp, cmp->outL.data(), cmp->outR.data(), 0.5);
+        QuantapDSPChrome chromeB{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_peek_compare_chrome(run, &chromeB), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(chromeB.outFrames, 64);
+        QUANTAP_NATIVE_EXPECT(std::abs(chromeB.outL[0] - 0.25) < 1e-9);
+        quantap_dsp_run_pop_compare_chrome(run);
+    }
+
+    quantap_dsp_live_graph_destroy(graphB);
+    quantap_tone_eq_destroy(toneB);
+    quantap_dsp_run_destroy(run);
+}
+
 } // namespace
 
 int runSourceToSinkLiveRunPolicyTestsMore() {
@@ -467,6 +573,8 @@ int runSourceToSinkLiveRunPolicyTestsMore() {
     testDSPChromeRingPreservesStrictFIFOOnInterleavedTake();
     testEgressStaysSilentUntilHoldDelay();
     testRestorePlaybackGainUsesSoftwareEquivalent();
+    testABDualPathsKeepSeparateQuantizerAndOneXTransparency();
+    testABHoldDryAndCompareGainMetering();
     return quantap::native_test::failureCount() - start;
 }
 

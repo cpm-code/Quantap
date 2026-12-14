@@ -182,12 +182,10 @@ extension QuantapSyntheticTestPatternGenerator {
 
     mutating func nextIntegerFrames(_ frames: Int) -> [Int32] {
         let n = max(frames, 0)
-        var out = [Int32](repeating: 0, count: n * 2)
-        guard n > 0 else { return out }
-        let written = out.withUnsafeMutableBufferPointer { buf in
-            quantap_synthetic_generator_next_integer(&self, Int32(n), buf.baseAddress, Int32(buf.count))
+        guard n > 0 else { return [] }
+        return QuantapCBuffer.fill(n * 2, default: 0) { base, cap in
+            quantap_synthetic_generator_next_integer(&self, Int32(n), base, cap)
         }
-        return Array(out.prefix(Int(written)))
     }
 
     static func storePacked(_ code: Int32, bits: SyntheticBitDepth, dest: UnsafeMutablePointer<UInt8>) {

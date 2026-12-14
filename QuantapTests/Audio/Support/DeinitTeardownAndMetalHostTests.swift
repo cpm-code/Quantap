@@ -244,13 +244,13 @@ final class DeinitTeardownAndMetalHostTests {
             #expect(vuPresenter.scheduledCount == afterFirst + 1, "rebinding after resize must clear lastScheduled so steady levels repaint")
         }
 
-        // FillBarMetalPresenter: rebind clears `lastVerts`, transition to `[]` schedules a clear pass,
+        // FillBarMetalPresenter: rebind clears `lastScheduled`, transition to empty lanes schedules a clear pass,
         // and tiny <=1px / unattached layers safely skip nextDrawable().
         let fillPresenter = FillBarMetalPresenter()
         let tinyHost = MetalLayerHostView(frame: .zero)
         tinyHost.metalLayer.drawableSize = CGSize(width: 1, height: 1)
         fillPresenter.bind(tinyHost.metalLayer)
-        let verts = FillBarMesh.triangles(
+        let present = FillBarGPUPresent(
             lanes: [FillBarLane(
                 fill: 0.5,
                 peak: 0.75,
@@ -262,19 +262,20 @@ final class DeinitTeardownAndMetalHostTests {
             bounds: CGSize(width: 120, height: 8),
             scale: 2
         )
-        #expect(!(fillPresenter.encodeNowForTest(verts)), "unattached / <=1px drawable layers must not acquire nextDrawable()")
+        let emptyPresent = FillBarGPUPresent(lanes: [], bounds: CGSize(width: 120, height: 8), scale: 2)
+        #expect(!(fillPresenter.encodeNowForTest(present)), "unattached / <=1px drawable layers must not acquire nextDrawable()")
 
         fillPresenter.bind(host.metalLayer)
-        fillPresenter.schedule([])
+        fillPresenter.schedule(emptyPresent)
         let countAfterInitialEmpty = fillPresenter.scheduledCount
         #expect(countAfterInitialEmpty == 0, "initial empty lanes on fresh layer skip redundant clear")
-        fillPresenter.schedule(verts)
+        fillPresenter.schedule(present)
         if MetalAlphaPipeline.shared != nil {
             #expect(fillPresenter.scheduledCount == 1)
             fillPresenter.bind(host.metalLayer)
-            fillPresenter.schedule(verts)
-            #expect(fillPresenter.scheduledCount == 2, "rebind clears lastVerts so steady lanes repaint")
-            fillPresenter.schedule([])
+            fillPresenter.schedule(present)
+            #expect(fillPresenter.scheduledCount == 2, "rebind clears lastScheduled so steady lanes repaint")
+            fillPresenter.schedule(emptyPresent)
             #expect(fillPresenter.scheduledCount == 3, "transition from non-empty to empty lanes must schedule a transparent clear pass")
         }
     }
@@ -302,5 +303,65 @@ final class DeinitTeardownAndMetalHostTests {
         #expect(!onMain)
         #expect(MetalAlphaPipeline.syncOnPresentQueue { MetalAlphaPipeline.onPresentQueue })
         #expect(!(MetalAlphaPipeline.onPresentQueue))
+    }
+
+    @Test func localMediaRendererHopURICacheInvalidation() {
+        let renderer = LocalMediaRenderer()
+        let initial = renderer.hopURI
+        #expect(renderer.hopURI == initial)
+        renderer.cancelPull()
+        #expect(renderer.hopURI == initial)
+    }
+
+    @Test func spectrumPlotMetalPresenterHandlesDegenerateDimsBindNilAndDetach() {
+        let presenter = SpectrumPlotMetalPresenter()
+        let store = SpectrumStore()
+        presenter.bind(nil)
+        presenter.schedule(SpectrumGPUPresent(
+            store: store,
+            hop: 1,
+            plotWidth: 0,
+            plotHeight: 0,
+            scale: 2,
+            mode: .default,
+            deltaPlot: false,
+            fMin: 20,
+            fMax: 20_000
+        ))
+        presenter.schedule(SpectrumGPUPresent(
+            store: store,
+            hop: 2,
+            plotWidth: 8,
+            plotHeight: 8,
+            scale: 2,
+            mode: .default,
+            deltaPlot: false,
+            fMin: 20,
+            fMax: 20_000
+        ))
+        presenter.detach()
+        #expect(presenter.presentedGeneration == 0)
+    }
+
+    @Test(arguments: [
+        (left: Float.nan, right: Float.infinity, holdL: -Float.infinity, holdR: Float(20.0)),
+        (left: Float(-200.0), right: Float(0.0), holdL: Float(-60.0), holdR: Float.nan),
+    ])
+    func vuMeterGPUPresentWritesFiniteVerticesForDegenerateInputs(
+        _ c: (left: Float, right: Float, holdL: Float, holdR: Float)
+    ) {
+        let present = VUMeterGPUPresent(
+            left: c.left,
+            right: c.right,
+            holdLeft: c.holdL,
+            holdRight: c.holdR,
+            trackL: .init(x: 0, y: 0, width: 100, height: 10),
+            trackR: .init(x: 0, y: 14, width: 100, height: 10),
+            scale: 2.0
+        )
+        let bytes = UnsafeMutableRawPointer.allocate(byteCount: 8_192, alignment: 16)
+        defer { bytes.deallocate() }
+        let count = VUMeterGPUMesh.write(present.barsInput, into: bytes, byteCapacity: 8_192)
+        #expect(count > 0)
     }
 }

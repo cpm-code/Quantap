@@ -25,17 +25,7 @@ struct SyntheticTapClip {
             channels: 2,
             bitsPerChannel: Int(gen.depth.rawValue)
         )
-        var left = [Float](repeating: 0, count: frames)
-        var right = [Float](repeating: 0, count: frames)
-        try packed.withUnsafeBytes { raw in
-            guard let src = raw.baseAddress else { return }
-            try left.withUnsafeMutableBufferPointer { lBuf in
-                try right.withUnsafeMutableBufferPointer { rBuf in
-                    guard let lp = lBuf.baseAddress, let rp = rBuf.baseAddress else { return }
-                    try converter.convertPackedInterleaved(source: src, frames: frames, left: lp, right: rp)
-                }
-            }
-        }
+        let (left, right) = try converter.convertPacked(packed, frames: frames)
         let format = AudioTapCanonical.planarFloat32(sampleRate: sampleRate)
         return SyntheticTapClip(format: format, left: left, right: right)
     }
@@ -50,17 +40,7 @@ struct SyntheticTapClip {
             channels: UInt32(file.format.channels),
             bitsPerChannel: file.format.bitDepth
         )
-        var left = [Float](repeating: 0, count: frames)
-        var right = [Float](repeating: 0, count: frames)
-        try file.pcm.withUnsafeBytes { raw in
-            guard let src = raw.baseAddress else { return }
-            try left.withUnsafeMutableBufferPointer { lBuf in
-                try right.withUnsafeMutableBufferPointer { rBuf in
-                    guard let lp = lBuf.baseAddress, let rp = rBuf.baseAddress else { return }
-                    try converter.convertPackedInterleaved(source: src, frames: frames, left: lp, right: rp)
-                }
-            }
-        }
+        let (left, right) = try converter.convertPacked(file.pcm, frames: frames)
         let format = AudioTapCanonical.planarFloat32(sampleRate: file.format.sampleRate)
         return SyntheticTapClip(format: format, left: left, right: right)
     }
@@ -291,5 +271,75 @@ extension QuantapMusicPlayerInfo {
                 }
             }
         }
+    }
+}
+
+extension QuantapMusicPlayerInfo: Equatable {
+    public static func == (lhs: QuantapMusicPlayerInfo, rhs: QuantapMusicPlayerInfo) -> Bool {
+        lhs.trackKey == rhs.trackKey
+            && lhs.playing == rhs.playing
+            && lhs.album == rhs.album
+            && lhs.persistentID == rhs.persistentID
+            && lhs.filePath == rhs.filePath
+            && lhs.kind == rhs.kind
+            && lhs.sampleRate == rhs.sampleRate
+            && lhs.bitRate == rhs.bitRate
+            && lhs.probedRate == rhs.probedRate
+            && lhs.probedDepth == rhs.probedDepth
+            && lhs.fileSeedHz == rhs.fileSeedHz
+    }
+
+    var trackKey: String? {
+        get { hasTrackKey != 0 ? quantapBridgedFixedCString(trackKeyBuf) : nil }
+        set {
+            hasTrackKey = newValue != nil ? 1 : 0
+            quantapBridgedCopyFixedCString(&trackKeyBuf, newValue ?? "")
+        }
+    }
+
+    var playing: Bool? {
+        get { playingCode < 0 ? nil : playingCode != 0 }
+        set { playingCode = newValue.map { $0 ? 1 : 0 } ?? -1 }
+    }
+
+    var album: String? {
+        get { hasAlbum != 0 ? quantapBridgedFixedCString(albumBuf) : nil }
+        set {
+            hasAlbum = newValue != nil ? 1 : 0
+            quantapBridgedCopyFixedCString(&albumBuf, newValue ?? "")
+        }
+    }
+
+    var persistentID: String? {
+        get { hasPersistentID != 0 ? quantapBridgedFixedCString(persistentIDBuf) : nil }
+        set {
+            hasPersistentID = newValue != nil ? 1 : 0
+            quantapBridgedCopyFixedCString(&persistentIDBuf, newValue ?? "")
+        }
+    }
+
+    var filePath: String? {
+        get { hasFilePath != 0 ? quantapBridgedFixedCString(filePathBuf) : nil }
+        set {
+            hasFilePath = newValue != nil ? 1 : 0
+            quantapBridgedCopyFixedCString(&filePathBuf, newValue ?? "")
+        }
+    }
+
+    var kind: String? {
+        get { hasKind != 0 ? quantapBridgedFixedCString(kindBuf) : nil }
+        set {
+            hasKind = newValue != nil ? 1 : 0
+            quantapBridgedCopyFixedCString(&kindBuf, newValue ?? "")
+        }
+    }
+
+    init(trackKey: String? = nil, playing: Bool? = nil, album: String? = nil, persistentID: String? = nil) {
+        self.init()
+        playingCode = -1
+        self.trackKey = trackKey
+        self.playing = playing
+        self.album = album
+        self.persistentID = persistentID
     }
 }

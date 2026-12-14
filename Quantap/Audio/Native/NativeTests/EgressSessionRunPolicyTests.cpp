@@ -271,6 +271,23 @@ void testPreferPathWorkerEnablesFTZDAZ() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ftz_daz_enabled(), 0);
     quantap_prefer_path_worker();
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ftz_daz_enabled(), 1);
+    bool workerPinned = true;
+    std::thread worker([&] {
+        quantap_prefer_path_worker();
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_ftz_daz_enabled(), 1);
+        thread_time_constraint_policy_data_t got{};
+        mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+        boolean_t isDefault = FALSE;
+        const kern_return_t status = thread_policy_get(
+            pthread_mach_thread_np(pthread_self()),
+            THREAD_TIME_CONSTRAINT_POLICY,
+            reinterpret_cast<thread_policy_t>(&got),
+            &count,
+            &isDefault);
+        workerPinned = status == KERN_SUCCESS && !isDefault;
+    });
+    worker.join();
+    QUANTAP_NATIVE_EXPECT(!workerPinned);
 }
 
 void testPreferFTZDAZHelperSticks() {

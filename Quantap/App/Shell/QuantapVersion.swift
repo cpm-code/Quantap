@@ -64,21 +64,12 @@ extension QuantapVersion {
         self = version
     }
 
-    private func fillString(_ cap: Int, _ body: (UnsafeMutablePointer<CChar>, Int32) -> Void) -> String {
-        QuantapCString.fill(cap, body)
-    }
-
-    private func fillOptionalString(_ cap: Int, _ body: (UnsafeMutablePointer<CChar>, Int32) -> Void) -> String? {
-        let text = fillString(cap, body)
-        return text.isEmpty ? nil : text
-    }
-
     var built: String? {
-        fillOptionalString(40) { quantap_version_built(self, $0, $1) }
+        QuantapCString.fillNonEmpty(40) { quantap_version_built(self, $0, $1) }
     }
 
     var gitCommit: String? {
-        fillOptionalString(48) { quantap_version_git_commit(self, $0, $1) }
+        QuantapCString.fillNonEmpty(48) { quantap_version_git_commit(self, $0, $1) }
     }
 
     var maturity: QuantapMaturity {
@@ -86,27 +77,27 @@ extension QuantapVersion {
     }
 
     var shortVersion: String {
-        fillString(48) { quantap_version_short(self, $0, $1) }
+        QuantapCString.fill(48) { quantap_version_short(self, $0, $1) }
     }
 
     var buildNumber: String {
-        fillString(24) { quantap_version_build_number(self, $0, $1) }
+        QuantapCString.fill(24) { quantap_version_build_number(self, $0, $1) }
     }
 
     var markedVersion: String {
-        fillString(80) { quantap_version_marked(self, $0, $1) }
+        QuantapCString.fill(80) { quantap_version_marked(self, $0, $1) }
     }
 
     var display: String {
-        fillString(128) { quantap_version_display(self, $0, $1) }
+        QuantapCString.fill(128) { quantap_version_display(self, $0, $1) }
     }
 
     var gitTag: String {
-        fillString(56) { quantap_version_git_tag(self, $0, $1) }
+        QuantapCString.fill(56) { quantap_version_git_tag(self, $0, $1) }
     }
 
     var semver: String {
-        fillString(80) { quantap_version_semver(self, $0, $1) }
+        QuantapCString.fill(80) { quantap_version_semver(self, $0, $1) }
     }
 
     var aboutBuildLine: String {
@@ -189,20 +180,11 @@ extension QuantapVersion {
 
 extension RendererCapabilities {
     static func usbGrid(maxRate: Double, maxDepth: Int) -> RendererCapabilities {
-        var rates = [Double](repeating: 0, count: 16)
-        var depths = [Int32](repeating: 0, count: 8)
-        var modes = [QuantapStreamMode](repeating: QuantapStreamMode(), count: 128)
-        var rateCount: Int32 = 0
-        var depthCount: Int32 = 0
-        var modeCount: Int32 = 0
-        _ = rates.withUnsafeMutableBufferPointer { rateBuf in
-            depths.withUnsafeMutableBufferPointer { depthBuf in
-                modes.withUnsafeMutableBufferPointer { modeBuf in
-                    quantap_renderer_usb_grid(maxRate, pipeInt(maxDepth), rateBuf.baseAddress, Int32(rateBuf.count), &rateCount, depthBuf.baseAddress, Int32(depthBuf.count), &depthCount, modeBuf.baseAddress, Int32(modeBuf.count), &modeCount)
-                }
-            }
-        }
-        return RendererCapabilities(rates: (0..<Int(rateCount)).map { rates[$0] }, bitDepths: (0..<Int(depthCount)).map { Int(depths[$0]) }, channels: 2, modes: (0..<Int(modeCount)).map { StreamFormat.live(sampleRate: modes[$0].sampleRate, bitDepth: Int(modes[$0].bitDepth), channels: Int(modes[$0].channels)) }, userCeiling: true)
+        fromBridged(rateCap: 16, depthCap: 8, modeCap: 128, userCeiling: true) {
+            rPtr, rCap, rCount, dPtr, dCap, dCount, mPtr, mCap, mCount, _, _ in
+            quantap_renderer_usb_grid(maxRate, pipeInt(maxDepth), rPtr, rCap, &rCount, dPtr, dCap, &dCount, mPtr, mCap, &mCount)
+            return true
+        } ?? .unknown
     }
 
     static func endpoint(remote: RendererCapabilities, dac: RendererCapabilities, remoteArmed: Bool) -> RendererCapabilities {

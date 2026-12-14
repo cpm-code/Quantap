@@ -72,7 +72,7 @@ void paintHold(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out
         dspHearingAddChip(out, "no dither");
     } else {
         paintCopy(out->ringBuf, sizeof(out->ringBuf),
-                  "No interpolator ring. Packed bits, no dither.");
+                  "No interpolator ring. Lossless 16/24/32-bit pass-through, no dither.");
         paintCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), "Hold");
         dspHearingAddChip(out, "A/B Hold");
         char lchip[16];
@@ -82,7 +82,7 @@ void paintHold(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out
         dspHearingAddChip(out, "no dither");
     }
     paintCopy(out->extraBuf, sizeof(out->extraBuf),
-              "Press I to hear the interpolator. Mix and Source do not move.");
+              "Switch System B Filter from Hold to restore the interpolator. Mix and Source do not move.");
     out->fillCaptionBuf[0] = '\0';
 }
 
@@ -99,7 +99,7 @@ void paintCompare(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* 
         (void)formatInto(out->headlineBuf, "Filling compare · {}", name);
         (void)formatInto(out->timingBuf, "Second interpolator is filling on its own thread. A is not delayed. Same Source rate, same {:d}× pipe.", L);
         paintCopy(out->ringBuf, sizeof(out->ringBuf),
-                  "Wait for the fill — the radios switch when ready.");
+                  "Wait for the fill — System B switches when ready.");
         paintCopy(out->extraBuf, sizeof(out->extraBuf),
                   "A second interpolator is running. Mix and Source do not move.");
         paintCopy(out->fillCaptionBuf, sizeof(out->fillCaptionBuf),
@@ -123,7 +123,7 @@ void paintCompare(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* 
         (void)formatInto(out->ringBuf, "Compare path is “{}”. Current knobs stay on A.", name);
     }
     paintCopy(out->extraBuf, sizeof(out->extraBuf),
-              "I and P pick interpolator and PEQ. A second interpolator is running. Mix and Source do not move.");
+              "System B menus pick PEQ, Crossfeed, and Filter. A second interpolator is running. Mix and Source do not move.");
     out->fillCaptionBuf[0] = '\0';
     (void)formatInto(out->pipelineFilterBuf, "Compare · {}", name);
     dspHearingAddChip(out, chip);

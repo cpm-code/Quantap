@@ -42,11 +42,9 @@ extension QuantapToneSOSCoeff: @retroactive Equatable {
     }
 
     static func makeAll(band: DSPToneBand, sampleRate: Double) -> [DSPToneSOS] {
-        var coeffs = Array(repeating: QuantapToneSOSCoeff(b0: 0, b1: 0, b2: 0, a1: 0, a2: 0), count: 8)
         let topology: Int32 = band.topology == .analogMatched && band.kind.usesTopology ? 1 : 0
-        let n = coeffs.withUnsafeMutableBufferPointer { buf -> Int32 in
-            guard let base = buf.baseAddress else { return 0 }
-            return quantap_tone_sos_make_all(
+        return QuantapCBuffer.fill(8, default: QuantapToneSOSCoeff(b0: 0, b1: 0, b2: 0, a1: 0, a2: 0)) { base, cap in
+            quantap_tone_sos_make_all(
                 kindCode(band.kind),
                 topology,
                 band.enabled ? 1 : 0,
@@ -56,10 +54,9 @@ extension QuantapToneSOSCoeff: @retroactive Equatable {
                 Int32(band.slope ?? 12),
                 sampleRate,
                 base,
-                Int32(buf.count)
+                cap
             )
         }
-        return n > 0 ? Array(coeffs.prefix(Int(n))) : []
     }
 
     func magnitude(atHz frequency: Double, sampleRate: Double) -> Double {
@@ -161,9 +158,7 @@ struct DSPToneDesign: Sendable {
             &classified
         )
         let bypass = classified.bypass != 0
-        let kindLabel = withUnsafePointer(to: classified.kind) { ptr in
-            String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
-        }
+        let kindLabel = quantapBridgedFixedCString(classified.kind)
         return DSPToneDesign(
             curve: clamped,
             sampleRate: sr,

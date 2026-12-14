@@ -48,6 +48,8 @@ double hostSeconds();
 } // namespace quantapSharedBuffer
 
 struct QuantapSpectrumStore {
+    quantap::support::UnfairLock publishLock;
+    quantapSharedBuffer::FrameSlot staging;
     quantap::support::UnfairLock lock;
     quantapSharedBuffer::FrameSlot slots[quantapSharedBuffer::kFrameSlots];
     int newest = 0;

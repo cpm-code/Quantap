@@ -19,7 +19,9 @@ struct OutputsPanel: View {
         DashboardPanel(.outputs, title: DashboardPanelID.outputs.displayName, systemImage: DashboardSymbol.outputs, defaultExpanded: false) {
             VStack(alignment: .leading, spacing: 8) {
                 OutputModePicker(session: session)
-                remoteRenderersSection
+                if lan.outputMode == .remoteRenderer {
+                    remoteRenderersSection
+                }
                 if session.showsDAC {
                     localDACRow
                 }
@@ -322,7 +324,7 @@ struct OutputsPanel: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(session.devices.usbChainWarning)
+                    .infoHover(session.devices.usbChainWarning, title: "USB")
             }
         }
     }

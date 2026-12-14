@@ -28,7 +28,7 @@ extension TrackInsightView {
             }
             .buttonStyle(.plain)
             .font(.caption2)
-            .foregroundStyle(.quaternary)
+            .foregroundStyle(.tertiary)
             .infoHover(MusicInsightFeedback.rightHelp, title: MusicInsightFeedback.rightLabel)
         }
         .accessibilityElement(children: .contain)
@@ -53,21 +53,13 @@ extension TrackInsightView {
     @ViewBuilder
     func proseBody(_ text: String) -> some View {
         let blocks = MusicInsightProseChrome.blocks(from: text)
-        let body = VStack(alignment: .leading, spacing: MusicInsightProseChrome.blockSpacing) {
+        VStack(alignment: .leading, spacing: MusicInsightProseChrome.blockSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 proseBlock(block)
             }
         }
         .trackInsightTextSelection()
         .frame(maxWidth: .infinity, alignment: .leading)
-        if MusicInsightBackgroundChrome.needsProseScroll(text) {
-            ScrollView {
-                body
-            }
-            .frame(maxHeight: MusicInsightBackgroundChrome.proseScrollMaxHeight)
-        } else {
-            body
-        }
     }
 
     @ViewBuilder

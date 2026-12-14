@@ -1,0 +1,131 @@
+import AppKit
+@testable import Quantap
+import SwiftUI
+import Testing
+
+@Suite(.serialized)
+@MainActor
+struct DashboardHostedUISmokeTests {
+    private func withHostedView<V: View>(
+        _ view: V,
+        size: CGSize,
+        _ verify: (NSHostingView<V>) throws -> Void
+    ) throws {
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.bounds.width > 0 && host.bounds.height > 0)
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+        }
+        try verify(host)
+    }
+
+    private func collectSubviews(of view: NSView) -> [NSView] {
+        var result: [NSView] = [view]
+        var index = 0
+        while index < result.count {
+            result.append(contentsOf: result[index].subviews)
+            index += 1
+        }
+        return result
+    }
+
+    @Test func dashboardRendersAcrossPreviewLayoutsAndSizes() throws {
+        for layout in [StreamSession.PreviewLayout.idle, .streaming] {
+            for size in [CGSize(width: 800, height: 600), CGSize(width: 1_280, height: 860)] {
+                let session = StreamSession(preview: layout)
+                try withHostedView(DashboardView(session: session), size: size) { host in
+                    #expect(!collectSubviews(of: host).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func hostedBitmapData<V: View>(_ view: V, size: CGSize) throws -> Data {
+        var pngData: Data?
+        try withHostedView(view, size: size) { host in
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            pngData = rep.representation(using: .png, properties: [:])
+        }
+        return try #require(pngData)
+    }
+
+    @Test func dashboardHeaderListenButtonReflectsSessionState() throws {
+        let headerSize = CGSize(width: 1_100, height: 80)
+
+        let idleReady = StreamSession(preview: .idle)
+        #expect(idleReady.output.canStartTap)
+        #expect(ListenButtonTitle.title(streaming: idleReady.isStreaming) == "Start")
+        let readyPixels = try hostedBitmapData(DashboardHeader(session: idleReady), size: headerSize)
+
+        let idleNoOutput = StreamSession(preview: .idle)
+        idleNoOutput.devices.selectedMonitorID = 0
+        #expect(!idleNoOutput.output.canStartTap)
+        #expect(ListenButtonTitle.title(streaming: idleNoOutput.isStreaming) == "Start")
+        let disabledPixels = try hostedBitmapData(DashboardHeader(session: idleNoOutput), size: headerSize)
+        #expect(readyPixels != disabledPixels)
+
+        let streaming = StreamSession(preview: .streaming)
+        #expect(streaming.isStreaming)
+        #expect(ListenButtonTitle.title(streaming: streaming.isStreaming) == "Stop")
+        let streamingPixels = try hostedBitmapData(DashboardHeader(session: streaming), size: headerSize)
+        #expect(streamingPixels != readyPixels)
+    }
+
+    @Test func dspSetupAndToneViewsRenderWithPsychoacousticAndAB() throws {
+        let offSession = StreamSession(preview: .idle)
+        offSession.dsp.isUpsamplingEnabled = false
+        try withHostedView(DSPSetupView(session: offSession), size: CGSize(width: 780, height: 420)) { host in
+            #expect(!collectSubviews(of: host).isEmpty)
+        }
+        try withHostedView(DSPToneSetupView(session: offSession), size: CGSize(width: 780, height: 420)) { host in
+            #expect(!collectSubviews(of: host).isEmpty)
+        }
+
+        let onSession = StreamSession(preview: .streaming)
+        onSession.dsp.isUpsamplingEnabled = true
+        onSession.dsp.dspDither = .psychoacoustic
+        onSession.dspAB.abArmed = true
+        onSession.dspAB.dspABInterpSlot = .bypass
+        try withHostedView(DSPSetupView(session: onSession), size: CGSize(width: 780, height: 520)) { host in
+            #expect(!collectSubviews(of: host).isEmpty)
+        }
+        try withHostedView(DSPToneSetupView(session: onSession), size: CGSize(width: 780, height: 520)) { host in
+            #expect(!collectSubviews(of: host).isEmpty)
+        }
+    }
+
+    @Test func diagnosticsPanelRendersAcrossStates() throws {
+        for layout in [StreamSession.PreviewLayout.idle, .streaming] {
+            let session = StreamSession(preview: layout)
+            try withHostedView(DiagnosticsPanel(session: session), size: CGSize(width: 780, height: 520)) { host in
+                #expect(!collectSubviews(of: host).isEmpty)
+            }
+        }
+    }
+
+    @Test func setupViewRendersAllTabs() throws {
+        for tab in SetupSettingsTab.allCases {
+            for size in [CGSize(width: 520, height: 520), CGSize(width: 720, height: 680)] {
+                let session = StreamSession(preview: .idle)
+                try withHostedView(SetupView(session: session, initialTab: tab), size: size) { host in
+                    #expect(!collectSubviews(of: host).isEmpty)
+                }
+            }
+        }
+    }
+}

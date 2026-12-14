@@ -122,7 +122,7 @@ final class SessionMusicController {
     }
 
     func applyDIDLFromKnownTrack(http: PCMHTTPServer) {
-        if let track {
+        if let track, !track.name.isEmpty || !track.artist.isEmpty {
             http.didlTitle = track.name
             http.didlArtist = track.artist
             return
@@ -161,13 +161,12 @@ final class SessionMusicController {
             return
         }
         heldPlayerInfo = nil
-        if let updated = NowPlayingTrack.updating(from: info, previous: track) {
-            track = updated
-        }
+        let trackKey = info.trackKey
+        let persistentChanged = info.persistentID.map { !$0.isEmpty && track != nil && $0 != track?.persistentID } ?? false
+        let newTrack = (trackKey != nil && trackKey != lastTrackKey) || persistentChanged
+        track = NowPlayingTrack.updating(from: info, previous: newTrack ? nil : track)
         let fileHz = TrackRateRace.musicFileSeedHz(track: track)
         let hasFile = fileHz != nil
-        let trackKey = info.trackKey
-        let newTrack = trackKey != nil && trackKey != lastTrackKey
         let identity = TrackRateIdentity.make(persistentID: info.persistentID, trackKey: trackKey)
         if newTrack || identity != session.gridHunt.trackIdentity {
             session.gridHunt.applyHuntTrackIdentity(identity, album: info.album)
@@ -185,10 +184,7 @@ final class SessionMusicController {
             isPlaying: session.gridHuntState == .playing,
             isNewTrack: newTrack
         ) {
-            let lockedHz = session.gridLockedHz
-            DispatchQueue.global(qos: .utility).async {
-                _ = TrackRateStore.shared.remember(identity, rateHz: lockedHz)
-            }
+            TrackRateStore.shared.rememberAsyncIfChanged(identity, rateHz: session.gridLockedHz)
         }
         let title = trackKey.flatMap { StreamSession.displayTrackKey($0) }
         let titleChanged = title.map { $0 != musicTrackTitle } ?? false

@@ -84,6 +84,9 @@ int executeGatherHop(
     if (hop->job == quantapSpectrumGatherJobDSP && hop->passbandStride > 1) {
         return executePipeWithPassband(ctx, hop, overlayMode, now, kTrioDSPPipe, kTrioDSP);
     }
+    if (hop->job == quantapSpectrumGatherJobCompare && hop->passbandStride > 1) {
+        return executePipeWithPassband(ctx, hop, overlayMode, now, kTrioDSPBPipe, kTrioDSPB);
+    }
     const AnalyserMode* mode =
         hop->job == quantapSpectrumGatherJobTap || hop->job == quantapSpectrumGatherJobTone ? tapMode : overlayMode;
     SpectrumPumpTrioState* trio = trioForJob(ctx, hop->job);

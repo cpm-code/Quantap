@@ -9,15 +9,27 @@
 extern "C" void quantap_dsp_make_kaiser_sinc(double* taps, long count, long multiplier, double cutoff);
 
 TruePeakLimiter::TruePeakLimiter() {
-    for (int k = 0; k < kMaxStages; ++k) {
-        mKernel[k].assign(static_cast<size_t>(kStageTaps[k]), 0.0);
-        makeHalfband(mKernel[k].data(), kStageTaps[k]);
-        // Polyphase branch: even-indexed taps only (zeros/stuffed zeros skipped).
-        const int g = polyTaps(kStageTaps[k]);
-        mPoly[k].assign(static_cast<size_t>(g), 0.0);
-        for (int j = 0; j < g; ++j) {
-            mPoly[k][static_cast<size_t>(j)] = mKernel[k][static_cast<size_t>(2 * j)];
+    struct SharedHalfbandTables {
+        std::vector<double> kernel[kMaxStages];
+        std::vector<double> poly[kMaxStages];
+    };
+    static const SharedHalfbandTables tables = [] {
+        SharedHalfbandTables t;
+        for (int k = 0; k < kMaxStages; ++k) {
+            const int taps = kStageTaps[k];
+            t.kernel[k].assign(static_cast<size_t>(taps), 0.0);
+            makeHalfband(t.kernel[k].data(), taps);
+            const int g = polyTaps(taps);
+            t.poly[k].assign(static_cast<size_t>(g), 0.0);
+            for (int j = 0; j < g; ++j) {
+                t.poly[k][static_cast<size_t>(j)] = t.kernel[k][static_cast<size_t>(2 * j)];
+            }
         }
+        return t;
+    }();
+    for (int k = 0; k < kMaxStages; ++k) {
+        mKernel[k] = tables.kernel[k];
+        mPoly[k] = tables.poly[k];
     }
     mOvershoot = sharedOvershoot();
     setCeilingDb(kDefaultCeilingDb);
@@ -265,8 +277,9 @@ void TruePeakLimiter::resetEnvelope() {
     mG = 1.0;
     mDequeHead = 0;
     mDequeCount = 0;
-    // Grow rings if rate hop exceeds prepared box; size must stay >= mBox.
-    const int box = std::max(mBox, 1);
+    // Cap to preallocated capacity when prepared so RT rate changes never allocate.
+    const int cap = static_cast<int>(mBoxRing[0].size());
+    const int box = (mPrepared && cap > 0) ? std::min(std::max(mBox, 1), cap) : std::max(mBox, 1);
     const size_t need = static_cast<size_t>(box);
     for (int j = 0; j < kBoxes; ++j) {
         if (mBoxRing[j].size() < need) {

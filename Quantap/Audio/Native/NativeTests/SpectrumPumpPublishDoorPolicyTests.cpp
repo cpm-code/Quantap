@@ -306,6 +306,62 @@ void testRecordingFloorRingWraparoundAndGatherResetPreservesCapacity() {
     quantap_spectrum_pump_context_destroy(ctx);
 }
 
+void testComparePipePassbandStridesAndFallbacks() {
+    QuantapSpectrumPumpContext* ctx = quantap_spectrum_pump_context_create();
+    QUANTAP_NATIVE_EXPECT(ctx != nullptr);
+    if (ctx == nullptr) {
+        return;
+    }
+    SpectrumPumpGatherState* gather = SpectrumPumpExecute::gatherAt(ctx);
+    SpectrumPumpExecuteState* exec = SpectrumPumpExecute::executeAt(ctx);
+    QUANTAP_NATIVE_EXPECT(gather != nullptr && exec != nullptr);
+    if (gather == nullptr || exec == nullptr) {
+        quantap_spectrum_pump_context_destroy(ctx);
+        return;
+    }
+    const int frames = 1024;
+    float* pcm = gather->scratch[0].data();
+    for (int i = 0; i < frames * 2; ++i) {
+        pcm[i] = 0.2f * std::sin(0.05f * static_cast<float>(i));
+    }
+
+    for (int stride : {1, 2, 4, 8}) {
+        quantap_spectrum_pump_context_utility_reset(ctx);
+        QuantapSpectrumGatherHop hop{};
+        hop.job = quantapSpectrumGatherJobCompare;
+        hop.scratchID = 0;
+        hop.frames = frames;
+        hop.sampleRate = kPCMRate48000 * static_cast<double>(stride);
+        hop.work = quantapSpectrumGatherPushFFTOnly;
+        hop.fftSize = 512;
+        hop.passbandStride = stride;
+        hop.passbandRate = kPCMRate48000;
+        hop.passbandFFT = 256;
+        (void)SpectrumPumpExecute::executeGatherHop(ctx, &hop, 10.0);
+        auto* pipe = SpectrumPumpExecute::trioAt(ctx, SpectrumPumpExecute::kTrioDSPBPipe);
+        auto* band = SpectrumPumpExecute::trioAt(ctx, SpectrumPumpExecute::kTrioDSPB);
+        QUANTAP_NATIVE_EXPECT(pipe != nullptr && band != nullptr);
+    }
+
+    // Fallback when passbandRate == 0 or passbandFFT == 0 clears pipe->hasFFT.
+    QuantapSpectrumGatherHop fallbackHop{};
+    fallbackHop.job = quantapSpectrumGatherJobCompare;
+    fallbackHop.scratchID = 0;
+    fallbackHop.frames = frames;
+    fallbackHop.sampleRate = kPCMRate96000;
+    fallbackHop.work = quantapSpectrumGatherPushFFTOnly;
+    fallbackHop.fftSize = 512;
+    fallbackHop.passbandStride = 2;
+    fallbackHop.passbandRate = 0.0;
+    fallbackHop.passbandFFT = 0;
+    (void)SpectrumPumpExecute::executeGatherHop(ctx, &fallbackHop, 11.0);
+    auto* pipe = SpectrumPumpExecute::trioAt(ctx, SpectrumPumpExecute::kTrioDSPBPipe);
+    if (pipe != nullptr) {
+        QUANTAP_NATIVE_EXPECT_EQ(pipe->hasFFT, 0);
+    }
+    quantap_spectrum_pump_context_destroy(ctx);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(SpectrumPumpPublishDoorPolicyTests) {
@@ -318,4 +374,5 @@ QUANTAP_NATIVE_BELT_VOID(SpectrumPumpPublishDoorPolicyTests) {
     testClearThenPublishStillCoherent();
     testTickSourceToSinkNullGuardsAndSingleHopPublish();
     testRecordingFloorRingWraparoundAndGatherResetPreservesCapacity();
+    testComparePipePassbandStridesAndFallbacks();
 }

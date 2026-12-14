@@ -227,51 +227,6 @@ struct DashboardStabilityTests {
 
 @MainActor
 extension DashboardStabilityTests {
-    @Test func settingsManagerChromeLiveLinesAndGates() {
-        #expect(SettingsManagerChrome.title == "Settings")
-        #expect(!(SettingsManagerChrome.overview.isEmpty))
-        #expect(SettingsManagerChrome.overview.contains("System Audio"))
-        #expect(SettingsManagerChrome.overview.contains("track sample-rate history"))
-        #expect(SettingsManagerChrome.overview.contains("Toggle track sample-rate history"))
-        #expect(!(SettingsManagerChrome.overview.contains("TAP")))
-        let facts = SettingsLiveFacts(
-            musicLabel: "96 kHz / 24-bit",
-            tapLabel: nil,
-            wireLabel: "Auto",
-            handoffLabel: "32",
-            always24: true,
-            always32: false,
-            useTrackSampleRateHistory: true,
-            dspEnabled: true,
-            dspMultiplierLabel: "Auto",
-            volumeModeLabel: "Software",
-            volumePercent: 80,
-            dacName: "—",
-            dacUID: "uid-1",
-            outputModeLabel: "Remote renderer",
-            remoteProfileKey: nil,
-            hasTrackIdentity: false
-        )
-        let lines = SettingsManagerChrome.liveLines(facts)
-        #expect(lines.first == "Output  Remote renderer")
-        #expect(lines.contains("Music  96 kHz / 24-bit"))
-        #expect(lines.contains("Source  —"))
-        #expect(lines.contains("Track-rate history  On"))
-        #expect(!(lines.contains(where: { $0.hasPrefix("TAP  ") })))
-        #expect(lines.contains("DSP  On · Auto"))
-        #expect(lines.contains("DAC  —"))
-        #expect(SettingsManagerChrome.canForgetCurrentDAC(facts))
-        #expect(!(SettingsManagerChrome.canForgetCurrentRemote(facts)))
-        #expect(!(SettingsManagerChrome.canForgetCurrentTrackRate(facts)))
-        #expect(SettingsManagerChrome.overview.contains("forget this track's sample rate"))
-        var withTrack = facts
-        withTrack.hasTrackIdentity = true
-        #expect(SettingsManagerChrome.canForgetCurrentTrackRate(withTrack))
-        var historyOff = facts
-        historyOff.useTrackSampleRateHistory = false
-        #expect(SettingsManagerChrome.liveLines(historyOff).contains("Track-rate history  Off"))
-    }
-
     @Test func firstRunStepAndStateAreExhaustive() {
         #expect(FirstRunStep.allCases == [
             .loopbackDriver,

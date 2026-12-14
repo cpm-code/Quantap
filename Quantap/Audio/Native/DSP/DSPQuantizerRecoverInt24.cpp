@@ -75,6 +75,41 @@ void quantap_dsp_pack_hold(
     }
 }
 
+void quantap_dsp_pack_hold_words(
+    const int32_t* interleavedWords,
+    int tapFrames,
+    int multiplier,
+    int outputBits,
+    uint8_t* dest,
+    float* peakL,
+    float* peakR) {
+    if (peakL) *peakL = 0;
+    if (peakR) *peakR = 0;
+    if (interleavedWords == nullptr || dest == nullptr || tapFrames <= 0) {
+        return;
+    }
+    const int copies = multiplier > 0 ? multiplier : 1;
+    const bool wide = outputBits >= 32;
+    float pL = 0;
+    float pR = 0;
+    uint8_t* p = dest;
+    for (int i = 0; i < tapFrames; ++i) {
+        const int32_t wordL = interleavedWords[i * 2];
+        const int32_t wordR = interleavedWords[i * 2 + 1];
+        const float fL = static_cast<float>(static_cast<double>(wordL) * quantap::pcm::kInt32UnitF);
+        const float fR = static_cast<float>(static_cast<double>(wordR) * quantap::pcm::kInt32UnitF);
+        pL = foldPeak(pL, fL);
+        pR = foldPeak(pR, fR);
+        if (wide) {
+            packHoldWideCopies(wordL, wordR, copies, p);
+        } else {
+            packHoldInt24Copies(wordL >> 8, wordR >> 8, copies, p);
+        }
+    }
+    if (peakL) *peakL = pL;
+    if (peakR) *peakR = pR;
+}
+
 float quantap_dsp_packed_max_abs_delta(
     const uint8_t* a,
     const uint8_t* b,
@@ -240,7 +275,9 @@ void packStereoQuantized(
             }
             return;
         }
-        if (state->mode == quantapDitherModeHPTPDFShaped) {
+        if (state->mode == quantapDitherModeHPTPDFShaped ||
+            (state->mode == quantapDitherModePsychoacoustic &&
+             (state->outputBits > 16 || state->sampleRate > 50000.0))) {
             uint32_t rng = state->ditherState;
             double prevL = state->prevRandL;
             double prevR = state->prevRandR;

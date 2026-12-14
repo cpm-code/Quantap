@@ -31,7 +31,7 @@ enum SourceIoprocRow {
         expectedHz: Double,
         lost: Int32
     ) -> String {
-        CaptureChromePaint.cString(cap: 64) { buf, cap in
+        QuantapCString.fill(64) { buf, cap in
             _ = quantap_source_ioproc_row_paint(taken, used, budget, measuredHz, expectedHz, lost, buf, cap)
         }
     }
@@ -148,10 +148,6 @@ struct CaptureChrome: Equatable, Sendable {
         slidingOn
     }
 
-    var isSlidingOnGrid: Bool {
-        Self.isSlidingOnGrid(slidingOn: slidingOn)
-    }
-
     static func stateKind(_ state: CaptureState) -> StateKind {
         switch state {
         case .idle: .idle
@@ -233,12 +229,6 @@ private func policyCodeTrapUnknown<T>(_ type: T.Type, value: T) -> Int32 {
     QuantapLog.mixClock(.general, "unknown policy case for \(type): \(value)", component: .settings)
     return 0
     #endif
-}
-
-enum CaptureChromePaint {
-    static func cString(cap: Int, body: (UnsafeMutablePointer<CChar>, Int32) -> Void) -> String {
-        QuantapCString.fill(cap, body)
-    }
 }
 
 enum CaptureState: Equatable {

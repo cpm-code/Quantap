@@ -63,7 +63,11 @@ QuantapDSPBlock* quantap_dsp_block_create(
         quantap_dsp_true_peak_limiter_state_set_ceiling_db((QuantapDSPTruePeakLimiterState*)limiter, ceilingDb);
         quantap_dsp_true_peak_limiter_state_set_enabled((QuantapDSPTruePeakLimiterState*)limiter, b->truePeak);
     }
-    if (quantizer != nullptr) quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)quantizer, ditherMode);
+    if (quantizer != nullptr) {
+        quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)quantizer, ditherMode);
+        quantap_dsp_quantizer_state_set_format(
+            (QuantapDSPQuantizerState*)quantizer, b->outputBits, b->sampleRate * std::max(b->multiplier, 1));
+    }
     if (tone != nullptr) toneEQAdoptBlockFrames(tone, b->blockFrames);
     quantap_crossfeed_prepare(&b->xfeed, b->sampleRate);
     dspOneXAllocate(b.get());
@@ -126,7 +130,13 @@ void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xo
 }
 
 void quantap_dsp_block_set_bits(QuantapDSPBlock* b, int outputBits) {
-    if (b) b->outputBits = outputBits;
+    if (b) {
+        b->outputBits = outputBits;
+        if (b->quantizer != nullptr) {
+            quantap_dsp_quantizer_state_set_format(
+                (QuantapDSPQuantizerState*)b->quantizer, outputBits, b->sampleRate * std::max(b->multiplier, 1));
+        }
+    }
 }
 void quantap_dsp_block_set_container(QuantapDSPBlock* b, int containerBits) {
     if (b) b->containerBits = containerBits;
@@ -244,6 +254,7 @@ static void processPlanar(
         dspOneXLimitAndPack(b, packed, nanos, peakL, peakR, t0);
         return;
     }
+    b->oneXTransparent = 0;
     if (b->truePeak && b->limiter) {
         quantap_dsp_true_peak_limiter_state_process_planar((QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
     }

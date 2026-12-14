@@ -85,7 +85,7 @@ struct QuantapSpectrumPumpContext {
     std::vector<float> rawComb;
     std::unique_ptr<SpectrumPumpGatherState> gather;
     std::unique_ptr<SpectrumPumpExecuteState> execute;
-    SpectrumPumpTrioState trios[9];
+    SpectrumPumpTrioState trios[10];
     uint64_t hopSeq = 0;
 };
 
@@ -118,7 +118,7 @@ void hzAlignLane(
     const SpectrumPumpLaneScratch* src,
     const SpectrumPumpLaneScratch* ref,
     SpectrumPumpLaneScratch* out);
-int ratesMatch(double a, double b);
+using quantap::policy::ratesMatch;
 int resolveDeltaKind(int dspLive, int deltaA, int deltaB);
 void genericDeltaLane(
     int deltaA,

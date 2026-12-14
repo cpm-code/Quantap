@@ -222,7 +222,7 @@ enum DSPKernelGuidePages {
         .controlDither: DSPKernelGuidePage(
             title: "Dither",
             familyLabel: "Last stage · not a control",
-            what: "Last stage after the interpolator. DSP on: 64-bit convolution quantized to 24- or 32-bit (endpoint 24|32) with high-pass triangular dither plus 1st-order noise shaping (TPDF as Lipshitz / Vanderkooy / Wannamaker concept). DSP off: packed bits, no dither.",
+            what: "Last stage after the interpolator. DSP on: 64-bit convolution quantized to 24- or 32-bit (endpoint 24|32) with high-pass triangular dither (HP-TPDF at 2×; plus 1st-order noise shaping at 4×/8×, or optional psychoacoustic shaping at 16-bit 44.1/48 kHz). DSP off: packed bits, no dither.",
             delay: "N/A.",
             delayVsMusic: "N/A.",
             preRing: "N/A.",

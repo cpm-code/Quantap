@@ -17,16 +17,21 @@ extension SessionOutputController {
             ? "HTTP body WAV — header then PCM (Signature Rendu SE). Local and remote renderers share this GET."
             : "HTTP body raw PCM — no header. Local and remote renderers share this GET.")
         session.lan.streamURL = session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL
+        scheduleArmRendererURI()
+    }
+
+    private func scheduleArmRendererURI() {
         guard !session.isPreview, session.usesHTTPOut else { return }
         let task = Task { [weak session, weak self] in
             guard let session, let self else { return }
             do {
                 try await armRendererURI(play: session.isStreaming)
             } catch {
+                guard !Task.isCancelled else { return }
                 session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
             }
         }
-        session.teardownBag.storeTask(task, forKey: "armRendererURI")
+        session.teardownBag.replaceTask(task, forKey: "armRendererURI")
     }
 
     func setHTTPWAVUnknownLength(_ on: Bool) {
@@ -42,16 +47,7 @@ extension SessionOutputController {
             ? "WAV header unknown length (0xFFFFFFFF) — workaround if the renderer stops at ~2 GiB. Same GET, new header."
             : "WAV header advertises ~2 GiB (Signature Rendu SE default).")
         session.lan.streamURL = session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL
-        guard !session.isPreview, session.usesHTTPOut else { return }
-        let task = Task { [weak session, weak self] in
-            guard let session, let self else { return }
-            do {
-                try await armRendererURI(play: session.isStreaming)
-            } catch {
-                session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
-            }
-        }
-        session.teardownBag.storeTask(task, forKey: "armRendererURI")
+        scheduleArmRendererURI()
     }
 }
 
@@ -163,7 +159,7 @@ extension SessionOutputController {
             }
             session.applyRememberedMusicChain()
         }
-        session.teardownBag.storeTask(task, forKey: "armTap")
+        session.teardownBag.replaceTask(task, forKey: "armTap")
     }
 
     func restoreRoutingOnQuit() {

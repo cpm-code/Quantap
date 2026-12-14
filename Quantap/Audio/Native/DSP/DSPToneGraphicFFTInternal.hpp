@@ -142,30 +142,33 @@ struct QuantapDSPToneGraphicFFT {
         const size_t bytes = sizeof(double);
         if (partitioned) {
             DSPDoubleSplitComplex s{lane.specRe.data(), lane.specIm.data()};
-            if (lane.partFill == 0 && count == block) {
-                std::memcpy(lane.padded.data(), x, static_cast<size_t>(block) * bytes);
-                vDSP_vclrD(lane.padded.data() + block, 1, static_cast<vDSP_Length>(block));
+            if (lane.partFill == 0 && count == block && (block & 1) == 0) {
+                const int halfBlock = block / 2;
                 const int nextHead = (lane.fdlHead + 1) % numParts;
                 const size_t fOff = static_cast<size_t>(nextHead) * static_cast<size_t>(half);
                 DSPDoubleSplitComplex fdlSlot{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
                 vDSP_ctozD(
-                    reinterpret_cast<const DSPDoubleComplex*>(lane.padded.data()),
+                    reinterpret_cast<const DSPDoubleComplex*>(x),
                     2,
                     &fdlSlot,
                     1,
-                    static_cast<vDSP_Length>(half));
+                    static_cast<vDSP_Length>(halfBlock));
+                std::memset(fdlSlot.realp + halfBlock, 0, static_cast<size_t>(half - halfBlock) * bytes);
+                std::memset(fdlSlot.imagp + halfBlock, 0, static_cast<size_t>(half - halfBlock) * bytes);
                 vDSP_fft_zripD(lane.setup, &fdlSlot, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
                 accumulateParts(lane, fdlSlot, lane.fdlHead, s);
                 lane.fdlHead = nextHead;
                 vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
-                vDSP_ztocD(
-                    &s,
-                    1,
-                    reinterpret_cast<DSPDoubleComplex*>(lane.padded.data()),
-                    2,
-                    static_cast<vDSP_Length>(half));
-                vDSP_vaddD(lane.padded.data(), 1, tail, 1, x, 1, static_cast<vDSP_Length>(block));
-                std::memcpy(tail, lane.padded.data() + block, static_cast<size_t>(block) * bytes);
+                for (int k = 0; k < halfBlock; ++k) {
+                    const int j = k * 2;
+                    x[j] = s.realp[k] + tail[j];
+                    x[j + 1] = s.imagp[k] + tail[j + 1];
+                }
+                for (int k = 0; k < halfBlock; ++k) {
+                    const int j = k * 2;
+                    tail[j] = s.realp[halfBlock + k];
+                    tail[j + 1] = s.imagp[halfBlock + k];
+                }
                 return;
             }
             int done = 0;

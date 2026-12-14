@@ -76,7 +76,7 @@ struct MusicCardChromeTests {
         #expect(MusicCardSettingsChrome.help(conflicts: [], controlsVerified: false) == MusicCardSettingsChrome.unverifiedHelp)
         #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff]) == losslessOff.logLine)
         #expect(MusicCardSettingsChrome.help(conflicts: [losslessOff, atmosOn]) == "\(losslessOff.logLine)\n\(atmosOn.logLine)")
-        for kind in (0...5).compactMap({ MusicPlaybackConflictKind(rawValue: $0) }) {
+        for kind in MusicPlaybackConflictKind.allCases {
             let conflict = MusicPlaybackConflict(
                 kind: kind,
                 found: "x",

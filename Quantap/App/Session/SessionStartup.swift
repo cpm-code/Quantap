@@ -12,6 +12,7 @@ extension StreamSession {
     }
 
     func completeHostedStartup() {
+        telemetry.tapProbeLogPath = TapProbeLog.shared.fileURL.path
         _ = TrackRateStore.shared.warmOpen()
         lan.wireDiscovery(session: self)
         lan.mergeRenderers([])
@@ -55,13 +56,6 @@ extension StreamSession {
             log(.error, "Local renderer failed to listen: \(error.localizedDescription)")
         }
         lan.ssdp.start()
-        Task { @MainActor in
-            if let device = await self.localRenderer.waitUntilListening() {
-                self.lan.ssdp.setRenderer(location: self.localRenderer.lanLocation)
-                self.lan.mergeRenderers(self.lan.browser.renderers)
-                self.log(.info, "Local renderer at \(device.location.absoluteString)")
-            }
-        }
         volume.restoreStartupSettings()
         volume.refreshHardwareVolumeSupport()
         volume.applyOutputVolume()

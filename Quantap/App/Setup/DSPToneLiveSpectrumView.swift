@@ -230,27 +230,43 @@ enum DSPToneLiveSpectrumClock {
         },
         isViewActive: \.shouldPaint,
         computePaused: { appHidden, allowsPaint, anyVisible in
-            appHidden || !allowsPaint || !anyVisible
+            if LiveMeterClock.hasViews {
+                return true
+            }
+            return appHidden || !allowsPaint || !anyVisible
         },
         onPauseChanged: { wasPaused, paused, views in
             guard SpectrumPlotPaint.shouldRedrawOnUnpause(wasPaused: wasPaused, paused: paused) else { return }
             for view in views where view.shouldPaint {
-                view.applyFrame(view.store?.snapshot() ?? .silent, force: true)
+                view.refreshFromStore(force: true)
             }
         },
         onTick: { _, targetHostSeconds, views in
-            var syncedStore = false
-            for view in views where view.shouldPaint {
-                if !syncedStore, let store = view.store {
-                    syncedStore = true
-                    _ = store.presentTick(targetHostSeconds: targetHostSeconds)
-                }
-                if let store = view.store, store.publishedHopSeq() != view.lastRenderedHopSeq {
-                    view.applyFrame(store.snapshot())
-                }
-            }
+            paint(views, targetHostSeconds: targetHostSeconds)
         }
     )
+
+    private static func paint(
+        _ views: [DSPToneLiveSpectrumNSView],
+        targetHostSeconds: CFTimeInterval,
+        syncedHop: UInt64? = nil
+    ) {
+        var syncedStore = syncedHop != nil
+        for view in views where view.shouldPaint {
+            if !syncedStore, let store = view.store {
+                syncedStore = true
+                _ = store.presentTick(targetHostSeconds: targetHostSeconds)
+            }
+            view.refreshFromStore()
+        }
+    }
+
+    static func presentAlongsideMeters(targetHostSeconds: CFTimeInterval, syncedHop: UInt64? = nil) {
+        guard clock.count > 0 else { return }
+        clock.withLiveViews { views in
+            paint(views, targetHostSeconds: targetHostSeconds, syncedHop: syncedHop)
+        }
+    }
 
     static func add(_ view: DSPToneLiveSpectrumNSView) {
         clock.add(view)
@@ -279,7 +295,7 @@ final class DSPToneLiveSpectrumNSView: NSView {
             guard active != oldValue else { return }
             DSPToneLiveSpectrumClock.updateRunning()
             if active {
-                applyFrame(store?.snapshot() ?? .silent, force: true)
+                refreshFromStore(force: true)
             }
         }
     }
@@ -365,19 +381,32 @@ final class DSPToneLiveSpectrumNSView: NSView {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        cachedColorAlpha = -1
+        needsDisplay = true
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
             DSPToneLiveSpectrumClock.add(self)
-            applyFrame(store?.snapshot() ?? .silent, force: true)
+            refreshFromStore(force: true)
         }
     }
 
-    func applyFrame(_ frame: SpectrumFrame, force: Bool = false) {
-        guard force || frame.hopSeq != lastHopSeq else { return }
-        lastHopSeq = frame.hopSeq
-        cachedFrame = frame
-        needsDisplay = true
+    func refreshFromStore(force: Bool = false) {
+        if let store {
+            let seq = store.publishedHopSeq()
+            guard force || seq != lastHopSeq else { return }
+            store.refreshSnapshot(&cachedFrame, laneMask: SpectrumStore.toneLiveLaneMask)
+            lastHopSeq = cachedFrame.hopSeq
+            needsDisplay = true
+        } else if force {
+            lastHopSeq = 0
+            cachedFrame = .silent
+            needsDisplay = true
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

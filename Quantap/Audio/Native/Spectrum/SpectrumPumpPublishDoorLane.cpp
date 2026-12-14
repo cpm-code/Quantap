@@ -14,10 +14,6 @@ namespace SpectrumPumpPublish {
 
 constexpr double kDeltaClipDb = 48.0;
 
-int ratesMatch(double a, double b) {
-    return quantap_hal_rate_matches(a, b);
-}
-
 void clearLane(SpectrumPumpLaneScratch* lane) {
     lane->db.clear();
     lane->dbSecondary.clear();

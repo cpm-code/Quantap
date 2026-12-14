@@ -10,7 +10,7 @@ struct DSPKernelGoldenTests {
         #expect(DSPPassband.default == .brickWall)
         #expect(DSPPassband.allCases.count == 4)
         #expect(DSPDither.default == .hpTPDFShaped)
-        #expect(DSPDither.allCases.count == 5)
+        #expect(DSPDither.allCases.count == 6)
         #expect(DSPLimitCeiling.default == .standard)
         #expect(DSPLimitCeiling.allCases.map(\.db) == [-0.05, -0.1, -0.3])
         #expect(DSPLimitCeiling.clamped(nil) == .standard)

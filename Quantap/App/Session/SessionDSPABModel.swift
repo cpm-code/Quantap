@@ -121,9 +121,6 @@ final class SessionDSPABModel {
     var dspABCompareReady = false
     var dspABCompareDesigning = false
     var dspABPipeCompare = false
-    var dspABCompareDelta: Float = 0
-    var dspABFIRHoldDelta: Float = 0
-    var dspABFIRTapDelta: Float = 0
     var dspABPipeHold = false
 
     var abxBlindActive: Bool {
@@ -133,15 +130,6 @@ final class SessionDSPABModel {
     var abEffectiveListenIsB: Bool {
         guard abArmed else { return false }
         return abMode == .abx ? abx.effectiveListenIsB(for: abListen) : (abListen == .b)
-    }
-
-    var compareTarget: DSPABCompareTarget {
-        DSPABCompare.target(
-            interp: dspABInterpSlot,
-            peq: dspABPEQSlot,
-            interpID: dspABInterpPresetID,
-            peqID: dspABPEQPresetID
-        )
     }
 
     func effectiveOutput(toneShaping: Bool) -> Int32 {
@@ -167,14 +155,6 @@ final class SessionDSPABModel {
             live: secondInterpolatorLive(toneShaping: toneShaping, running: running)
         )
     }
-
-    func slot(_ bank: DSPABBank) -> DSPABSlot {
-        bank == .interpolator ? dspABInterpSlot : dspABPEQSlot
-    }
-
-    func presetID(_ bank: DSPABBank) -> UUID? {
-        bank == .interpolator ? dspABInterpPresetID : dspABPEQPresetID
-    }
 }
 
 extension SessionDSPABModel {
@@ -183,23 +163,36 @@ extension SessionDSPABModel {
     }
 
     var dspABCompareTarget: DSPABCompareTarget {
-        compareTarget
+        DSPABCompare.target(
+            interp: dspABInterpSlot,
+            peq: dspABPEQSlot,
+            interpID: dspABInterpPresetID,
+            peqID: dspABPEQPresetID
+        )
     }
 
     var dspABEffectiveOutput: Int32 {
-        abArmed ? effectiveOutput(toneShaping: session.dsp.dspTone.isShaping) : Int32(quantapDSPABOutputLiveFIR)
+        guard abArmed else { return Int32(quantapDSPABOutputLiveFIR) }
+        return dspABInterpSlot == .bypass
+            ? Int32(quantapDSPABOutputHold)
+            : Int32(quantapDSPABOutputDual)
     }
 
     var dspABUsesSecondInterpolator: Bool {
-        usesSecondInterpolator(toneShaping: session.dsp.dspTone.isShaping)
+        abArmed && dspABInterpSlot != .bypass
     }
 
     var dspABSecondInterpolatorLive: Bool {
-        abArmed && !session.isPreview && dspABInterpSlot != .bypass
+        dspABUsesSecondInterpolator && !session.isPreview
     }
 
     var dspABCostCaption: String {
-        costCaption(toneShaping: session.dsp.dspTone.isShaping, running: !session.isPreview)
+        let cost = switch dspABEffectiveOutput {
+        case Int32(quantapDSPABOutputHold): Int32(quantapDSPABCostHoldPack)
+        case Int32(quantapDSPABOutputDual): Int32(quantapDSPABCostSecondInterpolator)
+        default: Int32(quantapDSPABCostLiveOnly)
+        }
+        return DSPABCopy.costCaption(cost: cost, live: dspABSecondInterpolatorLive)
     }
 
     var dspABFillWaitCaption: String? {
@@ -210,11 +203,11 @@ extension SessionDSPABModel {
     }
 
     func dspABSlot(_ bank: DSPABBank) -> DSPABSlot {
-        slot(bank)
+        bank == .interpolator ? dspABInterpSlot : dspABPEQSlot
     }
 
     func dspABPresetID(_ bank: DSPABBank) -> UUID? {
-        presetID(bank)
+        bank == .interpolator ? dspABInterpPresetID : dspABPEQPresetID
     }
 
     func dspABLiveMatchedName(_ bank: DSPABBank) -> String? {
@@ -348,44 +341,8 @@ extension SessionDSPABModel {
         )
     }
 
-    var dspABInterpHelp: String {
-        DSPABCopy.interpHelp(
-            dspOn: session.dsp.isUpsamplingEnabled,
-            slot: dspABInterpSlot,
-            presetReady: dspABPresetReady(.interpolator),
-            liveName: dspABLiveName(.interpolator),
-            presetName: dspABPresetName(.interpolator),
-            output: dspABEffectiveOutput
-        )
-    }
-
-    var dspToneABHelp: String {
-        DSPABCopy.peqHelp(
-            dspOn: session.dsp.isUpsamplingEnabled,
-            slot: dspABPEQSlot,
-            presetReady: dspABPresetReady(.peq),
-            liveName: dspABLiveName(.peq),
-            presetName: dspABPresetName(.peq),
-            toneOn: session.dsp.dspTone.on,
-            toneShaping: session.dsp.dspTone.isShaping,
-            output: dspABEffectiveOutput
-        )
-    }
-
     var canToneAB: Bool {
         session.dsp.isUpsamplingEnabled
-    }
-
-    var dspABFIRHoldText: String {
-        DSPCoordinator.dspABDeltaText(dspABFIRHoldDelta)
-    }
-
-    var dspABFIRTapText: String {
-        DSPCoordinator.dspABDeltaText(dspABFIRTapDelta)
-    }
-
-    var dspABCompareDeltaText: String {
-        DSPCoordinator.dspABDeltaText(dspABCompareDelta)
     }
 
     /// One-line note under the A/B row. Empty when the pipe matches the button.
@@ -402,9 +359,6 @@ extension SessionDSPABModel {
                 return "DSP thread still writing current."
             }
             return ""
-        }
-        if max(session.dsp.upsampleMultiplier, 1) <= 1 {
-            return "L is 1× — FIR Δ is Source vs dither. Hold both Δ stay 0."
         }
         if dspABBypass, !dspABPipeHold {
             return "DSP thread still writing interpolator."

@@ -275,10 +275,10 @@ int32_t quantap_grid_hunt_rate_from_raw(int64_t raw);
 QUANTAP_C_BRIDGE_END
 
 #ifdef __cplusplus
-#include "AudioDeadlinePolicy.h"
+#include "AudioDeadlineShared.h"
 
 namespace quantap::policy {
-inline int liveRate(double hz) { return hz >= quantap_pcm_min_rate() ? 1 : 0; }
-inline int ratesMatch(double a, double b) { return quantap_hal_rate_matches(a, b); }
+inline int liveRate(double hz) noexcept { return pcmRateLive(hz) ? 1 : 0; }
+inline int ratesMatch(double a, double b) noexcept { return pcmRatesMatch(a, b) ? 1 : 0; }
 } // namespace quantap::policy
 #endif

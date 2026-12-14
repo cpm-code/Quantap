@@ -9,7 +9,6 @@
 
 #include <atomic>
 #include <cstring>
-#include <mutex>
 #include <new>
 #include <unordered_map>
 
@@ -26,7 +25,7 @@ void writeGatedOut(double* outRate, int* blocked, double rate, int blockedVal) {
 
 namespace {
 
-std::mutex gMu;
+quantap::support::UnfairLock gMu;
 std::unordered_map<void*, QuantapDACState*> gByCtx;
 std::unordered_map<QuantapDACState*, void*> gByState;
 
@@ -145,7 +144,7 @@ void quantap_dac_state_bind_ctx(void* ctx, QuantapDACState* state) {
     if (ctx == nullptr || state == nullptr) {
         return;
     }
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (auto it = gByCtx.find(ctx); it != gByCtx.end() && it->second != state) {
         gByState.erase(it->second);
     }
@@ -160,7 +159,7 @@ void quantap_dac_state_unbind_state(QuantapDACState* state) {
     if (state == nullptr) {
         return;
     }
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (auto it = gByState.find(state); it != gByState.end()) {
         gByCtx.erase(it->second);
         gByState.erase(it);
@@ -171,7 +170,7 @@ QuantapDACState* quantap_dac_state_for_ctx(void* ctx) {
     if (ctx == nullptr) {
         return nullptr;
     }
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     auto it = gByCtx.find(ctx);
     return it == gByCtx.end() ? nullptr : it->second;
 }

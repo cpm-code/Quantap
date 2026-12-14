@@ -252,7 +252,6 @@ enum MusicInsightFeedback {
 
     enum SectionID {
         static let pressing = "pressing"
-        static let releaseNotes = "releaseNotes"
         static let credits = "credits"
         static let background = "background"
         static let artwork = "artwork"

@@ -233,4 +233,74 @@ struct DiagnosticsClarityTests {
         session.clearEvents()
         #expect(session.diagnostics.events.isEmpty)
     }
+
+    @MainActor
+    @Test func probeLogTailTruncationAndReportStateFormatting() throws {
+        let fakeUserRoot = URL(fileURLWithPath: NSHomeDirectory()).path
+        let tempLog = FileManager.default.temporaryDirectory.appendingPathComponent("quantap-tail-trunc-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: tempLog) }
+
+        let lines = [
+            "partial-leading-line-should-be-dropped-when-truncated",
+            "2026-12-13T02:00:00.000Z play route default=55 mix=55",
+            "2026-12-13T02:00:01.000Z play route default=55 mix=55",
+            "2026-12-13T02:00:02.000Z dac-error reason=stall",
+        ]
+        try lines.joined(separator: "\n").write(to: tempLog, atomically: true, encoding: .utf8)
+        let tail = DiagnosticsSummaryReport.probeLogTail(atPath: tempLog.path, maxBytes: 160, maxLines: 2)
+        #expect(tail.count == 2)
+        #expect(tail[0].contains("2026-12-13T02:00:01.000Z") && tail[0].contains("(×2)"))
+        #expect(tail[1].contains("dac-error reason=stall"))
+        #expect(DiagnosticsSummaryReport.probeLogTail(atPath: tempLog.path, maxBytes: 0, maxLines: 5).isEmpty)
+
+        let events = [
+            SessionEvent(date: Date(), kind: .stream, message: "same"),
+            SessionEvent(date: Date(), kind: .error, message: "same"),
+            SessionEvent(date: Date(), kind: .stream, message: "same"),
+        ]
+        let deduped = DiagnosticsSummaryReport.deduplicatedEventLines(events, limit: 10)
+        #expect(deduped.count == 3)
+
+        let session = StreamSession(preview: .idle)
+        session.captureModel.status = "Failed (\(fakeUserRoot)/Music/fail.wav)"
+        session.music.applyPlaybackSnapshot(.mockLossless100) { _, _ in }
+        let report = DiagnosticsSummaryReport.build(session: session)
+        #expect(report.contains("Status: Failed (~/Music/fail.wav)"))
+        #expect(report.contains("Music: vol=100% · eq=off · verified=1 · conflicts=none"))
+    }
+
+    @Test @MainActor func eventFilterSizeLabelAndStreamSessionDiagnosticBitExactSurface() {
+        let events = [
+            SessionEvent(date: Date(), kind: .error, message: "DAC stall"),
+            SessionEvent(date: Date(), kind: .health, message: "Hold low"),
+            SessionEvent(date: Date(), kind: .stream, message: "Locked 96k"),
+            SessionEvent(date: Date(), kind: .format, message: "Format changed"),
+            SessionEvent(date: Date(), kind: .info, message: "Ready"),
+        ]
+        #expect(DiagnosticsEventFilter.all.count(in: events) == 5)
+        #expect(DiagnosticsEventFilter.alerts.count(in: events) == 2)
+        #expect(DiagnosticsEventFilter.audio.count(in: events) == 2)
+        #expect(DiagnosticsEventFilter.info.count(in: events) == 1)
+        #expect(DiagnosticsEventFilter.alerts.filtered(events, search: "stall", limit: 10).count == 1)
+        #expect(DiagnosticsEventFilter.audio.filtered(events, search: "", limit: 1).count == 1)
+
+        #expect(TapProbeFileStatus.sizeLabel(bytes: nil) == "Not created yet")
+        #expect(TapProbeFileStatus.sizeLabel(bytes: 512).contains("B"))
+        #expect(TapProbeFileStatus.sizeLabel(bytes: 2_048).contains("KB"))
+        #expect(TapProbeFileStatus.sizeLabel(bytes: 2_000_000).contains("MB"))
+
+        let session = StreamSession(preview: .idle)
+        #expect(session.bitExactExportSampleRate > 0)
+        _ = session.bitExactPathSnapshot
+        _ = session.bitExactPlayEnabled
+        _ = session.bitExactPlayDisabledReason
+        #expect(!session.bitExactDiagnosticHeaderLine.isEmpty)
+        #expect(!session.bitExactDiagnosticChainLine.isEmpty)
+        _ = session.bitExactDiagnosticPathWarning
+
+        session.diagnostics.events = events
+        session.resetDiagnosticsPeaks()
+        session.clearEvents()
+        #expect(session.diagnostics.events.isEmpty)
+    }
 }

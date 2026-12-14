@@ -117,8 +117,8 @@ final nonisolated class SpectrumPlotMetalPresenter: Sendable {
     }
 
     func presentStaged() {
-        let staged = gate.withLock { g -> (checkout: MetalVertexPool.Checkout?, count: Int, present: SpectrumGPUPresent?) in
-            let staged = (checkout: g.stagedCheckout, count: g.stagedCount, present: g.stagedPresent)
+        let staged = gate.withLock { g -> (layer: MetalHandle<CAMetalLayer?>, checkout: MetalVertexPool.Checkout?, count: Int, present: SpectrumGPUPresent?) in
+            let staged = (layer: g.layer, checkout: g.stagedCheckout, count: g.stagedCount, present: g.stagedPresent)
             g.stagedCheckout = nil
             g.stagedCount = 0
             g.stagedPresent = nil
@@ -130,16 +130,20 @@ final nonisolated class SpectrumPlotMetalPresenter: Sendable {
             }
             return
         }
-        encode(staged.checkout, count: staged.count, present: present)
+        encode(staged.checkout, count: staged.count, present: present, layer: staged.layer)
     }
 
     /// Single draw over every lane; Metal preserves primitive order for blending.
-    private func encode(_ checkout: MetalVertexPool.Checkout?, count: Int, present: SpectrumGPUPresent) {
+    private func encode(
+        _ checkout: MetalVertexPool.Checkout?,
+        count: Int,
+        present: SpectrumGPUPresent,
+        layer: MetalHandle<CAMetalLayer?>
+    ) {
         guard let gpu = Self.gpu, let pool = vertexPool else {
             if let checkout { vertexPool?.recycle(checkout.id) }
             return
         }
-        let metal = gate.withLock { $0.layer }.value
         let drawCheckout: MetalVertexPool.Checkout?
         let drawCount: Int
         if count >= 3, let checkout {
@@ -154,14 +158,16 @@ final nonisolated class SpectrumPlotMetalPresenter: Sendable {
             Float(max(present.plotWidth * present.scale, 1)),
             Float(max(present.plotHeight * present.scale, 1))
         )
-        gpu.encodeTriangles(
-            to: metal,
-            viewport: viewport,
-            checkout: drawCheckout,
-            vertexCount: drawCount,
-            pool: pool
-        ) { [weak self] in
-            self?.gate.withLock { $0.presentedGeneration &+= 1 }
+        MetalAlphaPipeline.runOnPresentQueue { [weak self] in
+            _ = gpu.encodeTriangles(
+                to: layer.value,
+                viewport: viewport,
+                checkout: drawCheckout,
+                vertexCount: drawCount,
+                pool: pool
+            ) { [weak self] in
+                self?.gate.withLock { $0.presentedGeneration &+= 1 }
+            }
         }
     }
 
@@ -220,75 +226,5 @@ final nonisolated class SpectrumPlotMetalPresenter: Sendable {
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         return SpectrumPlotNSView.traceBitmap(from: texture, width: width, height: height)
-    }
-}
-
-extension QuantapMusicPlayerInfo: Equatable {
-    public static func == (lhs: QuantapMusicPlayerInfo, rhs: QuantapMusicPlayerInfo) -> Bool {
-        lhs.trackKey == rhs.trackKey
-            && lhs.playing == rhs.playing
-            && lhs.album == rhs.album
-            && lhs.persistentID == rhs.persistentID
-            && lhs.filePath == rhs.filePath
-            && lhs.kind == rhs.kind
-            && lhs.sampleRate == rhs.sampleRate
-            && lhs.bitRate == rhs.bitRate
-            && lhs.probedRate == rhs.probedRate
-            && lhs.probedDepth == rhs.probedDepth
-            && lhs.fileSeedHz == rhs.fileSeedHz
-    }
-
-    var trackKey: String? {
-        get { hasTrackKey != 0 ? quantapBridgedFixedCString(trackKeyBuf) : nil }
-        set {
-            hasTrackKey = newValue != nil ? 1 : 0
-            quantapBridgedCopyFixedCString(&trackKeyBuf, newValue ?? "")
-        }
-    }
-
-    var playing: Bool? {
-        get { playingCode < 0 ? nil : playingCode != 0 }
-        set { playingCode = newValue.map { $0 ? 1 : 0 } ?? -1 }
-    }
-
-    var album: String? {
-        get { hasAlbum != 0 ? quantapBridgedFixedCString(albumBuf) : nil }
-        set {
-            hasAlbum = newValue != nil ? 1 : 0
-            quantapBridgedCopyFixedCString(&albumBuf, newValue ?? "")
-        }
-    }
-
-    var persistentID: String? {
-        get { hasPersistentID != 0 ? quantapBridgedFixedCString(persistentIDBuf) : nil }
-        set {
-            hasPersistentID = newValue != nil ? 1 : 0
-            quantapBridgedCopyFixedCString(&persistentIDBuf, newValue ?? "")
-        }
-    }
-
-    var filePath: String? {
-        get { hasFilePath != 0 ? quantapBridgedFixedCString(filePathBuf) : nil }
-        set {
-            hasFilePath = newValue != nil ? 1 : 0
-            quantapBridgedCopyFixedCString(&filePathBuf, newValue ?? "")
-        }
-    }
-
-    var kind: String? {
-        get { hasKind != 0 ? quantapBridgedFixedCString(kindBuf) : nil }
-        set {
-            hasKind = newValue != nil ? 1 : 0
-            quantapBridgedCopyFixedCString(&kindBuf, newValue ?? "")
-        }
-    }
-
-    init(trackKey: String? = nil, playing: Bool? = nil, album: String? = nil, persistentID: String? = nil) {
-        self.init()
-        playingCode = -1
-        self.trackKey = trackKey
-        self.playing = playing
-        self.album = album
-        self.persistentID = persistentID
     }
 }

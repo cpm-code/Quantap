@@ -636,8 +636,10 @@ void testDACCardCopyThrottlesRatesAndSpark() {
         quantap_dac_card_copy_may_refresh_rates(100 + interval - 1, 100, 7, 7), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dac_card_copy_may_refresh_rates(100 + interval, 100, 7, 7), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_card_history_may_push(20, 20), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_card_history_may_push(21, 20), 1);
+    const uint64_t pushInterval = (uint64_t)quantapDACCardHistoryPushNs;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_card_history_may_push(1, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_card_history_may_push(100 + pushInterval - 1, 100), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_card_history_may_push(100 + pushInterval, 100), 1);
 }
 
 QUANTAP_NATIVE_BELT_VOID(MeterTickHALPolicyTests) {

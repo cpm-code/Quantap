@@ -3,30 +3,25 @@ import CoreGraphics
 import Testing
 
 struct AnalyserGroupRowTests {
-    @Test func spareWidthWaterFillsToEachGrowthBeforeSpreading() {
-        // Plot (third) can grow only 10; the rest goes to the pickers, none absorbs it all.
-        let widths = AnalyserGroupRow.widths(available: 1_100, ideals: [300, 280, 300], growth: [80, 80, 10])
-        assertWidths(widths, [380, 360, 310].map { $0 + 50 / 3 }, accuracy: 0.001)
+    struct WidthCase: Sendable {
+        let available: CGFloat
+        let ideals: [CGFloat]
+        let growth: [CGFloat]
+        let expected: [CGFloat]
     }
 
-    @Test func cappedGroupLeavesItsShareToTheOthers() {
-        let widths = AnalyserGroupRow.widths(available: 1_000, ideals: [300, 280, 300], growth: [80, 80, 10])
-        assertWidths(widths, [355, 335, 310], accuracy: 0.001)
-    }
+    private static let widthCases: [WidthCase] = [
+        WidthCase(available: 1_100, ideals: [300, 280, 300], growth: [80, 80, 10], expected: [380, 360, 310].map { $0 + 50 / 3 }),
+        WidthCase(available: 1_000, ideals: [300, 280, 300], growth: [80, 80, 10], expected: [355, 335, 310]),
+        WidthCase(available: 640, ideals: [200, 200, 200], growth: [80, 80, 10], expected: [215, 215, 210]),
+        WidthCase(available: 1_400, ideals: [300, 280, 300], growth: [.infinity, .infinity, 40], expected: [540, 520, 340]),
+        WidthCase(available: 300, ideals: [200, 400], growth: [50, 50], expected: [100, 200]),
+    ]
 
-    @Test func partialSpareGoesEvenlyToGroupsThatCanGrow() {
-        let widths = AnalyserGroupRow.widths(available: 640, ideals: [200, 200, 200], growth: [80, 80, 10])
-        assertWidths(widths, [215, 215, 210], accuracy: 0.001)
-    }
-
-    @Test func unboundedGroupsShareWhatPlotCannotUse() {
-        let widths = AnalyserGroupRow.widths(available: 1_400, ideals: [300, 280, 300], growth: [.infinity, .infinity, 40])
-        assertWidths(widths, [540, 520, 340], accuracy: 0.001)
-    }
-
-    @Test func shortOfIdealsShrinksInProportion() {
-        let widths = AnalyserGroupRow.widths(available: 300, ideals: [200, 400], growth: [50, 50])
-        assertWidths(widths, [100, 200], accuracy: 0.001)
+    @Test(arguments: widthCases)
+    func widthsDistributeAvailableSpace(_ c: WidthCase) {
+        let widths = AnalyserGroupRow.widths(available: c.available, ideals: c.ideals, growth: c.growth)
+        assertWidths(widths, c.expected, accuracy: 0.001)
     }
 
     @Test func sumAlwaysMatchesAvailable() {

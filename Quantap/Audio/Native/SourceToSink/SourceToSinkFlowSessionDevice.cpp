@@ -50,22 +50,11 @@ namespace device {
 namespace {
 
 UInt32 copySystemDeviceIDs(AudioObjectID* out, UInt32 cap) {
-    if (out == nullptr || cap == 0) return 0;
-    AudioObjectPropertyAddress address{
-        kAudioHardwarePropertyDevices,
-        kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain,
-    };
-    UInt32 size = 0;
-    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, nullptr, &size) != noErr ||
-        size == 0) {
+    uint32_t count = 0;
+    if (quantap_mix_hal_copy_device_ids(out, cap, &count) != noErr) {
         return 0;
     }
-    if (size > cap * sizeof(AudioObjectID)) size = cap * sizeof(AudioObjectID);
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, out) != noErr) {
-        return 0;
-    }
-    return size / sizeof(AudioObjectID);
+    return count < cap ? count : cap;
 }
 
 } // namespace

@@ -1,32 +1,8 @@
-#include "QuantapAtomic.h"
-#include "AudioDeadline.h"
-#include "AudioDeadlineShared.h"
-#include "PCMRateConverter.h"
-#include "LockFreePCMRingBuffer.hpp"
-#include "SpectrumFFT.h"
-#include "GridHuntListen.h"
-#include "PolicyTables.h"
-#include "TapSlidingGrid.h"
-#include "TapGridBins.h"
-#include "QuantapRTLog.h"
-#include "QuantapWake.hpp"
+#include "LoopbackPull.h"
+#include "QuantapThreadPolicy.hpp"
 
-#include <atomic>
-#include <cmath>
-#include <cstdlib>
-#include <cstdint>
-#include <cstring>
 #include <algorithm>
 #include <memory>
-#include <cstdio>
-#include <utility>
-#include <vector>
-#include <pthread.h>
-#include <sched.h>
-#include <unistd.h>
-#include <arm_neon.h>
-
-#include "LoopbackPull.h"
 
 extern "C" {
 
@@ -39,32 +15,14 @@ struct QuantapLoopbackPull {
     int bytesPerFrame = 8;
     int totalBytes = 0;
     QuantapTapHandoff* handoff = nullptr;
-    void* pcm = nullptr;
-    void* ablRaw = nullptr;
 };
 
 QuantapLoopbackPull* quantap_loopback_pull_create(void) {
     return std::make_unique<QuantapLoopbackPull>().release();
 }
 
-void quantap_loopback_pull_free_abl(QuantapLoopbackPull* pull) {
-    if (pull == nullptr) return;
-    pull->abl = nullptr;
-    if (pull->ablRaw != nullptr) {
-        std::free(pull->ablRaw);
-        pull->ablRaw = nullptr;
-    }
-    if (pull->pcm != nullptr) {
-        std::free(pull->pcm);
-        pull->pcm = nullptr;
-    }
-    pull->totalBytes = 0;
-    pull->bufferCount = 0;
-}
-
 void quantap_loopback_pull_destroy(QuantapLoopbackPull* pull) {
     if (pull == nullptr) return;
-    quantap_loopback_pull_free_abl(pull);
     auto owned = std::unique_ptr<QuantapLoopbackPull>(pull);
 }
 

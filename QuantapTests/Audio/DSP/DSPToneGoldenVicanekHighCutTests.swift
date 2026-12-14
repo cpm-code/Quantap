@@ -76,107 +76,66 @@ extension DSPToneGoldenTests {
         #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
     }
 
-    @Test func analogMatchedPeakImpulseEightTaps() {
-        assertImpulse(
-            sos(.peak, hz: 1_000, gainDb: 6, q: 1, .analogMatched),
-            [
-                1.0476300262002127,
-                0.089782182741688255,
-                0.078537413820210678,
-                0.066853523404018400,
-                0.054997984761337715,
-                0.043215982347102146,
-                0.031727814251976273,
-                0.020727023460346904,
-            ]
-        )
+    struct ImpulseCase: Sendable {
+        let kind: DSPToneKind
+        let hz: Double
+        let gainDb: Double
+        let q: Double
+        let taps: [Double]
     }
 
-    @Test func orfanidisPeakImpulseEightTaps() {
-        assertImpulse(
-            sos(.peak, hz: 16_000, gainDb: 6, q: 1, .analogMatched),
-            [
-                1.8378283936689059e+00,
-                -1.8707094682694791e-01,
-                -2.1330060980885635e-01,
-                -8.8345298977086470e-02,
-                -1.2198167404275234e-01,
-                -3.8805871475703441e-02,
-                -7.1366190188000639e-02,
-                -1.4605158460577567e-02,
-            ]
-        )
+    private static let impulseCases: [ImpulseCase] = [
+        ImpulseCase(kind: .peak, hz: 1_000, gainDb: 6, q: 1, taps: [
+            1.0476300262002127, 0.089782182741688255, 0.078537413820210678, 0.066853523404018400,
+            0.054997984761337715, 0.043215982347102146, 0.031727814251976273, 0.020727023460346904,
+        ]),
+        ImpulseCase(kind: .peak, hz: 16_000, gainDb: 6, q: 1, taps: [
+            1.8378283936689059e+00, -1.8707094682694791e-01, -2.1330060980885635e-01, -8.8345298977086470e-02,
+            -1.2198167404275234e-01, -3.8805871475703441e-02, -7.1366190188000639e-02, -1.4605158460577567e-02,
+        ]),
+        ImpulseCase(kind: .highCut, hz: 16_000, gainDb: 0, q: 1.2, taps: [
+            1.0759173362038419e+00, 7.5125902608157491e-02, -2.2629099533000430e-01, 8.9291315140775471e-02,
+            -1.0823118771329316e-02, -6.3671344996795833e-03, 4.1182562576958836e-03, -1.0043625338607958e-03,
+        ]),
+        ImpulseCase(kind: .highCut, hz: 16_000, gainDb: 0, q: 0.4, taps: [
+            5.6158957463762871e-01, 2.9693032624275345e-01, 9.6210338410866986e-02, 3.0788697476560729e-02,
+            9.8488477433599109e-03, 3.1504586862623808e-03, 1.0077712537791745e-03, 3.2236667314083163e-04,
+        ]),
+        ImpulseCase(kind: .lowCut, hz: 16_000, gainDb: 0, q: 0.707, taps: [
+            2.1062748346362328e-01, -4.2468966228072175e-01, 2.0917375821803980e-01, 1.3483899444957669e-02,
+            -8.5411752106812188e-03, -3.9713217074222246e-04, 3.4625873654157399e-04, 1.0152174618412696e-05,
+        ]),
+    ]
+
+    @Test(arguments: impulseCases)
+    func analogMatchedImpulseEightTaps(_ c: ImpulseCase) {
+        assertImpulse(sos(c.kind, hz: c.hz, gainDb: c.gainDb, q: c.q, .analogMatched), c.taps)
     }
 
-    @Test func massbergImpulseEightTaps() {
-        assertImpulse(
-            sos(.highCut, hz: 16_000, gainDb: 0, q: 1.2, .analogMatched),
-            [
-                1.0759173362038419e+00,
-                7.5125902608157491e-02,
-                -2.2629099533000430e-01,
-                8.9291315140775471e-02,
-                -1.0823118771329316e-02,
-                -6.3671344996795833e-03,
-                4.1182562576958836e-03,
-                -1.0043625338607958e-03,
-            ]
-        )
+    struct TrimGainCase: Sendable {
+        let kind: DSPToneKind
+        let hz: Double
+        let gainDb: Double
+        let q: Double
+        let expectedFirstTap: Double
     }
 
-    @Test func vicanekLowpassImpulseEightTaps() {
-        assertImpulse(
-            sos(.highCut, hz: 16_000, gainDb: 0, q: 0.4, .analogMatched),
-            [
-                5.6158957463762871e-01,
-                2.9693032624275345e-01,
-                9.6210338410866986e-02,
-                3.0788697476560729e-02,
-                9.8488477433599109e-03,
-                3.1504586862623808e-03,
-                1.0077712537791745e-03,
-                3.2236667314083163e-04,
-            ]
-        )
-    }
+    private static let trimGainCases: [TrimGainCase] = [
+        TrimGainCase(kind: .peak, hz: 1_000, gainDb: 6, q: 1, expectedFirstTap: 1.0476300262002127),
+        TrimGainCase(kind: .highCut, hz: 16_000, gainDb: 0, q: 1.2, expectedFirstTap: 1.0759173362038419),
+    ]
 
-    @Test func vicanekHighpassImpulseEightTaps() {
-        assertImpulse(
-            sos(.lowCut, hz: 16_000, gainDb: 0, q: 0.707, .analogMatched),
-            [
-                2.1062748346362328e-01,
-                -4.2468966228072175e-01,
-                2.0917375821803980e-01,
-                1.3483899444957669e-02,
-                -8.5411752106812188e-03,
-                -3.9713217074222246e-04,
-                3.4625873654157399e-04,
-                1.0152174618412696e-05,
-            ]
-        )
-    }
-
-    @Test func trimIsExactLinearGainOnAnalogMatchedPeak() {
+    @Test(arguments: trimGainCases)
+    func trimIsExactLinearGainOnAnalogMatched(_ c: TrimGainCase) {
         var curve = DSPToneCurve.default
         curve.on = true
         curve.trimDb = -6
         curve.bands[5] = DSPToneBand(
-            enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1, topology: .analogMatched
+            enabled: true, kind: c.kind, frequency: c.hz, gainDb: c.gainDb, q: c.q, topology: .analogMatched
         )
         let first = processImpulse(curve, frames: 4)
         let trim = pow(10.0, -6.0 / 20)
-        #expect(abs(first - (1.0476300262002127 * trim)) <= 1e-12)
-    }
-
-    @Test func trimIsExactLinearGainOnMassberg() {
-        var curve = DSPToneCurve.default
-        curve.on = true
-        curve.trimDb = -6
-        curve.bands[5] = DSPToneBand(
-            enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched
-        )
-        let first = processImpulse(curve, frames: 4)
-        #expect(abs(first - (1.0759173362038419 * pow(10.0, -6.0 / 20))) <= 1e-12)
+        #expect(abs(first - (c.expectedFirstTap * trim)) <= 1e-12)
     }
 
     @Test func cascadeFirstTapIsProductOfB0() {

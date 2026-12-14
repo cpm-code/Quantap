@@ -417,8 +417,4 @@ struct BitExactDiagnosticSourceKind: Equatable, Sendable {
     var loopsUntilStop: Bool {
         kindCode == bitExactSourceWAV
     }
-
-    var isSynthetic: Bool {
-        kindCode == bitExactSourceSynthetic
-    }
 }

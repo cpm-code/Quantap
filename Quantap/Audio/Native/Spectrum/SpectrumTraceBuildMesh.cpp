@@ -21,11 +21,6 @@ constexpr int kColumnMapsKept = 16;
 /// Tail trim level for curve samples (`SpectrumMode.floorDb`).
 constexpr double kCurveFloorDb = -120.0;
 
-struct Placed {
-    float x;
-    float y;
-};
-
 struct Mesh {
     double width;
     double height;
@@ -54,9 +49,9 @@ Placed placed(double t, double db, const Mesh& m) {
 }
 
 /// Stroke quad from sample `i` to `i + 1` (two triangles); nothing for a zero-length segment.
-void strokeQuad(const double* t, const double* db, int i, const Mesh& m, const float rgba[4], VertexWriter& w) {
-    const Placed a = placed(t[i], db[i], m);
-    const Placed b = placed(t[i + 1], db[i + 1], m);
+void strokeQuad(const Placed* pts, int i, const Mesh& m, const float rgba[4], VertexWriter& w) {
+    const Placed a = pts[i];
+    const Placed b = pts[i + 1];
     const double dx = static_cast<double>(b.x - a.x);
     const double dy = static_cast<double>(b.y - a.y);
     const double len = std::sqrt(dx * dx + dy * dy);
@@ -78,7 +73,7 @@ bool drawable(const Mesh& m) { return m.width > 1 && m.height > 1 && m.scale > 0
 
 bool strokable(const Mesh& m) { return drawable(m) && m.half > 0; }
 
-void fillStrip(const double* t, const double* db, int n, const Mesh& m, const LaneDraw& lane, VertexWriter& w) {
+void fillStrip(const Placed* pts, const double* db, int n, const Mesh& m, const LaneDraw& lane, VertexWriter& w) {
     if (n <= 1 || !drawable(m)) return;
     float stroke[4];
     rgbaOf(lane.colorID, stroke);
@@ -91,8 +86,8 @@ void fillStrip(const double* t, const double* db, int n, const Mesh& m, const La
     const auto bottom = static_cast<float>((1 - (clampedFill - m.floorDb) / span) * maxOf(m.height, 0) * m.scale);
     for (int i = 0; i < n - 1; ++i) {
         if (!finitePair(db, i)) continue;
-        const Placed a = placed(t[i], db[i], m);
-        const Placed b = placed(t[i + 1], db[i + 1], m);
+        const Placed a = pts[i];
+        const Placed b = pts[i + 1];
         w.push(a.x, a.y, paint);
         w.push(a.x, bottom, paint);
         w.push(b.x, b.y, paint);
@@ -104,7 +99,7 @@ void fillStrip(const double* t, const double* db, int n, const Mesh& m, const La
 
 /// Signed lanes: quads sharing sign; below-zero uses `negativeColorID` (`negativePass` draws first).
 void signedStroke(
-    const double* t, const double* db, int n, const Mesh& m, const LaneDraw& lane, bool negativePass, VertexWriter& w) {
+    const Placed* pts, const double* db, int n, const Mesh& m, const LaneDraw& lane, bool negativePass, VertexWriter& w) {
     float pos[4];
     float neg[4] = {0, 0, 0, 0};
     rgbaOf(lane.colorID, pos);
@@ -115,7 +110,7 @@ void signedStroke(
         if (p0 != p1 || !finitePair(db, i)) continue;
         if (p0 ? !lane.positive : lane.negativeColorID < 0) continue;
         if (p0 == negativePass) continue;
-        strokeQuad(t, db, i, m, p0 ? pos : neg, w);
+        strokeQuad(pts, i, m, p0 ? pos : neg, w);
     }
 }
 
@@ -165,26 +160,31 @@ QuantapSpectrumTraceLaneSpan emitLane(
         quantap_spectrum_trace_hold_edges(lane.bins.sampleRate, s.fMax));
     if (n <= 0) return span;
     const Mesh m{s.plotWidth, s.plotHeight, lane.floorDb, lane.ceilDb, s.scale, 0.7 * s.scale};
+    trace.placedPts.resize(static_cast<size_t>(n));
+    Placed* pts = trace.placedPts.data();
+    for (int i = 0; i < n; ++i) {
+        pts[i] = placed(t[i], db[i], m);
+    }
     const bool split = lane.isSigned || lane.negativeColorID >= 0 || !lane.positive;
     if (split) {
         if (n <= 1 || !strokable(m)) return span;
         int before = w.total;
-        signedStroke(t, db, n, m, lane, true, w);
+        signedStroke(pts, db, n, m, lane, true, w);
         span.negativeCount = w.total - before;
         before = w.total;
-        signedStroke(t, db, n, m, lane, false, w);
+        signedStroke(pts, db, n, m, lane, false, w);
         span.strokeCount = w.total - before;
         return span;
     }
     int before = w.total;
-    if (lane.fill) fillStrip(t, db, n, m, lane, w);
+    if (lane.fill) fillStrip(pts, db, n, m, lane, w);
     span.fillCount = w.total - before;
     before = w.total;
     if (n > 1 && m.width > 1 && m.height > 1 && m.scale > 0 && m.half > 0) {
         float rgba[4];
         rgbaOf(lane.colorID, rgba);
         for (int i = 0; i < n - 1; ++i) {
-            if (finitePair(db, i)) strokeQuad(t, db, i, m, rgba, w);
+            if (finitePair(db, i)) strokeQuad(pts, i, m, rgba, w);
         }
     }
     span.strokeCount = w.total - before;

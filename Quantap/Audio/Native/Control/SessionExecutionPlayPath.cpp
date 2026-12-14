@@ -26,8 +26,9 @@
 #include "PipeModeDoor.h"
 #include "TapSlidingGrid.h"
 
+#include "UnfairLock.hpp"
+
 #include <atomic>
-#include <mutex>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -94,7 +95,7 @@ void fillHuntStepGateState(
     }
 }
 
-std::mutex gPlayPathMu;
+quantap::support::UnfairLock gPlayPathMu;
 std::vector<QuantapSessionExecutionPlayBindings> gPlayPathStack;
 std::atomic<int32_t> gPlayPathHoldCount{0};
 
@@ -104,7 +105,7 @@ void* playPathOwnerKey(const QuantapSessionExecutionPlayBindings& b) {
 
 template <typename Fn>
 auto withPublishedPlayPath(Fn&& fn, typename std::invoke_result<Fn, const QuantapSessionExecutionPlayBindings&>::type fallback) {
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     if (gPlayPathStack.empty()) {
         return fallback;
     }
@@ -120,7 +121,7 @@ int playPathUsable(const QuantapSessionExecutionPlayBindings* bindings) {
 }
 
 void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     if (playPathUsable(bindings) == 0) {
         gPlayPathStack.clear();
         quantap_source_to_sink_disarm_http_feed();
@@ -139,7 +140,7 @@ void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
 }
 
 void clearPlayPath() {
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     gPlayPathStack.clear();
     quantap_source_to_sink_disarm_http_feed();
     quantap_hunt_pack_engine_live_clear_pointers();
@@ -149,7 +150,7 @@ void clearPlayPathOwner(void* owner) {
     if (owner == nullptr) {
         return;
     }
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     bool removed = false;
     for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end();) {
         if (playPathOwnerKey(*it) == owner) {
@@ -173,7 +174,7 @@ void clearPlayPathOwner(void* owner) {
 int holdPublishedPlayPath() {
     QuantapSessionExecutionPlayBindings copy{};
     {
-        std::lock_guard<std::mutex> lock(gPlayPathMu);
+        quantap::support::UnfairLockGuard lock(gPlayPathMu);
         if (gPlayPathStack.empty()) return 0;
         copy = gPlayPathStack.back();
     }
@@ -236,7 +237,7 @@ void quantap_play_path_clear_owner(void* owner) {
 }
 
 int quantap_play_path_is_published(void) {
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     return !gPlayPathStack.empty() ? 1 : 0;
 }
 
@@ -257,7 +258,7 @@ void quantap_play_path_publish_hunt_sensors(void) {
 }
 
 int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* out) {
-    std::lock_guard<std::mutex> lock(gPlayPathMu);
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     if (out == nullptr || gPlayPathStack.empty()) {
         return 0;
     }

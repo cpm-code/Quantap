@@ -601,6 +601,29 @@ void testListenStaysLiveForKeptFillWithoutSplice() {
     finishSlot(slot);
 }
 
+void testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume() {
+    LiveSessionSlot live;
+    QUANTAP_NATIVE_EXPECT(live.claimLive());
+    if (live.slot == nullptr || live.control == nullptr) {
+        live.release();
+        return;
+    }
+    live.slot->job = Job::kStart;
+    live.slot->hal.unitRunning = 0;
+    live.slot->opSub = 1;
+    live.slot->opIndex = 0;
+    live.slot->plan.count = 1;
+    live.slot->plan.ops[0] = quantapStartIngestOpWaitTapDSP;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 0);
+    live.slot->opSub = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 1);
+
+    live.slot->unplugRecoveryDevice = 777;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_unplug_recovery_device(), 777u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_unplug_recovery_device(), 0u);
+    live.release();
+}
+
 } // namespace listen_post_lock_restart_test
 
 QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
@@ -608,6 +631,7 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
     listen_post_lock_restart_test::testListenStaysMutedAfterScrubReArmsOpeningFill();
     listen_post_lock_restart_test::testListenGoesLiveWhenNoRestartIsPending();
     listen_post_lock_restart_test::testListenStaysLiveForKeptFillWithoutSplice();
+    listen_post_lock_restart_test::testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume();
 }
 
 } // namespace sub_3

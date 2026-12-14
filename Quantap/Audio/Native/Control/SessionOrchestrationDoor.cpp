@@ -26,7 +26,7 @@ namespace {
 using quantap::policy::liveRate;
 using quantap::policy::ratesMatch;
 
-bool liveRate(double hz, double minRate) { return hz >= minRate; }
+bool liveRate(double hz, double minRate) noexcept { return std::isfinite(hz) && hz >= minRate; }
 
 int32_t pickBits(int32_t live, int32_t music) {
     if (live == 16 || live == 24 || live == 32) return live;

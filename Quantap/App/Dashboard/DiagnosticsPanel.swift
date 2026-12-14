@@ -11,6 +11,7 @@ struct DiagnosticsPanel: View {
     @State var summaryCopied = false
     @State var eventFilter: DiagnosticsEventFilter = .all
     @State var logSearch = ""
+    @State var tapProbeSizeBytes: Int64?
 
     private var diagnostics: SessionDiagnosticsModel {
         envDiagnostics ?? session.diagnostics
@@ -142,7 +143,7 @@ struct DiagnosticsPanel: View {
             UISpectrumMetricsGrid(session: session)
         }
         .infoHover(
-            "Chrome is main-thread refresh (2 Hz live, 1 Hz idle). Spectrum is the 120 Hz FFT pump. VU is the meter paint: µs is that paint, delay is how late the frame is. Columns match Audio path: µs is compute, % is of that tick's allowed period, delay is audio wait. The one-core CPU total is a different figure, under the grid.",
+            "Chrome is main-thread refresh (2 Hz live, 1 Hz idle). Spectrum is the 120 Hz FFT pump. VU is the meter paint: µs is compute, % is of that tick's allowed period, and delay is how late the frame is vs vsync. The one-core CPU total is under the grid.",
             title: "UI"
         )
     }
@@ -279,44 +280,47 @@ struct DiagnosticsPanel: View {
                     }
                 }
             } else {
-                Button(BitExactPlayChrome.playQuantapTest.label) {
+                bitExactPlayButton(
+                    BitExactPlayChrome.playQuantapTest.label,
+                    help: "Pause Music. Amp or headphones off or very low. Quantap PRBS to the Local DAC for up to 30 s. Not an RME file. Look at Quantap verdict.",
+                    title: BitExactPlayChrome.playQuantapTest.label
+                ) {
                     showBitExactWarning = true
                 }
-                .font(.caption)
-                .disabled(!session.bitExactPlayEnabled)
-                .infoHover(
-                    session.bitExactPlayEnabled
-                        ? "Pause Music. Amp or headphones off or very low. Quantap PRBS to the Local DAC for up to 30 s. Not an RME file. Look at Quantap verdict."
-                        : session.bitExactPlayDisabledReason,
-                    title: BitExactPlayChrome.playQuantapTest.label
-                )
-                Button("Play RME WAV…") {
+                bitExactPlayButton(
+                    "Play RME WAV…",
+                    help: "Pause Music. Amp or headphones off or very low. Your Digicheck file (16/24 stereo PCM). Loops until Stop. Look at the DAC for Bit Test Passed.",
+                    title: "Play RME WAV"
+                ) {
                     pickBitExactWAV()
                 }
-                .font(.caption)
-                .disabled(!session.bitExactPlayEnabled)
-                .infoHover(
-                    session.bitExactPlayEnabled
-                        ? "Pause Music. Amp or headphones off or very low. Your Digicheck file (16/24 stereo PCM). Loops until Stop. Look at the DAC for Bit Test Passed."
-                        : session.bitExactPlayDisabledReason,
-                    title: "Play RME WAV"
-                )
                 if diagnostics.bitExactLastWAVURL != nil {
-                    Button(diagnostics.bitExactLastWAVReplayLabel) {
+                    bitExactPlayButton(
+                        diagnostics.bitExactLastWAVReplayLabel,
+                        help: "Play the last Digicheck file again without the open panel.",
+                        title: "Replay last WAV"
+                    ) {
                         pendingBitExactWAV = diagnostics.bitExactLastWAVURL
                         showBitExactWAVWarning = true
                     }
-                    .font(.caption)
-                    .disabled(!session.bitExactPlayEnabled)
-                    .infoHover(
-                        session.bitExactPlayEnabled
-                            ? "Play the last Digicheck file again without the open panel."
-                            : session.bitExactPlayDisabledReason,
-                        title: "Replay last WAV"
-                    )
                 }
             }
         }
+    }
+
+    private func bitExactPlayButton(
+        _ label: String,
+        help: String,
+        title: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(label, action: action)
+            .font(.caption)
+            .disabled(!session.bitExactPlayEnabled)
+            .infoHover(
+                session.bitExactPlayEnabled ? help : session.bitExactPlayDisabledReason,
+                title: title
+            )
     }
 
     private var bitExactHopTable: some View {
@@ -352,15 +356,12 @@ struct DiagnosticsPanel: View {
     }
 
     func pickBitExactWAV() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.wav]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.message = "Choose an RME Digicheck Bit Test WAV (16- or 24-bit stereo PCM). Quantap does not ship these files."
-        panel.prompt = "Choose"
-        applyBitExactWAVDirectory(panel)
-        Self.present(panel) { url in
+        QuantapFilePanel.openFile(
+            allowedContentTypes: [.wav],
+            message: "Choose an RME Digicheck Bit Test WAV (16- or 24-bit stereo PCM). Quantap does not ship these files.",
+            prompt: "Choose",
+            configure: { applyBitExactWAVDirectory($0) }
+        ) { url in
             pendingBitExactWAV = url
             showBitExactWAVWarning = true
         }

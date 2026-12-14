@@ -43,7 +43,10 @@ extension StreamSession {
 
     func shouldDeferColdStartDACUSB() -> Bool {
         let global = AppSettingsStore.defaults.object(forKey: StreamSession.isUpsamplingEnabledKey) as? Bool
-        let uid = AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey) ?? ""
+        let activeUID = devices.monitorUID(for: devices.selectedMonitorID)
+        let uid = activeUID.isEmpty
+            ? (AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey) ?? "")
+            : activeUID
         let records = LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
         let row = LocalDACEndpointRecord.record(in: records, uid: uid)
         let storedOn = usesLocalDAC

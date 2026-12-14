@@ -18,7 +18,7 @@ inline double pcmMin() { return quantap_pcm_min_rate(); }
 
 inline int on(int v) { return v ? 1 : 0; }
 
-static inline int liveRate(double rate) { return pcmRateLive(rate) ? 1 : 0; }
+using quantap::policy::liveRate;
 
 inline int presentID(uint32_t id) { return id != 0 ? 1 : 0; }
 

@@ -11,8 +11,6 @@
 
 namespace {
 
-int isLiveRate(double hz) { return ((pcmRateLive(hz)) ? 1 : 0); }
-
 int widthOf(int bits) { return quantap_pcm_width(bits); }
 
 int isFloatFlags(uint32_t flags) {
@@ -53,7 +51,7 @@ int quantap_usb_integer_pcm_bit_depth(const QuantapPhysicalASBD* format) {
 int quantap_usb_covers_rate(const QuantapRangedPhysicalFormat* desc, double rate) {
     if (desc == nullptr) return 0;
     const double fmtRate = desc->format.sampleRate;
-    if (isLiveRate(fmtRate) && quantap_hal_rate_matches(fmtRate, rate) != 0) return 1;
+    if (pcmRateLive(fmtRate) && quantap_hal_rate_matches(fmtRate, rate) != 0) return 1;
     if (desc->rateMax < 1.0) return 0;
     return ((rate + 0.5 >= desc->rateMin && rate - 0.5 <= desc->rateMax) ? 1 : 0);
 }
@@ -65,10 +63,10 @@ int quantap_usb_rank_format(
         static_cast<int>(desc->format.bitsPerChannel),
         isFloatFlags(desc->format.formatFlags),
         wantWidth);
-    const int exact = ((
-                           isLiveRate(desc->format.sampleRate) && quantap_hal_rate_matches(desc->format.sampleRate, rate) != 0)
-                           ? 1
-                           : 0);
+    const int exact =
+        (pcmRateLive(desc->format.sampleRate) && quantap_hal_rate_matches(desc->format.sampleRate, rate) != 0)
+            ? 1
+            : 0;
     return score * 10 + exact;
 }
 
@@ -101,7 +99,7 @@ int quantap_usb_choose_physical_format(
     if (bestIndex < 0) return 0;
 
     *out = available[bestIndex].format;
-    if (!isLiveRate(out->sampleRate) || quantap_hal_rate_matches(out->sampleRate, rate) == 0) {
+    if (!pcmRateLive(out->sampleRate) || quantap_hal_rate_matches(out->sampleRate, rate) == 0) {
         out->sampleRate = rate;
     }
     return 1;
@@ -114,7 +112,7 @@ double quantap_usb_resolved_nominal_rate(
 
     int firstLive = -1;
     for (int i = 0; i < count; ++i) {
-        if (!isLiveRate(available[i])) continue;
+        if (!pcmRateLive(available[i])) continue;
         if (firstLive < 0) firstLive = i;
         if (quantap_hal_rate_matches(available[i], target) != 0) return available[i];
     }
@@ -122,7 +120,7 @@ double quantap_usb_resolved_nominal_rate(
 
     int best = firstLive;
     for (int i = firstLive + 1; i < count; ++i) {
-        if (!isLiveRate(available[i])) continue;
+        if (!pcmRateLive(available[i])) continue;
         if (std::fabs(available[i] - target) < std::fabs(available[best] - target)) {
             best = i;
         }
@@ -132,7 +130,7 @@ double quantap_usb_resolved_nominal_rate(
 
 int quantap_usb_nominal_clock_matches(int hasCurrent, double current, double target) {
     if (hasCurrent == 0) return 0;
-    if (!isLiveRate(current) || !isLiveRate(target)) return 0;
+    if (!pcmRateLive(current) || !pcmRateLive(target)) return 0;
     return ((quantap_hal_rate_matches(current, target) != 0) ? 1 : 0);
 }
 
@@ -142,7 +140,7 @@ int quantap_usb_may_set_nominal_after_device_rate_wait(
     double target,
     int hasPhysicalRate,
     double physicalRate) {
-    if (hasPhysicalRate != 0 && isLiveRate(physicalRate) && isLiveRate(target) && quantap_hal_rate_matches(physicalRate, target) != 0) {
+    if (hasPhysicalRate != 0 && pcmRateLive(physicalRate) && pcmRateLive(target) && quantap_hal_rate_matches(physicalRate, target) != 0) {
         return 0;
     }
     if (quantap_usb_nominal_clock_matches(
@@ -196,7 +194,7 @@ int quantap_usb_physical_read_back_matches(
 
 void quantap_usb_physical_facts(const QuantapPhysicalASBD* format, QuantapPhysicalFacts* out) {
     *out = {};
-    if (format == nullptr || isLiveRate(format->sampleRate) == 0) return;
+    if (format == nullptr || !pcmRateLive(format->sampleRate)) return;
     const int isFloat = isFloatFlags(format->formatFlags);
     const int planar = (((format->formatFlags & quantapAudioFormatFlagIsNonInterleaved) != 0) ? 1 : 0);
     const int channels = format->channelsPerFrame > 1 ? static_cast<int>(format->channelsPerFrame) : 1;

@@ -1,4 +1,5 @@
 #include "TrackRateStoreDoor.h"
+#include "UnfairLock.hpp"
 #include <memory>
 
 #include <sqlite3.h>
@@ -44,7 +45,7 @@ class TrackRateStore {
 
     bool lookup(int64_t key, int64_t* outRate) {
         {
-            std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+            quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
             const auto it = mCache.find(key);
             if (it != mCache.end()) {
                 if (it->second < 0) {
@@ -138,7 +139,7 @@ class TrackRateStore {
             }
         }
         if (ok) {
-            std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+            quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
             mCache.clear();
         }
         return ok;
@@ -323,14 +324,14 @@ class TrackRateStore {
     }
 
     void cacheStore(int64_t key, int64_t value) {
-        std::lock_guard<std::mutex> cacheLock(mCacheMutex);
+        quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
         if (mCache.size() >= 4096 && mCache.find(key) == mCache.end()) {
             mCache.clear();
         }
         mCache[key] = value;
     }
 
-    std::mutex mCacheMutex;
+    quantap::support::UnfairLock mCacheMutex;
     std::unordered_map<int64_t, int64_t> mCache;
     std::mutex mMutex;
     std::string mPath;

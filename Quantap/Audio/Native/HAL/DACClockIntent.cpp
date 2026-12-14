@@ -7,8 +7,7 @@
 #include "DACDeadline.h"
 #include "EgressRateDoor.h"
 #include "DACDeadlineInternal.hpp"
-
-#include <mutex>
+#include "UnfairLock.hpp"
 
 namespace {
 
@@ -29,7 +28,7 @@ struct ClockSlot {
 };
 
 ClockSlot gClockSlots[4];
-std::mutex gClockMu;
+quantap::support::UnfairLock gClockMu;
 
 ClockIntent* clockLocked(void* ctx) {
     if (ctx == nullptr) return nullptr;
@@ -52,14 +51,14 @@ ClockIntent* clockLocked(void* ctx) {
 } // namespace
 
 double quantap_dac_clock_intent_mix(void* ctx, double hz, int write) {
-    std::lock_guard<std::mutex> lock(gClockMu);
+    quantap::support::UnfairLockGuard lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent != nullptr && write != 0) intent->mixHz = hz;
     return intent != nullptr ? intent->mixHz : 0;
 }
 
 uint64_t quantap_dac_clock_intent_arm_off(void* ctx, double mixHz, int* cleared) {
-    std::lock_guard<std::mutex> lock(gClockMu);
+    quantap::support::UnfairLockGuard lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent == nullptr) {
         if (cleared != nullptr) *cleared = 0;
@@ -81,7 +80,7 @@ uint64_t quantap_dac_clock_intent_arm_off(void* ctx, double mixHz, int* cleared)
 }
 
 void quantap_dac_clock_intent_arm_on(void* ctx) {
-    std::lock_guard<std::mutex> lock(gClockMu);
+    quantap::support::UnfairLockGuard lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent == nullptr) return;
     intent->epoch += 1;
@@ -96,7 +95,7 @@ void quantap_dac_clock_intent_arm_on(void* ctx) {
 }
 
 int quantap_dac_clock_intent_note(void* ctx, double hz, double* outHz) {
-    std::lock_guard<std::mutex> lock(gClockMu);
+    quantap::support::UnfairLockGuard lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     const double minRate = quantap_pcm_min_rate();
     const double next = hz >= minRate ? quantap_sanitized_rate(hz, minRate) : 0;
@@ -142,18 +141,18 @@ namespace dacprog {
 
 namespace {
 
-std::mutex gSkipMu;
+quantap::support::UnfairLock gSkipMu;
 QuantapOutputClockSkipView gSkip{};
 
 } // namespace
 
 QuantapOutputClockSkipView readSkip() {
-    const std::lock_guard<std::mutex> lock(gSkipMu);
+    const quantap::support::UnfairLockGuard lock(gSkipMu);
     return gSkip;
 }
 
 void rememberSkip(const QuantapOutputClockSkipView& entry) {
-    const std::lock_guard<std::mutex> lock(gSkipMu);
+    const quantap::support::UnfairLockGuard lock(gSkipMu);
     gSkip = entry;
 }
 

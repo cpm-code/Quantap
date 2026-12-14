@@ -90,7 +90,6 @@ enum DSPKernelGuideTopic: Hashable, Identifiable {
         soloDelta: Bool,
         passband: DSPPassband,
         allowImaging: Bool,
-        dither: DSPDither,
         prototype: DSPPrototype = .hann,
         phaseMath: DSPPhaseMath = .soxLerp,
         hybridSplit: DSPHybridSplit = .complementary,

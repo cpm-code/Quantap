@@ -89,59 +89,59 @@ enum LiveChainBoringChecklist {
     static func help(for step: LiveChainBoringStep, state: FirstRunStepState) -> String {
         switch (step, state) {
         case (.allowOnceHeld, .blocked):
-            "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC AUHAL."
+            "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC output."
         case (.allowOnceHeld, .waiting):
-            "tccd prompts on the first Start of the Source aggregate, not Create. Allow once; never Destroy+Create or second Start. A mid-session sheet is usually a Debug rebuild under the live app (cdhash) — keep the running ad-hoc Quantap.app; do not rebuild Debug under a live session."
+            "macOS prompts for System Audio Recording on the first Start. Click Allow once."
         case (.allowOnceHeld, _):
-            "Microphone + System Audio Recording already Allowed. Skip, mix-rate, and Start/Stop must not mint again. Do not rebuild Debug under a live session."
+            "Microphone and System Audio Recording permissions are granted."
         case (.ingestLive, .blocked):
-            "Capture failed. Fix Source / Music, then Start again — do not Destroy+Create Source capture to “fix” Allow."
+            "Capture failed. Check Source / Music, then press Start again."
         case (.ingestLive, .waiting):
-            "Matching a new file rate. Mix Get is not Source IO; wait for Source wall-clock before unmuting."
+            "Matching the new file sample rate. Waiting for Source audio clock before unmuting."
         case (.ingestLive, .todo):
-            "Start ingest when Local DAC or a renderer is armed. First Start is the System Audio mint."
+            "Start ingest when Local DAC or a renderer is armed."
         case (.ingestLive, .done):
-            "Ingest is on. Chrome paint stays snapshots — no HAL Get on the UI path."
+            "Ingest is running."
         case (.tapSignal, .blocked):
             "Source is digital zero while Music is playing. Check loopback / Source capture and that Music is not muted."
         case (.tapSignal, .waiting):
-            "Music is paused or stopped — silence is expected. Play a track; Source zeros alone are not a skip."
+            "Music is paused or stopped — silence is expected. Play a track to begin."
         case (.tapSignal, .todo):
-            "Start ingest, then play Music. Playing is playerInfo — Quantap does not tell Music."
+            "Start ingest, then play a track in Music."
         case (.tapSignal, .done):
-            "Source is carrying audio. Digital zeros in a full slice stay at unity; fade only on Source starve."
+            "Source is carrying audio."
         case (.tapGrid, .blocked):
-            "Grid reads modified (not bit-perfect). DSP on is the only intentional bit change; otherwise check Always-24 / pack depth."
+            "Grid reads modified (not bit-perfect). DSP on is the only intentional bit change; otherwise check Always-24 / Always-32 / pack depth."
         case (.tapGrid, .waiting):
-            "Waiting for TAP 16 or 24 from the depth window. Start-hog 48 kHz must not dump a false on-grid — Mix Get ≠ Source IO."
+            "Waiting for Source 16-bit or 24-bit depth confirmation from the sliding grid window."
         case (.tapGrid, .todo):
-            "Start ingest so the grid can vote. Depth is LSByte vote, not the Music play log."
+            "Start ingest so the grid can verify bit depth."
         case (.tapGrid, .done):
-            "On-grid grid (bit-perfect quality when not Holding)."
+            "On-grid bit-perfect quality."
         case (.clockJoin, .waiting):
-            "Waiting for Source until Source wall-clock matches the file. Mix Get is not Source IO — do not grid-hunt from a 48 bounce."
+            "Waiting for Source audio clock to match the track sample rate."
         case (.clockJoin, .todo):
-            "Start ingest. After Allow, rate change Sets mix NominalSampleRate only with gridHunt / userOverride authority — never from Start or the display timer."
+            "Start ingest so the Source clock can lock to the track sample rate."
         case (.clockJoin, .blocked):
-            "Source clock still disagrees with the file while not Holding. Pack drops off-grid callbacks; wait for cadence or check Start hog."
+            "Source clock still disagrees with the track sample rate. Waiting for cadence to settle."
         case (.clockJoin, .done):
-            "Source clock matches the requested file rate. Same-clock 16↔24 is NativeCommit only — not mix HAL."
+            "Source clock matches the requested track sample rate."
         case (.outputLive, .waiting):
-            "Output muted for grid hunt / Start unmute gate. Wait for MixHuntReady — do not second-Start the Source aggregate."
+            "Output muted while matching sample rate. Unmutes automatically once locked."
         case (.outputLive, .blocked):
-            "HTTP path cannot advertise this rate/depth (idle). Lower Max PCM, turn DSP off, or pick a format the renderer lists."
+            "HTTP path cannot advertise this rate/depth. Lower Max PCM, turn DSP off, or pick a format the renderer lists."
         case (.outputLive, .todo):
-            "Arm Local DAC or a renderer, then Start. Software volume is the first-run default."
+            "Arm Local DAC or a renderer, then Start."
         case (.outputLive, .done):
-            "Local DAC unmuted or HTTP serving. DSP / Always-24 / 16↔24 stay on the packed pipe — Source chrome must not say Reclocking."
+            "Output is live (Local DAC unmuted or HTTP serving)."
         case (.hopCalm, .waiting):
-            "Still matching or reclocking after a rate hop. pipeRebuild (DSP / Always-24 / 16↔24) is fine; stuck Reclocking on those hops is a defect."
+            "Matching or reclocking after a sample-rate hop."
         case (.hopCalm, .todo):
-            "Start ingest. A calm hop leaves Holding cleared and reclock phase ready (or pipeRebuild)."
+            "Start ingest. A calm hop leaves Hold cleared and output ready."
         case (.hopCalm, .blocked):
-            "Hunt waited out without Source cadence. Held + Source never matched — check Start hog / grid-skip, not a second System Audio sheet."
+            "Rate hunt timed out without Source cadence. Check that Music is playing and loopback is System Default."
         case (.hopCalm, .done):
-            "Rate hop idle. MAJOR stays 0 until this strip stays green across playlist / Lossless hops."
+            "Rate hop complete and steady."
         }
     }
 

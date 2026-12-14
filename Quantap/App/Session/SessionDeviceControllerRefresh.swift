@@ -302,7 +302,7 @@ extension SessionDeviceController {
             guard let session else { return }
             await session.output.handshakeRendererCaps()
         }
-        session.teardownBag.storeTask(task, forKey: "handshakeCaps")
+        session.teardownBag.replaceTask(task, forKey: "handshakeCaps")
     }
 
     func setSelectedLoopback(_ id: AudioObjectID) {
@@ -322,18 +322,19 @@ extension SessionDeviceController {
                 guard let session else { return }
                 await session.hijackLoopback(to: id)
             }
-            session.teardownBag.storeTask(task, forKey: "selectLoopback")
+            session.teardownBag.replaceTask(task, forKey: "selectLoopback")
             return
         }
         let task = Task { [weak session] in
             guard let session else { return }
             if session.enginePlaying {
                 await session.output.stopStreaming()
+                guard !Task.isCancelled else { return }
                 await session.output.startStreaming()
             } else if session.captureModel.isTapAllowed {
                 session.output.armTap(force: true)
             }
         }
-        session.teardownBag.storeTask(task, forKey: "selectLoopback")
+        session.teardownBag.replaceTask(task, forKey: "selectLoopback")
     }
 }

@@ -240,31 +240,25 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         return copy
     }
 
-    static func shippedHeadphones() -> DSPToneCurve {
-        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
-        let count = quantap_dsp_tone_curve_shipped_headphones(&bands, Int32(bands.count))
+    private static func shipped(
+        _ fill: (UnsafeMutablePointer<QuantapDSPToneBand>?, Int32) -> Int32
+    ) -> DSPToneCurve {
         var curve = DSPToneCurve.default
         curve.on = true
-        curve.bands = Array(bands.prefix(Int(count)))
+        curve.bands = QuantapCBuffer.fill(defaultSlotCount, default: QuantapDSPToneBand(), fill)
         return curve
+    }
+
+    static func shippedHeadphones() -> DSPToneCurve {
+        shipped { quantap_dsp_tone_curve_shipped_headphones($0, $1) }
     }
 
     static func shippedSmallRoom() -> DSPToneCurve {
-        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
-        let count = quantap_dsp_tone_curve_shipped_small_room(&bands, Int32(bands.count))
-        var curve = DSPToneCurve.default
-        curve.on = true
-        curve.bands = Array(bands.prefix(Int(count)))
-        return curve
+        shipped { quantap_dsp_tone_curve_shipped_small_room($0, $1) }
     }
 
     static func shippedTilt() -> DSPToneCurve {
-        var bands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: defaultSlotCount)
-        let count = quantap_dsp_tone_curve_shipped_tilt(&bands, Int32(bands.count))
-        var curve = DSPToneCurve.default
-        curve.on = true
-        curve.bands = Array(bands.prefix(Int(count)))
-        return curve
+        shipped { quantap_dsp_tone_curve_shipped_tilt($0, $1) }
     }
 
     static func trimToMinusPeak(curve: DSPToneCurve, sampleRate: Double) -> Double {

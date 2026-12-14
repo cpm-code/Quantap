@@ -332,13 +332,14 @@ int quantap_egress_session_step(QuantapEgressSession* _Nullable session);
 }
 
 #include "AudioDeadline.h"
+#include "AudioDeadlineShared.h"
 #include "GridHuntListen.h"
 
-inline int on(bool value) { return value ? 1 : 0; }
-inline int liveRate(double hz) { return on(hz >= quantap_pcm_min_rate()); }
+inline int on(bool value) noexcept { return value ? 1 : 0; }
+inline int liveRate(double hz) noexcept { return on(pcmRateLive(hz)); }
 
-inline int ratesMatch(double a, double b) {
-    return on(liveRate(a) && liveRate(b) && quantap_hal_rate_matches(a, b) != 0);
+inline int ratesMatch(double a, double b) noexcept {
+    return on(pcmRateLive(a) && pcmRateLive(b) && pcmRatesMatch(a, b));
 }
 
 inline int isHuntRate(double hz) { return on(quantap_grid_hunt_rate_mask_bit(hz) >= 0); }

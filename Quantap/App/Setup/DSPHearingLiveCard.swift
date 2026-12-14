@@ -6,24 +6,13 @@ struct DSPHearingLiveCard: View {
     @State private var moreDetail = false
 
     var body: some View {
-        let liveSnap = snap.withLiveDelay(remaining: session.telemetry.dspDelayRemainingSeconds)
-        let story = session.dsp.dspHearingStory(liveSnap)
+        let story = session.dsp.dspHearingStory(snap)
         VStack(alignment: .leading, spacing: 8) {
             Text("What you’re hearing")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            DSPHearingGraphic(
-                snap: liveSnap,
-                fill: session.telemetry.dspKernelFill,
-                peakFraction: session.telemetry.dspPeakFraction,
-                remainingSeconds: session.telemetry.dspDelayRemainingSeconds,
-                compare: session.dspAB.dspABCompareFillLane,
-                compareSnap: session.dspAB.dspABCompareSketchSnap
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Filter click, not the music")
-            .accessibilityValue(story.fillCaption.isEmpty ? story.headline : story.fillCaption)
+            DSPHearingLiveGraphicSection(session: session, snap: snap, fallbackHeadline: story.headline)
 
             HStack(spacing: 6) {
                 ForEach(story.chips, id: \.self) { chip in
@@ -58,13 +47,7 @@ struct DSPHearingLiveCard: View {
                 .opacity(story.extra.isEmpty ? 0 : 1)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading)
                 .accessibilityHidden(story.extra.isEmpty)
-            Text(story.fillCaption.isEmpty ? " " : story.fillCaption)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(session.telemetry.dspDelayRemainingSeconds >= 0.05 ? Color.orange : Color.secondary)
-                .lineLimit(2)
-                .opacity(story.fillCaption.isEmpty ? 0 : 1)
-                .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading)
-                .accessibilityHidden(story.fillCaption.isEmpty)
+            DSPHearingFillCaptionView(session: session, snap: snap)
 
             VStack(alignment: .leading, spacing: 0) {
                 Button {
@@ -109,6 +92,46 @@ struct DSPHearingLiveCard: View {
     }
 }
 
+private struct DSPHearingLiveGraphicSection: View {
+    var session: StreamSession
+    var snap: DSPComboSnapshot
+    var fallbackHeadline: String
+
+    var body: some View {
+        let remaining = session.telemetry.dspDelayRemainingSeconds
+        let liveSnap = snap.withLiveDelay(remaining: remaining)
+        let fillCaption = session.dsp.dspHearingStory(liveSnap).fillCaption
+        DSPHearingGraphic(
+            snap: liveSnap,
+            fill: session.telemetry.dspKernelFill,
+            peakFraction: session.telemetry.dspPeakFraction,
+            remainingSeconds: remaining,
+            compare: session.dspAB.dspABCompareFillLane,
+            compareSnap: session.dspAB.dspABCompareSketchSnap
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Filter click, not the music")
+        .accessibilityValue(fillCaption.isEmpty ? fallbackHeadline : fillCaption)
+    }
+}
+
+private struct DSPHearingFillCaptionView: View {
+    var session: StreamSession
+    var snap: DSPComboSnapshot
+
+    var body: some View {
+        let remaining = session.telemetry.dspDelayRemainingSeconds
+        let fillCaption = session.dsp.dspHearingStory(snap.withLiveDelay(remaining: remaining)).fillCaption
+        Text(fillCaption.isEmpty ? " " : fillCaption)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(remaining >= 0.05 ? Color.orange : Color.secondary)
+            .lineLimit(2)
+            .opacity(fillCaption.isEmpty ? 0 : 1)
+            .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading)
+            .accessibilityHidden(fillCaption.isEmpty)
+    }
+}
+
 enum DSPHearingInk {
     static let waiting = Color.orange
     static let ring = Color.teal
@@ -132,139 +155,13 @@ struct DSPHearingTrace: Sendable {
     var lineWidth: CGFloat = 1.5
 }
 
-extension RendererCapabilities {
-    func resolvedMultiplier(mode: DSPMultiplierMode, nativeRate: Double, allowed: [Int]) -> Int {
-        resolveMultiplier(typed: 1, factorOrZero: Int32(mode.factor ?? 0), rawMode: 0, nativeRate: nativeRate, allowed: allowed)
-    }
-
-    func resolvedMultiplier(mode: Int, nativeRate: Double, allowed: [Int]) -> Int {
-        if let typed = DSPMultiplierMode.knownCase(mode) {
-            return resolvedMultiplier(mode: typed, nativeRate: nativeRate, allowed: allowed)
-        }
-        return resolveMultiplier(typed: 0, factorOrZero: 0, rawMode: pipeInt(mode), nativeRate: nativeRate, allowed: allowed)
-    }
-
-    func resolveMultiplier(
-        typed: Int32,
-        factorOrZero: Int32,
-        rawMode: Int32,
-        nativeRate: Double,
-        allowed: [Int]
-    ) -> Int {
-        let native = StreamFormat.sanitizedRate(nativeRate)
-        let allowed32 = allowed.map { pipeInt($0) }
-        return allowed32.withUnsafeBufferPointer { allowedBuf in
-            formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
-                Int(quantap_resolved_multiplier(
-                    typed, factorOrZero, rawMode,
-                    self.isUnknown ? 1 : 0, self.rates.isEmpty ? 1 : 0,
-                    self.pcmRateOpen ? 1 : 0, self.noSharedModes ? 1 : 0,
-                    native, allowedBuf.baseAddress, Int32(allowedBuf.count),
-                    Int32(DSPEnableGate.minLiveMultiplier),
-                    ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount
-                ))
-            }
-        }
-    }
-
-    func formatArrays<R>(
-        _ body: (
-            UnsafePointer<Double>?, Int32,
-            UnsafePointer<Double>?, UnsafePointer<Int32>?, Int32,
-            UnsafePointer<Int32>?, Int32
-        ) -> R
-    ) -> R {
-        let modeRates = modes.map(\.sampleRate)
-        let modeDepths = modes.map { pipeInt($0.bitDepth) }
-        let depthBits = bitDepths.map { pipeInt($0) }
-        return rates.withUnsafeBufferPointer { rateBuf in
-            modeRates.withUnsafeBufferPointer { modeRateBuf in
-                modeDepths.withUnsafeBufferPointer { modeDepthBuf in
-                    depthBits.withUnsafeBufferPointer { depthBuf in
-                        body(
-                            rateBuf.baseAddress, Int32(rateBuf.count),
-                            modeRateBuf.baseAddress, modeDepthBuf.baseAddress, Int32(modeRateBuf.count),
-                            depthBuf.baseAddress, Int32(depthBuf.count)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    func dspPointless(nativeRate: Double, allowed: [Int]) -> Bool {
-        let native = StreamFormat.sanitizedRate(nativeRate)
-        let allowed32 = allowed.map { pipeInt($0) }
-        return allowed32.withUnsafeBufferPointer { allowedBuf in
-            formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
-                quantap_dsp_pointless(
-                    self.isUnknown ? 1 : 0, self.rates.isEmpty ? 1 : 0,
-                    self.pcmRateOpen ? 1 : 0, self.noSharedModes ? 1 : 0,
-                    native, allowedBuf.baseAddress, Int32(allowedBuf.count),
-                    ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount
-                ) != 0
-            }
-        }
-    }
-
-    var sinkProtocolInfo: String {
-        formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
-            QuantapCString.fill(4_096) { buf, n in
-                _ = quantap_renderer_sink_protocol_info(
-                    Int32(channels), modeRates, modeDepths, modeCount,
-                    ratesPtr, rateCount, depths, depthCount, buf, n
-                )
-            }
-        }
-    }
-
-    static func parse(sinkProtocolInfo raw: String) -> RendererCapabilities {
-        var rates = [Double](repeating: 0, count: 64)
-        var depths = [Int32](repeating: 0, count: 16)
-        var modes = [QuantapStreamMode](repeating: QuantapStreamMode(), count: 256)
-        var rateCount: Int32 = 0
-        var depthCount: Int32 = 0
-        var modeCount: Int32 = 0
-        var channels: Int32 = 2
-        var pcmOpen: Int32 = 0
-        let ok = raw.withCString { cstr in
-            rates.withUnsafeMutableBufferPointer { rateBuf in
-                depths.withUnsafeMutableBufferPointer { depthBuf in
-                    modes.withUnsafeMutableBufferPointer { modeBuf in
-                        quantap_renderer_parse_sink_protocol_info(
-                            cstr, rateBuf.baseAddress, Int32(rateBuf.count), &rateCount,
-                            depthBuf.baseAddress, Int32(depthBuf.count), &depthCount,
-                            modeBuf.baseAddress, Int32(modeBuf.count), &modeCount,
-                            &channels, &pcmOpen
-                        )
-                    }
-                }
-            }
-        }
-        guard ok != 0 else { return .unknown }
-        return RendererCapabilities(
-            rates: (0..<Int(rateCount)).map { rates[$0] },
-            bitDepths: (0..<Int(depthCount)).map { Int(depths[$0]) },
-            channels: Int(channels),
-            modes: (0..<Int(modeCount)).map {
-                StreamFormat.live(
-                    sampleRate: modes[$0].sampleRate,
-                    bitDepth: Int(modes[$0].bitDepth),
-                    channels: Int(modes[$0].channels)
-                )
-            },
-            pcmRateOpen: pcmOpen != 0
-        )
-    }
-}
-
 @MainActor
 enum DSPHearingCardBadge {
-    static func crossfeedHeader(_ chips: [String]) -> AnyView? {
-        guard chips.contains("Crossfeed") else { return nil }
-        return AnyView(
+    @ViewBuilder
+    static func crossfeedHeader(_ chips: [String], active: Bool = true) -> some View {
+        if active, chips.contains("Crossfeed") {
             DashboardCapsuleBadge(text: "Crossfeed", color: .blue, weight: .bold)
                 .infoHover("Headphone Crossfeed is on.", title: "Crossfeed")
-        )
+        }
     }
 }

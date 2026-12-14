@@ -61,7 +61,7 @@ extension StageStatusView {
         }
     }
 
-    var tapHopLanes: [HopLane] {
+    func tapHopLanes(chrome: CaptureChrome) -> [HopLane] {
         [
             HopLane.ingest(session.tapIngest, id: .tapIn, showRate: false),
             HopLane(
@@ -71,8 +71,8 @@ extension StageStatusView {
                 scrubDot: CaptureChrome.showsScrubWitness(
                     sawOffUnitDyadic: session.telemetry.tapIoprocSawOffUnitDyadic
                 ),
-                color: tapQualityColor,
-                help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: tapQualityHelp)
+                color: chrome.qualityTone.color,
+                help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: chrome.qualityHelp(handoff24: session.showsHandoff24Badge))
             ),
             HopLane.given(session.tapPackedHandoff, id: .tapHandoff, showRate: false),
         ]
@@ -101,20 +101,22 @@ extension StageStatusView {
             status: tapStatus,
             statusColor: tapColor,
             statusHelp: chrome.statusHelp,
-            iconColor: tapQualityColor,
+            iconColor: chrome.qualityTone.color,
             format: session.tapAudioFormat,
-            hopLanes: tapHopLanes,
-            rows: [
-                ("Buffer", tapBufferRow),
-                ("vs In", tapMatchRow),
-                (SourceIoprocRow.label, SourceIoprocRow.value(
-                    taken: session.telemetry.tapOffIoprocRun,
-                    used: session.telemetry.tapBudgetIoprocUsed,
-                    budget: session.telemetry.tapIoprocBudget,
-                    measuredHz: session.telemetry.tapCadenceMeasuredHz,
-                    expectedHz: session.telemetry.tapCadenceExpectedHz,
-                    lost: session.telemetry.tapCadenceLost
-                )),
+            hopLanes: tapHopLanes(chrome: chrome),
+            liveRows: [
+                StageCardRow("Buffer", live: { tapBufferRow }),
+                StageCardRow("vs In", chrome.matchRow),
+                StageCardRow(SourceIoprocRow.label, live: {
+                    SourceIoprocRow.value(
+                        taken: session.telemetry.tapOffIoprocRun,
+                        used: session.telemetry.tapBudgetIoprocUsed,
+                        budget: session.telemetry.tapIoprocBudget,
+                        measuredHz: session.telemetry.tapCadenceMeasuredHz,
+                        expectedHz: session.telemetry.tapCadenceExpectedHz,
+                        lost: session.telemetry.tapCadenceLost
+                    )
+                }),
             ],
             rowHelps: [
                 "Buffer": TapBufferLine.help,
@@ -126,18 +128,16 @@ extension StageStatusView {
             extraBadge: session.alwaysWidenBadgeName,
             extraBadgeColor: .blue,
             extraBadgeHelp: session.alwaysWidenBadgeHelp,
-            accessory: AnyView(
-                VStack(alignment: .leading, spacing: 6) {
-                    if showSyncFill {
-                        SyncBufferFillView(
-                            store: session.meterStore,
-                            targetSeconds: target,
-                            offsetMs: session.telemetry.syncOffsetMs
-                        )
-                    }
-                    alwaysWidenPicker
+            accessory: VStack(alignment: .leading, spacing: 6) {
+                if showSyncFill {
+                    SyncBufferFillView(
+                        store: session.meterStore,
+                        targetSeconds: target,
+                        offsetMs: session.telemetry.syncOffsetMs
+                    )
                 }
-            ),
+                alwaysWidenPicker
+            },
             meter: stageMeter(.tap),
             metersOn: session.hopCards.isStageMeterEnabled(.tap),
             onToggleMeters: { session.hopCards.toggleStageMeter(.tap) },

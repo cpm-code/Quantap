@@ -251,11 +251,11 @@ void testVolumeBumpAlignsWithFIRHold() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_frames(1, INT32_MAX - 4, 8), INT32_MAX);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dac_volume_bump_hold_delay_frames(8000, 4, 64), 8000 / 4 + 64);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(0, 4410, 512, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(1, 4410, 512, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(1, 4410, 512, -kPCMRate44100), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(0, 4410, 512, kPCMRate44100), 0ull);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(1, 4410, 512, 0.0), 0ull);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_bump_align_delay_ns(1, 4410, 512, -kPCMRate44100), 0ull);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_volume_bump_align_delay_ns(1, 0, 0, kPCMRate44100), 0);
+        quantap_dac_volume_bump_align_delay_ns(1, 0, 0, kPCMRate44100), 0ull);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dac_volume_bump_align_delay_ns(1, 4410, 0, kPCMRate44100), 100000000ull);
     const uint64_t withIO =

@@ -85,12 +85,6 @@ struct AnalyserPanel: View {
         }
     }
 
-    var headerStatus: (title: String, help: String)? {
-        let chrome = session.spectrumStore.snapshotChrome()
-        guard let title = SpectrumPanelBadge.resolve(chrome) else { return nil }
-        return (title, SpectrumCopy.deltaHelp)
-    }
-
     var metersReadout: some View {
         DiagnosticsLiveTickRow(
             monospaced: true,
@@ -111,21 +105,14 @@ struct AnalyserPanel: View {
     }
 
     var analyserToggle: some View {
-        Toggle(isOn: Binding(
-            get: { analyser.spectrumEnable.runsFFT },
-            set: { on in
-                DashboardLayout.snap {
-                    analyser.setSpectrumEnable(SpectrumEnable.fromToggle(on))
-                }
-            }
-        )) {
-            EmptyView()
-        }
-        .labelsHidden()
-        .toggleStyle(.switch)
-        .controlSize(.regular)
-        .infoHover(analyser.spectrumEnable.help, title: SpectrumCopy.panelTitle)
-        .accessibilityLabel(SpectrumCopy.panelTitle)
+        DashboardHeaderSwitch(
+            isOn: Binding(
+                get: { analyser.spectrumEnable.runsFFT },
+                set: { analyser.setSpectrumEnable(SpectrumEnable.fromToggle($0)) }
+            ),
+            help: analyser.spectrumEnable.help,
+            title: SpectrumCopy.panelTitle
+        )
     }
 
     /// Lives in the panel header, outside the controls Tall hides, so Tall can always be undone.

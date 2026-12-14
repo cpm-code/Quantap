@@ -15,6 +15,7 @@
 #include "HuntPackRebuildDoor.h"
 #include "MixPlaybackDoor.h"
 #include "TapPath.h"
+#include "UnfairLock.hpp"
 #include <cmath>
 
 extern "C" void quantap_hunt_pack_park_state_init(QuantapHuntPackParkState* state) {
@@ -180,7 +181,7 @@ extern "C" int quantap_hunt_pack_park_live_in_flight(void) {
 
 namespace {
 
-std::mutex gMu;
+quantap::support::UnfairLock gMu;
 QuantapHuntPackEngineLive gEngineLive{};
 
 } // namespace
@@ -188,7 +189,7 @@ QuantapHuntPackEngineLive gEngineLive{};
 extern "C" {
 
 void quantap_hunt_pack_engine_live_note(const QuantapHuntPackEngineLive* live) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (live == nullptr) {
         gEngineLive = QuantapHuntPackEngineLive{};
         return;
@@ -197,7 +198,7 @@ void quantap_hunt_pack_engine_live_note(const QuantapHuntPackEngineLive* live) {
 }
 
 int quantap_hunt_pack_engine_live_copy(QuantapHuntPackEngineLive* out) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (out == nullptr) {
         return 0;
     }
@@ -206,24 +207,24 @@ int quantap_hunt_pack_engine_live_copy(QuantapHuntPackEngineLive* out) {
 }
 
 void quantap_hunt_pack_engine_live_note_requested(const QuantapHuntPackFormat* format) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (format != nullptr) {
         gEngineLive.requested = *format;
     }
 }
 
 void quantap_hunt_pack_engine_live_note_loopback(double hz) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gEngineLive.loopbackHz = hz;
 }
 
 void quantap_hunt_pack_engine_live_store_tap_native(double hz) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gEngineLive.tapHuntNativeHz = hz;
 }
 
 void quantap_hunt_pack_engine_live_note_refresh(int32_t tap, uint64_t ns) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     if (tap != 0) {
         gEngineLive.lastTapRefreshNs = ns;
     } else {
@@ -236,7 +237,7 @@ void quantap_hunt_pack_engine_live_note_from_plan(
     if (plan == nullptr) {
         return;
     }
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gEngineLive.tapPath = tapPath;
     gEngineLive.egressRing = plan->egressRing;
     gEngineLive.ingressRing = plan->ingressRing;
@@ -251,7 +252,7 @@ void quantap_hunt_pack_engine_live_note_from_plan(
 }
 
 void quantap_hunt_pack_engine_live_clear_pointers(void) {
-    std::lock_guard<std::mutex> lock(gMu);
+    quantap::support::UnfairLockGuard lock(gMu);
     gEngineLive.tapPath = nullptr;
     gEngineLive.egressRing = nullptr;
     gEngineLive.ingressRing = nullptr;

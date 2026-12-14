@@ -92,7 +92,8 @@ extension DSPQuantizerGoldenTests {
             let dirty = pack(into: cpp, wide: false, left: dirtyL, right: dirtyR)
             let clean = pack(mode: mode, wide: false, left: cleanL, right: cleanR)
             #expect(dirty.bytes == clean.bytes, "\(mode) non-finite matches silence substitution")
-            #expect(dirty.bytes == bytes(vectorHex(Self.dirty24, mode: mode)), "\(mode)")
+            let goldenMode = mode == .psychoacoustic ? .hpTPDFShaped : mode
+            #expect(dirty.bytes == bytes(vectorHex(Self.dirty24, mode: goldenMode)), "\(mode)")
             #expect(dirty.peakL == 0.5, "\(mode)")
             #expect(dirty.peakR == 0.25, "\(mode)")
 

@@ -14,7 +14,7 @@ final class SessionGridHuntController {
     @ObservationIgnored var pendingLockAt: Date?
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var pendingSpawn: (() async -> Void)?
-    var signalPathHadProvenLock = false
+    @ObservationIgnored var signalPathHadProvenLock = false
 
     var useTrackSampleRateHistory = TrackRateRace.historyEnabledDefault
     var orderPreset: GridHuntOrderPreset = .production

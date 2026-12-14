@@ -23,18 +23,15 @@ struct DSPToneSetupView: View {
     var body: some View {
         let live = session.dsp.isUpsamplingEnabled
         let liveSpectrumActive = showLiveSpectrum && live && toneExpanded && session.analyser.spectrumEnable.runsFFT
-        return DashboardPanel(
+        return DashboardNestedSection.panel(
             .tone,
-            title: "PEQ",
             systemImage: DashboardSymbol.tone,
-            boxed: false,
-            padding: 0,
-            titleColumnWidth: DashboardHeaderLayout.nestedSectionTitleWidth,
+            spacing: 12,
             defaultExpanded: false,
             accessory: { toneToggle },
             toolbar: { headerToolbar }
         ) {
-            VStack(alignment: .leading, spacing: 12) {
+            Group {
                 if !live {
                     Text("Turn DSP on to shape playback.")
                         .font(.caption)
@@ -91,7 +88,6 @@ struct DSPToneSetupView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!live)
             .animation(nil, value: live)
             .animation(nil, value: session.dsp.dspTone.on)
@@ -177,7 +173,8 @@ struct DSPToneSetupView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canUndo)
-            .infoHover("Undo the last Tone change (up to 20 steps).", title: "Undo")
+            .infoHover("Undo the last PEQ change (up to 20 steps).", title: "Undo")
+            .accessibilityLabel("Undo")
             Button {
                 session.redoTone()
             } label: {
@@ -186,7 +183,8 @@ struct DSPToneSetupView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canRedo)
-            .infoHover("Redo the last undone Tone change.", title: "Redo")
+            .infoHover("Redo the last undone PEQ change.", title: "Redo")
+            .accessibilityLabel("Redo")
             Button(showLiveSpectrum ? "Live ✓" : "Live") {
                 showLiveSpectrum.toggle()
             }
@@ -202,6 +200,7 @@ struct DSPToneSetupView: View {
                     .controlSize(.small)
                     .frame(width: 72)
                     .infoHover("Adjust live spectrum overlay visibility.", title: "Spectrum opacity")
+                    .accessibilityLabel("Live spectrum opacity")
             }
             Spacer(minLength: 8)
             if live, showLiveSpectrum {
@@ -267,20 +266,26 @@ struct DSPToneSetupView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Text("Cookbook")
+                let filterLabel = if session.dsp.dspTone.usesConvolution {
+                    "Convolution"
+                } else if session.dsp.dspTone.usesGraphicEQ {
+                    "Graphic EQ"
+                } else if session.dsp.dspTone.bands.contains(where: { $0.enabled && $0.topology == .analogMatched }) {
+                    "Analog-matched"
+                } else {
+                    "Cookbook"
+                }
+                Text(filterLabel)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(String(format: "Source %.0f", session.dsp.toneSampleRate))
-                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             } else {
                 Text("Live PEQ")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(String(format: "Source %.0f", session.dsp.toneSampleRate))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
             }
+            Text(String(format: "Source %.0f", session.dsp.toneSampleRate))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -317,7 +322,7 @@ struct DSPToneSetupView: View {
                 in: DSPToneCurve.minTrimDb...DSPToneCurve.maxTrimDb
             )
             .controlSize(.small)
-            .infoHover("Gain before the bands. Lower it for headroom so a boost does not clip the 24-bit pack. Raise it to restore overall level after cuts. AutoEq / Equalizer APO call this Preamp.", title: "Trim")
+            .infoHover("Gain before the bands. Lower it for headroom so a boost does not clip 24/32-bit output. Raise it to restore overall level after cuts. AutoEq / Equalizer APO call this Preamp.", title: "Trim")
         }
     }
 
@@ -363,7 +368,7 @@ struct DSPToneSetupView: View {
             Text("Graphic EQ")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text("\(session.dsp.dspTone.graphicNodes.count) nodes, log-frequency interpolation. Every imported point is kept — not downsampled to the editor grid.")
+            Text("\(session.dsp.dspTone.graphicNodes.count) nodes, log-frequency interpolation via 4× cepstrum minimum-phase FIR. Every imported point is kept — not downsampled to the editor grid.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -377,7 +382,7 @@ struct DSPToneSetupView: View {
                 : "Bands · \(session.dsp.dspTone.bands.filter(\.enabled).count)")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text("Analog-matched picks the stable design closest to analog |H|. AutoEq files stay Cookbook unless a line has Topology AnalogMatched. Notch is Cookbook.")
+            Text("Analog-matched picks the stable design closest to analog |H|. AutoEq files stay Cookbook unless a line has Topology AnalogMatched. Notch, Band pass, and Band stop are Cookbook.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

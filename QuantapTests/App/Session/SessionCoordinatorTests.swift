@@ -226,11 +226,13 @@ struct SessionCoordinatorTests {
             session.http.stop()
             session.isStreaming = false
         }
-        let ctx = session.hostPipeCommitCtx()
+        let ctxBits = UInt(bitPattern: session.hostPipeCommitCtx())
         let queue = DispatchQueue(label: "test.quantap.mix-hal-listener")
         await withCheckedContinuation { continuation in
             queue.async {
-                quantapMixHALListenerTrampoline(ctx, 96_000)
+                if let ctx = UnsafeMutableRawPointer(bitPattern: ctxBits) {
+                    quantapMixHALListenerTrampoline(ctx, 96_000)
+                }
                 continuation.resume()
             }
         }

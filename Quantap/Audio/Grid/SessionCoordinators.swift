@@ -126,85 +126,47 @@ struct PipeCeiling: Equatable, Sendable {
         let rateCap = 32
         let depthCap = 16
         let modeCap = 256
-
-        let aDepths = a.bitDepths.prefix(depthCap).map(Int32.init)
-        let bDepths = b.bitDepths.prefix(depthCap).map(Int32.init)
-        let aModeRates = a.modes.prefix(modeCap).map(\.sampleRate)
-        let aModeDepths = a.modes.prefix(modeCap).map { Int32($0.bitDepth) }
-        let bModeRates = b.modes.prefix(modeCap).map(\.sampleRate)
-        let bModeDepths = b.modes.prefix(modeCap).map { Int32($0.bitDepth) }
-
-        var outChannels: Int32 = 2
-        var outRates = [Double](repeating: 0, count: rateCap)
-        var outRateCount: Int32 = 0
-        var outDepths = [Int32](repeating: 0, count: depthCap)
-        var outDepthCount: Int32 = 0
-        var outModes = [QuantapStreamMode](repeating: QuantapStreamMode(), count: modeCap)
-        var outModeCount: Int32 = 0
-
-        let ok = a.rates.withUnsafeBufferPointer { aRatesPtr in
-            aDepths.withUnsafeBufferPointer { aDepthsPtr in
-                aModeRates.withUnsafeBufferPointer { aMRPtr in
-                    aModeDepths.withUnsafeBufferPointer { aMDPtr in
-                        b.rates.withUnsafeBufferPointer { bRatesPtr in
-                            bDepths.withUnsafeBufferPointer { bDepthsPtr in
-                                bModeRates.withUnsafeBufferPointer { bMRPtr in
-                                    bModeDepths.withUnsafeBufferPointer { bMDPtr in
-                                        quantap_renderer_intersect(
-                                            isPackUnknown(a) ? 1 : 0,
-                                            a.noSharedModes ? 1 : 0,
-                                            a.pcmRateOpen ? 1 : 0,
-                                            Int32(a.channels),
-                                            aRatesPtr.baseAddress,
-                                            Int32(min(a.rates.count, rateCap)),
-                                            aDepthsPtr.baseAddress,
-                                            Int32(aDepths.count),
-                                            aMRPtr.baseAddress,
-                                            aMDPtr.baseAddress,
-                                            Int32(aModeRates.count),
-                                            isPackUnknown(b) ? 1 : 0,
-                                            b.noSharedModes ? 1 : 0,
-                                            b.pcmRateOpen ? 1 : 0,
-                                            Int32(b.channels),
-                                            bRatesPtr.baseAddress,
-                                            Int32(min(b.rates.count, rateCap)),
-                                            bDepthsPtr.baseAddress,
-                                            Int32(bDepths.count),
-                                            bMRPtr.baseAddress,
-                                            bMDPtr.baseAddress,
-                                            Int32(bModeRates.count),
-                                            &outChannels,
-                                            &outRates,
-                                            Int32(rateCap),
-                                            &outRateCount,
-                                            &outDepths,
-                                            Int32(depthCap),
-                                            &outDepthCount,
-                                            &outModes,
-                                            Int32(modeCap),
-                                            &outModeCount
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+        return RendererCapabilities.fromBridged(rateCap: rateCap, depthCap: depthCap, modeCap: modeCap) {
+            rPtr, rCap, rCount, dPtr, dCap, dCount, mPtr, mCap, mCount, channels, _ in
+            a.formatArrays { aRatesPtr, aRateCount, aMRPtr, aMDPtr, aModeCount, aDepthsPtr, aDepthCount in
+                b.formatArrays { bRatesPtr, bRateCount, bMRPtr, bMDPtr, bModeCount, bDepthsPtr, bDepthCount in
+                    quantap_renderer_intersect(
+                        isPackUnknown(a) ? 1 : 0,
+                        a.noSharedModes ? 1 : 0,
+                        a.pcmRateOpen ? 1 : 0,
+                        Int32(a.channels),
+                        aRatesPtr,
+                        min(aRateCount, rCap),
+                        aDepthsPtr,
+                        min(aDepthCount, dCap),
+                        aMRPtr,
+                        aMDPtr,
+                        min(aModeCount, mCap),
+                        isPackUnknown(b) ? 1 : 0,
+                        b.noSharedModes ? 1 : 0,
+                        b.pcmRateOpen ? 1 : 0,
+                        Int32(b.channels),
+                        bRatesPtr,
+                        min(bRateCount, rCap),
+                        bDepthsPtr,
+                        min(bDepthCount, dCap),
+                        bMRPtr,
+                        bMDPtr,
+                        min(bModeCount, mCap),
+                        &channels,
+                        rPtr,
+                        rCap,
+                        &rCount,
+                        dPtr,
+                        dCap,
+                        &dCount,
+                        mPtr,
+                        mCap,
+                        &mCount
+                    ) != 0
                 }
             }
         }
-        guard ok != 0 else { return nil }
-        let modes = outModes.prefix(Int(outModeCount)).map {
-            StreamFormat.live(sampleRate: $0.sampleRate, bitDepth: Int($0.bitDepth), channels: Int($0.channels))
-        }
-        return RendererCapabilities(
-            rates: Array(outRates.prefix(Int(outRateCount))),
-            bitDepths: outDepths.prefix(Int(outDepthCount)).map(Int.init),
-            channels: Int(outChannels != 0 ? outChannels : 2),
-            modes: modes,
-            pcmRateOpen: false,
-            userCeiling: false,
-            noSharedModes: false
-        )
     }
 
     static func publish(

@@ -49,7 +49,8 @@ static int32_t finishQuantize(
     double scale,
     double minv,
     double maxv) {
-    const bool shape = q->mode == quantapDitherModeHPTPDFShaped;
+    const bool shape =
+        q->mode == quantapDitherModeHPTPDFShaped || q->mode == quantapDitherModePsychoacoustic;
     // Scrub NaN/Inf before `std::min`/`std::max` and `int32_t` cast so non-finite input quantizes to 0 without poisoning shaper history.
     if (!std::isfinite(sample)) {
         sample = 0.0;
@@ -90,6 +91,57 @@ void quantap_dsp_quantizer_state_set_dither(QuantapDSPQuantizerState* state, Qua
     state->prevRandR = 0.0;
     state->errorHistoryL = 0.0;
     state->errorHistoryR = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        state->psychoErrL[i] = 0.0;
+        state->psychoErrR[i] = 0.0;
+    }
+}
+
+void quantap_dsp_quantizer_state_set_format(
+    QuantapDSPQuantizerState* state, int outputBits, double sampleRate) {
+    if (!state) {
+        return;
+    }
+    state->outputBits = outputBits > 0 ? outputBits : 24;
+    state->sampleRate = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
+}
+
+int16_t quantap_dsp_quantizer_state_quantize16(
+    QuantapDSPQuantizerState* state, double sample, int channel) {
+    if (!state) {
+        return 0;
+    }
+    double* prevRand = (channel == 0) ? &state->prevRandL : &state->prevRandR;
+    double* errHist = (channel == 0) ? &state->errorHistoryL : &state->errorHistoryR;
+    const double tpdf = noiseForChannel(state, prevRand);
+    const bool usePsycho = state->mode == quantapDitherModePsychoacoustic &&
+                           state->outputBits <= 16 && state->sampleRate <= 50000.0;
+    constexpr double kScale16 = 32768.0;
+    constexpr double kMin16 = -32768.0;
+    constexpr double kMax16 = 32767.0;
+    if (!usePsycho) {
+        return static_cast<int16_t>(finishQuantize(state, sample, tpdf, errHist, kScale16, kMin16, kMax16));
+    }
+    double* e = (channel == 0) ? state->psychoErrL : state->psychoErrR;
+    const double clean = std::isfinite(sample) ? sample : 0.0;
+    for (int k = 0; k < 3; ++k) {
+        if (!std::isfinite(e[k])) {
+            e[k] = 0.0;
+        }
+    }
+    // 3rd-order Lipshitz/Vanderkooy F-weighted shaper for 44.1/48 kHz 16-bit.
+    constexpr double kC0 = 1.623;
+    constexpr double kC1 = -0.982;
+    constexpr double kC2 = 0.109;
+    const double fb = kC0 * e[0] + kC1 * e[1] + kC2 * e[2];
+    const double ideal = (clean * kScale16) - fb;
+    const double clipped = std::max(kMin16, std::min(kMax16, std::round(ideal + tpdf)));
+    const int16_t quantized = static_cast<int16_t>(clipped);
+    const double rawErr = std::max(-kErrorClamp, std::min(kErrorClamp, static_cast<double>(quantized) - ideal));
+    e[2] = e[1];
+    e[1] = e[0];
+    e[0] = rawErr;
+    return quantized;
 }
 
 int32_t quantap_dsp_quantizer_quantize_sample(
