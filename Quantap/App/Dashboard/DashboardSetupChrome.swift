@@ -12,17 +12,6 @@ enum SetupWindowChrome {
         }
     }
 
-    static func help(for section: SetupWindowSection) -> String? {
-        switch section {
-        case .liveChain:
-            "Source → pack → Local DAC / HTTP is calm when every step is green. No HAL write or second Start to “fix” a sheet. MAJOR stays 0 until this stays boring."
-        case .logging:
-            "Quiet is errors and health pressure. General is the shipped default and still gives a lead on issues. Debug adds verbose lines only for the areas you tick, so you can isolate a path without the rest."
-        case .firstListen, .settingsOverview, .liveValues, .clearActions:
-            nil
-        }
-    }
-
     static func shows(
         _ section: SetupWindowSection,
         firstRunFacts: @autoclosure () -> FirstRunFacts,
@@ -377,32 +366,36 @@ enum BitPerfectChecklist {
         }
         items.append(atmosItem)
 
-        let soundCheckItem: Item = if let snapshot {
-            snapshot.soundCheck == true
-                ? Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "On", status: .warn, hint: "Turn off Sound Check in Music → Settings → Playback.")
-                : Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "Off", status: .pass, hint: nil)
-        } else {
-            Item(id: "soundCheck", group: .music, title: "Sound Check", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Sound Check is Off.")
+        func offFlagItem(id: String, title: String, flag: Bool?, warnHint: String, unverifiedHint: String) -> Item {
+            if let flag {
+                return flag
+                    ? Item(id: id, group: .music, title: title, detail: "On", status: .warn, hint: warnHint)
+                    : Item(id: id, group: .music, title: title, detail: "Off", status: .pass, hint: nil)
+            }
+            return Item(id: id, group: .music, title: title, detail: "Unknown", status: .unverified, hint: unverifiedHint)
         }
-        items.append(soundCheckItem)
 
-        let soundEnhancerItem: Item = if let snapshot {
-            snapshot.soundEnhancer == true
-                ? Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "On", status: .warn, hint: "Turn off Sound Enhancer in Music → Settings → Playback.")
-                : Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "Off", status: .pass, hint: nil)
-        } else {
-            Item(id: "soundEnhancer", group: .music, title: "Sound Enhancer", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off.")
-        }
-        items.append(soundEnhancerItem)
-
-        let transitionsItem: Item = if let snapshot {
-            snapshot.transitions == true
-                ? Item(id: "transitions", group: .music, title: "Song Transitions", detail: "On", status: .warn, hint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.")
-                : Item(id: "transitions", group: .music, title: "Song Transitions", detail: "Off", status: .pass, hint: nil)
-        } else {
-            Item(id: "transitions", group: .music, title: "Song Transitions", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Song Transitions are Off.")
-        }
-        items.append(transitionsItem)
+        items.append(offFlagItem(
+            id: "soundCheck",
+            title: "Sound Check",
+            flag: snapshot?.soundCheck,
+            warnHint: "Turn off Sound Check in Music → Settings → Playback.",
+            unverifiedHint: "Open Music → Settings → Playback to confirm Sound Check is Off."
+        ))
+        items.append(offFlagItem(
+            id: "soundEnhancer",
+            title: "Sound Enhancer",
+            flag: snapshot?.soundEnhancer,
+            warnHint: "Turn off Sound Enhancer in Music → Settings → Playback.",
+            unverifiedHint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off."
+        ))
+        items.append(offFlagItem(
+            id: "transitions",
+            title: "Song Transitions",
+            flag: snapshot?.transitions,
+            warnHint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.",
+            unverifiedHint: "Open Music → Settings → Playback to confirm Song Transitions are Off."
+        ))
 
         let eqItem = switch snapshot?.eqEnabled {
         case false:
@@ -456,11 +449,15 @@ enum BitPerfectChecklist {
             )
         }
         if unverifiedCount > 0 {
+            let needsAutomation = items.contains { ($0.id == "eq" || $0.id == "volume") && $0.status == .unverified }
+            let subtitle = needsAutomation
+                ? "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or verify unverified items manually."
+                : "Open Music → Settings → Playback to verify the remaining items manually."
             return Summary(
                 items: items,
                 status: .unverified,
                 title: "All readable settings clear (\(unverifiedCount) unverified)",
-                subtitle: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or verify unverified items manually."
+                subtitle: subtitle
             )
         }
         return Summary(
@@ -469,5 +466,12 @@ enum BitPerfectChecklist {
             title: "All good — ready for bit-perfect playback",
             subtitle: "Apple Music and audio routing are clear for bit-perfect Source capture."
         )
+    }
+}
+
+enum QuantapPasteboard {
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }

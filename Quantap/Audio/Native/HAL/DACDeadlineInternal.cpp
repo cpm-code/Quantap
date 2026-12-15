@@ -175,37 +175,49 @@ bool packedSilence(const uint8_t* p, int count) {
 void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int32_t& peakL, int32_t& peakR) {
     if (pipeBPS == 2) {
         const auto* w = reinterpret_cast<const int16_t*>(packed);
+        int32x4_t accL = vdupq_n_s32(0);
+        int32x4_t accR = vdupq_n_s32(0);
         int i = 0;
         for (; i + 8 <= got; i += 8) {
             int16x8x2_t z = vld2q_s16(w + i * 2);
             int32x4_t mL = vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(z.val[0]))), vabsq_s32(vmovl_s16(vget_high_s16(z.val[0]))));
             int32x4_t mR = vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(z.val[1]))), vabsq_s32(vmovl_s16(vget_high_s16(z.val[1]))));
-            peakL = std::max(peakL, vmaxvq_s32(mL));
-            peakR = std::max(peakR, vmaxvq_s32(mR));
+            accL = vmaxq_s32(accL, mL);
+            accR = vmaxq_s32(accR, mR);
         }
+        peakL = std::max(peakL, vmaxvq_s32(accL));
+        peakR = std::max(peakR, vmaxvq_s32(accR));
         for (; i < got; i++) {
             peakL = std::max(peakL, magnitude((int32_t)w[i * 2]));
             peakR = std::max(peakR, magnitude((int32_t)w[i * 2 + 1]));
         }
     } else if (pipeBPS == 4) {
         const auto* w = reinterpret_cast<const int32_t*>(packed);
+        int32x4_t accL = vdupq_n_s32(0);
+        int32x4_t accR = vdupq_n_s32(0);
         int i = 0;
         for (; i + 4 <= got; i += 4) {
             int32x4x2_t z = vld2q_s32(w + i * 2);
-            peakL = std::max(peakL, vmaxvq_s32(vqabsq_s32(z.val[0])));
-            peakR = std::max(peakR, vmaxvq_s32(vqabsq_s32(z.val[1])));
+            accL = vmaxq_s32(accL, vqabsq_s32(z.val[0]));
+            accR = vmaxq_s32(accR, vqabsq_s32(z.val[1]));
         }
+        peakL = std::max(peakL, vmaxvq_s32(accL));
+        peakR = std::max(peakR, vmaxvq_s32(accR));
         for (; i < got; i++) {
             peakL = std::max(peakL, magnitude(w[i * 2]));
             peakR = std::max(peakR, magnitude(w[i * 2 + 1]));
         }
     } else {
+        int32x4_t accL = vdupq_n_s32(0);
+        int32x4_t accR = vdupq_n_s32(0);
         int i = 0;
         for (; i + 4 <= got; i += 4) {
             const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + i * 6);
-            peakL = std::max(peakL, absPeakS32x4(z.left));
-            peakR = std::max(peakR, absPeakS32x4(z.right));
+            accL = vmaxq_s32(accL, vqabsq_s32(z.left));
+            accR = vmaxq_s32(accR, vqabsq_s32(z.right));
         }
+        peakL = std::max(peakL, vmaxvq_s32(accL));
+        peakR = std::max(peakR, vmaxvq_s32(accR));
         for (; i < got; i++) {
             const uint8_t* s = packed + i * 6;
             peakL = std::max(peakL, magnitude(sampleWord(s, 0, 0, 3)));

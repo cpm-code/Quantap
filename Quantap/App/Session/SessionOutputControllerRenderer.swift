@@ -200,13 +200,18 @@ extension SessionOutputController {
         }
 
         if session.usesRemoteHTTP, !httpSinkIdle, play {
-            Task { @MainActor [weak self] in
-                guard let self, let session else { return }
+            let task = Task { @MainActor [weak self] in
+                guard let self, let session, !Task.isCancelled else { return }
                 await session.output.playRemoteHTTP()
+                guard !Task.isCancelled else { return }
                 session.output.rendererConnected = session.output.rendererConnected || session.lan.dlnaStatus == .playing
             }
-        } else if session.usesRemoteHTTP, httpSinkIdle {
-            session.log(.stream, httpSinkIdleReason)
+            session.teardownBag.replaceTask(task, forKey: "playRemoteHTTP")
+        } else {
+            session.teardownBag.cancelTask(forKey: "playRemoteHTTP")
+            if session.usesRemoteHTTP, httpSinkIdle {
+                session.log(.stream, httpSinkIdleReason)
+            }
         }
 
         if !session.isLocalDACMode, !session.usesLocalRenderer, !session.usesRemoteHTTP {
@@ -284,14 +289,26 @@ extension SessionOutputController {
 
 enum MusicPlaybackSettings {
     static let domain = "com.apple.Music"
+    private static let plistKeys: [String] = [
+        "losslessEnabled",
+        "preferredStreamPlaybackAudioQuality",
+        "preferredDownloadAudioQuality",
+        "preferredDolbyAtmosPlaySetting",
+        "optimizeSongVolume",
+        "soundEnhancerEnabled",
+        "TransitionsEnabled",
+        "crossfadeEnabled",
+        "crossFadeEnabled",
+    ]
 
     static func readPlist() -> [String: Any] {
         CFPreferencesAppSynchronize(domain as CFString)
+        let keys = plistKeys as CFArray
         var merged: [String: Any] = [:]
-        if let any = CFPreferencesCopyMultiple(nil, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] {
+        if let any = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] {
             merged.merge(any) { _, new in new }
         }
-        if let host = CFPreferencesCopyMultiple(nil, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any] {
+        if let host = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any] {
             merged.merge(host) { _, new in new }
         }
         return merged
@@ -396,12 +413,14 @@ extension SessionOutputController {
                 title: session.http.didlTitle,
                 artist: session.http.didlArtist
             )
-            // SetURI SOAP can outlast a repark, so re-enter the proven gate.
+            // SetURI SOAP can outlast a repark or Stop, so check cancellation and re-enter the proven gate.
+            guard !Task.isCancelled else { return }
             guard session.reenterEgressProvenGate(label: "remote Play after SetURI") else {
                 session.lan.dlnaStatus = .selected
                 return
             }
             try await AVTransport.play(controlURL: control)
+            guard !Task.isCancelled else { return }
             session.lan.dlnaStatus = .playing
             session.log(.stream, "Remote renderer playing \(url.absoluteString)")
         } catch {

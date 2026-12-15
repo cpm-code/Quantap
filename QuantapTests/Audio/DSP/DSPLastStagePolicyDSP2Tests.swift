@@ -66,7 +66,7 @@ extension DSPLastStagePolicyTests {
         #expect(allowed == [2, 4, 8, 16])
         #expect(allowed.first == DSPEnableGate.minLiveMultiplier)
         #expect(allowed.contains(DSPLastStage.noiseShapeAtMultiplier))
-        #expect(DSPMultiplierMode.clamped(1) == .auto)
+        #expect(DSPMultiplierMode.clamped(1) == .times1)
         #expect(DSPMultiplierMode.clamped(-1) == .auto)
         #expect(DSPMultiplierMode.clamped(3) == .auto)
         #expect(DSPMultiplierMode.clamped(32) == .auto)

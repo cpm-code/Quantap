@@ -1,36 +1,6 @@
 import Foundation
 
 extension CaptureChrome {
-    static func qualityLabel(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        slidingBuilding: Bool,
-        endpointLimited: Bool = false,
-        scrubProving: Bool = false,
-        noData: Bool = false,
-        cleanWord: String = "bit-perfect"
-    ) -> String {
-        MixHuntChrome.qualityLabel(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            musicPlaying: musicPlaying,
-            silent: silent,
-            slidingOn: slidingOn,
-            slidingOff: slidingOff,
-            slidingBuilding: slidingBuilding,
-            endpointLimited: endpointLimited,
-            scrubProving: scrubProving,
-            noData: noData,
-            cleanWord: cleanWord
-        )
-    }
-
     /// Source Out hop facts, including the C++ silence door verdict.
     var tapHop: TapHopChromeSnapshot {
         TapHopChromeSnapshot(
@@ -80,30 +50,6 @@ extension CaptureChrome {
 
     var identifiedWidth: HopWidth {
         Self.identifiedWidth(modified: modified24, nativeBits: nativeBits)
-    }
-
-    static func showsBitPerfect(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        scrubProving: Bool = false,
-        noData: Bool = false
-    ) -> Bool {
-        MixHuntChrome.showsBitPerfect(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            musicPlaying: musicPlaying,
-            silent: silent,
-            slidingOn: slidingOn,
-            slidingOff: slidingOff,
-            scrubProving: scrubProving,
-            noData: noData
-        )
     }
 
     var showsBitPerfect: Bool {
@@ -163,78 +109,12 @@ extension CaptureChrome {
         }
     }
 
-    static func qualityHelp(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        slidingBuilding: Bool,
-        floatPCMUnitDyadic: Bool,
-        payloadKind: TapPayloadKind,
-        handoff24: Bool,
-        scrubProving: Bool = false,
-        silence: Int32 = 0,
-        noData: Bool = false
-    ) -> String {
-        qualityHelp(
-            TapHopChromeSnapshot(
-                huntCadence: huntCadence,
-                streaming: streaming,
-                gridPhase: gridPhase,
-                musicPlaying: musicPlaying,
-                silent: silent,
-                slidingOn: slidingOn,
-                slidingOff: slidingOff,
-                slidingBuilding: slidingBuilding,
-                scrubProving: scrubProving,
-                silence: silence,
-                noData: noData
-            ),
-            floatPCMUnitDyadic: floatPCMUnitDyadic,
-            payloadKind: payloadKind,
-            handoff24: handoff24
-        )
-    }
-
     func qualityHelp(handoff24: Bool) -> String {
         Self.qualityHelp(
             tapHop,
             floatPCMUnitDyadic: floatPCMUnitDyadic,
             payloadKind: payloadKind,
             handoff24: handoff24
-        )
-    }
-
-    static func qualityTone(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        slidingBuilding: Bool,
-        endpointLimited: Bool = false,
-        scrubProving: Bool = false,
-        noData: Bool = false,
-        cleanWord: String = "bit-perfect"
-    ) -> Tone {
-        MixHuntChrome.qualityTone(
-            huntCadence: huntCadence,
-            streaming: streaming,
-            gridPhase: gridPhase,
-            musicPlaying: musicPlaying,
-            silent: silent,
-            slidingOn: slidingOn,
-            slidingOff: slidingOff,
-            slidingBuilding: slidingBuilding,
-            endpointLimited: endpointLimited,
-            scrubProving: scrubProving,
-            noData: noData,
-            cleanWord: cleanWord
         )
     }
 

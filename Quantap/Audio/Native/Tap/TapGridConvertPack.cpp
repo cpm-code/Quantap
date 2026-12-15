@@ -232,63 +232,35 @@ extern "C" QuantapDACFillPeaks quantap_tap_pack_generic(
     double peakL = 0;
     double peakR = 0;
     bool sourceIsFloat32 = f.isFloat != 0 && f.containerBytes < 8;
-    if (useStack) {
-        const bool widened = tap_generic_source::loadDoubles(
-            f, left, right, interleaved, frames, outChannels, stackSamples);
-        int idx = 0;
-        for (int frame = 0; frame < frames; frame++) {
-            for (int ch = 0; ch < outChannels; ch++) {
-                double x = widened ? stackSamples[idx] : tapSourceRead(f, left, right, interleaved, frame, ch);
-                if (!widened) stackSamples[idx] = x;
-                idx++;
-                double magnitude = std::isfinite(x) ? std::fabs(x) : 0.0;
-                if ((ch & 1) == 0) {
-                    if (magnitude > peakL) peakL = magnitude;
-                } else if (magnitude > peakR) {
-                    peakR = magnitude;
-                }
-                int sample = sourceIsFloat32
-                                 ? gridOfValue((double)(float)x, false)
-                                 : gridOfValue(x, true);
-                block = gridJoin(block, sample);
+    const bool widened = useStack && tap_generic_source::loadDoubles(
+                                         f, left, right, interleaved, frames, outChannels, stackSamples);
+    int idx = 0;
+    for (int frame = 0; frame < frames; frame++) {
+        for (int ch = 0; ch < outChannels; ch++) {
+            double x = widened ? stackSamples[idx] : tapSourceRead(f, left, right, interleaved, frame, ch);
+            if (useStack && !widened) stackSamples[idx] = x;
+            idx++;
+            double magnitude = std::isfinite(x) ? std::fabs(x) : 0.0;
+            if ((ch & 1) == 0) {
+                if (magnitude > peakL) peakL = magnitude;
+            } else if (magnitude > peakR) {
+                peakR = magnitude;
             }
+            int sample = sourceIsFloat32
+                             ? gridOfValue((double)(float)x, false)
+                             : gridOfValue(x, true);
+            block = gridJoin(block, sample);
         }
-        QuantapSRCGrid pipe = quantap_src_grid_of(outBPS);
-        uint8_t* p = out;
-        idx = 0;
-        for (int frame = 0; frame < frames; frame++) {
-            for (int ch = 0; ch < outChannels; ch++) {
-                double x = stackSamples[idx++];
-                int32_t word = gridPackWord(x, block, pipe.bytes, ditherState, ditherPrevL, ditherPrevR, ch & 1);
-                quantap_src_pack_write(word, pipe.bytes, p);
-                p += pipe.bytes;
-            }
-        }
-    } else {
-        for (int frame = 0; frame < frames; frame++) {
-            for (int ch = 0; ch < outChannels; ch++) {
-                double x = tapSourceRead(f, left, right, interleaved, frame, ch);
-                double magnitude = std::isfinite(x) ? std::fabs(x) : 0.0;
-                if ((ch & 1) == 0) {
-                    if (magnitude > peakL) peakL = magnitude;
-                } else if (magnitude > peakR) {
-                    peakR = magnitude;
-                }
-                int sample = sourceIsFloat32
-                                 ? gridOfValue((double)(float)x, false)
-                                 : gridOfValue(x, true);
-                block = gridJoin(block, sample);
-            }
-        }
-        QuantapSRCGrid pipe = quantap_src_grid_of(outBPS);
-        uint8_t* p = out;
-        for (int frame = 0; frame < frames; frame++) {
-            for (int ch = 0; ch < outChannels; ch++) {
-                double x = tapSourceRead(f, left, right, interleaved, frame, ch);
-                int32_t word = gridPackWord(x, block, pipe.bytes, ditherState, ditherPrevL, ditherPrevR, ch & 1);
-                quantap_src_pack_write(word, pipe.bytes, p);
-                p += pipe.bytes;
-            }
+    }
+    QuantapSRCGrid pipe = quantap_src_grid_of(outBPS);
+    uint8_t* p = out;
+    idx = 0;
+    for (int frame = 0; frame < frames; frame++) {
+        for (int ch = 0; ch < outChannels; ch++) {
+            double x = useStack ? stackSamples[idx++] : tapSourceRead(f, left, right, interleaved, frame, ch);
+            int32_t word = gridPackWord(x, block, pipe.bytes, ditherState, ditherPrevL, ditherPrevR, ch & 1);
+            quantap_src_pack_write(word, pipe.bytes, p);
+            p += pipe.bytes;
         }
     }
     peaks.peakL = (float)peakL;

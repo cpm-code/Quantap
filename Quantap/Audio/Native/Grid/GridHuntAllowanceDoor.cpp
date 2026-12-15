@@ -21,6 +21,17 @@ void quantap_grid_hunt_prove_allowance(double hz, QuantapGridHuntProveAllowance*
     out->scrubFrames = quantap_grid_hunt_allowance_scrub_frames(hz);
 }
 
+void quantap_grid_hunt_arm_post_lock_restart_grace(QuantapGridHunt* hunt, double hz) {
+    if (hunt == nullptr) return;
+    if (!(hz > 0.0)) {
+        hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
+        return;
+    }
+    const long long frames = static_cast<long long>(quantap_grid_hunt_allowance_scrub_frames(hz)) * 6;
+    const int capped = frames > INT_MAX ? INT_MAX : static_cast<int>(frames);
+    hunt->postLockRestartGraceFrames.store(capped > 0 ? capped : 0, std::memory_order_relaxed);
+}
+
 int quantap_grid_hunt_allowance_scrub_frames(double hz) {
     const long long pin = quantapTapIOProcFrames;
     const long long n = (long long)quantap_grid_hunt_allowance_scrub_units(hz) * pin;
@@ -166,6 +177,7 @@ int quantap_grid_ioproc_locked_off(
         if (hunt != nullptr) {
             hunt->sourceOffRunFrames = 0;
             hunt->sourceDwellFrames = 0;
+            hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
         }
         return 0;
     }
@@ -213,6 +225,14 @@ int quantap_grid_ioproc_locked_off(
         hunt->sourceOffRunFrames = 0;
         hunt->ioHold00 = 0;
         const int raw = sensors.ioprocFrames > 0 ? sensors.ioprocFrames : snappedFrames;
+        const int grace = hunt->postLockRestartGraceFrames.load(std::memory_order_relaxed);
+        if (grace > 0) {
+            const int used = callbackCredit(raw);
+            const int remain = grace > used ? grace - used : 0;
+            hunt->postLockRestartGraceFrames.store(remain, std::memory_order_relaxed);
+            hunt->sourceDwellFrames = 0;
+            return 0;
+        }
         if (!quantap_grid_hunt_prove_locked_off_scrub_credit(
                 hunt, hunt->candidateHz, callbackCredit(raw))) {
             return 0;

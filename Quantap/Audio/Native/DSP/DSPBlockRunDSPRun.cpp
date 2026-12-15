@@ -157,6 +157,9 @@ void quantap_dsp_run_set_solo(QuantapDSPRun* run, int solo) {
 void quantap_dsp_run_set_crossfeed(QuantapDSPRun* run, int code) {
     if (run != nullptr) run->crossfeed.store(quantap_crossfeed_code_clamp(code), std::memory_order_release);
 }
+void quantap_dsp_run_set_loudness(QuantapDSPRun* run, uint64_t code) {
+    if (run != nullptr) run->loudness.store(quantap_loudness_code_clamp(code), std::memory_order_release);
+}
 void quantap_dsp_run_set_dither(QuantapDSPRun* run, int mode) {
     if (run != nullptr) run->dither.store(mode, std::memory_order_release);
 }
@@ -515,15 +518,18 @@ double quantap_tone_fir_magnitude_db(
     if (ir == nullptr || taps <= 0 || !(sampleRate > 0.0) || !std::isfinite(frequency)) {
         return 20.0 * std::log10(std::max(trimGain, 1e-12));
     }
-    double w = 2.0 * M_PI * frequency / sampleRate;
-    double re = 0.0, im = 0.0;
-    for (int n = 0; n < taps; n++) {
-        double ang = w * (double)n;
-        double h = ir[n];
-        re += h * std::cos(ang);
-        im -= h * std::sin(ang);
+    const double w = 2.0 * M_PI * frequency / sampleRate;
+    const double cw = std::cos(w);
+    const double coeff = 2.0 * cw;
+    double s1 = 0.0;
+    double s2 = 0.0;
+    for (int n = 0; n < taps; ++n) {
+        const double s0 = ir[n] + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
     }
-    double mag = std::hypot(re, im) * trimGain;
+    const double mag2 = std::max(0.0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+    const double mag = std::sqrt(mag2) * trimGain;
     return mag < 1e-12 ? -120.0 : 20.0 * std::log10(mag);
 }
 
@@ -680,22 +686,22 @@ void quantap_tone_magnitude_peak(
     double* outHz,
     double* outDb) {
     const int steps = std::max(count, 2);
-    const int points = steps + 1;
-    std::vector<double> hz(static_cast<size_t>(points));
-    std::vector<double> db(static_cast<size_t>(points));
-    const int wrote = quantap_tone_magnitude_trace(
-        bypass, usesConvolution, usesGraphic, sampleRate, trimGain,
-        ir, nTaps, graphicHz, graphicDb, graphicNodes, sections, nSections,
-        minHz, maxHz, count, hz.data(), db.data(), points);
-    if (wrote <= 0) {
-        if (outHz != nullptr) *outHz = minHz;
-        if (outDb != nullptr) *outDb = 0.0;
-        return;
+    const double lo = std::max(minHz, 1.0);
+    const double hi = std::max(maxHz, lo * 1.01);
+    const double ratio = hi / lo;
+    double bestHz = lo;
+    double bestDb = -INFINITY;
+    for (int i = 0; i <= steps; ++i) {
+        const double u = static_cast<double>(i) / static_cast<double>(steps);
+        const double frequency = lo * std::pow(ratio, u);
+        const double db = quantap_tone_design_magnitude_db(
+            bypass, usesConvolution, usesGraphic, frequency, sampleRate, trimGain,
+            ir, nTaps, graphicHz, graphicDb, graphicNodes, sections, nSections);
+        if (i == 0 || db > bestDb) {
+            bestDb = db;
+            bestHz = frequency;
+        }
     }
-    int best = 0;
-    for (int i = 1; i < wrote; ++i) {
-        if (db[static_cast<size_t>(best)] < db[static_cast<size_t>(i)]) best = i;
-    }
-    if (outHz != nullptr) *outHz = hz[static_cast<size_t>(best)];
-    if (outDb != nullptr) *outDb = db[static_cast<size_t>(best)];
+    if (outHz != nullptr) *outHz = bestHz;
+    if (outDb != nullptr) *outDb = bestDb;
 }

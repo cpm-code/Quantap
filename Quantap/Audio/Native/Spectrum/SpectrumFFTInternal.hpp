@@ -95,7 +95,6 @@ inline void smoothPower(
     int n,
     double fractionOfOctave,
     double sampleRate,
-    int fftSize,
     const int* loTable,
     const int* hiTable,
     double* prefix,
@@ -163,17 +162,15 @@ inline void smoothPower(
         return;
     }
     const double fs = sampleRate;
-    const double fftN = static_cast<double>(std::max(fftSize, 1));
     const double half = fractionOfOctave * 0.5 * std::log(2.0);
+    const double loScale = std::exp(-half);
+    const double hiScale = std::exp(half);
     for (int k = 1; k < n - 1; ++k) {
-        const double hz = static_cast<double>(k) * fs / fftN;
-        if (hz <= 0.0) {
+        if (fs <= 0.0) {
             continue;
         }
-        const double loHz = hz * std::exp(-half);
-        const double hiHz = hz * std::exp(half);
-        int lo = static_cast<int>(std::floor(loHz * fftN / fs));
-        int hi = static_cast<int>(std::ceil(hiHz * fftN / fs));
+        int lo = static_cast<int>(std::floor(static_cast<double>(k) * loScale));
+        int hi = static_cast<int>(std::ceil(static_cast<double>(k) * hiScale));
         lo = std::max(1, lo);
         hi = std::min(n - 1, std::max(lo, hi));
         const int count = finitePrefix[hi + 1] - finitePrefix[lo];

@@ -197,7 +197,7 @@ int quantap_grid_hunt_skip_why(
 }
 
 double quantap_grid_hunt_cadence_tight_tol(void) {
-    return kCadenceTol;
+    return kPCMCadenceTolerance;
 }
 
 int quantap_grid_hunt_cadence_tight_windows(void) {

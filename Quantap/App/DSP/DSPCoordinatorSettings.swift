@@ -22,10 +22,6 @@ extension StreamSession {
         )
     }
 
-    func pushDSPSettingsToCapture() {
-        postSourceToSinkControlSettingsIfOwned()
-    }
-
     func configMatches(_ config: DSPUserConfig) -> Bool {
         dspSettings.matchesPreset(config)
     }
@@ -157,7 +153,7 @@ extension StreamSession {
         dsp.dspConvolve = settings.advanced.convolve
         dsp.dspLimitCeiling = settings.limitCeiling
         if push {
-            pushDSPSettingsToCapture()
+            postSourceToSinkControlSettingsIfOwned()
         }
     }
 
@@ -170,7 +166,7 @@ extension StreamSession {
                 AppSettingsStore.defaults.set(plan.nextCeilingDb, forKey: StreamSession.dspLimitCeilingDbKey)
             }
             lan.updateSelectedRemoteRendererProfile { $0.dspLimitCeilingDb = next.db }
-            pushDSPSettingsToCapture()
+            postSourceToSinkControlSettingsIfOwned()
             let line = quantapBridgedFixedCString(plan.logLine)
             if !line.isEmpty { log(.format, line) }
         } else {
@@ -193,6 +189,49 @@ extension StreamSession {
 
     func setDSPCrossfeed(preset: Int32, bassCentre: Bool) {
         setDSPCrossfeed(DSPCrossfeedCode.make(preset: preset, bassCentre: bassCentre))
+    }
+
+    func currentLoudnessCode() -> UInt64 {
+        let currentDb = Double(volume.analogVolumeDecibels())
+        let attenDb = max(0.0, dsp.dspLoudnessRefDb - currentDb)
+        let strengthPct = Int32((dsp.dspLoudnessStrength * 100.0).rounded())
+        return quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct)
+    }
+
+    func setDSPLoudness(enabled: Bool? = nil, refDb: Double? = nil, strength: Double? = nil) {
+        if let enabled {
+            dsp.dspLoudnessEnabled = enabled
+            if !isPreview {
+                AppSettingsStore.defaults.set(enabled, forKey: StreamSession.dspLoudnessEnabledKey)
+            }
+        }
+        if let refDb {
+            let clamped = min(0.0, max(-50.0, refDb))
+            dsp.dspLoudnessRefDb = clamped
+            if !isPreview {
+                AppSettingsStore.defaults.set(clamped, forKey: StreamSession.dspLoudnessRefDbKey)
+            }
+        }
+        if let strength {
+            let clamped = min(1.0, max(0.0, strength))
+            dsp.dspLoudnessStrength = clamped
+            if !isPreview {
+                AppSettingsStore.defaults.set(clamped, forKey: StreamSession.dspLoudnessStrengthKey)
+            }
+        }
+        applyLoudnessCodeLive(force: true)
+    }
+
+    func pushLoudnessToLiveDSP() {
+        guard dsp.dspLoudnessEnabled || dsp.lastPushedLoudnessCode != 0 else { return }
+        applyLoudnessCodeLive(force: false)
+    }
+
+    private func applyLoudnessCodeLive(force: Bool) {
+        let code = currentLoudnessCode()
+        guard force || code != dsp.lastPushedLoudnessCode else { return }
+        dsp.lastPushedLoudnessCode = code
+        quantap_source_to_sink_set_loudness(code)
     }
 
     func setRemoteRendererDSPMenu(_ selection: DSPRemoteRendererMenuSelection) {

@@ -20,30 +20,30 @@ inline double gainScale(double from, double to, int n, int i, double inv) {
     return gainAt(from, to, n, i) * inv;
 }
 
-inline void note4(int32x4_t w, int32_t& peak) {
-    peak = std::max(peak, absPeakS32x4(w));
+inline void note4(int32x4_t w, int32x4_t& acc) {
+    acc = vmaxq_s32(acc, vqabsq_s32(w));
 }
 
 inline void storeWords(int32x4_t w, int32_t* out) {
     vst1q_s32(out, w);
 }
 
-inline bool loadStereo4(const uint8_t* packed, int frame, int pipeBPS, int32_t* left, int32_t* right, int32_t& peakL, int32_t& peakR) {
+inline bool loadStereo4(const uint8_t* packed, int frame, int pipeBPS, int32_t* left, int32_t* right, int32x4_t& accL, int32x4_t& accR) {
     if (pipeBPS == 2) {
         const auto* src = reinterpret_cast<const int16_t*>(packed);
         const int16x4x2_t z = vld2_s16(src + frame * 2);
         const int32x4_t l = vmovl_s16(z.val[0]);
         const int32x4_t r = vmovl_s16(z.val[1]);
-        note4(l, peakL);
-        note4(r, peakR);
+        note4(l, accL);
+        note4(r, accR);
         storeWords(l, left);
         storeWords(r, right);
         return true;
     }
     if (pipeBPS == 3) {
         const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + frame * 6);
-        note4(z.left, peakL);
-        note4(z.right, peakR);
+        note4(z.left, accL);
+        note4(z.right, accR);
         storeWords(z.left, left);
         storeWords(z.right, right);
         return true;
@@ -51,8 +51,8 @@ inline bool loadStereo4(const uint8_t* packed, int frame, int pipeBPS, int32_t* 
     if (pipeBPS == 4) {
         const auto* src = reinterpret_cast<const int32_t*>(packed);
         const int32x4x2_t z = vld2q_s32(src + frame * 2);
-        note4(z.val[0], peakL);
-        note4(z.val[1], peakR);
+        note4(z.val[0], accL);
+        note4(z.val[1], accR);
         storeWords(z.val[0], left);
         storeWords(z.val[1], right);
         return true;
@@ -60,7 +60,7 @@ inline bool loadStereo4(const uint8_t* packed, int frame, int pipeBPS, int32_t* 
     return false;
 }
 
-inline bool loadMono4(const uint8_t* packed, int frame, int pipeBPS, int32_t* words, int32_t& peakL, int32_t& peakR) {
+inline bool loadMono4(const uint8_t* packed, int frame, int pipeBPS, int32_t* words, int32x4_t& acc) {
     int32x4_t w;
     if (pipeBPS == 2) {
         const auto* src = reinterpret_cast<const int16_t*>(packed);
@@ -73,8 +73,7 @@ inline bool loadMono4(const uint8_t* packed, int frame, int pipeBPS, int32_t* wo
     } else {
         return false;
     }
-    note4(w, peakL);
-    note4(w, peakR);
+    note4(w, acc);
     storeWords(w, words);
     return true;
 }
@@ -120,6 +119,78 @@ inline void storeMonoInterleaved4(float* dest, int outCh, const int32_t* w, cons
     }
 }
 
+template <typename Store4, typename Store1>
+inline void rampStereo(
+    const uint8_t* packed,
+    int got,
+    int n,
+    int pipeBPS,
+    double from,
+    double to,
+    double inv,
+    int32_t& peakL,
+    int32_t& peakR,
+    Store4 store4,
+    Store1 store1) {
+    if (got <= 0) return;
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
+    int i = 0;
+    for (; i + 4 <= got; i += 4) {
+        alignas(16) int32_t lw[4];
+        alignas(16) int32_t rw[4];
+        if (!loadStereo4(packed, i, pipeBPS, lw, rw, accL, accR)) break;
+        double s[4];
+        scales4(from, to, n, i, inv, s);
+        store4(lw, rw, s, i);
+    }
+    peakL = std::max(peakL, vmaxvq_s32(accL));
+    peakR = std::max(peakR, vmaxvq_s32(accR));
+    for (; i < got; i++) {
+        const int32_t l = sampleWord(packed, i, 0, pipeBPS);
+        const int32_t r = sampleWord(packed, i, 1, pipeBPS);
+        peakL = std::max(peakL, magnitude(l));
+        peakR = std::max(peakR, magnitude(r));
+        const double s = gainScale(from, to, n, i, inv);
+        store1(i, (float)((double)l * s), (float)((double)r * s));
+    }
+}
+
+template <typename Store4, typename Store1>
+inline void rampMono(
+    const uint8_t* packed,
+    int got,
+    int n,
+    int pipeBPS,
+    double from,
+    double to,
+    double inv,
+    int32_t& peakL,
+    int32_t& peakR,
+    Store4 store4,
+    Store1 store1) {
+    if (got <= 0) return;
+    int32x4_t acc = vdupq_n_s32(0);
+    int i = 0;
+    for (; i + 4 <= got; i += 4) {
+        alignas(16) int32_t w[4];
+        if (!loadMono4(packed, i, pipeBPS, w, acc)) break;
+        double s[4];
+        scales4(from, to, n, i, inv, s);
+        store4(w, s, i);
+    }
+    const int32_t monoPeak = vmaxvq_s32(acc);
+    peakL = std::max(peakL, monoPeak);
+    peakR = std::max(peakR, monoPeak);
+    for (; i < got; i++) {
+        const int32_t w = sampleWord(packed + i * pipeBPS, 0, 0, pipeBPS);
+        peakL = std::max(peakL, magnitude(w));
+        peakR = std::max(peakR, magnitude(w));
+        const double s = gainScale(from, to, n, i, inv);
+        store1(i, (float)((double)w * s));
+    }
+}
+
 inline void rampPlanarStereo(
     float* left,
     float* right,
@@ -132,25 +203,15 @@ inline void rampPlanarStereo(
     double inv,
     int32_t& peakL,
     int32_t& peakR) {
-    if (got <= 0) return;
-    int i = 0;
-    for (; i + 4 <= got; i += 4) {
-        alignas(16) int32_t lw[4];
-        alignas(16) int32_t rw[4];
-        if (!loadStereo4(packed, i, pipeBPS, lw, rw, peakL, peakR)) break;
-        double s[4];
-        scales4(from, to, n, i, inv, s);
-        storePlanar4(left, right, lw, rw, s, i);
-    }
-    for (; i < got; i++) {
-        const int32_t l = sampleWord(packed, i, 0, pipeBPS);
-        const int32_t r = sampleWord(packed, i, 1, pipeBPS);
-        peakL = std::max(peakL, magnitude(l));
-        peakR = std::max(peakR, magnitude(r));
-        const double s = gainScale(from, to, n, i, inv);
-        left[i] = (float)((double)l * s);
-        right[i] = (float)((double)r * s);
-    }
+    rampStereo(
+        packed, got, n, pipeBPS, from, to, inv, peakL, peakR,
+        [&](const int32_t* lw, const int32_t* rw, const double* s, int i) {
+            storePlanar4(left, right, lw, rw, s, i);
+        },
+        [&](int i, float yl, float yr) {
+            left[i] = yl;
+            right[i] = yr;
+        });
 }
 
 inline void rampInterleavedStereo(
@@ -164,25 +225,15 @@ inline void rampInterleavedStereo(
     double inv,
     int32_t& peakL,
     int32_t& peakR) {
-    if (got <= 0) return;
-    int i = 0;
-    for (; i + 4 <= got; i += 4) {
-        alignas(16) int32_t lw[4];
-        alignas(16) int32_t rw[4];
-        if (!loadStereo4(packed, i, pipeBPS, lw, rw, peakL, peakR)) break;
-        double s[4];
-        scales4(from, to, n, i, inv, s);
-        storeInterleavedStereo4(dest, lw, rw, s, i);
-    }
-    for (; i < got; i++) {
-        const int32_t l = sampleWord(packed, i, 0, pipeBPS);
-        const int32_t r = sampleWord(packed, i, 1, pipeBPS);
-        peakL = std::max(peakL, magnitude(l));
-        peakR = std::max(peakR, magnitude(r));
-        const double s = gainScale(from, to, n, i, inv);
-        dest[i * 2] = (float)((double)l * s);
-        dest[i * 2 + 1] = (float)((double)r * s);
-    }
+    rampStereo(
+        packed, got, n, pipeBPS, from, to, inv, peakL, peakR,
+        [&](const int32_t* lw, const int32_t* rw, const double* s, int i) {
+            storeInterleavedStereo4(dest, lw, rw, s, i);
+        },
+        [&](int i, float yl, float yr) {
+            dest[i * 2] = yl;
+            dest[i * 2 + 1] = yr;
+        });
 }
 
 inline void rampPlanarMono(
@@ -197,24 +248,15 @@ inline void rampPlanarMono(
     double inv,
     int32_t& peakL,
     int32_t& peakR) {
-    if (got <= 0) return;
-    int i = 0;
-    for (; i + 4 <= got; i += 4) {
-        alignas(16) int32_t w[4];
-        if (!loadMono4(packed, i, pipeBPS, w, peakL, peakR)) break;
-        double s[4];
-        scales4(from, to, n, i, inv, s);
-        storeMonoPlanar4(left, right, w, s, i);
-    }
-    for (; i < got; i++) {
-        const int32_t w = sampleWord(packed + i * pipeBPS, 0, 0, pipeBPS);
-        peakL = std::max(peakL, magnitude(w));
-        peakR = std::max(peakR, magnitude(w));
-        const double s = gainScale(from, to, n, i, inv);
-        const float y = (float)((double)w * s);
-        left[i] = y;
-        right[i] = y;
-    }
+    rampMono(
+        packed, got, n, pipeBPS, from, to, inv, peakL, peakR,
+        [&](const int32_t* w, const double* s, int i) {
+            storeMonoPlanar4(left, right, w, s, i);
+        },
+        [&](int i, float y) {
+            left[i] = y;
+            right[i] = y;
+        });
 }
 
 inline void rampInterleavedMono(
@@ -229,28 +271,19 @@ inline void rampInterleavedMono(
     double inv,
     int32_t& peakL,
     int32_t& peakR) {
-    if (got <= 0) return;
-    int i = 0;
-    for (; i + 4 <= got; i += 4) {
-        alignas(16) int32_t w[4];
-        if (!loadMono4(packed, i, pipeBPS, w, peakL, peakR)) break;
-        double s[4];
-        scales4(from, to, n, i, inv, s);
-        storeMonoInterleaved4(dest, outCh, w, s, i);
-    }
-    for (; i < got; i++) {
-        const int32_t w = sampleWord(packed + i * pipeBPS, 0, 0, pipeBPS);
-        peakL = std::max(peakL, magnitude(w));
-        peakR = std::max(peakR, magnitude(w));
-        const double s = gainScale(from, to, n, i, inv);
-        const float y = (float)((double)w * s);
-        if (outCh == 1) {
-            dest[i] = y;
-        } else {
-            dest[i * 2] = y;
-            dest[i * 2 + 1] = y;
-        }
-    }
+    rampMono(
+        packed, got, n, pipeBPS, from, to, inv, peakL, peakR,
+        [&](const int32_t* w, const double* s, int i) {
+            storeMonoInterleaved4(dest, outCh, w, s, i);
+        },
+        [&](int i, float y) {
+            if (outCh == 1) {
+                dest[i] = y;
+            } else {
+                dest[i * 2] = y;
+                dest[i * 2 + 1] = y;
+            }
+        });
 }
 
 inline void storeInterleavedWide4(float* dest, int outCh, const int32_t* lw, const int32_t* rw, const double* s, int i) {
@@ -277,22 +310,30 @@ inline void rampInterleavedWide(
     if (got <= 0 || outCh < 2) return;
     int i = 0;
     if (packedCh == 2) {
+        int32x4_t accL = vdupq_n_s32(0);
+        int32x4_t accR = vdupq_n_s32(0);
         for (; i + 4 <= got; i += 4) {
             alignas(16) int32_t lw[4];
             alignas(16) int32_t rw[4];
-            if (!loadStereo4(packed, i, pipeBPS, lw, rw, peakL, peakR)) break;
+            if (!loadStereo4(packed, i, pipeBPS, lw, rw, accL, accR)) break;
             double s[4];
             scales4(from, to, n, i, inv, s);
             storeInterleavedWide4(dest, outCh, lw, rw, s, i);
         }
+        peakL = std::max(peakL, vmaxvq_s32(accL));
+        peakR = std::max(peakR, vmaxvq_s32(accR));
     } else if (packedCh == 1) {
+        int32x4_t acc = vdupq_n_s32(0);
         for (; i + 4 <= got; i += 4) {
             alignas(16) int32_t w[4];
-            if (!loadMono4(packed, i, pipeBPS, w, peakL, peakR)) break;
+            if (!loadMono4(packed, i, pipeBPS, w, acc)) break;
             double s[4];
             scales4(from, to, n, i, inv, s);
             storeInterleavedWide4(dest, outCh, w, w, s, i);
         }
+        const int32_t monoPeak = vmaxvq_s32(acc);
+        peakL = std::max(peakL, monoPeak);
+        peakR = std::max(peakR, monoPeak);
     }
     for (; i < got; i++) {
         const int32_t l = packedCh > 1 ? sampleWord(packed, i, 0, pipeBPS)

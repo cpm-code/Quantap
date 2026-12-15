@@ -1,4 +1,5 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPLoudness.h"
 #include "SourceToSinkAB.hpp"
 #include "SourceToSinkSettingsLog.hpp"
 #include "SourceToSink.h"
@@ -211,6 +212,7 @@ void halApplyLiveRunCommands(Slot* slot) {
     quantap_dsp_run_set_ceiling(run, ceiling);
     quantap_dsp_run_set_solo(run, slot->dspLive.soloDelta != 0 ? 1 : 0);
     quantap_dsp_run_set_crossfeed(run, slot->dspLive.crossfeedCode);
+    quantap_dsp_run_set_loudness(run, slot->dspLive.loudnessCode);
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
                             "play dsp-live limit=%.2f solo=%d xf=%d", ceiling, slot->dspLive.soloDelta != 0 ? 1 : 0, (int)slot->dspLive.crossfeedCode);
     halApplyAB(slot);
@@ -285,6 +287,22 @@ void quantap_source_to_sink_stage_dsp_kernel(
         logSourceToSinkSettings("stage-off", nullptr, 0, 0, 0, 0, 0, 0, 0, -1, -1, nullptr, live.limitCeilingDb);
     }
     gStagedLiveRun = live;
+}
+
+void quantap_source_to_sink_set_loudness(uint64_t code) {
+    using namespace quantap::sourcesink;
+    const uint64_t clamped = quantap_loudness_code_clamp(code);
+    {
+        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        gStagedLiveRun.loudnessCode = clamped;
+    }
+    if (Slot* slot = live()) {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        slot->dspLive.loudnessCode = clamped;
+        if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+            quantap_dsp_run_set_loudness(run, clamped);
+        }
+    }
 }
 
 int32_t quantap_source_to_sink_busy(const QuantapControl* control) {
@@ -548,6 +566,9 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
         }
     }
     if (leaveLock == 0) {
+        if (slot->hal.hunt != nullptr) {
+            quantap_grid_hunt_set_tried_mask(static_cast<QuantapGridHunt*>(slot->hal.hunt), 0);
+        }
         halEnsureMixPark(slot, "kick");
     }
     quantap_control_nudge_main(slot->control);

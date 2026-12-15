@@ -112,6 +112,31 @@ enum WikipediaParse {
 }
 
 extension MusicInsightClient {
+    static func fetchWikipediaSummary(
+        initialTitle: String = "",
+        mbLookup: URLRequest?,
+        searchRequest: URLRequest?,
+        releaseAlbum: String,
+        userAgent: String,
+        fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> (data: Data, extract: String, images: [MusicInsightImage])? {
+        var page = initialTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if page.isEmpty, let lookup = mbLookup {
+            let body = await fetch(lookup)
+            page = MusicBrainzParse.wikipediaTitle(from: body.ok ?? Data())
+        }
+        if page.isEmpty, let search = searchRequest {
+            let body = await fetch(search)
+            page = WikipediaParse.searchTitle(from: body.ok ?? Data())
+        }
+        guard let summary = MusicInsightEndpoint.wikipediaSummary(title: page, userAgent: userAgent) else {
+            return nil
+        }
+        let body = await fetch(summary)
+        let data = body.ok ?? Data()
+        return (data, WikipediaParse.extract(from: data), WikipediaParse.images(from: data, releaseAlbum: releaseAlbum))
+    }
+
     static func wikipediaPage(
         query: MusicInsightQuery.Request,
         recordingID: String,
@@ -119,32 +144,27 @@ extension MusicInsightClient {
         userAgent: String,
         fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> (extract: String, images: [MusicInsightImage]) {
-        var page = wikipediaTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if page.isEmpty, let lookup = MusicInsightEndpoint.musicBrainzLookup(id: recordingID, userAgent: userAgent) {
-            let body = await fetch(lookup)
-            page = MusicBrainzParse.wikipediaTitle(from: body.ok ?? Data())
-        }
-        if page.isEmpty, let search = MusicInsightEndpoint.wikipediaSearch(query, userAgent: userAgent) {
-            let body = await fetch(search)
-            page = WikipediaParse.searchTitle(from: body.ok ?? Data())
-        }
-        guard let summary = MusicInsightEndpoint.wikipediaSummary(title: page, userAgent: userAgent) else {
+        guard let result = await fetchWikipediaSummary(
+            initialTitle: wikipediaTitle,
+            mbLookup: MusicInsightEndpoint.musicBrainzLookup(id: recordingID, userAgent: userAgent),
+            searchRequest: MusicInsightEndpoint.wikipediaSearch(query, userAgent: userAgent),
+            releaseAlbum: query.lookupAlbum.isEmpty ? query.album : query.lookupAlbum,
+            userAgent: userAgent,
+            fetch: fetch
+        ) else {
             return ("", [])
         }
-        let body = await fetch(summary)
-        let data = body.ok ?? Data()
-        let extract = WikipediaParse.extract(from: data)
+        var images = result.images
         // Require >=2 of artist/album/track in title+extract so ambiguous track images are omitted.
-        var images = WikipediaParse.images(from: data, releaseAlbum: query.lookupAlbum.isEmpty ? query.album : query.lookupAlbum)
         if !images.isEmpty {
-            let hay = [WikipediaParse.summaryTitle(from: data), extract]
+            let hay = [WikipediaParse.summaryTitle(from: result.data), result.extract]
                 .filter { !$0.isEmpty }
                 .joined(separator: "\n")
             if !GrokipediaParse.acceptsResponse(hay, query: query) {
                 images = []
             }
         }
-        return (extract, images)
+        return (result.extract, images)
     }
 }
 

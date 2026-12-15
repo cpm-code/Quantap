@@ -166,7 +166,9 @@ extension SessionVolumeController {
         let clamped = snapToPercent
             ? SessionVolumeController.clampedOutputVolume(value, safetyPercent: session.volume.outputVolumeSafetyPercent)
             : SessionVolumeController.clampedOutputVolumeExact(value, safetyPercent: session.volume.outputVolumeSafetyPercent)
-        session.volume.outputVolume = clamped
+        if session.volume.outputVolume != clamped {
+            session.volume.outputVolume = clamped
+        }
         applyVolumeSetMutePolicy(clamped)
         applyOutputVolume()
         if persist, !session.isPreview { persistOutputVolume() }
@@ -176,7 +178,9 @@ extension SessionVolumeController {
         let next = HALDeviceVolume.clampSafetyPercent(percent)
         let cap = HALDeviceVolume.safetyScalar(percent: next)
         let changed = session.volume.outputVolumeSafetyPercent != next
-        session.volume.outputVolumeSafetyPercent = next
+        if changed {
+            session.volume.outputVolumeSafetyPercent = next
+        }
         if changed, persist, !session.isPreview { AppSettingsStore.shared.set(next, forKey: StreamSession.outputVolumeSafetyPercentKey) }
         if quantap_volume_above_safety_slop(session.volume.outputVolume, Int32(clamping: next)) != 0 {
             setOutputVolume(cap, snapToPercent: true, persist: persist)
@@ -282,7 +286,9 @@ extension SessionVolumeController {
     }
 
     func applyVolumeSetMutePolicy(_ scalar: Double) {
-        if quantap_volume_set_clears_mute(scalar) != 0 { session.volume.outputMuted = false }
+        if quantap_volume_set_clears_mute(scalar) != 0, session.volume.outputMuted {
+            session.volume.outputMuted = false
+        }
     }
 
     func applyExternalHardwareVolumeIfPublished() {
@@ -305,6 +311,7 @@ extension SessionVolumeController {
             session.volume.hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: next, range: volumeDecibelRange))
         }
         persistOutputVolume()
+        session.pushLoudnessToLiveDSP()
     }
 
     func applyOutputVolume(allowClientRestart: Bool = true, alignHoldDelay: Bool = false) {
@@ -336,6 +343,10 @@ extension SessionVolumeController {
     func applyPanAndPublishDecibels() {
         if session.volume.hardwareExtras.hasStereoPan { session.volume.lastWrittenPan = session.volume.outputBalance }
         let written = hardwareUnitScalar()
-        session.volume.hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: written, range: volumeDecibelRange))
+        let nextDb = Double(HALDeviceVolume.decibels(scalar: written, range: volumeDecibelRange))
+        if session.volume.hardwareVolumeDecibels != nextDb {
+            session.volume.hardwareVolumeDecibels = nextDb
+        }
+        session.pushLoudnessToLiveDSP()
     }
 }

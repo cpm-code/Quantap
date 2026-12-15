@@ -1,9 +1,7 @@
-import AppKit
 import CoreGraphics
 import Foundation
 import Metal
 import QuartzCore
-import SwiftUI
 import Synchronization
 
 /// Encode and present on the dedicated meter-present queue, never the main thread.
@@ -154,14 +152,7 @@ final nonisolated class VUMeterMetalPresenter: Sendable {
             let byteCount = Int(quantapVUMeterBarsMaxVertices) * MemoryLayout<VUMeterGPUVertex>.stride
             guard let checkout = pool.checkout(byteCount: byteCount) else { return }
             let count = VUMeterGPUMesh.write(present.barsInput, into: checkout.buffer.contents(), byteCapacity: checkout.buffer.length)
-            var viewport: SIMD2<Float>?
-            if let metal, metal.drawableSize.width <= 1 || metal.drawableSize.height <= 1 {
-                viewport = SIMD2<Float>(
-                    Float(max(present.trackL.width, present.trackR.width, 1) * present.scale),
-                    Float(1)
-                )
-            }
-            gpu.encodeTriangles(to: metal, viewport: viewport, checkout: checkout, vertexCount: count, pool: pool)
+            gpu.encodeTriangles(to: metal, viewport: nil, checkout: checkout, vertexCount: count, pool: pool)
         }
     }
 }

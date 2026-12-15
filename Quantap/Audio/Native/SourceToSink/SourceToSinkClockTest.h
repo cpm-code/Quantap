@@ -25,6 +25,7 @@ int testIsNativeRunner();
 void testProbeMusicRestart(int* accessOut, int* hasPosOut, double* posOut);
 void testRunMusicRestart(int* accessOut, int* hasPosOut, double* posOut, int* playOKOut);
 int testRunMusicPlayAfterRestart();
+int testMusicRestartScriptResult();
 void testNotePlayFromZeroResult(int hasPos, double pos, int retries, int outcome);
 int testMusicRunning();
 } // namespace sourcesink
@@ -41,6 +42,7 @@ int quantap_sourcesink_test_clock_count(void);
 int quantap_sourcesink_test_clock_copy_rates(double* out, int cap);
 void quantap_sourcesink_test_music_restart_enable(int on, int accessCode, int hasPos, double posSeconds, int playOK);
 void quantap_sourcesink_test_music_restart_set_stick_after(int seeks);
+void quantap_sourcesink_test_music_restart_set_script_result(int result);
 int quantap_sourcesink_test_play_from_zero_count(void);
 int quantap_sourcesink_test_play_after_restart_count(void);
 int quantap_sourcesink_test_play_from_zero_retries(void);

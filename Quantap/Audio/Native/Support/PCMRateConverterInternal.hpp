@@ -228,42 +228,47 @@ inline void stopDesignThread(QuantapSRC* converter) {
     converter->designIdle.close();
 }
 
-inline void pollMailbox(QuantapSRC* converter, double inRate, double outRate) {
-    if (!converter->lock.tryLock()) return;
+inline QuantapSRCStream* checkoutStream(QuantapSRC* converter, double inRate, double outRate) {
+    if (!converter->lock.tryLock()) {
+        converter->designWaits += 1;
+        return nullptr;
+    }
     if (converter->resetRequested) {
         retireStreamLocked(converter, converter->stream);
         converter->stream = nullptr;
         converter->resetRequested = false;
     }
+    bool needKick = false;
     if (converter->ready != nullptr && quantap_src_table_kernel_matches(converter->ready->table, inRate, outRate)) {
         retireStreamLocked(converter, converter->stream);
         converter->stream = converter->ready;
         converter->ready = nullptr;
         converter->hasDesignPair = false;
-        converter->lock.unlock();
-        kickDesign(converter); // Drain retired converters on the design queue.
-        return;
+        needKick = true;
     }
-    if (converter->stream != nullptr && quantap_src_table_kernel_matches(converter->stream->table, inRate, outRate)) {
+    QuantapSRCStream* stream = converter->stream;
+    if (stream != nullptr && quantap_src_table_kernel_matches(stream->table, inRate, outRate)) {
         converter->lock.unlock();
-        return;
+        if (needKick) kickDesign(converter);
+        return stream;
     }
-    if (converter->hasDesignPair && quantap_src_same_rate(converter->designIn, inRate) && quantap_src_same_rate(converter->designOut, outRate)) {
-        converter->lock.unlock();
-        return;
+    if (stream != nullptr) {
+        retireStreamLocked(converter, converter->stream);
+        converter->stream = nullptr;
     }
-    converter->hasDesignPair = true;
-    converter->designIn = inRate;
-    converter->designOut = outRate;
-    retireStreamLocked(converter, converter->ready);
-    converter->ready = nullptr;
-    converter->generation += 1;
+    if (!converter->hasDesignPair || !quantap_src_same_rate(converter->designIn, inRate) ||
+        !quantap_src_same_rate(converter->designOut, outRate)) {
+        converter->hasDesignPair = true;
+        converter->designIn = inRate;
+        converter->designOut = outRate;
+        retireStreamLocked(converter, converter->ready);
+        converter->ready = nullptr;
+        converter->generation += 1;
+    }
+    converter->designWaits += 1;
     converter->lock.unlock();
     kickDesign(converter);
-}
-
-inline double ditherSample(uint32_t* state, double* prev) {
-    return quantap::ditherHighPass(*state, *prev);
+    return nullptr;
 }
 
 inline std::shared_ptr<const QuantapSRCTable> cachedIRKernelTable(double inRate, double outRate) {

@@ -44,41 +44,12 @@ enum TrackInsightAlbumChrome {
     /// Applied via `View.trackInsightTextSelection()`; `.enabled`/`.disabled` ternary fails to type-check.
     static let textSelectionEnabled = true
 
-    enum HeroContentMode: String, Equatable, Sendable, CaseIterable {
-        case fit
-        case fill
-    }
-
-    enum HeroBandFill: String, Equatable, Sendable, CaseIterable {
-        case blurredCover
-        case flatVoid
-    }
-
     struct StripLayout: Equatable, Sendable {
         var thumbSide: CGFloat
         var spacing: CGFloat
         var scrolls: Bool
         var leadingInset: CGFloat
         var trailingInset: CGFloat
-    }
-
-    static let heroContentMode: HeroContentMode = .fit
-    static let heroBandFill: HeroBandFill = .blurredCover
-
-    static var heroUsesAspectFit: Bool {
-        heroContentMode == .fit
-    }
-
-    static var heroUsesBlurredBandFill: Bool {
-        heroBandFill == .blurredCover
-    }
-
-    static var heroForbidsHardCrop: Bool {
-        heroContentMode != .fill
-    }
-
-    static var heroForbidsFlatVoid: Bool {
-        heroBandFill != .flatVoid
     }
 
     static func stripLayout(count: Int, cardWidth: CGFloat) -> StripLayout {
@@ -105,43 +76,6 @@ enum TrackInsightAlbumChrome {
             return StripLayout(thumbSide: sideMax, spacing: gapMin, scrolls: false, leadingInset: inset, trailingInset: inset)
         }
         return StripLayout(thumbSide: sideMax, spacing: leftover / CGFloat(gaps), scrolls: false, leadingInset: 0, trailingInset: 0)
-    }
-
-    static func stripContentWidth(count: Int, layout: StripLayout) -> CGFloat {
-        guard count > 0 else { return 0 }
-        let gaps = max(0, count - 1)
-        return layout.leadingInset
-            + layout.trailingInset
-            + CGFloat(count) * layout.thumbSide
-            + CGFloat(gaps) * layout.spacing
-    }
-
-    static func stripSpansCard(count: Int, cardWidth: CGFloat) -> Bool {
-        let layout = stripLayout(count: count, cardWidth: cardWidth)
-        guard !layout.scrolls else { return false }
-        return abs(stripContentWidth(count: count, layout: layout) - cardWidth) < 0.001
-    }
-
-    static func heroFittedRect(imageSize: CGSize, canvas: CGSize) -> CGRect {
-        guard imageSize.width > 0, imageSize.height > 0, canvas.width > 0, canvas.height > 0 else {
-            return .zero
-        }
-        let scale = min(canvas.width / imageSize.width, canvas.height / imageSize.height)
-        let width = imageSize.width * scale
-        let height = imageSize.height * scale
-        return CGRect(x: (canvas.width - width) / 2, y: (canvas.height - height) / 2, width: width, height: height)
-    }
-
-    static func heroFitsWithoutCrop(imageSize: CGSize, canvas: CGSize) -> Bool {
-        let fitted = heroFittedRect(imageSize: imageSize, canvas: canvas)
-        guard fitted.width > 0, fitted.height > 0 else { return false }
-        let eps: CGFloat = 0.001
-        let inside = fitted.minX >= -eps
-            && fitted.minY >= -eps
-            && fitted.maxX <= canvas.width + eps
-            && fitted.maxY <= canvas.height + eps
-        let aspect = abs((fitted.width / imageSize.width) - (fitted.height / imageSize.height)) < eps
-        return inside && aspect
     }
 
     static func caption(for image: MusicInsightImage) -> String {

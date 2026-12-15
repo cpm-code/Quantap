@@ -10,6 +10,7 @@
 #include "DSPToneEQ.h"
 #include "DSPBlock.h"
 #include "DSPCrossfeed.h"
+#include "DSPLoudness.h"
 #include "DSPPolicyDoor.h"
 #include "DSPPersistedSettingsDoor.h"
 #include "DSPABDoor.h"

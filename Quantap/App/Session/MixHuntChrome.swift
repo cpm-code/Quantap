@@ -175,38 +175,6 @@ enum MixHuntChrome {
         quantapBridgedFixedCString(hopPaint(tap, cleanWord: cleanWord).label)
     }
 
-    static func qualityLabel(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        slidingBuilding: Bool,
-        endpointLimited: Bool = false,
-        scrubProving: Bool = false,
-        noData: Bool = false,
-        cleanWord: String = "bit-perfect"
-    ) -> String {
-        qualityLabel(
-            TapHopChromeSnapshot(
-                huntCadence: huntCadence,
-                streaming: streaming,
-                gridPhase: gridPhase,
-                musicPlaying: musicPlaying,
-                silent: silent,
-                slidingOn: slidingOn,
-                slidingOff: slidingOff,
-                slidingBuilding: slidingBuilding,
-                endpointLimited: endpointLimited,
-                scrubProving: scrubProving,
-                noData: noData
-            ),
-            cleanWord: cleanWord
-        )
-    }
-
     static let noDataHelp = "No Source PCM callbacks arriving."
 
     static func qualityHelp(_ tap: TapHopChromeSnapshot) -> String? {
@@ -220,22 +188,6 @@ enum MixHuntChrome {
         case 6: noDataHelp
         default: nil
         }
-    }
-
-    static func qualityHelp(huntCadence: MixHuntCadenceSnapshot = .inactive) -> String? {
-        guard huntCadence.huntActive else { return nil }
-        return qualityHelp(
-            TapHopChromeSnapshot(
-                huntCadence: huntCadence,
-                streaming: true,
-                gridPhase: .hunting,
-                musicPlaying: true,
-                silent: false,
-                slidingOn: false,
-                slidingOff: false,
-                slidingBuilding: false
-            )
-        )
     }
 
     static func qualityTone(
@@ -258,37 +210,5 @@ enum MixHuntChrome {
         }
         guard tone >= 0 else { return nil }
         return (label, help, tone == 3 ? .red : tone == 2 ? .orange : .secondary)
-    }
-
-    static func qualityTone(
-        huntCadence: MixHuntCadenceSnapshot = .inactive,
-        streaming: Bool = true,
-        gridPhase: GridSessionPhase = .idle,
-        musicPlaying: Bool = true,
-        silent: Bool,
-        slidingOn: Bool,
-        slidingOff: Bool,
-        slidingBuilding: Bool,
-        endpointLimited: Bool = false,
-        scrubProving: Bool = false,
-        noData: Bool = false,
-        cleanWord: String = "bit-perfect"
-    ) -> CaptureChrome.Tone {
-        qualityTone(
-            TapHopChromeSnapshot(
-                huntCadence: huntCadence,
-                streaming: streaming,
-                gridPhase: gridPhase,
-                musicPlaying: musicPlaying,
-                silent: silent,
-                slidingOn: slidingOn,
-                slidingOff: slidingOff,
-                slidingBuilding: slidingBuilding,
-                endpointLimited: endpointLimited,
-                scrubProving: scrubProving,
-                noData: noData
-            ),
-            cleanWord: cleanWord
-        )
     }
 }

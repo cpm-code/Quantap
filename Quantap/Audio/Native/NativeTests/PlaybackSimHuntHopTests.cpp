@@ -212,12 +212,60 @@ void testH5bPauseMidHandoff() {
     expectSwitchingThenNone(w.silence().samples, resumeAt, resumeAt, w.probe().ttfaSeconds(resumeIdx), "H5b resume", true);
 }
 
+void testLockedBriefIntroGapsDoNotFlapPauseGate() {
+    Config cfg;
+    cfg.mixHz = kPCMRate44100;
+    cfg.fileHz = kPCMRate44100;
+    cfg.followsMusic = 1;
+    cfg.startHunting = 1;
+    cfg.tapFrames = 512;
+    World w(cfg);
+    coldStart(w);
+    expectLiveAt(w, kPCMRate44100);
+    const int clocksAtLock = w.counts().clocks;
+    for (int rep = 0; rep < 4; ++rep) {
+        w.act("brief-gap", [&w](quantap::sourcesink::Slot&) {
+            w.setMusicRunning(false);
+            w.silence().sourceZero = true;
+        });
+        w.runUntil(w.now() + 400 * kMs);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+        w.act("brief-resume", [&w](quantap::sourcesink::Slot&) {
+            w.silence().sourceZero = false;
+            w.setMusicRunning(true);
+        });
+        w.runUntil(w.now() + 400 * kMs);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(w.counts().clocks, clocksAtLock);
+    expectLiveAt(w, kPCMRate44100);
+    expectHealthy(w, "44.1k brief gaps");
+
+    // Genuine >1.5 s pause still closes pause-gate and resumes cleanly.
+    w.act("real-pause", [&w](quantap::sourcesink::Slot&) {
+        w.setMusicRunning(false);
+        w.silence().sourceZero = true;
+    });
+    w.runUntil(w.now() + 2 * 1000 * kMs);
+    QUANTAP_NATIVE_EXPECT(quantap_audio_hunt_egress_gated() != 0);
+    const size_t resumeIdx = w.probe().actionCount();
+    w.act("real-resume", [&w](quantap::sourcesink::Slot&) {
+        w.silence().sourceZero = false;
+        w.setMusicRunning(true);
+    });
+    w.runUntil(w.now() + kAfterNs);
+    expectLiveAt(w, kPCMRate44100);
+    expectHealthy(w, "44.1k real resume");
+    expectTTFA(w, resumeIdx, kI2BoundSec, "44.1k real resume");
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(PlaybackSimHuntHopTests) {
     testH4RapidHopMidHandoff();
     testH5aPauseResume();
     testH5bPauseMidHandoff();
+    testLockedBriefIntroGapsDoNotFlapPauseGate();
 }
 
 } // namespace sub_0

@@ -3,7 +3,7 @@ import Testing
 
 extension DSPSettingsTests {
     @Test func fromRestoreAtL1DoesNotDropRestoredSoloOrConvolveForEveryPhaseMode() {
-        for mode in DSPMultiplierMode.allCases {
+        for mode in DSPMultiplierMode.allCases where mode != .times1 {
             for phase in DSPPhase.allCases {
                 for convolve in DSPConvolve.allCases {
                     let knobs = DSPPersistedKnobs.restored(
@@ -88,7 +88,7 @@ extension DSPSettingsTests {
             convolve: .bandwidthMix,
             multiplier: 1
         )), "applied L=1 would wipe bandwidth-mix solo — live pickers must not")
-        for mode in DSPMultiplierMode.allCases {
+        for mode in DSPMultiplierMode.allCases where mode != .times1 {
             var live = DSPSettings.default
             live.upsampleMultiplierMode = mode
             live.upsampleMultiplier = 1

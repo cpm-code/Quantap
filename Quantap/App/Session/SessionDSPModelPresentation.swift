@@ -516,7 +516,7 @@ extension RendererCapabilities {
     }
 
     var accepts24: Bool {
-        capsLabelPaint().accepts24 != 0
+        bitDepths.contains(where: { $0 >= 24 }) || modes.contains(where: { $0.bitDepth >= 24 })
     }
 
     func legalMultipliers(nativeRate: Double, allowed: [Int]) -> [Int] {

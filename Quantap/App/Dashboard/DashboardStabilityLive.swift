@@ -300,15 +300,6 @@ enum SetupClearAction: Equatable, Hashable, CaseIterable, Sendable {
     case clearCurrentTrackSampleRate
 }
 
-enum SetupSettingsTopic: Equatable, Hashable, CaseIterable, Sendable {
-    case listeningDefaults
-    case localDAC
-    case remoteRenderers
-    case trackSampleRateHistory
-    case gridHuntOrder
-    case neverClear
-}
-
 enum SetupWindowSection: Equatable, Hashable, CaseIterable, Sendable {
     case firstListen
     case liveChain

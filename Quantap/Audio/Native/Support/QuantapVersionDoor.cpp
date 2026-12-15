@@ -15,10 +15,6 @@ using quantap::versionInternal::parseComponent;
 constexpr const char* kUnstamped = "unstamped";
 constexpr const char* kUnknownCommit = "unknown";
 
-void setStr(char* dst, int cap, const char* src) {
-    copyCStrSigned(dst, cap, src);
-}
-
 const char* maturityMark(int code) {
     switch (code) {
     case quantapQuantapMaturityBeta:
@@ -72,7 +68,7 @@ int parseBuiltInto(const char* raw, char* out, int cap) {
         return 0;
     }
     if (!offsetIsValid(offset.c_str()) || !civilDate(year, month, day, hour, minute, second)) return 0;
-    setStr(out, cap, raw);
+    copyCStrSigned(out, cap, raw);
     return 1;
 }
 
@@ -107,11 +103,11 @@ void quantap_version_make(
     out->maturityCode = maturity;
     if (built != nullptr && built[0] != '\0') {
         out->hasBuilt = 1;
-        setStr(out->builtBuf, int(sizeof(out->builtBuf)), built);
+        copyCStrSigned(out->builtBuf, int(sizeof(out->builtBuf)), built);
     }
     if (gitCommit != nullptr && gitCommit[0] != '\0') {
         out->hasCommit = 1;
-        setStr(out->gitCommitBuf, int(sizeof(out->gitCommitBuf)), gitCommit);
+        copyCStrSigned(out->gitCommitBuf, int(sizeof(out->gitCommitBuf)), gitCommit);
     }
 }
 
@@ -134,7 +130,7 @@ int32_t quantap_version_semver_metadata(const char* built, char* out, int cap) {
     const char* offset = parsed + 19;
     char tail[8];
     if (std::strcmp(offset, "Z") == 0) {
-        setStr(tail, int(sizeof(tail)), "Z");
+        copyCStrSigned(tail, int(sizeof(tail)), "Z");
     } else if (offset[0] == '+') {
         (void)formatInto(tail, "p{}", offset + 1);
     } else if (offset[0] == '-') {
@@ -185,11 +181,11 @@ int32_t quantap_version_parse(
     out->minor = parts[1];
     out->revision = parts[2];
     out->hasBuilt = hasBuilt;
-    setStr(out->builtBuf, int(sizeof(out->builtBuf)), builtBuf);
+    copyCStrSigned(out->builtBuf, int(sizeof(out->builtBuf)), builtBuf);
     out->maturityCode = maturity;
     if (gitCommit != nullptr && gitCommit[0] != '\0') {
         out->hasCommit = 1;
-        setStr(out->gitCommitBuf, int(sizeof(out->gitCommitBuf)), gitCommit);
+        copyCStrSigned(out->gitCommitBuf, int(sizeof(out->gitCommitBuf)), gitCommit);
     }
     return 1;
 }
@@ -221,10 +217,10 @@ int32_t quantap_version_bumped(QuantapVersion version, int32_t kind, QuantapVers
 }
 
 void quantap_version_built(QuantapVersion version, char* out, int cap) {
-    setStr(out, cap, version.hasBuilt != 0 ? version.builtBuf : "");
+    copyCStrSigned(out, cap, version.hasBuilt != 0 ? version.builtBuf : "");
 }
 void quantap_version_git_commit(QuantapVersion version, char* out, int cap) {
-    setStr(out, cap, version.hasCommit != 0 ? version.gitCommitBuf : "");
+    copyCStrSigned(out, cap, version.hasCommit != 0 ? version.gitCommitBuf : "");
 }
 void quantap_version_short(QuantapVersion version, char* out, int cap) { shortVersion(version, out, cap); }
 
@@ -247,7 +243,7 @@ void quantap_version_display(QuantapVersion version, char* out, int cap) {
     char marked[80];
     quantap_version_marked(version, marked, int(sizeof(marked)));
     if (version.hasBuilt == 0) {
-        setStr(out, cap, marked);
+        copyCStrSigned(out, cap, marked);
         return;
     }
     char* dest = out != nullptr ? out : marked;
@@ -268,7 +264,7 @@ void quantap_version_semver(QuantapVersion version, char* out, int cap) {
     shortVersion(version, shortBuf, int(sizeof(shortBuf)));
     char meta[40];
     if (version.hasBuilt == 0 || quantap_version_semver_metadata(version.builtBuf, meta, int(sizeof(meta))) == 0) {
-        setStr(out, cap, shortBuf);
+        copyCStrSigned(out, cap, shortBuf);
         return;
     }
     char* dest = out != nullptr ? out : shortBuf;
@@ -278,15 +274,15 @@ void quantap_version_semver(QuantapVersion version, char* out, int cap) {
 
 void quantap_version_about_commit_line(const char* raw, char* out, int cap) {
     if (raw == nullptr || raw[0] == '\0' || std::strcmp(raw, kUnknownCommit) == 0) {
-        setStr(out, cap, "");
+        copyCStrSigned(out, cap, "");
         return;
     }
-    setStr(out, cap, raw);
+    copyCStrSigned(out, cap, raw);
 }
 
 void quantap_version_log_line(int32_t ok, QuantapVersion version, char* out, int cap) {
     if (ok == 0) {
-        setStr(out, cap, "Quantap version unreadable");
+        copyCStrSigned(out, cap, "Quantap version unreadable");
         return;
     }
     char display[128];
@@ -366,7 +362,7 @@ int32_t quantap_version_file_setting(const char* text, int32_t maturity, char* o
     if (!oneAssignment(s, "QUANTAP_MATURITY", &value, &pos, &len)) return 0;
     s.replace(pos, len, std::string("QUANTAP_MATURITY = ") + name);
     if (int(s.size()) + 1 > cap) return 0;
-    setStr(out, cap, s.c_str());
+    copyCStrSigned(out, cap, s.c_str());
     return 1;
 }
 
@@ -390,7 +386,7 @@ int32_t quantap_version_file_applying(const char* text, int32_t kind, char* out,
         !replaceNum("QUANTAP_REVISION", next.revision))
         return 0;
     if (int(s.size()) + 1 > cap) return 0;
-    setStr(out, cap, s.c_str());
+    copyCStrSigned(out, cap, s.c_str());
     return 1;
 }
 

@@ -217,8 +217,15 @@ enum MusicInsightTitleClean {
         String(decoding: bytes, as: UTF8.self)
     }
 
+    private static let featuringTailTags: Set<[UInt8]> = [
+        Array("feat".utf8), Array("feat.".utf8), Array("ft".utf8), Array("ft.".utf8), Array("featuring".utf8),
+    ]
+    private static let ordinalSuffixes: Set<[UInt8]> = [
+        Array("st".utf8), Array("nd".utf8), Array("rd".utf8), Array("th".utf8),
+    ]
+
     static func stripFeaturingTail(_ text: [UInt8]) -> [UInt8] {
-        let tags: Set<[UInt8]> = [Array("feat".utf8), Array("feat.".utf8), Array("ft".utf8), Array("ft.".utf8), Array("featuring".utf8)]
+        let tags = featuringTailTags
         var i = 0
         while i < text.count {
             if !isSpace(text[i]) {
@@ -334,8 +341,7 @@ enum MusicInsightTitleClean {
             || consumeWordBack("remaster") || consumeWordBack("version")
         guard consumeWordBack("anniversary"), end >= 3 else { return text }
         let suffix = [lower(text[end - 2]), lower(text[end - 1])]
-        let ordinals: Set<[UInt8]> = [Array("st".utf8), Array("nd".utf8), Array("rd".utf8), Array("th".utf8)]
-        guard ordinals.contains(suffix) else { return text }
+        guard ordinalSuffixes.contains(suffix) else { return text }
         var numStart = end - 2
         var digits = 0
         while numStart > 0, isDigit(text[numStart - 1]), digits < 3 {

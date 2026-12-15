@@ -21,11 +21,6 @@ namespace {
 constexpr double kFallbackHz = kPCMMinRate;
 constexpr int kChannels = 2;
 
-// Must match GridHuntRate.hzTable / kCanonicalHz.
-constexpr double kHuntHz[] = {
-    kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400, kPCMRate192000};
-constexpr int kHuntCount = kPCMHuntRateCount;
-
 const char* kindOrEmpty(const char* kind) { return kind != nullptr ? kind : ""; }
 
 int hasKind(const char* kind, const char* needle) {
@@ -119,8 +114,8 @@ int matchesRate(double a, double b) { return quantap_hal_rate_matches(a, b); }
 int trustedWalk(int hasHz, double hz, double* outHz) {
     if (outHz == nullptr || !hasHz) return 0;
     const int bit = quantap_grid_hunt_rate_mask_bit(hz);
-    if (bit < 0 || bit >= kHuntCount) return 0;
-    *outHz = kHuntHz[bit];
+    if (bit < 0 || bit >= kPCMHuntRateCount) return 0;
+    *outHz = kPCMRates[bit];
     return 1;
 }
 

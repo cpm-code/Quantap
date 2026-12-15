@@ -194,47 +194,6 @@ extension StreamSession {
     }
 }
 
-private func localDACClockHz(_ rate: Double) -> String {
-    let rounded = rate.rounded()
-    guard rate.isFinite, rounded < Double(Int.max), rounded > Double(Int.min) else { return "non-finite" }
-    return String(Int(rounded))
-}
-
-enum LocalDACClockDiag {
-    static func writeLine(
-        rate: Double,
-        wrote: Bool,
-        already: Bool,
-        isMusicMixDump: Bool
-    ) -> String {
-        let hz = localDACClockHz(rate)
-        if isMusicMixDump {
-            return "localDAC-clock skip mix-dump \(hz) Hz"
-        }
-        if already {
-            return "localDAC-clock already \(hz) Hz"
-        }
-        if wrote {
-            return "localDAC-clock Set \(hz) Hz"
-        }
-        return "localDAC-clock skip \(hz) Hz"
-    }
-
-    static func physicalLine(rate: Double, wrote: Bool) -> String {
-        let hz = localDACClockHz(rate)
-        return wrote
-            ? "localDAC-clock physical \(hz) Hz"
-            : "localDAC-clock physical skip \(hz) Hz"
-    }
-
-    static func nominalLine(rate: Double, wrote: Bool) -> String {
-        let hz = localDACClockHz(rate)
-        return wrote
-            ? "localDAC-clock Nominal \(hz) Hz"
-            : "localDAC-clock Nominal skip \(hz) Hz"
-    }
-}
-
 extension StreamSession {
     func softRideLeavePreferredHz() -> Double? {
         TrackRateRace.softRideLeavePreferredHz(

@@ -49,11 +49,8 @@ inline constexpr double kPCMRates[] = {
 inline constexpr int kPCMRateCount = 10;
 /// Hunt / persisted rate codes cover the first six (through 192 kHz).
 inline constexpr int kPCMHuntRateCount = 6;
-
-/// Finite and positive, but under `kPCMMinRate`. Not unread — reject it.
-inline int pcmRateSubFloor(double rate) {
-    return std::isfinite(rate) && rate > 0.0 && rate < kPCMMinRate;
-}
+/// Shared 2% cadence tolerance: absorbs clock jitter while rejecting adjacent grid rates.
+inline constexpr double kPCMCadenceTolerance = 0.02;
 
 inline bool pcmRateLive(double rate) noexcept {
     return std::isfinite(rate) && rate >= kPCMMinRate;

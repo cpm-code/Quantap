@@ -73,7 +73,7 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
     char* _Nullable value_out,
     size_t value_cap);
 
-/// Pause & seek to 0 if past `already_at_zero_seconds`. Returns 0=failed/denied, 1=already at zero, 2=paused+scrubbed.
+/// Seek to 0 if past `already_at_zero_seconds`. Returns 0=failed/denied, 1=already at zero, 2=paused+scrubbed, 3=live-scrubbed.
 int32_t quantap_music_automation_restart_if_past(
     int32_t automation,
     double already_at_zero_seconds);
@@ -85,13 +85,15 @@ void quantap_music_automation_probe(
     int32_t automation,
     QuantapMusicAutomationProbe* _Nonnull out);
 
-/// Set+confirm Music volume when `automation` is granted (`volume_out` -1 if unknown).
+/// Set+confirm Music volume when `automation` is granted (`volume_out` / `before_volume_out` / `was_muted_out` -1 if unknown).
 void quantap_music_automation_force_volume(
     int32_t automation,
     int32_t target_volume,
     int32_t* _Nonnull outcome_out,
     int32_t* _Nonnull volume_out,
-    int32_t* _Nonnull did_write_out);
+    int32_t* _Nonnull did_write_out,
+    int32_t* _Nullable before_volume_out,
+    int32_t* _Nullable was_muted_out);
 
 void quantap_music_automation_parse_volume_script(
     const char* _Nullable raw,

@@ -150,6 +150,7 @@ struct LocalDACVolumeView: View {
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
+                .disabled(shown <= 0)
                 .infoHover(nudgeHelp(down: true))
                 Slider(
                     value: Binding(
@@ -208,13 +209,9 @@ struct LocalDACVolumeView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Slider(
-                        value: Binding(
+                        value: .mainActor(
                             get: { Double(session.volume.outputBalance) },
-                            set: { value in
-                                Task { @MainActor in
-                                    session.volume.setOutputBalance(Int(value.rounded()))
-                                }
-                            }
+                            set: { session.volume.setOutputBalance(Int($0.rounded())) }
                         ),
                         in: -50...50,
                         step: 1
@@ -317,18 +314,6 @@ struct LocalDACVolumeView: View {
     }
 
     private func nudgeVolume(_ steps: Int) {
-        if menuBar, steps > 0 {
-            let safety = HALDeviceVolume.safetyScalar(percent: session.volume.outputVolumeSafetyPercent)
-            if VolumeNudgeCap.louderBlocked(
-                scalar: session.volume.outputVolume, safetyPercent: session.volume.outputVolumeSafetyPercent
-            ) { return }
-            session.volume.nudgeOutputVolume(steps)
-            if session.volume.outputVolume > safety {
-                session.volume.setOutputVolume(safety, snapToPercent: true)
-            }
-            draft = sliderPosition
-            return
-        }
         session.volume.nudgeOutputVolume(steps)
         draft = sliderPosition
     }
@@ -393,6 +378,7 @@ struct SyncOffsetView: View {
                 Button("+") { session.output.setSyncOffsetMs(shown + 50) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(shown >= 2_000 - 0.5)
                 Text(offsetLabel(shown))
                     .font(.caption.monospaced())
                     .frame(width: 72, alignment: .trailing)

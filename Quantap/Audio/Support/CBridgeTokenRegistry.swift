@@ -82,14 +82,16 @@ nonisolated enum CBridgeTokenRegistry {
 
     static func unregister(_ id: UInt) {
         guard id != 0 else { return }
-        _ = state.withLock { $0.entries.removeValue(forKey: id) != nil }
+        let removed = state.withLock { LookupBox(object: $0.entries.removeValue(forKey: id)?.object) }
+        _ = removed
     }
 
     static func releaseRetained(_ ctx: UnsafeMutableRawPointer?) {
         guard let ctx else { return }
         let id = UInt(bitPattern: ctx)
         guard id != 0, !looksLikeRawPointer(id) else { return }
-        _ = state.withLock { $0.entries.removeValue(forKey: id) != nil }
+        let removed = state.withLock { LookupBox(object: $0.entries.removeValue(forKey: id)?.object) }
+        _ = removed
     }
 
     static func takeRetained<T: AnyObject>(_ ctx: UnsafeMutableRawPointer?, as _: T.Type = T.self) -> T? {

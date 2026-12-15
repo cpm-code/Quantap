@@ -392,6 +392,50 @@ void testPauseGateClosedDuringHandoffReopensAndGoesLive() { pauseGateClosedDurin
 
 void testPauseGateClosedDuringListenWaitReopens() { pauseGateClosedDuringWait(0); }
 
+void testPauseHoldReopensViaHuntDrainAndHandoffStepWithoutMeterPoll() {
+    enableHarness();
+    Slot slot{};
+    initLockedSlot(slot, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+    slot.job = Job::kArmed;
+    slot.playing = 1;
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    storeAudioLockedHz(slot.facts.lockedHz);
+
+    QuantapGridHuntDecision resumed{};
+    resumed.action = quantapGridHuntActionWait;
+    resumed.mayPlay = 1;
+    resumed.candidateHz = slot.facts.lockedHz;
+    resumed.apply = 0;
+
+    // 1. halDrainHunt reopens pause-hold even when decision.apply == 0 and no meter-peak poll runs.
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    hunt->last.write(resumed);
+    halDrainHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+
+    // 2. halStepLiveRateHandoff reopens pause-hold and goes live without meter-peak polling.
+    halBeginLiveRateHandoff(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    hunt->last.write(resumed);
+    primeEgress(slot);
+    halStepLiveRateHandoff(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+
+    storeAudioHuntUnproven(0);
+    storeAudioLockedHz(0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+    shutdownSlot(slot);
+    disableHarness();
+}
+
 } // namespace
 
 int runSourceToSinkLiveHandoffSessionTestsMore() {
@@ -403,6 +447,7 @@ int runSourceToSinkLiveHandoffSessionTestsMore() {
     testClockHopWaitsUntilPhysicalCatchesUp();
     testPauseGateClosedDuringHandoffReopensAndGoesLive();
     testPauseGateClosedDuringListenWaitReopens();
+    testPauseHoldReopensViaHuntDrainAndHandoffStepWithoutMeterPoll();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkLiveHandoffSessionTestsMore

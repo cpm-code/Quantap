@@ -53,7 +53,7 @@ constexpr auto kDither = std::to_array<DSPKnobPaintRow>({
     {.code = quantapDSPDitherTPDF, .persist = "tpdf", .picker = "TPDF", .shortLabel = "TPDF", .whatItIs = "Triangular PDF (±1 LSB)."},
     {.code = quantapDSPDitherRPDF, .persist = "rpdf", .picker = "RPDF", .shortLabel = "RPDF", .whatItIs = "Rectangular PDF (±0.5 LSB). Harmonics can remain."},
     {.code = quantapDSPDitherTruncate, .persist = "truncate", .picker = "Truncate", .shortLabel = "truncate", .whatItIs = "Nearest 24/32-bit integer, no dither. Not bit-perfect Source Out."},
-    {.code = quantapDSPDitherPsychoacoustic, .persist = "psychoacoustic", .picker = "Psychoacoustic (16-bit)", .shortLabel = "Psycho-NS", .whatItIs = "3rd-order F-weighted shaping for 16-bit/44.1-48k. Auto-falls back to HP-TPDF+NS at 24/32-bit or >=88.2 kHz."},
+    {.code = quantapDSPDitherPsychoacoustic, .persist = "psychoacoustic", .picker = "Psychoacoustic (16-bit)", .shortLabel = "Psycho-NS", .whatItIs = "3rd-order F-weighted shaping for 16-bit/44.1-48k. Auto-falls back to HP-TPDF+NS at 24/32-bit or above 48 kHz."},
 });
 
 constexpr auto kPrototype = std::to_array<DSPKnobPaintRow>({
@@ -79,7 +79,7 @@ constexpr auto kConvolve = std::to_array<DSPKnobPaintRow>({
     {.code = quantapDSPConvolveBandwidthMix, .persist = "bandwidthMix", .picker = "Transient bandwidth", .hearingPicker = "Tones vs hits (transient bandwidth)", .shortLabel = "bandwidth", .whatItIs = "Brick-wall on tones, 90% on hits."},
 });
 
-constexpr auto kAllowedModes = std::to_array<int32_t>({0, 2, 4, 8, 16});
+constexpr auto kAllowedModes = std::to_array<int32_t>({0, 1, 2, 4, 8, 16});
 
 bool isMode(int32_t mode) {
     return std::ranges::find(kAllowedModes, mode) != kAllowedModes.end();
@@ -100,9 +100,17 @@ QUANTAP_PAINT_PARSE_TABLE_DOOR(quantap_dsp_passband, QuantapDSPKnobPaint, kPassb
 QUANTAP_PAINT_PARSE_TABLE_DOOR(quantap_dsp_tone_kind, QuantapDSPKnobPaint, kToneKind)
 QUANTAP_PAINT_PARSE_TABLE_DOOR(quantap_dsp_dither, QuantapDSPKnobPaint, kDither)
 
+int32_t quantap_dsp_multiplier_mode_clamp(int32_t code) {
+    return isMode(code) ? code : quantapDSPMultiplierModeAuto;
+}
+
 void quantap_dsp_multiplier_mode_picker_label(int32_t mode, char* out, int cap) {
     if (mode <= 0) {
         paintCopy(out, std::size_t(cap), "Auto");
+        return;
+    }
+    if (mode == 1) {
+        paintCopy(out, std::size_t(cap), "1\u00d7 (Passthrough)");
         return;
     }
     if (out == nullptr || cap <= 0) return;

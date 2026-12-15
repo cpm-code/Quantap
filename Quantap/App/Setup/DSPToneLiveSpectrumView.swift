@@ -312,10 +312,6 @@ final class DSPToneLiveSpectrumNSView: NSView {
         active && DashboardWindowVisibility.isOnScreen(window) && !isHiddenOrHasHiddenAncestor
     }
 
-    var lastRenderedHopSeq: UInt64 {
-        lastHopSeq
-    }
-
     private var lastHopSeq: UInt64 = .max
     private var cachedFrame = SpectrumFrame.silent
     private let scratch = DSPToneLiveSpectrumSampler.Scratch()

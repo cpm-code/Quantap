@@ -16,7 +16,6 @@
 #include <time.h>
 
 namespace {
-constexpr double kErrorClamp = 2.0;
 constexpr uint64_t kPeakNonFiniteLogThrottleNs = 1500000000ull;
 } // namespace
 
@@ -113,15 +112,16 @@ int16_t quantap_dsp_quantizer_state_quantize16(
     }
     double* prevRand = (channel == 0) ? &state->prevRandL : &state->prevRandR;
     double* errHist = (channel == 0) ? &state->errorHistoryL : &state->errorHistoryR;
-    const double tpdf = noiseForChannel(state, prevRand);
     const bool usePsycho = state->mode == quantapDitherModePsychoacoustic &&
-                           state->outputBits <= 16 && state->sampleRate <= 50000.0;
+                           state->outputBits <= 16 && state->sampleRate <= 48000.0;
     constexpr double kScale16 = 32768.0;
     constexpr double kMin16 = -32768.0;
     constexpr double kMax16 = 32767.0;
     if (!usePsycho) {
-        return static_cast<int16_t>(finishQuantize(state, sample, tpdf, errHist, kScale16, kMin16, kMax16));
+        const double dither = noiseForChannel(state, prevRand);
+        return static_cast<int16_t>(finishQuantize(state, sample, dither, errHist, kScale16, kMin16, kMax16));
     }
+    const double tpdf = nextUniform(state) - nextUniform(state);
     double* e = (channel == 0) ? state->psychoErrL : state->psychoErrR;
     const double clean = std::isfinite(sample) ? sample : 0.0;
     for (int k = 0; k < 3; ++k) {

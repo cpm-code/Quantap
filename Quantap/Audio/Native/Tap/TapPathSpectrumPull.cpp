@@ -185,7 +185,13 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     if (path->gridHunt != nullptr) {
         quantap_grid_hunt_keep_sync_modified(path->gridHunt, path->huntModified24.load(std::memory_order_relaxed));
     }
-    if (quantap_grid_hunt_on_tap(path->gridHunt, path->slidingGrid, frames, plan.bits, huntPackHz(plan), plan.cadenceWord)) postSideHunt(path, 1);
+    if (quantap_grid_hunt_on_tap(path->gridHunt, path->slidingGrid, frames, plan.bits, huntPackHz(plan), plan.cadenceWord)) {
+        postSideHunt(path, 1);
+    } else if (path->gridHunt != nullptr &&
+               quantap_audio_hunt_egress_gated() != 0 &&
+               quantap_grid_hunt_last_decision(path->gridHunt).mayPlay != 0) {
+        postSideHunt(path, 1);
+    }
     copyProbe(path, abl, plan);
     float vuL = 0, vuR = 0;
     ablPeaks(abl, plan, frames, &vuL, &vuR);

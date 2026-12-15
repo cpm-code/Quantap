@@ -120,8 +120,8 @@ void testHuntingIOProcOffStepsOnFirstOff() {
 void testLockedPauseGateGraceAfterLock() {
     constexpr double kLock = 96000.0;
     QuantapGridHunt* hunt = quantap_grid_hunt_create();
-    const int scrubNeed = quantap_grid_ioproc_count(kLock, quantapIOProcDialScrub);
-    QUANTAP_NATIVE_EXPECT(scrubNeed > 0);
+    const int pauseNeed = quantap_grid_hunt_locked_pause_close_windows();
+    QUANTAP_NATIVE_EXPECT(pauseNeed > 0);
     QuantapGridHuntSensors paused{};
     uint64_t seq = 1;
     const auto missRun = [&](int windows) {
@@ -135,8 +135,8 @@ void testLockedPauseGateGraceAfterLock() {
     hunt->lockedPauseMusicSeen = 1;
     quantap_grid_hunt_set_proven_rate(hunt, kLock); // the lock re-arms the grace
     QUANTAP_NATIVE_EXPECT_EQ(hunt->lockedPauseMusicSeen, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(missRun(scrubNeed), 0);     // the field false pause
-    QUANTAP_NATIVE_EXPECT_EQ(missRun(scrubNeed * 3), 1); // bounded: a pause at lock closes
+    QUANTAP_NATIVE_EXPECT_EQ(missRun(pauseNeed - 1), 0); // brief gap does not close
+    QUANTAP_NATIVE_EXPECT_EQ(missRun(1), 1);             // bounded: sustained pause at lock closes
     hunt->lockedPauseMissWindows = 0;
     QuantapGridHuntSensors playing{};
     playing.musicIO = 1;
@@ -146,7 +146,7 @@ void testLockedPauseGateGraceAfterLock() {
     QUANTAP_NATIVE_EXPECT_EQ(hunt->lockedPauseMusicSeen, 1);
     hunt->lockedPauseMissWindows = 0;
     paused.silent = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(missRun(scrubNeed - 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(missRun(pauseNeed - 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(missRun(1), 1);
     storeAudioHuntUnproven(0);
     storeAudioHuntEgressOpened(0);
@@ -161,7 +161,7 @@ void testLockedCadenceHoldIsNotAPause() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_locked_cadence_holds_dac(0, 1, 1), 0);
     constexpr double kLock = kPCMRate44100;
     QuantapGridHunt* hunt = quantap_grid_hunt_create();
-    const int scrubNeed = quantap_grid_ioproc_count(kLock, quantapIOProcDialScrub);
+    const int pauseNeed = quantap_grid_hunt_locked_pause_close_windows();
     hunt->lockedPauseMusicSeen = 1;
     hunt->cadenceReady = 1;
     storeAudioHuntEgressOpened(1);
@@ -171,7 +171,7 @@ void testLockedCadenceHoldIsNotAPause() {
     dark.musicIO = 0;
     uint64_t seq = 1;
     int closed = 0;
-    for (int i = 0; i < scrubNeed * 4; ++i) {
+    for (int i = 0; i < pauseNeed * 2; ++i) {
         dark.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, dark, kLock);
     }
@@ -179,7 +179,7 @@ void testLockedCadenceHoldIsNotAPause() {
     QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
     hunt->cadenceReady = 0;
     closed = 0;
-    for (int i = 0; i < scrubNeed; ++i) {
+    for (int i = 0; i < pauseNeed; ++i) {
         dark.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, dark, kLock);
     }
@@ -189,7 +189,7 @@ void testLockedCadenceHoldIsNotAPause() {
     QuantapGridHuntSensors left = dark;
     left.measuredHz = kPCMRate48000;
     closed = 0;
-    for (int i = 0; i < scrubNeed; ++i) {
+    for (int i = 0; i < pauseNeed; ++i) {
         left.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, left, kLock);
     }
@@ -198,7 +198,7 @@ void testLockedCadenceHoldIsNotAPause() {
     QuantapGridHuntSensors paused = dark;
     paused.silent = 1;
     closed = 0;
-    for (int i = 0; i < scrubNeed; ++i) {
+    for (int i = 0; i < pauseNeed; ++i) {
         paused.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, paused, kLock);
     }
@@ -212,7 +212,7 @@ void testLockedCadenceHoldIsNotAPause() {
 void testHoverDeliveringDoesNotClosePauseGate() {
     constexpr double kLock = kPCMRate44100;
     QuantapGridHunt* hunt = quantap_grid_hunt_create();
-    const int scrubNeed = quantap_grid_ioproc_count(kLock, quantapIOProcDialScrub);
+    const int pauseNeed = quantap_grid_hunt_locked_pause_close_windows();
     hunt->lockedPauseMusicSeen = 1;
     storeAudioHuntEgressOpened(1);
     QuantapGridHuntSensors hover{};
@@ -222,7 +222,7 @@ void testHoverDeliveringDoesNotClosePauseGate() {
     hover.musicIO = 0;
     uint64_t seq = 1;
     int closed = 0;
-    for (int i = 0; i < scrubNeed * 4; ++i) {
+    for (int i = 0; i < pauseNeed * 2; ++i) {
         hover.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, hover, kLock);
     }
@@ -232,7 +232,7 @@ void testHoverDeliveringDoesNotClosePauseGate() {
     paused.measuredHz = 0;
     paused.silent = 1;
     closed = 0;
-    for (int i = 0; i < scrubNeed; ++i) {
+    for (int i = 0; i < pauseNeed; ++i) {
         paused.cadenceSeq = seq++;
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, paused, kLock);
     }
@@ -241,6 +241,54 @@ void testHoverDeliveringDoesNotClosePauseGate() {
     storeAudioHuntEgressOpened(0);
     storeAudioLockedHz(0);
     quantap_grid_hunt_destroy(hunt);
+}
+
+void testLockedPauseGateIgnoresBriefSilentGapsAcrossRates() {
+    const double rates[] = {
+        kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400, kPCMRate192000};
+    for (double rate : rates) {
+        QuantapGridHunt* hunt = quantap_grid_hunt_create();
+        const int pauseNeed = quantap_grid_hunt_locked_pause_close_windows();
+        const double winSec = quantap_grid_hunt_cadence_window_seconds(rate);
+        QUANTAP_NATIVE_EXPECT(winSec > 0.0);
+        const double closeSec = static_cast<double>(pauseNeed) * winSec;
+        QUANTAP_NATIVE_EXPECT(closeSec >= 0.75 && closeSec < 1.0);
+        const int halfSecWindows = std::max(1, static_cast<int>(std::floor(0.5 / winSec)));
+        QUANTAP_NATIVE_EXPECT(halfSecWindows < pauseNeed);
+
+        hunt->lockedPauseMusicSeen = 1;
+        storeAudioHuntEgressOpened(1);
+        QuantapGridHuntSensors gap{};
+        gap.measuredHz = rate;
+        gap.silent = 1;
+        gap.musicIO = 0;
+        QuantapGridHuntSensors live{};
+        live.measuredHz = rate;
+        live.silent = 0;
+        live.musicIO = 1;
+
+        uint64_t seq = 1;
+        for (int rep = 0; rep < 5; ++rep) {
+            for (int w = 0; w < halfSecWindows; ++w) {
+                gap.cadenceSeq = seq++;
+                QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_apply_locked_pause_gate(hunt, gap, rate), 0);
+            }
+            live.cadenceSeq = seq++;
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_apply_locked_pause_gate(hunt, live, rate), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+        }
+
+        int closed = 0;
+        for (int w = 0; w < pauseNeed; ++w) {
+            gap.cadenceSeq = seq++;
+            closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, gap, rate);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(closed, 1);
+        storeAudioHuntUnproven(0);
+        storeAudioHuntEgressOpened(0);
+        storeAudioLockedHz(0);
+        quantap_grid_hunt_destroy(hunt);
+    }
 }
 
 } // namespace
@@ -253,6 +301,7 @@ QUANTAP_NATIVE_BELT(GridHuntHuntingAllowanceTickMicroPolicyTests) {
     testLockedPauseGateGraceAfterLock();
     testLockedCadenceHoldIsNotAPause();
     testHoverDeliveringDoesNotClosePauseGate();
+    testLockedPauseGateIgnoresBriefSilentGapsAcrossRates();
     if (runGridHuntHuntingAllowanceTickMicroPolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;
 }

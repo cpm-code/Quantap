@@ -219,7 +219,6 @@ inline void smoothPower(
     int n,
     double fractionOfOctave,
     double sampleRate,
-    int fftSize,
     const int* loTable,
     const int* hiTable,
     double* prefix,

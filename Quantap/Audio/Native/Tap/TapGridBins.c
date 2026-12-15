@@ -41,10 +41,7 @@ int32_t quantap_tap_recovered_int24(float f) {
     return (int32_t)nearbyintf(scaled);
 }
 
-/// True lanes are Int32 −1. Negated horizontal sum is the 0…8 count.
-static int tapCountLessThan(TapF8 v, TapF8 t) {
-    const TapI8 bits = (TapI8)(v < t);
-    const TapI8 ones = -bits;
+static int tapSum8(TapI8 ones) {
     return ones[0] + ones[1] + ones[2] + ones[3] + ones[4] + ones[5] + ones[6] + ones[7];
 }
 
@@ -63,21 +60,29 @@ QuantapTapGridBins quantap_tap_grid_bins_count(
     const TapF8 tQ = tapSplat8(quarterHi);
     const TapF8 tD = tapSplat8(unitDyadic25Hi);
     const TapF8 tM = tapSplat8(messyHi);
+    TapI8 acc0 = {0, 0, 0, 0, 0, 0, 0, 0};
+    TapI8 acc1 = {0, 0, 0, 0, 0, 0, 0, 0};
+    TapI8 acc2 = {0, 0, 0, 0, 0, 0, 0, 0};
+    TapI8 acc3 = {0, 0, 0, 0, 0, 0, 0, 0};
     int i = 0;
     const int n8 = count & ~7;
     for (; i < n8; i += 8) {
         TapF8 v;
         memcpy(&v, residual + i, sizeof(v));
-        const int c0 = tapCountLessThan(v, tHit);
-        const int c1 = tapCountLessThan(v, tQ);
-        const int c2 = tapCountLessThan(v, tD);
-        const int c3 = tapCountLessThan(v, tM);
-        bins.hit += c0;
-        bins.quarter += c1 - c0;
-        bins.unitDyadic25 += c2 - c1;
-        bins.messy += c3 - c2;
-        bins.half += 8 - c3;
+        acc0 -= (TapI8)(v < tHit);
+        acc1 -= (TapI8)(v < tQ);
+        acc2 -= (TapI8)(v < tD);
+        acc3 -= (TapI8)(v < tM);
     }
+    const int c0 = tapSum8(acc0);
+    const int c1 = tapSum8(acc1);
+    const int c2 = tapSum8(acc2);
+    const int c3 = tapSum8(acc3);
+    bins.hit += c0;
+    bins.quarter += c1 - c0;
+    bins.unitDyadic25 += c2 - c1;
+    bins.messy += c3 - c2;
+    bins.half += n8 - c3;
     for (; i < count; i++) {
         const float r = residual[i];
         if (r < hitHi) {
@@ -257,5 +262,3 @@ void quantap_tap_collect_worst_material_lsb(
         }
     }
 }
-
-extern double quantap_pcm_min_rate(void);

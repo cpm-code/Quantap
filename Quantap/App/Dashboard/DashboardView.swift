@@ -181,11 +181,9 @@ struct DashboardHeader: View {
         HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .center, spacing: 6) {
                 DashboardIcon(name: DashboardSymbol.loopback, size: 16)
-                Picker("Loopback", selection: Binding(
+                Picker("Loopback", selection: .mainActor(
                     get: { session.devices.selectedLoopbackID },
-                    set: { id in
-                        Task { @MainActor in session.devices.setSelectedLoopback(id) }
-                    }
+                    set: { session.devices.setSelectedLoopback($0) }
                 )) {
                     if session.devices.loopbackDevices.isEmpty {
                         Text("No loopback — install a 2-channel loopback driver").tag(AudioObjectID(0))

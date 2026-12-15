@@ -115,6 +115,8 @@ void testSliderZeroIsSilence() {
     QUANTAP_NATIVE_EXPECT(onePercent < 0.01f);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(1.0, 0, -60.0f, 0.0f, 1), 1.0f);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(0.5, 1, -60.0f, 0.0f, 1), 0.0f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_unit_volume_bump_scalar(0.0, 6.0, -60.0f, 0.0f, 0.0f), 0.0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_unit_volume_bump_scalar(0.004, 6.0, -60.0f, 0.0f, 0.0f), 0.004);
 }
 
 void testClientRestartPlan() {

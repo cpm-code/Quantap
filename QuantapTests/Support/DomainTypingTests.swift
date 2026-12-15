@@ -5,10 +5,10 @@ import Testing
 struct DomainTypingTests {
     /// Legal ints + clamp outliers (null-ish invalid) + JSON Int round-trip.
     @Test func multiplierModeNormalAndOutliers() throws {
-        #expect(DSPMultiplierMode.allCases == [.auto, .times2, .times4, .times8, .times16])
-        #expect(DSPMultiplierMode.allCases.map(\.rawValue) == [0, 2, 4, 8, 16])
-        #expect(DSPMultiplierMode.manualCases == [.times2, .times4, .times8, .times16])
-        #expect(DSPMultiplierMode.manualFactors == DSPLive.allowedMultipliers)
+        #expect(DSPMultiplierMode.allCases == [.auto, .times1, .times2, .times4, .times8, .times16])
+        #expect(DSPMultiplierMode.allCases.map(\.rawValue) == [0, 1, 2, 4, 8, 16])
+        #expect(DSPMultiplierMode.manualCases == [.times1, .times2, .times4, .times8, .times16])
+        #expect(DSPMultiplierMode.upsamplingCases.map { Int($0.rawValue) } == DSPLive.allowedMultipliers)
         #expect(DSPLive.allowedMultipliers == [2, 4, 8, 16])
         for mode in DSPMultiplierMode.allCases {
             #expect(DSPMultiplierMode(rawValue: mode.rawValue) == mode)
@@ -22,7 +22,7 @@ struct DomainTypingTests {
             #expect(try JSONDecoder().decode(DSPMultiplierMode.self, from: data) == mode)
             #expect(try JSONDecoder().decode(Int.self, from: data) == Int(mode.rawValue))
         }
-        let invalid = [Int.min, -1, 1, 3, 5, 6, 7, 9, 10, 15, 32, 64, Int.max]
+        let invalid = [Int.min, -1, 3, 5, 6, 7, 9, 10, 15, 32, 64, Int.max]
         for raw in invalid {
             #expect(DSPMultiplierMode.clamped(raw) == .auto, "\(raw)")
             #expect(DSPMultiplierMode.clamped(raw) == .auto)
@@ -37,7 +37,7 @@ struct DomainTypingTests {
         #expect(DSPMultiplierMode.auto.designMultiplier == DSPLive.defaultMultiplier)
         #expect(DSPMultiplierMode.times4.designMultiplier == 4)
         let labels: [(DSPMultiplierMode, String)] = [
-            (.auto, "Auto"), (.times2, "2×"), (.times4, "4×"), (.times8, "8×"), (.times16, "16×"),
+            (.auto, "Auto"), (.times1, "1× (Passthrough)"), (.times2, "2×"), (.times4, "4×"), (.times8, "8×"), (.times16, "16×"),
         ]
         for (mode, label) in labels {
             #expect(mode.pickerLabel == label)
@@ -48,7 +48,7 @@ struct DomainTypingTests {
         let encoded = try JSONEncoder().encode(config)
         let object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
         #expect(object?["upsampleMultiplierMode"] as? Int == 4)
-        let invalidCfg = DSPUserConfig.make(name: "Bad", mode: DSPMultiplierMode.clamped(1))
+        let invalidCfg = DSPUserConfig.make(name: "Bad", mode: DSPMultiplierMode.clamped(3))
         #expect(invalidCfg.upsampleMultiplierMode == .auto)
         let decodedInvalid = try JSONDecoder().decode(
             DSPUserConfig.self,
@@ -101,9 +101,14 @@ struct DomainTypingTests {
         #expect(object?["dspMultiplierMode"] as? Int == 8)
         let decoded = try JSONDecoder().decode(
             RendererProfile.self,
-            from: Data(#"{"key":"box","name":"Box","streamBody":"wav","wavUnknownLength":false,"adapterBSDName":"","dspEnabled":true,"dspMultiplierMode":1,"always24BitPipe":false,"dspOutputBits":32,"dspLimitCeilingDb":-0.1,"lanMonitorEnabled":true}"#.utf8)
+            from: Data(#"{"key":"box","name":"Box","streamBody":"wav","wavUnknownLength":false,"adapterBSDName":"","dspEnabled":true,"dspMultiplierMode":3,"always24BitPipe":false,"dspOutputBits":32,"dspLimitCeilingDb":-0.1,"lanMonitorEnabled":true}"#.utf8)
         )
         #expect(decoded.dspMultiplierMode == .auto)
+        let decodedPassthrough = try JSONDecoder().decode(
+            RendererProfile.self,
+            from: Data(#"{"key":"box","name":"Box","streamBody":"wav","wavUnknownLength":false,"adapterBSDName":"","dspEnabled":true,"dspMultiplierMode":1,"always24BitPipe":false,"dspOutputBits":32,"dspLimitCeilingDb":-0.1,"lanMonitorEnabled":true}"#.utf8)
+        )
+        #expect(decodedPassthrough.dspMultiplierMode == .times1)
     }
 
     /// Badge / save / nativeDepth for every kind; normal 16/24 + outlier fallbacks.

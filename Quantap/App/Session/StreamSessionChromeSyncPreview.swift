@@ -236,7 +236,7 @@ extension StreamSession {
 
 extension StreamSession {
     @discardableResult
-    func paintSourceToSinkSourceChrome() -> QuantapSourceToSinkSourceChrome? {
+    func paintSourceToSinkSourceChrome(anyWindowVisible: Bool? = nil) -> QuantapSourceToSinkSourceChrome? {
         var chrome = QuantapSourceToSinkSourceChrome()
         if !output.copySourceToSinkSourceChrome(&chrome) {
             meterPump.store.syncSourceToSinkDeadline()
@@ -250,7 +250,7 @@ extension StreamSession {
             setIfChanged(\.captureModel.isTapAllowed, !usesLoopback)
             setIfChanged(\.captureModel.tapTCCClientMinted, chrome.ioArmed != 0)
             setIfChanged(\.captureModel.tapIOStartArmed, chrome.ioArmed != 0)
-            analyser.syncMeterPump(displayLive: true)
+            analyser.syncMeterPump(displayLive: true, anyWindowVisible: anyWindowVisible)
             setIfChanged(\.dsp.isUpsamplingEnabled, chrome.dspOn != 0)
             setIfChanged(\.captureModel.signalPathDSPLiveAttached, chrome.dspOn != 0 && chrome.dspLive != 0)
             if chrome.playing != 0 {

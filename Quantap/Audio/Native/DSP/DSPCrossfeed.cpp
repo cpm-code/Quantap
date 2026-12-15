@@ -1,5 +1,6 @@
 #include "DSPCrossfeed.hpp"
 #include "DSPBlock.h"
+#include "DSPStageFadeSlew.hpp"
 #include <cmath>
 #include <cstring>
 #include "DSPCrossfeed.h"
@@ -8,15 +9,9 @@
 
 namespace {
 
-// Flush recursive state below this to prevent denormal tails if FTZ/DAZ is off.
-constexpr double kTiny = 1e-30;
-
-double flushTiny(double v) QUANTAP_RT { return std::fabs(v) < kTiny ? 0.0 : v; }
-
-int32_t framesFor(double seconds, double fs) QUANTAP_RT {
-    const double n = std::round(seconds * fs);
-    return n < 1 ? 1 : (int32_t)n;
-}
+using quantap::dsp::clampPCMRate;
+using quantap::dsp::flushTiny;
+using quantap::dsp::framesFor;
 
 void clearSignal(QuantapCrossfeed* xf) QUANTAP_RT {
     std::memset(xf->ring, 0, sizeof(xf->ring));
@@ -197,30 +192,8 @@ void kernel(QuantapCrossfeed* __restrict xf, double* __restrict left, double* __
 } // namespace
 
 void quantap_crossfeed_process(QuantapCrossfeed* xf, double* left, double* right, int frames) QUANTAP_RT {
-    if (xf == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
-    const int32_t want = xf->requested.load(std::memory_order_acquire);
-    if (xf->primed == 0) {
-        snap(xf, want);
-    } else if (want != xf->code) {
-        retarget(xf, want);
-    }
-    if (xf->fadeAt == 0 && xf->fadeGoal == 0) return;
-
-    int i = 0;
-    while (i < frames) {
-        if (xf->slewLeft > 0 || xf->fadeAt != xf->fadeGoal) {
-            if (xf->slewLeft > 0) stepParams(xf);
-            if (xf->fadeAt != xf->fadeGoal) stepFade(xf);
-            kernel(xf, left + i, right + i, 1);
-            ++i;
-        } else {
-            kernel(xf, left + i, right + i, frames - i);
-            i = frames;
-        }
-    }
-
-    if (!stateFinite(xf)) clearSignal(xf);
-    if (xf->fadeAt == 0 && xf->fadeGoal == 0) clearSignal(xf);
+    quantap::dsp::runFadeSlewProcess<QuantapCrossfeed, int32_t>(
+        xf, left, right, frames, snap, retarget, stepParams, stepFade, kernel, stateFinite, clearSignal);
 }
 
 namespace {
@@ -239,19 +212,12 @@ constexpr Preset kPresets[4] = {
     {310e-6, 650, 0.5623413251903491},
 };
 
-constexpr double kMinRate = kPCMMinRate;
-constexpr double kMaxRate = kPCMMaxRate;
 constexpr double kMaxDelaySeconds = 0.001;
 constexpr double kMaxFeedRatio = 0.95;
 constexpr double kBassHz = 100;
 constexpr double kBassDepth = 0.8;
 constexpr double kFadeSeconds = 0.015;
 constexpr double kSlewSeconds = 0.020;
-
-double clampRate(double fs) {
-    if (!(fs >= kMinRate)) return kMinRate;
-    return std::min(fs, kMaxRate);
-}
 
 void firstOrderLowPass(double hz, double fs, double* w0, double* a1, double* b) {
     *w0 = std::tan(M_PI * hz / fs);
@@ -290,7 +256,7 @@ int32_t quantap_crossfeed_restore_code(int32_t hasSaved, int32_t saved) {
 void quantap_crossfeed_design(int32_t code, double sampleRate, QuantapCrossfeedDesign* out) {
     if (out == nullptr) return;
     std::memset(out, 0, sizeof(*out));
-    const double fs = clampRate(sampleRate);
+    const double fs = clampPCMRate(sampleRate);
     const int32_t c = quantap_crossfeed_code_clamp(code);
     const Preset& p = kPresets[quantap_crossfeed_code_preset(c)];
     out->sampleRate = fs;

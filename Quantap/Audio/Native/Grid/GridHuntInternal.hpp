@@ -25,13 +25,10 @@
 
 static_assert(quantapGridHuntRateCount == kPCMHuntRateCount, "hunt codes match the first six PCM rates");
 inline constexpr double kColdStartHz = kPCMMinRate;
-/// Shared 2% cadence tolerance: absorbs clock jitter while rejecting adjacent grid rates.
-inline constexpr double kCadenceTol = 0.02;
 inline constexpr double kPackMatchConfirmLowBandMaxHz = kPCMRate48000;
 inline constexpr double kPackMatchConfirmMidBandMaxHz = kPCMRate96000;
 /// Fixed canonical order; mask bit indices and persisted rate codes depend on it.
-inline constexpr double kCanonicalHz[quantapGridHuntRateCount] = {
-    kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400, kPCMRate192000};
+inline constexpr const double* kCanonicalHz = kPCMRates;
 inline constexpr double kHuntOrderDefault[quantapGridHuntRateCount] = {
     kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400, kPCMRate192000};
 
@@ -84,7 +81,7 @@ inline int fingerprintEqual(
 
 inline int huntCadenceAllows(double measured, double want, int lost) {
     if (!(want >= huntPCMMin()) || lost || !std::isfinite(measured)) return 0;
-    return huntOn(std::fabs(measured - want) <= want * kCadenceTol);
+    return huntOn(std::fabs(measured - want) <= want * kPCMCadenceTolerance);
 }
 
 inline int huntGridBits(int bits) {
@@ -178,6 +175,7 @@ struct QuantapGridHunt {
     int sourceDwellFrames = 0;
     int lockedCadenceMissWindows = 0;
     std::atomic<int> lockHold{0};
+    std::atomic<int> postLockRestartGraceFrames{0};
     uint64_t lastLockedCadenceMissSeq = 0;
     int lockedPauseMissWindows = 0;
     uint64_t lastLockedPauseMissSeq = 0;
@@ -294,6 +292,7 @@ static inline void resetWalkCounters(QuantapGridHunt* hunt) {
     hunt->badSamples = 0;
     hunt->sourceOffRunFrames = 0;
     hunt->sourceDwellFrames = 0;
+    hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
     hunt->lockedCadenceMissWindows = 0;
     hunt->lockedPauseMissWindows = 0;
     hunt->lastLockedPauseMissSeq = 0;

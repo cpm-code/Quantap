@@ -31,7 +31,10 @@ QuantapGridHuntSensors gatherHuntSensors(
     sensors.modified24 = path->huntModified24.load(std::memory_order_relaxed) ? 1 : 0;
     sensors.messyRate = path->huntMessyRate.load(std::memory_order_relaxed);
     sensors.meanBest = path->huntMeanBest.load(std::memory_order_relaxed);
-    sensors.musicIO = path->huntMusicIO.load(std::memory_order_relaxed) ? 1 : 0;
+    const int polledMusicIO = path->huntMusicIO.load(std::memory_order_relaxed) ? 1 : 0;
+    const int tapHasLiveAudio =
+        (!sensors.silent && quantap_grid_hunt_tap_has_energy(sensors.tapPeak)) ? 1 : 0;
+    sensors.musicIO = (polledMusicIO || tapHasLiveAudio) ? 1 : 0;
     sensors.prove = path->huntProve.load(std::memory_order_relaxed) ? 1 : 0;
     sensors.softFeed = path->huntSoftFeed.load(std::memory_order_relaxed) ? 1 : 0;
     if (lost || !sensors.musicIO) {

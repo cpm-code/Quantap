@@ -9,6 +9,7 @@
 
 #include "DSPBlockToneState.hpp"
 #include "DSPCrossfeed.hpp"
+#include "DSPLoudness.hpp"
 #include "AudioDeadlineShared.h"
 
 struct DelayLine {
@@ -257,6 +258,7 @@ struct QuantapDSPBlock {
     double toneABPhase = 0;
     int toneABPrimed = 0;
     float deltaPeak = 0;
+    QuantapLoudness loudness;
     QuantapCrossfeed xfeed;
     std::vector<double> inL, inR, dryL, dryR, outL, outR;
     std::vector<float> scratch;

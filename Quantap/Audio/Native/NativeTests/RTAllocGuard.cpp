@@ -35,6 +35,7 @@ void logger(uint32_t type, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
     if ((type & kLogDeallocate) != 0) gFrees.fetch_add(1, std::memory_order_relaxed);
 }
 
+#if !(defined(QUANTAP_NATIVE_ASAN_BUILD) && QUANTAP_NATIVE_ASAN_BUILD)
 void* countedNew(size_t size) {
     if (onArmedThread()) gNews.fetch_add(1, std::memory_order_relaxed);
     void* p = std::malloc(size == 0 ? 1 : size);
@@ -47,6 +48,7 @@ void countedDelete(void* p) {
     if (onArmedThread()) gDeletes.fetch_add(1, std::memory_order_relaxed);
     std::free(p);
 }
+#endif
 
 } // namespace
 

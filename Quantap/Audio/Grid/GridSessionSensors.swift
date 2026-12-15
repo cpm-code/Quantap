@@ -183,38 +183,3 @@ extension GridHardLeaveAfterCommit {
         }
     }
 }
-
-enum HardLeaveEffect {
-    struct KeepProveArmPlan: Equatable {
-        let logReason: String
-        let armReason: String
-        let afterCommit: GridHardLeaveAfterCommit
-    }
-
-    static func keepProveArmPlan(from apply: QuantapKeepProveApply) -> KeepProveArmPlan {
-        let why =
-            switch apply.logWhy {
-            case Int32(quantapKeepProveLeaveLogWrongRate): "wrong-rate"
-            case Int32(quantapKeepProveLeaveLogKeepWall): "keep-wall"
-            default: "keep-unproven"
-            }
-        let leavePreferredHz: Double? = apply.hasPreselectedHz != 0 ? apply.preselectedHz : nil
-        let preferredNote: String = {
-            guard let hz = leavePreferredHz else { return "" }
-            return String(format: " preferred=%.0f", hz)
-        }()
-        let dirtyNote = apply.dirtyCold != 0 ? " dirty=1" : ""
-        let detail = "why=\(why)\(preferredNote)\(dirtyNote)"
-        return KeepProveArmPlan(
-            logReason: "keep-prove leave — \(detail)",
-            armReason: "grid-hunt leave \(detail)",
-            afterCommit: .park(coldStart: apply.dirtyCold != 0, preselectedHz: leavePreferredHz)
-        )
-    }
-
-    static let scrubWrongRateArmPlan = KeepProveArmPlan(
-        logReason: "scrub-seek leave — why=wrong-rate",
-        armReason: "grid-hunt leave why=wrong-rate",
-        afterCommit: .park(coldStart: true, preselectedHz: nil)
-    )
-}

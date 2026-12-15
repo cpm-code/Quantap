@@ -72,14 +72,16 @@ final class TapProbeLog: @unchecked Sendable {
     }
 
     let rtLogDrainDoor: OpaquePointer
-    var writeHandle: FileHandle?
+    var fileSink: TapProbeFileSink
 
     init() {
         rtLogDrainDoor = QuantapRTLogDrain.create()
         callbackToken = CBridgeTokenRegistry.allocate()
         let dir = QuantapPaths.applicationSupportDirectory()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("tap-probe.log")
+        let logURL = dir.appendingPathComponent("tap-probe.log")
+        url = logURL
+        fileSink = TapProbeFileSink(url: logURL, maxBytes: Self.maxBytes)
         CBridgeTokenRegistry.bind(callbackToken, to: self)
         wireRTLogDrainDoor()
         ensureDrain()
@@ -102,16 +104,7 @@ final class TapProbeLog: @unchecked Sendable {
             appendSamples(samples.array)
             emitOSLog(line, debug: false)
             if samples.count == 0 {
-                let why = AudioFormatAnalyzer.offGridWhy(
-                    meanBest: probe.meanBest,
-                    hitRate: probe.hitRate,
-                    quarterRate: probe.quarterRate,
-                    unitDyadic25Rate: probe.unitDyadic25Rate,
-                    messyRate: probe.messyRate,
-                    halfRate: probe.halfRate,
-                    isFloatTap: true,
-                    floatPCMUnitDyadic: probe.floatPCMUnitDyadic
-                )
+                let why = AudioFormatAnalyzer.offGridWhy(probe: probe)
                 let diag = onDiagLine
                 diag?(
                     line,

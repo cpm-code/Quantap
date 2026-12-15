@@ -94,14 +94,14 @@ int32_t quantap_music_automation_restart_if_past(
     const double cap = (std::isfinite(already_at_zero_seconds) && already_at_zero_seconds >= 0.0)
                            ? already_at_zero_seconds
                            : 0.25;
-    char source[512] = {};
+    char source[1024] = {};
     (void)formatInto(
         source,
         "tell application \"Music\"\n"
         "  set needScrub to true\n"
         "  try\n"
         "    set pos to player position\n"
-        "    if pos >= 0 and pos <= {} then\n"
+        "    if pos >= 0 and pos <= {} and player state is playing then\n"
         "      set needScrub to false\n"
         "    end if\n"
         "  end try\n"
@@ -109,9 +109,16 @@ int32_t quantap_music_automation_restart_if_past(
         "    return \"atZero\"\n"
         "  end if\n"
         "  try\n"
-        "    pause\n"
-        "    set player position to 0\n"
-        "    return \"scrubbed\"\n"
+        "    try\n"
+        "      if (duration of current track) > 6 then\n"
+        "        set player position to 5\n"
+        "      end if\n"
+        "    end try\n"
+        "    back track\n"
+        "    if player state is not playing then\n"
+        "      play\n"
+        "    end if\n"
+        "    return \"liveScrubbed\"\n"
         "  on error\n"
         "    return \"fail\"\n"
         "  end try\n"
@@ -128,6 +135,9 @@ int32_t quantap_music_automation_restart_if_past(
     }
     if (std::strcmp(value, "scrubbed") == 0) {
         return 2;
+    }
+    if (std::strcmp(value, "liveScrubbed") == 0) {
+        return 3;
     }
     return 0;
 }
@@ -221,18 +231,51 @@ void quantap_music_automation_probe(
     }
 }
 
-void quantap_music_automation_parse_volume_script(
+namespace {
+
+bool parseBoolToken(std::string_view token, int32_t* out) {
+    const std::string normalized = std::string(trim(lower(token), isAsciiWs));
+    if (normalized == "true" || normalized == "1") {
+        *out = 1;
+        return true;
+    }
+    if (normalized == "false" || normalized == "0") {
+        *out = 0;
+        return true;
+    }
+    return false;
+}
+
+bool parseVolumeToken(const char* begin, const char* endExpected, int32_t* out) {
+    char* end = nullptr;
+    const long vol = std::strtol(begin, &end, 10);
+    if (end == begin || end != endExpected || vol < 0 || vol > 100) {
+        return false;
+    }
+    *out = static_cast<int32_t>(vol);
+    return true;
+}
+
+void parseVolumeScript(
     const char* raw,
     int32_t target_volume,
     int32_t* outcome_out,
     int32_t* volume_out,
-    int32_t* did_write_out) {
+    int32_t* did_write_out,
+    int32_t* before_volume_out,
+    int32_t* was_muted_out) {
     if (outcome_out == nullptr || volume_out == nullptr || did_write_out == nullptr) {
         return;
     }
     *outcome_out = quantapMusicVolumeOutcomeScriptFailed;
     *volume_out = -1;
     *did_write_out = 0;
+    if (before_volume_out != nullptr) {
+        *before_volume_out = -1;
+    }
+    if (was_muted_out != nullptr) {
+        *was_muted_out = -1;
+    }
     if (raw == nullptr || raw[0] == '\0') {
         return;
     }
@@ -247,32 +290,72 @@ void quantap_music_automation_parse_volume_script(
         return;
     }
     const std::string tag(raw, pipe);
-    char* end = nullptr;
-    const long vol = std::strtol(pipe + 1, &end, 10);
-    if (end == pipe + 1 || end == nullptr || *end != '\0' || vol < 0 || vol > 100) {
-        return;
-    }
+    const char* afterStart = pipe + 1;
+    const char* pipe2 = std::strchr(afterStart, '|');
     if (tag == "already") {
-        *volume_out = static_cast<int32_t>(vol);
-        if (vol == target_volume) {
-            *outcome_out = quantapMusicVolumeOutcomeAlreadyMax;
-            *did_write_out = 0;
-        } else {
-            *outcome_out = quantapMusicVolumeOutcomeSetUnconfirmed;
-            *did_write_out = 0;
+        int32_t vol = -1;
+        if (pipe2 != nullptr || !parseVolumeToken(afterStart, afterStart + std::strlen(afterStart), &vol)) {
+            return;
         }
+        *volume_out = vol;
+        *did_write_out = 0;
+        if (before_volume_out != nullptr) {
+            *before_volume_out = vol;
+        }
+        if (was_muted_out != nullptr) {
+            *was_muted_out = 0;
+        }
+        *outcome_out = (vol == target_volume)
+                           ? quantapMusicVolumeOutcomeAlreadyMax
+                           : quantapMusicVolumeOutcomeSetUnconfirmed;
         return;
     }
     if (tag == "set") {
-        *volume_out = static_cast<int32_t>(vol);
-        *did_write_out = 1;
-        if (vol == target_volume) {
-            *outcome_out = quantapMusicVolumeOutcomeSetConfirmed;
+        int32_t afterVol = -1;
+        if (pipe2 == nullptr) {
+            if (!parseVolumeToken(afterStart, afterStart + std::strlen(afterStart), &afterVol)) {
+                return;
+            }
         } else {
-            *outcome_out = quantapMusicVolumeOutcomeSetUnconfirmed;
+            if (!parseVolumeToken(afterStart, pipe2, &afterVol)) {
+                return;
+            }
+            const char* beforeStart = pipe2 + 1;
+            const char* pipe3 = std::strchr(beforeStart, '|');
+            if (pipe3 == nullptr) {
+                return;
+            }
+            int32_t beforeVol = -1;
+            int32_t wasMuted = -1;
+            if (!parseVolumeToken(beforeStart, pipe3, &beforeVol) ||
+                !parseBoolToken(std::string_view(pipe3 + 1), &wasMuted)) {
+                return;
+            }
+            if (before_volume_out != nullptr) {
+                *before_volume_out = beforeVol;
+            }
+            if (was_muted_out != nullptr) {
+                *was_muted_out = wasMuted;
+            }
         }
+        *volume_out = afterVol;
+        *did_write_out = 1;
+        *outcome_out = (afterVol == target_volume)
+                           ? quantapMusicVolumeOutcomeSetConfirmed
+                           : quantapMusicVolumeOutcomeSetUnconfirmed;
         return;
     }
+}
+
+} // namespace
+
+void quantap_music_automation_parse_volume_script(
+    const char* raw,
+    int32_t target_volume,
+    int32_t* outcome_out,
+    int32_t* volume_out,
+    int32_t* did_write_out) {
+    parseVolumeScript(raw, target_volume, outcome_out, volume_out, did_write_out, nullptr, nullptr);
 }
 
 void quantap_music_automation_force_volume(
@@ -280,18 +363,26 @@ void quantap_music_automation_force_volume(
     int32_t target_volume,
     int32_t* outcome_out,
     int32_t* volume_out,
-    int32_t* did_write_out) {
+    int32_t* did_write_out,
+    int32_t* before_volume_out,
+    int32_t* was_muted_out) {
     if (outcome_out == nullptr || volume_out == nullptr || did_write_out == nullptr) {
         return;
     }
     *outcome_out = quantapMusicVolumeOutcomeScriptFailed;
     *volume_out = -1;
     *did_write_out = 0;
+    if (before_volume_out != nullptr) {
+        *before_volume_out = -1;
+    }
+    if (was_muted_out != nullptr) {
+        *was_muted_out = -1;
+    }
     if (automation != quantapMusicAutomationGranted) {
         *outcome_out = quantapMusicVolumeOutcomeAutomationDenied;
         return;
     }
-    char source[768];
+    char source[896];
     (void)formatInto(
         source,
         "tell application \"Music\"\n"
@@ -302,14 +393,17 @@ void quantap_music_automation_force_volume(
         "        return \"airplay\"\n"
         "      end if\n"
         "    end repeat\n"
-        "    set mute to false\n"
+        "    set wasMuted to mute\n"
         "    set cur to sound volume\n"
-        "    if cur is {} then\n"
+        "    if wasMuted is false and cur is {} then\n"
         "      return \"already|\" & (cur as string)\n"
+        "    end if\n"
+        "    if wasMuted is true then\n"
+        "      set mute to false\n"
         "    end if\n"
         "    set sound volume to {}\n"
         "    set afterVol to sound volume\n"
-        "    return \"set|\" & (afterVol as string)\n"
+        "    return \"set|\" & (afterVol as string) & \"|\" & (cur as string) & \"|\" & (wasMuted as string)\n"
         "  on error\n"
         "    return \"fail\"\n"
         "  end try\n"
@@ -323,8 +417,8 @@ void quantap_music_automation_force_volume(
         *outcome_out = quantapMusicVolumeOutcomeScriptFailed;
         return;
     }
-    quantap_music_automation_parse_volume_script(
-        value, target_volume, outcome_out, volume_out, did_write_out);
+    parseVolumeScript(
+        value, target_volume, outcome_out, volume_out, did_write_out, before_volume_out, was_muted_out);
 }
 
 void quantap_music_automation_parse_controls_script(

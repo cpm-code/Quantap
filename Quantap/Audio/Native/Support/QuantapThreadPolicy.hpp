@@ -1,6 +1,6 @@
 #pragma once
 
-// Workers never join the device IO workgroup (tap callback only copies; packing on that deadline skips the cycle).
+// DSP and FIR workers may join the DAC output IO workgroup; the TAP IOProc never joins.
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
@@ -172,6 +172,7 @@ extern "C" void quantap_thread_workgroup_set_enabled(int enabled);
 extern "C" int quantap_thread_workgroup_enabled(void);
 /// Joined workgroups are never released so workers cannot hold a dangling handle.
 void quantap_thread_workgroup_publish(uint32_t device, os_workgroup_t workgroup);
+void quantap_thread_workgroup_clear(void);
 
 struct QuantapWorkgroupMember {
     os_workgroup_t joined = nullptr;

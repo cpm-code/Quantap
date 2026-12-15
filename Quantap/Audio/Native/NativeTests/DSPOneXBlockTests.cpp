@@ -367,6 +367,28 @@ void testOneXDitherOnlyOnProcessedBlocks() {
     QUANTAP_NATIVE_EXPECT_EQ((int)q->mode, (int)quantapDitherModeHPTPDFShaped);
 }
 
+void testOneXLoudnessEngagesLimiterAndReturnsTransparent() {
+    Assembled a = makeGraph(kPCMRate48000, 1, nullptr, quantapDitherModeHPTPDFShaped);
+    QuantapDSPBlock* b = quantap_dsp_live_graph_block(a.assembled.graph);
+    QUANTAP_NATIVE_EXPECT(b != nullptr);
+    const int warm = (b->oneXDelay / kBlock) + 4;
+    const int hold = (b->oneXDelay + kBlock + (int)std::llround((0.025 + 0.015) * kPCMRate48000)) / kBlock + 16;
+    std::vector<int32_t> words((size_t)kBlock * 2, 1 << 24);
+    std::vector<uint8_t> packed((size_t)kBlock * 6);
+    for (int n = 0; n < warm; ++n) process(a, words.data(), packed.data(), 24, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(b->oneXTransparent, 1);
+
+    quantap_dsp_block_set_loudness(b, quantap_loudness_code_make(1, 25.0, 100));
+    for (int n = 0; n < warm + 8; ++n) process(a, words.data(), packed.data(), 24, 24);
+    QUANTAP_NATIVE_EXPECT(b->oneXMix > 0.99);
+    QUANTAP_NATIVE_EXPECT_EQ(b->oneXTransparent, 0);
+
+    quantap_dsp_block_set_loudness(b, 0);
+    for (int n = 0; n < hold; ++n) process(a, words.data(), packed.data(), 24, 24);
+    QUANTAP_NATIVE_EXPECT_DBL(b->oneXMix, 0.0);
+    QUANTAP_NATIVE_EXPECT_EQ(b->oneXTransparent, 1);
+}
+
 void testTwoXOutputUnchangedGolden() {
     Assembled a = makeGraph(kPCMRate48000, 2, nullptr, quantapDitherModeHPTPDFShaped);
     QUANTAP_NATIVE_EXPECT(a.assembled.graph != nullptr);
@@ -393,6 +415,7 @@ int runDSPOneXBlockTestsMore() {
     testOneXLatencyConstantAcrossEngage();
     testOneXTogglesMidPlay();
     testOneXDitherOnlyOnProcessedBlocks();
+    testOneXLoudnessEngagesLimiterAndReturnsTransparent();
     testTwoXOutputUnchangedGolden();
     return quantap::native_test::failureCount() - start;
 }

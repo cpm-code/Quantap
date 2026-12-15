@@ -61,9 +61,8 @@ inline int32x4_t placeNative(int32x4_t native, int shift) {
     return native;
 }
 
-inline void noteMag(int32_t& peak, int32x4_t lj) {
-    const int32_t mag = vmaxvq_s32(vqabsq_s32(lj));
-    if (mag > peak) peak = mag;
+inline void noteMag(int32x4_t& acc, int32x4_t lj) {
+    acc = vmaxq_s32(acc, vqabsq_s32(lj));
 }
 
 inline int32x4_t loadMonoLJ(const uint8_t* p, int bps) {
@@ -169,14 +168,16 @@ inline bool repackMono(
     bool wantPeaks,
     int32_t& peakL) {
     if (!layoutFits(1, inBps, outBps, inStride, outStride, isFloat, grid)) return false;
+    int32x4_t accL = vdupq_n_s32(0);
     int f = 0;
     for (; f + 4 <= frames; f += 4) {
         const uint8_t* in = src + (size_t)f * (size_t)inStride;
         uint8_t* out = dst + (size_t)f * (size_t)outStride;
         const int32x4_t lj = loadMonoLJ(in, inBps);
-        if (wantPeaks) noteMag(peakL, lj);
+        if (wantPeaks) noteMag(accL, lj);
         storeMono4(out, placeNative(roundToBits(lj, grid.bits), grid.shift), outBps);
     }
+    if (wantPeaks) peakL = std::max(peakL, vmaxvq_s32(accL));
     for (; f < frames; ++f) {
         int32_t ignored = 0;
         repackFrame(
@@ -200,6 +201,8 @@ inline bool repackStereo(
     int32_t& peakL,
     int32_t& peakR) {
     if (!layoutFits(2, inBps, outBps, inStride, outStride, isFloat, grid)) return false;
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
     int f = 0;
     for (; f + 4 <= frames; f += 4) {
         const uint8_t* in = src + (size_t)f * (size_t)inStride;
@@ -208,11 +211,15 @@ inline bool repackStereo(
         int32x4_t right;
         loadStereoLJ(in, inBps, left, right);
         if (wantPeaks) {
-            noteMag(peakL, left);
-            noteMag(peakR, right);
+            noteMag(accL, left);
+            noteMag(accR, right);
         }
         const int shift = grid.shift;
         storeStereo4(out, placeNative(roundToBits(left, grid.bits), shift), placeNative(roundToBits(right, grid.bits), shift), outBps);
+    }
+    if (wantPeaks) {
+        peakL = std::max(peakL, vmaxvq_s32(accL));
+        peakR = std::max(peakR, vmaxvq_s32(accR));
     }
     for (; f < frames; ++f) {
         repackFrame(

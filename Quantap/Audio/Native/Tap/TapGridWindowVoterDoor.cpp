@@ -115,16 +115,9 @@ int32_t quantap_tap_buffer_read(uint32_t device, QuantapTapBufferSnap* out) {
 
 } // extern "C"
 
-namespace {
-
-// Must match cadenceRelativeTolerance / TapPath kPathCadenceTol.
-constexpr double kCadenceTol = 0.02;
-
-} // namespace
-
 extern "C" {
 
-double quantap_tap_pack_cadence_tol(void) { return kCadenceTol; }
+double quantap_tap_pack_cadence_tol(void) { return kPCMCadenceTolerance; }
 
 double quantap_tap_pack_input_rate(double mix, double tapASBD, int ioStartArmed) {
     const double minR = quantap_pcm_min_rate();
@@ -142,7 +135,7 @@ int quantap_tap_pack_cadence_allows(double measuredHz, double packHz, int lost) 
     if (!(packHz >= minR)) return 0;
     if (lost != 0) return 0;
     if (!std::isfinite(measuredHz) || measuredHz <= 0.0) return 1;
-    return std::fabs(measuredHz - packHz) <= packHz * kCadenceTol ? 1 : 0;
+    return std::fabs(measuredHz - packHz) <= packHz * kPCMCadenceTolerance ? 1 : 0;
 }
 
 int quantap_tap_pack_may_gapless_keep(double packHz, double trustedHz, int lost) {

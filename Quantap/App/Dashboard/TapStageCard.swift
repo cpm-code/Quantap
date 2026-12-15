@@ -147,14 +147,6 @@ extension StageStatusView {
         )
     }
 
-    var tapQualityColor: Color {
-        session.captureChrome.qualityTone.color
-    }
-
-    var tapQualityHelp: String {
-        session.captureChrome.qualityHelp(handoff24: session.showsHandoff24Badge)
-    }
-
     var syncBufferTargetSeconds: Double {
         session.output.liveBufferTargetSeconds()
     }
@@ -165,10 +157,6 @@ extension StageStatusView {
             queuedSeconds: session.telemetry.bufferSeconds,
             targetSeconds: syncBufferTargetSeconds
         )
-    }
-
-    var tapMatchRow: String {
-        session.captureChrome.matchRow
     }
 
     var tapStatus: String {

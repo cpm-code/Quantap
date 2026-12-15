@@ -379,7 +379,9 @@ extension SessionAnalyserModel {
         guard session.isMusicSource else { return }
         let wasPaused = session.music.tapMusicPaused
         session.noteMusicPaused(!playing)
-        session.music.musicPlaying = playing
+        if session.music.musicPlaying != playing {
+            session.music.musicPlaying = playing
+        }
         if playing, wasPaused {
             restoreMusicCardHuntOriginIfLocked()
         }

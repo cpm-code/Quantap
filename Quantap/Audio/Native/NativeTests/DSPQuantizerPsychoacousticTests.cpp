@@ -64,6 +64,7 @@ void testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped() {
     const GateCase kFallbackCases[] = {
         {24, kPCMRate48000},
         {32, kPCMRate48000},
+        {16, kPCMRate48000 + 1.0},
         {16, kPCMRate96000},
         {16, kPCMRate768000},
     };

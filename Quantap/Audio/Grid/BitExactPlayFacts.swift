@@ -86,18 +86,6 @@ enum GridHuntSnapshot {
     }
 }
 
-enum MusicProcessTap: Equatable, Sendable {
-    case deviceStream
-    case none
-
-    static func createLine(status: OSStatus, tapID: AudioObjectID) -> String {
-        if status == noErr, tapID == kAudioObjectUnknown || tapID == 0 {
-            return "create-tap noErr tapID=0 (invalid description)"
-        }
-        return "create-tap status=\(status) tapID=\(tapID)"
-    }
-}
-
 typealias SyntheticBitDepth = QuantapSyntheticBitDepth
 typealias SyntheticStereoMode = QuantapSyntheticStereoMode
 typealias SyntheticTestPatternGenerator = QuantapSyntheticTestPatternGenerator

@@ -1,6 +1,7 @@
 #include "DSPEngineControlSession.h"
 #include "DSPHearingPaintInternal.hpp"
 #include "DSPKernelDoor.h"
+#include "DSPKnobPaintDoor.h"
 #include "HostPipeDSPChromeDoor.h"
 #include "FixedText.hpp"
 #include "QuantapRTLog.h"
@@ -115,19 +116,6 @@ extern "C" void quantap_dsp_clamp_decide(
 
 namespace {
 
-int32_t clampStoredMode(int32_t mode) {
-    switch (mode) {
-    case 0:
-    case 2:
-    case 4:
-    case 8:
-    case 16:
-        return mode;
-    default:
-        return 0;
-    }
-}
-
 void logReconcileSkip(int32_t storedMode, int32_t preview) {
     char fields[128];
     if (quantap_source_to_sink_reconcile_skip_log_format(
@@ -193,7 +181,7 @@ extern "C" void quantap_dsp_endpoint_reconcile_decide(
             return;
         }
         if (in->rowHasMode != 0) {
-            const int32_t storedMode = clampStoredMode(in->rowMode);
+            const int32_t storedMode = quantap_dsp_multiplier_mode_clamp(in->rowMode);
             if (storedMode != in->currentMode) {
                 logReconcileSkip(storedMode, in->isPreview);
             }

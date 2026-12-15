@@ -507,6 +507,18 @@ extension DashboardStabilityTests {
         #expect(unverified.status == .unverified)
         #expect(unverified.items.first(where: { $0.id == "volume" })?.status == .unverified)
         #expect(unverified.items.first(where: { $0.id == "eq" })?.status == .unverified)
+        #expect(unverified.items.first(where: { $0.id == "soundEnhancer" })?.status == .pass)
+        #expect(unverified.subtitle.contains("Allow Automation"))
+
+        let plistOnlyUnverified = BitPerfectChecklist.evaluate(
+            snapshot: unverifiedSnap.merging(volume: 100, eqEnabled: false),
+            loopbackName: "BlackHole 2ch",
+            outputName: "Mojo2",
+            outputMatchesLoopback: false
+        )
+        #expect(plistOnlyUnverified.status == .unverified)
+        #expect(plistOnlyUnverified.items.first(where: { $0.id == "transitions" })?.status == .unverified)
+        #expect(!plistOnlyUnverified.subtitle.contains("Allow Automation"))
 
         let sameDevice = BitPerfectChecklist.evaluate(
             snapshot: clean,

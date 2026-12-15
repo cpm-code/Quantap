@@ -13,26 +13,22 @@ inline double quantap_lerp_tap(const double* tap, int tapFrames, int multiplier,
     const float64x2_t voff4 = {5.0, 6.0};
     const float64x2_t voff6 = {7.0, 8.0};
     for (int i = 0; i < tapFrames; i++) {
-        double m = tap[i], delta = m - prev;
+        const double m = tap[i];
+        const double step = (m - prev) * inv;
         int base = i * l, p = 0;
-        float64x2_t vprev = vdupq_n_f64(prev);
+        const float64x2_t vprev = vdupq_n_f64(prev);
         for (; p + 8 <= l; p += 8) {
-            float64x2_t vp = vdupq_n_f64((double)p);
-            float64x2_t vstep0 = vmulq_n_f64(vmulq_n_f64(vaddq_f64(vp, voff0), delta), inv);
-            float64x2_t vstep2 = vmulq_n_f64(vmulq_n_f64(vaddq_f64(vp, voff2), delta), inv);
-            float64x2_t vstep4 = vmulq_n_f64(vmulq_n_f64(vaddq_f64(vp, voff4), delta), inv);
-            float64x2_t vstep6 = vmulq_n_f64(vmulq_n_f64(vaddq_f64(vp, voff6), delta), inv);
-            vst1q_f64(out + base + p, vaddq_f64(vprev, vstep0));
-            vst1q_f64(out + base + p + 2, vaddq_f64(vprev, vstep2));
-            vst1q_f64(out + base + p + 4, vaddq_f64(vprev, vstep4));
-            vst1q_f64(out + base + p + 6, vaddq_f64(vprev, vstep6));
+            const float64x2_t vp = vdupq_n_f64((double)p);
+            vst1q_f64(out + base + p, vfmaq_n_f64(vprev, vaddq_f64(vp, voff0), step));
+            vst1q_f64(out + base + p + 2, vfmaq_n_f64(vprev, vaddq_f64(vp, voff2), step));
+            vst1q_f64(out + base + p + 4, vfmaq_n_f64(vprev, vaddq_f64(vp, voff4), step));
+            vst1q_f64(out + base + p + 6, vfmaq_n_f64(vprev, vaddq_f64(vp, voff6), step));
         }
         for (; p + 2 <= l; p += 2) {
-            float64x2_t vp = vdupq_n_f64((double)p);
-            float64x2_t vstep = vmulq_n_f64(vmulq_n_f64(vaddq_f64(vp, voff0), delta), inv);
-            vst1q_f64(out + base + p, vaddq_f64(vprev, vstep));
+            const float64x2_t vp = vdupq_n_f64((double)p);
+            vst1q_f64(out + base + p, vfmaq_n_f64(vprev, vaddq_f64(vp, voff0), step));
         }
-        for (; p < l; p++) out[base + p] = prev + delta * (double)(p + 1) * inv;
+        for (; p < l; p++) out[base + p] = prev + step * (double)(p + 1);
         prev = m;
     }
     return prev;

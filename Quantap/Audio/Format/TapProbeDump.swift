@@ -219,28 +219,69 @@ enum TapPayloadChrome {
     }
 }
 
-extension TapProbeLog {
-    func append(_ text: String) {
-        guard let data = text.data(using: .utf8) else { return }
+struct TapProbeFileSink {
+    let url: URL
+    let maxBytes: UInt64
+    private var writeHandle: FileHandle?
+    private var writtenBytes: UInt64 = 0
+
+    init(url: URL, maxBytes: UInt64) {
+        self.url = url
+        self.maxBytes = maxBytes
+    }
+
+    mutating func append(_ data: Data) {
         if writeHandle == nil {
-            if !FileManager.default.fileExists(atPath: url.path) {
-                FileManager.default.createFile(atPath: url.path, contents: nil)
-            }
-            guard let handle = try? FileHandle(forWritingTo: url) else { return }
-            _ = try? handle.seekToEnd()
-            writeHandle = handle
+            openHandle()
         }
+        if writtenBytes >= maxBytes {
+            rotateIfNeeded()
+            if writeHandle == nil {
+                openHandle()
+            }
+        }
+        guard let handle = writeHandle else { return }
         do {
-            try writeHandle?.write(contentsOf: data)
+            try handle.write(contentsOf: data)
+            writtenBytes += UInt64(data.count)
         } catch {
-            try? writeHandle?.close()
-            writeHandle = nil
+            close()
+            return
+        }
+        if writtenBytes > maxBytes {
+            rotateIfNeeded()
         }
     }
 
-    func closeWriteHandle() {
+    mutating func close() {
         try? writeHandle?.close()
         writeHandle = nil
+        writtenBytes = 0
+    }
+
+    mutating func rotateIfNeeded() {
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
+        guard max(fileSize, writtenBytes) > maxBytes else { return }
+        close()
+        let backup = url.deletingPathExtension().appendingPathExtension("log.1")
+        try? FileManager.default.removeItem(at: backup)
+        try? FileManager.default.moveItem(at: url, to: backup)
+    }
+
+    private mutating func openHandle() {
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        writtenBytes = (try? handle.seekToEnd()) ?? 0
+        writeHandle = handle
+    }
+}
+
+extension TapProbeLog {
+    func append(_ text: String) {
+        guard let data = text.data(using: .utf8) else { return }
+        fileSink.append(data)
     }
 
     func appendSamples(_ samples: [TapProbeSample]) {
@@ -261,13 +302,7 @@ extension TapProbeLog {
     }
 
     func rotateIfNeeded() {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? UInt64,
-              size > Self.maxBytes else { return }
-        closeWriteHandle()
-        let backup = url.deletingPathExtension().appendingPathExtension("log.1")
-        try? FileManager.default.removeItem(at: backup)
-        try? FileManager.default.moveItem(at: url, to: backup)
+        fileSink.rotateIfNeeded()
     }
 
     static let stampStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
@@ -305,16 +340,7 @@ extension TapProbeLog {
     }
 
     static func offGridLine(probe: TapGridProbe, gridConfirm: Int) -> String {
-        let why = AudioFormatAnalyzer.offGridWhy(
-            meanBest: probe.meanBest,
-            hitRate: probe.hitRate,
-            quarterRate: probe.quarterRate,
-            unitDyadic25Rate: probe.unitDyadic25Rate,
-            messyRate: probe.messyRate,
-            halfRate: probe.halfRate,
-            isFloatTap: true,
-            floatPCMUnitDyadic: probe.floatPCMUnitDyadic
-        )
+        let why = AudioFormatAnalyzer.offGridWhy(probe: probe)
         return String(
             format: "%@ off unit-dyadic grid=%d/%d %@ why=%@",
             stamp(),

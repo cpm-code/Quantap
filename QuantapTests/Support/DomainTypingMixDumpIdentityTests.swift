@@ -148,6 +148,8 @@ extension DomainTypingTests {
                         )
                         let want: Int = if enabled {
                             max(applied, 1)
+                        } else if mode == .times1 {
+                            1
                         } else if allowed.isEmpty {
                             1
                         } else if mode.isAuto {

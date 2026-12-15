@@ -157,15 +157,8 @@ void rememberSkip(const QuantapOutputClockSkipView& entry) {
 }
 
 void logMix(int level, const char* line) {
-    if (line == nullptr) return;
     const int amount = level >= 2 ? quantapLogAmountDebug : quantapLogAmountGeneral;
-    if (!quantap_rt_log_allows_at(amount, quantapLogComponentMixClock)) return;
-    QuantapRTLogRecord record = quantap_rt_log_record_zero();
-    record.amount = static_cast<uint8_t>(amount);
-    record.kind = static_cast<uint8_t>(quantapRTLogKindNote);
-    record.component = quantapLogComponentMixClock;
-    quantap_rt_log_record_set_text(&record, line);
-    (void)quantap_rt_log_push(&record);
+    quantap_rt_log_push_note(amount, quantapLogComponentMixClock, line);
 }
 
 } // namespace dacprog

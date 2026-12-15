@@ -85,6 +85,10 @@ final class SessionDSPModel {
     var dspOutputBits: DSPOutputPick = .follow
     /// Headphone crossfeed code (DSPCrossfeed.h); Off until picked, saved per output.
     var dspCrossfeed: Int32 = 0
+    /// ISO 226 equal-loudness contour (off by default).
+    var dspLoudnessEnabled = false
+    var dspLoudnessRefDb: Double = -20.0
+    var dspLoudnessStrength: Double = 0.50
     var dspLimitCeiling = DSPLimitCeiling.default
     var always24BitPipe = false
     var always32BitPipe = false
@@ -95,6 +99,7 @@ final class SessionDSPModel {
     @ObservationIgnored var dspCompareDelayVisualCached: DSPCompareDelayVisualSpec?
     @ObservationIgnored var matchedConfigKey: (settings: DSPSettings, configs: [DSPUserConfig])?
     @ObservationIgnored var matchedConfigCached: DSPUserConfig?
+    @ObservationIgnored var lastPushedLoudnessCode: UInt64 = 0
 
     func sectionBody(block: DSPEnableBlock?, diagnosticHold: Bool) -> DSPSectionBody {
         DSPSectionBody.resolve(

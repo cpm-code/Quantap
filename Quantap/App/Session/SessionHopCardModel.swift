@@ -67,6 +67,7 @@ extension SessionOutputController {
 
     func stopStreaming() async {
         cancelBindTask()
+        session.teardownBag.cancelTask(forKey: "playRemoteHTTP")
         if session.isPreview {
             session.isStreaming = false
             session.phase = .monitoring

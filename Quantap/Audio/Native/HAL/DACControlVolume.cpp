@@ -204,6 +204,13 @@ void DACControl::servicePCMRelease() {
         return;
     }
     if (safe != 0) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentDAC,
+            "play pcm-release unity=%.3f from=%.3f attempts=%d",
+            unity,
+            mGainTarget,
+            mPCMReleaseAttempts);
         if (mPCMReleaseAttempts == 1 && mLastVolumeReq.clientIsInteger == 0) {
             mEffects |= quantapDACFxRestartClient;
         }

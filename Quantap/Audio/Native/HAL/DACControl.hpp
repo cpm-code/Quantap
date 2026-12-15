@@ -86,11 +86,7 @@ class DACControl {
     void enterSilent(double fadeSeconds, uint64_t ticket, int frames = 0);
     void resumeGain(float softwareGain, uint64_t ticket);
     void refreshAnalog(uint64_t ticket);
-    void waitRendered(uint64_t ticket, double seconds);
-    void postFadeAndWait(float gain, double seconds, uint64_t ticket);
-    uint32_t bumpPostedSeq();
     bool renderedAcknowledged() const;
-    void updateChipReadback(float* outDb);
     void noteVolumeGain(float gain);
     void serviceExternalVolume();
     void syncVolumeWatch();
@@ -134,7 +130,6 @@ class DACControl {
     void* mServiceWakeCtx = nullptr;
     support::UnfairLock mPendingSlotLock;
     Seqlock<QuantapDACVolumeRequest> mPendingVolume;
-    Seqlock<QuantapDACVolumeRequest> mPendingHandoff;
     Seqlock<QuantapDACControlSnapshot> mPublished;
     uint64_t mActiveTicket = 0;
     uint32_t mPendingRenderSeq = 0;
@@ -151,11 +146,6 @@ class DACControl {
     void writePendingVolume(const QuantapDACVolumeRequest& req) {
         support::UnfairLockGuard guard(mPendingSlotLock);
         mPendingVolume.write(req);
-    }
-
-    void writePendingHandoff(const QuantapDACVolumeRequest& req) {
-        support::UnfairLockGuard guard(mPendingSlotLock);
-        mPendingHandoff.write(req);
     }
 };
 

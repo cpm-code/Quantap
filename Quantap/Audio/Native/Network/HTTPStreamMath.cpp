@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "FixedText.hpp"
 #include "HTTPStreamPaintDoor.h"
 #include "PaintTable.hpp"
 #include "TextOps.hpp"
@@ -323,11 +324,6 @@ constexpr auto kMethodToken = std::to_array<HTTPMethodRow>({
     {quantapHTTPMethodPost, "POST"},
 });
 
-void setStr(char* dst, int cap, const char* src) {
-    if (cap <= 0) return;
-    paintCopy(dst, static_cast<std::size_t>(cap), src);
-}
-
 void trimUpper(char* dst, int cap, const char* src) {
     if (dst == nullptr || cap <= 0) return;
     dst[0] = '\0';
@@ -356,7 +352,7 @@ extern "C" {
 void quantap_http_rearm_reason_success_line(int32_t code, char* out, int cap) {
     const char* line = "";
     if (const HTTPMethodRow* row = paintFindByCode(std::span{kRearmLine}, code)) line = row->persist;
-    setStr(out, cap, line);
+    copyCStrSigned(out, cap, line);
 }
 
 void quantap_http_method_make(int32_t kind, const char* other, QuantapHTTPMethod* out) {
@@ -390,7 +386,7 @@ void quantap_http_method_token_paint(QuantapHTTPMethod method, char* out, int ca
 void quantap_http_method_token(int32_t kind, const char* other, char* out, int cap) {
     const char* token = other;
     if (const HTTPMethodRow* row = paintFindByCode(std::span{kMethodToken}, kind)) token = row->persist;
-    setStr(out, cap, token);
+    copyCStrSigned(out, cap, token);
 }
 
 int32_t quantap_http_method_is_safe_read(int32_t kind) {

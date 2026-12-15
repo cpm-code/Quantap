@@ -114,19 +114,14 @@ struct DSPHearingGraphic: View {
                     context.fill(arrowB, with: .color(DSPHearingInk.kernelB.opacity(0.85)))
                 }
 
-                let amp = plotH * 0.38
-                for trace in plot.traces {
-                    guard !trace.samples.isEmpty, trace.samples.allSatisfy(\.isFinite) else { continue }
-                    let maxAbs = max(trace.samples.map { abs($0) }.max() ?? 1, 1e-9)
-                    var points: [CGPoint] = []
-                    points.reserveCapacity(trace.samples.count)
-                    for (i, y) in trace.samples.enumerated() {
-                        let x = inset + CGFloat(i) / CGFloat(max(trace.samples.count - 1, 1)) * plotW
-                        let py = midY - CGFloat(y / maxAbs) * amp
-                        points.append(CGPoint(x: x, y: py))
-                    }
-                    PlotLineCanvas.stroke(&context, points: points, color: trace.color, width: trace.lineWidth)
-                }
+                PlotLineCanvas.strokeImpulseTraces(
+                    &context,
+                    traces: plot.traces.map { ($0.samples, $0.color, $0.lineWidth) },
+                    xStart: inset,
+                    plotWidth: plotW,
+                    midY: midY,
+                    amplitude: plotH * 0.38
+                )
 
                 context.draw(
                     Text("Now").font(.caption2.weight(.semibold)).foregroundColor(.secondary),

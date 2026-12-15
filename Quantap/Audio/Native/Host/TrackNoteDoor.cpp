@@ -12,12 +12,6 @@ using quantap::textOps::trim;
 
 namespace {
 
-void setFixed(char* dst, int cap, const char* src) {
-    if (dst == nullptr || cap <= 0) return;
-    if (src == nullptr) src = "";
-    copyCStr(dst, static_cast<size_t>(cap), src);
-}
-
 std::string fieldText(const char* field) {
     return std::string(trim(field != nullptr ? std::string_view(field) : std::string_view{}, isLineWs));
 }
@@ -49,9 +43,9 @@ void copyState(QuantapTrackNoteFollowState* out, const QuantapTrackNoteFollowSta
 void setQuery(QuantapTrackNoteFollowState* out, const char* artist, const char* title, const char* album) {
     if (out == nullptr) return;
     out->hasQuery = 1;
-    setFixed(out->artist, 256, artist);
-    setFixed(out->title, 256, title);
-    setFixed(out->album, 256, album);
+    copyCStrSigned(out->artist, 256, artist);
+    copyCStrSigned(out->title, 256, title);
+    copyCStrSigned(out->album, 256, album);
 }
 
 } // namespace
@@ -69,10 +63,10 @@ extern "C" void quantap_track_note_table_set(
     int32_t isWellKnown) {
     if (out == nullptr) return;
     std::memset(out, 0, sizeof(*out));
-    setFixed(out->trackStory, static_cast<int>(sizeof(out->trackStory)), trackStory);
-    setFixed(out->albumContext, static_cast<int>(sizeof(out->albumContext)), albumContext);
-    setFixed(out->funFact, static_cast<int>(sizeof(out->funFact)), funFact);
-    setFixed(out->genre, static_cast<int>(sizeof(out->genre)), genre);
+    copyCStrSigned(out->trackStory, static_cast<int>(sizeof(out->trackStory)), trackStory);
+    copyCStrSigned(out->albumContext, static_cast<int>(sizeof(out->albumContext)), albumContext);
+    copyCStrSigned(out->funFact, static_cast<int>(sizeof(out->funFact)), funFact);
+    copyCStrSigned(out->genre, static_cast<int>(sizeof(out->genre)), genre);
     out->isWellKnown = isWellKnown != 0 ? 1 : 0;
 }
 
@@ -268,10 +262,10 @@ extern "C" void quantap_track_note_cache_insert(
         }
     }
     if (slot < 0 || cache->count >= 64) return;
-    setFixed(cache->entries[slot].key, 256, key);
+    copyCStrSigned(cache->entries[slot].key, 256, key);
     cache->entries[slot].note = *note;
     cache->entries[slot].used = 1;
-    setFixed(cache->order[cache->count], 256, key);
+    copyCStrSigned(cache->order[cache->count], 256, key);
     cache->count += 1;
 }
 

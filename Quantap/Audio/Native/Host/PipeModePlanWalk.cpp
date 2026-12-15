@@ -10,6 +10,7 @@
 #include "PolicyTablesAudio.h"
 #include "SessionExecutionPlayPath.h"
 
+#include "FixedText.hpp"
 #include <cstring>
 
 namespace {
@@ -25,18 +26,6 @@ struct PlanState {
 
 int hasDuty(uint32_t duties, uint32_t bit) {
     return (duties & bit) != 0 ? 1 : 0;
-}
-
-void copyText(char* dst, int cap, const char* src) {
-    if (dst == nullptr || cap <= 0) {
-        return;
-    }
-    if (src == nullptr) {
-        dst[0] = '\0';
-        return;
-    }
-    std::strncpy(dst, src, static_cast<size_t>(cap - 1));
-    dst[cap - 1] = '\0';
 }
 
 void rememberEnabled(PlanState* state, QuantapPipeModePlanResult* result, int enabled) {
@@ -346,7 +335,7 @@ void quantap_pipe_mode_plan_hop_duties(
         result->profileOn = effect->profileOn;
     }
     if (hasDuty(duties, quantapPipeModeHopDutyLogBlock) != 0) {
-        copyText(result->blockLog, static_cast<int>(sizeof(result->blockLog)), effect->blockLog);
+        copyCStrSigned(result->blockLog, static_cast<int>(sizeof(result->blockLog)), effect->blockLog);
     }
     if (hasDuty(duties, quantapPipeModeHopDutyComputeMultiplier) != 0) {
         runMultiplier(work, &state, result, 1);
@@ -358,7 +347,7 @@ void quantap_pipe_mode_plan_hop_duties(
         adoptDither(&state, result);
     }
     if (hasDuty(duties, quantapPipeModeHopDutyLogEnabled) != 0) {
-        copyText(result->enabledLog, static_cast<int>(sizeof(result->enabledLog)), effect->enabledLog);
+        copyCStrSigned(result->enabledLog, static_cast<int>(sizeof(result->enabledLog)), effect->enabledLog);
     }
     if (hasDuty(duties, quantapPipeModeHopDutyPublishDelayVisual) != 0) {
         result->publishDelay = 1;

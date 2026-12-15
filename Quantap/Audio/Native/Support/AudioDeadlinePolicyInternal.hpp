@@ -117,6 +117,7 @@ inline int fillLegal(
 }
 
 inline int multiplierResolved(int factorOrZero, const int* legal, int n, int minLive) {
+    if (factorOrZero == 1) return 1;
     std::vector<int> grid;
     if (legal != nullptr && n > 0) {
         grid.reserve(static_cast<size_t>(n));

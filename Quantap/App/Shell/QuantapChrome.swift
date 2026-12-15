@@ -9,9 +9,6 @@ enum QuantapChrome {
 
     enum Symbol {
         static let menuBar: CGFloat = 12
-        static let cardHeader: CGFloat = 12
-        static let panel: CGFloat = 13
-        static let statusBadge: CGFloat = 11
     }
 
     enum Radius {

@@ -217,13 +217,17 @@ void testPersistedSettingsRestore() {
     QUANTAP_NATIVE_EXPECT_EQ(knobs.hybridSplitValue, quantapDSPHybridSplitHPSS);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.convolveValue, quantapDSPConvolveSpectralMix);
     quantap_dsp_persisted_settings_restore(
-        1, 1, 1, 1, 1, 16384, "nope", nullptr, 1, 1, 0, 0,
+        1, 1, 1, 99, 1, 16384, "nope", nullptr, 1, 1, 0, 0,
         nullptr, nullptr, nullptr, nullptr, &knobs);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.isUpsamplingEnabledFlag, 1);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleMultiplierModeValue, quantapDSPMultiplierModeAuto);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleFilterLengthValue, 16384);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.dspPhaseValue, quantapDSPPhaseHybridTransient);
     QUANTAP_NATIVE_EXPECT_EQ(knobs.dspAllowImagingFlag, 1);
+    quantap_dsp_persisted_settings_restore(
+        1, 1, 1, 1, 1, 16384, nullptr, nullptr, 1, 1, 0, 0,
+        nullptr, nullptr, nullptr, nullptr, &knobs);
+    QUANTAP_NATIVE_EXPECT_EQ(knobs.upsampleMultiplierModeValue, quantapDSPMultiplierModeTimes1);
 }
 
 } // namespace

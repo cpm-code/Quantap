@@ -34,8 +34,6 @@ void quantap_session_orch_set_gapless_pre_fence(int on);
 int quantap_session_orch_gapless_pre_fence(void);
 void quantap_session_orch_set_scrub_fresh_window(int on);
 int quantap_session_orch_scrub_fresh_window(void);
-void quantap_session_orch_set_scrub_fresh_confirm_baseline(int32_t baseline);
-int32_t quantap_session_orch_scrub_fresh_confirm_baseline(void);
 void quantap_session_orch_set_scrub_seek_pending(int on);
 int quantap_session_orch_scrub_seek_pending(void);
 

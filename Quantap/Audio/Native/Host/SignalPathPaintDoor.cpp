@@ -60,6 +60,10 @@ void quantap_signal_path_dsp_filter_name(
     const char* name = signalPathTrim(matchedPreset);
     const char* base = (*name == '\0') ? "Live" : name;
     const int L = multiplier > 1 ? multiplier : 1;
+    if (L <= 1) {
+        paintCopy(out, std::size_t(cap), "Passthrough");
+        return;
+    }
     if (quantap_dsp_applies_halfband(convolve, phase, L) != 0) {
         (void)formatInto(std::span<char>(out, size_t(cap)), "{} half-band", base);
         return;

@@ -49,7 +49,8 @@ int quantap_sourcesink_listen_min_egress_bytes(int multiplier, int bytesPerFrame
 int quantap_sourcesink_dsp_egress_ring_ceiling_bytes(
     int multiplier,
     int bytesPerFrame,
-    int dspBlockFrames);
+    int dspBlockFrames,
+    double sourceRate);
 
 /// At least the DSP reader's consumer floor (lead + block + TAP IOProc), min 65536.
 int quantap_sourcesink_dsp_ingress_ceiling_bytes(

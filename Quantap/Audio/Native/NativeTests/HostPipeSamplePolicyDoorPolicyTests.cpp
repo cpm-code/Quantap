@@ -139,6 +139,12 @@ void testMultiplierModeSamplePolicyFill() {
     quantap_dsp_multiplier_mode_sample_policy_fill(&in, &out);
     QUANTAP_NATIVE_EXPECT_EQ(out.clamped, 0);
     QUANTAP_NATIVE_EXPECT_EQ(out.changed, 1);
+    in.requestedMode = 1;
+    in.currentMode = 0;
+    in.isPreview = 0;
+    quantap_dsp_multiplier_mode_sample_policy_fill(&in, &out);
+    QUANTAP_NATIVE_EXPECT_EQ(out.clamped, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(out.changed, 1);
     in.requestedMode = 4;
     in.currentMode = 4;
     quantap_dsp_multiplier_mode_sample_policy_fill(&in, &out);
@@ -187,6 +193,13 @@ void testLocalDACEndpointPrefsDecideAllBranches() {
     in.safetyPercent = 80;
     quantap_local_dac_endpoint_prefs_decide(&in, &out);
     QUANTAP_NATIVE_EXPECT(out.clampedVolume == 0.75);
+
+    in.rowHasMode = 1;
+    in.rowMode = 1;
+    in.currentMode = 0;
+    quantap_local_dac_endpoint_prefs_decide(&in, &out);
+    QUANTAP_NATIVE_EXPECT_EQ(out.writeMode, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(out.nextMode, 1);
 
     in.rowVolume = 0.95;
     quantap_local_dac_endpoint_prefs_decide(&in, &out);

@@ -135,80 +135,76 @@ int32_t halPortVolumeTargets(uint32_t device, QuantapVolumeTargets* out) {
     if (st != 0) {
         return st;
     }
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t classID = 0;
-        if (getClassID(controls[i], &classID) != 0) {
-            continue;
-        }
-        if (classID == kAudioVolumeControlClassID) {
+    auto forEachOutputControl = [&](uint32_t wantedClass, auto&& fn) {
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t classID = 0;
+            if (getClassID(controls[i], &classID) != 0 || classID != wantedClass) {
+                continue;
+            }
             uint32_t scope = kGlobalScope;
             getScopeElement(controls[i], kAudioControlPropertyScope, &scope);
             if (scope == kAudioDevicePropertyScopeInput) {
                 continue;
             }
-            const int32_t fit =
-                appendVolumeTarget(&next, controls[i], kGlobalScope, controlElement(controls[i]));
-            if (fit != 0) {
-                return fit;
+            if (!fn(controls[i])) {
+                break;
             }
         }
-    }
-    if (next.volumeCount == 0) {
+    };
+    auto forEachSettableElement = [&](AudioObjectPropertySelector selector, auto&& fn) -> int32_t {
         const uint32_t elements[] = {kMainElement, 1, 2};
         for (uint32_t element : elements) {
-            if (isSettable(device, kAudioDevicePropertyVolumeScalar, kOutputScope, element) != 0) {
-                const int32_t fit = appendVolumeTarget(&next, device, kOutputScope, element);
+            if (isSettable(device, selector, kOutputScope, element) != 0) {
+                const int32_t fit = fn(element);
                 if (fit != 0) {
                     return fit;
                 }
+            }
+        }
+        return 0;
+    };
+
+    int32_t fit = 0;
+    forEachOutputControl(kAudioVolumeControlClassID, [&](AudioObjectID control) {
+        fit = appendVolumeTarget(&next, control, kGlobalScope, controlElement(control));
+        return fit == 0;
+    });
+    if (fit != 0) {
+        return fit;
+    }
+    if (next.volumeCount == 0) {
+        fit = forEachSettableElement(kAudioDevicePropertyVolumeScalar, [&](uint32_t element) {
+            const int32_t res = appendVolumeTarget(&next, device, kOutputScope, element);
+            if (res == 0) {
                 QuantapVolumeTarget& t = next.volume[next.volumeCount - 1];
                 t.scalarSel = kAudioDevicePropertyVolumeScalar;
                 t.dbSel = kAudioDevicePropertyVolumeDecibels;
             }
+            return res;
+        });
+        if (fit != 0) {
+            return fit;
         }
     }
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t classID = 0;
-        if (getClassID(controls[i], &classID) != 0) {
-            continue;
-        }
-        if (classID == kAudioMuteControlClassID) {
-            uint32_t scope = kGlobalScope;
-            getScopeElement(controls[i], kAudioControlPropertyScope, &scope);
-            if (scope == kAudioDevicePropertyScopeInput) {
-                continue;
-            }
-            const int32_t fit =
-                appendMuteTarget(&next, controls[i], kGlobalScope, controlElement(controls[i]));
-            if (fit != 0) {
-                return fit;
-            }
-        }
+    forEachOutputControl(kAudioMuteControlClassID, [&](AudioObjectID control) {
+        fit = appendMuteTarget(&next, control, kGlobalScope, controlElement(control));
+        return fit == 0;
+    });
+    if (fit != 0) {
+        return fit;
     }
     if (next.muteCount == 0) {
-        const uint32_t elements[] = {kMainElement, 1, 2};
-        for (uint32_t element : elements) {
-            if (isSettable(device, kAudioDevicePropertyMute, kOutputScope, element) != 0) {
-                const int32_t fit = appendMuteTarget(&next, device, kOutputScope, element);
-                if (fit != 0) {
-                    return fit;
-                }
-            }
+        fit = forEachSettableElement(kAudioDevicePropertyMute, [&](uint32_t element) {
+            return appendMuteTarget(&next, device, kOutputScope, element);
+        });
+        if (fit != 0) {
+            return fit;
         }
     }
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t classID = 0;
-        if (getClassID(controls[i], &classID) != 0 || classID != kAudioStereoPanControlClassID) {
-            continue;
-        }
-        uint32_t scope = kGlobalScope;
-        getScopeElement(controls[i], kAudioControlPropertyScope, &scope);
-        if (scope == kAudioDevicePropertyScopeInput) {
-            continue;
-        }
-        next.panObject = controls[i];
-        break;
-    }
+    forEachOutputControl(kAudioStereoPanControlClassID, [&](AudioObjectID control) {
+        next.panObject = control;
+        return false;
+    });
     if (next.panObject == 0 &&
         isSettable(device, kAudioDevicePropertyStereoPan, kOutputScope, kMainElement) != 0) {
         next.hasDevicePan = 1;

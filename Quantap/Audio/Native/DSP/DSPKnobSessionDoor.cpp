@@ -13,16 +13,7 @@
 namespace {
 
 int32_t clampPresetMode(int32_t mode) {
-    switch (mode) {
-    case quantapDSPMultiplierModeAuto:
-    case quantapDSPMultiplierModeTimes2:
-    case quantapDSPMultiplierModeTimes4:
-    case quantapDSPMultiplierModeTimes8:
-    case quantapDSPMultiplierModeTimes16:
-        return mode;
-    default:
-        return quantapDSPMultiplierModeAuto;
-    }
+    return quantap_dsp_multiplier_mode_clamp(mode);
 }
 
 int soloClampMultiplier(int multiplier, int mode) {

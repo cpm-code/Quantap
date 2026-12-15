@@ -25,7 +25,6 @@ struct SessionOrchestrationStore {
     int gaplessPreFence = 0;
     int scrubFreshWindow = 0;
     int scrubSeekPending = 0;
-    int32_t scrubFreshConfirmBaseline = 0;
     int hasSourceOrigin = 0;
     int32_t sourceOrigin = 0;
     // Reserved at init so bind does not allocate while lock is held.
@@ -44,7 +43,6 @@ struct SessionOrchestrationStore {
         gaplessPreFence = 0;
         scrubFreshWindow = 0;
         scrubSeekPending = 0;
-        scrubFreshConfirmBaseline = 0;
         quantap_hard_leave_state_zero(&hardLeave);
         hasSourceOrigin = 0;
         sourceOrigin = 0;
@@ -167,14 +165,6 @@ void quantap_session_orch_set_scrub_seek_pending(int on) {
 
 int quantap_session_orch_scrub_seek_pending(void) {
     return gStore.readField(&SessionOrchestrationStore::scrubSeekPending);
-}
-
-void quantap_session_orch_set_scrub_fresh_confirm_baseline(int32_t baseline) {
-    gStore.writeField(&SessionOrchestrationStore::scrubFreshConfirmBaseline, baseline);
-}
-
-int32_t quantap_session_orch_scrub_fresh_confirm_baseline(void) {
-    return gStore.readField(&SessionOrchestrationStore::scrubFreshConfirmBaseline);
 }
 
 void quantap_session_orch_clear_source_rate_origin(void) {

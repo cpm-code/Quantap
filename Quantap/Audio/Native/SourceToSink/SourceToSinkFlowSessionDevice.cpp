@@ -26,6 +26,8 @@
 #include "DSPQuantizer.h"
 #include <algorithm>
 #include <climits>
+#include <cmath>
+#include "AudioDeadlineShared.h"
 
 extern "C" void quantap_sourcesink_note_device_change_stop(void) {
     quantap::sourcesink::noteDeviceChangeStop(quantap::sourcesink::live());
@@ -509,14 +511,20 @@ int quantap_sourcesink_dsp_feed_ingest_on(int playing, int startJob) {
 int quantap_sourcesink_dsp_egress_ring_ceiling_bytes(
     int multiplier,
     int bytesPerFrame,
-    int dspBlockFrames) {
+    int dspBlockFrames,
+    double sourceRate) {
     const int listen = quantap_sourcesink_listen_min_egress_bytes(multiplier, bytesPerFrame);
     const int legacy = 65536;
     const int mult = multiplier > 1 ? multiplier : 1;
     const int bpf = bytesPerFrame > 0 ? bytesPerFrame : 8;
     const int block = dspBlockFrames > 0 ? dspBlockFrames : 0;
+    int rateScale = 1;
+    if (std::isfinite(sourceRate) && sourceRate > kPCMRate48000) {
+        rateScale = std::min(16, std::max(1, (int)std::ceil(sourceRate / kPCMRate48000)));
+    }
     const long long one = block > 0 ? (long long)quantap_dac_play_block_lead_frames(block, mult) * bpf : 0;
-    const long long out = (long long)listen + (long long)quantapDACEgressPlayableBlocks * one + one;
+    const long long playableBlocks = (long long)quantapDACEgressPlayableBlocks * (long long)rateScale;
+    const long long out = (long long)listen + playableBlocks * one + one;
     const long long capped = out > INT_MAX ? INT_MAX : out;
     return capped > legacy ? (int)capped : legacy;
 }

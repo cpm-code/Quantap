@@ -34,27 +34,35 @@ extension StreamSession {
         CaptureChrome.isSlidingOnGrid(slidingOn: telemetry.tapSlidingGridOn)
     }
 
-    var mixClockSessionSnapshot: MixClockSessionSnapshot {
+    func mixClockSessionSnapshot(musicIO: Bool) -> MixClockSessionSnapshot {
         MixClockSessionSnapshot(
             gridPhase: gridHuntState,
             reclockPhase: reclockPhase,
             holdCause: mixLocalDACHoldCause,
             playingMode: GridSession.playingMode(
                 silent: telemetry.tapSilent,
-                musicIO: output.sourceToSinkMusicIO
+                musicIO: musicIO
             ),
             huntCadence: captureModel.huntCadenceChrome
         )
     }
 
+    var mixClockSessionSnapshot: MixClockSessionSnapshot {
+        mixClockSessionSnapshot(musicIO: output.sourceToSinkMusicIO)
+    }
+
     /// Uses raw `track`/`musicTrackTitle` (avoiding Observation re-entry) and `@ObservationIgnored`-free session mirrors.
     var captureChrome: CaptureChrome {
+        captureChromeSnapshot(musicIO: output.sourceToSinkMusicIO)
+    }
+
+    func captureChromeSnapshot(musicIO: Bool) -> CaptureChrome {
         let cardName = CaptureChrome.musicCardTrackName(
             trackName: music.track?.name,
             trackArtist: music.track?.artist,
             fallbackTitle: music.musicTrackTitle
         )
-        let mixClock = mixClockSessionSnapshot
+        let mixClock = mixClockSessionSnapshot(musicIO: musicIO)
         return CaptureChrome(
             usesLoopback: usesLoopback,
             tapIOFormat: tapIOFormat,

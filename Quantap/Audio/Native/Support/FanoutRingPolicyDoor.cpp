@@ -217,14 +217,19 @@ extern "C" int quantap_thread_workgroup_enabled(void) {
 
 void quantap_thread_workgroup_publish(uint32_t device, os_workgroup_t workgroup) {
     if (workgroup == nullptr) return;
-    if (gWorkgroupDevice.load(std::memory_order_acquire) == device && gWorkgroup.load(std::memory_order_acquire) != nullptr) {
+    if (gWorkgroup.load(std::memory_order_acquire) == workgroup) {
         os_release(workgroup);
         return;
     }
     // The previous workgroup stays retained: a worker may still be joined.
-    // One small object per distinct device for the life of the process.
+    // One small object per distinct workgroup for the life of the process.
     gWorkgroupDevice.store(device, std::memory_order_release);
     gWorkgroup.store(workgroup, std::memory_order_release);
+}
+
+void quantap_thread_workgroup_clear(void) {
+    gWorkgroupDevice.store(0, std::memory_order_release);
+    gWorkgroup.store(nullptr, std::memory_order_release);
 }
 
 void QuantapWorkgroupMember::refresh() {

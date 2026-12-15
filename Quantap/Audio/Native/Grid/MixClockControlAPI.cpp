@@ -92,18 +92,7 @@ int32_t quantap_control_post_mix_clock_reset_ledger(QuantapControl* loop, uint64
 }
 
 void pushMixClockNote(const char* text) {
-    if (text == nullptr || text[0] == '\0') {
-        return;
-    }
-    if (!quantap_rt_log_allows(quantapLogAmountGeneral)) {
-        return;
-    }
-    QuantapRTLogRecord record = quantap_rt_log_record_zero();
-    record.amount = (uint8_t)quantapLogAmountGeneral;
-    record.kind = (uint8_t)quantapRTLogKindNote;
-    record.component = (uint32_t)quantapLogComponentMixClock;
-    quantap_rt_log_record_set_text(&record, text);
-    (void)quantap_rt_log_push(&record);
+    quantap_rt_log_push_note(quantapLogAmountGeneral, quantapLogComponentMixClock, text);
 }
 
 namespace {

@@ -517,7 +517,7 @@ static void halRestartDSPFeed(Slot* slot, int kind) {
     quantap_dsp_run_set_bits(run, quantap_dsp_live_emit_bits(0, emitBits));
     quantap_dsp_run_set_dither(run, dither);
     const int egressCeiling =
-        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(snap.multiplier, ringBpf, snap.blockFrames);
+        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(snap.multiplier, ringBpf, snap.blockFrames, slot->parkHz);
     quantap_dsp_run_set_transport(run, ringBpf, egressCeiling);
     slot->hal.dspParkHz = slot->parkHz;
     slot->hal.dspMultiplier = snap.multiplier;

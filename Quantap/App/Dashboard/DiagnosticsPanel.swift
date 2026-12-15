@@ -9,9 +9,6 @@ struct DiagnosticsPanel: View {
     @State var showBitExactWAVWarning = false
     @State var pendingBitExactWAV: URL?
     @State var summaryCopied = false
-    @State var eventFilter: DiagnosticsEventFilter = .all
-    @State var logSearch = ""
-    @State var tapProbeSizeBytes: Int64?
 
     private var diagnostics: SessionDiagnosticsModel {
         envDiagnostics ?? session.diagnostics
@@ -38,9 +35,9 @@ struct DiagnosticsPanel: View {
                 Divider()
                 tapTraceSection
                 Divider()
-                loggingSection
+                loggingSection(session: session)
                 Divider()
-                tapProbeSection
+                tapProbeSection(session: session)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -104,14 +101,27 @@ struct DiagnosticsPanel: View {
 
     private func copyDiagnosticsSummary() {
         let report = DiagnosticsSummaryReport.build(session: session)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report, forType: .string)
+        QuantapPasteboard.copy(report)
         summaryCopied = true
         Task { @MainActor in
             // How long the Copied label shows.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             summaryCopied = false
         }
+    }
+
+    private func diagnosticSettingBinding<T>(
+        _ keyPath: ReferenceWritableKeyPath<SessionDiagnosticsModel, T>
+    ) -> Binding<T> {
+        Binding(
+            get: { diagnostics[keyPath: keyPath] },
+            set: {
+                diagnostics[keyPath: keyPath] = $0
+                if !diagnostics.bitExactDiagnosticActive {
+                    diagnostics.bitExactDiagnosticSource = nil
+                }
+            }
+        )
     }
 
     var headerBadge: String? {
@@ -169,15 +179,7 @@ struct DiagnosticsPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
-                Picker("Depth", selection: Binding(
-                    get: { diagnostics.bitExactDiagnosticDepth },
-                    set: {
-                        diagnostics.bitExactDiagnosticDepth = $0
-                        if !diagnostics.bitExactDiagnosticActive {
-                            diagnostics.bitExactDiagnosticSource = nil
-                        }
-                    }
-                )) {
+                Picker("Depth", selection: diagnosticSettingBinding(\.bitExactDiagnosticDepth)) {
                     Text("16-bit").tag(SyntheticBitDepth.int16)
                     Text("24-bit").tag(SyntheticBitDepth.int24)
                 }
@@ -185,15 +187,7 @@ struct DiagnosticsPanel: View {
                 .frame(maxWidth: 200)
                 .disabled(diagnostics.bitExactDiagnosticActive)
                 .infoHover("Quantap walking-bit / PRBS width. Play RME WAV uses the file. 32-bit is not offered — float Source path cannot carry true int32.", title: "Depth")
-                Picker("Stereo", selection: Binding(
-                    get: { diagnostics.bitExactDiagnosticStereo },
-                    set: {
-                        diagnostics.bitExactDiagnosticStereo = $0
-                        if !diagnostics.bitExactDiagnosticActive {
-                            diagnostics.bitExactDiagnosticSource = nil
-                        }
-                    }
-                )) {
+                Picker("Stereo", selection: diagnosticSettingBinding(\.bitExactDiagnosticStereo)) {
                     Text("L=R").tag(SyntheticStereoMode.identical)
                     Text("L≠R").tag(SyntheticStereoMode.decorrelated)
                 }
@@ -271,12 +265,14 @@ struct DiagnosticsPanel: View {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let ends = diagnostics.bitExactDiagnosticEndsAt {
                         let secs = max(0, Int(ceil(ends.timeIntervalSinceNow)))
-                        Text("Playing · \(secs) s left")
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        DashboardCapsuleBadge(
+                            text: "Playing · \(secs) s left",
+                            color: .orange,
+                            weight: .medium,
+                            font: .caption.monospacedDigit(),
+                            horizontalPadding: 8,
+                            fillOpacity: 0.14
+                        )
                     }
                 }
             } else {

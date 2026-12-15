@@ -1,26 +1,5 @@
 import Foundation
 
-enum DSPCoordinator {
-    static let settingsAPI = "applyDSPSettings"
-    static let reconcileAPI = "reconcileDSPWithEndpoint"
-    static let livePipelineAccessPolicy = "quantap_dsp_live_pipeline_access_requires_snapshot"
-    static let livePipelineAccessCheckScript = "scripts/check-dsp-pipeline-access.py"
-    static let writerFiles: Set<String> = [
-        "DSPCoordinatorSettings.swift",
-        "DSPCoordinatorEndpoint.swift",
-        "DSPCoordinatorAB.swift",
-        "DSPCoordinatorTone.swift",
-        "SessionDSPModelKnobs.swift",
-        "StreamSessionPipeMode.swift",
-        "HostPipeSwiftDispatch.swift",
-    ]
-    static let pipeIntentFiles: Set<String> = [
-        "DSPCoordinatorSettings.swift",
-        "DSPCoordinatorEndpoint.swift",
-        "SessionDSPModelKnobs.swift",
-    ]
-}
-
 enum DSPPipeGeneration {
     static func bump(_ generation: inout UInt64) -> UInt64 {
         generation &+= 1

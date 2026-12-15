@@ -140,8 +140,10 @@ struct InfoHoverModifier: ViewModifier {
         content
             .accessibilityHint(text)
             .background {
-                InfoHoverTracker(title: title, text: text)
-                    .allowsHitTesting(false)
+                if !text.isEmpty {
+                    InfoHoverTracker(title: title, text: text)
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
@@ -163,13 +165,8 @@ private struct InfoHoverTracker: NSViewRepresentable {
 }
 
 extension View {
-    @ViewBuilder
     func infoHover(_ text: String, title: String? = nil) -> some View {
-        if text.isEmpty {
-            self
-        } else {
-            modifier(InfoHoverModifier(title: title, text: text))
-        }
+        modifier(InfoHoverModifier(title: title, text: text))
     }
 }
 

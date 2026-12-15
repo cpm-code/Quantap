@@ -10,6 +10,7 @@ struct OPRABrowserView: View {
     @State private var selectedProduct: OPRACatalog.Product?
     @State private var selectedVendor: OPRACatalog.Vendor?
     @State private var applyError: String?
+    @State private var filteredRows: [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,8 +31,9 @@ struct OPRABrowserView: View {
                 eqList
                     .frame(maxWidth: .infinity)
             }
-            .onChange(of: query) { _, _ in keepVisibleSelection() }
-            .onChange(of: store.snapshot?.products.count) { _, _ in keepVisibleSelection() }
+            .onAppear { refreshFilteredRows() }
+            .onChange(of: query) { _, _ in refreshFilteredRows() }
+            .onChange(of: store.snapshot?.products.count) { _, _ in refreshFilteredRows() }
             .frame(minHeight: 360)
             if let applyError {
                 Text(applyError)
@@ -104,7 +106,7 @@ struct OPRABrowserView: View {
     }
 
     private var productList: some View {
-        let rows = store.search(query: query)
+        let rows = filteredRows
         return List(selection: Binding(
             get: { selectedProduct?.id },
             set: { id in
@@ -181,8 +183,9 @@ struct OPRABrowserView: View {
         }
     }
 
-    private func keepVisibleSelection() {
-        let ids = store.search(query: query).map(\.product.id)
+    private func refreshFilteredRows() {
+        filteredRows = store.search(query: query)
+        let ids = filteredRows.map(\.product.id)
         guard OPRABrowserChrome.keptSelection(selectedID: selectedProduct?.id, visibleIDs: ids) == nil else { return }
         selectedProduct = nil
         selectedVendor = nil

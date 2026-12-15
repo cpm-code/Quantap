@@ -24,6 +24,7 @@ enum DashboardSymbol {
     static let abCompare = "arrow.left.arrow.right"
     static let dspOutput = "speaker.wave.2"
     static let tone = "headphones"
+    static let loudness = "ear.and.waveform"
     static let crossfeed = "ear"
     static let httpOut = "arrow.up.right"
     static let httpIn = "arrow.down.left"

@@ -6,6 +6,7 @@
 #include "SourceToSink.h"
 #include "SourceToSinkChrome.hpp"
 #include "SourceToSinkInternal.hpp"
+#include "SourceToSinkPostLockSeek.hpp"
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
 #include "DACDeadlineInternal.hpp"
@@ -291,8 +292,22 @@ void testDACKeepsOneOutputBlockUnread() {
         const int one = lead * bpf;
         const int playable = one * quantapDACEgressPlayableBlocks;
         const int listen = quantap_sourcesink_listen_min_egress_bytes(16, bpf);
-        const int ceiling = quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, bpf, block);
+        const int ceiling = quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, bpf, block, kPCMRate48000);
         QUANTAP_NATIVE_EXPECT_EQ(lead, block * 16);
+        QUANTAP_NATIVE_EXPECT_EQ(ceiling, listen + playable + one);
+        QUANTAP_NATIVE_EXPECT(ceiling < quantap::sourcesink::kRingBytes);
+    }
+    struct HighRateRow {
+        double rate;
+        int mult;
+        int rateScale;
+    };
+    for (const auto& row : {HighRateRow{kPCMRate96000, 8, 2}, HighRateRow{kPCMRate192000, 4, 4}}) {
+        const int lead = quantap_dac_play_block_lead_frames(source, row.mult);
+        const int one = lead * bpf;
+        const int playable = one * quantapDACEgressPlayableBlocks * row.rateScale;
+        const int listen = quantap_sourcesink_listen_min_egress_bytes(row.mult, bpf);
+        const int ceiling = quantap_sourcesink_dsp_egress_ring_ceiling_bytes(row.mult, bpf, source, row.rate);
         QUANTAP_NATIVE_EXPECT_EQ(ceiling, listen + playable + one);
         QUANTAP_NATIVE_EXPECT(ceiling < quantap::sourcesink::kRingBytes);
     }
@@ -390,6 +405,32 @@ void testPauseHoldReopensAtSameLockOnly() {
     slot.listenEgressPolls = 0;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), false);
     slot.hal.unitRunning = 1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), false);
+    slot.playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
+    slot.playFromZeroCause = quantapPlayFromZeroCauseNone;
+    slot.postLockSpliceStep = 1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
+    slot.postLockSpliceStep = 0;
+    slot.liveRateHandoff = 1;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
+    slot.liveRateHandoff = 0;
+    int fakeUnit = 0;
+    quantap::sourcesink::Slot spliceSlot{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), false);
+    spliceSlot.hal.unit = &fakeUnit;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), true);
+    spliceSlot.hal.unitRunning = 1;
+    spliceSlot.hal.clientHz = kPCMRate768000;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), true);
+    spliceSlot.hal.clientHz = kPCMRate705600;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), false);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, 0.0), false);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_park_endpoint_bits(16, 24), 24);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_park_endpoint_bits(16, 32), 24);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_park_endpoint_bits(16, 0), 16);

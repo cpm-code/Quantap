@@ -116,56 +116,6 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
         DSPPresetNaming.sanitize(raw)
     }
 
-    func matches(
-        isUpsamplingEnabled: Bool,
-        upsampleMultiplierMode: DSPMultiplierMode,
-        taps: Int,
-        phase: DSPPhase,
-        passband: DSPPassband,
-        allowImaging: Bool,
-        prototype: DSPPrototype = .hann,
-        phaseMath: DSPPhaseMath = .soxLerp,
-        hybridSplit: DSPHybridSplit = .complementary,
-        convolve: DSPConvolve = .polyphase
-    ) -> Bool {
-        matches(
-            isUpsamplingEnabled: isUpsamplingEnabled,
-            upsampleMultiplierMode: Int(upsampleMultiplierMode.rawValue),
-            taps: taps,
-            phase: phase,
-            passband: passband,
-            allowImaging: allowImaging,
-            prototype: prototype,
-            phaseMath: phaseMath,
-            hybridSplit: hybridSplit,
-            convolve: convolve
-        )
-    }
-
-    func matches(
-        isUpsamplingEnabled: Bool,
-        upsampleMultiplierMode: Int,
-        taps: Int,
-        phase: DSPPhase,
-        passband: DSPPassband,
-        allowImaging: Bool,
-        prototype: DSPPrototype = .hann,
-        phaseMath: DSPPhaseMath = .soxLerp,
-        hybridSplit: DSPHybridSplit = .complementary,
-        convolve: DSPConvolve = .polyphase
-    ) -> Bool {
-        self.isUpsamplingEnabled == isUpsamplingEnabled
-            && self.upsampleMultiplierMode == DSPMultiplierMode.clamped(upsampleMultiplierMode)
-            && self.taps == DSPSincKernel.TapLength.clamped(taps)
-            && self.phase == phase
-            && self.passband == passband
-            && self.allowImaging == allowImaging
-            && self.prototype == prototype
-            && self.phaseMath == phaseMath
-            && self.hybridSplit == hybridSplit
-            && self.convolve == convolve
-    }
-
     static func decodeList(from data: Data?) -> [DSPUserConfig] {
         QuantapJSON.decode([DSPUserConfig].self, from: data) ?? []
     }

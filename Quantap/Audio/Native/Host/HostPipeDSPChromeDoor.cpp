@@ -37,7 +37,7 @@ constexpr auto kEndpointReconcileLog = std::to_array<PaintLabelRow>({
 
 constexpr auto kEnableBlockReason = std::to_array<PaintLabelRow>({
     {0, "Needs 24-bit at the source rate."},
-    {1, "1× — the DAC can't take Source×2, so the upsampler is bypassed. PEQ, crossfeed and the limiter still run."},
+    {1, "1× — the upsampler is bypassed. PEQ, Equal-Loudness, crossfeed and the limiter still run."},
 });
 
 int32_t alwaysBitLog(int32_t on, int32_t dspOn, std::span<const char* const, 4> formats, char* buf, int32_t cap) {

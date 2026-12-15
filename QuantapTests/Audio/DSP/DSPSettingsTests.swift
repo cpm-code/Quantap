@@ -199,7 +199,7 @@ struct DSPSettingsTests {
     @Test func fromRestoreClampsLAndTapsTogether() {
         let dirty = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
-            upsampleMultiplierMode: 1,
+            upsampleMultiplierMode: 3,
             upsampleFilterLength: 2_000_000,
             dspPhaseRaw: "hybridBands",
             dspPassbandRaw: "sox",
@@ -265,7 +265,7 @@ struct DSPSettingsTests {
             for L in [Int.min, -1, 0, 1] {
                 settings.upsampleMultiplier = L
                 #expect(settings.soloClampMultiplier == mode.designMultiplier, "\(mode) L=\(L)")
-                #expect(settings.clamped().dspSoloDelta, "\(mode) L=\(L) bandwidth-mix picker solo")
+                #expect(settings.clamped().dspSoloDelta == (mode != .times1), "\(mode) L=\(L) bandwidth-mix picker solo")
             }
             for L in DSPLive.allowedMultipliers {
                 settings.upsampleMultiplier = L

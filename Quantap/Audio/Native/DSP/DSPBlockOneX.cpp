@@ -27,6 +27,7 @@ int crossfeedWanted(const QuantapCrossfeed* xf) QUANTAP_RT {
 
 int wantLimit(const QuantapDSPBlock* b) QUANTAP_RT {
     if (b->toneABPhase < 1.0 && toneShapes(b->tone)) return 1;
+    if (quantap_loudness_wanted(&b->loudness) != 0) return 1;
     return crossfeedWanted(&b->xfeed);
 }
 

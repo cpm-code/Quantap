@@ -635,18 +635,11 @@ void dspRunPublishCompareChromeRT(
 
 int quantap_dsp_run_peek_compare_chrome(QuantapDSPRun* run, QuantapDSPChrome* chrome) {
     if (run == nullptr || chrome == nullptr) return 0;
-    const uint32_t r = run->compareRead.load(std::memory_order_relaxed);
-    const uint32_t w = run->compareWrite.load(std::memory_order_acquire);
-    if (r == w) return 0;
-    *chrome = run->compareSlots[r % (uint32_t)QuantapDSPRun::kChromeSlots].view;
-    return 1;
+    return dspChromeSlotPeek(run->compareRead, run->compareWrite, run->compareSlots, chrome);
 }
 
 void quantap_dsp_run_pop_compare_chrome(QuantapDSPRun* run) {
-    if (run == nullptr) return;
-    const uint32_t r = run->compareRead.load(std::memory_order_relaxed);
-    const uint32_t w = run->compareWrite.load(std::memory_order_acquire);
-    if (r != w) run->compareRead.store(r + 1, std::memory_order_release);
+    if (run != nullptr) dspChromeSlotPop(run->compareRead, run->compareWrite);
 }
 
 void quantap_dsp_run_set_compare_chrome(QuantapDSPRun* run, int on) {

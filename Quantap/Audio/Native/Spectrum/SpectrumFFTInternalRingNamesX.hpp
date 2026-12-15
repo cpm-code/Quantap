@@ -86,13 +86,11 @@ inline int spectrumRingCopyEndingImpl(
     return 0;
 }
 
-inline void spectrumRingSetOddForTestImpl(QuantapSpectrumRing* ring, int odd) {
-    if (ring == nullptr) return;
-    const uint32_t s = quantap_atomic_load32(&ring->seq);
-    if (odd != 0)
-        quantap_atomic_store32(&ring->seq, s | 1u);
-    else if ((s & 1u) != 0u)
-        quantap_atomic_store32(&ring->seq, s + 1u);
+inline int spectrumRingCopyLatestImpl(
+    const QuantapSpectrumRing* ring, float* dest, int maxFrames,
+    double* outSampleRate, uint64_t* outSeq) {
+    return spectrumRingCopyEndingImpl(
+        ring, UINT64_MAX, dest, maxFrames, 1, 0, outSampleRate, outSeq);
 }
 
 inline int spectrumBlockAverageDecimateImpl(

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "GridHuntAllowanceDoor.h"
 #include "MixPlaybackDoor.h"
 #include "QuantapCBridge.h"
 
@@ -99,22 +100,6 @@ int quantap_scrub_fresh_window_is_fresh_clean(int confirmWindows, int baselineCo
 int quantap_scrub_fresh_window_may_release_scrub(int awaitFresh, int freshCleanWindow);
 
 int quantap_tap_sliding_feed_skip_off_vote(int huntArmed, int cadenceGood);
-
-int quantap_grid_hunt_disruption_locked_class(
-    int packAtLock,
-    int cadenceOutside,
-    int playReady,
-    int preferredDisagrees,
-    int catalogWrongRatePunch);
-
-int quantap_grid_hunt_soft_ride_ride_at_lock(
-    int keepSoftRide,
-    int packAtLock,
-    int wrongDepthPoison,
-    int cadenceInBand,
-    int preferredDisagrees);
-
-int quantap_grid_hunt_keep_may_release_prove(int cleanUnits, int cleanNeed, int cadenceOutside);
 
 enum {
     quantapKeepProveVerdictHold = 0,

@@ -76,6 +76,8 @@ void quantap_dsp_block_set_solo(QuantapDSPBlock* _Nullable block, int solo);
 void quantap_dsp_block_set_dither(QuantapDSPBlock* _Nullable block, int mode);
 /// Crossfeed code (see DSPCrossfeed.h). Thread-safe; takes effect at the next block.
 void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* _Nullable block, int code);
+/// ISO 226 equal-loudness code (see DSPLoudness.h). Thread-safe; takes effect at the next block.
+void quantap_dsp_block_set_loudness(QuantapDSPBlock* _Nullable block, uint64_t code);
 void quantap_dsp_block_set_ceiling(QuantapDSPBlock* _Nullable block, double db);
 const double* _Nullable quantap_dsp_block_out_l(const QuantapDSPBlock* _Nullable block);
 const double* _Nullable quantap_dsp_block_out_r(const QuantapDSPBlock* _Nullable block);
@@ -120,7 +122,7 @@ void quantap_dsp_lift_i32(
 void quantap_dsp_block_process_words(
     QuantapDSPBlock* _Nullable block,
     const int32_t* _Nonnull src,
-    uint8_t* _Nonnull packed,
+    uint8_t* _Nullable packed,
     float* _Nullable toneTap,
     int toneABBypass,
     QuantapDSPNanos* _Nullable nanos,
@@ -213,6 +215,7 @@ void quantap_dsp_run_set_hold_dry(QuantapDSPRun* _Nullable run, int dry);
 void quantap_dsp_run_set_solo(QuantapDSPRun* _Nullable run, int solo);
 /// Crossfeed code for the main and compare blocks (see DSPCrossfeed.h).
 void quantap_dsp_run_set_crossfeed(QuantapDSPRun* _Nullable run, int code);
+void quantap_dsp_run_set_loudness(QuantapDSPRun* _Nullable run, uint64_t code);
 void quantap_dsp_run_set_dither(QuantapDSPRun* _Nullable run, int mode);
 void quantap_dsp_run_set_bits(QuantapDSPRun* _Nullable run, int outputBits);
 void quantap_dsp_run_set_ceiling(QuantapDSPRun* _Nullable run, double db);

@@ -136,14 +136,11 @@ extension MusicInsightArtGate {
         let wantEmpty = want.isEmpty
         let wantNorm = wantEmpty ? "" : MusicInsightQuery.normalized(want)
         return images.filter { image in
-            let bound = image.releaseAlbum.trimmingCharacters(in: .whitespacesAndNewlines)
             let packaging = isPackaging(image.role)
-            let albumSame = !wantEmpty && !bound.isEmpty
-                && MusicInsightQuery.sameNormalized(MusicInsightQuery.normalized(bound), wantNorm)
-            let accepted = accepts(packaging: packaging, wantEmpty: wantEmpty, boundEmpty: bound.isEmpty, albumSame: albumSame)
-            if !accepted { return false }
             if wantEmpty || !packaging { return true }
-            return albumSame
+            let bound = image.releaseAlbum.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !bound.isEmpty
+                && MusicInsightQuery.sameNormalized(MusicInsightQuery.normalized(bound), wantNorm)
         }
     }
 
@@ -330,6 +327,26 @@ extension MusicInsightFollow {
     }
 }
 
+enum MusicInsightLRU {
+    static func insert<Value>(
+        _ value: Value,
+        key: String,
+        cap: Int,
+        order: inout [String],
+        storage: inout [String: Value]
+    ) {
+        if storage[key] != nil {
+            order.removeAll { $0 == key }
+        }
+        storage[key] = value
+        order.append(key)
+        while order.count > cap {
+            let dropped = order.removeFirst()
+            storage[dropped] = nil
+        }
+    }
+}
+
 struct MusicInsightCache: Equatable, Sendable {
     static let cap = 32
 
@@ -341,15 +358,7 @@ struct MusicInsightCache: Equatable, Sendable {
     }
 
     mutating func insert(_ load: MusicInsightLoad, key: String) {
-        if values[key] != nil {
-            order.removeAll { $0 == key }
-        }
-        values[key] = load
-        order.append(key)
-        while order.count > Self.cap {
-            let dropped = order.removeFirst()
-            values[dropped] = nil
-        }
+        MusicInsightLRU.insert(load, key: key, cap: Self.cap, order: &order, storage: &values)
     }
 }
 

@@ -26,7 +26,7 @@ struct DSPLastStagePolicyTests {
         }
         #expect(seen == Set(DSPEnableBlock.allCases))
         #expect(DSPEnableGate.reason(.pointless) == "Needs 24-bit at the source rate.")
-        #expect(DSPEnableGate.oneXBanner() == "1× — the DAC can't take Source×2, so the upsampler is bypassed. PEQ, crossfeed and the limiter still run.")
+        #expect(DSPEnableGate.oneXBanner() == "1× — the upsampler is bypassed. PEQ, Equal-Loudness, crossfeed and the limiter still run.")
         for block in DSPEnableBlock.allCases {
             #expect(!(DSPEnableGate.reason(block).isEmpty), "\(block)")
         }

@@ -144,6 +144,8 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
         int i = 0;
         if (!plan.planar && channels == 2 && c == 2) {
             const auto* s16 = reinterpret_cast<const int16_t*>(base);
+            int32x4_t accL = vdupq_n_s32(0);
+            int32x4_t accR = vdupq_n_s32(0);
             for (; i + 8 <= frames; i += 8) {
                 const int16x8x2_t z = vld2q_s16(s16 + i * 2);
                 const int32x4_t mL = vmaxq_s32(
@@ -152,24 +154,32 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
                 const int32x4_t mR = vmaxq_s32(
                     vabsq_s32(vmovl_s16(vget_low_s16(z.val[1]))),
                     vabsq_s32(vmovl_s16(vget_high_s16(z.val[1]))));
-                maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(mL)) << 16);
-                maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(mR)) << 16);
+                accL = vmaxq_s32(accL, mL);
+                accR = vmaxq_s32(accR, mR);
             }
+            maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(accL)) << 16);
+            maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(accR)) << 16);
         } else if (!plan.planar && channels == 2 && c == 4) {
             const auto* s32 = reinterpret_cast<const int32_t*>(base);
             const bool shift8 = plan.bits < 32 && !plan.alignedHigh;
+            int32x4_t accL = vdupq_n_s32(0);
+            int32x4_t accR = vdupq_n_s32(0);
             for (; i + 4 <= frames; i += 4) {
                 int32x4x2_t z = vld2q_s32(s32 + i * 2);
                 if (shift8) {
                     z.val[0] = vshlq_n_s32(z.val[0], 8);
                     z.val[1] = vshlq_n_s32(z.val[1], 8);
                 }
-                maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(vqabsq_s32(z.val[0]))));
-                maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(vqabsq_s32(z.val[1]))));
+                accL = vmaxq_s32(accL, vqabsq_s32(z.val[0]));
+                accR = vmaxq_s32(accR, vqabsq_s32(z.val[1]));
             }
+            maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(accL)));
+            maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(accR)));
         } else if (plan.planar && c == 2) {
             const auto* l16 = reinterpret_cast<const int16_t*>(base);
             const auto* r16 = reinterpret_cast<const int16_t*>(right);
+            int32x4_t accL = vdupq_n_s32(0);
+            int32x4_t accR = vdupq_n_s32(0);
             for (; i + 8 <= frames; i += 8) {
                 const int16x8_t vl = vld1q_s16(l16 + i);
                 const int16x8_t vr = vld1q_s16(r16 + i);
@@ -177,13 +187,17 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
                     vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(vl))), vabsq_s32(vmovl_s16(vget_high_s16(vl))));
                 const int32x4_t mR =
                     vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(vr))), vabsq_s32(vmovl_s16(vget_high_s16(vr))));
-                maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(mL)) << 16);
-                maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(mR)) << 16);
+                accL = vmaxq_s32(accL, mL);
+                accR = vmaxq_s32(accR, mR);
             }
+            maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(accL)) << 16);
+            maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(accR)) << 16);
         } else if (plan.planar && c == 4) {
             const auto* l32 = reinterpret_cast<const int32_t*>(base);
             const auto* r32 = reinterpret_cast<const int32_t*>(right);
             const bool shift8 = plan.bits < 32 && !plan.alignedHigh;
+            int32x4_t accL = vdupq_n_s32(0);
+            int32x4_t accR = vdupq_n_s32(0);
             for (; i + 4 <= frames; i += 4) {
                 int32x4_t vl = vld1q_s32(l32 + i);
                 int32x4_t vr = vld1q_s32(r32 + i);
@@ -191,9 +205,11 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
                     vl = vshlq_n_s32(vl, 8);
                     vr = vshlq_n_s32(vr, 8);
                 }
-                maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(vqabsq_s32(vl))));
-                maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(vqabsq_s32(vr))));
+                accL = vmaxq_s32(accL, vqabsq_s32(vl));
+                accR = vmaxq_s32(accR, vqabsq_s32(vr));
             }
+            maxL = std::max(maxL, static_cast<uint32_t>(vmaxvq_s32(accL)));
+            maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(accR)));
         }
         pl = static_cast<float>(maxL) / quantap::pcm::kInt32FullScaleF;
         pr = static_cast<float>(maxR) / quantap::pcm::kInt32FullScaleF;

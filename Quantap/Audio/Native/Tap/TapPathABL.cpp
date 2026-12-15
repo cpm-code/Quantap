@@ -245,7 +245,7 @@ static void waitPathReaders(QuantapTapPath* path) {
     path->readerWaiters.fetch_add(1, std::memory_order_seq_cst);
     {
         std::unique_lock<std::mutex> lock(path->readerMutex);
-        path->readerCv.wait(lock, [&] { return path->readers.load(std::memory_order_acquire) == 0; });
+        path->readerCv.wait(lock, [&] { return path->readers.load(std::memory_order_seq_cst) == 0; });
     }
     path->readerWaiters.fetch_sub(1, std::memory_order_release);
 }
@@ -263,8 +263,6 @@ extern "C" void quantap_tap_path_destroy(QuantapTapPath* path) {
     quantap_sliding_grid_destroy(path->slidingGrid);
     auto owned = std::unique_ptr<QuantapTapPath>(path);
 }
-
-int32_t loadPCMWord(const uint8_t* p, int container, int bits, int alignedHigh);
 
 void postSlidingReset(QuantapTapPath* path, uint32_t bits) {
     if (path == nullptr) return;
@@ -368,5 +366,3 @@ void notePreRollRecovery(
         path->huntListenDone = 0;
     }
 }
-
-int gaplessKeepMatches(double packHz);

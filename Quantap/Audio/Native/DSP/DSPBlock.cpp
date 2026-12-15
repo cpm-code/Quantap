@@ -69,6 +69,7 @@ QuantapDSPBlock* quantap_dsp_block_create(
             (QuantapDSPQuantizerState*)quantizer, b->outputBits, b->sampleRate * std::max(b->multiplier, 1));
     }
     if (tone != nullptr) toneEQAdoptBlockFrames(tone, b->blockFrames);
+    quantap_loudness_prepare(&b->loudness, b->sampleRate);
     quantap_crossfeed_prepare(&b->xfeed, b->sampleRate);
     dspOneXAllocate(b.get());
     dspOneXPrepare(b.get());
@@ -99,6 +100,7 @@ void quantap_dsp_block_reset(QuantapDSPBlock* b) {
     if (b == nullptr) return;
     resetBlockStages(b);
     if (b->tone) quantap_tone_eq_reset(b->tone);
+    quantap_loudness_reset(&b->loudness);
     quantap_crossfeed_reset(&b->xfeed);
     b->toneABPrimed = 0;
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
@@ -110,6 +112,7 @@ void dspBlockResetRT(QuantapDSPBlock* b) {
     if (b == nullptr) return;
     resetBlockStages(b);
     if (b->tone) toneEQResetRT(b->tone);
+    quantap_loudness_reset(&b->loudness);
     quantap_crossfeed_reset(&b->xfeed);
     b->toneABPrimed = 0;
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
@@ -119,13 +122,20 @@ void dspBlockResetRT(QuantapDSPBlock* b) {
 void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xoTaps, int xoTapCount, bool forceCrossover) {
     if (b == nullptr) return;
     double sr = sampleRate > 1 ? sampleRate : 1;
-    if (sr != b->sampleRate) quantap_crossfeed_prepare(&b->xfeed, sr);
+    if (sr != b->sampleRate) {
+        quantap_loudness_prepare(&b->loudness, sr);
+        quantap_crossfeed_prepare(&b->xfeed, sr);
+    }
     b->sampleRate = sr;
     if (b->hybrid && (forceCrossover || quantap_hal_rate_matches(sr, b->hybrid->sampleRate) == 0)) {
         quantapHybridLoadCrossoverRT(b->hybrid, xoTaps, xoTapCount, sr);
     }
     quantap_bandwidth_set_rate(b->bandwidth, sr);
     if (b->limiter) quantap_dsp_true_peak_limiter_state_set_rate((QuantapDSPTruePeakLimiterState*)b->limiter, sr * b->multiplier, b->multiplier);
+    if (b->quantizer != nullptr) {
+        quantap_dsp_quantizer_state_set_format(
+            (QuantapDSPQuantizerState*)b->quantizer, b->outputBits, sr * std::max(b->multiplier, 1));
+    }
     dspOneXPrepare(b);
 }
 
@@ -146,6 +156,9 @@ void quantap_dsp_block_set_solo(QuantapDSPBlock* b, int solo) {
 }
 void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* b, int code) {
     if (b) quantap_crossfeed_request(&b->xfeed, code);
+}
+void quantap_dsp_block_set_loudness(QuantapDSPBlock* b, uint64_t code) {
+    if (b) quantap_loudness_request(&b->loudness, code);
 }
 void quantap_dsp_block_set_dither(QuantapDSPBlock* b, int mode) {
     if (b && b->quantizer) quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)b->quantizer, mode);
@@ -231,7 +244,8 @@ static void processPlanar(
     t1 = nanos ? monoNs() : 0;
     const uint64_t peqNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
-    // Crossfeed sits after PEQ (and its A/B) and before the analyser tap and FIR.
+    // Loudness and crossfeed sit after PEQ (and its A/B) and before the analyser tap and FIR.
+    quantap_loudness_process(&b->loudness, b->inL.data(), b->inR.data(), b->blockFrames);
     quantap_crossfeed_process(&b->xfeed, b->inL.data(), b->inR.data(), b->blockFrames);
     t1 = nanos ? monoNs() : 0;
     const uint64_t xfeedNs = nanos ? (t1 - t0) : 0;

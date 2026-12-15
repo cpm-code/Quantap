@@ -171,7 +171,7 @@ void paintMake(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out
     if (L <= 1) {
         paintCopy(out->headlineBuf, sizeof(out->headlineBuf), "1× — upsampler bypassed");
         paintCopy(out->timingBuf, sizeof(out->timingBuf),
-                  "PEQ, crossfeed and the limiter run at the source rate; with both off the DAC gets the source bits unchanged.");
+                  "PEQ, Equal-Loudness, crossfeed and the limiter run at the source rate; with all off the DAC gets the source bits unchanged.");
         paintCopy(out->ringBuf, sizeof(out->ringBuf),
                   "No interpolator. Delay is the limiter look-ahead only.");
         out->extraBuf[0] = '\0';

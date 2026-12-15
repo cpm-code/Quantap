@@ -271,6 +271,7 @@ void quantap_usb_chain_watch_stop(void) {
     tearDownIteratorsLocked();
 }
 
+#if defined(DEBUG) || defined(QUANTAP_TEST_HOOKS)
 void quantap_usb_chain_watch_test_fire(void) {
     QuantapUSBChainChangedFn callback = nullptr;
     void* ctx = nullptr;
@@ -284,6 +285,7 @@ void quantap_usb_chain_watch_test_fire(void) {
     }
     callback(ctx);
 }
+#endif
 
 namespace {
 

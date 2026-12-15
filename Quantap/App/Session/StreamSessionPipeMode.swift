@@ -147,7 +147,7 @@ extension StreamSession {
     func applyDSPPrepareCommitHostEffect(_ effect: QuantapHostEffect? = nil) {
         let duties = Int((effect ?? currentHostEffect())?.duties ?? 0)
         if (duties & quantapDSPPrepareCommitDutyPush) != 0 {
-            pushDSPSettingsToCapture()
+            postSourceToSinkControlSettingsIfOwned()
         }
         if (duties & quantapDSPPrepareCommitDutyApplyChain) != 0 {
             applyRememberedMusicChain()

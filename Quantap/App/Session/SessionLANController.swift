@@ -108,8 +108,14 @@ final class SessionLANController {
     }
 
     func refreshLANAdapters() {
-        lanAdapters = LANAddress.multicastIPv4Interfaces()
-        cachedLANIPv4 = LANAddress.ipv4()
+        let nextAdapters = LANAddress.multicastIPv4Interfaces()
+        if lanAdapters != nextAdapters {
+            lanAdapters = nextAdapters
+        }
+        let nextIP = LANAddress.ipv4()
+        if cachedLANIPv4 != nextIP {
+            cachedLANIPv4 = nextIP
+        }
     }
 
     func startLANPathMonitor(isPreview: Bool) {
@@ -123,7 +129,9 @@ final class SessionLANController {
             let ip = LANAddress.ipv4()
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.cachedLANIPv4 = ip
+                if self.cachedLANIPv4 != ip {
+                    self.cachedLANIPv4 = ip
+                }
                 if self.lanAdapters != adapters {
                     self.lanAdapters = adapters
                 }
@@ -135,21 +143,26 @@ final class SessionLANController {
     func mergeRenderers(_ discovered: [DLNARenderer], localDevice: DLNARenderer?) {
         let local = localDevice ?? .localRenderer
         let filtered = discovered.filter { $0.isRemoteRenderer && $0.id != local.id && $0.id != DLNARenderer.localDACID }
-        renderers = [.localDAC, local] + filtered
+        let nextRenderers = [.localDAC, local] + filtered
+        if renderers != nextRenderers {
+            renderers = nextRenderers
+        }
         switch outputMode {
         case .localDAC:
             if selectedRenderer?.isLocalDAC != true {
                 selectedRenderer = .localDAC
             }
         case .localRenderer:
-            if selectedRenderer?.id != local.id {
+            if selectedRenderer != local {
                 selectedRenderer = local
             }
         case .remoteRenderer:
             if let selected = selectedRenderer, selected.isRemoteRenderer,
                let match = filtered.first(where: { $0.id == selected.id })
                ?? filtered.first(where: { $0.profileKey == selected.profileKey }) {
-                selectedRenderer = match
+                if selectedRenderer != match {
+                    selectedRenderer = match
+                }
                 loadRemoteRendererCeilingChoices()
             } else if let stored = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey),
                       let match = filtered.first(where: { $0.profileKey == stored }) {
@@ -157,7 +170,9 @@ final class SessionLANController {
                 if pickedNew {
                     adoptRemoteRenderer(match, previous: selectedRenderer, logOutput: true)
                 } else {
-                    selectedRenderer = match
+                    if selectedRenderer != match {
+                        selectedRenderer = match
+                    }
                     loadRemoteRendererCeilingChoices()
                 }
             } else if let first = filtered.first {
@@ -165,7 +180,9 @@ final class SessionLANController {
                 if pickedNew {
                     adoptRemoteRenderer(first, previous: selectedRenderer, logOutput: true)
                 } else {
-                    selectedRenderer = first
+                    if selectedRenderer != first {
+                        selectedRenderer = first
+                    }
                     loadRemoteRendererCeilingChoices()
                 }
             } else if selectedRenderer?.isRemoteRenderer != true {

@@ -130,7 +130,29 @@ extension DiagnosticsPanel {
         )
     }
 
-    var loggingSection: some View {
+    func loggingSection(session: StreamSession) -> some View {
+        DiagnosticsLoggingSection(session: session)
+    }
+
+    func tapProbeSection(session: StreamSession) -> some View {
+        DiagnosticsTapProbeSection(session: session)
+    }
+
+    func diagSection(
+        _ id: DashboardPanelID,
+        spacing: CGFloat = 6,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        DashboardNestedSection.panel(id, spacing: spacing, defaultExpanded: false, content: content)
+    }
+}
+
+private struct DiagnosticsLoggingSection: View {
+    var session: StreamSession
+    @State private var eventFilter: DiagnosticsEventFilter = .all
+    @State private var logSearch = ""
+
+    var body: some View {
         DashboardNestedSection.panel(.diagLogging, defaultExpanded: false) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Level and component toggles are in Setup → Logging.")
@@ -144,7 +166,8 @@ extension DiagnosticsPanel {
     }
 
     private var eventFilterToolbar: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let counts = Self.filterCounts(in: session.diagnostics.events)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 TextField("Search logs", text: $logSearch)
                     .textFieldStyle(.roundedBorder)
@@ -157,8 +180,7 @@ extension DiagnosticsPanel {
                         let stamp = HALHealth.formatTime(event.date)
                         return "[\(stamp)] [\(event.kind.shortBadge)] \(TapProbeFileStatus.redactHomePath(event.message))"
                     }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(rows.joined(separator: "\n"), forType: .string)
+                    QuantapPasteboard.copy(rows.joined(separator: "\n"))
                 }
                 .controlSize(.mini)
                 .buttonStyle(.bordered)
@@ -172,7 +194,7 @@ extension DiagnosticsPanel {
             }
             HStack(spacing: 6) {
                 ForEach(DiagnosticsEventFilter.allCases) { filter in
-                    let count = filter.count(in: session.diagnostics.events)
+                    let count = counts[filter] ?? 0
                     let selected = eventFilter == filter
                     Button {
                         eventFilter = filter
@@ -189,8 +211,20 @@ extension DiagnosticsPanel {
         }
     }
 
+    private static func filterCounts(in events: [SessionEvent]) -> [DiagnosticsEventFilter: Int] {
+        var counts: [DiagnosticsEventFilter: Int] = [.all: events.count]
+        for event in events {
+            switch event.kind {
+            case .error, .health: counts[.alerts, default: 0] += 1
+            case .format, .stream: counts[.audio, default: 0] += 1
+            case .info: counts[.info, default: 0] += 1
+            }
+        }
+        return counts
+    }
+
     @ViewBuilder
-    var sessionEventsList: some View {
+    private var sessionEventsList: some View {
         let shown = eventFilter.filtered(session.diagnostics.events, search: logSearch, limit: 80)
         if shown.isEmpty {
             Text(session.diagnostics.events.isEmpty ? "No session events yet." : logSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No matching events in \(eventFilter.label)." : "No matching events in \(eventFilter.label) for this search.")
@@ -227,7 +261,7 @@ extension DiagnosticsPanel {
         }
     }
 
-    func sessionEventColor(_ kind: SessionEvent.Kind) -> Color {
+    private func sessionEventColor(_ kind: SessionEvent.Kind) -> Color {
         switch kind {
         case .info: .blue
         case .stream: .green
@@ -236,16 +270,13 @@ extension DiagnosticsPanel {
         case .health: .orange
         }
     }
+}
 
-    func diagSection(
-        _ id: DashboardPanelID,
-        spacing: CGFloat = 6,
-        @ViewBuilder content: @escaping () -> some View
-    ) -> some View {
-        DashboardNestedSection.panel(id, spacing: spacing, defaultExpanded: false, content: content)
-    }
+private struct DiagnosticsTapProbeSection: View {
+    var session: StreamSession
+    @State private var tapProbeSizeBytes: Int64?
 
-    var tapProbeSection: some View {
+    var body: some View {
         DashboardNestedSection.panel(.tapProbe, spacing: 8, defaultExpanded: false) {
             let rawPath = session.telemetry.tapProbeLogPath
             let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)

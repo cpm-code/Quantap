@@ -9,8 +9,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <math.h>
 
+#if QUANTAP_TEST_HOOKS
 namespace {
 
 std::atomic<int> gFailPrimarySetup{0};
@@ -20,6 +20,7 @@ std::atomic<int> gFailPrimarySetup{0};
 extern "C" void quantap_hpss_fail_primary_setup_for_test(int fail) {
     gFailPrimarySetup.store(fail != 0 ? 1 : 0, std::memory_order_relaxed);
 }
+#endif
 
 int HPSSDSP::fftLength(int blockFrames) {
     int frames = std::max(blockFrames, 1);
@@ -50,9 +51,13 @@ HPSSDSP::HPSSDSP(int blockFrames) {
         log += 1;
     }
     mLog2n = static_cast<vDSP_Length>(log);
+#if QUANTAP_TEST_HOOKS
     if (gFailPrimarySetup.load(std::memory_order_relaxed) == 0) {
         mSetup = vDSP_create_fftsetupD(mLog2n, kFFTRadix2);
     }
+#else
+    mSetup = vDSP_create_fftsetupD(mLog2n, kFFTRadix2);
+#endif
     if (mSetup != nullptr) {
         mSetupP = vDSP_create_fftsetupD(mLog2n, kFFTRadix2);
     }
@@ -147,13 +152,10 @@ void HPSSDSP::run(
     while (pos + mHop <= total) {
         const double hopMix = processHop(mInScratch.data() + pos, reconstruct);
         if (mixOut) {
-            for (int j = 0; j < mHop; ++j) {
-                const int src = pos + j;
-                if (src >= mCarryCount) {
-                    const double t = static_cast<double>(j + 1) / static_cast<double>(mHop);
-                    mixOut[mixIdx] = mPrevHopMix + (hopMix - mPrevHopMix) * t;
-                    mixIdx += 1;
-                }
+            const int jStart = std::max(0, mCarryCount - pos);
+            const double step = (hopMix - mPrevHopMix) / static_cast<double>(mHop);
+            for (int j = jStart; j < mHop; ++j) {
+                mixOut[mixIdx++] = mPrevHopMix + step * static_cast<double>(j + 1);
             }
         }
         mPrevHopMix = hopMix;
@@ -270,6 +272,7 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
     const float64x2_t vTwo = vdupq_n_f64(2.0);
     float64x2_t vEH = vdupq_n_f64(0.0);
     float64x2_t vEP = vdupq_n_f64(0.0);
+    const float64x2_t vOne = vdupq_n_f64(1.0);
     int k = 1;
     for (; k + 2 <= half; k += 2) {
         const float64x2_t vh = vld1q_f64(mHarm.data() + k);
@@ -277,9 +280,9 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         const float64x2_t vm = vld1q_f64(mMag.data() + k);
         const float64x2_t h2 = vmulq_f64(vh, vh);
         const float64x2_t p2 = vmulq_f64(vp, vp);
-        const float64x2_t den = vaddq_f64(vaddq_f64(h2, p2), vEps);
-        const float64x2_t mh = vdivq_f64(h2, den);
-        const float64x2_t mp = vdivq_f64(p2, den);
+        const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
+        const float64x2_t mh = vmulq_f64(h2, invDen);
+        const float64x2_t mp = vmulq_f64(p2, invDen);
         const float64x2_t e = vmulq_f64(vmulq_f64(vm, vm), vTwo);
         vEH = vaddq_f64(vEH, vmulq_f64(e, mh));
         vEP = vaddq_f64(vEP, vmulq_f64(e, mp));
@@ -364,6 +367,3 @@ void HPSSDSP::emitTime(int frames, double* harmonic, double* percussive) {
         std::memset(percussive + n, 0, static_cast<size_t>(frames - n) * sizeof(double));
     }
 }
-
-#include "HPSSDSP.h"
-#include <new>

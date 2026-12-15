@@ -157,17 +157,25 @@ struct SetupView: View {
         .formStyle(.grouped)
     }
 
-    private func checklistSummaryBanner(_ summary: BitPerfectChecklist.Summary) -> some View {
-        let tint: Color = switch summary.status {
+    private func checklistTint(_ status: BitPerfectChecklist.Status) -> Color {
+        switch status {
         case .pass: .green
         case .warn: .orange
         case .unverified: .secondary
         }
-        let symbol = switch summary.status {
-        case .pass: "checkmark.seal.fill"
+    }
+
+    private func checklistSymbol(_ status: BitPerfectChecklist.Status, banner: Bool = false) -> String {
+        switch status {
+        case .pass: banner ? "checkmark.seal.fill" : "checkmark.circle.fill"
         case .warn: "exclamationmark.triangle.fill"
         case .unverified: "questionmark.circle.fill"
         }
+    }
+
+    private func checklistSummaryBanner(_ summary: BitPerfectChecklist.Summary) -> some View {
+        let tint = checklistTint(summary.status)
+        let symbol = checklistSymbol(summary.status, banner: true)
         return HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.title2)
@@ -190,16 +198,8 @@ struct SetupView: View {
     }
 
     private func checklistRow(_ item: BitPerfectChecklist.Item) -> some View {
-        let tint: Color = switch item.status {
-        case .pass: .green
-        case .warn: .orange
-        case .unverified: .orange
-        }
-        let symbol = switch item.status {
-        case .pass: "checkmark.circle.fill"
-        case .warn: "exclamationmark.triangle.fill"
-        case .unverified: "questionmark.circle.fill"
-        }
+        let tint = checklistTint(item.status)
+        let symbol = checklistSymbol(item.status)
         return HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .foregroundStyle(tint)
@@ -416,17 +416,10 @@ struct SetupView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        if destructive {
-                            Button(SetupClearChrome.title(for: action), role: .destructive) {
-                                session.performSetupClear(action)
-                            }
-                            .disabled(!enabled)
-                        } else {
-                            Button(SetupClearChrome.title(for: action)) {
-                                session.performSetupClear(action)
-                            }
-                            .disabled(!enabled)
+                        Button(SetupClearChrome.title(for: action), role: destructive ? .destructive : nil) {
+                            session.performSetupClear(action)
                         }
+                        .disabled(!enabled)
                     }
                     .padding(.vertical, 2)
                 }

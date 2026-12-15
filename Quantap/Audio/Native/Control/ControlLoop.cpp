@@ -21,14 +21,6 @@ namespace {
 
 thread_local ControlLoop* tApplyingLoop = nullptr;
 
-template <typename T>
-T commandPayload(const QuantapControlCommand& command) {
-    T value{};
-    static_assert(sizeof(T) <= sizeof(command.payload), "payload fits command");
-    std::memcpy(static_cast<void*>(&value), command.payload, sizeof(T));
-    return value;
-}
-
 } // namespace
 
 ControlLoop* ControlLoop::applying() {

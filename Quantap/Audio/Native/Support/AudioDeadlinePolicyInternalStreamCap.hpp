@@ -53,6 +53,7 @@ inline int resolvedMultiplier(
     int typed, int factorOrZero, int rawMode, const PCMFormatCapsView& caps, int ratesEmpty,
     double nativeSanitized, const int* allowed, int allowedCount, int minLive) {
     if (typed) {
+        if (factorOrZero == 1) return 1;
         if (caps.isUnknown || ratesEmpty || caps.pcmRateOpen) {
             if (factorOrZero == 0) return 1;
             if (allowed != nullptr) {

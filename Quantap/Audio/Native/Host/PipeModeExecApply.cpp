@@ -131,38 +131,9 @@ static int32_t applyPipeModeExecStep(
 }
 
 int32_t quantap_pipe_mode_exec_run_steps(QuantapPipeModeExecStepSession* session, int32_t* cursor) {
-    if (session == nullptr || cursor == nullptr) {
-        return 0;
-    }
-    void* ctx = quantap_host_pipe_bound_ctx();
-    if (ctx == nullptr) {
-        return 0;
-    }
-    quantap_pipe_mode_exec_bind_session(session);
-    int32_t finished = 1;
-    for (int32_t guard = 0; guard < 8; ++guard) {
-        int32_t step = quantapPipeModeExecStepNone;
-        int32_t point = 0;
-        const int32_t next = quantap_pipe_mode_exec_next(
-            session->wantsOn,
-            *cursor,
-            session->isStreaming,
-            session->pipeModeLastAction,
-            &step,
-            &point);
-        if (step == quantapPipeModeExecStepNone) {
-            break;
-        }
-        session->step = step;
-        session->point = point;
-        if (applyPipeModeExecStep(ctx, session, step, point) == 0) {
-            finished = 0;
-            break;
-        }
-        *cursor = next;
-    }
-    quantap_pipe_mode_exec_bind_session(nullptr);
-    return finished;
+    return quantap_pipe_mode_exec_run_segment(session, cursor, nullptr) == quantapSessionExecRunFinished
+               ? 1
+               : 0;
 }
 
 int32_t quantap_pipe_mode_exec_run_segment(

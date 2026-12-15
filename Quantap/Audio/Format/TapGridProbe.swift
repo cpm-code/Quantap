@@ -32,43 +32,29 @@ struct TapGridProbe: Equatable {
 
     static let emptyLSBHist: [UInt8: Int] = [:]
 
-    static let silence = TapGridProbe(
-        verdict: .silence,
-        samples: 0,
-        maxStandard: 0,
-        meanBest: 0,
-        padRate: 0,
-        padZeros: 0,
-        padConsidered: 0,
-        padMaterialStrays: 0,
-        materialLSBHist: emptyLSBHist,
-        tapBitDepth: 24,
-        hitRate: 0,
-        quarterRate: 0,
-        unitDyadic25Rate: 0,
-        messyRate: 0,
-        halfRate: 0,
-        floatPCMUnitDyadic: false
-    )
+    private static func empty(verdict: TapGridVerdict) -> TapGridProbe {
+        TapGridProbe(
+            verdict: verdict,
+            samples: 0,
+            maxStandard: 0,
+            meanBest: 0,
+            padRate: 0,
+            padZeros: 0,
+            padConsidered: 0,
+            padMaterialStrays: 0,
+            materialLSBHist: emptyLSBHist,
+            tapBitDepth: 24,
+            hitRate: 0,
+            quarterRate: 0,
+            unitDyadic25Rate: 0,
+            messyRate: 0,
+            halfRate: 0,
+            floatPCMUnitDyadic: false
+        )
+    }
 
-    static let tooQuiet = TapGridProbe(
-        verdict: .tooQuiet,
-        samples: 0,
-        maxStandard: 0,
-        meanBest: 0,
-        padRate: 0,
-        padZeros: 0,
-        padConsidered: 0,
-        padMaterialStrays: 0,
-        materialLSBHist: emptyLSBHist,
-        tapBitDepth: 24,
-        hitRate: 0,
-        quarterRate: 0,
-        unitDyadic25Rate: 0,
-        messyRate: 0,
-        halfRate: 0,
-        floatPCMUnitDyadic: false
-    )
+    static let silence = empty(verdict: .silence)
+    static let tooQuiet = empty(verdict: .tooQuiet)
 
     mutating func merge(with other: TapGridProbe) {
         var dst = quantapGridVerdict(from: self)
@@ -392,6 +378,19 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
 
     static func offGridWhy(meanBest: Float, hitRate: Float, quarterRate: Float, unitDyadic25Rate: Float, messyRate: Float, halfRate: Float, isFloatTap: Bool = false, floatPCMUnitDyadic: Bool = false) -> String {
         String(cString: quantap_grid_off_why(meanBest, hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate, isFloatTap ? 1 : 0, floatPCMUnitDyadic ? 1 : 0))
+    }
+
+    static func offGridWhy(probe: TapGridProbe, isFloatTap: Bool = true) -> String {
+        offGridWhy(
+            meanBest: probe.meanBest,
+            hitRate: probe.hitRate,
+            quarterRate: probe.quarterRate,
+            unitDyadic25Rate: probe.unitDyadic25Rate,
+            messyRate: probe.messyRate,
+            halfRate: probe.halfRate,
+            isFloatTap: isFloatTap,
+            floatPCMUnitDyadic: probe.floatPCMUnitDyadic
+        )
     }
 
     static func floatResidual(_ f: Float, scale: Float) -> Float {

@@ -233,7 +233,7 @@ final class SignalPathFeatureHarness {
 
     @discardableResult
     func whenAttachLiveDSPPipelineForHonesty() -> Self {
-        session.pushDSPSettingsToCapture()
+        session.postSourceToSinkControlSettingsIfOwned()
         return self
     }
 

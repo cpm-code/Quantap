@@ -119,12 +119,14 @@ int32_t quantap_dsp_dither_parse(const char* _Nullable raw);
 
 typedef enum QuantapDSPMultiplierMode : int32_t {
     quantapDSPMultiplierModeAuto __attribute__((swift_name("auto"))) = 0,
+    quantapDSPMultiplierModeTimes1 __attribute__((swift_name("times1"))) = 1,
     quantapDSPMultiplierModeTimes2 __attribute__((swift_name("times2"))) = 2,
     quantapDSPMultiplierModeTimes4 __attribute__((swift_name("times4"))) = 4,
     quantapDSPMultiplierModeTimes8 __attribute__((swift_name("times8"))) = 8,
     quantapDSPMultiplierModeTimes16 __attribute__((swift_name("times16"))) = 16
 } __attribute__((enum_extensibility(open))) QuantapDSPMultiplierMode;
 
+int32_t quantap_dsp_multiplier_mode_clamp(int32_t code);
 void quantap_dsp_multiplier_mode_picker_label(int32_t mode, char* _Nullable out, int cap);
 
 typedef struct QuantapDSPMultiplierPickerRow {

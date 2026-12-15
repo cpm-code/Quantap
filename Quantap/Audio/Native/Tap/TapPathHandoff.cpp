@@ -153,6 +153,10 @@ QuantapTapHandoff* quantap_tap_handoff_create(QuantapTapIngestFn fn, void* ctx) 
     }
     for (int i = 0; i < kTapSlots; i++) {
         handoff->slots[i].storage = quantapHeapCalloc<uint8_t>((size_t)kTapSlotBytes);
+        if (!handoff->slots[i].storage) {
+            handoff->wake.close();
+            return nullptr;
+        }
         prefaultBytes(handoff->slots[i].storage.get(), kTapSlotBytes);
     }
     handoff->running.store(1, std::memory_order_release);

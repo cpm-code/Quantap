@@ -205,14 +205,14 @@ void quantap_spectrum_fft_kernel_prepare_paint(
     kernel->finitePrefix.assign(static_cast<size_t>(binCount + 1), 0);
     const double fftN = static_cast<double>(std::max(fftSize, 1));
     const double half = fractionOfOctave > 0.0 ? fractionOfOctave * 0.5 * std::log(2.0) : 0.0;
+    const double loScale = half > 0.0 ? std::exp(-half) : 1.0;
+    const double hiScale = half > 0.0 ? std::exp(half) : 1.0;
     for (int k = 0; k < binCount; ++k) {
         const double hz = static_cast<double>(k) * sampleRate / fftN;
         kernel->slopeAdd[static_cast<size_t>(k)] = slopeGainDb(std::max(hz, 1.0), slopeDbPerOctave);
         if (fractionOfOctave > 0.0 && k >= 1 && k < binCount - 1 && hz > 0.0 && sampleRate >= kPCMMinRate) {
-            const double loHz = hz * std::exp(-half);
-            const double hiHz = hz * std::exp(half);
-            int lo = static_cast<int>(std::floor(loHz * fftN / sampleRate));
-            int hi = static_cast<int>(std::ceil(hiHz * fftN / sampleRate));
+            int lo = static_cast<int>(std::floor(static_cast<double>(k) * loScale));
+            int hi = static_cast<int>(std::ceil(static_cast<double>(k) * hiScale));
             lo = std::max(1, lo);
             hi = std::min(binCount - 1, std::max(lo, hi));
             kernel->smoothLo[static_cast<size_t>(k)] = lo;
@@ -242,7 +242,6 @@ void quantap_spectrum_fft_kernel_smooth_into(
         n,
         kernel->paintFrac,
         kernel->paintFs,
-        kernel->paintFFT,
         lo,
         hi,
         kernel->powerPrefix.data(),

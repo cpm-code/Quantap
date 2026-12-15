@@ -40,16 +40,13 @@ extension DSPSetupView {
                 controlGroup("Cutoff (passband)") {
                     controlGrid {
                         if live.passband {
-                            pickerColumn(title: "How high it goes (passband)") {
-                                Picker("", selection: .mainActor(
-                                    get: { session.dsp.dspPassband },
-                                    set: { session.dsp.setDSPPassband($0) }
-                                )) {
-                                    ForEach(DSPPassband.allCases, id: \.self) { band in
-                                        Text(band.hearingPickerLabel).tag(band)
-                                    }
-                                }
-                            }
+                            enumPickerColumn(
+                                title: "How high it goes (passband)",
+                                cases: DSPPassband.allCases,
+                                get: { session.dsp.dspPassband },
+                                set: { session.dsp.setDSPPassband($0) },
+                                label: \.hearingPickerLabel
+                            )
                             .infoHover(session.dsp.dspPassband.whatItIs, title: "Passband")
                             controlColumn(title: "Leftover copies (imaging)") {
                                 Toggle(isOn: .mainActor(
@@ -64,16 +61,13 @@ extension DSPSetupView {
                             }
                         }
                         if live.prototype {
-                            pickerColumn(title: "Window (prototype)") {
-                                Picker("", selection: .mainActor(
-                                    get: { session.dsp.dspPrototype },
-                                    set: { session.dsp.setDSPPrototype($0) }
-                                )) {
-                                    ForEach(DSPPrototype.allCases, id: \.self) { proto in
-                                        Text(proto.hearingPickerLabel).tag(proto)
-                                    }
-                                }
-                            }
+                            enumPickerColumn(
+                                title: "Window (prototype)",
+                                cases: DSPPrototype.allCases,
+                                get: { session.dsp.dspPrototype },
+                                set: { session.dsp.setDSPPrototype($0) },
+                                label: \.hearingPickerLabel
+                            )
                             .infoHover(session.dsp.dspPrototype.whatItIs, title: "Window")
                         }
                     }
@@ -84,29 +78,23 @@ extension DSPSetupView {
                 controlGroup(live.split ? "Two paths (hybrid)" : "How it’s built (structure)") {
                     controlGrid {
                         if live.split {
-                            pickerColumn(title: "Split (hybrid)") {
-                                Picker("", selection: .mainActor(
-                                    get: { session.dsp.dspHybridSplit },
-                                    set: { session.dsp.setDSPHybridSplit($0) }
-                                )) {
-                                    ForEach(DSPHybridSplit.allCases, id: \.self) { split in
-                                        Text(split.hearingPickerLabel).tag(split)
-                                    }
-                                }
-                            }
+                            enumPickerColumn(
+                                title: "Split (hybrid)",
+                                cases: DSPHybridSplit.allCases,
+                                get: { session.dsp.dspHybridSplit },
+                                set: { session.dsp.setDSPHybridSplit($0) },
+                                label: \.hearingPickerLabel
+                            )
                             .infoHover(session.dsp.dspHybridSplit.whatItIs, title: "Split")
                         }
                         if live.showStructure {
-                            pickerColumn(title: live.split ? "How it’s built (structure)" : "Engine (structure)") {
-                                Picker("", selection: .mainActor(
-                                    get: { session.dsp.dspConvolve },
-                                    set: { session.dsp.setDSPConvolve($0) }
-                                )) {
-                                    ForEach(live.convolves, id: \.self) { conv in
-                                        Text(conv.hearingPickerLabel).tag(conv)
-                                    }
-                                }
-                            }
+                            enumPickerColumn(
+                                title: live.split ? "How it’s built (structure)" : "Engine (structure)",
+                                cases: live.convolves,
+                                get: { session.dsp.dspConvolve },
+                                set: { session.dsp.setDSPConvolve($0) },
+                                label: \.hearingPickerLabel
+                            )
                             .infoHover("How the interpolator is built. Choices follow Timing.", title: "Structure")
                         }
                     }
@@ -116,16 +104,13 @@ extension DSPSetupView {
             if live.phaseMath {
                 controlGroup("In-between (phase math)") {
                     controlGrid {
-                        pickerColumn(title: "Phase math") {
-                            Picker("", selection: .mainActor(
-                                get: { session.dsp.dspPhaseMath },
-                                set: { session.dsp.setDSPPhaseMath($0) }
-                            )) {
-                                ForEach(DSPPhaseMath.allCases, id: \.self) { math in
-                                    Text(math.hearingPickerLabel).tag(math)
-                                }
-                            }
-                        }
+                        enumPickerColumn(
+                            title: "Phase math",
+                            cases: DSPPhaseMath.allCases,
+                            get: { session.dsp.dspPhaseMath },
+                            set: { session.dsp.setDSPPhaseMath($0) },
+                            label: \.hearingPickerLabel
+                        )
                         .infoHover(session.dsp.dspPhaseMath.whatItIs, title: "Phase math")
                     }
                 }
@@ -153,16 +138,14 @@ extension DSPSetupView {
                 ),
                 title: DSPOutputDepth.cardLabel
             )
-            pickerColumn(title: "True-peak ceiling", titleMinHeight: 0) {
-                Picker("", selection: .mainActor(
-                    get: { session.dsp.dspLimitCeiling },
-                    set: { session.setDSPLimitCeiling($0) }
-                )) {
-                    ForEach(DSPLimitCeiling.allCases) { ceiling in
-                        Text(ceiling.pickerLabel).tag(ceiling)
-                    }
-                }
-            }
+            enumPickerColumn(
+                title: "True-peak ceiling",
+                titleMinHeight: 0,
+                cases: DSPLimitCeiling.allCases,
+                get: { session.dsp.dspLimitCeiling },
+                set: { session.setDSPLimitCeiling($0) },
+                label: \.pickerLabel
+            )
             .infoHover(session.dsp.dspLimitCeiling.whatItIs, title: "True-peak ceiling")
         }
     }
@@ -236,6 +219,24 @@ extension DSPSetupView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    func enumPickerColumn<Option: Hashable & Sendable>(
+        title: String,
+        caption: String? = nil,
+        titleMinHeight: CGFloat = 28,
+        cases: [Option],
+        get: @escaping @MainActor () -> Option,
+        set: @escaping @MainActor (Option) -> Void,
+        label: @escaping (Option) -> String
+    ) -> some View {
+        pickerColumn(title: title, caption: caption, titleMinHeight: titleMinHeight) {
+            Picker("", selection: .mainActor(get: get, set: set)) {
+                ForEach(cases, id: \.self) { option in
+                    Text(label(option)).tag(option)
+                }
+            }
+        }
     }
 
     func pickerColumn(

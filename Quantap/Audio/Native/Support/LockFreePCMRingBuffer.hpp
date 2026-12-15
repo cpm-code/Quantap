@@ -182,7 +182,6 @@ class LockFreePCMRingBuffer {
     void setConsumerFloorFor(int leadFrames, int readFrames, int bytesPerFrame) {
         setConsumerFloor(quantap_ring_consumer_floor_frames(leadFrames, readFrames) * bytesPerFrame);
     }
-    int consumerFloor() const { return mConsumerFloor.load(std::memory_order_acquire); }
     int effectiveCeiling(int ceiling) const {
         if (ceiling <= 0) return 0;
         const int floor = mConsumerFloor.load(std::memory_order_acquire);

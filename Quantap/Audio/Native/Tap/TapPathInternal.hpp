@@ -86,7 +86,6 @@ void releaseSlotHold(TapSlot& slot);
 
 inline constexpr int kPathFrames = 8192;
 inline constexpr int kProbeScratch = 32768;
-inline constexpr double kPathCadenceTol = 0.02;
 inline constexpr uint64_t kCadenceMilliMask = (1ull << 40) - 1;
 inline constexpr uint64_t kCadenceLostBit = 1ull << 40;
 inline constexpr int kEgressHoldMask = 0xff;

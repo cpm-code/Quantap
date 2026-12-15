@@ -177,40 +177,6 @@ enum DSPSectionBody: Equatable {
     }
 }
 
-@MainActor
-enum DashboardScrollLayout {
-    nonisolated static let expandSlack: CGFloat = 8_192
-    nonisolated static let heightChangeDuration: TimeInterval = 0.24
-
-    static var hostSlack: CGFloat = 0
-    static var applySize: (() -> Void)?
-    static var scheduleSize: (() -> Void)?
-    private static var slackGeneration = 0
-
-    static func resetForTests() {
-        slackGeneration += 1
-        hostSlack = 0
-        applySize = nil
-        scheduleSize = nil
-    }
-
-    static func prepareHeightChange() {
-        slackGeneration += 1
-        hostSlack = expandSlack
-        applySize?()
-    }
-
-    static func hostHeight(content: CGFloat) -> CGFloat {
-        max(ceil(content), 1) + max(hostSlack, 0)
-    }
-
-    static func clipOriginY(current: CGFloat, documentHeight: CGFloat, viewport: CGFloat) -> CGFloat {
-        let extra = documentHeight - viewport
-        if extra <= 0.5 { return 0 }
-        return min(max(current, 0), extra)
-    }
-}
-
 enum DashboardClipReveal {
     struct Layout: Equatable {
         var topGap: CGFloat
@@ -352,5 +318,12 @@ extension Binding where Value: Sendable {
         set: @escaping @MainActor @Sendable (Value) -> Void
     ) -> Binding<Value> {
         Binding(get: get, set: { v in Task { @MainActor in set(v) } })
+    }
+
+    static func snapped(
+        get: @escaping @MainActor () -> Value,
+        set: @escaping @MainActor (Value) -> Void
+    ) -> Binding<Value> {
+        Binding(get: get, set: { v in DashboardLayout.snap { set(v) } })
     }
 }

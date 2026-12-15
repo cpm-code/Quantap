@@ -602,6 +602,7 @@ void testHeldSameRateKeepLiveBranches() {
 void testMultiplierResolvedAutoAndManual() {
     const int legal[] = {1, 2, 4};
     QUANTAP_NATIVE_EXPECT_EQ(quantap_multiplier_resolved(0, legal, 3, 2), 4);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_multiplier_resolved(1, legal, 3, 2), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_multiplier_resolved(2, legal, 3, 2), 2);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_multiplier_resolved(8, legal, 3, 2), 4);
 }

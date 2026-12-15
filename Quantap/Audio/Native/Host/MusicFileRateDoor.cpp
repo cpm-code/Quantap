@@ -1,6 +1,7 @@
 #include "MusicFileRateDoor.h"
 
 #include "CaptureChromePaintDoor.h"
+#include "FixedText.hpp"
 #include "MusicAutomationDoor.h"
 #include "MusicRateSeedDoor.h"
 
@@ -22,13 +23,6 @@ namespace {
 constexpr char kFieldSep = '\x1e';
 
 const char* kindOrEmpty(const char* kind) { return kind != nullptr ? kind : ""; }
-
-void copyField(char* buf, size_t cap, std::string_view text) {
-    if (buf == nullptr || cap == 0) return;
-    const size_t n = text.size() < cap - 1 ? text.size() : cap - 1;
-    if (n > 0) std::memcpy(buf, text.data(), n);
-    buf[n] = 0;
-}
 
 int parseNumber(std::string_view text, double* out) {
     if (out == nullptr) return 0;
@@ -70,7 +64,7 @@ extern "C" int quantap_music_file_rate_parse_script(
     if (n == 0) return 0;
     if (!fields[0].empty()) {
         out->hasLocation = 1;
-        copyField(out->locationBuf, sizeof(out->locationBuf), fields[0]);
+        copyCStrView(out->locationBuf, sizeof(out->locationBuf), fields[0]);
     }
     double script = 0;
     if (n > 1 && parseNumber(fields[1], &script) != 0 && script > 0) {
@@ -79,7 +73,7 @@ extern "C" int quantap_music_file_rate_parse_script(
     }
     if (n > 2 && !fields[2].empty()) {
         out->hasKind = 1;
-        copyField(out->kindBuf, sizeof(out->kindBuf), fields[2]);
+        copyCStrView(out->kindBuf, sizeof(out->kindBuf), fields[2]);
     }
     double bitRate = 0;
     if (n > 3 && parseNumber(fields[3], &bitRate) != 0 && bitRate > 0) {
@@ -218,11 +212,11 @@ extern "C" void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInf
     if (quantap_music_file_rate_query_current(&rate) == 0) return;
     if (rate.hasLocation != 0) {
         info->hasFilePath = 1;
-        copyField(info->filePathBuf, sizeof(info->filePathBuf), rate.locationBuf);
+        copyCStrView(info->filePathBuf, sizeof(info->filePathBuf), rate.locationBuf);
     }
     if (rate.hasKind != 0) {
         info->hasKind = 1;
-        copyField(info->kindBuf, sizeof(info->kindBuf), rate.kindBuf);
+        copyCStrView(info->kindBuf, sizeof(info->kindBuf), rate.kindBuf);
     }
     if (rate.hasScriptRate != 0) {
         info->hasSampleRate = 1;

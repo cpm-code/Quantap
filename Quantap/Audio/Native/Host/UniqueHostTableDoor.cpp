@@ -210,15 +210,7 @@ extern "C" int quantap_track_rate_key_kind_label(int kind, char* out, int cap) {
 namespace {
 
 int knownMultiplierMode(int32_t code) {
-    switch (code) {
-    case quantapDSPMultiplierModeTimes2:
-    case quantapDSPMultiplierModeTimes4:
-    case quantapDSPMultiplierModeTimes8:
-    case quantapDSPMultiplierModeTimes16:
-        return code;
-    default:
-        return quantapDSPMultiplierModeAuto;
-    }
+    return quantap_dsp_multiplier_mode_clamp(code);
 }
 
 bool flag(int32_t v) { return v != 0; }

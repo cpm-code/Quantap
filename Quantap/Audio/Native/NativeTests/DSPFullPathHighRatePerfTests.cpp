@@ -190,6 +190,11 @@ QUANTAP_NATIVE_BELT_VOID(DSPFullPathHighRatePerfTests) {
          4,
          quantapDSPPhaseLinear,
          quantapDSPConvolvePolyphase},
+        {"192k x4 hybrid spectral-mix",
+         192'000.0,
+         4,
+         quantapDSPPhaseHybridTransient,
+         quantapDSPConvolveSpectralMix},
         {"768k x1 linear polyphase",
          768'000.0,
          1,
@@ -653,6 +658,14 @@ void testMultiplierModeDecideAllBranches() {
     quantap_dsp_multiplier_mode_decide(&in, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.noop, 0);
     QUANTAP_NATIVE_EXPECT_EQ(plan.clamped, 4);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.writePrefs, 1);
+
+    in.requestedMode = 1;
+    in.currentMode = 0;
+    in.isPreview = 0;
+    quantap_dsp_multiplier_mode_decide(&in, &plan);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.noop, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.clamped, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.writePrefs, 1);
 
     in.requestedMode = 8;

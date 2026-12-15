@@ -160,6 +160,23 @@ void quantap_rt_log_notef_at(int amount, uint32_t component, const char* fmt, ..
 void quantap_rt_log_render_deferred(QuantapRTLogRecord* _Nullable record);
 
 int quantap_rt_log_push(const QuantapRTLogRecord* _Nullable record);
+
+static inline void quantap_rt_log_push_note(int amount, uint32_t component, const char* _Nullable text) {
+    // NOLINTBEGIN(modernize-use-nullptr): C header shared with .c TUs; NULL is the C null pointer.
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+    if (!quantap_rt_log_allows_at(amount, component)) {
+        return;
+    }
+    QuantapRTLogRecord record = quantap_rt_log_record_zero();
+    record.amount = (uint8_t)amount;
+    record.kind = (uint8_t)quantapRTLogKindNote;
+    record.component = component;
+    quantap_rt_log_record_set_text(&record, text);
+    (void)quantap_rt_log_push(&record);
+    // NOLINTEND(modernize-use-nullptr)
+}
 int quantap_rt_log_pop(QuantapRTLogRecord* _Nullable out);
 void quantap_rt_log_reset_for_tests(void);
 uint64_t quantap_rt_log_dropped_count(void);

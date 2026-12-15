@@ -20,7 +20,9 @@
 #include <sched.h>
 #include <unistd.h>
 #include "PCMFanoutRT.h"
+#include "PCMRingSinkRepack.hpp"
 #include "QuantapPCMSplice.hpp"
+#include "QuantapPCMWord.hpp"
 #include <cstdint>
 
 extern "C" {
@@ -388,16 +390,6 @@ int quantap_pcm_ring_write(
 } // extern "C"
 
 /// HTTP sink read: left-justifies input and narrows with exact rounding (no dither).
-#include "LockFreePCMRingBuffer.hpp"
-#include "PCMFanoutRT.h"
-#include "PCMRingSinkRepack.hpp"
-#include "QuantapPCMWord.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <vector>
-
 extern "C" {
 
 int quantap_pcm_ring_read_sink(

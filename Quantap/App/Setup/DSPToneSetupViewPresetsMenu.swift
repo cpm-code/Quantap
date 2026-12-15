@@ -77,17 +77,10 @@ extension DSPToneSetupView {
         return "Zero gains and unused cuts. GraphicEQ restores the 10-band grid."
     }
 
-    func applyImportedTone(_ text: String?) {
-        guard let text else {
-            importFailMessage = "Nothing to import."
-            importFailed = true
-            return
-        }
-        switch session.applyImportedTone(text) {
+    func handleToneImportResult(_ result: SessionDSPModel.ToneImportOutcome, defaultBand: Int) {
+        switch result {
         case .applied(let caption, let note):
-            selectedBand = session.dsp.dspTone.usesGraphicEQ
-                ? 0
-                : (session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0)
+            selectedBand = defaultBand
             if note {
                 importNoteMessage = caption
                 importNote = true
@@ -96,6 +89,19 @@ extension DSPToneSetupView {
             importFailMessage = message
             importFailed = true
         }
+    }
+
+    func applyImportedTone(_ text: String?) {
+        guard let text else {
+            importFailMessage = "Nothing to import."
+            importFailed = true
+            return
+        }
+        let result = session.applyImportedTone(text)
+        let defaultBand = session.dsp.dspTone.usesGraphicEQ
+            ? 0
+            : (session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0)
+        handleToneImportResult(result, defaultBand: defaultBand)
     }
 
     func importToneFile() {
@@ -117,17 +123,7 @@ extension DSPToneSetupView {
             allowedContentTypes: [.wav, .aiff, UTType(filenameExtension: "flac") ?? .audio],
             message: "Impulse response WAV, AIFF, or FLAC. Replaces the Live Curve (exclusive with PEQ / OPRA / GraphicEQ)."
         ) { url in
-            switch session.applyImportedIR(at: url) {
-            case .applied(let caption, let note):
-                selectedBand = 0
-                if note {
-                    importNoteMessage = caption
-                    importNote = true
-                }
-            case .failed(let message):
-                importFailMessage = message
-                importFailed = true
-            }
+            handleToneImportResult(session.applyImportedIR(at: url), defaultBand: 0)
         }
     }
 
@@ -136,8 +132,7 @@ extension DSPToneSetupView {
     }
 
     func copyToneAPO() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(session.exportToneAPO(), forType: .string)
+        QuantapPasteboard.copy(session.exportToneAPO())
     }
 
     func exportToneFile() {

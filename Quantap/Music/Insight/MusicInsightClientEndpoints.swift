@@ -129,36 +129,30 @@ extension MusicInsightClient {
     ) async -> (extract: String, images: [MusicInsightImage]) {
         let name = album.trimmingCharacters(in: .whitespacesAndNewlines)
         let groupID = name.isEmpty ? releaseGroupID : ""
+        let mbLookup = MusicInsightEndpoint.musicBrainzReleaseGroup(id: groupID, userAgent: userAgent)
         let mayFetchMB = MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(
             albumNameEmpty: name.isEmpty,
-            hasReleaseGroupURL: MusicInsightEndpoint.musicBrainzReleaseGroup(
-                id: groupID,
-                userAgent: userAgent
-            ) != nil
+            hasReleaseGroupURL: mbLookup != nil
         )
         if name.isEmpty, !mayFetchMB {
             return ("", [])
         }
-        var page = ""
-        if let lookup = MusicInsightEndpoint.musicBrainzReleaseGroup(id: groupID, userAgent: userAgent) {
-            let body = await fetch(lookup)
-            page = MusicBrainzParse.wikipediaTitle(from: body.ok ?? Data())
-        }
-        if page.isEmpty, !name.isEmpty, let search = MusicInsightEndpoint.wikipediaSearch(term: "\(artist) \(name) album", userAgent: userAgent) {
-            let body = await fetch(search)
-            page = WikipediaParse.searchTitle(from: body.ok ?? Data())
-        }
-        guard let summary = MusicInsightEndpoint.wikipediaSummary(title: page, userAgent: userAgent) else {
+        let searchRequest = name.isEmpty
+            ? nil
+            : MusicInsightEndpoint.wikipediaSearch(term: "\(artist) \(name) album", userAgent: userAgent)
+        guard let result = await fetchWikipediaSummary(
+            mbLookup: mbLookup,
+            searchRequest: searchRequest,
+            releaseAlbum: name,
+            userAgent: userAgent,
+            fetch: fetch
+        ) else {
             return ("", [])
         }
-        let body = await fetch(summary)
-        let data = body.ok ?? Data()
-        let extract = WikipediaParse.extract(from: data)
-        let images = WikipediaParse.images(from: data, releaseAlbum: name)
-        if name.isEmpty { return (extract, images) }
+        if name.isEmpty { return (result.extract, result.images) }
         guard MusicInsightLoadDoor.wikipediaAlbumAcceptsSummary(
-            albumsSame: MusicInsightQuery.same(WikipediaParse.summaryTitle(from: data), name)
+            albumsSame: MusicInsightQuery.same(WikipediaParse.summaryTitle(from: result.data), name)
         ) else { return ("", []) }
-        return (extract, images)
+        return (result.extract, result.images)
     }
 }

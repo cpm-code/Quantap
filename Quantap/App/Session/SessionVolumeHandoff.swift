@@ -66,37 +66,42 @@ extension SessionVolumeController {
         quantap_volume_clamp_unit_scalar_or_unity(Float(hardwareUnitScalar()))
     }
 
-    func handoffHardwareToSoftware() {
+    private func completeVolumeHandoff(
+        mode: Int32,
+        scalar: Float = 0,
+        muted: Int32 = 0,
+        messageFormat: String
+    ) {
         var req = QuantapDACVolumeRequest()
-        req.mode = Int32(quantapDACVolumeSoftware)
+        req.mode = mode
+        req.scalar = scalar
+        req.muted = muted
         req.pcmGain = clampedLocalDACHoldGain()
         postVolumeModeSwitch(&req)
         applyPanAndPublishDecibels()
         session.log(
             .stream,
             String(
-                format: "Volume USB → software @ %d%% %+.1f dB (PCM = chip dB, DAC → 0 dB)",
+                format: messageFormat,
                 outputVolumePercent,
                 session.volume.hardwareVolumeDecibels ?? 0
             )
         )
     }
 
+    func handoffHardwareToSoftware() {
+        completeVolumeHandoff(
+            mode: Int32(quantapDACVolumeSoftware),
+            messageFormat: "Volume USB → software @ %d%% %+.1f dB (PCM = chip dB, DAC → 0 dB)"
+        )
+    }
+
     func handoffSoftwareToHardware() {
-        var req = QuantapDACVolumeRequest()
-        req.mode = Int32(quantapDACVolumeHardware)
-        req.scalar = clampedHardwareUnitScalar()
-        req.muted = session.volume.outputMuted ? 1 : 0
-        req.pcmGain = clampedLocalDACHoldGain()
-        postVolumeModeSwitch(&req)
-        applyPanAndPublishDecibels()
-        session.log(
-            .stream,
-            String(
-                format: "Volume software → USB @ %d%% %+.1f dB (mute→restampR→latch→resume)",
-                outputVolumePercent,
-                session.volume.hardwareVolumeDecibels ?? 0
-            )
+        completeVolumeHandoff(
+            mode: Int32(quantapDACVolumeHardware),
+            scalar: clampedHardwareUnitScalar(),
+            muted: session.volume.outputMuted ? 1 : 0,
+            messageFormat: "Volume software → USB @ %d%% %+.1f dB (mute→restampR→latch→resume)"
         )
     }
 

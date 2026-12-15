@@ -59,7 +59,6 @@ struct DACGainState {
     int gapFading = 0;
     float gapRestoreGain = 0;
     int gapFullFrames = 0;
-    int gapDroppedAfterResumeFrames = 0;
     uint32_t appliedOverflowSeq = 0;
     uint64_t seenOverflowVersion = 0;
     std::atomic<uint32_t> postedSeq{0};
@@ -121,7 +120,6 @@ struct DACGainState {
             gapFading = 0;
             gapRestoreGain = 0;
             gapFullFrames = 0;
-            gapDroppedAfterResumeFrames = 0;
             const bool audible = rampSnaps && preRollMet && outputGain > kGainSilent && std::fabs(outputGain - g) > 1e-6f;
             fadeFrom = audible ? outputGain : g;
             fadeTo = g;
@@ -178,7 +176,6 @@ struct DACGainState {
         gapRestoreGain = restore;
         gapFading = 1;
         gapFullFrames = 0;
-        gapDroppedAfterResumeFrames = 0;
         fadeFrom = outputGain;
         fadeTo = 0;
         int count = fadeOutFrameCount();
@@ -203,6 +200,5 @@ struct DACGainState {
         gapFading = 0;
         gapRestoreGain = 0;
         gapFullFrames = 0;
-        gapDroppedAfterResumeFrames = 0;
     }
 };

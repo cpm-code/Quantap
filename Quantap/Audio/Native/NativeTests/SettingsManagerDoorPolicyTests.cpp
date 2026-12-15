@@ -45,7 +45,7 @@ void testListeningAndNeverClearCatalogs() {
         buf,
         quantapSettingsManagerKeyCap,
         quantapSettingsManagerKeyLen);
-    QUANTAP_NATIVE_EXPECT_EQ(listening, 63);
+    QUANTAP_NATIVE_EXPECT_EQ(listening, 66);
     bool foundVolume = false;
     bool foundSafety = false;
     bool foundHistory = false;
@@ -79,7 +79,7 @@ void testListeningAndNeverClearCatalogs() {
             buf,
             quantapSettingsManagerKeyCap,
             quantapSettingsManagerKeyLen),
-        17);
+        18);
 }
 
 void testNamedKeysAndTitles() {

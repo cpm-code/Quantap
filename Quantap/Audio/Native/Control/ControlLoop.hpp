@@ -51,8 +51,6 @@ class ControlLoop {
 
     void applySession(const QuantapControlCommand& command);
 
-    QuantapControlSnapshot liveState() const { return mState; } // cppcheck-suppress returnByReference
-
     QuantapControlSnapshot snapshot() const { return mPublished.read(); }
 
     using CompletionWake = void (*)(void* ctx);
@@ -120,6 +118,14 @@ class ControlLoop {
     std::atomic<bool> mStop{false};
     std::thread mThread;
 };
+
+template <typename T>
+inline T commandPayload(const QuantapControlCommand& command) {
+    T value{};
+    static_assert(sizeof(T) <= sizeof(command.payload), "payload fits command");
+    std::memcpy(static_cast<void*>(&value), command.payload, sizeof(T));
+    return value;
+}
 
 } // namespace control
 } // namespace quantap

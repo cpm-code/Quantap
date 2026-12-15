@@ -54,7 +54,7 @@ struct OutputsPanel: View {
                         ? "Searching all attached networks."
                         : session.isLANAdapterMissing
                         ? "\(lan.selectedLANAdapterName) is unplugged."
-                        : "Searching \(session.lanAdapterPickerItems.first(where: { $0.name == session.lan.selectedLANAdapterName })?.pickerLabel ?? session.lan.selectedLANAdapterName).")
+                        : "Searching \(session.lanAdapterPickerItems.first(where: { $0.name == lan.selectedLANAdapterName })?.pickerLabel ?? lan.selectedLANAdapterName).")
                         .dashboardSecondaryCaption()
                 }
                 remoteRendererList
@@ -239,12 +239,13 @@ struct OutputsPanel: View {
             )) {
                 Text("Off").tag(DSPRemoteRendererMenuSelection.off)
                 Text("Auto").tag(DSPRemoteRendererMenuSelection.mode(.auto))
+                Text("1×").tag(DSPRemoteRendererMenuSelection.mode(.times1))
                 ForEach(DSPLive.allowedMultipliers, id: \.self) { m in
                     Text("\(m)×").tag(DSPRemoteRendererMenuSelection.mode(DSPMultiplierMode.clamped(m)))
                 }
             }
             .pickerStyle(.segmented)
-            .infoHover("Per renderer. Auto is 1× until max PCM — the upsampler is bypassed; PEQ, crossfeed and the limiter still run.", title: "DSP")
+            .infoHover("Per renderer. 1× is passthrough; Auto upsamples up to max PCM. PEQ, Equal-Loudness, crossfeed and the limiter still run.", title: "DSP")
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 6)
@@ -252,9 +253,9 @@ struct OutputsPanel: View {
 
     private var lanMonitorToggle: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Monitor on the Local DAC", isOn: Binding(
+            Toggle("Monitor on the Local DAC", isOn: .snapped(
                 get: { lan.lanMonitorEnabled },
-                set: { on in DashboardLayout.snap { lan.setLANMonitorEnabled(on) } }
+                set: { lan.setLANMonitorEnabled($0) }
             ))
             .toggleStyle(.checkbox)
             .infoHover("Play the remote stream on the Local DAC too.", title: "Local monitor")
@@ -263,9 +264,9 @@ struct OutputsPanel: View {
 
     private var httpBodyPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Picker("HTTP body", selection: Binding(
+            Picker("HTTP body", selection: .snapped(
                 get: { lan.httpStreamBody },
-                set: { body in DashboardLayout.snap { output.setHTTPStreamBody(body) } }
+                set: { output.setHTTPStreamBody($0) }
             )) {
                 ForEach(HTTPStreamBody.allCases) { body in
                     Text(body.pickerLabel).tag(body)
@@ -273,9 +274,9 @@ struct OutputsPanel: View {
             }
             .pickerStyle(.segmented)
             .infoHover(HTTPStreamBody.pickerHelp, title: "HTTP body")
-            Toggle("Unknown-length WAV", isOn: Binding(
+            Toggle("Unknown-length WAV", isOn: .snapped(
                 get: { lan.httpWAVUnknownLength },
-                set: { on in DashboardLayout.snap { output.setHTTPWAVUnknownLength(on) } }
+                set: { output.setHTTPWAVUnknownLength($0) }
             ))
             .toggleStyle(.checkbox)
             .disabled(!HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))

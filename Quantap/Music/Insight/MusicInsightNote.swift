@@ -132,15 +132,7 @@ struct TrackNoteCache: Equatable, Sendable {
     }
 
     mutating func insert(_ note: TrackNote, key: String) {
-        if notes[key] != nil {
-            order.removeAll { $0 == key }
-        }
-        notes[key] = note
-        order.append(key)
-        while order.count > Self.cap {
-            let dropped = order.removeFirst()
-            notes[dropped] = nil
-        }
+        MusicInsightLRU.insert(note, key: key, cap: Self.cap, order: &order, storage: &notes)
     }
 }
 

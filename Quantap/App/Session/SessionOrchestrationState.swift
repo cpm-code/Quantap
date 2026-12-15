@@ -210,16 +210,6 @@ extension StreamSession {
         set { quantap_session_orch_set_gapless_pre_fence(newValue ? 1 : 0) }
     }
 
-    var gridProveScrubAwaitFreshWindow: Bool {
-        get { quantap_session_orch_scrub_fresh_window() != 0 }
-        set { quantap_session_orch_set_scrub_fresh_window(newValue ? 1 : 0) }
-    }
-
-    var gridProveScrubFreshConfirmBaseline: Int {
-        get { Int(quantap_session_orch_scrub_fresh_confirm_baseline()) }
-        set { quantap_session_orch_set_scrub_fresh_confirm_baseline(Int32(newValue)) }
-    }
-
     var gridHardLeave: QuantapHardLeaveState {
         get {
             var state = QuantapHardLeaveState()

@@ -49,8 +49,7 @@ struct TimingGridView: View {
         }
         .contextMenu {
             Button("Copy Timing Table") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(Self.copyText(), forType: .string)
+                QuantapPasteboard.copy(Self.copyText())
             }
             Button("Reset Session Peaks") {
                 Self.resetPeaks()

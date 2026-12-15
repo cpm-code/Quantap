@@ -159,39 +159,28 @@ int setOutputSampleRate(
         logMix(2, "mix-clock skip mix-dump Set");
         return 1;
     }
-    if (loopbackDriver(device)) {
-        double nominal = 0;
-        const int hasNominal = readNominal(device, &nominal);
-        if (quantap_usb_nominal_clock_matches(hasNominal, nominal, target) == 0) {
-            setNominalRate(device, target);
+    int wrotePhysical = 0;
+    if (!loopbackDriver(device)) {
+        uint32_t streams[8];
+        const int streamsN = copyOutputStreams(device, streams, 8);
+        for (int i = 0; i < streamsN; ++i) {
+            int hasPick = 0;
+            const QuantapPhysicalASBD format = picked(streams[i], target, depth, &hasPick);
+            if (!hasPick) continue;
+            QuantapPhysicalASBD current{};
+            if (getStreamPhysical(streams[i], &current) == noErr &&
+                quantap_usb_physical_clock_matches(&current, &format) != 0) {
+                continue;
+            }
+            setStreamPhysical(streams[i], &format);
+            wrotePhysical = 1;
+            noteReadBack(streams[i], format);
+        }
+        if (wrotePhysical) {
             char line[96];
-            (void)formatInto(line, "localDAC-clock Nominal {:.0f} Hz", target);
+            (void)formatInto(line, "localDAC-clock physical {:.0f} Hz", target);
             logMix(1, line);
         }
-        setOutputBuffer(device, target);
-        remember(device, rate, bitDepth, matchPipe, hasWant, wantBits, target, depth);
-        return 1;
-    }
-    int wrotePhysical = 0;
-    uint32_t streams[8];
-    const int streamsN = copyOutputStreams(device, streams, 8);
-    for (int i = 0; i < streamsN; ++i) {
-        int hasPick = 0;
-        const QuantapPhysicalASBD format = picked(streams[i], target, depth, &hasPick);
-        if (!hasPick) continue;
-        QuantapPhysicalASBD current{};
-        if (getStreamPhysical(streams[i], &current) == noErr &&
-            quantap_usb_physical_clock_matches(&current, &format) != 0) {
-            continue;
-        }
-        setStreamPhysical(streams[i], &format);
-        wrotePhysical = 1;
-        noteReadBack(streams[i], format);
-    }
-    if (wrotePhysical) {
-        char line[96];
-        (void)formatInto(line, "localDAC-clock physical {:.0f} Hz", target);
-        logMix(1, line);
     }
     if (!wrotePhysical) {
         double nominal = 0;

@@ -228,6 +228,7 @@ extension StreamSession {
         live.limitCeilingDb = dsp.dspLimitCeiling.db
         live.soloDelta = dsp.dspSoloDelta ? 1 : 0
         live.crossfeedCode = dsp.dspCrossfeed
+        live.loudnessCode = currentLoudnessCode()
         if on {
             dspAB.stageSourceToSinkControlAB(&live)
         }

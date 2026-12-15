@@ -136,7 +136,7 @@ extension StreamSession {
             return DSPMultiplierMode.manualCases
         }
         let legal = caps.legalMultipliers(nativeRate: resolvedTapHz, allowed: DSPLive.allowedMultipliers)
-        return DSPMultiplierMode.manualCases.filter { legal.contains(Int($0.rawValue)) }
+        return [.times1] + DSPMultiplierMode.upsamplingCases.filter { legal.contains(Int($0.rawValue)) }
     }
 
     /// Includes the stored pick when missing from the grid so the picker never shows an empty selection.
@@ -152,7 +152,11 @@ extension StreamSession {
         signalPathSnapshot(chrome: captureChrome)
     }
 
-    func signalPathSnapshot(chrome: CaptureChrome, generation precomputedGeneration: UInt64? = nil) -> SignalPathSnapshot {
+    func signalPathSnapshot(
+        chrome: CaptureChrome,
+        generation precomputedGeneration: UInt64? = nil,
+        dacChrome: QuantapSourceToSinkDACChrome? = nil
+    ) -> SignalPathSnapshot {
         let hunting = signalPathIsHunting(chrome)
         let sourceProven = signalPathSourceProven(chrome, hunting: hunting)
         let mixDetail = signalPathMixDetail(chrome: chrome, hunting: hunting)
@@ -170,14 +174,18 @@ extension StreamSession {
             multiplier: dsp.upsampleMultiplier
         )
         return QuantapSignalPathPaint.make(
-            generation: precomputedGeneration ?? signalPathGeneration(chrome: chrome),
+            generation: precomputedGeneration ?? signalPathGeneration(chrome: chrome, dacChrome: dacChrome),
             hunting: hunting,
             musicConflicts: music.musicPlaybackConflicts,
             musicSnapshot: music.lastMusicPlaybackSnapshot,
             mixDetail: mixDetail,
             sourceDetail: sourceDetail,
             sourceProven: sourceProven,
-            dspOn: quantap_signal_path_dsp_paints_live(signalPathDSPOn ? 1 : 0, hunting ? 1 : 0, output.sourceToSinkEgressAccepting ? 1 : 0) != 0,
+            dspOn: quantap_signal_path_dsp_paints_live(
+                signalPathDSPOn ? 1 : 0,
+                hunting ? 1 : 0,
+                (dacChrome.map { $0.egressAccepting != 0 } ?? output.sourceToSinkEgressAccepting) ? 1 : 0
+            ) != 0,
             dspMultiplier: dsp.upsampleMultiplier,
             dspFilterName: filterName,
             convolutionName: (dsp.dspTone.usesConvolution && dsp.dspTone.on)
@@ -228,7 +236,10 @@ extension StreamSession {
         ) != 0
     }
 
-    private func signalPathGeneration(chrome: CaptureChrome) -> UInt64 {
+    private func signalPathGeneration(
+        chrome: CaptureChrome,
+        dacChrome: QuantapSourceToSinkDACChrome? = nil
+    ) -> UInt64 {
         var hasher = Hasher()
         hasher.combine(chrome.streaming)
         hasher.combine(chrome.gridPhase)
@@ -265,13 +276,13 @@ extension StreamSession {
         hasher.combine(dsp.dspPipeGeneration)
         hasher.combine(gridHunt.signalPathHadProvenLock)
         hasher.combine(Int(pipeModeEgressRate().rounded()))
-        hasher.combine(Int(output.sourceToSinkPhysicalHz.rounded()))
+        hasher.combine(Int((dacChrome?.physicalHz ?? output.sourceToSinkPhysicalHz).rounded()))
         let io = snapshotSourceToSinkIOPhase()
         hasher.combine(io.phase)
         hasher.combine(Int(io.targetHz.rounded()))
         hasher.combine(devices.monitorOutputName)
         hasher.combine(devices.selectedMonitorID)
-        hasher.combine(output.sourceToSinkEgressAccepting)
+        hasher.combine(dacChrome.map { $0.egressAccepting != 0 } ?? output.sourceToSinkEgressAccepting)
         hasher.combine(dsp.dspTone.usesConvolution)
         hasher.combine(dsp.dspTone.convolution?.id)
         hasher.combine(dsp.dspTone.convolution?.name ?? "")
@@ -336,16 +347,22 @@ extension StreamSession {
         )
     }
 
-    func refreshSignalPathChrome(chrome preloaded: CaptureChrome? = nil) {
+    func refreshSignalPathChrome(
+        chrome preloaded: CaptureChrome? = nil,
+        dacChrome: QuantapSourceToSinkDACChrome? = nil
+    ) {
         guard LiveScroll.allowsPaint else { return }
-        let chrome = preloaded ?? captureChrome
+        let chrome = preloaded ?? (dacChrome.map { captureChromeSnapshot(musicIO: $0.musicIO != 0) } ?? captureChrome)
         if chrome.showsBitPerfect {
             gridHunt.signalPathHadProvenLock = true
         }
-        let generation = signalPathGeneration(chrome: chrome)
+        let generation = signalPathGeneration(chrome: chrome, dacChrome: dacChrome)
         if generation != 0, generation == captureModel.signalPathChrome.generation {
             return
         }
-        setIfChanged(\.captureModel.signalPathChrome, signalPathSnapshot(chrome: chrome, generation: generation))
+        setIfChanged(
+            \.captureModel.signalPathChrome,
+            signalPathSnapshot(chrome: chrome, generation: generation, dacChrome: dacChrome)
+        )
     }
 }

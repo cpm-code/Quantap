@@ -365,8 +365,4 @@ extension CaptureTCCTests {
         #expect(onWorker.1 == true)
         #expect(onWorker.2 == false)
     }
-
-    @Test func allowOnceContractP2() {
-        // The rest of the AllowOnce contract is in testAllowOnceContractP1, keeping this file under 400 lines.
-    }
 }

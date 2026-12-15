@@ -94,13 +94,17 @@ void testSourceToSinkSoftOffDSPArmGates() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_may_configure_dsp_feeder(1, 0.0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_listen_min_egress_bytes(1, 4), 512 * 4 * 3);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, 8, 0),
+        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, 8, 0, kPCMRate48000),
         quantap_sourcesink_listen_min_egress_bytes(16, 8));
     const int one = quantap_dac_play_block_lead_frames(4096, 16) * 8;
     QUANTAP_NATIVE_EXPECT_EQ(one, 4096 * 16 * 8);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, 8, 4096),
+        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(16, 8, 4096, kPCMRate48000),
         quantap_sourcesink_listen_min_egress_bytes(16, 8) + quantapDACEgressPlayableBlocks * one + one);
+    const int one192 = quantap_dac_play_block_lead_frames(4096, 4) * 8;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(4, 8, 4096, kPCMRate192000),
+        quantap_sourcesink_listen_min_egress_bytes(4, 8) + 4 * quantapDACEgressPlayableBlocks * one192 + one192);
 }
 
 void testSourceToSinkDeadlineContainerFollowsAUClient() {

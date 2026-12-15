@@ -191,6 +191,7 @@ typedef struct QuantapSourceToSinkLiveRun {
     int32_t peakA;
     int32_t peakB;
     int32_t crossfeedCode;
+    uint64_t loudnessCode;
     QuantapLivePipelineKernelSnap compare;
     int32_t abListenLane;
     int32_t compareCrossfeedOverride;
@@ -201,6 +202,7 @@ typedef struct QuantapSourceToSinkLiveRun {
 void quantap_source_to_sink_stage_dsp_kernel(
     const QuantapLivePipelineKernelSnap* _Nullable kernel,
     QuantapSourceToSinkLiveRun live);
+void quantap_source_to_sink_set_loudness(uint64_t code);
 
 void quantap_source_to_sink_stage_tone(const QuantapToneBlob* _Nullable blob, double designHz);
 void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* _Nullable blob, double designHz);

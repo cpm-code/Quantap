@@ -57,8 +57,13 @@ struct MusicPlaybackSettingsTests {
     }
 
     @Test func missingKeysAreNotConflicts() {
-        let snap = MusicPlaybackSnapshot.fromPlist([:])
-        #expect(snap.conflicts.isEmpty)
+        let empty = MusicPlaybackSnapshot.fromPlist([:])
+        #expect(empty.conflicts.isEmpty)
+        #expect(empty.soundEnhancer == nil)
+
+        let readable = MusicPlaybackSnapshot.fromPlist(["losslessEnabled": true])
+        #expect(readable.conflicts.isEmpty)
+        #expect(readable.soundEnhancer == false)
     }
 
     @Test func qualityAndAtmosLabels() {

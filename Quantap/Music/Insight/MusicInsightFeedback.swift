@@ -163,6 +163,26 @@ enum MusicInsightFeedback {
         }
     }
 
+    private static func makeEvent(
+        query: MusicInsightQuery.Request,
+        source: String,
+        itemID: String,
+        kind: Kind,
+        verdict: Verdict
+    ) -> Event {
+        Event(
+            id: UUID().uuidString,
+            artist: query.artist,
+            album: query.lookupAlbum.isEmpty ? query.album : query.lookupAlbum,
+            title: query.title,
+            source: source,
+            itemID: itemID,
+            kind: kind,
+            verdict: verdict,
+            at: Date()
+        )
+    }
+
     @discardableResult
     static func markWrong(
         query: MusicInsightQuery.Request,
@@ -171,17 +191,7 @@ enum MusicInsightFeedback {
         kind: Kind
     ) -> Event {
         let key = releaseKey(query: query)
-        let event = Event(
-            id: UUID().uuidString,
-            artist: query.artist,
-            album: query.lookupAlbum.isEmpty ? query.album : query.lookupAlbum,
-            title: query.title,
-            source: source,
-            itemID: itemID,
-            kind: kind,
-            verdict: .wrong,
-            at: Date()
-        )
+        let event = makeEvent(query: query, source: source, itemID: itemID, kind: kind, verdict: .wrong)
         return mutate { store in
             store.events.append(event)
             switch kind {
@@ -210,17 +220,7 @@ enum MusicInsightFeedback {
         itemID: String,
         kind: Kind
     ) -> Event {
-        let event = Event(
-            id: UUID().uuidString,
-            artist: query.artist,
-            album: query.lookupAlbum.isEmpty ? query.album : query.lookupAlbum,
-            title: query.title,
-            source: source,
-            itemID: itemID,
-            kind: kind,
-            verdict: .right,
-            at: Date()
-        )
+        let event = makeEvent(query: query, source: source, itemID: itemID, kind: kind, verdict: .right)
         return mutate { store in
             store.events.append(event)
             return event

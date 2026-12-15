@@ -249,40 +249,6 @@ inline uint32_t paintHiddenToggled(uint32_t hiddenBits, int32_t code, int32_t ma
     return hiddenBits ^ (uint32_t(1) << code);
 }
 
-template <typename Row, std::size_t Extent>
-inline void paintLabelByCode(
-    char* dst,
-    std::size_t cap,
-    std::span<const Row, Extent> rows,
-    int32_t code,
-    const char* fallback = nullptr) {
-    if (dst == nullptr || cap == 0) return;
-    if (const Row* row = paintFindByCode(rows, code); row != nullptr) {
-        const char* text = paintTextByCode(rows, code);
-        if (text[0] != '\0') {
-            paintCopy(dst, cap, text);
-            return;
-        }
-    }
-    if (fallback != nullptr)
-        paintCopy(dst, cap, fallback);
-    else
-        dst[0] = '\0';
-}
-
-inline int32_t paintAppendCommaField(char* buf, std::size_t cap, int32_t count, const char* name) {
-    if (buf == nullptr || cap == 0 || name == nullptr) return count;
-    const std::size_t used = std::strlen(buf);
-    const std::size_t need = std::strlen(name) + (used > 0 ? 1 : 0);
-    if (used + need + 1 > cap) return count;
-    if (used > 0) {
-        (void)formatInto(std::span<char>(buf + used, cap - used), ",{}", name);
-    } else {
-        paintCopy(buf, cap, name);
-    }
-    return count + 1;
-}
-
 // NOLINTBEGIN(bugprone-macro-parentheses)
 #define QUANTAP_PAINT_PARSE_TABLE_DOOR(prefix, PaintStruct, table) \
     void prefix##_paint(int32_t code, PaintStruct* out) {          \

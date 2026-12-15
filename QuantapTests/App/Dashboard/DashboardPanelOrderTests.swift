@@ -23,7 +23,7 @@ struct DashboardPanelOrderTests {
             + DashboardPanelID.outputsNested.count
             + DashboardPanelID.diagnosticsNested.count
             + DashboardPanelID.analyserNested.count)
-        #expect(DashboardPanelID.dspNested == [.tone, .crossfeed, .interpolator, .abCompare, .dspOutput])
+        #expect(DashboardPanelID.dspNested == [.tone, .loudness, .crossfeed, .interpolator, .abCompare, .dspOutput])
         #expect(DashboardPanelID.outputsNested == [.remoteRenderers])
         #expect(DashboardPanelID.diagnosticsNested == [
             .diagCapture, .diagChrome, .diagBitExact, .diagTrace,
@@ -44,6 +44,7 @@ struct DashboardPanelOrderTests {
             .abCompare: "A|B",
             .interpolator: "Interpolator",
             .tone: "PEQ",
+            .loudness: "Equal-Loudness",
             .crossfeed: "Crossfeed",
             .dspOutput: "Output",
             .outputs: "Outputs",

@@ -1,5 +1,6 @@
 #include "GridHuntTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
+#include "GridHuntAllowanceDoor.h"
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
 #include "LiveMeterPaintDoor.h"
@@ -290,6 +291,89 @@ void testTapEnergyPredicateMatchesMeterSilence() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_tap_has_energy(1.f), 1);
 }
 
+void testPostLockRestartGraceHoldsFadeInAndClearsOnClean() {
+    resetHarness();
+    const double hz = kPCMRate96000;
+    GridHuntScope hunt;
+    if (!hunt) {
+        return;
+    }
+    const uint64_t startNs = 94000000000ull;
+    armHunting(hunt, hz, startNs);
+    uint64_t seq = settleEmptyCadence(hunt, hz, startNs, 1);
+    uint64_t now = startNs;
+    auto locked = feedWindow(hunt, hz, seq, now, false, (cleanNeed(hz) + 1) * kPin, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(locked.action, quantapGridHuntActionPlay);
+    quantap_grid_hunt_take_apply(hunt);
+    quantap_grid_hunt_set_proven_rate(hunt, hz);
+
+    quantap_grid_hunt_arm_post_lock_restart_grace(hunt, hz);
+    const int scrub = quantap_grid_hunt_allowance_scrub_units(hz);
+    QUANTAP_NATIVE_EXPECT_EQ(scrub, 4);
+    // ~425 ms fade-in (~20 callbacks at 96k/2048) stays locked under 6 * scrub grace.
+    for (int n = 0; n < scrub * 5; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.0002f);
+        QUANTAP_NATIVE_EXPECT(d.action != quantapGridHuntActionStep);
+    }
+    // Clean callback clears grace immediately; subsequent sustained off-grid leaves at scrub.
+    (void)feedWindow(hunt, hz, seq, now, false, kPin, 24);
+    int leftAt = 0;
+    for (int n = 1; n <= scrub + 2; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
+        if (d.action == quantapGridHuntActionStep) {
+            leftAt = n;
+            break;
+        }
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(leftAt, scrub);
+}
+
+void testPostLockRestartGraceStillLeavesOnSustainedOrHard() {
+    resetHarness();
+    const double hz = kPCMRate96000;
+    GridHuntScope hunt;
+    if (!hunt) {
+        return;
+    }
+    const uint64_t startNs = 94500000000ull;
+    armHunting(hunt, hz, startNs);
+    uint64_t seq = settleEmptyCadence(hunt, hz, startNs, 1);
+    uint64_t now = startNs;
+    auto locked = feedWindow(hunt, hz, seq, now, false, (cleanNeed(hz) + 1) * kPin, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(locked.action, quantapGridHuntActionPlay);
+    quantap_grid_hunt_take_apply(hunt);
+    quantap_grid_hunt_set_proven_rate(hunt, hz);
+
+    quantap_grid_hunt_arm_post_lock_restart_grace(hunt, hz);
+    const int scrub = quantap_grid_hunt_allowance_scrub_units(hz);
+    // Sustained soft off-grid exhausts 6 * scrub grace + scrub allowance.
+    int leftAt = 0;
+    for (int n = 1; n <= scrub * 7 + 16; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
+        if (d.action == quantapGridHuntActionStep) {
+            leftAt = n;
+            break;
+        }
+    }
+    QUANTAP_NATIVE_EXPECT(leftAt > scrub * 6);
+    QUANTAP_NATIVE_EXPECT(leftAt <= scrub * 7 + 16);
+
+    // Pack mismatch bypasses the 4 * scrub grace and leaves within normal depthFrames.
+    quantap_grid_hunt_set_proven_rate(hunt, hz);
+    quantap_grid_hunt_arm_post_lock_restart_grace(hunt, hz);
+    int mismatchLeftAt = 0;
+    for (int n = 1; n <= scrub * 2; ++n) {
+        auto mismatch = offListen(hz, hz, ++seq, now, 0.25f);
+        mismatch.packHz = kPCMRate44100;
+        const auto d = quantap_grid_hunt_on_window(hunt, mismatch);
+        if (d.action == quantapGridHuntActionStep) {
+            mismatchLeftAt = n;
+            break;
+        }
+    }
+    QUANTAP_NATIVE_EXPECT(mismatchLeftAt > 0 && mismatchLeftAt <= scrub * 2);
+}
+
 } // namespace
 
 int runGridHuntIOProcStepGraceEnergyPolicyTests() {
@@ -304,5 +388,7 @@ int runGridHuntIOProcStepGraceEnergyPolicyTests() {
     testHuntingSilenceResetsWaitCount();
     testLockedSilentBurstStaysBitPerfectAndDoesNotStep();
     testLockedSrcResidueWithEnergyStillWalks();
+    testPostLockRestartGraceHoldsFadeInAndClearsOnClean();
+    testPostLockRestartGraceStillLeavesOnSustainedOrHard();
     return quantap::native_test::failureCount() - start;
 }

@@ -118,6 +118,7 @@ double gMusicRestartPos = 0;
 int gMusicRestartPlayOK = 1;
 int gMusicRestartSeeks = 0;
 int gMusicRestartStickAfter = 1;
+int gMusicRestartScriptResult = 2;
 int gMusicPlayZeroCount = 0;
 int gMusicRestartPlays = 0;
 int gMusicRestartLastRetries = 0;
@@ -180,6 +181,8 @@ int testRunMusicPlayAfterRestart() {
     gMusicRestartPlays += 1;
     return gMusicRestartPlayOK;
 }
+
+int testMusicRestartScriptResult() { return gMusicRestartScriptResult; }
 
 void testNotePlayFromZeroResult(int hasPos, double pos, int retries, int outcome) {
     gMusicRestartLastHasPos = hasPos != 0 ? 1 : 0;
@@ -247,6 +250,7 @@ extern "C" void quantap_sourcesink_test_music_restart_enable(
     gMusicRestartPlays = 0;
     gMusicRestartSeeks = 0;
     gMusicRestartStickAfter = 1;
+    gMusicRestartScriptResult = 2;
     gMusicRestartLastRetries = 0;
     gMusicRestartLastOutcome = 0;
     gMusicRestartLastHasPos = 0;
@@ -256,6 +260,10 @@ extern "C" void quantap_sourcesink_test_music_restart_enable(
 
 extern "C" void quantap_sourcesink_test_music_restart_set_stick_after(int seeks) {
     gMusicRestartStickAfter = seeks;
+}
+
+extern "C" void quantap_sourcesink_test_music_restart_set_script_result(int result) {
+    gMusicRestartScriptResult = result;
 }
 
 extern "C" int quantap_sourcesink_test_play_from_zero_count(void) { return gMusicPlayZeroCount; }
@@ -372,7 +380,7 @@ void halPrepare(Slot* slot) {
         const int mult = appliedMultiplier(slot);
         const int blockFrames = wantedDSPKernelSnap(slot).blockFrames;
         const int egressCeiling =
-            quantap_sourcesink_dsp_egress_ring_ceiling_bytes(mult, bytesPerFrame, blockFrames);
+            quantap_sourcesink_dsp_egress_ring_ceiling_bytes(mult, bytesPerFrame, blockFrames, park);
         quantap_dsp_run_set_transport(run, bytesPerFrame, egressCeiling);
         quantap_dsp_run_set_bits(run, quantap_dsp_live_emit_bits(0, emitBits));
         // Kept opening fill is already in the FIR; scrub floor would stall its group delay.

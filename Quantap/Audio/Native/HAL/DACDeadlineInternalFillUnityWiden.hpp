@@ -18,6 +18,8 @@ inline bool widenPipe16(
     const auto* src = reinterpret_cast<const int16_t*>(packed);
     alignas(16) uint32_t wl[8];
     alignas(16) uint32_t wr[8];
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
     int i = 0;
     for (; i + 8 <= got; i += 8) {
         int16x8x2_t z = vld2q_s16(src + i * 2);
@@ -38,12 +40,14 @@ inline bool widenPipe16(
         int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
         int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
         int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-        peakL = std::max(peakL, vmaxvq_s32(vmaxq_s32(a0, a1)));
-        peakR = std::max(peakR, vmaxvq_s32(vmaxq_s32(b0, b1)));
+        accL = vmaxq_s32(accL, vmaxq_s32(a0, a1));
+        accR = vmaxq_s32(accR, vmaxq_s32(b0, b1));
         for (int k = 0; k < 8; k++) {
             writePair(i + k, (int32_t)wl[k], (int32_t)wr[k]);
         }
     }
+    peakL = std::max(peakL, vmaxvq_s32(accL));
+    peakR = std::max(peakR, vmaxvq_s32(accR));
     for (; i < got; i++) {
         const int16_t lv = src[i * 2];
         const int16_t rv = src[i * 2 + 1];
@@ -191,160 +195,100 @@ inline int32_t loadPipe24(const uint8_t* packed, int frame, int channel) {
     return quantap::pcm::loadNative(packed + (frame * 2 + channel) * 3, 3);
 }
 
-/// One pass: planar float stores and pipe peaks. Peaks use `magnitude` (INT32_MIN → INT32_MAX).
-inline void convertPlanar(
-    float* left, float* right, const uint8_t* packed, int got, int pipeBPS, double scale, int32_t& peakL, int32_t& peakR) {
+template <typename Store4, typename Store1>
+inline void convertFloatConst(
+    const uint8_t* packed,
+    int got,
+    int pipeBPS,
+    double scale,
+    int32_t& peakL,
+    int32_t& peakR,
+    Store4 store4,
+    Store1 store1) {
     int i = 0;
     int32x4_t maxL = vdupq_n_s32(0);
     int32x4_t maxR = vdupq_n_s32(0);
+    auto step4 = [&](int32x4_t l, int32x4_t r, bool absSat) {
+        maxL = vmaxq_s32(maxL, absSat ? vqabsq_s32(l) : vabsq_s32(l));
+        maxR = vmaxq_s32(maxR, absSat ? vqabsq_s32(r) : vabsq_s32(r));
+        store4(i, scaleS32x4F64(l, scale), scaleS32x4F64(r, scale));
+    };
+    auto step1 = [&](int32_t lv, int32_t rv) {
+        store1(i, (float)((double)lv * scale), (float)((double)rv * scale));
+        peakL = std::max(peakL, magnitude(lv));
+        peakR = std::max(peakR, magnitude(rv));
+    };
     if (pipeBPS == 2) {
         const auto* src = reinterpret_cast<const int16_t*>(packed);
-        for (; i + 8 <= got; i += 8) {
-            int16x8x2_t z = vld2q_s16(src + i * 2);
-            int32x4_t l0 = vmovl_s16(vget_low_s16(z.val[0]));
-            int32x4_t l1 = vmovl_s16(vget_high_s16(z.val[0]));
-            int32x4_t r0 = vmovl_s16(vget_low_s16(z.val[1]));
-            int32x4_t r1 = vmovl_s16(vget_high_s16(z.val[1]));
-            maxL = vmaxq_s32(maxL, vmaxq_s32(vabsq_s32(l0), vabsq_s32(l1)));
-            maxR = vmaxq_s32(maxR, vmaxq_s32(vabsq_s32(r0), vabsq_s32(r1)));
-            vst1q_f32(left + i, scaleS32x4F64(l0, scale));
-            vst1q_f32(left + i + 4, scaleS32x4F64(l1, scale));
-            vst1q_f32(right + i, scaleS32x4F64(r0, scale));
-            vst1q_f32(right + i + 4, scaleS32x4F64(r1, scale));
+        for (; i + 4 <= got; i += 4) {
+            int16x4x2_t z = vld2_s16(src + i * 2);
+            step4(vmovl_s16(z.val[0]), vmovl_s16(z.val[1]), false);
         }
         if (i > 0) {
             peakL = std::max(peakL, vmaxvq_s32(maxL));
             peakR = std::max(peakR, vmaxvq_s32(maxR));
         }
         for (; i < got; i++) {
-            int16_t lv = src[i * 2];
-            int16_t rv = src[i * 2 + 1];
-            left[i] = (float)((double)lv * scale);
-            right[i] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude((int32_t)lv));
-            peakR = std::max(peakR, magnitude((int32_t)rv));
+            step1((int32_t)src[i * 2], (int32_t)src[i * 2 + 1]);
         }
     } else if (pipeBPS == 3) {
         for (; i + 4 <= got; i += 4) {
             const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + i * 6);
-            maxL = vmaxq_s32(maxL, vqabsq_s32(z.left));
-            maxR = vmaxq_s32(maxR, vqabsq_s32(z.right));
-            vst1q_f32(left + i, scaleS32x4F64(z.left, scale));
-            vst1q_f32(right + i, scaleS32x4F64(z.right, scale));
+            step4(z.left, z.right, true);
         }
         if (i > 0) {
             peakL = std::max(peakL, vmaxvq_s32(maxL));
             peakR = std::max(peakR, vmaxvq_s32(maxR));
         }
         for (; i < got; i++) {
-            int32_t lv = loadPipe24(packed, i, 0);
-            int32_t rv = loadPipe24(packed, i, 1);
-            left[i] = (float)((double)lv * scale);
-            right[i] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude(lv));
-            peakR = std::max(peakR, magnitude(rv));
+            step1(loadPipe24(packed, i, 0), loadPipe24(packed, i, 1));
         }
     } else {
         const auto* src = reinterpret_cast<const int32_t*>(packed);
         for (; i + 4 <= got; i += 4) {
             int32x4x2_t z = vld2q_s32(src + i * 2);
-            maxL = vmaxq_s32(maxL, vqabsq_s32(z.val[0]));
-            maxR = vmaxq_s32(maxR, vqabsq_s32(z.val[1]));
-            vst1q_f32(left + i, scaleS32x4F64(z.val[0], scale));
-            vst1q_f32(right + i, scaleS32x4F64(z.val[1], scale));
+            step4(z.val[0], z.val[1], true);
         }
         if (i > 0) {
             peakL = std::max(peakL, vmaxvq_s32(maxL));
             peakR = std::max(peakR, vmaxvq_s32(maxR));
         }
         for (; i < got; i++) {
-            int32_t lv = src[i * 2];
-            int32_t rv = src[i * 2 + 1];
-            left[i] = (float)((double)lv * scale);
-            right[i] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude(lv));
-            peakR = std::max(peakR, magnitude(rv));
+            step1(src[i * 2], src[i * 2 + 1]);
         }
     }
+}
+
+/// One pass: planar float stores and pipe peaks. Peaks use `magnitude` (INT32_MIN → INT32_MAX).
+inline void convertPlanar(
+    float* left, float* right, const uint8_t* packed, int got, int pipeBPS, double scale, int32_t& peakL, int32_t& peakR) {
+    convertFloatConst(
+        packed, got, pipeBPS, scale, peakL, peakR,
+        [&](int idx, float32x4_t lf, float32x4_t rf) {
+            vst1q_f32(left + idx, lf);
+            vst1q_f32(right + idx, rf);
+        },
+        [&](int idx, float lf, float rf) {
+            left[idx] = lf;
+            right[idx] = rf;
+        });
 }
 
 /// One pass: interleaved float stores and pipe peaks.
 inline void convertInterleaved(
     float* interleaved, const uint8_t* packed, int got, int pipeBPS, double scale, int32_t& peakL, int32_t& peakR) {
-    int i = 0;
-    int32x4_t maxL = vdupq_n_s32(0);
-    int32x4_t maxR = vdupq_n_s32(0);
-    if (pipeBPS == 2) {
-        const auto* src = reinterpret_cast<const int16_t*>(packed);
-        for (; i + 4 <= got; i += 4) {
-            int16x4x2_t z = vld2_s16(src + i * 2);
-            int32x4_t l = vmovl_s16(z.val[0]);
-            int32x4_t r = vmovl_s16(z.val[1]);
-            maxL = vmaxq_s32(maxL, vabsq_s32(l));
-            maxR = vmaxq_s32(maxR, vabsq_s32(r));
+    convertFloatConst(
+        packed, got, pipeBPS, scale, peakL, peakR,
+        [&](int idx, float32x4_t lf, float32x4_t rf) {
             float32x4x2_t out;
-            out.val[0] = scaleS32x4F64(l, scale);
-            out.val[1] = scaleS32x4F64(r, scale);
-            vst2q_f32(interleaved + i * 2, out);
-        }
-        if (i > 0) {
-            peakL = std::max(peakL, vmaxvq_s32(maxL));
-            peakR = std::max(peakR, vmaxvq_s32(maxR));
-        }
-        for (; i < got; i++) {
-            int32_t lv = src[i * 2];
-            int32_t rv = src[i * 2 + 1];
-            interleaved[i * 2] = (float)((double)lv * scale);
-            interleaved[i * 2 + 1] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude(lv));
-            peakR = std::max(peakR, magnitude(rv));
-        }
-    } else if (pipeBPS == 3) {
-        for (; i + 4 <= got; i += 4) {
-            const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + i * 6);
-            maxL = vmaxq_s32(maxL, vqabsq_s32(z.left));
-            maxR = vmaxq_s32(maxR, vqabsq_s32(z.right));
-            float32x4x2_t out;
-            out.val[0] = scaleS32x4F64(z.left, scale);
-            out.val[1] = scaleS32x4F64(z.right, scale);
-            vst2q_f32(interleaved + i * 2, out);
-        }
-        if (i > 0) {
-            peakL = std::max(peakL, vmaxvq_s32(maxL));
-            peakR = std::max(peakR, vmaxvq_s32(maxR));
-        }
-        for (; i < got; i++) {
-            int32_t lv = loadPipe24(packed, i, 0);
-            int32_t rv = loadPipe24(packed, i, 1);
-            interleaved[i * 2] = (float)((double)lv * scale);
-            interleaved[i * 2 + 1] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude(lv));
-            peakR = std::max(peakR, magnitude(rv));
-        }
-    } else {
-        const auto* src = reinterpret_cast<const int32_t*>(packed);
-        for (; i + 4 <= got; i += 4) {
-            int32x4x2_t z = vld2q_s32(src + i * 2);
-            maxL = vmaxq_s32(maxL, vqabsq_s32(z.val[0]));
-            maxR = vmaxq_s32(maxR, vqabsq_s32(z.val[1]));
-            float32x4x2_t out;
-            out.val[0] = scaleS32x4F64(z.val[0], scale);
-            out.val[1] = scaleS32x4F64(z.val[1], scale);
-            vst2q_f32(interleaved + i * 2, out);
-        }
-        if (i > 0) {
-            peakL = std::max(peakL, vmaxvq_s32(maxL));
-            peakR = std::max(peakR, vmaxvq_s32(maxR));
-        }
-        for (; i < got; i++) {
-            int32_t lv = src[i * 2];
-            int32_t rv = src[i * 2 + 1];
-            interleaved[i * 2] = (float)((double)lv * scale);
-            interleaved[i * 2 + 1] = (float)((double)rv * scale);
-            peakL = std::max(peakL, magnitude(lv));
-            peakR = std::max(peakR, magnitude(rv));
-        }
-    }
+            out.val[0] = lf;
+            out.val[1] = rf;
+            vst2q_f32(interleaved + idx * 2, out);
+        },
+        [&](int idx, float lf, float rf) {
+            interleaved[idx * 2] = lf;
+            interleaved[idx * 2 + 1] = rf;
+        });
 }
 
 } // namespace fill_float_const

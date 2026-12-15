@@ -25,85 +25,13 @@ enum BitExactPlayGate {
         return policyFromCode(code)
     }
 
-    static func block(
-        ingestOn: Bool,
-        musicPlaying: Bool,
-        holdCause: LocalDACHoldCause,
-        isLocalDACMode: Bool,
-        localDACLive: Bool,
-        usbVolume: Bool,
-        integerClient: Bool,
-        integerDeclined: Bool
-    ) -> BitExactPlayBlock? {
-        block(
-            BitExactPlayFacts(
-                ingestOn: ingestOn,
-                musicPlaying: musicPlaying,
-                holdCause: holdCause,
-                isLocalDACMode: isLocalDACMode,
-                localDACLive: localDACLive,
-                usbVolume: usbVolume,
-                integerClient: integerClient,
-                integerDeclined: integerDeclined
-            )
-        )
-    }
-
     static func mayBegin(_ facts: BitExactPlayFacts) -> Bool {
         block(facts) == nil
-    }
-
-    static func mayBegin(
-        ingestOn: Bool,
-        musicPlaying: Bool,
-        holdCause: LocalDACHoldCause,
-        isLocalDACMode: Bool,
-        localDACLive: Bool,
-        usbVolume: Bool,
-        integerClient: Bool,
-        integerDeclined: Bool
-    ) -> Bool {
-        mayBegin(
-            BitExactPlayFacts(
-                ingestOn: ingestOn,
-                musicPlaying: musicPlaying,
-                holdCause: holdCause,
-                isLocalDACMode: isLocalDACMode,
-                localDACLive: localDACLive,
-                usbVolume: usbVolume,
-                integerClient: integerClient,
-                integerDeclined: integerDeclined
-            )
-        )
     }
 
     static func disabledReason(_ facts: BitExactPlayFacts) -> String {
         guard let block = block(facts) else { return "" }
         return reason(block)
-    }
-
-    static func disabledReason(
-        ingestOn: Bool,
-        musicPlaying: Bool,
-        holdCause: LocalDACHoldCause,
-        isLocalDACMode: Bool,
-        localDACLive: Bool,
-        usbVolume: Bool,
-        integerClient: Bool,
-        integerDeclined: Bool
-    ) -> String {
-        disabledReason(
-            BitExactPlayFacts(
-                ingestOn: ingestOn,
-                musicPlaying: musicPlaying,
-                holdCause: holdCause,
-                isLocalDACMode: isLocalDACMode,
-                localDACLive: localDACLive,
-                usbVolume: usbVolume,
-                integerClient: integerClient,
-                integerDeclined: integerDeclined
-            )
-        )
     }
 
     static func reason(_ block: BitExactPlayBlock) -> String {

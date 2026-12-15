@@ -32,17 +32,6 @@ enum DSPABBank: String, CaseIterable, Equatable, Sendable {
     case peq
 }
 
-final class DSPABAlignPlan: Sendable {
-    let padB: Int
-    let needTapFrames: Int
-
-    init(groupDelayA: Int, groupDelayB: Int) {
-        let padB = DSPABCompare.livePadB(groupDelayA: groupDelayA, groupDelayB: groupDelayB)
-        self.padB = padB
-        needTapFrames = max(groupDelayB, 0) + padB
-    }
-}
-
 enum DSPABCompareVerdict: Equatable, Sendable {
     case allow
     case block(Int32, liveL: Int, wantL: Int)

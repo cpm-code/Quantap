@@ -98,14 +98,6 @@ enum StageCardHeaderTrail {
         case rateOrigin
         case extra
         case status
-
-        var sortIndex: Int {
-            switch self {
-            case .rateOrigin: 0
-            case .extra: 1
-            case .status: 2
-            }
-        }
     }
 
     enum Item: Equatable, Identifiable {
@@ -162,7 +154,6 @@ enum DashboardReserve {
     static let noticeMinHeight: CGFloat = 22
     static let sessionLogListHeight: CGFloat = 180
     static let sessionEventCap = 80
-    static let bitExactBannerMinHeight: CGFloat = 14
     static let captionLineMinHeight: CGFloat = 14
 }
 

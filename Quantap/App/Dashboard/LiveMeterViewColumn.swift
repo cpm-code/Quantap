@@ -241,6 +241,11 @@ final class MeterColumnView: NSView {
         let scale = window?.backingScaleFactor ?? 2
         valueL.applyAppearance(scale: scale, appearance: effectiveAppearance)
         valueR.applyAppearance(scale: scale, appearance: effectiveAppearance)
+        barHost.syncDrawableSize(scale: scale)
+        bars.bind(barHost.metalLayer)
+        if paintedLeft >= 0 {
+            presentBars(scale: scale)
+        }
     }
 
     func setLevels(left: Float, right: Float, holdLeft: Float, holdRight: Float) {

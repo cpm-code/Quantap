@@ -33,6 +33,7 @@ void peakMagnitudeDoubles(const double* left, const double* right, int frames, f
 // Full scale is the TAP grid, 2^n: the interpolator hears int24 as `n / 2^23`, so a pass-through design returns exactly `n`.
 // A `2^n − 1` scale would be a gain of (1 − 2^-23), a signal-dependent bias no dither removes.
 // +1.0 itself clamps to the largest word, as on the TAP.
+inline constexpr double kErrorClamp = 2.0;
 inline constexpr double kScale24 = quantap::pcm::kInt24FullScale;
 inline constexpr double kMin24 = -quantap::pcm::kInt24FullScale;
 inline constexpr double kMax24 = static_cast<double>(quantap::pcm::kInt24Max);

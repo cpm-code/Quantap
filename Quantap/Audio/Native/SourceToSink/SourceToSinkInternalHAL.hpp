@@ -66,6 +66,7 @@ void halQueuePauseHoldReopen(Slot* slot);
 void halPauseHoldFreezeFIR(Slot* slot);
 void halMuteKeptFillForSeek(Slot* slot);
 bool halPauseHoldMayReopen(const Slot* slot, const QuantapGridHuntDecision& last, int gated, double audioLockedHz);
+bool halPauseHoldDefersDAC(const Slot* slot);
 int halPauseHoldReopen(Slot* slot);
 void halHuntStepTo(Slot* slot, double hz, int32_t triedMask);
 void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz);

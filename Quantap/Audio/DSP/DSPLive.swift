@@ -6,7 +6,7 @@ enum DSPLive {
     static let fallbackRate = StreamFormat.cdRate
     static let defaultMultiplier = 4
     static var allowedMultipliers: [Int] {
-        DSPMultiplierMode.manualFactors
+        DSPMultiplierMode.upsamplingCases.map { Int($0.rawValue) }
     }
 
     static func budgetTapRate(_ tapHz: Double) -> Double {
@@ -30,15 +30,19 @@ typealias DSPMultiplierMode = QuantapDSPMultiplierMode
 
 extension QuantapDSPMultiplierMode: CaseIterable, Equatable, Hashable, Codable, Identifiable {
     public static var allCases: [QuantapDSPMultiplierMode] {
-        [.auto, .times2, .times4, .times8, .times16]
+        [.auto, .times1, .times2, .times4, .times8, .times16]
     }
 
     public var id: Int {
         Int(rawValue)
     }
 
-    static var manualCases: [DSPMultiplierMode] {
+    static var upsamplingCases: [DSPMultiplierMode] {
         [.times2, .times4, .times8, .times16]
+    }
+
+    static var manualCases: [DSPMultiplierMode] {
+        [.times1, .times2, .times4, .times8, .times16]
     }
 
     static var manualFactors: [Int] {
@@ -58,7 +62,7 @@ extension QuantapDSPMultiplierMode: CaseIterable, Equatable, Hashable, Codable, 
     }
 
     var pickerLabel: String {
-        QuantapCString.fill(16) { quantap_dsp_multiplier_mode_picker_label(Int32(rawValue), $0, $1) }
+        QuantapCString.fill(32) { quantap_dsp_multiplier_mode_picker_label(Int32(rawValue), $0, $1) }
     }
 
     var storedInt: Int {

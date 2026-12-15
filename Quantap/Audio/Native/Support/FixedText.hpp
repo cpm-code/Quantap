@@ -44,6 +44,23 @@ inline void copyCStrSigned(char* dst, int cap, const char* src) {
     }
 }
 
+inline void copyCStrView(char* dst, std::size_t cap, std::string_view src) {
+    if (dst == nullptr || cap == 0) {
+        return;
+    }
+    const std::size_t n = src.size() < cap - 1 ? src.size() : cap - 1;
+    if (n > 0) {
+        std::memcpy(dst, src.data(), n);
+    }
+    dst[n] = '\0';
+}
+
+inline void copyCStrViewSigned(char* dst, int cap, std::string_view src) {
+    if (cap > 0) {
+        copyCStrView(dst, static_cast<std::size_t>(cap), src);
+    }
+}
+
 template <class... Args>
 inline FixedTextResult formatInto(
     std::span<char> buf,

@@ -210,14 +210,18 @@ Peaks fillInteger(
                     peakR = std::max(peakR, magnitude(rv));
                 }
             } else {
+                int32x4_t accL = vdupq_n_s32(0);
+                int32x4_t accR = vdupq_n_s32(0);
                 int i = 0;
                 for (; i + 4 <= got; i += 4) {
                     const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + i * 6);
                     storePlanarInt24x4(left + i * 3, z.left);
                     storePlanarInt24x4(right + i * 3, z.right);
-                    peakL = std::max(peakL, absPeakS32x4(z.left));
-                    peakR = std::max(peakR, absPeakS32x4(z.right));
+                    accL = vmaxq_s32(accL, vqabsq_s32(z.left));
+                    accR = vmaxq_s32(accR, vqabsq_s32(z.right));
                 }
+                peakL = std::max(peakL, vmaxvq_s32(accL));
+                peakR = std::max(peakR, vmaxvq_s32(accR));
                 for (; i < got; i++) {
                     const uint8_t* s = packed + i * 6;
                     uint8_t* ld = left + i * 3;
@@ -410,6 +414,27 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
         if (preRollMet != 0 && underrunStreak >= kUnderrunStreak) underrunRecovering = true;
         preRollMet = 0;
     }
+    const auto sliceIsSilent = [&](int bytes) QUANTAP_RT -> bool {
+        if (place != 0) {
+            return packedSilence(packed, bytes);
+        }
+        bool silentSpans = claimGuard.spans.firstBytes == 0 ||
+                           packedSilence(claimGuard.spans.first, (int)claimGuard.spans.firstBytes);
+        if (silentSpans && claimGuard.spans.secondBytes > 0) {
+            silentSpans = packedSilence(claimGuard.spans.second, (int)claimGuard.spans.secondBytes);
+        }
+        return silentSpans;
+    };
+    const auto startGapFadeIn = [&]() QUANTAP_RT {
+        if (beginGapFadeIn()) {
+            outputGain = gainStart;
+            fadeFrom = gainStart;
+            fadeFramesLeft = fadeFramesTotal;
+            applyFadeSlice(frames);
+            gainEnd = outputGain;
+            gapFullFrames = 0;
+        }
+    };
     if (!preRollMet) {
         // Leave lead unread; require armPlayable cushion past lead before opening preroll.
         int armPlayable = want;
@@ -437,21 +462,11 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
             underrunStreak = 0;
             spliceResume = false;
             spliced = false;
-        }
-    } else {
-        int discard = 0;
-        if (gapFading) {
-            int quiet = !std::isfinite(outputGain) || outputGain < 0.0005f;
-            int need = quantap_clock_domain_leftover_frames(t.sampleRate);
-            if (quiet && gapDroppedAfterResumeFrames < need) {
-                discard = 1;
-                gapDroppedAfterResumeFrames += frames;
+            if (gapFading && !t.usbPassthrough && want > 0 && got >= want && t.egressAccepting && !sliceIsSilent(got)) {
+                startGapFadeIn();
             }
         }
-        if (discard) {
-            t.ring->drop((size_t)avail);
-            avail = (int)t.ring->availableBytes();
-        }
+    } else {
         int leadBytes = openLead * bpf;
         int readable = avail - leadBytes;
         if (readable <= 0) {
@@ -470,23 +485,12 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
             if (quantap_dac_underrun_streak_counts(underrunStreak) != 0) {
                 quantap_timing_note_underrun();
             }
-        } else
+        } else {
             underrunStreak = 0;
+        }
         int fullSlice = want > 0 && got >= want;
         int gotFrames = bpf > 0 ? got / bpf : 0;
-        int packedSilent = 0;
-        if (gapFading && !t.usbPassthrough && fullSlice && !discard) {
-            if (place != 0) {
-                packedSilent = packedSilence(packed, got) ? 1 : 0;
-            } else {
-                bool silentSpans = claimGuard.spans.firstBytes == 0 ||
-                                   packedSilence(claimGuard.spans.first, (int)claimGuard.spans.firstBytes);
-                if (silentSpans && claimGuard.spans.secondBytes > 0) {
-                    silentSpans = packedSilence(claimGuard.spans.second, (int)claimGuard.spans.secondBytes);
-                }
-                packedSilent = silentSpans ? 1 : 0;
-            }
-        }
+        int packedSilent = (gapFading && !t.usbPassthrough && fullSlice) ? (sliceIsSilent(got) ? 1 : 0) : 0;
         int actionFade = preRollMet && frames > 0 && gotFrames < frames && underrunStreak >= kUnderrunStreak;
         if (packedSilent || got < want)
             gapFullFrames = 0;
@@ -513,17 +517,15 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
                 gainEnd = outputGain;
             }
         }
+        if (t.egressLeadFrames > 0 && readable <= 0 && underrunStreak >= kUnderrunStreak &&
+            (t.usbPassthrough || !gapFading || !std::isfinite(outputGain) || outputGain <= 0.0005f)) {
+            underrunRecovering = true;
+            preRollMet = 0;
+            underrunStreak = 0;
+        }
         int hold = 1;
-        if (!t.usbPassthrough && fullSlice && !packedSilent && t.egressAccepting && gapFading && !discard && gapFullFrames >= hold) {
-            if (beginGapFadeIn()) {
-                outputGain = gainStart;
-                fadeFrom = gainStart;
-                fadeFramesLeft = fadeFramesTotal;
-                applyFadeSlice(frames);
-                gainEnd = outputGain;
-                gapFullFrames = 0;
-                gapDroppedAfterResumeFrames = 0;
-            }
+        if (!t.usbPassthrough && fullSlice && !packedSilent && t.egressAccepting && gapFading && gapFullFrames >= hold) {
+            startGapFadeIn();
         }
     }
     int gotFrames = bpf > 0 ? got / bpf : 0;

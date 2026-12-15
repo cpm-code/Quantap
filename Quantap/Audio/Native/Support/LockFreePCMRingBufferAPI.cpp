@@ -352,7 +352,6 @@ size_t LockFreePCMRingBuffer::read(void* dest, size_t size) {
     ReadSpans spans;
     const size_t n = claimRead(size, spans);
     if (n == 0) return 0;
-    mLastReadAt = spans.claim;
     auto* out = static_cast<uint8_t*>(dest);
     std::memcpy(out, spans.first, spans.firstBytes);
     if (spans.secondBytes > 0) std::memcpy(out + spans.firstBytes, spans.second, spans.secondBytes);
@@ -378,24 +377,34 @@ size_t LockFreePCMRingBuffer::writeDropOldestGen(
         lost = true;
     } else {
         bool didDrop = false;
-        const size_t freeFrames = (freeSpace() / bpf) * bpf;
+        const size_t ringCap = mCapacity.load(std::memory_order_acquire);
+        const uint64_t w = mWrite.load(std::memory_order_relaxed);
+        uint64_t c = mConsumed.load(std::memory_order_acquire);
+        const auto freeFrom = [ringCap, w](uint64_t consumed) {
+            const uint64_t used = w - consumed;
+            return used >= ringCap ? size_t{0} : static_cast<size_t>(ringCap - used);
+        };
+        const size_t freeFrames = (freeFrom(c) / bpf) * bpf;
         if (freeFrames < aligned) {
             drop(aligned - freeFrames);
+            c = mConsumed.load(std::memory_order_acquire);
             didDrop = true;
         }
         const int cap = effectiveCeiling(ceiling);
         if (cap > 0) {
-            const size_t avail = availableBytes();
+            const uint64_t claim = mClaim.load(std::memory_order_acquire);
+            const size_t avail = w <= claim ? size_t{0} : std::min(static_cast<size_t>(w - claim), ringCap);
             if (avail + aligned > static_cast<size_t>(cap)) {
                 const size_t over = avail + aligned - static_cast<size_t>(cap);
                 const size_t toDrop = std::min(((over + bpf - 1) / bpf) * bpf, avail);
                 if (toDrop > 0) {
                     drop(toDrop);
+                    c = mConsumed.load(std::memory_order_acquire);
                     didDrop = true;
                 }
             }
         }
-        const size_t writable = (freeSpace() / bpf) * bpf;
+        const size_t writable = (freeFrom(c) / bpf) * bpf;
         const size_t toWrite = std::min(aligned, writable);
         if (toWrite < aligned) didDrop = true;
         if (didDrop) markDiscontinuity();

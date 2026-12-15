@@ -7,18 +7,18 @@ extension GridMixHuntTests {
             let locked = StreamFormat.cdRate
             let startNs: UInt64 = 50_000_000_000
             var session = prepareLockedPlayingEgressOpen(hunt: hunt, open: LockedPlayingEgressOpen(hz: locked, startNs: startNs))
-            let scrubNeed = Int(quantap_grid_ioproc_count(locked, Int32(quantapIOProcDialScrub)))
-            #expect(scrubNeed > 0)
+            let pauseNeed = Int(quantap_grid_hunt_locked_pause_close_windows())
+            #expect(pauseNeed > 0)
             session.sensors.musicIO = 0
             session.sensors.silent = 0
             session.sensors.softFeed = 0
-            _ = driveLockedWindows(hunt: hunt, session: &session, count: scrubNeed, startNs: startNs)
+            _ = driveLockedWindows(hunt: hunt, session: &session, count: pauseNeed, startNs: startNs)
             #expect(quantap_audio_hunt_egress_gated() == 0, "in-cadence dark tick is not a pause")
             session.sensors.silent = 1
             let flap = driveLockedWindows(hunt: hunt, session: &session, count: 1, startNs: startNs)
             #expect(flap.apply == 0, "pause waits — does not Step")
             #expect(quantap_audio_hunt_egress_gated() == 0, "one silent tick must not sticky-close")
-            _ = driveLockedWindows(hunt: hunt, session: &session, count: scrubNeed - 1, startNs: startNs)
+            _ = driveLockedWindows(hunt: hunt, session: &session, count: pauseNeed - 1, startNs: startNs)
             #expect(quantap_audio_hunt_egress_gated() == 1, "metered silent pause sticky-gates DAC")
             session.sensors.musicIO = 1
             session.sensors.silent = 0
@@ -101,15 +101,15 @@ extension GridMixHuntTests {
         quantap_grid_hunt_disarm(hunt)
         let locked = 96_000.0
         let pin = Int(quantapTapIOProcFrames)
-        let scrubNeed = Int(quantap_grid_ioproc_count(locked, Int32(quantapIOProcDialScrub)))
-        #expect(scrubNeed > 0)
+        let pauseNeed = Int(quantap_grid_hunt_locked_pause_close_windows())
+        #expect(pauseNeed > 0)
         quantap_grid_hunt_set_proven_rate(hunt, locked)
         quantap_grid_hunt_open_egress(hunt)
         #expect(quantap_audio_hunt_egress_gated() == 0)
         let startNs: UInt64 = 80_000_000_000
         var seq = quantapArmHuntSettled(hunt, candidateHz: locked, startNs: startNs)
         var sensors = QuantapGridHuntSensors.fixture(measuredHz: locked, packHz: locked, tapHz: locked, silent: 1, absorb: 1, ioprocBudget: 32, ioprocFrames: Int32(pin), ioprocFirstOff: -1)
-        for n in 1...scrubNeed {
+        for n in 1...pauseNeed {
             seq += 1
             sensors.cadenceSeq = seq
             sensors.nowNs = startNs + UInt64(n) * 10_000_000
@@ -123,7 +123,7 @@ extension GridMixHuntTests {
         sensors.ioprocFirstOff = bad.first
         seq += 1
         sensors.cadenceSeq = seq
-        sensors.nowNs = startNs + UInt64(scrubNeed + 1) * 10_000_000
+        sensors.nowNs = startNs + UInt64(pauseNeed + 1) * 10_000_000
         _ = quantap_grid_hunt_on_window(hunt, sensors)
         #expect(quantap_audio_hunt_egress_gated() == 1, "Off keeps gate")
         sensors.ioprocBadCount = 0
@@ -131,7 +131,7 @@ extension GridMixHuntTests {
         sensors.slidingOff = 0
         seq += 1
         sensors.cadenceSeq = seq
-        sensors.nowNs = startNs + UInt64(scrubNeed + 2) * 10_000_000
+        sensors.nowNs = startNs + UInt64(pauseNeed + 2) * 10_000_000
         _ = quantap_grid_hunt_on_window(hunt, sensors)
         #expect(quantap_audio_hunt_egress_gated() == 1, "silent sticky + scrub false-Off must stay gated (no egressOpened)")
         quantap_grid_hunt_open_egress(hunt)

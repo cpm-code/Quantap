@@ -205,7 +205,11 @@ double quantap_volume_scalar_preserving_analog(float analogDb, float rangeLo, fl
 
 double quantap_unit_volume_bump_scalar(
     double slider, double bumpDb, float rangeLo, float rangeHi, float ceilingDb) {
-    if (!(bumpDb > quantap_dac_volume_bump_epsilon_db()) || !std::isfinite(slider)) return slider;
+    if (!(bumpDb > quantap_dac_volume_bump_epsilon_db()) ||
+        !std::isfinite(slider) ||
+        quantap_volume_slider_is_silent(slider, 0) != 0) {
+        return slider;
+    }
     const float lo = std::min(rangeLo, rangeHi);
     const float hi = std::max(rangeLo, rangeHi);
     const float current = quantap_volume_decibels(slider, lo, hi, defaultDecibelResolution());

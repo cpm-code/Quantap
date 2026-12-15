@@ -124,7 +124,7 @@ extension SessionDSPModel {
         }
         guard work.applies != 0, work.changed != 0 else { return }
         applyKnobWork(work, persist: false)
-        session.pushDSPSettingsToCapture()
+        session.postSourceToSinkControlSettingsIfOwned()
         if work.writesPrefsEarly != 0 {
             applyKnobWork(work, persist: true)
         }
@@ -210,7 +210,7 @@ extension SessionDSPModel {
         if plan.enableChanged != 0 {
             applied.isUpsamplingEnabled = session.dsp.isUpsamplingEnabled
             session.adoptClampedDSPSettings(applied, push: false)
-            session.pushDSPSettingsToCapture()
+            session.postSourceToSinkControlSettingsIfOwned()
             if plan.isPreview == 0 {
                 persistDSPKnobPrefs(applied.knobs, includeEnabledAndSolo: false)
                 session.persistPresetMultiplierMode(applied.upsampleMultiplierMode)

@@ -120,7 +120,12 @@ QuantapGridHuntDecision blankDecision(const QuantapGridHunt* h) {
 }
 
 namespace {
-constexpr int kLockGraceScale = 4;
+// 9 cadence windows = 72 read quanta (~768-836 ms across 44.1-192 kHz).
+constexpr int kLockedPauseCloseWindows = 9;
+} // namespace
+
+extern "C" int quantap_grid_hunt_locked_pause_close_windows(void) {
+    return kLockedPauseCloseWindows;
 }
 
 /// Sticky-closes egress on sustained locked pause; softFeed keeps egress open across gapless splices.
@@ -164,11 +169,8 @@ int quantap_grid_hunt_apply_locked_pause_gate(
             hunt->lockedPauseMissWindows += 1;
         }
     }
-    const int scrubNeed = quantap_grid_ioproc_count(
-        candidate, quantapIOProcDialScrub);
-    // Until musicIO reads 1 once after lock, use kLockGraceScale*scrubNeed so re-prepare isn't misread as pause.
-    const int need = hunt->lockedPauseMusicSeen != 0 ? scrubNeed : scrubNeed * kLockGraceScale;
-    if (scrubNeed > 0 && hunt->lockedPauseMissWindows >= need) {
+    const int need = quantap_grid_hunt_locked_pause_close_windows();
+    if (need > 0 && hunt->lockedPauseMissWindows >= need) {
         if (gAudioHuntEgressOpened.load(std::memory_order_relaxed) != 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
                                     "grid-hunt pause-gate close hz=%.0f miss=%d", candidate, hunt->lockedPauseMissWindows);

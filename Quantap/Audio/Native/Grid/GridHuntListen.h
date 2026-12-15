@@ -173,6 +173,9 @@ int quantap_grid_hunt_cut_frames(const QuantapGridHunt* _Nullable hunt);
 void quantap_grid_hunt_credit_clean_ioproc(
     QuantapGridHunt* _Nullable hunt,
     int frames);
+void quantap_grid_hunt_arm_post_lock_restart_grace(
+    QuantapGridHunt* _Nullable hunt,
+    double hz);
 
 int quantap_grid_hunt_apply_pending(const QuantapGridHunt* _Nullable hunt);
 int quantap_grid_hunt_state(const QuantapGridHunt* _Nullable hunt);
@@ -183,6 +186,7 @@ void quantap_audio_locked_format(double* _Nonnull hz, int* _Nonnull bits);
 int quantap_audio_locked_channels(void);
 void quantap_audio_locked_seed(double* _Nonnull hz, int* _Nonnull bits, int* _Nonnull channels);
 int quantap_audio_hunt_egress_gated(void);
+int quantap_grid_hunt_locked_pause_close_windows(void);
 int quantap_grid_hunt_alive_windows(const QuantapGridHunt* _Nullable hunt);
 uint32_t quantap_grid_hunt_tried_mask(const QuantapGridHunt* _Nullable hunt);
 

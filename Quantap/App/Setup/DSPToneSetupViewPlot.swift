@@ -27,10 +27,7 @@ struct DSPToneBandRow: View {
                 .buttonStyle(.plain)
                 .infoHover("Select this band — the sketch dots match these colours")
                 .accessibilityLabel("Select band \(index + 1)")
-                Toggle(isOn: Binding(
-                    get: { band.enabled },
-                    set: { var next = band; next.enabled = $0; onChange(next) }
-                )) {
+                Toggle(isOn: bandBinding(\.enabled)) {
                     EmptyView()
                 }
                 .toggleStyle(.checkbox)
@@ -38,10 +35,7 @@ struct DSPToneBandRow: View {
                 .labelsHidden()
                 .infoHover("Enable this band")
                 .accessibilityLabel("Enable band \(index + 1)")
-                Picker("", selection: Binding(
-                    get: { band.kind },
-                    set: { var next = band; next.kind = $0; onChange(next) }
-                )) {
+                Picker("", selection: bandBinding(\.kind)) {
                     ForEach(DSPToneKind.allCases, id: \.self) { kind in
                         Text(kind.pickerLabel).tag(kind)
                     }
@@ -52,10 +46,7 @@ struct DSPToneBandRow: View {
                 .accessibilityLabel("Band \(index + 1) filter type")
                 TextField(
                     "Hz",
-                    value: Binding(
-                        get: { band.frequency },
-                        set: { var next = band; next.frequency = $0; onChange(next) }
-                    ),
+                    value: bandBinding(\.frequency),
                     format: .number.precision(.fractionLength(0...1))
                 )
                 .textFieldStyle(.roundedBorder)
@@ -105,10 +96,7 @@ struct DSPToneBandRow: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 12, alignment: .leading)
                     Slider(
-                        value: Binding(
-                            get: { band.gainDb },
-                            set: { var next = band; next.gainDb = $0; onChange(next) }
-                        ),
+                        value: bandBinding(\.gainDb),
                         in: DSPToneBand.minGainDb...DSPToneBand.maxGainDb
                     )
                     .controlSize(.mini)
@@ -120,10 +108,7 @@ struct DSPToneBandRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 12, alignment: .leading)
                 Slider(
-                    value: Binding(
-                        get: { band.q },
-                        set: { var next = band; next.q = $0; onChange(next) }
-                    ),
+                    value: bandBinding(\.q),
                     in: DSPToneBand.minQ...DSPToneBand.maxQ
                 )
                 .controlSize(.mini)
@@ -137,10 +122,7 @@ struct DSPToneBandRow: View {
             }
             if selected {
                 if band.kind.usesTopology {
-                    Picker("Design", selection: Binding(
-                        get: { band.topology },
-                        set: { var next = band; next.topology = $0; onChange(next) }
-                    )) {
+                    Picker("Design", selection: bandBinding(\.topology)) {
                         Text(DSPToneTopology.cookbook.pickerLabel).tag(DSPToneTopology.cookbook)
                         Text(DSPToneTopology.analogMatched.pickerLabel).tag(DSPToneTopology.analogMatched)
                     }
@@ -163,6 +145,13 @@ struct DSPToneBandRow: View {
             }
         }
         .opacity(band.enabled ? 1 : 0.45)
+    }
+
+    private func bandBinding<T>(_ keyPath: WritableKeyPath<DSPToneBand, T>) -> Binding<T> {
+        Binding(
+            get: { band[keyPath: keyPath] },
+            set: { var next = band; next[keyPath: keyPath] = $0; onChange(next) }
+        )
     }
 
     private var topologyBadge: String {
@@ -230,6 +219,28 @@ enum PlotLineCanvas {
             open = true
         }
         context.stroke(path, with: .color(color), lineWidth: width)
+    }
+
+    static func strokeImpulseTraces(
+        _ context: inout GraphicsContext,
+        traces: [(samples: [Double], color: Color, lineWidth: CGFloat)],
+        xStart: CGFloat,
+        plotWidth: CGFloat,
+        midY: CGFloat,
+        amplitude: CGFloat
+    ) {
+        for trace in traces {
+            guard !trace.samples.isEmpty, trace.samples.allSatisfy(\.isFinite) else { continue }
+            let maxAbs = max(trace.samples.map { abs($0) }.max() ?? 1, 1e-9)
+            var points: [CGPoint] = []
+            points.reserveCapacity(trace.samples.count)
+            for (i, y) in trace.samples.enumerated() {
+                let x = xStart + CGFloat(i) / CGFloat(max(trace.samples.count - 1, 1)) * plotWidth
+                let py = midY - CGFloat(y / maxAbs) * amplitude
+                points.append(CGPoint(x: x, y: py))
+            }
+            stroke(&context, points: points, color: trace.color, width: trace.lineWidth)
+        }
     }
 }
 

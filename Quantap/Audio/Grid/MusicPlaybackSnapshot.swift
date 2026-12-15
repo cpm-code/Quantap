@@ -102,22 +102,6 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
     }
 }
 
-extension MusicPlaybackSnapshot {
-    static var mockLossless100: MusicPlaybackSnapshot {
-        MusicPlaybackSnapshot(
-            losslessEnabled: true,
-            streamQuality: .lossless,
-            downloadQuality: .lossless,
-            atmos: .off,
-            soundCheck: false,
-            eqEnabled: false,
-            soundVolume: 100,
-            soundEnhancer: false,
-            transitions: false
-        )
-    }
-}
-
 enum MusicAutomationEvent: Equatable, Sendable, CaseIterable {
     case sessionStart
     case mixRateSwitch

@@ -35,9 +35,15 @@ extension StreamSession {
         if dsp.dspUserConfigs.count != decoded.count, plan.isPreview == 0 {
             persistDSPUserConfigs()
         }
+        dsp.dspLoudnessEnabled = defaults.object(forKey: StreamSession.dspLoudnessEnabledKey) as? Bool ?? false
+        let storedRefDb = defaults.object(forKey: StreamSession.dspLoudnessRefDbKey) as? Double ?? -20.0
+        dsp.dspLoudnessRefDb = min(0.0, max(-50.0, storedRefDb))
+        let storedStrength = defaults.object(forKey: StreamSession.dspLoudnessStrengthKey) as? Double ?? 0.50
+        dsp.dspLoudnessStrength = min(1.0, max(0.0, storedStrength))
         volume.unitVolumeCurveToken &+= 1
         analyser.publishDSPDelayVisual()
         volume.syncUnitVolumeDACBump()
+        pushLoudnessToLiveDSP()
     }
 
     private func decideDSPRestore(
@@ -213,7 +219,7 @@ extension StreamSession {
             let live = Int(active.liveMultiplier)
             dsp.upsampleMultiplier = live
             adoptDSPLastStage(multiplier: live)
-            pushDSPSettingsToCapture()
+            postSourceToSinkControlSettingsIfOwned()
             analyser.publishDSPDelayVisual()
         }
         if (duties & quantapDSPMultiplierDutySyncAB) != 0 {

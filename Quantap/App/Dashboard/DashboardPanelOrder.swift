@@ -5,6 +5,7 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
     case dsp
     case abCompare
     case tone
+    case loudness
     case crossfeed
     case interpolator
     case dspOutput
@@ -29,6 +30,7 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
         case .dsp: "DSP"
         case .abCompare: "A|B"
         case .tone: "PEQ"
+        case .loudness: "Equal-Loudness"
         case .crossfeed: "Crossfeed"
         case .interpolator: "Interpolator"
         case .dspOutput: "Output"
@@ -60,26 +62,6 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
         case .tapProbe: "doc.text"
         default: nil
         }
-    }
-
-    static var dspNested: [DashboardPanelID] {
-        // Same order as DSPBlock processPlanar: PEQ, Crossfeed, FIR, then A/B and Output.
-        [.tone, .crossfeed, .interpolator, .abCompare, .dspOutput]
-    }
-
-    static var outputsNested: [DashboardPanelID] {
-        [.remoteRenderers]
-    }
-
-    static var diagnosticsNested: [DashboardPanelID] {
-        [
-            .diagCapture, .diagChrome, .diagBitExact, .diagTrace,
-            .diagLogging, .tapProbe,
-        ]
-    }
-
-    static var analyserNested: [DashboardPanelID] {
-        [.analyserCompare]
     }
 
     static var topLevel: [DashboardPanelID] {

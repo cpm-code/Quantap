@@ -48,7 +48,9 @@ double quantap_hpss_sorted_median(const double* _Nullable sorted, intptr_t count
 int quantap_hpss_history_hops(void);
 int quantap_hpss_median_bins(void);
 
+#if QUANTAP_TEST_HOOKS
 /// Test hook: the next HPSS objects are built with a null primary FFT setup.
 void quantap_hpss_fail_primary_setup_for_test(int fail);
+#endif
 
 QUANTAP_C_BRIDGE_END

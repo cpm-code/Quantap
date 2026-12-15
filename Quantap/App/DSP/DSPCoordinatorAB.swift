@@ -210,36 +210,41 @@ extension StreamSession {
         volume.syncUnitVolumeDACBump()
     }
 
-    func stageSourceToSinkCompareTone(rate: Double? = nil) {
-        guard !isPreview else { return }
+    private func resolvedToneStagingRate(_ rate: Double?) -> Double? {
+        guard !isPreview else { return nil }
         let engine = output.sourceToSinkToneRate()
         let hz = rate ?? LocalDACClock.liveRate(engine.hz, or: dsp.toneSampleRate)
-        guard hz >= StreamFormat.minRate else { return }
+        return hz >= StreamFormat.minRate ? hz : nil
+    }
+
+    private func bypassToneDesign(sampleRate: Double) -> DSPToneDesign {
+        var design = DSPToneDesign.make(curve: .default, sampleRate: sampleRate)
+        design.bypass = true
+        design.kindLabel = "bypass"
+        return design
+    }
+
+    func stageSourceToSinkCompareTone(rate: Double? = nil) {
+        guard let hz = resolvedToneStagingRate(rate) else { return }
         guard dspAB.abArmed, dspAB.dspABPEQSlot != .live else {
             output.stageSourceToSinkCompareTone(nil, rate: hz)
             return
         }
-        if dspAB.dspABPEQSlot == .preset, let id = dspAB.dspABPEQPresetID, let curve = peqConfig(id: id)?.curve {
-            let design = DSPToneDesign.make(curve: curve, sampleRate: hz)
-            design.withToneBlob { blob in
-                self.output.stageSourceToSinkCompareTone(blob, rate: hz)
-            }
+        let design: DSPToneDesign = if dspAB.dspABPEQSlot == .preset,
+                                       let id = dspAB.dspABPEQPresetID,
+                                       let curve = peqConfig(id: id)?.curve {
+            DSPToneDesign.make(curve: curve, sampleRate: hz)
         } else {
-            var design = DSPToneDesign.make(curve: .default, sampleRate: hz)
-            design.bypass = true
-            design.kindLabel = "bypass"
-            design.withToneBlob { blob in
-                self.output.stageSourceToSinkCompareTone(blob, rate: hz)
-            }
+            bypassToneDesign(sampleRate: hz)
+        }
+        design.withToneBlob { blob in
+            self.output.stageSourceToSinkCompareTone(blob, rate: hz)
         }
     }
 
     /// Lane A always runs Live PEQ; System B's PEQ is staged via `stageSourceToSinkCompareTone`.
     func stageSourceToSinkHearingTone(rate: Double? = nil) {
-        guard !isPreview else { return }
-        let engine = output.sourceToSinkToneRate()
-        let hz = rate ?? LocalDACClock.liveRate(engine.hz, or: dsp.toneSampleRate)
-        guard hz >= StreamFormat.minRate else { return }
+        guard let hz = resolvedToneStagingRate(rate) else { return }
         let planned = DSPSourceToSinkHearingTone.plan(
             dspTone: dsp.dspTone,
             soloBand: dsp.toneSoloBandIndex,
@@ -248,11 +253,9 @@ extension StreamSession {
             holdToneBypass: false,
             levelMatchDb: toneBypassLevelMatchDb
         )
-        var design = DSPToneDesign.make(curve: planned.curve, sampleRate: hz)
-        if planned.switchedOff {
-            design.bypass = true
-            design.kindLabel = "bypass"
-        }
+        let design = planned.switchedOff
+            ? bypassToneDesign(sampleRate: hz)
+            : DSPToneDesign.make(curve: planned.curve, sampleRate: hz)
         design.withToneBlob { blob in
             self.output.stageSourceToSinkTone(blob, rate: hz)
         }

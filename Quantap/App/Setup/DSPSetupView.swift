@@ -8,6 +8,11 @@ struct DSPSetupView: View {
     @State var showSaveDSPConfig = false
     @State var dspConfigName = ""
     @State var dspConfigSaveFailed = false
+    @AppStorage("quantap.crossfeedLastPreset") private var lastCrossfeedPreset: Int = 2
+
+    private var resolvedLastCrossfeedPreset: Int32 {
+        (1...3).contains(lastCrossfeedPreset) ? Int32(lastCrossfeedPreset) : 2
+    }
 
     private var dsp: SessionDSPModel {
         envDSP ?? session.dsp
@@ -36,6 +41,8 @@ struct DSPSetupView: View {
                     Divider()
                 }
                 DSPToneSetupView(session: session)
+                Divider()
+                loudnessSection
                 Divider()
                 crossfeedSection
                 Divider()
@@ -95,23 +102,6 @@ struct DSPSetupView: View {
 
     var abToggle: some View {
         HStack(alignment: .center, spacing: 8) {
-            if session.dspAB.abArmed {
-                Picker("", selection: Binding(
-                    get: { session.dspAB.abMode },
-                    set: { session.setDSPABMode($0) }
-                )) {
-                    ForEach(DSPABMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: 112)
-                .labelsHidden()
-            } else {
-                Spacer(minLength: 0)
-                    .frame(width: 112)
-            }
             DashboardHeaderSwitch(
                 isOn: Binding(
                     get: { session.dspAB.dspABGateOn },
@@ -131,6 +121,24 @@ struct DSPSetupView: View {
         }
     }
 
+    @ViewBuilder
+    var abModeToolbar: some View {
+        if session.dspAB.abArmed {
+            Picker("", selection: Binding(
+                get: { session.dspAB.abMode },
+                set: { session.setDSPABMode($0) }
+            )) {
+                ForEach(DSPABMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .frame(width: 112)
+            .labelsHidden()
+        }
+    }
+
     func abSection(state: DSPSectionBody) -> some View {
         DashboardNestedSection.panel(
             .abCompare,
@@ -139,7 +147,7 @@ struct DSPSetupView: View {
             spacing: 12,
             defaultExpanded: false,
             accessory: { abToggle },
-            toolbar: { EmptyView() }
+            toolbar: { abModeToolbar }
         ) {
             if let notice = state.notice {
                 DashboardSectionNoticeView(notice: notice.chrome(for: .abCompare))
@@ -195,6 +203,156 @@ struct DSPSetupView: View {
         }
     }
 
+    var loudnessToggle: some View {
+        DashboardHeaderSwitch(
+            isOn: .mainActor(
+                get: { dsp.dspLoudnessEnabled },
+                set: { session.setDSPLoudness(enabled: $0) }
+            ),
+            help: "Low-volume Fletcher–Munson compensation (ISO 226:2023). Gently restores bass and upper treble as you turn volume down below your reference level, with peak-safe negative headroom.",
+            title: "ISO 226 Equal-Loudness"
+        )
+        .disabled(!dsp.isUpsamplingEnabled)
+    }
+
+    var loudnessHeaderSummary: some View {
+        LoudnessStatusText(session: session, font: .caption)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    static func loudnessStatusLine(session: StreamSession) -> String {
+        let dsp = session.dsp
+        if !dsp.isUpsamplingEnabled {
+            return "Off (DSP off)"
+        }
+        if !dsp.dspLoudnessEnabled {
+            return "Off"
+        }
+        if dsp.dspLoudnessStrength <= 0 {
+            return "Strength 0% — flat (0.0 dB)"
+        }
+        let rate = max(session.resolvedTapHz, StreamFormat.cdRate)
+        var design = QuantapLoudnessDesign()
+        quantap_loudness_design(session.currentLoudnessCode(), rate, &design)
+        if design.active == 0 {
+            return "At or above reference — flat (0.0 dB)"
+        }
+        return String(
+            format: "−%.1f dB below ref · +%.1f dB bass · +%.1f dB treble (%.1f dB headroom)",
+            design.attenDb,
+            design.bassBoostDb,
+            design.trebleBoostDb,
+            design.headroomDb
+        )
+    }
+
+    var loudnessSection: some View {
+        DashboardNestedSection.panel(
+            .loudness,
+            systemImage: DashboardSymbol.loudness,
+            spacing: 8,
+            defaultExpanded: false,
+            accessory: { loudnessToggle },
+            toolbar: { loudnessHeaderSummary }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                if dsp.dspLoudnessEnabled {
+                    HStack(spacing: 8) {
+                        Text("Reference")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 64, alignment: .leading)
+                        Slider(
+                            value: .mainActor(
+                                get: { dsp.dspLoudnessRefDb },
+                                set: { session.setDSPLoudness(refDb: $0) }
+                            ),
+                            in: -50...0,
+                            step: 0.5
+                        )
+                        .controlSize(.small)
+                        Text(String(format: "%.1f dB", dsp.dspLoudnessRefDb))
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 56, alignment: .trailing)
+                        Button("Use current") {
+                            let currentDb = Double(session.volume.analogVolumeDecibels())
+                            let snappedDb = (currentDb * 2.0).rounded() / 2.0
+                            session.setDSPLoudness(refDb: snappedDb)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    HStack(spacing: 8) {
+                        Text("Strength")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 64, alignment: .leading)
+                        Slider(
+                            value: .mainActor(
+                                get: { dsp.dspLoudnessStrength },
+                                set: { session.setDSPLoudness(strength: $0) }
+                            ),
+                            in: 0...1,
+                            step: 0.05
+                        )
+                        .controlSize(.small)
+                        Text("\(Int((dsp.dspLoudnessStrength * 100).rounded()))%")
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 56, alignment: .trailing)
+                    }
+                    LoudnessStatusText(session: session, font: .caption2.monospacedDigit())
+                } else {
+                    Text(dsp.isUpsamplingEnabled
+                        ? "ISO 226:2023 low-volume Fletcher–Munson compensation is off."
+                        : "Turn DSP on to enable ISO 226 Equal-Loudness.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!dsp.isUpsamplingEnabled)
+        }
+    }
+
+    func crossfeedToggle(preset: Int32, bassCentre: Bool) -> some View {
+        DashboardHeaderSwitch(
+            isOn: .mainActor(
+                get: { preset != 0 },
+                set: { on in
+                    if on {
+                        session.setDSPCrossfeed(preset: resolvedLastCrossfeedPreset, bassCentre: bassCentre)
+                    } else {
+                        if preset != 0 {
+                            lastCrossfeedPreset = Int(preset)
+                        }
+                        session.setDSPCrossfeed(preset: 0, bassCentre: bassCentre)
+                    }
+                }
+            ),
+            help: "Headphones only. Feeds a delayed, low-passed share of each side into the other so the stereo image sits in front of you. Mono content passes unchanged. Saved per output.",
+            title: "Crossfeed"
+        )
+        .disabled(!dsp.isUpsamplingEnabled)
+    }
+
+    func crossfeedHeaderSummary(preset: Int32, bassCentre: Bool) -> some View {
+        let label = DSPCrossfeedCode.presets.first { $0.code == preset }?.label ?? "Off"
+        let text: String = if !dsp.isUpsamplingEnabled {
+            "Off (DSP off)"
+        } else if preset == 0 {
+            "Off"
+        } else if bassCentre {
+            "\(label) · Bass centre"
+        } else {
+            label
+        }
+        return Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
     var crossfeedSection: some View {
         let code = dsp.dspCrossfeed
         let preset = DSPCrossfeedCode.preset(code)
@@ -203,17 +361,25 @@ struct DSPSetupView: View {
             .crossfeed,
             systemImage: DashboardSymbol.crossfeed,
             spacing: 8,
-            defaultExpanded: false
+            defaultExpanded: false,
+            accessory: { crossfeedToggle(preset: preset, bassCentre: bassCentre) },
+            toolbar: { crossfeedHeaderSummary(preset: preset, bassCentre: bassCentre) }
         ) {
             Group {
                 Picker("", selection: .mainActor(
-                    get: { preset },
-                    set: { session.setDSPCrossfeed(preset: $0, bassCentre: bassCentre) }
+                    get: { preset != 0 ? preset : resolvedLastCrossfeedPreset },
+                    set: {
+                        lastCrossfeedPreset = Int($0)
+                        session.setDSPCrossfeed(preset: $0, bassCentre: bassCentre)
+                    }
                 )) {
-                    ForEach(DSPCrossfeedCode.presets, id: \.code) { Text($0.label).tag($0.code) }
+                    ForEach(DSPCrossfeedCode.presets.filter { $0.code != 0 }, id: \.code) {
+                        Text($0.label).tag($0.code)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .disabled(preset == 0)
                 .infoHover(
                     "Headphones only. Feeds a delayed, low-passed share of each side into the other so the stereo "
                         + "image sits in front of you. Mono content passes unchanged. Saved per output.",
@@ -288,9 +454,9 @@ struct DashboardHeaderSwitch: View {
     let title: String
 
     var body: some View {
-        Toggle(isOn: Binding(
+        Toggle(isOn: .snapped(
             get: { isOn },
-            set: { newValue in DashboardLayout.snap { isOn = newValue } }
+            set: { isOn = $0 }
         )) {
             EmptyView()
         }
@@ -336,5 +502,16 @@ extension View {
         } message: {
             Text(message)
         }
+    }
+}
+
+private struct LoudnessStatusText: View {
+    var session: StreamSession
+    var font: Font
+
+    var body: some View {
+        Text(DSPSetupView.loudnessStatusLine(session: session))
+            .font(font)
+            .foregroundStyle(.secondary)
     }
 }

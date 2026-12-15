@@ -163,15 +163,6 @@ enum LocalDACStopPolicy {
     }
 }
 
-enum GridMixHuntSkipReason: String, Equatable, Sendable, CaseIterable {
-    case silent
-    case dark
-    case wrongHz
-    case hogPark
-    case gridOff
-    case musicIdle
-}
-
 enum GridHuntOrderPreset: String, CaseIterable, Equatable, Sendable {
     case production
     case hiResFirst

@@ -101,7 +101,9 @@ final class SessionMusicController {
         } else {
             http.didlTitle = title
         }
-        musicTrackTitle = title
+        if musicTrackTitle != title {
+            musicTrackTitle = title
+        }
     }
 
     func flushPendingTrackChrome(http: PCMHTTPServer, onInvalidateLog: () -> Void) {
@@ -164,7 +166,10 @@ final class SessionMusicController {
         let trackKey = info.trackKey
         let persistentChanged = info.persistentID.map { !$0.isEmpty && track != nil && $0 != track?.persistentID } ?? false
         let newTrack = (trackKey != nil && trackKey != lastTrackKey) || persistentChanged
-        track = NowPlayingTrack.updating(from: info, previous: newTrack ? nil : track)
+        let nextTrack = NowPlayingTrack.updating(from: info, previous: newTrack ? nil : track)
+        if track != nextTrack {
+            track = nextTrack
+        }
         let fileHz = TrackRateRace.musicFileSeedHz(track: track)
         let hasFile = fileHz != nil
         let identity = TrackRateIdentity.make(persistentID: info.persistentID, trackKey: trackKey)

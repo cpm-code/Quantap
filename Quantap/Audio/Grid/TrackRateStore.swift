@@ -115,7 +115,9 @@ enum MusicVolumeForceScript {
     struct Result: Equatable, Sendable { var outcome: MusicVolumeForce.Outcome; var volume: Int?; var didWrite: Bool }
     static func forceAndConfirm(automation: MusicAutomationAccess) -> Result {
         var outcome = Int32(quantapMusicVolumeOutcomeScriptFailed), volume: Int32 = -1, didWrite: Int32 = 0
-        quantap_music_automation_force_volume(automation.code, Int32(MusicVolumeForce.targetVolume), &outcome, &volume, &didWrite)
+        quantap_music_automation_force_volume(
+            automation.code, Int32(MusicVolumeForce.targetVolume), &outcome, &volume, &didWrite, nil, nil
+        )
         return Result(outcome: map(outcome), volume: volume >= 0 ? Int(volume) : nil, didWrite: didWrite != 0)
     }
 
@@ -194,7 +196,7 @@ extension MusicPlaybackSnapshot {
             soundCheck: bool("optimizeSongVolume"),
             eqEnabled: nil,
             soundVolume: nil,
-            soundEnhancer: bool("soundEnhancerEnabled"),
+            soundEnhancer: bool("soundEnhancerEnabled") ?? (dict.isEmpty ? nil : false),
             transitions: bool("TransitionsEnabled") ?? bool("crossfadeEnabled") ?? bool("crossFadeEnabled")
         )
     }

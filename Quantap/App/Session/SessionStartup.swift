@@ -261,6 +261,9 @@ extension StreamSession {
     static let srcClearOutWindowsKey = IOProcAllowance.defaultsKey
     static let dspOutputBitsKey = "dspOutputBits"
     static let dspLimitCeilingDbKey = "dspLimitCeilingDb"
+    static let dspLoudnessEnabledKey = "dspLoudnessEnabled"
+    static let dspLoudnessRefDbKey = "dspLoudnessRefDb"
+    static let dspLoudnessStrengthKey = "dspLoudnessStrength"
     static let dacPhysicalBitsKey = "dacPhysicalBits"
     static let httpStreamBodyKey = "httpStreamBody"
     static let httpWAVUnknownLengthKey = "httpWavUnknownLength"

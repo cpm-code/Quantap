@@ -2,15 +2,13 @@
 
 #include <stdint.h>
 
+#include "AudioDeadlinePolicy.h"
 #include "QuantapCBridge.h"
 
 QUANTAP_C_BRIDGE_BEGIN
 
 const char* quantap_dsp_endpoint_reconcile_log_line(int32_t logKind);
 const char* quantap_pipe_mode_exec_source_volume_gate_label(void);
-
-int32_t quantap_always24_log_format(int32_t on, int32_t dspOn, char* buf, int32_t cap);
-int32_t quantap_always32_log_format(int32_t on, int32_t dspOn, char* buf, int32_t cap);
 
 int32_t quantap_dsp_multiplier_log_format(
     int32_t logKind,

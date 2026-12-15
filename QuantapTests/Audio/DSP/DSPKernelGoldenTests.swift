@@ -256,7 +256,7 @@ struct DSPKernelGoldenTests {
         for mode in DSPLive.allowedMultipliers {
             #expect(DSPMultiplierMode.clamped(mode) == DSPMultiplierMode.clamped(mode))
         }
-        #expect(DSPMultiplierMode.clamped(1) == .auto)
+        #expect(DSPMultiplierMode.clamped(1) == .times1)
         #expect(DSPMultiplierMode.clamped(3) == .auto)
         #expect(DSPMultiplierMode.clamped(32) == .auto)
         #expect(DSPMultiplierMode.clamped(-1) == .auto)
@@ -309,7 +309,7 @@ struct DSPKernelGoldenTests {
 
         let clamped = DSPPersistedKnobs.restored(
             isUpsamplingEnabled: true,
-            upsampleMultiplierMode: 1,
+            upsampleMultiplierMode: 3,
             upsampleFilterLength: 2_000_000,
             dspPhaseRaw: "not-a-kernel",
             dspPassbandRaw: "nope",

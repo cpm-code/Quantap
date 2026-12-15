@@ -70,17 +70,17 @@ bool widenTapIntegerABLToPlanarFloatNeon(
             const auto* l16 = reinterpret_cast<const int16_t*>(left);
             const auto* r16 = reinterpret_cast<const int16_t*>(right);
             for (; i + 4 <= frames; i += 4) {
-                const int32x4_t wl = vshlq_n_s32(vmovl_s16(vld1_s16(l16 + i)), 16);
-                const int32x4_t wr = vshlq_n_s32(vmovl_s16(vld1_s16(r16 + i)), 16);
-                vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 31));
-                vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 31));
+                const int32x4_t wl = vmovl_s16(vld1_s16(l16 + i));
+                const int32x4_t wr = vmovl_s16(vld1_s16(r16 + i));
+                vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 15));
+                vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 15));
             }
         } else if (container == 3) {
             for (; i + 4 <= frames; i += 4) {
-                const int32x4_t wl = vshlq_n_s32(loadPlanarInt24x4(left + i * 3), 8);
-                const int32x4_t wr = vshlq_n_s32(loadPlanarInt24x4(right + i * 3), 8);
-                vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 31));
-                vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 31));
+                const int32x4_t wl = loadPlanarInt24x4(left + i * 3);
+                const int32x4_t wr = loadPlanarInt24x4(right + i * 3);
+                vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 23));
+                vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 23));
             }
         } else if (container >= 4) {
             const auto* l32 = reinterpret_cast<const int32_t*>(left);
@@ -111,16 +111,16 @@ bool widenTapIntegerABLToPlanarFloatNeon(
         const auto* s16 = reinterpret_cast<const int16_t*>(src);
         for (; i + 8 <= frames; i += 8) {
             const int16x8x2_t z = vld2q_s16(s16 + i * 2);
-            vst1q_f32(dstL + i, vcvtq_n_f32_s32(vshlq_n_s32(vmovl_s16(vget_low_s16(z.val[0])), 16), 31));
-            vst1q_f32(dstL + i + 4, vcvtq_n_f32_s32(vshlq_n_s32(vmovl_s16(vget_high_s16(z.val[0])), 16), 31));
-            vst1q_f32(dstR + i, vcvtq_n_f32_s32(vshlq_n_s32(vmovl_s16(vget_low_s16(z.val[1])), 16), 31));
-            vst1q_f32(dstR + i + 4, vcvtq_n_f32_s32(vshlq_n_s32(vmovl_s16(vget_high_s16(z.val[1])), 16), 31));
+            vst1q_f32(dstL + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(z.val[0])), 15));
+            vst1q_f32(dstL + i + 4, vcvtq_n_f32_s32(vmovl_s16(vget_high_s16(z.val[0])), 15));
+            vst1q_f32(dstR + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(z.val[1])), 15));
+            vst1q_f32(dstR + i + 4, vcvtq_n_f32_s32(vmovl_s16(vget_high_s16(z.val[1])), 15));
         }
     } else if (channels == 2 && container == 3) {
         for (; i + 4 <= frames; i += 4) {
             const QuantapStereoInt24x4 z = loadStereoInt24x4(src + i * 6);
-            vst1q_f32(dstL + i, vcvtq_n_f32_s32(vshlq_n_s32(z.left, 8), 31));
-            vst1q_f32(dstR + i, vcvtq_n_f32_s32(vshlq_n_s32(z.right, 8), 31));
+            vst1q_f32(dstL + i, vcvtq_n_f32_s32(z.left, 23));
+            vst1q_f32(dstR + i, vcvtq_n_f32_s32(z.right, 23));
         }
     } else if (channels == 2 && container == 4) {
         const auto* s32 = reinterpret_cast<const int32_t*>(src);

@@ -58,10 +58,6 @@ enum MusicCardArtChrome {
             case .topLeading: .topLeading
             }
         }
-
-        var centersInBody: Bool {
-            self == .center
-        }
     }
 
     enum ContentMode: String, Equatable, Sendable, CaseIterable {
@@ -75,14 +71,6 @@ enum MusicCardArtChrome {
         contentMode == .fill
     }
 
-    static var usesAspectFit: Bool {
-        contentMode == .fit
-    }
-
-    static var forbidsHardCrop: Bool {
-        contentMode != .fill
-    }
-
     static func size(imageSize: CGSize, maxSide: CGFloat = Self.maxSide) -> CGSize {
         guard maxSide > 0 else { return .zero }
         let width = imageSize.width
@@ -92,12 +80,6 @@ enum MusicCardArtChrome {
         }
         let scale = min(maxSide / width, maxSide / height)
         return CGSize(width: width * scale, height: height * scale)
-    }
-
-    static func fitsWithinMax(imageSize: CGSize, maxSide: CGFloat = Self.maxSide) -> Bool {
-        let fitted = size(imageSize: imageSize, maxSide: maxSide)
-        guard maxSide > 0 else { return fitted == .zero }
-        return fitted.width <= maxSide + 0.001 && fitted.height <= maxSide + 0.001
     }
 
     static func showsDetailColumn(rowsEmpty: Bool, hasAccessory: Bool) -> Bool {
@@ -132,14 +114,6 @@ enum MusicCardArtChrome {
     static func hugSize(forProposedHeight proposed: CGFloat?) -> CGSize {
         let height = cardHeight(forProposed: proposed)
         return CGSize(width: hugWidth(forCardHeight: height), height: height)
-    }
-
-    static func artSmallerThanBodySlot(artSize: CGSize, bodySide: CGFloat = bodySlotSide) -> Bool {
-        guard bodySide > 0 else { return false }
-        let w = artSize.width
-        let h = artSize.height
-        guard w.isFinite, h.isFinite, w >= 0, h >= 0 else { return false }
-        return w + 0.001 < bodySide || h + 0.001 < bodySide
     }
 }
 

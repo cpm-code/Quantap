@@ -254,7 +254,8 @@ extension DomainTypingTests {
             #expect(DSPRemoteRendererMenuSelection.parse(mode.menuTag) == .mode(mode), "\(mode.menuTag)")
             #expect(DSPRemoteRendererMenuSelection.mode(mode).tag == mode.menuTag)
         }
-        #expect(DSPRemoteRendererMenuSelection.parse("1") == .mode(.auto))
+        #expect(DSPRemoteRendererMenuSelection.parse("1") == .mode(.times1))
+        #expect(DSPRemoteRendererMenuSelection.parse("3") == .mode(.auto))
         #expect(DSPRemoteRendererMenuSelection.parse("32") == .mode(.auto))
         #expect(DSPRemoteRendererMenuSelection.parse("-1") == .mode(.auto))
         #expect(DSPRemoteRendererMenuSelection.parse("nope") == nil)

@@ -221,4 +221,27 @@ struct TapGridPackTests {
         #expect(quantap_rt_log_get_pack_trace() != 0)
         #expect(quantap_rt_log_get_pcm_trace() != 0)
     }
+
+    @Test func tapProbeFileSinkRotatesMidSession() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quantap-sink-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let logURL = dir.appendingPathComponent("tap-probe.log")
+        let backupURL = dir.appendingPathComponent("tap-probe.log.1")
+        var sink = TapProbeFileSink(url: logURL, maxBytes: 256)
+        defer { sink.close() }
+
+        let line = Data(repeating: UInt8(ascii: "x"), count: 100)
+        for _ in 0..<4 {
+            sink.append(line)
+        }
+        sink.close()
+
+        let activeSize = (try? FileManager.default.attributesOfItem(atPath: logURL.path)[.size] as? UInt64) ?? 0
+        let backupSize = (try? FileManager.default.attributesOfItem(atPath: backupURL.path)[.size] as? UInt64) ?? 0
+        #expect(backupSize > 256)
+        #expect(activeSize > 0 && activeSize <= 256)
+    }
 }

@@ -356,15 +356,9 @@ void lerpBins(const float* older, const float* newer, int count, float weight, f
         const uint32x4_t bad = vorrq_u32(
             vceqq_u32(vandq_u32(vreinterpretq_u32_f32(va), expMask), expMask),
             vceqq_u32(vandq_u32(vreinterpretq_u32_f32(vb), expMask), expMask));
-        if (vmaxvq_u32(bad) == 0) {
-            vst1q_f32(out + k, vaddq_f32(va, vmulq_f32(vsubq_f32(vb, va), vw)));
-        } else {
-            for (int j = 0; j < 4; ++j) {
-                const float a = older[k + j];
-                const float b = newer[k + j];
-                out[k + j] = (std::isfinite(a) && std::isfinite(b)) ? (a + (b - a) * w) : (w < 0.5f ? a : b);
-            }
-        }
+        const float32x4_t interp = vaddq_f32(va, vmulq_f32(vsubq_f32(vb, va), vw));
+        const float32x4_t fallback = w < 0.5f ? va : vb;
+        vst1q_f32(out + k, vbslq_f32(bad, fallback, interp));
     }
     for (; k < count; ++k) {
         const float a = older[k];

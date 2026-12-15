@@ -161,6 +161,7 @@ void* runMain(void* arg) {
             quantap_dsp_block_set_container(b, transportBpf >= 8 ? 32 : 24);
             quantap_dsp_block_set_solo(b, run->solo.load(std::memory_order_acquire));
             quantap_dsp_block_set_crossfeed(b, run->crossfeed.load(std::memory_order_acquire));
+            quantap_dsp_block_set_loudness(b, run->loudness.load(std::memory_order_acquire));
             quantap_dsp_block_set_dither(b, run->dither.load(std::memory_order_acquire));
         }
         LockFreePCMRingBuffer* ingressRing =
@@ -210,7 +211,8 @@ void* runMain(void* arg) {
         const int toneABBypass = run->toneAB.load(std::memory_order_acquire);
         const uint32_t chromeMask = run->chromeMask.load(std::memory_order_acquire);
         const int chromeOn = chromeMask != 0 ? 1 : 0;
-        const int hearingHold = run->abHold.load(std::memory_order_acquire) != 0;
+        const int abHoldSnap = run->abHold.load(std::memory_order_acquire) != 0 ? 1 : 0;
+        const int hearingHold = abHoldSnap != 0;
         const int leavingHold = run->lane == 2;
         const int meterTap = quantap_dsp_run_meter_tap_wanted(
             chromeOn, hearingHold, leavingHold);
@@ -271,11 +273,11 @@ void* runMain(void* arg) {
                 quantap_dsp_block_set_solo(cmp, run->solo.load(std::memory_order_acquire));
                 const int cmpXfeed = run->compareCrossfeed.load(std::memory_order_acquire);
                 quantap_dsp_block_set_crossfeed(cmp, cmpXfeed >= 0 ? cmpXfeed : run->crossfeed.load(std::memory_order_acquire));
+                quantap_dsp_block_set_loudness(cmp, run->loudness.load(std::memory_order_acquire));
                 quantap_dsp_block_set_dither(cmp, run->dither.load(std::memory_order_acquire));
                 float cL = 0, cR = 0;
-                uint8_t* const cmpPackDst = (hearingHold || leavingHold) ? comparePacked : nullptr;
                 quantap_dsp_block_process_words(
-                    cmp, words, cmpPackDst, nullptr,
+                    cmp, words, nullptr, nullptr,
                     run->compareBypass.load(std::memory_order_acquire),
                     nullptr, &cL, &cR);
                 padAOut = run->comparePadA.load(std::memory_order_acquire);
@@ -298,11 +300,20 @@ void* runMain(void* arg) {
                     effBR = scratch.bR;
                 }
                 run->compareFrames += (uint64_t)cmp->blockFrames;
+                const double gainB = run->compareGainB.load(std::memory_order_acquire);
                 if (quantap_dsp_run_compare_chrome_due(
                         run->compareChromeOn.load(std::memory_order_acquire),
                         (chromeMask & (uint32_t)quantapDSPChromeMaskCompare) != 0 ? 1 : 0) != 0) {
-                    const double gainB = run->compareGainB.load(std::memory_order_acquire);
                     dspRunPublishCompareChromeRT(run, cmp, effBL, effBR, gainB);
+                }
+                if (hearingHold || leavingHold) {
+                    if (gainB == 1.0) {
+                        dspBlockPackPlanar(cmp, effBL, effBR, comparePacked, &cL, &cR);
+                    } else {
+                        vDSP_vsmulD(effBL, 1, &gainB, scratch.mixL, 1, (vDSP_Length)frames);
+                        vDSP_vsmulD(effBR, 1, &gainB, scratch.mixR, 1, (vDSP_Length)frames);
+                        dspBlockPackPlanar(cmp, scratch.mixL, scratch.mixR, comparePacked, &cL, &cR);
+                    }
                 }
                 if (quantap_dsp_lane_compare_ready(
                         1,
@@ -349,13 +360,13 @@ void* runMain(void* arg) {
                 quantap_dsp_pack_hold(holdSrc, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
             }
             holdPtr = holdPacked;
-            if (run->abHold.load(std::memory_order_acquire)) {
+            if (abHoldSnap != 0) {
                 pL = hL;
                 pR = hR;
             }
         }
         int want = quantap_dsp_lane_want(
-            run->abHold.load(std::memory_order_acquire),
+            abHoldSnap,
             comparePtr != nullptr ? 1 : 0);
         int fadeFrames = quantap_dsp_lane_fade_frames(b->sampleRate * b->multiplier, frames);
         int lane = quantapDSPLaneLive;
@@ -475,7 +486,7 @@ void* runMain(void* arg) {
             run->diagBlocks.fetch_add(1, std::memory_order_relaxed);
             run->diagEgressBytes.fetch_add((uint64_t)written, std::memory_order_relaxed);
         }
-        const int holdHeard = run->abHold.load(std::memory_order_acquire) != 0 && wantHold != 0;
+        const int holdHeard = abHoldSnap != 0 && wantHold != 0;
         if (holdHeard) {
             quantap_dsp_run_enqueue_meter_windows_interleaved(
                 run, holdSrc, b->blockFrames, b->sampleRate);
@@ -560,16 +571,9 @@ int quantap_dsp_run_take_chrome(
 
 int quantap_dsp_run_peek_chrome(QuantapDSPRun* run, QuantapDSPChrome* chrome) {
     if (run == nullptr || chrome == nullptr) return 0;
-    const uint32_t r = run->chromeRead.load(std::memory_order_relaxed);
-    const uint32_t w = run->chromeWrite.load(std::memory_order_acquire);
-    if (r == w) return 0;
-    *chrome = run->slots[r % (uint32_t)QuantapDSPRun::kChromeSlots].view;
-    return 1;
+    return dspChromeSlotPeek(run->chromeRead, run->chromeWrite, run->slots, chrome);
 }
 
 void quantap_dsp_run_pop_chrome(QuantapDSPRun* run) {
-    if (run == nullptr) return;
-    const uint32_t r = run->chromeRead.load(std::memory_order_relaxed);
-    const uint32_t w = run->chromeWrite.load(std::memory_order_acquire);
-    if (r != w) run->chromeRead.store(r + 1, std::memory_order_release);
+    if (run != nullptr) dspChromeSlotPop(run->chromeRead, run->chromeWrite);
 }

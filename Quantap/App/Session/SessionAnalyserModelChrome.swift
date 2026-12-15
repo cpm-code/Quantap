@@ -145,23 +145,25 @@ extension SessionAnalyserModel {
 
     /// Reads lock-free/cached snapshots only; never call `AudioObjectGet`/`Set` here because they contend with the HAL IOProc workloop lock.
     func refreshSessionChrome(anyWindowVisible: Bool? = nil) {
+        let windowVisible = anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible()
         let dacChrome = session.output.currentSourceToSinkDACChrome()
         applySourceToSinkOpeningChrome(dacChrome: dacChrome, syncMenuBar: false)
-        MenuBarStatusController.shared.sync(chrome: session.captureChrome)
+        let capChrome = session.captureChromeSnapshot(musicIO: dacChrome.musicIO != 0)
+        MenuBarStatusController.shared.sync(chrome: capChrome)
         guard LiveScroll.allowsPaint,
               !NSApp.isHidden,
-              anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible() else { return }
+              windowVisible else { return }
         session.music.flushHeldPlayerInfo()
         // Update cached physical rate before the HAL-busy guard so the DAC card stays current during clock writes.
         if dacChrome.physicalHz >= StreamFormat.minRate {
             session.setIfChanged(\.devices.dacPhysicalSampleRate, dacChrome.physicalHz)
         }
-        let sourceChrome = session.paintSourceToSinkSourceChrome()
+        let sourceChrome = session.paintSourceToSinkSourceChrome(anyWindowVisible: windowVisible)
         // A failed bind can be followed by Source→Sink going live; drop the stale failure text then.
         if dacChrome.live != 0, session.captureModel.status.hasPrefix(SessionOutputController.localDACFailedPrefix) {
             session.setIfChanged(\.captureModel.status, session.output.sourceToSinkLiveStatus)
         }
-        guard !session.output.sourceToSinkHALBusy, !session.metersBusy else { return }
+        guard dacChrome.halBusy == 0, !session.metersBusy else { return }
         session.devices.refreshDACCardStatus()
         if let until = session.captureModel.mixHopWatchBadgeSuppressUntil, Date() >= until {
             session.captureModel.mixHopWatchBadgeSuppressUntil = nil
@@ -277,7 +279,7 @@ extension SessionAnalyserModel {
             SessionChromeCadence.rounded(snap.seconds * 1_000 + halMs, places: 0)
         }
         session.setIfChanged(\.telemetry.pipelineLatencyMs, latencyMs)
-        session.refreshSignalPathChrome()
+        session.refreshSignalPathChrome(dacChrome: dacChrome)
     }
 
     func dspDelayPaintMultiplier(live: Int? = nil) -> Int {
@@ -409,36 +411,32 @@ extension SessionAnalyserModel {
             : (session.inputFormat?.sampleRate ?? StreamFormat.cdRate)
     }
 
+    private func roundedDSPDelayMetrics(
+        visual: DSPSincKernel.DelayVisual,
+        rate: Double,
+        multiplier: Int,
+        tapFrames: Int
+    ) -> (peak: Double, fill: Double, delay: Double, remaining: Double) {
+        let L = max(multiplier, 1)
+        return (
+            SessionChromeCadence.rounded(visual.peakFraction, places: 3),
+            SessionChromeCadence.rounded(visual.fillFraction(tapFrames: tapFrames, multiplier: L), places: 2),
+            SessionChromeCadence.rounded(visual.delaySeconds(inputRate: rate, multiplier: L), places: 3),
+            SessionChromeCadence.rounded(visual.remainingSeconds(tapFrames: tapFrames, multiplier: L, inputRate: rate), places: 2)
+        )
+    }
+
     func publishDSPDelayVisualFields(
         visual: DSPSincKernel.DelayVisual,
         rate: Double,
         multiplier: Int,
         tapFrames: Int
     ) {
-        let L = max(multiplier, 1)
-        session.setIfChanged(\.telemetry.dspPeakFraction, SessionChromeCadence.rounded(visual.peakFraction, places: 3))
-        publishDSPDelayVisualFillFields(visual: visual, rate: rate, multiplier: L, tapFrames: tapFrames)
-    }
-
-    func publishDSPDelayVisualFillFields(
-        visual: DSPSincKernel.DelayVisual,
-        rate: Double,
-        multiplier: Int,
-        tapFrames: Int
-    ) {
-        let L = max(multiplier, 1)
-        session.setIfChanged(\.telemetry.dspKernelFill, SessionChromeCadence.rounded(visual.fillFraction(
-            tapFrames: tapFrames,
-            multiplier: L
-        ), places: 2))
-        session.setIfChanged(\.telemetry.dspDelaySeconds, SessionChromeCadence.rounded(
-            visual.delaySeconds(inputRate: rate, multiplier: L), places: 3
-        ))
-        session.setIfChanged(\.telemetry.dspDelayRemainingSeconds, SessionChromeCadence.rounded(visual.remainingSeconds(
-            tapFrames: tapFrames,
-            multiplier: L,
-            inputRate: rate
-        ), places: 2))
+        let m = roundedDSPDelayMetrics(visual: visual, rate: rate, multiplier: multiplier, tapFrames: tapFrames)
+        session.setIfChanged(\.telemetry.dspPeakFraction, m.peak)
+        session.setIfChanged(\.telemetry.dspKernelFill, m.fill)
+        session.setIfChanged(\.telemetry.dspDelaySeconds, m.delay)
+        session.setIfChanged(\.telemetry.dspDelayRemainingSeconds, m.remaining)
     }
 
     func clearDSPCompareDelayVisual() {
@@ -463,21 +461,11 @@ extension SessionAnalyserModel {
         multiplier: Int,
         tapFrames: Int
     ) {
-        let L = max(multiplier, 1)
-        let visual = spec.visual
-        session.setIfChanged(\.telemetry.dspComparePeakFraction, SessionChromeCadence.rounded(visual.peakFraction, places: 3))
-        session.setIfChanged(\.telemetry.dspCompareKernelFill, SessionChromeCadence.rounded(visual.fillFraction(
-            tapFrames: tapFrames,
-            multiplier: L
-        ), places: 2))
-        session.setIfChanged(\.telemetry.dspCompareDelaySeconds, SessionChromeCadence.rounded(
-            visual.delaySeconds(inputRate: rate, multiplier: L), places: 3
-        ))
-        session.setIfChanged(\.telemetry.dspCompareRemainingSeconds, SessionChromeCadence.rounded(visual.remainingSeconds(
-            tapFrames: tapFrames,
-            multiplier: L,
-            inputRate: rate
-        ), places: 2))
+        let m = roundedDSPDelayMetrics(visual: spec.visual, rate: rate, multiplier: multiplier, tapFrames: tapFrames)
+        session.setIfChanged(\.telemetry.dspComparePeakFraction, m.peak)
+        session.setIfChanged(\.telemetry.dspCompareKernelFill, m.fill)
+        session.setIfChanged(\.telemetry.dspCompareDelaySeconds, m.delay)
+        session.setIfChanged(\.telemetry.dspCompareRemainingSeconds, m.remaining)
         session.setIfChanged(\.telemetry.dspCompareTapCount, spec.taps)
     }
 }

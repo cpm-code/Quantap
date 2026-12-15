@@ -416,6 +416,8 @@ static inline float peakOfInt32(int32_t v) {
 }
 
 static void peaksInt16Interleaved(const int16_t* src, int frames, float* peakL, float* peakR) {
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
     int i = 0;
     for (; i + 8 <= frames; i += 8) {
         int16x8x2_t z = vld2q_s16(src + i * 2);
@@ -423,16 +425,22 @@ static void peaksInt16Interleaved(const int16_t* src, int frames, float* peakL, 
         int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
         int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
         int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-        *peakL = std::max(*peakL, (float)vmaxvq_s32(vmaxq_s32(a0, a1)) * (quantap::pcm::kInt16UnitF));
-        *peakR = std::max(*peakR, (float)vmaxvq_s32(vmaxq_s32(b0, b1)) * (quantap::pcm::kInt16UnitF));
+        accL = vmaxq_s32(accL, vmaxq_s32(a0, a1));
+        accR = vmaxq_s32(accR, vmaxq_s32(b0, b1));
     }
+    float pL = std::max(*peakL, (float)vmaxvq_s32(accL) * (quantap::pcm::kInt16UnitF));
+    float pR = std::max(*peakR, (float)vmaxvq_s32(accR) * (quantap::pcm::kInt16UnitF));
     for (; i < frames; i++) {
-        *peakL = std::max(*peakL, peakOfInt16(src[i * 2]));
-        *peakR = std::max(*peakR, peakOfInt16(src[i * 2 + 1]));
+        pL = std::max(pL, peakOfInt16(src[i * 2]));
+        pR = std::max(pR, peakOfInt16(src[i * 2 + 1]));
     }
+    *peakL = pL;
+    *peakR = pR;
 }
 
 static void peaksInt16Planar(const int16_t* L, const int16_t* R, int frames, float* peakL, float* peakR) {
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
     int i = 0;
     for (; i + 8 <= frames; i += 8) {
         int16x8_t l = vld1q_s16(L + i);
@@ -441,48 +449,70 @@ static void peaksInt16Planar(const int16_t* L, const int16_t* R, int frames, flo
         int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(l)));
         int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(r)));
         int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(r)));
-        *peakL = std::max(*peakL, (float)vmaxvq_s32(vmaxq_s32(a0, a1)) * (quantap::pcm::kInt16UnitF));
-        *peakR = std::max(*peakR, (float)vmaxvq_s32(vmaxq_s32(b0, b1)) * (quantap::pcm::kInt16UnitF));
+        accL = vmaxq_s32(accL, vmaxq_s32(a0, a1));
+        accR = vmaxq_s32(accR, vmaxq_s32(b0, b1));
     }
+    float pL = std::max(*peakL, (float)vmaxvq_s32(accL) * (quantap::pcm::kInt16UnitF));
+    float pR = std::max(*peakR, (float)vmaxvq_s32(accR) * (quantap::pcm::kInt16UnitF));
     for (; i < frames; i++) {
-        *peakL = std::max(*peakL, peakOfInt16(L[i]));
-        *peakR = std::max(*peakR, peakOfInt16(R[i]));
+        pL = std::max(pL, peakOfInt16(L[i]));
+        pR = std::max(pR, peakOfInt16(R[i]));
     }
+    *peakL = pL;
+    *peakR = pR;
 }
 
 static void peaksInt32Planar(const int32_t* L, const int32_t* R, int frames, float* peakL, float* peakR) {
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
+    uint32x4_t minMaskL = vdupq_n_u32(0);
+    uint32x4_t minMaskR = vdupq_n_u32(0);
+    const int32x4_t vMin = vdupq_n_s32(INT32_MIN);
     int i = 0;
     for (; i + 4 <= frames; i += 4) {
         int32x4_t lv = vld1q_s32(L + i);
         int32x4_t rv = vld1q_s32(R + i);
-        uint32_t mL = (uint32_t)vmaxvq_s32(vqabsq_s32(lv));
-        uint32_t mR = (uint32_t)vmaxvq_s32(vqabsq_s32(rv));
-        if (vmaxvq_u32(vceqq_s32(lv, vdupq_n_s32(INT32_MIN))) != 0) mL = quantap::pcm::kInt32FullScaleU;
-        if (vmaxvq_u32(vceqq_s32(rv, vdupq_n_s32(INT32_MIN))) != 0) mR = quantap::pcm::kInt32FullScaleU;
-        *peakL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
-        *peakR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
+        accL = vmaxq_s32(accL, vqabsq_s32(lv));
+        accR = vmaxq_s32(accR, vqabsq_s32(rv));
+        minMaskL = vorrq_u32(minMaskL, vceqq_s32(lv, vMin));
+        minMaskR = vorrq_u32(minMaskR, vceqq_s32(rv, vMin));
     }
+    uint32_t mL = vmaxvq_u32(minMaskL) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accL);
+    uint32_t mR = vmaxvq_u32(minMaskR) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accR);
+    float pL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
+    float pR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
     for (; i < frames; i++) {
-        *peakL = std::max(*peakL, peakOfInt32(L[i]));
-        *peakR = std::max(*peakR, peakOfInt32(R[i]));
+        pL = std::max(pL, peakOfInt32(L[i]));
+        pR = std::max(pR, peakOfInt32(R[i]));
     }
+    *peakL = pL;
+    *peakR = pR;
 }
 
 static void peaksInt32Interleaved(const int32_t* src, int frames, float* peakL, float* peakR) {
+    int32x4_t accL = vdupq_n_s32(0);
+    int32x4_t accR = vdupq_n_s32(0);
+    uint32x4_t minMaskL = vdupq_n_u32(0);
+    uint32x4_t minMaskR = vdupq_n_u32(0);
+    const int32x4_t vMin = vdupq_n_s32(INT32_MIN);
     int i = 0;
     for (; i + 4 <= frames; i += 4) {
         int32x4x2_t z = vld2q_s32(src + i * 2);
-        uint32_t mL = (uint32_t)vmaxvq_s32(vqabsq_s32(z.val[0]));
-        uint32_t mR = (uint32_t)vmaxvq_s32(vqabsq_s32(z.val[1]));
-        if (vmaxvq_u32(vceqq_s32(z.val[0], vdupq_n_s32(INT32_MIN))) != 0) mL = quantap::pcm::kInt32FullScaleU;
-        if (vmaxvq_u32(vceqq_s32(z.val[1], vdupq_n_s32(INT32_MIN))) != 0) mR = quantap::pcm::kInt32FullScaleU;
-        *peakL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
-        *peakR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
+        accL = vmaxq_s32(accL, vqabsq_s32(z.val[0]));
+        accR = vmaxq_s32(accR, vqabsq_s32(z.val[1]));
+        minMaskL = vorrq_u32(minMaskL, vceqq_s32(z.val[0], vMin));
+        minMaskR = vorrq_u32(minMaskR, vceqq_s32(z.val[1], vMin));
     }
+    uint32_t mL = vmaxvq_u32(minMaskL) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accL);
+    uint32_t mR = vmaxvq_u32(minMaskR) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accR);
+    float pL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
+    float pR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
     for (; i < frames; i++) {
-        *peakL = std::max(*peakL, peakOfInt32(src[i * 2]));
-        *peakR = std::max(*peakR, peakOfInt32(src[i * 2 + 1]));
+        pL = std::max(pL, peakOfInt32(src[i * 2]));
+        pR = std::max(pR, peakOfInt32(src[i * 2 + 1]));
     }
+    *peakL = pL;
+    *peakR = pR;
 }
 
 /// Widen interleaved int16 → int32 pipe (<< 16), bit-identical to pack16in32.

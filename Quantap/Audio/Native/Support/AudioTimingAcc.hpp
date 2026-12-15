@@ -37,7 +37,8 @@ struct QuantapTimingPublished {
 inline void quantap_timing_format_grouped(char* dst, int cap, long long value) {
     if (dst == nullptr || cap <= 0) return;
     const int neg = value < 0 ? 1 : 0;
-    unsigned long long v = neg != 0 ? static_cast<unsigned long long>(-value) : static_cast<unsigned long long>(value);
+    unsigned long long v = neg != 0 ? (0ULL - static_cast<unsigned long long>(value))
+                                    : static_cast<unsigned long long>(value);
     char rev[48];
     int n = 0;
     int digits = 0;

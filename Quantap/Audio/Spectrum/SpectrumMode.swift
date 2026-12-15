@@ -237,32 +237,6 @@ struct SpectrumKernelChrome: Equatable, Sendable {
     static let off = SpectrumKernelChrome(passband: .default, multiplier: 1, allowImaging: false)
 }
 
-enum SpectrumPanelBadge {
-    static var reservedTitles: [String] {
-        SpectrumDeltaEnd.allCases.flatMap { a in
-            SpectrumDeltaEnd.allCases.map { b in SpectrumDeltaEnd.title(a: a, b: b) }
-        }
-    }
-
-    static func liveEnable(_ chrome: SpectrumChrome) -> SpectrumEnable {
-        SpectrumEnable.fromToggle(chrome.dspLive)
-    }
-
-    static func resolve(_ chrome: SpectrumChrome) -> String? {
-        resolve(enable: liveEnable(chrome), dspLive: chrome.dspLive, title: chrome.deltaTitle)
-    }
-
-    static func resolve(enable: SpectrumEnable, deltaKind: SpectrumDeltaKind) -> String? {
-        guard enable.runsFFT, deltaKind.isLive else { return nil }
-        return deltaKind.paneTitle
-    }
-
-    static func resolve(enable: SpectrumEnable, dspLive: Bool, title: String) -> String? {
-        guard enable.runsFFT, dspLive, !title.isEmpty else { return nil }
-        return title
-    }
-}
-
 struct SpectrumCursorReadout: Equatable, Sendable {
     var hz: Double
     var tapDb: Double

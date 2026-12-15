@@ -222,8 +222,12 @@ struct DSPABOutlineBox: View {
         case .preset: "\(prefix): \(session.dspAB.dspABPresetName(bank) ?? "Preset")"
         }
         return Menu(label) {
-            Button("Same as A") { session.setDSPABBankSlot(bank, .live) }
-            Button(bypassTitle) { session.setDSPABBankSlot(bank, .bypass) }
+            CheckmarkMenuButton(title: "Same as A", selected: slot == .live) {
+                session.setDSPABBankSlot(bank, .live)
+            }
+            CheckmarkMenuButton(title: bypassTitle, selected: slot == .bypass) {
+                session.setDSPABBankSlot(bank, .bypass)
+            }
             Divider()
             ForEach(factory) { config in
                 compareButton(bank: bank, config: config, selectedID: selectedID)
@@ -237,7 +241,6 @@ struct DSPABOutlineBox: View {
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .disabled(!session.dsp.isUpsamplingEnabled)
         .infoHover("Choose System B's \(prefix) setting (Same as A, Bypass, or a saved preset).", title: "System B \(prefix)")
     }
 
@@ -249,23 +252,18 @@ struct DSPABOutlineBox: View {
             "Xfeed: \(DSPCrossfeedCode.presets.first { $0.code == code }?.label ?? "Off")"
         }
         return Menu(label) {
-            Button("Same as A") { session.setDSPABCompareCrossfeed(-1) }
+            CheckmarkMenuButton(title: "Same as A", selected: code < 0) {
+                session.setDSPABCompareCrossfeed(-1)
+            }
             Divider()
             ForEach(DSPCrossfeedCode.presets, id: \.code) { item in
-                Button {
+                CheckmarkMenuButton(title: item.label, selected: code == item.code) {
                     session.setDSPABCompareCrossfeed(item.code)
-                } label: {
-                    if code == item.code {
-                        Label(item.label, systemImage: "checkmark")
-                    } else {
-                        Text(item.label)
-                    }
                 }
             }
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .disabled(!session.dsp.isUpsamplingEnabled)
         .infoHover("Choose System B's Crossfeed setting (Same as A or an independent preset).", title: "System B Crossfeed")
     }
 
@@ -275,12 +273,10 @@ struct DSPABOutlineBox: View {
             Button("Auto") { session.autoLevelMatchDSPAB() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!session.dsp.isUpsamplingEnabled)
                 .infoHover("Matches System B loudness to System A.", title: "Auto B Trim")
             Button("−0.1") { session.setDSPABCompareGainDb(gain - 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!session.dsp.isUpsamplingEnabled)
                 .infoHover("Lower System B level by 0.1 dB.", title: "B Trim −0.1 dB")
             Text(String(format: "%+.1f dB", gain))
                 .font(.caption.monospacedDigit())
@@ -288,7 +284,6 @@ struct DSPABOutlineBox: View {
             Button("+0.1") { session.setDSPABCompareGainDb(gain + 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!session.dsp.isUpsamplingEnabled)
                 .infoHover("Raise System B level by 0.1 dB.", title: "B Trim +0.1 dB")
             if abs(gain) >= 0.05 {
                 Button("Reset") { session.setDSPABCompareGainDb(0.0) }
@@ -315,18 +310,33 @@ struct DSPABOutlineBox: View {
         } else {
             nil
         }
-        Button {
+        CheckmarkMenuButton(
+            title: config.name,
+            selected: selectedID == config.id,
+            disabledReason: blocked
+        ) {
             session.setDSPABBankPreset(bank, config.id)
-        } label: {
-            if let blocked {
-                Text("\(config.name) — \(blocked)")
-            } else if selectedID == config.id {
-                Label(config.name, systemImage: "checkmark")
+        }
+    }
+}
+
+struct CheckmarkMenuButton: View {
+    let title: String
+    let selected: Bool
+    var disabledReason: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if let disabledReason {
+                Text("\(title) — \(disabledReason)")
+            } else if selected {
+                Label(title, systemImage: "checkmark")
             } else {
-                Text(config.name)
+                Text(title)
             }
         }
-        .disabled(blocked != nil)
+        .disabled(disabledReason != nil)
     }
 }
 
@@ -364,14 +374,8 @@ struct QuantapPresetMenuItems<P: QuantapNamedPreset, Extra: View>: View {
     }
 
     private func row(_ config: P) -> some View {
-        Button {
+        CheckmarkMenuButton(title: config.name, selected: matchedID == config.id) {
             onSelect(config)
-        } label: {
-            if matchedID == config.id {
-                Label(config.name, systemImage: "checkmark")
-            } else {
-                Text(config.name)
-            }
         }
     }
 }

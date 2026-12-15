@@ -6,7 +6,6 @@ import Testing
 struct CaptureTCCTests {
     @Test func allowOnceContract() {
         allowOnceContractP1()
-        allowOnceContractP2()
     }
 
     @Test func tapIORunningWaitDoesNotGetDeviceIsRunning() {

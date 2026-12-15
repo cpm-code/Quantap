@@ -176,22 +176,25 @@ struct DSPToneDesign: Sendable {
         LocalDACClock.rateMatches(rate, sampleRate)
     }
 
-    /// Evaluates combined magnitude in dB (using the left IR channel for stereo convolution).
-    func magnitudeDb(atHz frequency: Double) -> Double {
-        let hz = curve.graphicNodes.map(\.hz)
-        let db = curve.graphicNodes.map(\.db)
+    private func withMagnitudeInputs<R>(
+        _ body: (
+            UnsafePointer<Double>?,
+            Int32,
+            UnsafePointer<Double>?,
+            UnsafePointer<Double>?,
+            Int32,
+            UnsafePointer<QuantapToneSOSCoeff>?,
+            Int32
+        ) -> R
+    ) -> R {
+        let nodeHz = curve.graphicNodes.map(\.hz)
+        let nodeDb = curve.graphicNodes.map(\.db)
         return sections.withUnsafeBufferPointer { sec in
             graphicIR.withUnsafeBufferPointer { ir in
-                hz.withUnsafeBufferPointer { h in
-                    db.withUnsafeBufferPointer { d in
+                nodeHz.withUnsafeBufferPointer { h in
+                    nodeDb.withUnsafeBufferPointer { d in
                         sec.withMemoryRebound(to: QuantapToneSOSCoeff.self) { coeffs in
-                            quantap_tone_design_magnitude_db(
-                                bypass ? 1 : 0,
-                                curve.usesConvolution ? 1 : 0,
-                                curve.usesGraphicEQ ? 1 : 0,
-                                frequency,
-                                sampleRate,
-                                trimGain,
+                            body(
                                 ir.baseAddress,
                                 Int32(graphicIR.count),
                                 h.baseAddress,
@@ -204,6 +207,27 @@ struct DSPToneDesign: Sendable {
                     }
                 }
             }
+        }
+    }
+
+    /// Evaluates combined magnitude in dB (using the left IR channel for stereo convolution).
+    func magnitudeDb(atHz frequency: Double) -> Double {
+        withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
+            quantap_tone_design_magnitude_db(
+                bypass ? 1 : 0,
+                curve.usesConvolution ? 1 : 0,
+                curve.usesGraphicEQ ? 1 : 0,
+                frequency,
+                sampleRate,
+                trimGain,
+                ir,
+                irCount,
+                h,
+                d,
+                nodeCount,
+                coeffs,
+                sectionCount
+            )
         }
     }
 
@@ -243,39 +267,29 @@ extension DSPToneDesign {
         let points = steps + 1
         var hzOut = [Double](repeating: 0, count: points)
         var dbOut = [Double](repeating: 0, count: points)
-        let nodeHz = curve.graphicNodes.map(\.hz)
-        let nodeDb = curve.graphicNodes.map(\.db)
-        let written = sections.withUnsafeBufferPointer { sec in
-            graphicIR.withUnsafeBufferPointer { ir in
-                nodeHz.withUnsafeBufferPointer { h in
-                    nodeDb.withUnsafeBufferPointer { d in
-                        hzOut.withUnsafeMutableBufferPointer { hzBuf in
-                            dbOut.withUnsafeMutableBufferPointer { dbBuf in
-                                sec.withMemoryRebound(to: QuantapToneSOSCoeff.self) { coeffs in
-                                    quantap_tone_magnitude_trace(
-                                        bypass ? 1 : 0,
-                                        curve.usesConvolution ? 1 : 0,
-                                        curve.usesGraphicEQ ? 1 : 0,
-                                        sampleRate,
-                                        trimGain,
-                                        ir.baseAddress,
-                                        Int32(graphicIR.count),
-                                        h.baseAddress,
-                                        d.baseAddress,
-                                        Int32(h.count),
-                                        coeffs.baseAddress,
-                                        Int32(sections.count),
-                                        minHz,
-                                        maxHz,
-                                        Int32(count),
-                                        hzBuf.baseAddress,
-                                        dbBuf.baseAddress,
-                                        Int32(points)
-                                    )
-                                }
-                            }
-                        }
-                    }
+        let written = withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
+            hzOut.withUnsafeMutableBufferPointer { hzBuf in
+                dbOut.withUnsafeMutableBufferPointer { dbBuf in
+                    quantap_tone_magnitude_trace(
+                        bypass ? 1 : 0,
+                        curve.usesConvolution ? 1 : 0,
+                        curve.usesGraphicEQ ? 1 : 0,
+                        sampleRate,
+                        trimGain,
+                        ir,
+                        irCount,
+                        h,
+                        d,
+                        nodeCount,
+                        coeffs,
+                        sectionCount,
+                        minHz,
+                        maxHz,
+                        Int32(count),
+                        hzBuf.baseAddress,
+                        dbBuf.baseAddress,
+                        Int32(points)
+                    )
                 }
             }
         }
@@ -286,36 +300,26 @@ extension DSPToneDesign {
     func peakMagnitude(minHz: Double, maxHz: Double, count: Int) -> (hz: Double, db: Double) {
         var hz = 0.0
         var db = 0.0
-        let nodeHz = curve.graphicNodes.map(\.hz)
-        let nodeDb = curve.graphicNodes.map(\.db)
-        sections.withUnsafeBufferPointer { sec in
-            graphicIR.withUnsafeBufferPointer { ir in
-                nodeHz.withUnsafeBufferPointer { h in
-                    nodeDb.withUnsafeBufferPointer { d in
-                        sec.withMemoryRebound(to: QuantapToneSOSCoeff.self) { coeffs in
-                            quantap_tone_magnitude_peak(
-                                bypass ? 1 : 0,
-                                curve.usesConvolution ? 1 : 0,
-                                curve.usesGraphicEQ ? 1 : 0,
-                                sampleRate,
-                                trimGain,
-                                ir.baseAddress,
-                                Int32(graphicIR.count),
-                                h.baseAddress,
-                                d.baseAddress,
-                                Int32(h.count),
-                                coeffs.baseAddress,
-                                Int32(sections.count),
-                                minHz,
-                                maxHz,
-                                Int32(count),
-                                &hz,
-                                &db
-                            )
-                        }
-                    }
-                }
-            }
+        withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
+            quantap_tone_magnitude_peak(
+                bypass ? 1 : 0,
+                curve.usesConvolution ? 1 : 0,
+                curve.usesGraphicEQ ? 1 : 0,
+                sampleRate,
+                trimGain,
+                ir,
+                irCount,
+                h,
+                d,
+                nodeCount,
+                coeffs,
+                sectionCount,
+                minHz,
+                maxHz,
+                Int32(count),
+                &hz,
+                &db
+            )
         }
         return (hz, db)
     }

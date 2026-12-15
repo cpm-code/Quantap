@@ -3,6 +3,7 @@
 #include <memory>
 #include "AudioDeadlineShared.h"
 #include <Accelerate/Accelerate.h>
+#include <arm_neon.h>
 
 extern "C" {
 
@@ -45,11 +46,9 @@ int quantap_src_stream_process(
     int p = table->phases;
     double pd = (double)p;
     double step = table->inRate / table->outRate;
-    vDSP_Length mm = (vDSP_Length)m;
     int produced = 0;
     double* l = stream->historyL.data();
     double* r = stream->historyR.data();
-    double* k = stream->kernel.data();
     const double* t = table->table.data();
     vDSP_vspdp(interleaved, 2, l + stream->held, 1, (vDSP_Length)n);
     vDSP_vspdp(interleaved + 1, 2, r + stream->held, 1, (vDSP_Length)n);
@@ -65,15 +64,33 @@ int quantap_src_stream_process(
         double w0, w1, w2, w3;
         quantap_src_lagrange_weights(q - (double)pi, &w0, &w1, &w2, &w3);
         const double* base = t + (size_t)pi * (size_t)m;
-        vDSP_vsmulD(base, 1, &w0, k, 1, mm);
-        vDSP_vsmaD(base + m, 1, &w1, k, 1, k, 1, mm);
-        vDSP_vsmaD(base + 2 * m, 1, &w2, k, 1, k, 1, mm);
-        vDSP_vsmaD(base + 3 * m, 1, &w3, k, 1, k, 1, mm);
-        int start = n0 - h;
+        const int start = n0 - h;
+        const double* lp = l + start;
+        const double* rp = r + start;
         double yl = 0;
         double yr = 0;
-        vDSP_dotprD(l + start, 1, k, 1, &yl, mm);
-        vDSP_dotprD(r + start, 1, k, 1, &yr, mm);
+        const double* b0 = base;
+        const double* b1 = base + m;
+        const double* b2 = base + 2 * m;
+        const double* b3 = base + 3 * m;
+        float64x2_t accL = vdupq_n_f64(0.0);
+        float64x2_t accR = vdupq_n_f64(0.0);
+        int j = 0;
+        for (; j + 2 <= m; j += 2) {
+            float64x2_t kj = vmulq_n_f64(vld1q_f64(b0 + j), w0);
+            kj = vfmaq_n_f64(kj, vld1q_f64(b1 + j), w1);
+            kj = vfmaq_n_f64(kj, vld1q_f64(b2 + j), w2);
+            kj = vfmaq_n_f64(kj, vld1q_f64(b3 + j), w3);
+            accL = vfmaq_f64(accL, vld1q_f64(lp + j), kj);
+            accR = vfmaq_f64(accR, vld1q_f64(rp + j), kj);
+        }
+        yl = vgetq_lane_f64(accL, 0) + vgetq_lane_f64(accL, 1);
+        yr = vgetq_lane_f64(accR, 0) + vgetq_lane_f64(accR, 1);
+        for (; j < m; ++j) {
+            const double kj = b0[j] * w0 + b1[j] * w1 + b2[j] * w2 + b3[j] * w3;
+            yl += lp[j] * kj;
+            yr += rp[j] * kj;
+        }
         out[2 * produced] = yl;
         out[2 * produced + 1] = yr;
         produced += 1;
@@ -106,6 +123,15 @@ QuantapSRC* quantap_src_converter_create(void) {
     return converterOwned.release();
 }
 
+static void destroyRetiredChain(QuantapSRCStream* head) {
+    while (head != nullptr) {
+        QuantapSRCStream* next = head->nextRetired;
+        head->nextRetired = nullptr;
+        destroyStream(head);
+        head = next;
+    }
+}
+
 void quantap_src_converter_destroy(QuantapSRC* converter) {
     if (converter == nullptr) return;
     {
@@ -115,28 +141,37 @@ void quantap_src_converter_destroy(QuantapSRC* converter) {
         converter->hasDesignPair = false;
     }
     stopDesignThread(converter);
+    QuantapSRCStream* retiredToFree = nullptr;
+    QuantapSRCStream* readyToFree = nullptr;
+    QuantapSRCStream* streamToFree = nullptr;
     {
         quantap::support::UnfairLockGuard guard(converter->lock);
-        freeRetiredLocked(converter);
-        destroyStream(converter->ready);
-        destroyStream(converter->stream);
-        converter->ready = nullptr;
-        converter->stream = nullptr;
+        retiredToFree = std::exchange(converter->retired, nullptr);
+        readyToFree = std::exchange(converter->ready, nullptr);
+        streamToFree = std::exchange(converter->stream, nullptr);
     }
+    destroyRetiredChain(retiredToFree);
+    destroyStream(readyToFree);
+    destroyStream(streamToFree);
     auto owned = std::unique_ptr<QuantapSRC>(converter);
 }
 
 void quantap_src_converter_reset(QuantapSRC* converter) {
     if (converter == nullptr) return;
-    quantap::support::UnfairLockGuard guard(converter->lock);
-    // Control may free `ready` / retired. Live `stream` is retired on the pack
-    // thread via `resetRequested` so a mid-process pointer stays valid until poll.
-    freeRetiredLocked(converter);
-    destroyStream(converter->ready);
-    converter->ready = nullptr;
-    converter->hasDesignPair = false;
-    converter->generation += 1;
-    converter->resetRequested = true;
+    QuantapSRCStream* retiredToFree = nullptr;
+    QuantapSRCStream* readyToFree = nullptr;
+    {
+        quantap::support::UnfairLockGuard guard(converter->lock);
+        // Control may free `ready` / retired. Live `stream` is retired on the pack
+        // thread via `resetRequested` so a mid-process pointer stays valid until poll.
+        retiredToFree = std::exchange(converter->retired, nullptr);
+        readyToFree = std::exchange(converter->ready, nullptr);
+        converter->hasDesignPair = false;
+        converter->generation += 1;
+        converter->resetRequested = true;
+    }
+    destroyRetiredChain(retiredToFree);
+    destroyStream(readyToFree);
 }
 
 void quantap_src_converter_prepare(QuantapSRC* converter, double inRate, double outRate) {
@@ -147,14 +182,19 @@ void quantap_src_converter_prepare(QuantapSRC* converter, double inRate, double 
         built->ownsTable = true;
     else
         quantap_src_table_kernel_table_destroy(table);
-    quantap::support::UnfairLockGuard guard(converter->lock);
-    freeRetiredLocked(converter);
-    destroyStream(converter->ready);
-    converter->ready = built;
-    converter->hasDesignPair = true;
-    converter->designIn = inRate;
-    converter->designOut = outRate;
-    converter->generation += 1;
+    QuantapSRCStream* retiredToFree = nullptr;
+    QuantapSRCStream* readyToFree = nullptr;
+    {
+        quantap::support::UnfairLockGuard guard(converter->lock);
+        retiredToFree = std::exchange(converter->retired, nullptr);
+        readyToFree = std::exchange(converter->ready, built);
+        converter->hasDesignPair = true;
+        converter->designIn = inRate;
+        converter->designOut = outRate;
+        converter->generation += 1;
+    }
+    destroyRetiredChain(retiredToFree);
+    destroyStream(readyToFree);
 }
 
 void quantap_src_converter_wait(QuantapSRC* converter) {
@@ -172,21 +212,10 @@ int quantap_src_converter_resample(
     if (outFrames) *outFrames = 0;
     if (converter == nullptr || interleaved == nullptr) return quantapSRCResultUnsupported;
     if (!quantap_src_supports(inRate, outRate) || inFrames <= 0) return quantapSRCResultUnsupported;
-    pollMailbox(converter, inRate, outRate);
-    if (!converter->lock.tryLock()) {
-        converter->designWaits += 1;
+    QuantapSRCStream* stream = checkoutStream(converter, inRate, outRate);
+    if (stream == nullptr) {
         return quantapSRCResultDesigning;
     }
-    QuantapSRCStream* stream = converter->stream;
-    if (stream == nullptr || !quantap_src_table_kernel_matches(stream->table, inRate, outRate)) {
-        retireStreamLocked(converter, converter->stream);
-        converter->stream = nullptr;
-        converter->designWaits += 1;
-        converter->lock.unlock();
-        kickDesign(converter);
-        return quantapSRCResultDesigning;
-    }
-    converter->lock.unlock();
     int produced = quantap_src_stream_process(
         stream, interleaved, inFrames, converter->outBuffer.data(), kMaxOutputFrames);
     if (outFrames) *outFrames = (int32_t)produced;

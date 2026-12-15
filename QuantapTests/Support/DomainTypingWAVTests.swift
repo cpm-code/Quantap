@@ -104,7 +104,10 @@ extension DomainTypingTests {
                         #expect(l == mode.factor ?? 1, "rate-less grid keeps the user's manual pick")
                         continue
                     }
-                    if legal.isEmpty {
+                    if mode == .times1 {
+                        #expect(l == 1)
+                        #expect(l == DSPComboSnapshot.effectiveMultiplier(enabled: false, mode: mode, applied: 1, allowed: legal))
+                    } else if legal.isEmpty {
                         #expect(l == 1, "\(caps.rates) \(native) \(mode): no legal L is 1×")
                     } else {
                         #expect(legal.contains(l), "\(caps.rates) \(native) \(mode) → \(l) not in \(legal)")

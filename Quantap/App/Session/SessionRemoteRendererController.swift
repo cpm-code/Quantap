@@ -114,7 +114,7 @@ extension SessionLANController {
         _ = syncPref(&session.dsp.dspOutputBits, profileBits, key: StreamSession.dspOutputBitsKey, store: \.storedInt)
         let profileCeiling = DSPLimitCeiling.clamped(profile.dspLimitCeilingDb)
         if syncPref(&session.dsp.dspLimitCeiling, profileCeiling, key: StreamSession.dspLimitCeilingDbKey, store: \.db) {
-            session.pushDSPSettingsToCapture()
+            session.postSourceToSinkControlSettingsIfOwned()
         }
         if syncPref(&lanMonitorEnabled, profile.lanMonitorEnabled, key: StreamSession.lanMonitorEnabledKey),
            !profile.lanMonitorEnabled {
@@ -181,6 +181,7 @@ extension SessionLANController {
         applyProfileIntent: Bool = false,
         fadeOutLocalDAC: Bool = false
     ) {
+        session?.teardownBag.cancelTask(forKey: "playRemoteHTTP")
         let task = Task { @MainActor [weak self, weak session] in
             guard let self, let session else { return }
             if fadeOutLocalDAC {

@@ -274,6 +274,9 @@ void halStepLiveRateHandoff(Slot* slot) {
     if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
         halRestartTrackFromZeroAfterHunt(slot);
     }
+    if (quantap_audio_hunt_egress_gated() != 0) {
+        (void)halPauseHoldReopen(slot);
+    }
     const int primed = handoffPrimed(slot);
     if (slot->postLockSpliceStep > 0 ||
         quantap_music_post_lock_restart_paused() != 0 ||

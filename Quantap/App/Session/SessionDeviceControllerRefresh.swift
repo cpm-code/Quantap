@@ -58,13 +58,13 @@ extension SessionDeviceController {
                 if resetVolumePick != 0 {
                     session.volume.resetDevicePickState()
                 }
-                session.devices.loopbackDevices = loopDevs
-                session.devices.selectedLoopbackID = pick
-                session.devices.loopbackDeviceName = loopName
-                session.devices.monitorDevices = monitors
-                session.devices.selectedMonitorID = chosen
-                session.devices.monitorOutputName =
-                    session.devices.monitorDevices.first { $0.id == chosen }?.displayName ?? "—"
+                session.setIfChanged(\.devices.loopbackDevices, loopDevs)
+                session.setIfChanged(\.devices.selectedLoopbackID, pick)
+                session.setIfChanged(\.devices.loopbackDeviceName, loopName)
+                session.setIfChanged(\.devices.monitorDevices, monitors)
+                session.setIfChanged(\.devices.selectedMonitorID, chosen)
+                let chosenName = monitors.first { $0.id == chosen }?.displayName ?? "—"
+                session.setIfChanged(\.devices.monitorOutputName, chosenName)
                 session.output.refreshUSBChainForSelectedMonitor()
                 session.localRenderer.outputDeviceID = chosen
                 session.devices.refreshCaptureSources()

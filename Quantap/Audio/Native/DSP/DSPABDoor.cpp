@@ -1,12 +1,11 @@
 #include "DSPABDoor.h"
+#include "DSPKnobPaintDoor.h"
 
 #include <algorithm>
 #include <array>
 #include <ranges>
 
 namespace {
-
-constexpr std::array kMultiplierModes = {0, 2, 4, 8, 16};
 
 constexpr std::array kTargetNeedsDual = {0, 1, 1, 1};
 
@@ -23,7 +22,7 @@ constexpr std::array<std::array<int, 3>, 3> kPlanTargetKind = {{
 }};
 
 int clampMultiplierMode(int raw) {
-    return std::ranges::find(kMultiplierModes, raw) != std::ranges::end(kMultiplierModes) ? raw : 0;
+    return quantap_dsp_multiplier_mode_clamp(raw);
 }
 
 int planTargetKind(int interp, int peq) {

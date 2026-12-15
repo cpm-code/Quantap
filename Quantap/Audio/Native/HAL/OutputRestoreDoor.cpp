@@ -286,14 +286,6 @@ namespace {
 
 constexpr const char* kUIDPrefix = "AppleUSBAudioEngine:";
 
-void copyField(const char* begin, const char* end, char* out, int cap) {
-    const size_t length = static_cast<size_t>(end - begin);
-    const size_t limit = static_cast<size_t>(cap - 1);
-    const size_t count = length < limit ? length : limit;
-    std::memcpy(out, begin, count);
-    out[count] = '\0';
-}
-
 int isUSBTransport(AudioObjectID device) {
     UInt32 transport = 0;
     if (quantap::hal::getMainProperty(device, kAudioDevicePropertyTransportType, &transport) != noErr) {
@@ -337,8 +329,10 @@ int quantap_usb_uid_parse(const char* uid, char* product, int productCap, char* 
     if (!serialEnd) {
         return 0;
     }
-    copyField(vendorEnd + 1, productEnd, product, productCap);
-    copyField(productEnd + 1, serialEnd, serial, serialCap);
+    copyCStrViewSigned(product, productCap,
+                       std::string_view(vendorEnd + 1, static_cast<size_t>(productEnd - (vendorEnd + 1))));
+    copyCStrViewSigned(serial, serialCap,
+                       std::string_view(productEnd + 1, static_cast<size_t>(serialEnd - (productEnd + 1))));
     return product[0] ? 1 : 0;
 }
 

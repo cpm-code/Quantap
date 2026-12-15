@@ -11,17 +11,6 @@
 
 namespace {
 
-void setStr(char* dst, int cap, const char* src) {
-    if (dst == nullptr || cap <= 0) {
-        return;
-    }
-    if (src == nullptr) {
-        dst[0] = '\0';
-        return;
-    }
-    copyCStr(dst, size_t(cap), src);
-}
-
 int hogExclusive(int localMode) {
     return (localMode == quantapLocalMonitorLocalDAC || localMode == quantapLocalMonitorLocalRenderer)
                ? 1
@@ -201,14 +190,14 @@ void quantap_chain_depth_story_line(int role, char* out, int cap) {
     default:
         break;
     }
-    setStr(out, cap, line);
+    copyCStrSigned(out, cap, line);
 }
 
 void quantap_chain_depth_story_help(int role, const char* detail, char* out, int cap) {
     char line[512];
     quantap_chain_depth_story_line(role, line, int(sizeof(line)));
     if (detail == nullptr) {
-        setStr(out, cap, line);
+        copyCStrSigned(out, cap, line);
         return;
     }
     const char* t = detail;
@@ -216,7 +205,7 @@ void quantap_chain_depth_story_help(int role, const char* detail, char* out, int
         ++t;
     }
     if (*t == '\0') {
-        setStr(out, cap, line);
+        copyCStrSigned(out, cap, line);
         return;
     }
     if (out != nullptr && cap > 0) {

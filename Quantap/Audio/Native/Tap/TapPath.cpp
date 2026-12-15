@@ -74,7 +74,7 @@ bool cadenceAllows(double measured, double packHz, int lost) {
     if (lost) return false;
     // Unread (≤ 0) allows pack. In-band under 44.1 packs; 8–32 kHz does not.
     if (!std::isfinite(measured) || measured <= 0.0) return true;
-    return std::fabs(measured - packHz) <= packHz * kPathCadenceTol;
+    return std::fabs(measured - packHz) <= packHz * kPCMCadenceTolerance;
 }
 
 bool ringWrite(LockFreePCMRingBuffer* ring, const void* bytes, int length, int bpf, int ceiling, uint32_t gen) {

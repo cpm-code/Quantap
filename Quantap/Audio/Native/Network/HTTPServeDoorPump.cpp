@@ -462,40 +462,34 @@ extern "C" int32_t quantap_http_serve_header_write(
     return used;
 }
 
-extern "C" int32_t quantap_http_serve_stream_prelude_write(
-    char* out,
-    int32_t out_cap,
-    const char* content_type) {
+namespace {
+
+int32_t writeStreamPrelude(char* out, int32_t out_cap, const char* content_type, const char* tail) {
     if (out == nullptr || content_type == nullptr || out_cap <= 0) return -1;
     int32_t used = 0;
     used = append(out, out_cap, used, "HTTP/1.1 200 OK\r\nContent-Type: ");
     if (used < 0) return -1;
     used = append(out, out_cap, used, content_type);
     if (used < 0) return -1;
-    used = append(
-        out,
-        out_cap,
-        used,
-        "\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n");
-    return used;
+    return append(out, out_cap, used, tail);
+}
+
+} // namespace
+
+extern "C" int32_t quantap_http_serve_stream_prelude_write(
+    char* out,
+    int32_t out_cap,
+    const char* content_type) {
+    return writeStreamPrelude(
+        out, out_cap, content_type, "\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n");
 }
 
 extern "C" int32_t quantap_http_serve_stream_prelude_write_chunked(
     char* out,
     int32_t out_cap,
     const char* content_type) {
-    if (out == nullptr || content_type == nullptr || out_cap <= 0) return -1;
-    int32_t used = 0;
-    used = append(out, out_cap, used, "HTTP/1.1 200 OK\r\nContent-Type: ");
-    if (used < 0) return -1;
-    used = append(out, out_cap, used, content_type);
-    if (used < 0) return -1;
-    used = append(
-        out,
-        out_cap,
-        used,
-        "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n");
-    return used;
+    return writeStreamPrelude(
+        out, out_cap, content_type, "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n");
 }
 
 extern "C" int32_t quantap_http_chunk_header_write(

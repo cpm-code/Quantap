@@ -14,7 +14,6 @@
 #include "QuantapWake.hpp"
 #include <pthread.h>
 #include <sched.h>
-#include <math.h>
 #include <cmath>
 #include <string.h>
 #include <atomic>

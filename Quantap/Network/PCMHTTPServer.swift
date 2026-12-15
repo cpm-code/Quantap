@@ -200,10 +200,6 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         }
     }
 
-    var hasLiveStreamClient: Bool {
-        http.sync { quantap_pcmhttp_server_has_live(server) != 0 }
-    }
-
     func streamNeedsRearm(pcmWaiting: Bool) -> Bool {
         http.sync {
             quantap_pcmhttp_server_needs_rearm(server, ProcessInfo.processInfo.systemUptime, pcmWaiting ? 1 : 0) != 0
@@ -223,13 +219,7 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
     }
 
     func waitUntilListening(timeout: TimeInterval = 2) async -> URL? {
-        let deadline = Date().addingTimeInterval(timeout)
-        // start() binds synchronously; this only covers a caller racing start().
-        while Date() < deadline {
-            if http.port != 0 { return loopbackStreamURL }
-            if case .stop = await CancelledWait.sleep(nanoseconds: 20_000_000) { break }
-        }
-        return http.port != 0 ? loopbackStreamURL : nil
+        await http.waitUntilListening(timeout: timeout) != 0 ? loopbackStreamURL : nil
     }
 
     func stop() {

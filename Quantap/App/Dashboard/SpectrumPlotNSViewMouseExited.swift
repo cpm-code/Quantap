@@ -152,7 +152,9 @@ enum SpectrumPlotClock {
         guard SpectrumPlotPaint.presentsOnMeterVsync() else { return nil }
         sharedVsyncPresentCount += 1
         lastSharedVsyncTarget = targetHostSeconds
-        present(clock.allViews, targetHostSeconds: targetHostSeconds, wrapTransaction: false)
+        clock.withLiveViews { views in
+            present(views, targetHostSeconds: targetHostSeconds, wrapTransaction: false)
+        }
         return lastPresentHop
     }
 
@@ -188,9 +190,6 @@ enum SpectrumPlotClock {
             for plot in plots where plot.shouldPaint {
                 plot.scheduleMetalTrace(force: false, presentHop: syncedHop)
                 plot.revealChromeAfterPresent()
-                if plot.isSelectingRange {
-                    plot.needsDisplay = true
-                }
             }
         } else {
             lastPresentHop = syncedHop
@@ -209,9 +208,6 @@ enum SpectrumPlotClock {
         for plot in plots {
             plot.scheduleMetalTrace(force: false, presentHop: presentHop)
             plot.revealChromeAfterPresent()
-            if plot.isSelectingRange {
-                plot.needsDisplay = true
-            }
         }
     }
 }

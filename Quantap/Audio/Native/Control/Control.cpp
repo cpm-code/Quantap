@@ -343,14 +343,6 @@ void quantap_capture_hal_worker_prepare_job(void) {
 namespace quantap {
 namespace control {
 
-template <typename T>
-T commandPayload(const QuantapControlCommand& command) {
-    T value{};
-    static_assert(sizeof(T) <= sizeof(command.payload), "payload fits command");
-    std::memcpy(static_cast<void*>(&value), command.payload, sizeof(T));
-    return value;
-}
-
 void ControlLoop::startWait(const QuantapControlCommand& command) {
     PendingWait wait{};
     wait.mUsed = true;

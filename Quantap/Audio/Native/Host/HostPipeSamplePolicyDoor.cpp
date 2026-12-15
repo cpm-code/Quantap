@@ -6,6 +6,7 @@
 #include "FixedText.hpp"
 #include "GridSessionDoor.h"
 #include "HostPipeDSPChromeDoor.h"
+#include "DSPKnobPaintDoor.h"
 #include "MixPlaybackDoor.h"
 #include "PipeModeDoor.h"
 #include "MusicPostLockDoor.h"
@@ -261,23 +262,6 @@ void quantap_dsp_output_bits_decide(
         hop, isFollow, afterLiveBits, out->rebuildReason, static_cast<int32_t>(sizeof(out->rebuildReason)));
 }
 
-namespace {
-
-int32_t clampMultiplierMode(int32_t mode) {
-    switch (mode) {
-    case 0:
-    case 2:
-    case 4:
-    case 8:
-    case 16:
-        return mode;
-    default:
-        return 0;
-    }
-}
-
-} // namespace
-
 void quantap_dsp_multiplier_mode_sample_policy_fill(
     const QuantapDSPMultiplierModeSamplePolicyIn* in,
     QuantapDSPMultiplierModeSamplePolicyOut* out) {
@@ -288,7 +272,7 @@ void quantap_dsp_multiplier_mode_sample_policy_fill(
         *out = {};
         return;
     }
-    const int32_t clamped = clampMultiplierMode(in->requestedMode);
+    const int32_t clamped = quantap_dsp_multiplier_mode_clamp(in->requestedMode);
     out->clamped = clamped;
     out->changed = clamped != in->currentMode ? 1 : 0;
     out->isPreview = in->isPreview != 0 ? 1 : 0;
@@ -323,7 +307,7 @@ void quantap_local_dac_endpoint_prefs_decide(
             }
         }
         if (in->rowHasMode != 0) {
-            const int32_t next = clampMultiplierMode(in->rowMode);
+            const int32_t next = quantap_dsp_multiplier_mode_clamp(in->rowMode);
             if (next != in->currentMode) {
                 out->writeMode = 1;
                 out->nextMode = next;

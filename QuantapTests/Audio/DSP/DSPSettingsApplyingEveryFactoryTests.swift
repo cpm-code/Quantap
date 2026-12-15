@@ -434,7 +434,7 @@ extension DSPSettingsTests {
             id: UUID(),
             name: "Bands",
             isUpsamplingEnabled: true,
-            upsampleMultiplierMode: DSPMultiplierMode.clamped(1),
+            upsampleMultiplierMode: DSPMultiplierMode.clamped(3),
             taps: 2_000_000,
             phase: .hybridBands,
             passband: .relaxed,

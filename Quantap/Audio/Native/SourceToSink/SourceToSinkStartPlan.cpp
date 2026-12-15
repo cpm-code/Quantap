@@ -240,14 +240,18 @@ Yield runOp(Slot* slot) {
         int32_t outcome = quantapMusicVolumeOutcomeScriptFailed;
         int32_t volume = -1;
         int32_t didWrite = 0;
-        quantap_music_automation_force_volume(access, 100, &outcome, &volume, &didWrite);
+        int32_t beforeVol = -1;
+        int32_t wasMuted = -1;
+        quantap_music_automation_force_volume(access, 100, &outcome, &volume, &didWrite, &beforeVol, &wasMuted);
         quantap_rt_log_notef_at(
             quantapLogAmountGeneral,
             quantapLogComponentMusic,
-            "music volume force outcome=%d vol=%d didWrite=%d",
+            "music volume force outcome=%d vol=%d didWrite=%d before=%d wasMuted=%d",
             (int)outcome,
             (int)volume,
-            (int)didWrite);
+            (int)didWrite,
+            (int)beforeVol,
+            (int)wasMuted);
         if (outcome == quantapMusicVolumeOutcomeAlreadyMax || outcome == quantapMusicVolumeOutcomeSetConfirmed) {
             slot->musicControlsSeq += 1;
             quantap_control_nudge_main(slot->control);
@@ -501,6 +505,7 @@ void halDrainHunt(Slot* slot) {
     }
     QuantapGridHuntDecision decision = quantap_grid_hunt_take_apply(hunt);
     if (decision.apply == 0) {
+        (void)halPauseHoldReopen(slot);
         return;
     }
     if (decision.action == quantapGridHuntActionPlay) {
@@ -564,6 +569,13 @@ bool halPauseHoldMayReopen(const Slot* slot, const QuantapGridHuntDecision& last
            quantap_hal_rate_matches(last.candidateHz, lock) != 0;
 }
 
+bool halPauseHoldDefersDAC(const Slot* slot) {
+    return egressWaitPending(slot) ||
+           slot->playFromZeroCause != quantapPlayFromZeroCauseNone ||
+           slot->postLockSpliceStep > 0 ||
+           quantap_music_post_lock_restart_paused() != 0;
+}
+
 void halPauseHoldFreezeFIR(Slot* slot) {
     if (slot == nullptr || slot->hal.dspRun == nullptr) {
         return;
@@ -598,7 +610,7 @@ int halPauseHoldReopen(Slot* slot) {
     }
     slot->pauseHoldFIRFrozen = 0;
     quantap_grid_hunt_apply_open_egress(hunt);
-    const int wait = egressWaitPending(slot) ? 1 : 0;
+    const int wait = halPauseHoldDefersDAC(slot) ? 1 : 0;
     if (wait == 0) {
         // The prime wait already finished, so this reopen owns the DAC feed.
         auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);

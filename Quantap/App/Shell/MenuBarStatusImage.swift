@@ -20,7 +20,6 @@ enum MenuBarStatusImage {
         rateSymbol: String,
         darkMenu: Bool
     ) -> NSImage {
-        _ = darkMenu
         let border = MenuBarStatus.allGreen(grid: grid, rate: rate, client: client) ? NSColor.systemGreen : NSColor.labelColor
         let scale: CGFloat = 2
         let pixelWidth = max(1, Int((pointSize.width * scale).rounded()))
@@ -42,11 +41,19 @@ enum MenuBarStatusImage {
             NSGraphicsContext.saveGraphicsState()
             if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
                 NSGraphicsContext.current = ctx
-                draw(
-                    symbols: [(DashboardSymbol.tap, grid.tone), (rateSymbol, rate.tone), (DashboardSymbol.dac, client.tone)],
-                    border: border,
-                    in: NSRect(origin: .zero, size: pointSize)
-                )
+                let appearance = NSAppearance(named: darkMenu ? .darkAqua : .aqua)
+                let drawFrame = {
+                    draw(
+                        symbols: [(DashboardSymbol.tap, grid.tone), (rateSymbol, rate.tone), (DashboardSymbol.dac, client.tone)],
+                        border: border,
+                        in: NSRect(origin: .zero, size: pointSize)
+                    )
+                }
+                if let appearance {
+                    appearance.performAsCurrentDrawingAppearance(drawFrame)
+                } else {
+                    drawFrame()
+                }
                 ctx.flushGraphics()
             }
             NSGraphicsContext.restoreGraphicsState()

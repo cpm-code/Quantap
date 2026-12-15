@@ -151,6 +151,7 @@ struct QuantapDSPRun {
     std::atomic<int> toneAB{0};
     std::atomic<int> solo{0};
     std::atomic<int> crossfeed{0};
+    std::atomic<uint64_t> loudness{0};
     std::atomic<int> compareCrossfeed{-1};
     std::atomic<int> dither{0};
     std::atomic<int> outputBits{24};
@@ -336,3 +337,23 @@ void dspRunPublishBlockChromeRT(
     QuantapDSPBlock* cmp,
     int compareNeed,
     uint64_t totalNs) QUANTAP_RT;
+
+inline int dspChromeSlotPeek(
+    const std::atomic<uint32_t>& read,
+    const std::atomic<uint32_t>& write,
+    const ChromeSlot* slots,
+    QuantapDSPChrome* chrome) {
+    const uint32_t r = read.load(std::memory_order_relaxed);
+    const uint32_t w = write.load(std::memory_order_acquire);
+    if (r == w) return 0;
+    *chrome = slots[r % (uint32_t)QuantapDSPRun::kChromeSlots].view;
+    return 1;
+}
+
+inline void dspChromeSlotPop(
+    std::atomic<uint32_t>& read,
+    const std::atomic<uint32_t>& write) {
+    const uint32_t r = read.load(std::memory_order_relaxed);
+    const uint32_t w = write.load(std::memory_order_acquire);
+    if (r != w) read.store(r + 1, std::memory_order_release);
+}

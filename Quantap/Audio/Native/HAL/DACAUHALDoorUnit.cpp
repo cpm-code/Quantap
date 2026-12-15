@@ -57,6 +57,7 @@ OSStatus quantap_dac_auhal_stop(AudioUnit unit) {
     if (quantap_dac_auhal_test_stop(unit, &ts)) return ts;
 #endif
     if (unit == nullptr) return illegalNullUnit();
+    quantap_thread_workgroup_clear();
     return AudioOutputUnitStop(unit);
 }
 
@@ -153,6 +154,7 @@ OSStatus quantap_dac_auhal_stop_uninitialize(AudioUnit unit) {
     if (quantap_dac_auhal_test_stop_uninitialize(unit, &ts)) return ts;
 #endif
     if (unit == nullptr) return illegalNullUnit();
+    quantap_thread_workgroup_clear();
     (void)AudioOutputUnitStop(unit);
     return AudioUnitUninitialize(unit);
 }

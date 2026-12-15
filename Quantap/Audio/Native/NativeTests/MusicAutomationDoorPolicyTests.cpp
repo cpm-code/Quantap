@@ -84,16 +84,40 @@ void testParseVolumeScript() {
     quantap_music_automation_parse_volume_script(
         "already|100x", 100, &outcome, &volume, &didWrite);
     QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeScriptFailed);
+
+    quantap_music_automation_parse_volume_script(
+        "set|100|0|true", 100, &outcome, &volume, &didWrite);
+    QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeSetConfirmed);
+    QUANTAP_NATIVE_EXPECT_EQ(volume, 100);
+    QUANTAP_NATIVE_EXPECT_EQ(didWrite, 1);
+
+    quantap_music_automation_parse_volume_script(
+        "set|100|50|false", 100, &outcome, &volume, &didWrite);
+    QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeSetConfirmed);
+    QUANTAP_NATIVE_EXPECT_EQ(volume, 100);
+    QUANTAP_NATIVE_EXPECT_EQ(didWrite, 1);
+
+    quantap_music_automation_parse_volume_script(
+        "set|100|bad|true", 100, &outcome, &volume, &didWrite);
+    QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeScriptFailed);
+
+    quantap_music_automation_parse_volume_script(
+        "already|100|0|false", 100, &outcome, &volume, &didWrite);
+    QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeScriptFailed);
 }
 
 void testForceVolumeUngranted() {
     int32_t outcome = -1;
     int32_t volume = 0;
     int32_t didWrite = -1;
+    int32_t beforeVol = 0;
+    int32_t wasMuted = 0;
     quantap_music_automation_force_volume(
-        quantapMusicAutomationDenied, 100, &outcome, &volume, &didWrite);
+        quantapMusicAutomationDenied, 100, &outcome, &volume, &didWrite, &beforeVol, &wasMuted);
     QUANTAP_NATIVE_EXPECT_EQ(outcome, quantapMusicVolumeOutcomeAutomationDenied);
     QUANTAP_NATIVE_EXPECT_EQ(didWrite, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(beforeVol, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(wasMuted, -1);
 }
 
 void testRunNullSource() {
