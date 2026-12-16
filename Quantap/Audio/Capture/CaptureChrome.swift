@@ -191,8 +191,14 @@ struct CaptureChrome: Equatable, Sendable {
         )
     }
 
-    static func showsScrubWitness(sawOffUnitDyadic: Bool) -> Bool {
-        sawOffUnitDyadic
+    static func showsScrubWitness(
+        sawOffUnitDyadic: Bool,
+        tapHasGridLock: Bool = false,
+        slidingOff: Bool = false,
+        gridOffMusicLive: Bool = false,
+        scrubProving: Bool = false
+    ) -> Bool {
+        sawOffUnitDyadic || (tapHasGridLock && (slidingOff || gridOffMusicLive || scrubProving))
     }
 }
 

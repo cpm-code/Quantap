@@ -469,14 +469,6 @@ void testDACChromePlayingClearsOnStopWhileUnitRemains() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeSessionPlaying(slot), 0);
 }
 
-void testHuntPlayNeedsDACStartOnlyWhenIdleWithoutADeadline() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_hunt_play_needs_dac_start(0, 0, 0, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_hunt_play_needs_dac_start(1, 0, 0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_hunt_play_needs_dac_start(0, 1, 0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_hunt_play_needs_dac_start(0, 0, 1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_hunt_play_needs_dac_start(0, 0, 0, 0), 0);
-}
-
 void testHandleScopedQueriesReturnZeroWhenNullOrUnclaimed() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(nullptr), 0);
     QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_deadline_for(nullptr) == nullptr);
@@ -494,7 +486,6 @@ int runSourceToSinkPolicyTestsMore() {
     testDACKeepsOneOutputBlockUnread();
     testSourceChromeCadenceAndDataStates();
     testPauseHoldReopensAtSameLockOnly();
-    testHuntPlayNeedsDACStartOnlyWhenIdleWithoutADeadline();
     testDACChromePlayingClearsOnStopWhileUnitRemains();
     testHandleScopedQueriesReturnZeroWhenNullOrUnclaimed();
     return quantap::native_test::failureCount() - start;

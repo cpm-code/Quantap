@@ -57,6 +57,9 @@ final class StreamSession {
         didSet {
             reclock.setStreaming(isStreaming)
             output.updateStreamingScheduler()
+            if displayTimer != nil {
+                analyser.updateDisplayTimerCadence()
+            }
             applyDigTraceBudget()
         }
     }

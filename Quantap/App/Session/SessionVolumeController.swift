@@ -303,6 +303,7 @@ extension SessionVolumeController {
             allowAboveSafety: false,
             safetyPercent: session.volume.outputVolumeSafetyPercent
         )
+        let exceededSafetyCap = Double(snap.externalVolumeScalar) > next + 0.001
         session.volume.outputVolume = next
         applyVolumeSetMutePolicy(next)
         if snap.chipDbValid != 0 {
@@ -312,6 +313,9 @@ extension SessionVolumeController {
         }
         persistOutputVolume()
         session.pushLoudnessToLiveDSP()
+        if exceededSafetyCap {
+            applyOutputVolume(allowClientRestart: false)
+        }
     }
 
     func applyOutputVolume(allowClientRestart: Bool = true, alignHoldDelay: Bool = false) {

@@ -159,6 +159,21 @@ final class SessionDomainControllersTests {
         }
     }
 
+    @Test func switchingDACImmediatelyDropsHardwareVolumeToSoftwareBeforeProbe() {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.hardwareVolumeKind = .usbDAC
+        session.volume.outputVolumeMode = .hardware
+        session.volume.lastVolumeDeviceID = 100
+        session.volume.lastVolumeDeviceUID = "dac-a"
+        session.devices.selectedMonitorID = 200
+        session.volume.refreshHardwareVolumeSupport()
+
+        #expect(!session.volume.hardwareVolumeAvailable)
+        #expect(session.volume.hardwareVolumeKind == .none)
+        #expect(session.volume.outputVolumeMode == .software)
+    }
+
     @Test func outputControllerBranchesAndResetReadiness() {
         let output = SessionOutputController()
         #expect(!(output.canStartTap(

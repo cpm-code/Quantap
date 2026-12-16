@@ -369,11 +369,11 @@ void quantap_loudness_design(uint64_t code, double sampleRate, QuantapLoudnessDe
     designShelf(false, 105.0, 0.55, gMid, fs, out->coeffs + 5);
     designShelf(true, 7500.0, 0.65, gHigh, fs, out->coeffs + 10);
 
-    const double fHi = std::min(20000.0, 0.48 * fs);
-    double maxDb = 0.0;
-    constexpr int kGrid = 64;
-    const double logLo = std::log(20.0);
-    const double logHi = std::log(std::max(fHi, 21.0));
+    const double fHi = 0.48 * fs;
+    double maxDb = std::max(0.0, cascadeGainDbAt(out->coeffs, 0.0, fs));
+    constexpr int kGrid = 96;
+    const double logLo = std::log(10.0);
+    const double logHi = std::log(std::max(fHi, 11.0));
     for (int i = 0; i < kGrid; ++i) {
         const double f = std::exp(logLo + (logHi - logLo) * (double)i / (double)(kGrid - 1));
         maxDb = std::max(maxDb, cascadeGainDbAt(out->coeffs, f, fs));

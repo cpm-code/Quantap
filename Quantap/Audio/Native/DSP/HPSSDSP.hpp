@@ -118,7 +118,6 @@ class HPSSDSP {
     int mBins = 0;
     vDSP_Length mLog2n = 0;
     FFTSetupD mSetup = nullptr;
-    FFTSetupD mSetupP = nullptr;
 
     int mHistWrite = 0;
     int mHistFilled = 0;
@@ -143,7 +142,6 @@ class HPSSDSP {
     std::vector<double> mOutP;
     std::vector<double> mTime;
     std::vector<double> mTimeH;
-    std::vector<double> mTimeP;
     std::vector<double> mRe;
     std::vector<double> mIm;
     std::vector<double> mMag;
@@ -151,6 +149,4 @@ class HPSSDSP {
     std::vector<double> mPerc;
     std::vector<double> mHr;
     std::vector<double> mHi;
-    std::vector<double> mPr;
-    std::vector<double> mPi;
 };

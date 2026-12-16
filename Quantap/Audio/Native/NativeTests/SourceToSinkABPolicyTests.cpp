@@ -67,10 +67,22 @@ void testHALApplyABRoutesDualHoldAndDropCompare() {
 
     // Switching to Hold + PEQOff drops compare graph and enables holdDry.
     slot.dspLive.abOutput = quantapDSPABOutputHold;
+    slot.dspLive.compareCrossfeedOverride = 0;
     quantap::sourcesink::halApplyAB(&slot);
     QUANTAP_NATIVE_EXPECT(slot.hal.dspCompareGraph == nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(run->abHold.load(std::memory_order_acquire), 1);
     QUANTAP_NATIVE_EXPECT_EQ(run->holdDry.load(std::memory_order_acquire), 1);
+
+    // Custom B Crossfeed on Hold routes through a zohHold compare block.
+    slot.dspLive.compareCrossfeedOverride = 2;
+    quantap::sourcesink::halApplyAB(&slot);
+    QUANTAP_NATIVE_EXPECT(slot.hal.dspCompareGraph != nullptr);
+    if (slot.hal.dspCompareGraph != nullptr) {
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dsp_live_graph_block(static_cast<QuantapDSPLiveGraph*>(slot.hal.dspCompareGraph))->zohHold, 1);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(run->abHold.load(std::memory_order_acquire), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(run->hearCompare.load(std::memory_order_acquire), 1);
 
     quantap::sourcesink::halDropCompare(&slot);
     slot.hal.dspRun = nullptr;

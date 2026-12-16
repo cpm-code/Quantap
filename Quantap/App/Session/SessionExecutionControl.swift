@@ -4,7 +4,10 @@ import Synchronization
 @MainActor
 final class SessionExecutionControl {
     /// `nonisolated` because the underlying C loop API is thread-safe for off-main callers.
-    nonisolated static let sharedLoop = SessionExecutionControlLoop(manual: QuantapLog.isRunningUnderXCTest)
+    nonisolated static let sharedLoop = SessionExecutionControlLoop(
+        manual: QuantapLog.isRunningUnderXCTest,
+        bindSessionExecution: true
+    )
     static let shared = SessionExecutionControl(loop: sharedLoop, manual: QuantapLog.isRunningUnderXCTest)
 
     nonisolated static let activeLoopOverride = Mutex<SessionExecutionControlLoop?>(nil)
@@ -27,7 +30,14 @@ final class SessionExecutionControl {
     var onMainNudge: (@MainActor () -> Void)?
 
     convenience init(manual: Bool, virtualClock: Bool = false) {
-        self.init(loop: SessionExecutionControlLoop(manual: manual, virtualClock: virtualClock), manual: manual)
+        self.init(
+            loop: SessionExecutionControlLoop(
+                manual: manual,
+                virtualClock: virtualClock,
+                bindSessionExecution: false
+            ),
+            manual: manual
+        )
     }
 
     init(loop: SessionExecutionControlLoop, manual: Bool) {

@@ -45,7 +45,7 @@ enum TrackRateRace {
     }
 
     static func musicFileSeedHz(track: NowPlayingTrack?) -> Double? {
-        guard let track else { return nil }
+        guard let track, track.hasLocalFile else { return nil }
         var out = 0.0
         let ok = track.kind.withCString { kindC in
             quantap_music_file_seed_hz(

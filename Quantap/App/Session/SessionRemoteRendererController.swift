@@ -234,6 +234,7 @@ extension SessionLANController {
             AppSettingsStore.defaults.set(on, forKey: StreamSession.lanMonitorEnabledKey)
         }
         updateSelectedRemoteRendererProfile { $0.lanMonitorEnabled = on }
+        session.pushLoudnessToLiveDSP()
         session.log(.stream, on
             ? "Remote monitor on — Local DAC on \(session.devices.monitorOutputName)"
             : "Remote monitor off — HTTP only, Local DAC released")

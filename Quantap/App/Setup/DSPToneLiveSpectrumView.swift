@@ -1,5 +1,8 @@
 import AppKit
+import Metal
+import QuartzCore
 import SwiftUI
+import Synchronization
 
 enum DSPToneLiveSpectrumSampler {
     struct Point: Equatable {
@@ -281,12 +284,190 @@ enum DSPToneLiveSpectrumClock {
     }
 }
 
-final class DSPToneLiveSpectrumNSView: NSView {
+private struct DSPToneLiveSpectrumColors: Equatable, Sendable {
+    var tapFill: SIMD4<Float> = .zero
+    var tapStroke: SIMD4<Float> = .zero
+    var toneStroke: SIMD4<Float> = .zero
+    var boostFill: SIMD4<Float> = .zero
+    var cutFill: SIMD4<Float> = .zero
+
+    static let clear = DSPToneLiveSpectrumColors()
+
+    static func rgba(_ color: NSColor, alpha: CGFloat) -> SIMD4<Float> {
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        return SIMD4(
+            Float(srgb.redComponent),
+            Float(srgb.greenComponent),
+            Float(srgb.blueComponent),
+            Float(alpha)
+        )
+    }
+}
+
+private struct DSPToneLiveSpectrumPresent: Equatable, Sendable {
+    var store: SpectrumStore?
+    var hopSeq: UInt64
+    var size: CGSize
+    var scale: CGFloat
+    var nyquist: Double
+    var colors: DSPToneLiveSpectrumColors
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.store === rhs.store &&
+            lhs.hopSeq == rhs.hopSeq &&
+            lhs.size == rhs.size &&
+            lhs.scale == rhs.scale &&
+            lhs.nyquist == rhs.nyquist &&
+            lhs.colors == rhs.colors
+    }
+}
+
+private enum DSPToneLiveSpectrumGeometry {
+    private struct Workspace {
+        var frame = SpectrumFrame.silent
+        var scratch = DSPToneLiveSpectrumSampler.Scratch()
+        var verts: [Float] = []
+    }
+
+    private static let workspace = Mutex(Workspace())
+
+    static func encode(
+        _ present: DSPToneLiveSpectrumPresent,
+        metal: CAMetalLayer?,
+        gpu: MetalAlphaPipeline,
+        pool: MetalVertexPool
+    ) {
+        let scale = max(1.0, present.scale)
+        let viewport = SIMD2<Float>(
+            Float(max(present.size.width * scale, 1)),
+            Float(max(present.size.height * scale, 1))
+        )
+        let maxHz = max(DSPToneBand.minHz + 1, present.nyquist)
+        let plot = DSPTonePlot(size: present.size, minHz: DSPToneBand.minHz, maxHz: maxHz)
+        let pixels = max(2, Int((plot.plotW * scale).rounded(.up)))
+        let result: (checkout: MetalVertexPool.Checkout?, vertexCount: Int) = workspace.withLock { ws in
+            if let store = present.store {
+                store.refreshSnapshot(&ws.frame, laneMask: SpectrumStore.toneLiveLaneMask)
+            } else {
+                ws.frame = .silent
+            }
+            DSPToneLiveSpectrumSampler.sample(frame: ws.frame, plot: plot, count: pixels, into: ws.scratch)
+            ws.verts.removeAll(keepingCapacity: true)
+            let points = ws.scratch.points
+            guard !points.isEmpty else { return (nil, 0) }
+            let s = Float(scale)
+            let clipMinX = Float(plot.leftPad) * s
+            let clipMaxX = Float(plot.leftPad + plot.plotW) * s
+            let clipMinY = Float(plot.topPad) * s
+            let clipMaxY = Float(plot.topPad + plot.plotH) * s
+            appendArea(points: points, bottomY: clipMaxY, scale: s, clipX: clipMinX...clipMaxX, clipY: clipMinY...clipMaxY, color: present.colors.tapFill, into: &ws.verts)
+            appendDiff(points: points, colors: present.colors, scale: s, clipX: clipMinX...clipMaxX, clipY: clipMinY...clipMaxY, into: &ws.verts)
+            appendStroke(points: points, useTone: false, width: 1.0 * s, scale: s, clipX: clipMinX...clipMaxX, clipY: clipMinY...clipMaxY, color: present.colors.tapStroke, into: &ws.verts)
+            appendStroke(points: points, useTone: true, width: 1.15 * s, scale: s, clipX: clipMinX...clipMaxX, clipY: clipMinY...clipMaxY, color: present.colors.toneStroke, into: &ws.verts)
+            let vCount = ws.verts.count / 6
+            guard vCount >= 3 else { return (nil, 0) }
+            let bytes = ws.verts.count * MemoryLayout<Float>.stride
+            guard let checkout = pool.checkout(byteCount: bytes), pool.store(ws.verts, byteCount: bytes, in: checkout) else {
+                return (nil, 0)
+            }
+            return (checkout, vCount)
+        }
+        if let checkout = result.checkout {
+            _ = gpu.encodeTriangles(to: metal, viewport: viewport, checkout: checkout, vertexCount: result.vertexCount, pool: pool)
+        } else {
+            _ = gpu.encodeTriangles(to: metal, viewport: viewport)
+        }
+    }
+
+    private static func push(_ x: Float, _ y: Float, _ c: SIMD4<Float>, clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, into verts: inout [Float]) {
+        verts.append(min(max(x, clipX.lowerBound), clipX.upperBound))
+        verts.append(min(max(y, clipY.lowerBound), clipY.upperBound))
+        verts.append(c.x); verts.append(c.y); verts.append(c.z); verts.append(c.w)
+    }
+
+    private static func appendQuad(
+        _ x0: Float, _ y0: Float, _ x1: Float, _ y1: Float,
+        _ x2: Float, _ y2: Float, _ x3: Float, _ y3: Float,
+        _ c: SIMD4<Float>, clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, into verts: inout [Float]
+    ) {
+        push(x0, y0, c, clipX: clipX, clipY: clipY, into: &verts)
+        push(x1, y1, c, clipX: clipX, clipY: clipY, into: &verts)
+        push(x2, y2, c, clipX: clipX, clipY: clipY, into: &verts)
+        push(x0, y0, c, clipX: clipX, clipY: clipY, into: &verts)
+        push(x2, y2, c, clipX: clipX, clipY: clipY, into: &verts)
+        push(x3, y3, c, clipX: clipX, clipY: clipY, into: &verts)
+    }
+
+    private static func appendArea(
+        points: [DSPToneLiveSpectrumSampler.Point], bottomY: Float, scale: Float,
+        clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, color: SIMD4<Float>, into verts: inout [Float]
+    ) {
+        var prev: (x: Float, y: Float)?
+        for pt in points {
+            guard let y = pt.tapY else { prev = nil; continue }
+            let cur = (x: Float(pt.x) * scale, y: Float(y) * scale)
+            if let p = prev {
+                appendQuad(p.x, p.y, cur.x, cur.y, cur.x, bottomY, p.x, bottomY, color, clipX: clipX, clipY: clipY, into: &verts)
+            }
+            prev = cur
+        }
+    }
+
+    private static func appendDiff(
+        points: [DSPToneLiveSpectrumSampler.Point], colors: DSPToneLiveSpectrumColors, scale: Float,
+        clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, into verts: inout [Float]
+    ) {
+        for idx in 1..<points.count {
+            let p = points[idx - 1]
+            let c = points[idx]
+            guard let pyTap = p.tapY, let pyTone = p.toneY, let cyTap = c.tapY, let cyTone = c.toneY else { continue }
+            let avgDelta = ((p.deltaDb ?? 0) + (c.deltaDb ?? 0)) * 0.5
+            guard abs(avgDelta) > 0.1 else { continue }
+            let fill = avgDelta > 0 ? colors.boostFill : colors.cutFill
+            appendQuad(
+                Float(p.x) * scale, Float(pyTap) * scale,
+                Float(c.x) * scale, Float(cyTap) * scale,
+                Float(c.x) * scale, Float(cyTone) * scale,
+                Float(p.x) * scale, Float(pyTone) * scale,
+                fill, clipX: clipX, clipY: clipY, into: &verts
+            )
+        }
+    }
+
+    private static func appendStroke(
+        points: [DSPToneLiveSpectrumSampler.Point], useTone: Bool, width: Float, scale: Float,
+        clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, color: SIMD4<Float>, into verts: inout [Float]
+    ) {
+        let halfW = width * 0.5
+        var prev: (x: Float, y: Float)?
+        for pt in points {
+            guard let rawY = useTone ? pt.toneY : pt.tapY else { prev = nil; continue }
+            let cur = (x: Float(pt.x) * scale, y: Float(rawY) * scale)
+            if let p = prev {
+                let dx = cur.x - p.x
+                let dy = cur.y - p.y
+                let len = hypot(dx, dy)
+                if len > 1e-4 {
+                    let nx = -dy / len * halfW
+                    let ny = dx / len * halfW
+                    appendQuad(
+                        p.x + nx, p.y + ny, cur.x + nx, cur.y + ny,
+                        cur.x - nx, cur.y - ny, p.x - nx, p.y - ny,
+                        color, clipX: clipX, clipY: clipY, into: &verts
+                    )
+                }
+            }
+            prev = cur
+        }
+    }
+}
+
+final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
     var store: SpectrumStore?
     var nyquist: Double = 24_000 {
         didSet {
             guard nyquist != oldValue else { return }
-            needsDisplay = true
+            refreshFromStore(force: true)
         }
     }
 
@@ -304,7 +485,7 @@ final class DSPToneLiveSpectrumNSView: NSView {
         didSet {
             guard spectrumOpacity != oldValue else { return }
             cachedColorAlpha = -1
-            needsDisplay = true
+            refreshFromStore(force: true)
         }
     }
 
@@ -312,67 +493,42 @@ final class DSPToneLiveSpectrumNSView: NSView {
         active && DashboardWindowVisibility.isOnScreen(window) && !isHiddenOrHasHiddenAncestor
     }
 
+    private let presenter = MetalSlotPresenter<DSPToneLiveSpectrumPresent>()
     private var lastHopSeq: UInt64 = .max
-    private var cachedFrame = SpectrumFrame.silent
-    private let scratch = DSPToneLiveSpectrumSampler.Scratch()
     private var cachedColorAlpha: CGFloat = -1
-    private var tapFillCG: CGColor = NSColor.clear.cgColor
-    private var tapStrokeCG: CGColor = NSColor.clear.cgColor
-    private var toneStrokeCG: CGColor = NSColor.clear.cgColor
-    private var boostFillCG: CGColor = NSColor.clear.cgColor
-    private var cutFillCG: CGColor = NSColor.clear.cgColor
+    private var cachedColors = DSPToneLiveSpectrumColors.clear
 
     private func ensureColors(alpha: CGFloat) {
         guard alpha != cachedColorAlpha else { return }
         cachedColorAlpha = alpha
-        let tapInk = SpectrumLegendItem.tap.swatch
-        let toneInk = SpectrumLegendItem.tone.swatch
-        let tapColor = NSColor(srgbRed: tapInk.r, green: tapInk.g, blue: tapInk.b, alpha: 1)
-        let toneColor = NSColor(srgbRed: toneInk.r, green: toneInk.g, blue: toneInk.b, alpha: 1)
-        tapFillCG = tapColor.withAlphaComponent(0.14 * alpha).cgColor
-        tapStrokeCG = tapColor.withAlphaComponent(0.60 * alpha).cgColor
-        toneStrokeCG = toneColor.withAlphaComponent(0.85 * alpha).cgColor
-        boostFillCG = NSColor.systemGreen.withAlphaComponent(0.26 * alpha).cgColor
-        cutFillCG = NSColor.systemOrange.withAlphaComponent(0.26 * alpha).cgColor
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configureLayer()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configureLayer()
-    }
-
-    private func configureLayer() {
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        layer?.isOpaque = false
-        layer?.needsDisplayOnBoundsChange = true
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tapInk = SpectrumLegendItem.tap.swatch
+            let toneInk = SpectrumLegendItem.tone.swatch
+            let tapColor = NSColor(srgbRed: tapInk.r, green: tapInk.g, blue: tapInk.b, alpha: 1)
+            let toneColor = NSColor(srgbRed: toneInk.r, green: toneInk.g, blue: toneInk.b, alpha: 1)
+            cachedColors = DSPToneLiveSpectrumColors(
+                tapFill: DSPToneLiveSpectrumColors.rgba(tapColor, alpha: 0.14 * alpha),
+                tapStroke: DSPToneLiveSpectrumColors.rgba(tapColor, alpha: 0.60 * alpha),
+                toneStroke: DSPToneLiveSpectrumColors.rgba(toneColor, alpha: 0.85 * alpha),
+                boostFill: DSPToneLiveSpectrumColors.rgba(.systemGreen, alpha: 0.26 * alpha),
+                cutFill: DSPToneLiveSpectrumColors.rgba(.systemOrange, alpha: 0.26 * alpha)
+            )
+        }
     }
 
     override var isFlipped: Bool {
         true
     }
 
-    override var isOpaque: Bool {
-        false
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-
     override func layout() {
         super.layout()
-        needsDisplay = true
+        refreshFromStore(force: true)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             DSPToneLiveSpectrumClock.remove(self)
+            presenter.detach()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -380,170 +536,49 @@ final class DSPToneLiveSpectrumNSView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         cachedColorAlpha = -1
-        needsDisplay = true
+        refreshFromStore(force: true)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncDrawableSize(scale: max(1.0, window?.backingScaleFactor ?? 2.0))
+        refreshFromStore(force: true)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
+            presenter.bind(metalLayer)
             DSPToneLiveSpectrumClock.add(self)
             refreshFromStore(force: true)
         }
     }
 
     func refreshFromStore(force: Bool = false) {
+        guard shouldPaint, window != nil, bounds.width > 8, bounds.height > 8 else { return }
+        let seq: UInt64
         if let store {
-            let seq = store.publishedHopSeq()
-            guard force || seq != lastHopSeq else { return }
-            store.refreshSnapshot(&cachedFrame, laneMask: SpectrumStore.toneLiveLaneMask)
-            lastHopSeq = cachedFrame.hopSeq
-            needsDisplay = true
-        } else if force {
-            lastHopSeq = 0
-            cachedFrame = .silent
-            needsDisplay = true
+            let published = store.publishedHopSeq()
+            guard force || published != lastHopSeq else { return }
+            seq = published
+        } else {
+            guard force else { return }
+            seq = 0
         }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let maxHz = max(DSPToneBand.minHz + 1, nyquist)
-        let plot = DSPTonePlot(size: bounds.size, minHz: DSPToneBand.minHz, maxHz: maxHz)
+        lastHopSeq = seq
         let scale = max(1.0, window?.backingScaleFactor ?? 2.0)
-        let pixels = max(2, Int((plot.plotW * scale).rounded(.up)))
-        DSPToneLiveSpectrumSampler.sample(frame: cachedFrame, plot: plot, count: pixels, into: scratch)
-        let points = scratch.points
-        guard !points.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
-
-        ctx.saveGState()
-        let clip = CGRect(x: plot.leftPad, y: plot.topPad, width: plot.plotW, height: plot.plotH)
-        ctx.clip(to: clip)
-        let bottomY = plot.topPad + plot.plotH
+        syncDrawableSize(scale: scale)
         ensureColors(alpha: CGFloat(min(max(spectrumOpacity, 0.1), 1.0)))
-
-        drawLaneFillAndStroke(
-            points: points,
-            yOf: \.tapY,
-            bottomY: bottomY,
-            fill: tapFillCG,
-            stroke: tapStrokeCG,
-            lineWidth: 1.0,
-            in: ctx
+        let present = DSPToneLiveSpectrumPresent(
+            store: store,
+            hopSeq: seq,
+            size: bounds.size,
+            scale: scale,
+            nyquist: nyquist,
+            colors: cachedColors
         )
-        drawDiffFills(points: points, in: ctx)
-        drawLaneFillAndStroke(
-            points: points,
-            yOf: \.toneY,
-            bottomY: bottomY,
-            fill: nil,
-            stroke: toneStrokeCG,
-            lineWidth: 1.15,
-            in: ctx
-        )
-        ctx.restoreGState()
-    }
-
-    private func drawLaneFillAndStroke(
-        points: [DSPToneLiveSpectrumSampler.Point],
-        yOf: KeyPath<DSPToneLiveSpectrumSampler.Point, CGFloat?>,
-        bottomY: CGFloat,
-        fill: CGColor?,
-        stroke: CGColor,
-        lineWidth: CGFloat,
-        in ctx: CGContext
-    ) {
-        let line = CGMutablePath()
-        var firstPt: CGPoint?
-        var lastPt: CGPoint?
-        for pt in points {
-            guard let y = pt[keyPath: yOf] else { continue }
-            let cg = CGPoint(x: pt.x, y: y)
-            if firstPt == nil {
-                line.move(to: cg)
-                firstPt = cg
-            } else {
-                line.addLine(to: cg)
-            }
-            lastPt = cg
-        }
-        guard let first = firstPt, let last = lastPt else { return }
-        if let fill, let area = line.mutableCopy() {
-            area.addLine(to: CGPoint(x: last.x, y: bottomY))
-            area.addLine(to: CGPoint(x: first.x, y: bottomY))
-            area.closeSubpath()
-            ctx.setFillColor(fill)
-            ctx.addPath(area)
-            ctx.fillPath()
-        }
-        ctx.setStrokeColor(stroke)
-        ctx.setLineWidth(lineWidth)
-        ctx.addPath(line)
-        ctx.strokePath()
-    }
-
-    private static func appendDiffRun(
-        points: [DSPToneLiveSpectrumSampler.Point],
-        start: Int,
-        end: Int,
-        into path: CGMutablePath
-    ) {
-        if let y0 = points[start].tapY {
-            path.move(to: CGPoint(x: points[start].x, y: y0))
-        }
-        for idx in (start + 1)...end {
-            if let y = points[idx].tapY { path.addLine(to: CGPoint(x: points[idx].x, y: y)) }
-        }
-        for idx in stride(from: end, through: start, by: -1) {
-            if let y = points[idx].toneY { path.addLine(to: CGPoint(x: points[idx].x, y: y)) }
-        }
-        path.closeSubpath()
-    }
-
-    private func drawDiffFills(points: [DSPToneLiveSpectrumSampler.Point], in ctx: CGContext) {
-        let boostPath = CGMutablePath()
-        let cutPath = CGMutablePath()
-        var hasBoost = false
-        var hasCut = false
-        var runSign = 0
-        var runStart = 0
-        for idx in 1..<points.count {
-            let prev = points[idx - 1]
-            let cur = points[idx]
-            guard prev.tapY != nil, prev.toneY != nil, cur.tapY != nil, cur.toneY != nil else {
-                if runSign != 0, idx - 1 > runStart {
-                    let path = runSign > 0 ? boostPath : cutPath
-                    if runSign > 0 { hasBoost = true } else { hasCut = true }
-                    Self.appendDiffRun(points: points, start: runStart, end: idx - 1, into: path)
-                }
-                runSign = 0
-                continue
-            }
-            let avgDelta = ((prev.deltaDb ?? 0) + (cur.deltaDb ?? 0)) * 0.5
-            let sign = abs(avgDelta) > 0.1 ? (avgDelta > 0 ? 1 : -1) : 0
-            if sign != runSign {
-                if runSign != 0, idx - 1 > runStart {
-                    let path = runSign > 0 ? boostPath : cutPath
-                    if runSign > 0 { hasBoost = true } else { hasCut = true }
-                    Self.appendDiffRun(points: points, start: runStart, end: idx - 1, into: path)
-                }
-                runSign = sign
-                runStart = idx - 1
-            }
-        }
-        let last = points.count - 1
-        if runSign != 0, last > runStart {
-            let path = runSign > 0 ? boostPath : cutPath
-            if runSign > 0 { hasBoost = true } else { hasCut = true }
-            Self.appendDiffRun(points: points, start: runStart, end: last, into: path)
-        }
-        if hasBoost {
-            ctx.setFillColor(boostFillCG)
-            ctx.addPath(boostPath)
-            ctx.fillPath()
-        }
-        if hasCut {
-            ctx.setFillColor(cutFillCG)
-            ctx.addPath(cutPath)
-            ctx.fillPath()
+        presenter.schedule(present, action: { $0 == $1 ? .skip : .enqueue }) { present, metal, gpu, pool in
+            DSPToneLiveSpectrumGeometry.encode(present, metal: metal, gpu: gpu, pool: pool)
         }
     }
 }

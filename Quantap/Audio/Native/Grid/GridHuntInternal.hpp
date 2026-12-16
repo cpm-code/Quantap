@@ -43,6 +43,7 @@ inline int huntOffGrid(const QuantapGridHuntSensors& s) {
 }
 
 inline int huntLiveRate(double rate) { return std::isfinite(rate) && rate >= huntPCMMin(); }
+inline int huntMeasuredCadenceLive(double rate) { return pcmMeasuredCadenceLive(rate) ? 1 : 0; }
 
 inline double huntSanitize(double rate) {
     return quantap_sanitized_rate(rate, kColdStartHz);

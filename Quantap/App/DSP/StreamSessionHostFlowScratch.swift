@@ -116,6 +116,7 @@ extension StreamSession {
         if plan.writeVolume != 0 {
             volume.outputVolume = plan.clampedVolume
             defaults.set(plan.clampedVolume, forKey: StreamSession.outputVolumeKey)
+            volume.applyOutputVolume(allowClientRestart: false)
         }
         if plan.seedRow != 0 {
             persistLocalDACEndpointPrefs(

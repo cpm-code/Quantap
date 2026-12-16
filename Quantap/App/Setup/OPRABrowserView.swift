@@ -33,7 +33,7 @@ struct OPRABrowserView: View {
             }
             .onAppear { refreshFilteredRows() }
             .onChange(of: query) { _, _ in refreshFilteredRows() }
-            .onChange(of: store.snapshot?.products.count) { _, _ in refreshFilteredRows() }
+            .onChange(of: store.snapshot?.fetchedAt) { _, _ in refreshFilteredRows() }
             .frame(minHeight: 360)
             if let applyError {
                 Text(applyError)

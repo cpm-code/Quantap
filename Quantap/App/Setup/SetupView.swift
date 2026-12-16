@@ -106,10 +106,16 @@ struct SetupView: View {
     }
 
     private var checklistTab: some View {
-        let outputName = session.usesLocalDAC
-            ? session.devices.monitorOutputName
-            : (session.lan.selectedRenderer?.name ?? "")
+        let outputName: String = switch session.lan.outputMode {
+        case .localDAC:
+            session.devices.monitorOutputName
+        case .localRenderer, .remoteRenderer:
+            session.lan.selectedRenderer?.name ?? ""
+        @unknown default:
+            session.lan.selectedRenderer?.name ?? ""
+        }
         let outputMatchesLoopback = session.usesLocalDAC
+            && (session.lan.outputMode != .remoteRenderer || session.lan.lanMonitorEnabled)
             && session.devices.selectedMonitorID != 0
             && session.devices.selectedMonitorID == session.devices.selectedLoopbackID
         let summary = BitPerfectChecklist.evaluate(

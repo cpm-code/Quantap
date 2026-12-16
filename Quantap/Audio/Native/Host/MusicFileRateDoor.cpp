@@ -7,6 +7,7 @@
 
 #include <AudioToolbox/AudioFile.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <sys/mount.h>
 
 #include <atomic>
 #include <cmath>
@@ -83,10 +84,55 @@ extern "C" int quantap_music_file_rate_parse_script(
     return 1;
 }
 
-extern "C" int quantap_music_file_rate_probe_path(
-    const char* path, double* outHz, int32_t* outDepth) {
+namespace {
+
+const char* canonicalKindForFormat(AudioFormatID fmt) {
+    switch (fmt) {
+    case kAudioFormatMPEG4AAC:
+    case kAudioFormatMPEG4AAC_HE:
+    case kAudioFormatMPEG4AAC_HE_V2:
+    case kAudioFormatMPEG4AAC_LD:
+    case kAudioFormatMPEG4AAC_ELD:
+        return "AAC audio file";
+    case kAudioFormatMPEGLayer3:
+    case kAudioFormatMPEGLayer2:
+    case kAudioFormatMPEGLayer1:
+        return "MPEG audio file";
+    case kAudioFormatAppleLossless:
+        return "Apple Lossless audio file";
+    case kAudioFormatFLAC:
+        return "FLAC audio file";
+    case kAudioFormatLinearPCM:
+        return "PCM audio file";
+    default:
+        return nullptr;
+    }
+}
+
+int32_t alacDepthFromFlags(AudioFormatFlags flags) {
+    switch (flags) {
+    case kAppleLosslessFormatFlag_16BitSourceData:
+        return 16;
+    case kAppleLosslessFormatFlag_20BitSourceData:
+        return 20;
+    case kAppleLosslessFormatFlag_24BitSourceData:
+        return 24;
+    case kAppleLosslessFormatFlag_32BitSourceData:
+        return 32;
+    default:
+        return 0;
+    }
+}
+
+int probeLocalAudioFile(
+    const char* path,
+    double* outHz,
+    int32_t* outDepth,
+    char* outKind,
+    size_t kindCap) {
     if (outHz != nullptr) *outHz = 0;
     if (outDepth != nullptr) *outDepth = 0;
+    if (outKind != nullptr && kindCap > 0) outKind[0] = '\0';
     if (path == nullptr || path[0] == 0) return 0;
     CFStringRef s = CFStringCreateWithCString(kCFAllocatorDefault, path, kCFStringEncodingUTF8);
     if (s == nullptr) return 0;
@@ -101,15 +147,50 @@ extern "C" int quantap_music_file_rate_probe_path(
     UInt32 size = sizeof(asbd);
     const OSStatus propStatus =
         AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &asbd);
+    AudioStreamBasicDescription chosen = asbd;
+    UInt32 listBytes = 0;
+    if (AudioFileGetPropertyInfo(file, kAudioFilePropertyFormatList, &listBytes, nullptr) == noErr &&
+        listBytes >= sizeof(AudioFormatListItem)) {
+        AudioFormatListItem items[16]{};
+        UInt32 readBytes = std::min<UInt32>(listBytes, sizeof(items));
+        if (AudioFileGetProperty(file, kAudioFilePropertyFormatList, &readBytes, items) == noErr) {
+            const UInt32 count = readBytes / sizeof(AudioFormatListItem);
+            for (UInt32 i = 0; i < count; ++i) {
+                const AudioStreamBasicDescription& cand = items[i].mASBD;
+                if (cand.mSampleRate > 0 && std::isfinite(cand.mSampleRate) &&
+                    cand.mSampleRate > chosen.mSampleRate) {
+                    chosen = cand;
+                }
+            }
+        }
+    }
     AudioFileClose(file);
-    if (propStatus != noErr || !(asbd.mSampleRate > 0) || !std::isfinite(asbd.mSampleRate)) {
+    if (propStatus != noErr || !(chosen.mSampleRate > 0) || !std::isfinite(chosen.mSampleRate)) {
         return 0;
     }
-    if (outHz != nullptr) *outHz = asbd.mSampleRate;
-    if (outDepth != nullptr && asbd.mBitsPerChannel > 0) {
-        *outDepth = static_cast<int32_t>(asbd.mBitsPerChannel);
+    if (outHz != nullptr) *outHz = chosen.mSampleRate;
+    int32_t depth = chosen.mBitsPerChannel > 0 ? static_cast<int32_t>(chosen.mBitsPerChannel)
+                                               : static_cast<int32_t>(asbd.mBitsPerChannel);
+    if (depth <= 0 &&
+        (chosen.mFormatID == kAudioFormatAppleLossless || asbd.mFormatID == kAudioFormatAppleLossless)) {
+        depth = alacDepthFromFlags(chosen.mFormatFlags != 0 ? chosen.mFormatFlags : asbd.mFormatFlags);
+    }
+    if (outDepth != nullptr && depth > 0) {
+        *outDepth = depth;
+    }
+    if (outKind != nullptr && kindCap > 0) {
+        const char* kind = canonicalKindForFormat(chosen.mFormatID);
+        if (kind == nullptr) kind = canonicalKindForFormat(asbd.mFormatID);
+        if (kind != nullptr) copyCStrView(outKind, kindCap, kind);
     }
     return 1;
+}
+
+} // namespace
+
+extern "C" int quantap_music_file_rate_probe_path(
+    const char* path, double* outHz, int32_t* outDepth) {
+    return probeLocalAudioFile(path, outHz, outDepth, nullptr, 0);
 }
 
 extern "C" int quantap_music_file_rate_is_file(const QuantapMusicFileRate* in) {
@@ -192,8 +273,9 @@ extern "C" int quantap_music_file_rate_query_on_player_info(int playing) {
     return playing == 0 ? 1 : 0;
 }
 
-extern "C" void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInfo* info) {
-    if (info == nullptr) return;
+namespace {
+
+void clearFileRateInfo(QuantapMusicPlayerInfo* info) {
     info->hasFilePath = 0;
     info->filePathBuf[0] = 0;
     info->hasKind = 0;
@@ -208,8 +290,9 @@ extern "C" void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInf
     info->probedDepth = 0;
     info->hasFileSeed = 0;
     info->fileSeedHz = 0;
-    QuantapMusicFileRate rate{};
-    if (quantap_music_file_rate_query_current(&rate) == 0) return;
+}
+
+void applyFileRateToInfo(const QuantapMusicFileRate& rate, QuantapMusicPlayerInfo* info) {
     if (rate.hasLocation != 0) {
         info->hasFilePath = 1;
         copyCStrView(info->filePathBuf, sizeof(info->filePathBuf), rate.locationBuf);
@@ -238,6 +321,44 @@ extern "C" void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInf
         info->hasFileSeed = 1;
         info->fileSeedHz = rate.seedHz;
     }
+}
+
+} // namespace
+
+extern "C" void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInfo* info) {
+    if (info == nullptr) return;
+    clearFileRateInfo(info);
+    QuantapMusicFileRate rate{};
+    if (quantap_music_file_rate_query_current(&rate) == 0) return;
+    applyFileRateToInfo(rate, info);
+}
+
+extern "C" int quantap_music_player_info_attach_file_rate_from_location(
+    QuantapMusicPlayerInfo* info, const char* path) {
+    if (info == nullptr || path == nullptr || path[0] == '\0') return 0;
+    struct statfs fs{};
+    if (statfs(path, &fs) != 0 || (fs.f_flags & MNT_LOCAL) == 0) return 0;
+    double probed = 0;
+    int32_t depth = 0;
+    char kindBuf[sizeof(QuantapMusicFileRate{}.kindBuf)]{};
+    if (probeLocalAudioFile(path, &probed, &depth, kindBuf, sizeof(kindBuf)) == 0) return 0;
+    QuantapMusicFileRate rate{};
+    rate.hasLocation = 1;
+    copyCStrView(rate.locationBuf, sizeof(rate.locationBuf), path);
+    rate.hasProbedRate = 1;
+    rate.probedHz = probed;
+    if (depth > 0) {
+        rate.hasProbedDepth = 1;
+        rate.probedDepth = depth;
+    }
+    if (kindBuf[0] != '\0') {
+        rate.hasKind = 1;
+        copyCStrView(rate.kindBuf, sizeof(rate.kindBuf), kindBuf);
+    }
+    if (quantap_music_file_rate_resolve_seed(&rate) == 0) return 0;
+    clearFileRateInfo(info);
+    applyFileRateToInfo(rate, info);
+    return 1;
 }
 
 extern "C" int quantap_music_park_origin_is_file(void) {

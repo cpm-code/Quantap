@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-struct DSPToneBandRow: View {
+struct DSPToneBandRow: View, Equatable {
     let index: Int
     var band: DSPToneBand
     var nyquist: Double
@@ -9,6 +9,14 @@ struct DSPToneBandRow: View {
     var soloed: Bool = false
     var onSelect: () -> Void
     var onChange: (DSPToneBand) -> Void
+
+    static func == (lhs: DSPToneBandRow, rhs: DSPToneBandRow) -> Bool {
+        lhs.index == rhs.index
+            && lhs.band == rhs.band
+            && lhs.nyquist == rhs.nyquist
+            && lhs.selected == rhs.selected
+            && lhs.soloed == rhs.soloed
+    }
 
     var body: some View {
         let maxHz = max(DSPToneBand.minHz + 1, nyquist * 0.90)

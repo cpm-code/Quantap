@@ -14,6 +14,7 @@
 #include <cstring>
 #include <dispatch/dispatch.h>
 #include <cstdarg>
+#include <time.h>
 
 namespace {
 
@@ -157,7 +158,11 @@ int quantap_rt_log_push(const QuantapRTLogRecord* record) {
     if (!quantap_rt_log_allows_at(record->amount, record->component)) {
         return quantapRTLogPushFiltered;
     }
-    if (!rtLogState().queue.tryPush(*record)) {
+    QuantapRTLogRecord stamped = *record;
+    if (stamped.pushedUptimeNs == 0) {
+        stamped.pushedUptimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    }
+    if (!rtLogState().queue.tryPush(stamped)) {
         rtLogState().dropped.fetch_add(1, std::memory_order_relaxed);
         return quantapRTLogPushFull;
     }

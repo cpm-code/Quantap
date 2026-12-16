@@ -13,6 +13,8 @@
 #include "SessionExecutionRunnerRun.h"
 #include "Control.h"
 #include "StartIngestExecutionDoor.h"
+
+#include <atomic>
 #include "KeepLeaveDoor.h"
 #include <cstring>
 
@@ -276,12 +278,12 @@ void quantap_session_execution_run_context_bind_mix_clock_open_sensors(
 
 } // extern "C"
 
-QuantapControl* g_session_execution_control = nullptr;
+std::atomic<QuantapControl*> g_session_execution_control{nullptr};
 
 extern "C" {
 
 void quantap_control_bind_session_execution(QuantapControl* control) {
-    g_session_execution_control = control;
+    g_session_execution_control.store(control, std::memory_order_release);
 }
 
 } // extern "C"

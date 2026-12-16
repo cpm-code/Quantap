@@ -18,6 +18,7 @@ final class SessionAnalyserModel {
     var spectrumTall = false
     @ObservationIgnored private var analyserPanelShown = false
     @ObservationIgnored private var toneLiveSpectrumShown = false
+    @ObservationIgnored var displayTimerLive: Bool?
 }
 
 private struct SpectrumDefaultsField: Sendable {

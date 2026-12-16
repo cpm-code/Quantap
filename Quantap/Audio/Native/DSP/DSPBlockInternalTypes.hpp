@@ -244,6 +244,7 @@ struct QuantapDSPBlock {
     /// Ring container width: 32 packs 24-bit output left-justified in int32; 24 packs 6-byte stereo.
     int containerBits = 24;
     int truePeak = 1;
+    int zohHold = 0;
     double sampleRate = kPCMMinRate;
     int solo = 0;
     InterpolatorDSP *upL = nullptr, *upR = nullptr;

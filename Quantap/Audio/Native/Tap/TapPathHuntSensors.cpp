@@ -28,6 +28,13 @@ QuantapGridHuntSensors gatherHuntSensors(
     float peak = path->huntTapPeak.load(std::memory_order_relaxed);
     if (!std::isfinite(peak) || peak < 0.f) peak = 0.f;
     sensors.tapPeak = peak;
+    if (sensors.silent == 0) {
+        const uint32_t fourCallbacks = static_cast<uint32_t>(std::max(ioprocFrames, 1)) * 4u;
+        sensors.silent = (path->ingressZeroRunFrames.load(std::memory_order_relaxed) >= fourCallbacks &&
+                          !quantap_grid_hunt_tap_has_energy(sensors.tapPeak))
+                             ? 1
+                             : 0;
+    }
     sensors.modified24 = path->huntModified24.load(std::memory_order_relaxed) ? 1 : 0;
     sensors.messyRate = path->huntMessyRate.load(std::memory_order_relaxed);
     sensors.meanBest = path->huntMeanBest.load(std::memory_order_relaxed);

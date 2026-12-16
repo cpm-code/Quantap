@@ -26,6 +26,44 @@ enum {
     quantapSilenceSubDAC = 4
 };
 
+static inline const char* quantap_silence_kind_label(int kind) {
+    switch (kind) {
+    case quantapSilenceKindNone:
+        return "0-none";
+    case quantapSilenceKindMuted:
+        return "1-muted";
+    case quantapSilenceKindPaused:
+        return "2-paused";
+    case quantapSilenceKindSwitching:
+        return "3-switching";
+    case quantapSilenceKindNoInput:
+        return "4-noInput";
+    case quantapSilenceKindLost:
+        return "5-lost";
+    case quantapSilenceKindZeros:
+        return "6-zeros";
+    default:
+        return "?-unknown";
+    }
+}
+
+static inline const char* quantap_silence_sub_label(int sub) {
+    switch (sub) {
+    case quantapSilenceSubNone:
+        return "0-none";
+    case quantapSilenceSubSource:
+        return "1-source";
+    case quantapSilenceSubDSPNoInput:
+        return "2-dspNoInput";
+    case quantapSilenceSubDSPIdle:
+        return "3-dspIdle";
+    case quantapSilenceSubDAC:
+        return "4-dac";
+    default:
+        return "?-unknown";
+    }
+}
+
 enum {
     quantapSilenceCardNone = 0,
     quantapSilenceCardSource = 1,

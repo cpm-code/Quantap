@@ -22,9 +22,12 @@ inline int spectrumRingCopyEndingImpl(
         const uint32_t before = quantap_atomic_load32(&ring->seq);
         if (!spectrumSeqlockIsStable(before)) continue;
         if (spectrumRingClearPending(ring)) {
-            if (outSampleRate) *outSampleRate = spectrumRingPublishedSampleRateImpl(ring);
-            if (outSeq) *outSeq = 0;
-            return 0;
+            if (spectrumSeqlockAccept(before, quantap_atomic_load32(&ring->seq))) {
+                if (outSampleRate) *outSampleRate = spectrumRingPublishedSampleRateImpl(ring);
+                if (outSeq) *outSeq = 0;
+                return 0;
+            }
+            continue;
         }
         const int writeIdx = static_cast<int>(quantap_atomic_load32(&ring->writeIndex));
         const int filled = static_cast<int>(quantap_atomic_load32(&ring->filled));

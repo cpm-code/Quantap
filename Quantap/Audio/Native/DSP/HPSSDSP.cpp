@@ -1,6 +1,5 @@
 #include "HPSSDSP.hpp"
 #include "HPSSDSP.h"
-#include "HPSSInverseOverlap.hpp"
 #include "QuantapHannWindow.hpp"
 
 #include <arm_neon.h>
@@ -58,10 +57,6 @@ HPSSDSP::HPSSDSP(int blockFrames) {
 #else
     mSetup = vDSP_create_fftsetupD(mLog2n, kFFTRadix2);
 #endif
-    if (mSetup != nullptr) {
-        mSetupP = vDSP_create_fftsetupD(mLog2n, kFFTRadix2);
-    }
-    quantap_hpss_inverse_prepare();
 
     mWindow.assign(static_cast<size_t>(mFFTN), 0.0);
     for (int i = 0; i < mFFTN; ++i) {
@@ -81,7 +76,6 @@ HPSSDSP::HPSSDSP(int blockFrames) {
     const int half = mFFTN / 2;
     mTime.assign(static_cast<size_t>(mFFTN), 0.0);
     mTimeH.assign(static_cast<size_t>(mFFTN), 0.0);
-    mTimeP.assign(static_cast<size_t>(mFFTN), 0.0);
     mRe.assign(static_cast<size_t>(half), 0.0);
     mIm.assign(static_cast<size_t>(half), 0.0);
     mMag.assign(static_cast<size_t>(mBins), 0.0);
@@ -89,16 +83,11 @@ HPSSDSP::HPSSDSP(int blockFrames) {
     mPerc.assign(static_cast<size_t>(mBins), 0.0);
     mHr.assign(static_cast<size_t>(half), 0.0);
     mHi.assign(static_cast<size_t>(half), 0.0);
-    mPr.assign(static_cast<size_t>(half), 0.0);
-    mPi.assign(static_cast<size_t>(half), 0.0);
 }
 
 HPSSDSP::~HPSSDSP() {
     if (mSetup) {
         vDSP_destroy_fftsetupD(mSetup);
-    }
-    if (mSetupP) {
-        vDSP_destroy_fftsetupD(mSetupP);
     }
 }
 
@@ -260,10 +249,8 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         if (reconstruct) {
             if (k == 0) {
                 mHr[0] = mRe[0] * mh;
-                mPr[0] = mRe[0] * mp;
             } else {
                 mHi[0] = mIm[0] * mh;
-                mPi[0] = mIm[0] * mp;
             }
         }
     };
@@ -289,14 +276,8 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         if (reconstruct) {
             const float64x2_t vre = vld1q_f64(mRe.data() + k);
             const float64x2_t vim = vld1q_f64(mIm.data() + k);
-            const float64x2_t hr = vmulq_f64(vre, mh);
-            const float64x2_t hi = vmulq_f64(vim, mh);
-            const float64x2_t pr = vmulq_f64(vre, mp);
-            const float64x2_t pi = vmulq_f64(vim, mp);
-            vst1q_f64(mHr.data() + k, hr);
-            vst1q_f64(mHi.data() + k, hi);
-            vst1q_f64(mPr.data() + k, pr);
-            vst1q_f64(mPi.data() + k, pi);
+            vst1q_f64(mHr.data() + k, vmulq_f64(vre, mh));
+            vst1q_f64(mHi.data() + k, vmulq_f64(vim, mh));
         }
     }
     eH += vgetq_lane_f64(vEH, 0) + vgetq_lane_f64(vEH, 1);
@@ -313,8 +294,6 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         if (reconstruct) {
             mHr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mh;
             mHi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mh;
-            mPr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mp;
-            mPi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mp;
         }
     }
     if (half > 0) {
@@ -323,16 +302,22 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
     const double hopMix = eP / (eH + eP + 1e-18);
     if (reconstruct) {
         const double inv = 1.0 / static_cast<double>(n);
-        quantap_hpss_inverse_pair(
-            mSetup, mSetupP, mLog2n, mHr.data(), mHi.data(), mPr.data(), mPi.data(), half);
         DSPDoubleSplitComplex hSpec{mHr.data(), mHi.data()};
-        DSPDoubleSplitComplex pSpec{mPr.data(), mPi.data()};
+        vDSP_fft_zripD(mSetup, &hSpec, 1, mLog2n, kFFTDirection_Inverse);
         vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(mTimeH.data()), 2, static_cast<vDSP_Length>(half));
-        vDSP_ztocD(&pSpec, 1, reinterpret_cast<DSPDoubleComplex*>(mTimeP.data()), 2, static_cast<vDSP_Length>(half));
-        // vDSP_vsmaD matches -O3 FMA overlap-add to the bit.
-        const vDSP_Length nAll = static_cast<vDSP_Length>(n);
-        vDSP_vsmaD(mTimeH.data(), 1, &inv, mOlaH.data(), 1, mOlaH.data(), 1, nAll);
-        vDSP_vsmaD(mTimeP.data(), 1, &inv, mOlaP.data(), 1, mOlaP.data(), 1, nAll);
+        const float64x2_t vInv = vdupq_n_f64(inv);
+        int i = 0;
+        for (; i + 2 <= n; i += 2) {
+            const float64x2_t th = vmulq_f64(vld1q_f64(mTimeH.data() + i), vInv);
+            const float64x2_t orig = vld1q_f64(mTime.data() + i);
+            vst1q_f64(mOlaH.data() + i, vaddq_f64(vld1q_f64(mOlaH.data() + i), th));
+            vst1q_f64(mOlaP.data() + i, vaddq_f64(vld1q_f64(mOlaP.data() + i), vsubq_f64(orig, th)));
+        }
+        for (; i < n; ++i) {
+            const double hVal = mTimeH[static_cast<size_t>(i)] * inv;
+            mOlaH[static_cast<size_t>(i)] += hVal;
+            mOlaP[static_cast<size_t>(i)] += mTime[static_cast<size_t>(i)] - hVal;
+        }
         const int cap = static_cast<int>(mOutH.size());
         if (mOutCount < 0 || mOutCount + h > cap) {
             mOutCount = 0;

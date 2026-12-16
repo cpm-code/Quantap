@@ -121,6 +121,27 @@ void runApplyPlayback(ApplyPlaybackContext* ctx) {
     firePlaybackIfChanged(ctx->state, ctx->playing, changed);
 }
 
+int extractLocalFileLocation(CFDictionaryRef userInfo, char* out, size_t cap) {
+    if (userInfo == nullptr || out == nullptr || cap == 0) return 0;
+    out[0] = '\0';
+    const void* raw = CFDictionaryGetValue(userInfo, CFSTR("Location"));
+    if (raw == nullptr || CFGetTypeID(raw) != CFStringGetTypeID()) return 0;
+    CFURLRef url = CFURLCreateWithString(kCFAllocatorDefault, static_cast<CFStringRef>(raw), nullptr);
+    if (url == nullptr) return 0;
+    int ok = 0;
+    CFStringRef scheme = CFURLCopyScheme(url);
+    if (scheme != nullptr) {
+        if (CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo &&
+            CFURLGetFileSystemRepresentation(
+                url, true, reinterpret_cast<UInt8*>(out), static_cast<CFIndex>(cap))) {
+            ok = out[0] != '\0' ? 1 : 0;
+        }
+        CFRelease(scheme);
+    }
+    CFRelease(url);
+    return ok;
+}
+
 void handlePlayerInfo(const std::shared_ptr<CoordinatorState>& state, CFDictionaryRef userInfo) {
     if (!state || !state->alive.load(std::memory_order_acquire)) return;
     std::vector<char> packed;
@@ -128,7 +149,11 @@ void handlePlayerInfo(const std::shared_ptr<CoordinatorState>& state, CFDictiona
     packUserInfo(userInfo, &packed);
     QuantapMusicPlayerInfo info{};
     quantap_music_player_info_fill_from_packed(packed.data(), static_cast<int>(packed.size()), &info);
-    if (quantap_music_file_rate_query_on_player_info(quantap_sourcesink_is_playing()) != 0) {
+    char locPath[1024];
+    const int probedLocal =
+        extractLocalFileLocation(userInfo, locPath, sizeof(locPath)) != 0 &&
+        quantap_music_player_info_attach_file_rate_from_location(&info, locPath) != 0;
+    if (probedLocal == 0 && quantap_music_file_rate_query_on_player_info(quantap_sourcesink_is_playing()) != 0) {
         quantap_music_player_info_attach_file_rate(&info);
     }
     double seconds = 0;

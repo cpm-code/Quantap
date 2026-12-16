@@ -324,6 +324,12 @@ extension StageCard {
                 .foregroundStyle(lane.color ?? .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .overlay(alignment: .topTrailing) {
+                    if lane.scrubDot {
+                        ScrubWitnessDot()
+                            .offset(x: 5, y: 2)
+                    }
+                }
             if let rate = lane.rate {
                 Text(rate)
                     .font(.caption2.weight(.semibold))
@@ -338,16 +344,11 @@ extension StageCard {
                     .minimumScaleFactor(0.8)
             }
             if let signal = lane.signal {
-                HStack(spacing: 4) {
-                    Text(signal)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(lane.color ?? .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if lane.scrubDot {
-                        ScrubWitnessDot()
-                    }
-                }
+                Text(signal)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(lane.color ?? .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             if let caption = lane.caption {
                 Text(caption)

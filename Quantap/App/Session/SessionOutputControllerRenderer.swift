@@ -10,19 +10,35 @@ enum LocalRendererPlay {
 
 extension SessionOutputController {
     func handshakeRendererCaps() async {
+        capsHandshakeGeneration &+= 1
+        let gen = capsHandshakeGeneration
         let dacID = session.devices.selectedMonitorID
+        let targetMode = session.lan.outputMode
+        let targetMonitorOn = session.lan.lanMonitorEnabled
+        let targetRendererID = session.lan.selectedRenderer?.id
+        let stillValid = {
+            !Task.isCancelled &&
+                self.capsHandshakeGeneration == gen &&
+                self.session.devices.selectedMonitorID == dacID &&
+                self.session.lan.outputMode == targetMode &&
+                self.session.lan.lanMonitorEnabled == targetMonitorOn &&
+                self.session.lan.selectedRenderer?.id == targetRendererID
+        }
         if session.usesLocalDAC {
             session.localRenderer.outputDeviceID = dacID
         }
         var dac = RendererCapabilities.unknown
         if session.usesLocalDAC, dacID != 0 {
-            dac = HALMainSignpost.measure("capabilities") { HALAudioDevice.capabilities(of: dacID) }
+            dac = await Task.detached(priority: .userInitiated) {
+                HALAudioDevice.capabilities(of: dacID)
+            }.value
+            guard stillValid() else { return }
         }
         session.devices.dacCaps = dac
 
         var advertised = RendererCapabilities.unknown
         if session.usesRemoteHTTP, let cm = rendererConnectionManagerURL() {
-            let sameRenderer = session.lan.remoteCapsRendererID == session.lan.selectedRenderer?.id
+            let sameRenderer = session.lan.remoteCapsRendererID == targetRendererID
             if RendererCapabilities.reusesCachedRemoteCaps(
                 sameRenderer: sameRenderer,
                 cachedUnknown: session.lan.advertisedRemoteCaps.isUnknown,
@@ -32,14 +48,17 @@ extension SessionOutputController {
             } else {
                 do {
                     advertised = try await ConnectionManager.getProtocolInfo(controlURL: cm)
-                    session.lan.remoteCapsRendererID = session.lan.selectedRenderer?.id
+                    guard stillValid() else { return }
+                    session.lan.remoteCapsRendererID = targetRendererID
                 } catch {
+                    guard stillValid(), !(error is CancellationError) else { return }
                     session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — DSP stays on the Remote renderer, not the Local DAC")
                 }
             }
         } else {
             session.lan.remoteCapsRendererID = nil
         }
+        guard stillValid() else { return }
         session.lan.advertisedRemoteCaps = advertised
         if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
             session.lan.remoteCaps = ceiling.capabilities
@@ -100,6 +119,7 @@ extension SessionOutputController {
     func setOutputMode(_ mode: OutputMode) {
         guard mode != session.lan.outputMode else { return }
         session.lan.outputMode = mode
+        session.pushLoudnessToLiveDSP()
         switch mode {
         case .localDAC:
             session.lan.selectRenderer(.localDAC)
@@ -150,10 +170,10 @@ extension SessionOutputController {
 
     /// Local DAC exclusive starts on Start; hogging at launch snaps Music's mix to 48 kHz off-grid.
     func armRendererURI(play: Bool) async throws {
-        try armRendererURINow(play: play)
+        try await armRendererURINow(play: play)
     }
 
-    func armRendererURINow(play: Bool, skipLocalDACStart: Bool = false, skipLiveWait: Bool = false) throws {
+    func armRendererURINow(play: Bool, skipLocalDACStart: Bool = false, skipLiveWait: Bool = false) async throws {
         session.output.rendererConnected = false
         let packed = session.format.sampleRate >= StreamFormat.minRate ? session.format : session.http.format
         attachOutputRings(format: packed.sampleRate >= StreamFormat.minRate ? packed : session.format)
@@ -196,7 +216,7 @@ extension SessionOutputController {
         }
 
         if session.usesLocalRenderer {
-            try armLocalTestRendererNow(play: play)
+            try await armLocalTestRenderer(play: play)
         }
 
         if session.usesRemoteHTTP, !httpSinkIdle, play {
@@ -219,7 +239,7 @@ extension SessionOutputController {
         }
     }
 
-    func armLocalTestRendererNow(play: Bool) throws {
+    func armLocalTestRenderer(play: Bool) async throws {
         var selected = session.lan.selectedRenderer ?? .localRenderer
         if let device = session.localRenderer.device {
             session.lan.selectedRenderer = device
@@ -249,7 +269,7 @@ extension SessionOutputController {
         }
         session.lan.dlnaStatus = .settingURI
         session.music.applyDIDLFromKnownTrack()
-        try AVTransport.setURINow(
+        try await AVTransport.setURI(
             controlURL: control,
             streamURL: url,
             format: session.http.format,
@@ -257,6 +277,7 @@ extension SessionOutputController {
             title: session.http.didlTitle,
             artist: session.http.didlArtist
         )
+        guard !Task.isCancelled, session.usesLocalRenderer else { return }
         session.output.rendererConnected = session.output.sourceToSinkExclusive
         if !play {
             session.lan.dlnaStatus = .selected
@@ -270,7 +291,8 @@ extension SessionOutputController {
             return
         }
         session.log(.stream, "DMS \(url.absoluteString) — Play on exclusive \(session.devices.monitorOutputName)")
-        try AVTransport.playNow(controlURL: control)
+        try await AVTransport.play(controlURL: control)
+        guard !Task.isCancelled, session.usesLocalRenderer else { return }
         if !session.output.sourceToSinkLive {
             prepareLocalDACSink(format: session.http.format)
         }
@@ -365,6 +387,7 @@ extension SessionOutputController {
         }
         do {
             try await AVTransport.play(controlURL: control)
+            guard !Task.isCancelled, session.usesLocalRenderer else { return }
             if selected.isLocalRenderer {
                 if LocalRendererPlay.publishesStopped(halLive: sourceToSinkLive) {
                     do {
@@ -420,7 +443,7 @@ extension SessionOutputController {
                 return
             }
             try await AVTransport.play(controlURL: control)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session.usesLocalRenderer, !Task.isCancelled else { return }
             session.lan.dlnaStatus = .playing
             session.log(.stream, "Remote renderer playing \(url.absoluteString)")
         } catch {

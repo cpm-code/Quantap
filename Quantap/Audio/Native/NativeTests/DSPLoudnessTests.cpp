@@ -167,6 +167,41 @@ void testMidActiveSlew() {
     QUANTAP_NATIVE_EXPECT(blockPeak() < peak10);
 }
 
+void testHeadroomCoversDCAndUltrasonic192kHz() {
+    const uint64_t code = quantap_loudness_code_make(1, 40.0, 100);
+    QuantapLoudnessDesign d{};
+    quantap_loudness_design(code, 192000.0, &d);
+    QUANTAP_NATIVE_EXPECT_EQ(d.active, 1);
+
+    QuantapLoudness ld{};
+    quantap_loudness_prepare(&ld, 192000.0);
+    quantap_loudness_request(&ld, code);
+
+    constexpr int kSettle = 8192;
+    std::vector<double> l(kSettle, 1.0);
+    std::vector<double> r(kSettle, 1.0);
+    quantap_loudness_process(&ld, l.data(), r.data(), kSettle);
+    const double dcGainDb = 20.0 * std::log10(std::max(std::abs(l.back()), 1e-12));
+    QUANTAP_NATIVE_EXPECT(dcGainDb <= 0.01);
+
+    for (double f : {10.0, 15.0, 0.45 * 192000.0}) {
+        quantap_loudness_reset(&ld);
+        quantap_loudness_request(&ld, code);
+        double steadyPeak = 0.0;
+        for (int i = 0; i < kSettle; ++i) {
+            const double s = std::sin(2.0 * M_PI * f * static_cast<double>(i) / 192000.0);
+            l[static_cast<size_t>(i)] = s;
+            r[static_cast<size_t>(i)] = s;
+        }
+        quantap_loudness_process(&ld, l.data(), r.data(), kSettle);
+        for (int i = kSettle - 1024; i < kSettle; ++i) {
+            steadyPeak = std::max(steadyPeak, std::abs(l[static_cast<size_t>(i)]));
+        }
+        const double gainDb = 20.0 * std::log10(std::max(steadyPeak, 1e-12));
+        QUANTAP_NATIVE_EXPECT(gainDb <= 0.01);
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DSPLoudnessTests) {
@@ -175,4 +210,5 @@ QUANTAP_NATIVE_BELT_VOID(DSPLoudnessTests) {
     testISO226ResponseAndHeadroomAcrossRates();
     testClickFreeFadeAndSlew();
     testMidActiveSlew();
+    testHeadroomCoversDCAndUltrasonic192kHz();
 }

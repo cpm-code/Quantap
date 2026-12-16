@@ -39,6 +39,8 @@ struct DSPToneMagnitudeSketch: View {
     @Environment(\.dashboardPanelExpanded) private var panelExpanded
     @State private var dragIndex: Int? = nil
     @State private var dragStartQ: Double? = nil
+    @State private var playbackCache = GhostTraceCache()
+    @State private var previewCache = GhostTraceCache()
     @State private var ghostCache = GhostTraceCache()
 
     private var magnitudeHelp: (title: String, text: String) {
@@ -201,13 +203,7 @@ struct DSPToneMagnitudeSketch: View {
         preview.on = true
         let live = curve.on && !abBypass
         let playback: [(hz: Double, db: Double)] = (live && curve.isShaping)
-            ? DSPParametricEQ.magnitudeTrace(
-                curve,
-                sampleRate: sampleRate,
-                minHz: minHz,
-                maxHz: maxHz,
-                count: 160
-            )
+            ? playbackCache.resolve(curve: curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz)
             : []
         let bandsOnly: [(hz: Double, db: Double)]? = {
             guard live, !playback.isEmpty, abs(curve.trimDb) >= 0.05 else { return nil }
@@ -225,13 +221,7 @@ struct DSPToneMagnitudeSketch: View {
         }
 
         let previewTrace: [(hz: Double, db: Double)]? = (!live && preview.isShaping)
-            ? DSPParametricEQ.magnitudeTrace(
-                preview,
-                sampleRate: sampleRate,
-                minHz: minHz,
-                maxHz: maxHz,
-                count: 160
-            )
+            ? previewCache.resolve(curve: preview, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz)
             : nil
 
         if live, curve.isShaping {

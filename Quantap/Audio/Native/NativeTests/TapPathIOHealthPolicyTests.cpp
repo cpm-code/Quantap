@@ -245,11 +245,66 @@ void testSpectrumReadDrainsInterleavedRing() {
     quantap_tap_path_destroy(path);
 }
 
+void testSpectrumReadMultiCallbackLargeMaxFramesPreservesStereo() {
+    QuantapPCMRing* egress = quantap_pcm_ring_storage_create(1024 * 1024);
+    QuantapTapPath* path = quantap_tap_path_create();
+    QUANTAP_NATIVE_EXPECT(egress != nullptr && path != nullptr);
+    if (egress == nullptr || path == nullptr) {
+        quantap_pcm_ring_storage_destroy(egress);
+        if (path != nullptr) quantap_tap_path_destroy(path);
+        return;
+    }
+    uint32_t spectrumArmed = 1;
+    path->spectrumArmed = &spectrumArmed;
+
+    constexpr int kChunk = 2048;
+    constexpr int kChunks = 6;
+    std::vector<float> planeL(kChunk, 0.5f);
+    std::vector<float> planeR(kChunk, -0.25f);
+    struct {
+        AudioBufferList list;
+        AudioBuffer second;
+    } ablStorage{};
+    ablStorage.list.mNumberBuffers = 2;
+    ablStorage.list.mBuffers[0] = {1, kChunk * static_cast<UInt32>(sizeof(float)), planeL.data()};
+    ablStorage.second = {1, kChunk * static_cast<UInt32>(sizeof(float)), planeR.data()};
+
+    QuantapTapPathPlan plan = quantap::native_test::makeDefaultTapPathPlan(
+        nullptr, quantap_pcm_ring_storage_raw(egress),
+        1, 1, 4, 2, 32, kPCMRate48000, 1, 1);
+    plan.outBytesPerSample = 3;
+    plan.outChannels = 2;
+    plan.packedBytesPerFrame = 6;
+    plan.packedCeiling = kChunk * 6 * 32;
+    plan.dspBytesPerFrame = 8;
+    plan.dspCeiling = kChunk * 8 * 32;
+    plan.sourceOutBits = 24;
+    plan.ioStartArmed = 1;
+    quantap_tap_path_set_plan(path, &plan);
+
+    for (int i = 0; i < kChunks; ++i) {
+        quantap_tap_path_on_buffer(path, &ablStorage.list, 1);
+    }
+
+    std::vector<float> dst(16384 * 2, 0.0f);
+    double rate = 0;
+    const int got = quantap_tap_path_read_spectrum(path, dst.data(), 16384, &rate);
+    QUANTAP_NATIVE_EXPECT_EQ(got, kChunk * kChunks);
+    QUANTAP_NATIVE_EXPECT_DBL(rate, kPCMRate48000);
+    for (int i = 0; i < got; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::abs(dst[static_cast<size_t>(i) * 2] - 0.5f) < 1e-4f);
+        QUANTAP_NATIVE_EXPECT(std::abs(dst[static_cast<size_t>(i) * 2 + 1] + 0.25f) < 1e-4f);
+    }
+    quantap_tap_path_destroy(path);
+    quantap_pcm_ring_storage_destroy(egress);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(TapPathIOHealthPolicyTests) {
     testDestroyWaitsForSpectrumReader();
     testSpectrumReadDrainsInterleavedRing();
+    testSpectrumReadMultiCallbackLargeMaxFramesPreservesStereo();
     testCopyIOHealthPublishesPackStages();
     testPackStageWindowAveragesOnLaterCallbacks();
     testCopyIOHealthRejectsNull();

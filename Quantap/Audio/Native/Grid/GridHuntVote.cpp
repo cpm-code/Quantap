@@ -7,9 +7,6 @@ extern "C" {
 QuantapGridHuntDecision quantap_grid_hunt_on_window(
     QuantapGridHunt* hunt,
     QuantapGridHuntSensors sensors) {
-    // Meter/probe only; not hunt gates.
-    (void)sensors.meanBest;
-    (void)sensors.messyRate;
     if (hunt == nullptr) return blankDecision(nullptr);
     HuntPackWindowGate held(hunt);
     QuantapGridHuntDecision d = blankDecision(hunt);
@@ -19,6 +16,11 @@ QuantapGridHuntDecision quantap_grid_hunt_on_window(
     d.lost = huntOn(sensors.lost);
     d.silent = huntOn(sensors.silent);
     d.tapPeak = sensors.tapPeak;
+    d.meanBest = std::isfinite(sensors.meanBest) ? sensors.meanBest : 0.f;
+    d.messyRate = std::isfinite(sensors.messyRate) ? sensors.messyRate : 0.f;
+    d.hardResidual = huntOn(sensors.hardResidual);
+    d.ioprocBadCount = sensors.ioprocBadCount;
+    d.ioprocFrames = sensors.ioprocFrames;
     d.confirm16 = sensors.confirm16;
     d.confirm24 = sensors.confirm24;
     d.modified24 = huntOn(sensors.modified24);

@@ -192,6 +192,9 @@ extension StreamSession {
     }
 
     func currentLoudnessCode() -> UInt64 {
+        guard showsDAC else {
+            return quantap_loudness_code_make(0, 0.0, 0)
+        }
         let currentDb = Double(volume.analogVolumeDecibels())
         let attenDb = max(0.0, dsp.dspLoudnessRefDb - currentDb)
         let strengthPct = Int32((dsp.dspLoudnessStrength * 100.0).rounded())

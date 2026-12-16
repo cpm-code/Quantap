@@ -9,6 +9,8 @@
 #include "QuantapStereoMix.hpp"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 
@@ -212,10 +214,12 @@ void* runMain(void* arg) {
         const uint32_t chromeMask = run->chromeMask.load(std::memory_order_acquire);
         const int chromeOn = chromeMask != 0 ? 1 : 0;
         const int abHoldSnap = run->abHold.load(std::memory_order_acquire) != 0 ? 1 : 0;
+        const int holdArmedSnap = run->holdArmed.load(std::memory_order_acquire) != 0 ? 1 : 0;
         const int hearingHold = abHoldSnap != 0;
         const int leavingHold = run->lane == 2;
+        const int holdPriming = (hearingHold || leavingHold || holdArmedSnap) ? 1 : 0;
         const int meterTap = quantap_dsp_run_meter_tap_wanted(
-            chromeOn, hearingHold, leavingHold);
+            chromeOn, holdPriming, leavingHold);
         const bool deferPackA = !hearingHold && !leavingHold &&
                                 run->compare.load(std::memory_order_acquire) != nullptr;
         quantap_signpost_dsp_begin();
@@ -332,9 +336,10 @@ void* runMain(void* arg) {
             run->tapDelay.read(holdFloat, b->blockFrames, run->holdDelay.load(std::memory_order_acquire));
         }
         const int dryDue = quantap_dsp_run_dry_lift_due(
-            hearingHold, leavingHold, (chromeMask & (uint32_t)quantapDSPChromeMaskDry) != 0 ? 1 : 0);
+            holdPriming, leavingHold, (chromeMask & (uint32_t)quantapDSPChromeMaskDry) != 0 ? 1 : 0);
         if (dryDue != 0) {
-            const int delay = run->holdDelay.load(std::memory_order_acquire);
+            const int dryDelayCfg = run->dryHoldDelay.load(std::memory_order_acquire);
+            const int delay = dryDelayCfg > 0 ? dryDelayCfg : run->holdDelay.load(std::memory_order_acquire);
             liftDryRT(words, dryIn, b->blockFrames);
             run->dryDelay.push(dryIn, b->blockFrames);
             run->dryDelay.read(dryHold, b->blockFrames, delay);
@@ -349,14 +354,39 @@ void* runMain(void* arg) {
             wantHold = quantap_may_pack_diagnostic_hold(
                 hearingHold, leavingHold, compareActive, 0, run->holdMeterBlock);
         }
-        const int useHoldDry = run->holdDry.load(std::memory_order_acquire) != 0 && dryDue != 0;
-        const float* const holdSrc = useHoldDry ? dryHold : holdFloat;
+        const double gainB = run->compareGainB.load(std::memory_order_acquire);
+        const bool wantDryTone = (run->holdDry.load(std::memory_order_acquire) != 0) || !toneShapesRT(b, toneABBypass);
+        const bool loudnessActive = quantap_loudness_wanted(&b->loudness) != 0;
+        const int cmpXf = run->compareCrossfeed.load(std::memory_order_acquire);
+        const bool xfeedActive = cmpXf >= 0
+                                     ? (quantap_crossfeed_code_preset(cmpXf) != 0)
+                                     : (quantap_crossfeed_code_preset(b->xfeed.requested.load(std::memory_order_acquire)) != 0 ||
+                                        quantap_crossfeed_is_active(&b->xfeed) != 0);
+        const bool canUseDryWords = (dryDue != 0) && wantDryTone && !loudnessActive && !xfeedActive;
+        const bool useHoldDry = canUseDryWords && (gainB == 1.0);
+        const float* const holdSrc = canUseDryWords ? dryHold : holdFloat;
         if (wantHold) {
             float hL = 0, hR = 0;
             const int holdBits = container >= 32 ? 32 : 24;
             if (useHoldDry) {
                 quantap_dsp_pack_hold_words(dryWords, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
+            } else if (canUseDryWords) {
+                for (int i = 0; i < b->blockFrames * 2; ++i) {
+                    const double scaled = std::clamp(
+                        static_cast<double>(dryWords[i]) * gainB,
+                        static_cast<double>(INT32_MIN),
+                        static_cast<double>(INT32_MAX));
+                    dryWords[i] = static_cast<int32_t>(std::llrint(scaled));
+                    dryHold[i] = static_cast<float>(static_cast<double>(dryHold[i]) * gainB);
+                }
+                quantap_dsp_pack_hold_words(dryWords, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
             } else {
+                if (gainB != 1.0) {
+                    const float g = static_cast<float>(gainB);
+                    for (int i = 0; i < b->blockFrames * 2; ++i) {
+                        holdFloat[i] *= g;
+                    }
+                }
                 quantap_dsp_pack_hold(holdSrc, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
             }
             holdPtr = holdPacked;

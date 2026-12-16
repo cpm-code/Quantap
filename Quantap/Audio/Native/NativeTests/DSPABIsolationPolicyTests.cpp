@@ -1,7 +1,9 @@
 #include "DSPBlockInternal.hpp"
 #include "DSPBlockX.h"
 #include "DSPNativeBlockHelpers.hpp"
+#include "DSPLoudness.h"
 #include "DSPToneEQ.h"
+#include "PolicyTables.h"
 #include "LockFreePCMRingBuffer.hpp"
 #include "NativeTestAssert.hpp"
 
@@ -268,6 +270,62 @@ void testPackHoldWordsPreserves32BitLSBs() {
     QUANTAP_NATIVE_EXPECT(std::isfinite(pR) && pR >= 0.99f);
 }
 
+void testReinschGoertzelLongFIRLowFrequencyHighRate() {
+    std::vector<double> ir(65536, 0.0);
+    ir[32768] = 0.5;
+    const double db = quantap_tone_fir_magnitude_db(ir.data(), static_cast<int>(ir.size()), 10.0, 384000.0, 1.0);
+    const double expected = 20.0 * std::log10(0.5);
+    QUANTAP_NATIVE_EXPECT(std::abs(db - expected) <= 1e-6);
+}
+
+void testHoldArmedPrimesWithChromeMaskZeroAndRespectsLoudness() {
+    ABRig rig(0.0, 0.0);
+    if (rig.run == nullptr) return;
+    quantap_dsp_run_set_chrome_wanted(rig.run, 0);
+    dspRunSetHoldArmed(rig.run, 1);
+    quantap_dsp_run_set_hold_delay(rig.run, 32);
+
+    const uint32_t bytes = static_cast<uint32_t>(kABBlock * 8);
+    const double twoPiOverRate = 2.0 * 3.14159265358979323846 * 100.0 / kABRate;
+    for (int blk = 0; blk < 4; ++blk) {
+        for (int i = 0; i < kABBlock; ++i) {
+            const double s = 0.5 * std::sin(twoPiOverRate * static_cast<double>(rig.sample + static_cast<uint64_t>(i)));
+            const int32_t v = static_cast<int32_t>(std::llround(s * 2147483647.0));
+            rig.words[static_cast<size_t>(i) * 2] = v;
+            rig.words[static_cast<size_t>(i) * 2 + 1] = v;
+        }
+        rig.sample += static_cast<uint64_t>(kABBlock);
+        QUANTAP_NATIVE_EXPECT_EQ(rig.ingress.write(rig.words.data(), bytes), bytes);
+        quantap_dsp_run_kick_ingress(&rig.ingress);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        while (rig.ingress.availableBytes() > 0 && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(rig.ingress.availableBytes(), size_t{0});
+    }
+
+    quantap_dsp_run_set_chrome_wanted(rig.run, 1);
+    quantap_dsp_run_set_ab(rig.run, 1, 0);
+    const double firstHoldRMS = rig.pushBlockAndReadRMS(0.5);
+    QUANTAP_NATIVE_EXPECT(firstHoldRMS > 0.15);
+
+    quantap_dsp_run_set_loudness(rig.run, quantap_loudness_code_make(1, 30.0, 100));
+    quantap_dsp_run_set_hold_dry(rig.run, 1);
+    double settledRMS = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        settledRMS = rig.pushBlockAndReadRMS(0.5);
+    }
+    QUANTAP_NATIVE_EXPECT(settledRMS > 0.01);
+    QUANTAP_NATIVE_EXPECT(settledRMS < 0.30);
+}
+
+void testLiveDitherPolicyUnshapedBelowFourX() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(1), quantapDitherModeHPTPDF);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(2), quantapDitherModeHPTPDF);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(4), quantapDitherModeHPTPDFShaped);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(8), quantapDitherModeHPTPDFShaped);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
@@ -275,4 +333,7 @@ QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
     testHoldDryBypassesPEQOnHold();
     testProcessWordsInt32MinAndOddFrameSizes();
     testPackHoldWordsPreserves32BitLSBs();
+    testReinschGoertzelLongFIRLowFrequencyHighRate();
+    testHoldArmedPrimesWithChromeMaskZeroAndRespectsLoudness();
+    testLiveDitherPolicyUnshapedBelowFourX();
 }

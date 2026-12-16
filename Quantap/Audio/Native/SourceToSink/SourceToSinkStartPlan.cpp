@@ -419,6 +419,7 @@ void halHuntStepTo(Slot* slot, double hz, int32_t triedMask) {
     }
     // Drop unfinished live-rate handoff so its poll cap cannot fail-open on a later lock.
     halCancelLiveRateHandoff(slot);
+    halResetPostLockRestartState(slot, true);
     const int keepFill = quantap_sourcesink_keep_opening_fill_at(
         slot->openingFillArmed, slot->openingFillHz, 0, hz);
     if (keepFill == 0) {

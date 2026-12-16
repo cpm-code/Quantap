@@ -322,6 +322,7 @@ namespace sourcesink {
 void halTeardownDSP(Slot* slot, bool keepIngress) {
     halDropCompare(slot);
     slot->hal.dspHoldDelay = -1;
+    slot->hal.dspDryHoldDelay = -1;
     if (slot->hal.dspRun != nullptr) {
         auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
         {
@@ -478,7 +479,7 @@ static void halRestartDSPFeed(Slot* slot, int kind) {
     }
     const int emitBits = widths.emitBits;
     const int ringBpf = widths.ringBpf;
-    const int dither = emitBits < 32 ? quantapDitherModeHPTPDFShaped : quantapDitherModeTruncate;
+    const int dither = emitBits < 32 ? quantap_dsp_last_stage_dither(snap.multiplier) : quantapDitherModeTruncate;
     const double limitDb = liveCeilingDb(slot);
     const int outFrames = snap.blockFrames * snap.multiplier;
     slot->hal.dspTone = quantap_tone_eq_create(slot->parkHz, 0);
@@ -524,6 +525,7 @@ static void halRestartDSPFeed(Slot* slot, int kind) {
     slot->hal.dspEmitBits = emitBits;
     slot->hal.dspRingBpf = ringBpf;
     slot->hal.dspHoldDelay = -1;
+    slot->hal.dspDryHoldDelay = -1;
     halApplyLiveRunCommands(slot);
     quantap_dsp_run_start(
         run,

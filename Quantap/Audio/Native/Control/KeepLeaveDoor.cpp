@@ -189,7 +189,7 @@ int quantap_park_from_tap_action(
         return quantapParkFromTapParkIdle;
     case quantapKeepLeavePhaseHeld:
         // Same predicate as quantap_grid_hunt_is_delivering, without linking GridHunt.
-        if (silent != 0 || lost != 0 || !liveRate(measuredHz)) {
+        if (silent != 0 || lost != 0 || !pcmMeasuredCadenceLive(measuredHz)) {
             return quantapParkFromTapNone;
         }
         return quantapParkFromTapParkResumeHeld;
@@ -359,7 +359,7 @@ int quantap_grid_hunt_should_resume_from_held(
     int sessionPhase, double measuredHz, int lost, int silent) {
     if (sessionPhase != quantapKeepLeavePhaseHeld) return 0;
     // Same predicate as quantap_grid_hunt_is_delivering, without linking GridHuntPolicy.
-    if (silent != 0 || lost != 0 || !liveRate(measuredHz)) return 0;
+    if (silent != 0 || lost != 0 || !pcmMeasuredCadenceLive(measuredHz)) return 0;
     return 1;
 }
 

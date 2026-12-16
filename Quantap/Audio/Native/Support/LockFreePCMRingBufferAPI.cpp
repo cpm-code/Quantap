@@ -177,6 +177,10 @@ void (*quantapPCMRingTestBeforeCommit)(LockFreePCMRingBuffer*) = nullptr;
 #endif
 size_t LockFreePCMRingBuffer::writeBytes(const void* data, size_t size) QUANTAP_RT {
     mProducerEpoch.fetch_add(1, std::memory_order_seq_cst); // odd: discardNewest / setCapacity refuse
+    if (mResizing.load(std::memory_order_seq_cst)) {
+        endProducerWrite();
+        return 0;
+    }
     bool refused = false;
     const size_t n = copyCommit(data, size, false, 0, &refused);
     endProducerWrite();
@@ -287,22 +291,36 @@ void LockFreePCMRingBuffer::wipe() {
 size_t LockFreePCMRingBuffer::setCapacity(size_t capacityBytes) {
     const size_t effective = std::min(capacityBytes, mPhysical);
     if (effective == 0) return mCapacity.load(std::memory_order_acquire);
-    const uint64_t epoch = mProducerEpoch.load(std::memory_order_acquire);
-    const bool reading = mReading.load(std::memory_order_acquire);
-    if ((epoch & 1ull) != 0ull || reading) {
+    bool expected = false;
+    if (!mResizing.compare_exchange_strong(expected, true, std::memory_order_seq_cst)) {
         return mCapacity.load(std::memory_order_acquire);
     }
-    mCapacity.store(effective, std::memory_order_release);
+    const uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+    const bool reading = mReading.load(std::memory_order_seq_cst);
+    if ((epoch & 1ull) != 0ull || reading) {
+        mResizing.store(false, std::memory_order_release);
+        return mCapacity.load(std::memory_order_acquire);
+    }
+    mCapacity.store(effective, std::memory_order_seq_cst);
     wipe();
+    mResizing.store(false, std::memory_order_release);
     return effective;
 }
 
 size_t LockFreePCMRingBuffer::claimRead(size_t size, ReadSpans& spans) QUANTAP_RT {
     spans = ReadSpans{};
-    const size_t cap = mCapacity.load(std::memory_order_acquire);
-    if (size == 0 || cap == 0 || mStorage == nullptr) return 0;
+    if (size == 0 || mStorage == nullptr) return 0;
 
-    mReading.store(true, std::memory_order_release);
+    mReading.store(true, std::memory_order_seq_cst);
+    if (mResizing.load(std::memory_order_seq_cst)) {
+        mReading.store(false, std::memory_order_release);
+        return 0;
+    }
+    const size_t cap = mCapacity.load(std::memory_order_acquire);
+    if (cap == 0) {
+        mReading.store(false, std::memory_order_release);
+        return 0;
+    }
 
     uint64_t claim = mClaim.load(std::memory_order_acquire);
     size_t toRead = 0;
@@ -370,6 +388,11 @@ size_t LockFreePCMRingBuffer::writeDropOldestGen(
     if (aligned == 0) return 0;
     // Odd before any drop: admitGeneration waits out this whole write.
     mProducerEpoch.fetch_add(1, std::memory_order_seq_cst);
+    if (mResizing.load(std::memory_order_seq_cst)) {
+        endProducerWrite();
+        if (refused != nullptr) *refused = true;
+        return 0;
+    }
     bool lost = false;
     size_t wrote = 0;
     if (tagged && !admitsFast(gen)) {

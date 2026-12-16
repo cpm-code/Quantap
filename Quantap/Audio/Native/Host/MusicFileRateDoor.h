@@ -43,6 +43,8 @@ int quantap_music_file_rate_query_current(QuantapMusicFileRate* _Nullable out);
 int quantap_music_file_rate_query_on_player_info(int playing);
 
 void quantap_music_player_info_attach_file_rate(QuantapMusicPlayerInfo* _Nullable info);
+int quantap_music_player_info_attach_file_rate_from_location(
+    QuantapMusicPlayerInfo* _Nullable info, const char* _Nullable path);
 
 void quantap_music_note_park_seed_origin(int32_t origin, double hz);
 

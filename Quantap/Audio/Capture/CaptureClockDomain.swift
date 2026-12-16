@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 enum ClockDomainPreRoll {
     static let waitPollSeconds: TimeInterval = quantap_clock_domain_wait_poll_seconds()
@@ -109,77 +108,11 @@ enum CancelledWait {
         case .proceed:
             break
         }
-        switch await CancelledWaitTimers.shared.sleep(nanoseconds: nanoseconds) {
-        case Int32(quantapControlWaitCancelled):
+        do {
+            try await Task.sleep(nanoseconds: nanoseconds)
+        } catch {
             return .stop
-        case Int32(quantapControlWaitRefused):
-            assertionFailure("CancelledWait: control-loop wait table full")
-            // No control-loop slot: fall back to a plain cancellable sleep.
-            do {
-                try await Task.sleep(nanoseconds: nanoseconds)
-            } catch {
-                return .stop
-            }
-        default:
-            break
         }
         return step(cancelled: Task.isCancelled)
-    }
-}
-
-final class CancelledWaitTimers: Sendable {
-    static let shared = CancelledWaitTimers()
-
-    private struct State: Sendable {
-        var nextToken: UInt64 = 0
-        var waiting: [UInt64: CheckedContinuation<Int32, Never>] = [:]
-    }
-
-    private let loop = SessionExecutionControlLoop(manual: false)
-    private let state = Mutex(State())
-    private let notifyToken: UInt
-
-    private init() {
-        notifyToken = CBridgeTokenRegistry.allocate()
-        CBridgeTokenRegistry.bind(notifyToken, to: self)
-        loop.setLoopNotify(Self.notify, owner: CBridgeTokenRegistry.rawContext(notifyToken))
-    }
-
-    deinit {
-        CBridgeTokenRegistry.unregister(notifyToken)
-    }
-
-    func sleep(nanoseconds: UInt64) async -> Int32 {
-        let token = state.withLock { s in
-            s.nextToken &+= 1
-            return s.nextToken
-        }
-        let loop = loop
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                state.withLock { $0.waiting[token] = continuation }
-                let box = SessionExecutionControlWaitBox(nil)
-                guard loop.postWait(box, period: 0, timeout: nanoseconds, token: token) else {
-                    let refused = state.withLock { $0.waiting.removeValue(forKey: token) }
-                    refused?.resume(returning: Int32(quantapControlWaitRefused))
-                    return
-                }
-                // A cancel that fired before the post found no wait to end.
-                if Task.isCancelled { _ = loop.cancelWait(token: token) }
-            }
-        } onCancel: {
-            _ = loop.cancelWait(token: token)
-        }
-    }
-
-    private func drain() {
-        while let done = loop.takeCompletion() {
-            let continuation = state.withLock { $0.waiting.removeValue(forKey: done.token) }
-            continuation?.resume(returning: done.status)
-        }
-    }
-
-    private static let notify: @convention(c) (UnsafeMutableRawPointer?) -> Void = { ctx in
-        CBridgeTokenRegistry.lookup(ctx, as: CancelledWaitTimers.self)?.drain()
     }
 }

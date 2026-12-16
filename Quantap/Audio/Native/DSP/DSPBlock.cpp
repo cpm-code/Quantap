@@ -204,6 +204,12 @@ static int dspBlockRenderIsCopy(const QuantapDSPBlock* b) {
 }
 
 static void renderBlock(QuantapDSPBlock* b) {
+    if (b->zohHold != 0) {
+        quantap_hybrid_hold_tap(b->inL.data(), b->blockFrames, b->multiplier, b->outL.data());
+        quantap_hybrid_hold_tap(b->inR.data(), b->blockFrames, b->multiplier, b->outR.data());
+        b->deltaPeak = 0;
+        return;
+    }
     if (dspBlockRenderIsCopy(b)) {
         b->inL.swap(b->outL);
         b->inR.swap(b->outR);
@@ -269,7 +275,7 @@ static void processPlanar(
         return;
     }
     b->oneXTransparent = 0;
-    if (b->truePeak && b->limiter) {
+    if (b->zohHold == 0 && b->truePeak && b->limiter) {
         quantap_dsp_true_peak_limiter_state_process_planar((QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
     }
     t1 = nanos ? monoNs() : 0;

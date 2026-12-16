@@ -1,5 +1,6 @@
 import Foundation
 @testable import Quantap
+import Synchronization
 import Testing
 
 /// The native meter meshes must match the Swift meshes they replaced, vertex for vertex and bit for bit.
@@ -147,5 +148,51 @@ struct VUMeterGPUMeshTests {
         #expect(Array(written) == full)
         #expect(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 6 * stride + 1) <= 6)
         #expect(VUMeterGPUMesh.write(input, into: raw, byteCapacity: 0) == 0)
+    }
+
+    @Test func drawableFlightLedgerPreservesEpochAndReleasesPending() throws {
+        final class LayerToken {}
+        let token = LayerToken()
+        let id = ObjectIdentifier(token)
+        let ledger = MetalDrawableFlightLedger()
+
+        let t1 = ledger.tryBegin(id: id, maximumDrawableCount: 3)
+        let t2 = ledger.tryBegin(id: id, maximumDrawableCount: 3)
+        #expect(t1 != nil)
+        #expect(t2 != nil)
+        #expect(ledger.tryBegin(id: id, maximumDrawableCount: 3) == nil)
+
+        let pendingEpoch = ledger.epoch(of: id)
+        #expect(pendingEpoch == 2)
+        let redrawn = Mutex(0)
+        let recycled = Mutex(0)
+        let redraw = MetalDrawableRedraw(
+            epoch: pendingEpoch,
+            recycle: { recycled.withLock { $0 += 1 } },
+            redraw: { redrawn.withLock { $0 += 1 } }
+        )
+        #expect(ledger.setPending(id: id, redraw: redraw) == nil)
+
+        // Ending one of two in-flight drawables frees a slot immediately and preserves epoch.
+        let pending = try ledger.end(id: id, ticket: #require(t1), retry: true, maximumDrawableCount: 3)
+        #expect(pending != nil)
+        #expect(ledger.epoch(of: id) == pendingEpoch)
+        #expect(ledger.epoch(of: id) == pending?.epoch)
+        pending?.redraw()
+        #expect(redrawn.withLock { $0 } == 1)
+
+        // Reset clears epoch and returns any queued redraw for recycling.
+        let redraw2 = MetalDrawableRedraw(
+            epoch: ledger.epoch(of: id),
+            recycle: { recycled.withLock { $0 += 1 } },
+            redraw: { redrawn.withLock { $0 += 1 } }
+        )
+        #expect(ledger.setPending(id: id, redraw: redraw2) == nil)
+        let dropped = ledger.reset(layerIDs: [id])
+        #expect(dropped.count == 1)
+        #expect(ledger.epoch(of: id) == 0)
+        dropped.forEach { $0.recycle() }
+        #expect(recycled.withLock { $0 } == 1)
+        _ = try ledger.end(id: id, ticket: #require(t2), retry: true, maximumDrawableCount: 3)
     }
 }

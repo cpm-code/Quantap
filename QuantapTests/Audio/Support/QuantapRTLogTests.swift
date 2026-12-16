@@ -1,3 +1,4 @@
+import Darwin
 @testable import Quantap
 import Testing
 
@@ -306,5 +307,19 @@ final class QuantapRTLogTests {
             kind: .health,
             message: "HAL skipped an IO cycle on DAC/output — same as Xcode AMCP overload. Source 0 · DAC 1"
         ) == nil)
+    }
+
+    @Test func probeStampUsesMicrosecondPrecisionAndPushUptime() {
+        #expect(TapProbeLog.formatUTCStamp(timespec(tv_sec: 1_700_000_000, tv_nsec: 123_456_789)) == "2023-11-14T22:13:20.123456Z")
+
+        let current = TapProbeLog.stamp()
+        #expect(current.count == 27)
+        #expect(current.hasSuffix("Z"))
+        #expect(current.dropFirst(19).hasPrefix("."))
+
+        let nowUptime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let earlier = TapProbeLog.stamp(uptimeNs: nowUptime > 500_000_000 ? nowUptime - 500_000_000 : 1)
+        let atNow = TapProbeLog.stamp(uptimeNs: nowUptime)
+        #expect(earlier < atNow)
     }
 }

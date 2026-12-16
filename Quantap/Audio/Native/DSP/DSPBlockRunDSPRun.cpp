@@ -518,18 +518,37 @@ double quantap_tone_fir_magnitude_db(
     if (ir == nullptr || taps <= 0 || !(sampleRate > 0.0) || !std::isfinite(frequency)) {
         return 20.0 * std::log10(std::max(trimGain, 1e-12));
     }
+    // Reinsch's modified Goertzel recurrence avoids s1^2+s2^2-2*cos(w)*s1*s2
+    // cancellation near DC (e.g. 20 Hz at 768 kHz) and near Nyquist.
     const double w = 2.0 * M_PI * frequency / sampleRate;
     const double cw = std::cos(w);
-    const double coeff = 2.0 * cw;
-    double s1 = 0.0;
-    double s2 = 0.0;
-    for (int n = 0; n < taps; ++n) {
-        const double s0 = ir[n] + coeff * s1 - s2;
-        s2 = s1;
-        s1 = s0;
+    const double sw = std::sin(w);
+    double re = 0.0;
+    double im = 0.0;
+    if (cw > 0.0) {
+        const double halfSin = std::sin(0.5 * w);
+        const double lambda = 4.0 * halfSin * halfSin;
+        double s = 0.0;
+        double d = 0.0;
+        for (int n = 0; n < taps; ++n) {
+            d = ir[n] + d - lambda * s;
+            s = s + d;
+        }
+        re = 0.5 * lambda * s + cw * d;
+        im = sw * (s - d);
+    } else {
+        const double halfCos = std::cos(0.5 * w);
+        const double lambda = 4.0 * halfCos * halfCos;
+        double s = 0.0;
+        double d = 0.0;
+        for (int n = 0; n < taps; ++n) {
+            d = ir[n] - d + lambda * s;
+            s = d - s;
+        }
+        re = 0.5 * lambda * s - cw * d;
+        im = sw * (d - s);
     }
-    const double mag2 = std::max(0.0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
-    const double mag = std::sqrt(mag2) * trimGain;
+    const double mag = std::hypot(re, im) * trimGain;
     return mag < 1e-12 ? -120.0 : 20.0 * std::log10(mag);
 }
 

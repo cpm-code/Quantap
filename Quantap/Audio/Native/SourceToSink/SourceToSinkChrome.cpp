@@ -83,8 +83,8 @@ QuantapSilenceVerdict fillSilence(
     if (v.kind != before) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                                 QUANTAP_SOURCESINK_PLAY_SILENCE_FMT,
-                                (int)v.kind,
-                                (int)v.sub,
+                                quantap_silence_kind_label(v.kind),
+                                quantap_silence_sub_label(v.sub),
                                 (int)f.writeSkip,
                                 (int)f.processHop,
                                 (int)f.liveRateHandoff,

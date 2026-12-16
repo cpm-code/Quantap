@@ -96,9 +96,6 @@ int quantap_sourcesink_listen_may_reset_preroll(int alreadyAccepting, int ringBy
 /// Hunt must not configure DSP while Start owns initial bring-up on the same ingress ring.
 int quantap_sourcesink_hunt_may_configure_dsp(int startJob, int needsConfigure);
 
-int quantap_sourcesink_hunt_play_needs_dac_start(
-    int playing, int startOrStopJob, int hasDeadline, int hasOutputDevice);
-
 /// Live Mix×L->park hop uses DAC lead 0 (not play_hold -1) until ring repacks.
 int quantap_sourcesink_park_dac_egress_lead_frames(int afterMixLTeardown);
 
@@ -201,13 +198,10 @@ static inline uint64_t quantap_sourcesink_silent_nudge_gap_ns(void) {
 
 static inline int quantap_sourcesink_silent_nudge_due(
     int32_t count, uint64_t lastNs, uint64_t nowNs) {
-    if (count >= quantapSilentNudgeCap) {
+    if (count >= quantapSilentNudgeCap || lastNs == 0 || nowNs < lastNs) {
         return 0;
     }
-    if (lastNs != 0 && nowNs - lastNs < quantap_sourcesink_silent_nudge_gap_ns()) {
-        return 0;
-    }
-    return 1;
+    return (nowNs - lastNs >= quantap_sourcesink_silent_nudge_gap_ns()) ? 1 : 0;
 }
 
 /// Keep format string in sync with fit test.
@@ -224,7 +218,7 @@ static inline int quantap_sourcesink_silent_nudge_due(
     " want=%d got=%d under=%d"
 
 #define QUANTAP_SOURCESINK_PLAY_SILENCE_FMT                         \
-    "play silence kind=%d sub=%d skip=%d hop=%d handoff=%d hold=%d" \
+    "play silence kind=%s sub=%s skip=%d hop=%d handoff=%d hold=%d" \
     " phase=%d egress=%d reason=%d gain=%.3f"
 
 QUANTAP_C_BRIDGE_END

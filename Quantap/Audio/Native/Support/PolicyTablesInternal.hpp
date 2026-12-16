@@ -65,6 +65,6 @@ inline int mayAbsorb(int cadenceAllowsPack, double measuredHz) {
 inline int mayUnmute(int tapCadenceMatches, int cadenceLost, double measuredHz) {
     if (!tapCadenceMatches) return 0;
     if (cadenceLost) return 0;
-    if (!liveRate(measuredHz)) return 0;
+    if (!pcmMeasuredCadenceLive(measuredHz)) return 0;
     return mayAbsorb(tapCadenceMatches, measuredHz);
 }

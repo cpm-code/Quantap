@@ -67,7 +67,7 @@ int quantap_grid_hunt_prove_keep_tick(
         packAtLock && foldedBits > 0 && foldedBits == wantBits;
     const int playReady = huntOn(slidingOn) && huntOn(gridMayAbsorb);
     const int cadenceInBand =
-        huntLiveRate(measuredHz) != 0 && !cadenceOutside;
+        huntMeasuredCadenceLive(measuredHz) != 0 && !cadenceOutside;
     const int preferredDisagrees =
         hunt->keepHasPreferred != 0 &&
         huntOn(quantap_hal_rate_matches(

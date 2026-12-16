@@ -620,12 +620,14 @@ QUANTAP_NATIVE_BELT_VOID(MeterSyntheticDoorPolicyTests) {
 namespace sub_3 {
 void testSilentNudgeDueSkipsCapAndGapBeforeHAL() {
     const uint64_t gap = quantap_sourcesink_silent_nudge_gap_ns();
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(0, 0, 1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(0, 0, 1), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(0, 100, 50), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(0, 100, 100 + gap - 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(0, 100, 100 + gap), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_silent_nudge_due(quantapSilentNudgeCap, 0, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_sourcesink_silent_nudge_due(quantapSilentNudgeCap - 1, 0, 1), 1);
+        quantap_sourcesink_silent_nudge_due(quantapSilentNudgeCap, 100, 100 + gap), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_sourcesink_silent_nudge_due(quantapSilentNudgeCap - 1, 100, 100 + gap), 1);
 }
 
 void testDACCardCopyThrottlesRatesAndSpark() {

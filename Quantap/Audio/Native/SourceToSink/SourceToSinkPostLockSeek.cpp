@@ -586,7 +586,7 @@ void muteHoldBeforeStop(Slot* slot) {
 void halStopIngest(Slot* slot) {
     muteHoldBeforeStop(slot);
     slot->playing = 0;
-    slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
+    halResetPostLockRestartState(slot, false);
     quantap_hunt_identity_clear_notify_action();
     slotClearOpeningFill(slot);
     if (slot->hal.syntheticFeed != nullptr) {

@@ -352,6 +352,39 @@ void testProbeAndResolveSeed() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_music_file_rate_resolve_seed(&rate), 1);
     QUANTAP_NATIVE_EXPECT_EQ(rate.hasSeed, 1);
     QUANTAP_NATIVE_EXPECT(rate.seedHz == kPCMRate48000);
+
+    QuantapMusicPlayerInfo info{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_music_player_info_attach_file_rate_from_location(&info, path), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasFilePath, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasProbedRate, 1);
+    QUANTAP_NATIVE_EXPECT(info.probedRate == kPCMRate48000);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasFileSeed, 1);
+    QUANTAP_NATIVE_EXPECT(info.fileSeedHz == kPCMRate48000);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasKind, 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(info.kindBuf, "PCM audio file") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasProbedDepth, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(info.probedDepth, 16);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_music_player_info_attach_file_rate_from_location(&info, "/nonexistent/quantap.wav"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_music_player_info_attach_file_rate_from_location(&info, nullptr), 0);
+
+    char lowPath[64] = "/tmp/quantap_low_rate_XXXXXX.wav";
+    const int lowFd = mkstemps(lowPath, 4);
+    if (lowFd >= 0) {
+        ::close(lowFd);
+        FILE* f = std::fopen(lowPath, "wb");
+        if (f != nullptr) {
+            std::fwrite("not-audio", 1, 9, f);
+            std::fclose(f);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_music_player_info_attach_file_rate_from_location(&info, lowPath), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(info.hasFileSeed, 1);
+            QUANTAP_NATIVE_EXPECT(info.fileSeedHz == kPCMRate48000);
+        }
+        std::remove(lowPath);
+    }
     std::remove(path);
 }
 

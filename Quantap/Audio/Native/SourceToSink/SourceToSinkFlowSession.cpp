@@ -85,28 +85,6 @@ void armStart(QuantapControl* control, const QuantapControlSessionPayload& paylo
     slot->busy.store(1, std::memory_order_release);
 }
 
-void requestDACStart(Slot* slot) {
-    if (slot == nullptr || slot->control == nullptr || slot->control->isVirtual()) {
-        return;
-    }
-    if (slot->busy.load(std::memory_order_acquire) != 0) {
-        slot->pendingKick = 1;
-        if (slot->waitToken != 0) {
-            quantap_control_cancel_wait(slot->control, slot->waitToken);
-        }
-        return;
-    }
-    slot->pendingKick = 0;
-    slot->job = Job::kStart;
-    slot->sub = 0;
-    slot->opIndex = 0;
-    slot->opSub = 0;
-    slot->playing = 1;
-    slot->cancel.store(0, std::memory_order_release);
-    slot->busy.store(1, std::memory_order_release);
-    (void)postStepEntryOrRollBack(slot, slot->control);
-}
-
 int postStepEntryOrRollBack(Slot* slot, QuantapControl* control) {
     if (slot == nullptr) {
         return 0;

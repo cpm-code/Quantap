@@ -9,22 +9,33 @@ final class SessionExecutionControlLoop: @unchecked Sendable {
     }
 
     private let control: OpaquePointer?
+    private let bindsSessionExecution: Bool
 
-    init(manual: Bool, virtualClock: Bool = false, threadPolicy: ThreadPolicy = .softRT) {
+    init(
+        manual: Bool,
+        virtualClock: Bool = false,
+        threadPolicy: ThreadPolicy = .softRT,
+        bindSessionExecution: Bool = false
+    ) {
+        bindsSessionExecution = bindSessionExecution
         control = Self.makeControl(manual: manual, virtualClock: virtualClock, threadPolicy: threadPolicy)
-        if control != nil {
+        if control != nil, bindsSessionExecution {
             bindSessionExecutionMixClockHAL()
         }
     }
 
     deinit {
-        if control != nil {
-            bindSessionExecutionMixClockHAL(unbind: true)
+        if control != nil, bindsSessionExecution {
+            if self !== SessionExecutionControl.sharedLoop {
+                SessionExecutionControl.sharedLoop.bindSessionExecutionMixClockHAL()
+            } else {
+                bindSessionExecutionMixClockHAL(unbind: true)
+            }
         }
         quantap_control_destroy(control)
     }
 
-    private func bindSessionExecutionMixClockHAL(unbind: Bool = false) {
+    func bindSessionExecutionMixClockHAL(unbind: Bool = false) {
         quantap_control_bind_session_execution(unbind ? nil : control)
     }
 

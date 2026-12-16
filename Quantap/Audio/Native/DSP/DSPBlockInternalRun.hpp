@@ -158,6 +158,7 @@ struct QuantapDSPRun {
     std::atomic<uint64_t> ceilingBits{0};
     std::atomic<uint64_t> ceilingEpoch{0};
     std::atomic<int> abHold{0};
+    std::atomic<int> holdArmed{0};
     std::atomic<int> holdDry{0};
     std::atomic<int> hearCompare{0};
     std::atomic<int> packedBpf{6};
@@ -255,6 +256,7 @@ struct QuantapDSPRun {
     int egressDelayAFill = 0;
     PlanarDoubleDelay egressDelayB;
     std::atomic<int> holdDelay{0};
+    std::atomic<int> dryHoldDelay{0};
     uint64_t seenCeiling = 0;
     uint64_t seenCompareCeiling = 0;
     uint64_t compareFrames = 0;
@@ -356,4 +358,28 @@ inline void dspChromeSlotPop(
     const uint32_t r = read.load(std::memory_order_relaxed);
     const uint32_t w = write.load(std::memory_order_acquire);
     if (r != w) read.store(r + 1, std::memory_order_release);
+}
+
+inline void dspRunSetHoldArmed(QuantapDSPRun* run, int armed) {
+    if (run == nullptr) return;
+    run->holdArmed.store(armed != 0 ? 1 : 0, std::memory_order_release);
+}
+
+inline void dspRunSetDryHoldDelay(QuantapDSPRun* run, int delayFrames) {
+    if (run == nullptr) return;
+    const int delay = std::max(delayFrames, 0);
+    run->dryHoldDelay.store(delay, std::memory_order_release);
+    const int block = run->block != nullptr ? run->block->blockFrames : 4096;
+    if (!run->started) {
+        run->dryDelay.reset(delay, block);
+        run->dryWordsDelay.reset(delay, block);
+        return;
+    }
+    auto stagedDry = std::make_unique<FloatDelay>();
+    stagedDry->reset(delay, block);
+    auto stagedDryWords = std::make_unique<WordDelay>();
+    stagedDryWords->reset(delay, block);
+    run->dryDelayBox.post(stagedDry.release());
+    run->dryWordsDelayBox.post(stagedDryWords.release());
+    run->wake.signal();
 }

@@ -130,6 +130,7 @@ struct HAL {
     QuantapSourceToSinkLiveRun dspCompareBuilt{};
     int32_t dspCompareToneDelayA = 0;
     int32_t dspHoldDelay = -1;
+    int32_t dspDryHoldDelay = -1;
     int32_t dspMixLTeardown = 0;
     uint64_t cadenceWord = 0;
     uint64_t cadenceWindowSeq = 0;

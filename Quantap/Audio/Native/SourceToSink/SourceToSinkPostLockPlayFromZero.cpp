@@ -65,8 +65,11 @@ int playAfterPostLockPause(Slot* slot) {
     return ok;
 }
 
+void disarmSeekPath(Slot* slot);
+
 void finishPostLockSeek(Slot* slot) {
     if (quantap_music_post_lock_restart_paused() != 0) (void)playAfterPostLockPause(slot);
+    disarmSeekPath(slot);
     slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
     slot->postLockSeekTries = 0;
     slot->postLockSpliceStep = 0;
@@ -331,6 +334,10 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         if (initialIsPlaying == 0) {
             quantap_music_post_lock_set_restart_paused(1);
         }
+        if (slot->hal.hunt != nullptr) {
+            quantap_grid_hunt_arm_post_lock_restart_grace(
+                static_cast<QuantapGridHunt*>(slot->hal.hunt), slot->facts.lockedHz);
+        }
         closeAfterVerifiedSeek(slot);
         logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomeRestarted);
         finishPostLockSeek(slot);
@@ -442,6 +449,22 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         logPlayFromZero(slot, hasPos, pos, outcome);
         finishPostLockSeek(slot);
     }
+}
+
+void halResetPostLockRestartState(Slot* slot, bool keepCause) {
+    if (slot == nullptr) {
+        return;
+    }
+    if (!keepCause) {
+        slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
+    }
+    slot->postLockSeekTries = 0;
+    slot->postLockSpliceStep = 0;
+    slot->postLockRestartNs = 0;
+    slot->postLockSeekNs = 0;
+    slot->huntSeekLeftoverWipe = 0;
+    quantap_music_post_lock_set_restart_paused(0);
+    disarmSeekPath(slot);
 }
 
 } // namespace sourcesink

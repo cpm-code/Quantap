@@ -1,6 +1,7 @@
 #include "QuantapRTLog.h"
 #include "QuantapRTLogDrainDoor.h"
 #include "PolicyTablesSourceToSink.h"
+#include "SilenceKindDoor.h"
 
 #include "NativeTestAssert.hpp"
 
@@ -124,7 +125,19 @@ void testPlayHealthSkipHopTrailIsConsistent() {
         health, sizeof(health), QUANTAP_SOURCESINK_PLAY_HEALTH_FMT, QUANTAP_TEST_PLAY_HEALTH_WORST_ARGS);
     const int wn = std::snprintf(why, sizeof(why), QUANTAP_SOURCESINK_PLAY_DAC_WHY_FMT, 2, 1, 1, 0, 1, 16384, 512, 512, 3);
     const int sn = std::snprintf(
-        silence, sizeof(silence), QUANTAP_SOURCESINK_PLAY_SILENCE_FMT, 5, 1, 5, 2, 0, 0, 3, 1, 2, 1.0);
+        silence,
+        sizeof(silence),
+        QUANTAP_SOURCESINK_PLAY_SILENCE_FMT,
+        quantap_silence_kind_label(quantapSilenceKindLost),
+        quantap_silence_sub_label(quantapSilenceSubSource),
+        5,
+        2,
+        0,
+        0,
+        3,
+        1,
+        2,
+        1.0);
     QUANTAP_NATIVE_EXPECT(hn > 0 && wn > 0 && sn > 0);
     QUANTAP_NATIVE_EXPECT(std::strncmp(health, "play ", 5) == 0);
     QUANTAP_NATIVE_EXPECT(std::strncmp(why, "play ", 5) == 0);
@@ -138,12 +151,25 @@ void testPlayHealthSkipHopTrailIsConsistent() {
     QUANTAP_NATIVE_EXPECT(std::strstr(health, " got=512") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(why, " got=512") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(health, "skip=5 hop=2") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(silence, "kind=5-lost sub=1-source") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(silence, "skip=5 hop=2") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(health, " under=21264") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(why, " under=3") != nullptr);
 
     QuantapRTLogRecord rec = quantap_rt_log_record_zero();
-    quantap_rt_log_defer(&rec, QUANTAP_SOURCESINK_PLAY_SILENCE_FMT, 5, 1, 5, 2, 0, 0, 3, 1, 2, 1.0);
+    quantap_rt_log_defer(
+        &rec,
+        QUANTAP_SOURCESINK_PLAY_SILENCE_FMT,
+        quantap_silence_kind_label(quantapSilenceKindLost),
+        quantap_silence_sub_label(quantapSilenceSubSource),
+        5,
+        2,
+        0,
+        0,
+        3,
+        1,
+        2,
+        1.0);
     quantap_rt_log_render_deferred(&rec);
     QUANTAP_NATIVE_EXPECT(std::strcmp(rec.text, silence) == 0);
     QUANTAP_NATIVE_EXPECT(static_cast<size_t>(hn) + 1u <= sizeof(rec.text));
@@ -202,6 +228,31 @@ void testComponentMaskGatesDebugOnly() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_rt_log_get_amount(), quantapLogAmountGeneral);
 }
 
+void testPushStampsUptimeAndPreservesExplicit() {
+    quantap_rt_log_reset_for_tests();
+    quantap_rt_log_set_amount(quantapLogAmountDebug);
+
+    QuantapRTLogRecord autoRec = quantap_rt_log_record_zero();
+    autoRec.amount = quantapLogAmountGeneral;
+    autoRec.kind = quantapRTLogKindNote;
+    quantap_rt_log_record_set_text(&autoRec, "auto-stamp");
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_rt_log_push(&autoRec), quantapRTLogPushEnqueued);
+
+    QuantapRTLogRecord explicitRec = quantap_rt_log_record_zero();
+    explicitRec.amount = quantapLogAmountGeneral;
+    explicitRec.kind = quantapRTLogKindNote;
+    explicitRec.pushedUptimeNs = 123456789ULL;
+    quantap_rt_log_record_set_text(&explicitRec, "explicit-stamp");
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_rt_log_push(&explicitRec), quantapRTLogPushEnqueued);
+
+    QuantapRTLogRecord out = quantap_rt_log_record_zero();
+    QUANTAP_NATIVE_EXPECT(quantap_rt_log_pop(&out) != 0);
+    QUANTAP_NATIVE_EXPECT(out.pushedUptimeNs != 0);
+    QUANTAP_NATIVE_EXPECT(quantap_rt_log_pop(&out) != 0);
+    QUANTAP_NATIVE_EXPECT_EQ(out.pushedUptimeNs, 123456789ULL);
+    quantap_rt_log_reset_for_tests();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(QuantapRTLogDoorMicroPolicyTests) {
@@ -213,4 +264,5 @@ QUANTAP_NATIVE_BELT_VOID(QuantapRTLogDoorMicroPolicyTests) {
     testPlayHealthSkipHopTrailIsConsistent();
     testDeferredStringOutlivesTheCallerBuffer();
     testComponentMaskGatesDebugOnly();
+    testPushStampsUptimeAndPreservesExplicit();
 }

@@ -172,6 +172,11 @@ typedef struct QuantapGridHuntDecision {
     /// Newest samples to drop on step leaving lock, from first off-unit-dyadic frame.
     int cutFrames;
     float tapPeak;
+    float meanBest;
+    float messyRate;
+    int hardResidual;
+    int ioprocBadCount;
+    int ioprocFrames;
 } QuantapGridHuntDecision;
 
 #ifdef __clang__

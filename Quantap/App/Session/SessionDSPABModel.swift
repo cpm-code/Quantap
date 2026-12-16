@@ -440,6 +440,7 @@ extension SessionDSPABModel {
             live.compareCrossfeedOverride = 0
             live.compareGainDb = 0
             live.compareToneGen = 0
+            live.abHoldArmed = 0
             return
         }
         if dspABInterpSlot == .bypass, hearB {
@@ -487,5 +488,6 @@ extension SessionDSPABModel {
         live.compareCrossfeedOverride = abCompareCrossfeedCode >= 0 ? (abCompareCrossfeedCode + 1) : 0
         live.compareGainDb = abCompareGainDb
         live.compareToneGen = abCompareToneGen
+        live.abHoldArmed = dspABInterpSlot == .bypass ? 1 : 0
     }
 }

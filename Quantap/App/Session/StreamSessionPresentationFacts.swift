@@ -48,9 +48,14 @@ extension StreamSession {
         let vol = volume.outputMuted
             ? "Muted · \(volMode)"
             : String(format: "%.0f%% · %@", volume.outputVolume * 100, volMode)
-        let destination = usesLocalDAC
-            ? devices.monitorOutputName
-            : (lan.selectedRenderer?.name ?? lan.outputMode.title)
+        let destination: String = switch lan.outputMode {
+        case .localDAC:
+            devices.monitorOutputName
+        case .localRenderer, .remoteRenderer:
+            lan.selectedRenderer?.name ?? lan.outputMode.title
+        @unknown default:
+            lan.selectedRenderer?.name ?? lan.outputMode.title
+        }
         return SetupLiveFacts(
             musicLabel: music,
             tapLabel: tap,

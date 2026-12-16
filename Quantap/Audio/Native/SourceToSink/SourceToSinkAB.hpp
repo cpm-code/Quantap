@@ -2,6 +2,8 @@
 
 #include "SourceToSinkInternal.hpp"
 #include "DSPABDoor.h"
+#include "DSPCrossfeed.h"
+#include "DSPLoudness.h"
 
 #include <algorithm>
 #include <cstring>
@@ -9,16 +11,38 @@
 namespace quantap {
 namespace sourcesink {
 
-inline bool abWantsCompare(const QuantapSourceToSinkLiveRun& live) {
-    return live.abOutput == quantapDSPABOutputDual && live.abKind != quantapDSPABKindNone;
-}
-
 inline bool abCompareToneBypass(const QuantapSourceToSinkLiveRun& live) {
     return live.abKind == quantapDSPABKindPEQOff || live.abToneBypass != 0;
 }
 
+inline bool abHoldNeedsCompareBlock(const QuantapSourceToSinkLiveRun& live) {
+    if (live.abHoldArmed == 0 && live.abOutput != quantapDSPABOutputHold) {
+        return false;
+    }
+    if (live.abKind == quantapDSPABKindPEQCurve) {
+        return true;
+    }
+    const int xfA = quantap_crossfeed_code_preset(live.crossfeedCode);
+    const int xfB = live.compareCrossfeedOverride > 0
+                        ? quantap_crossfeed_code_preset(live.compareCrossfeedOverride - 1)
+                        : xfA;
+    const bool loudnessOn = quantap_loudness_code_enabled(live.loudnessCode) != 0;
+    if (abCompareToneBypass(live)) {
+        return loudnessOn || xfB != 0;
+    }
+    return live.compareCrossfeedOverride > 0 &&
+           quantap_crossfeed_code_clamp(live.compareCrossfeedOverride - 1) !=
+               quantap_crossfeed_code_clamp(live.crossfeedCode);
+}
+
+inline bool abWantsCompare(const QuantapSourceToSinkLiveRun& live) {
+    return (live.abOutput == quantapDSPABOutputDual && live.abKind != quantapDSPABKindNone) ||
+           abHoldNeedsCompareBlock(live);
+}
+
 inline bool abSameCompare(const QuantapSourceToSinkLiveRun& a, const QuantapSourceToSinkLiveRun& b) {
     return a.abKind == b.abKind && a.abToneBypass == b.abToneBypass &&
+           abHoldNeedsCompareBlock(a) == abHoldNeedsCompareBlock(b) &&
            a.compareToneGen == b.compareToneGen &&
            std::memcmp(&a.compare, &b.compare, sizeof(a.compare)) == 0;
 }

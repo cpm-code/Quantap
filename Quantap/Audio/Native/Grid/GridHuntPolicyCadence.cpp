@@ -48,7 +48,7 @@ int quantap_grid_hunt_park_to_ms(void) {
 }
 
 int quantap_grid_hunt_is_delivering(double measuredHz, int lost, int silent) {
-    return huntOn(!silent && !lost && huntLiveRate(measuredHz));
+    return huntOn(!silent && !lost && huntMeasuredCadenceLive(measuredHz));
 }
 
 int quantap_grid_hunt_tap_has_energy(float tapPeak) {
@@ -186,7 +186,7 @@ int quantap_grid_hunt_skip_why(
     int musicIO,
     int offGrid) {
     if (silent) return quantapGridHuntWhySilent;
-    if (!huntLiveRate(measuredHz)) return quantapGridHuntWhyDark;
+    if (!huntMeasuredCadenceLive(measuredHz)) return quantapGridHuntWhyDark;
     if (!quantap_grid_hunt_is_alive_at_candidate(measuredHz, 0, candidateHz)) {
         return quantapGridHuntWhyWrongHz;
     }
@@ -215,7 +215,7 @@ int quantap_grid_hunt_measured_outside_lock_band(
     double measuredHz,
     int lost,
     double lockedHz) {
-    if (lost || !huntLiveRate(measuredHz) || !huntLiveRate(lockedHz)) return 0;
+    if (lost || !huntMeasuredCadenceLive(measuredHz) || !huntLiveRate(lockedHz)) return 0;
     return huntCadenceAllows(measuredHz, huntSanitize(lockedHz), 0) ? 0 : 1;
 }
 

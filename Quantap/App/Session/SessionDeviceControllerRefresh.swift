@@ -31,7 +31,7 @@ extension SessionDeviceController {
             } ?? false
             let newUID = monitors.first(where: { $0.id == monPick })?.uid
             guard let session else { return }
-            let refreshAction = await MainActor.run { () -> MonitorDeviceRefreshAction? in
+            let refreshPlan = await MainActor.run { () -> (action: MonitorDeviceRefreshAction, chosen: AudioObjectID)? in
                 guard !session.devices.deviceListJobShouldAbort(job) else { return nil }
                 let live = session.devices.selectedMonitorID
                 let previousUID = session.devices.monitorDevices.first(where: { $0.id == live })?.uid
@@ -69,16 +69,19 @@ extension SessionDeviceController {
                 session.localRenderer.outputDeviceID = chosen
                 session.devices.refreshCaptureSources()
                 session.volume.refreshHardwareVolumeSupport()
-                return MonitorDeviceRefreshAction(cCode: actionCode)
+                return (MonitorDeviceRefreshAction(cCode: actionCode), chosen)
             }
-            guard let refreshAction else { return }
-            switch refreshAction {
+            guard let refreshPlan else { return }
+            let stillCurrent = await MainActor.run { !session.devices.deviceListJobShouldAbort(job) }
+            guard stillCurrent else { return }
+            switch refreshPlan.action {
             case .unplug:
-                await session.devices.handleMonitorUnplugged(replacement: monPick)
+                await session.devices.handleMonitorUnplugged(replacement: refreshPlan.chosen)
             case .replug:
-                await session.devices.handleMonitorReplugged(replacement: monPick)
+                await session.devices.handleMonitorReplugged(replacement: refreshPlan.chosen)
             case .preferredAppearHandshake:
                 await MainActor.run {
+                    guard !session.devices.deviceListJobShouldAbort(job) else { return }
                     session.devices.retargetLocalDACSinkIfStreaming()
                 }
             case .none:
@@ -277,7 +280,8 @@ extension SessionDeviceController {
 
     /// Rebuilds the packed pipe when the DAC no longer matches it or lags its rate; false once superseded.
     private func rebuildPipeIfDACMismatch(_ pipe: StreamFormat, job: UInt64, reason: String) async -> Bool {
-        let dacRateLags = session.output.localDACNominalLagsPipe(pipe)
+        let dacRateLags = await session.output.localDACNominalLagsPipeAsync(pipe)
+        guard !Task.isCancelled, !localDACRetargetJobShouldAbort(job) else { return false }
         guard pipe.sampleRate >= StreamFormat.minRate, !session.analyser.outputPipeMatches(pipe) || dacRateLags else { return true }
         await session.rebuildPackedPipeNow(reason: dacRateLags && session.analyser.outputPipeMatches(pipe) ? "DAC rate reopen" : reason)
         return !localDACRetargetJobShouldAbort(job)

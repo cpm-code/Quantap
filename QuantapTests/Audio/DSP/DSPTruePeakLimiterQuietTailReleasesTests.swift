@@ -484,16 +484,16 @@ extension DSPTruePeakLimiterTests {
 
     @Test func cascadeTablesAreIntegerAndGuarded() {
         #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(2) == 127)
-        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(4) == 190)
-        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(8) == 222)
-        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(16) == 238)
+        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(4) == 138)
+        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(8) == 141)
+        #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(16) == 142)
         for bad: Int32 in [0, 1, 3, 5, 6, 12, 32, -4] {
             #expect(quantap_dsp_true_peak_limiter_cascade_delay_for_oversampling(bad) == 0, "\(bad)")
         }
-        #expect(quantap_dsp_true_peak_limiter_stage_taps(0) == 255, "every stage is the sharp half-band")
-        #expect(quantap_dsp_true_peak_limiter_stage_taps(1) == 255)
-        #expect(quantap_dsp_true_peak_limiter_stage_taps(2) == 255)
-        #expect(quantap_dsp_true_peak_limiter_stage_taps(3) == 255)
+        #expect(quantap_dsp_true_peak_limiter_stage_taps(0) == 255, "stage 0 is the sharp 255-tap half-band")
+        #expect(quantap_dsp_true_peak_limiter_stage_taps(1) == 47)
+        #expect(quantap_dsp_true_peak_limiter_stage_taps(2) == 23)
+        #expect(quantap_dsp_true_peak_limiter_stage_taps(3) == 19)
         #expect(quantap_dsp_true_peak_limiter_stage_taps(4) == 0)
         #expect(quantap_dsp_true_peak_limiter_stage_taps(-1) == 0)
         for stage: Int32 in 0..<4 {

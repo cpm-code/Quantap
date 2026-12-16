@@ -481,6 +481,51 @@ void testLiveSeekRetriesWhenPositionStillPastZero() {
     finishSlot(slot);
 }
 
+void testStopIngestResetsPostLockSpliceAndDisarmsSeekHold() {
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    auto* path = static_cast<QuantapTapPath*>(slot.hal.path);
+    QuantapTapPath* ownedPath = nullptr;
+    if (path == nullptr) {
+        ownedPath = quantap_tap_path_create();
+        path = ownedPath;
+        slot.hal.path = path;
+    }
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (path == nullptr) {
+        finishSlot(slot);
+        return;
+    }
+    slot.playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    slot.postLockSpliceStep = 1;
+    slot.huntSeekLeftoverWipe = 1;
+    slot.postLockSeekTries = 2;
+    quantap_music_post_lock_set_restart_paused(1);
+    quantap_tap_path_arm_egress_for_seek(path);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_sourcesink_listen_holds_for_post_lock_restart(
+            slot.playFromZeroCause, slot.postLockSpliceStep, 1, slot.huntSeekLeftoverWipe),
+        1);
+    QUANTAP_NATIVE_EXPECT(quantap_tap_path_egress_hold_state(path) != 0);
+
+    halResetPostLockRestartState(&slot, false);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSpliceStep, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.huntSeekLeftoverWipe, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSeekTries, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_music_post_lock_restart_paused(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_sourcesink_listen_holds_for_post_lock_restart(
+            slot.playFromZeroCause, slot.postLockSpliceStep, 1, slot.huntSeekLeftoverWipe),
+        0);
+    if (ownedPath != nullptr) {
+        slot.hal.path = nullptr;
+        quantap_tap_path_destroy(ownedPath);
+    }
+    finishSlot(slot);
+}
+
 } // namespace
 
 int runSourceToSinkPostLockPlayFromZeroTestsMore() {
@@ -495,6 +540,7 @@ int runSourceToSinkPostLockPlayFromZeroTestsMore() {
     testLiveSeekCompletesWithoutPauseOrPlayAfterRestart();
     testLiveSeekWithMissingPlayheadCompletesImmediatelyWithoutPause();
     testLiveSeekRetriesWhenPositionStillPastZero();
+    testStopIngestResetsPostLockSpliceAndDisarmsSeekHold();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkPostLockPlayFromZeroTestsMore

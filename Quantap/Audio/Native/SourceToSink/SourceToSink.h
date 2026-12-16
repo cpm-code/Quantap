@@ -197,6 +197,7 @@ typedef struct QuantapSourceToSinkLiveRun {
     int32_t compareCrossfeedOverride;
     double compareGainDb;
     uint32_t compareToneGen;
+    int32_t abHoldArmed;
 } QuantapSourceToSinkLiveRun;
 
 void quantap_source_to_sink_stage_dsp_kernel(

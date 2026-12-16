@@ -7,7 +7,7 @@
 #include <vector>
 #include "AudioDeadlineShared.h"
 
-/// Symmetric look-ahead true-peak limiter on a >= kMinDetectRate grid via polyphase 255-tap Kaiser half-band cascade.
+/// Symmetric look-ahead true-peak limiter on a >= kMinDetectRate grid via tapered Kaiser half-band cascade (255/47/23/19).
 /// Caller runs L, feeder runs R; integer-aligned delay + 3-box C² sliding-min gain with dual-TC release. Allocates only in prepare().
 class TruePeakLimiter {
   public:
@@ -15,7 +15,7 @@ class TruePeakLimiter {
     static constexpr int kOSMin = 2;
     static constexpr int kOSMax = 1 << kMaxStages;
     static constexpr double kMinDetectRate = 1.4e6;
-    static constexpr int kStageTaps[kMaxStages] = {255, 255, 255, 255};
+    static constexpr int kStageTaps[kMaxStages] = {255, 47, 23, 19};
     static constexpr int kHalfbandTaps = kStageTaps[0];
     /// 8192 samples is where 128-tap half-band convolution reaches full vDSP speed.
     static constexpr int kChunk = 8192;

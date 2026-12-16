@@ -168,6 +168,23 @@ extension TrackRateLookupTests {
         let aac = TrackRateRace.musicFileSeedHz(track: hi)
         #expect(try aac == nil || GridHuntRate.from(hz: #require(aac)) != nil)
     }
+
+    @Test func streamingTrackWithoutLocalFileHasNoFileSeed() {
+        var stream = NowPlayingTrack(
+            name: "Rockin' In the Free World",
+            artist: "Neil Young",
+            sampleRate: StreamFormat.cdRate,
+            bitRate: nil,
+            kind: "Apple Music AAC audio file",
+            persistentID: "stream-1",
+            filePath: nil,
+            probedBitDepth: nil,
+            probedSampleRate: nil
+        )
+        #expect(TrackRateRace.musicFileSeedHz(track: stream) == nil)
+        stream.filePath = "/tmp/quantap-test/track.m4a"
+        #expect(TrackRateRace.musicFileSeedHz(track: stream) == StreamFormat.cdRate)
+    }
 }
 
 extension TrackRateLookupTests {

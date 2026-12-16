@@ -389,6 +389,12 @@ void testListenActionRows() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(0, 0, kPCMRate48000, 1, 1, 1), quantapListenHoldMutedRetry);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(0, 0, 0.0, 1, 1, 1), quantapListenGoLiveAfterStart);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(0, 1, 0.0, 0, 1, 1), quantapListenHoldMuted);
+    // Measured 44.1 kHz tap cadence within ±2% jitter must not fail live-floor and trigger false hold-muted.
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_start_may_unmute(1, 0, 44084.0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(1, 0, 44084.0, 1, 1, 1), quantapListenGoLive);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_start_may_unmute(1, 0, 43000.0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(1, 0, 43000.0, 1, 1, 1), quantapListenHoldMutedRetry);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_listen_action(0, 0, 31603.0, 1, 1, 1), quantapListenHoldMutedRetry);
 }
 
 void testListenActionMatrix() {

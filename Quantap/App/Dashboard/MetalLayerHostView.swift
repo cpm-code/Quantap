@@ -246,7 +246,12 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         }
         encoder.endEncoding()
         drawable.addPresentedHandler { _ in
-            guard let pending = Self.drawableFlights.end(id: id, ticket: ticket, retry: true) else { return }
+            guard let pending = Self.drawableFlights.end(
+                id: id,
+                ticket: ticket,
+                retry: true,
+                maximumDrawableCount: drawableCap
+            ) else { return }
             Self.presentQueue.async {
                 if Self.drawableFlights.epoch(of: id) != pending.epoch {
                     pending.recycle()
@@ -311,13 +316,13 @@ nonisolated struct MetalAlphaPipeline: Sendable {
 
 private let presentQueueKey = DispatchSpecificKey<UInt8>()
 
-private struct MetalDrawableRedraw {
+struct MetalDrawableRedraw {
     let epoch: UInt64
     let recycle: @Sendable () -> Void
     let redraw: @Sendable () -> Void
 }
 
-private final class MetalDrawableFlightLedger: Sendable {
+final class MetalDrawableFlightLedger: Sendable {
     private struct FlightSlot: Sendable {
         var count = 0, t0: UInt64 = 0, t1: UInt64 = 0, t2: UInt64 = 0
         mutating func append(_ ticket: UInt64) {
@@ -384,23 +389,25 @@ private final class MetalDrawableFlightLedger: Sendable {
         }
     }
 
-    func end(id: ObjectIdentifier, ticket: UInt64, retry: Bool) -> MetalDrawableRedraw? {
+    func end(
+        id: ObjectIdentifier,
+        ticket: UInt64,
+        retry: Bool,
+        maximumDrawableCount: Int = 3
+    ) -> MetalDrawableRedraw? {
         state.withLock { s in
             guard var slot = s.tickets[id], slot.remove(ticket) else { return nil }
             if slot.count == 0 {
                 s.tickets.removeValue(forKey: id)
-                if s.pending[id] == nil {
-                    s.epoch.removeValue(forKey: id)
-                }
             } else {
                 s.tickets[id] = slot
             }
-            guard retry, slot.count == 0 else { return nil }
-            let next = s.pending.removeValue(forKey: id)
-            if next != nil {
-                s.epoch.removeValue(forKey: id)
-            }
-            return next
+            guard retry,
+                  MetalAlphaPipeline.shouldAcquireDrawable(
+                      inFlight: slot.count,
+                      maximumDrawableCount: maximumDrawableCount
+                  ) else { return nil }
+            return s.pending.removeValue(forKey: id)
         }
     }
 

@@ -68,14 +68,18 @@ struct DSPToneUndoStack: Equatable {
 }
 
 extension StreamSession {
-    func pushToneLive() {
+    func pushToneLive(debouncePersist: Bool = false) {
         let clamped = dsp.dspTone.clamped(sampleRate: dsp.toneSampleRate)
         dsp.dspTone = clamped
-        persistTone()
-        volume.unitVolumeCurveToken &+= 1
-        if dsp.isUpsamplingEnabled {
-            applyDSPABSlots()
+        if debouncePersist {
+            schedulePersistTone()
         } else {
+            persistTone()
+        }
+        if dsp.isUpsamplingEnabled {
+            applyDSPABSlots(restageCompareTone: false)
+        } else {
+            volume.unitVolumeCurveToken &+= 1
             volume.syncUnitVolumeDACBump()
             stageSourceToSinkHearingTone()
         }
@@ -110,10 +114,29 @@ extension StreamSession {
     }
 
     func persistTone() {
+        dsp.tonePersistPending = false
+        teardownBag.cancelTask(forKey: "persistTone")
         guard !isPreview else { return }
         if let data = DSPToneUserConfig.encodeCurve(dsp.dspTone) {
             AppSettingsStore.defaults.set(data, forKey: StreamSession.dspToneCurveKey)
         }
+    }
+
+    func flushPendingTonePersist() {
+        if dsp.tonePersistPending {
+            persistTone()
+        }
+    }
+
+    func schedulePersistTone() {
+        guard !isPreview else { return }
+        dsp.tonePersistPending = true
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            persistTone()
+        }
+        teardownBag.replaceTask(task, forKey: "persistTone")
     }
 
     func setToneOn(_ on: Bool) {
@@ -141,7 +164,7 @@ extension StreamSession {
         let previous = dsp.dspTone
         dsp.dspTone.trimDb = clamped
         dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "trim")
-        pushToneLive()
+        pushToneLive(debouncePersist: true)
     }
 
     func setToneBand(_ index: Int, _ band: DSPToneBand) {
@@ -161,7 +184,7 @@ extension StreamSession {
         }
         dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "band:\(index)")
         releaseConvolutionIfOrphaned(previous: previous, next: dsp.dspTone)
-        pushToneLive()
+        pushToneLive(debouncePersist: true)
     }
 
     func flattenTone() {

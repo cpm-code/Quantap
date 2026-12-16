@@ -50,24 +50,46 @@ extension DSPToneSetupView {
         .infoHover("Shipped grids, your saves, and AutoEq / REW / Equalizer APO import. A name is a curve snapshot, not a quality ranking.", title: "Curves")
     }
 
+    @MainActor
+    private enum ToneBandsPeakCache {
+        private static var curve: DSPToneCurve?
+        private static var sampleRate: Double = 0
+        private static var minHz: Double = 0
+        private static var maxHz: Double = 0
+        private static var peakDb: Double = 0
+
+        static func peak(curve: DSPToneCurve, sampleRate: Double, minHz: Double, maxHz: Double) -> Double {
+            if self.curve == curve, self.sampleRate == sampleRate, self.minHz == minHz, self.maxHz == maxHz {
+                return peakDb
+            }
+            let db = DSPParametricEQ.peakMagnitude(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz).db
+            self.curve = curve
+            self.sampleRate = sampleRate
+            self.minHz = minHz
+            self.maxHz = maxHz
+            peakDb = db
+            return db
+        }
+    }
+
     var bandsPeakCaption: String? {
         var bandsOnly = session.dsp.dspTone
         bandsOnly.trimDb = 0
         guard bandsOnly.isShaping else { return nil }
-        let peak = DSPParametricEQ.peakMagnitude(
-            bandsOnly,
+        let peakDb = ToneBandsPeakCache.peak(
+            curve: bandsOnly,
             sampleRate: session.dsp.toneSampleRate,
             minHz: DSPToneBand.minHz,
             maxHz: max(DSPToneBand.minHz + 1, session.dsp.toneNyquist)
         )
-        guard abs(peak.db) >= 0.15 else { return nil }
+        guard abs(peakDb) >= 0.15 else { return nil }
         if session.dsp.dspTone.usesConvolution {
-            return String(format: "IR %+.1f dB", peak.db)
+            return String(format: "IR %+.1f dB", peakDb)
         }
         if session.dsp.dspTone.usesGraphicEQ {
-            return String(format: "curve %+.1f dB", peak.db)
+            return String(format: "curve %+.1f dB", peakDb)
         }
-        return String(format: "bands %+.1f dB", peak.db)
+        return String(format: "bands %+.1f dB", peakDb)
     }
 
     var flattenHelp: String {

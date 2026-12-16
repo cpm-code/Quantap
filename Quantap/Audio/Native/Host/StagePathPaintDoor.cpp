@@ -94,6 +94,10 @@ LabelToneHelp labelToneHelpFor(
     if (pausedSilent != 0) return {"paused", 0, 3};
     if (f.scrubProving != 0) return {"proving", 0, 4};
     if (f.endpointLimited != 0) return {"SRC", 2, 0};
+    // Keep locked Source green during brief scrub-allowance off-grid windows (ScrubWitnessDot marks it).
+    if (f.tapHasGridLock != 0 && f.musicPlaying != 0 && (f.slidingOff != 0 || f.gridOffMusicLive != 0)) {
+        return {clean, 1, 0};
+    }
     if (f.slidingOff != 0 || f.gridOffMusicLive != 0) {
         const int32_t help = (f.tapHasGridLock == 0 && f.gridOffMusicLive != 0) ? 1 : 0;
         return {"off-grid", 2, help};
@@ -216,8 +220,7 @@ void quantap_tap_hop_chrome_paint(
     out->huntCadenceHop = cadence;
     out->mayPaintSliding = paint;
     const int32_t lockedHold =
-        (f.tapHasGridLock != 0 && f.noData == 0 && f.endpointLimited == 0 &&
-         f.slidingOff == 0 && f.gridOffMusicLive == 0 && f.scrubProving == 0)
+        (f.tapHasGridLock != 0 && f.noData == 0 && f.endpointLimited == 0 && f.scrubProving == 0)
             ? 1
             : 0;
     out->showsBitPerfect =

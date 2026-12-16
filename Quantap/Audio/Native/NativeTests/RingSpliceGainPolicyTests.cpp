@@ -7,8 +7,10 @@
 #include "QuantapPCMWord.hpp"
 #include "QuantapWake.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <thread>
 #include <vector>
 #include "SignalPathPaintDoor.h"
 #include "SessionOrchestrationDoor.h"
@@ -196,6 +198,41 @@ void testWakeDeadlineAndRingSignal() {
     w.close();
 }
 
+void testRingSetCapacityConcurrentWithReadWrite() {
+    LockFreePCMRingBuffer ring(4096);
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        uint8_t chunk[64]{};
+        std::memset(chunk, 0x5A, sizeof(chunk));
+        for (int i = 0; i < 1200 && !stop.load(std::memory_order_relaxed); ++i) {
+            (void)ring.write(chunk, sizeof(chunk));
+        }
+    });
+    std::thread reader([&] {
+        LockFreePCMRingBuffer::ReadSpans spans{};
+        for (int i = 0; i < 1200 && !stop.load(std::memory_order_relaxed); ++i) {
+            const size_t got = ring.claimRead(64, spans);
+            if (got > 0) ring.finishRead(spans);
+        }
+    });
+    std::thread resizer([&] {
+        for (int i = 0; i < 200; ++i) {
+            (void)ring.setCapacity((i & 1) == 0 ? 2048 : 4096);
+        }
+        stop.store(true, std::memory_order_relaxed);
+    });
+    resizer.join();
+    writer.join();
+    reader.join();
+    QUANTAP_NATIVE_EXPECT(ring.capacity() > 0);
+    ring.wipe();
+    const std::vector<uint8_t> b = constantFrames(4, 123);
+    QUANTAP_NATIVE_EXPECT_EQ(ring.write(b.data(), b.size()), b.size());
+    std::vector<uint8_t> out(b.size(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(ring.read(out.data(), out.size()), out.size());
+    QUANTAP_NATIVE_EXPECT(std::memcmp(b.data(), out.data(), b.size()) == 0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(RingSpliceGainPolicyTests) {
@@ -206,6 +243,7 @@ QUANTAP_NATIVE_BELT_VOID(RingSpliceGainPolicyTests) {
     testGainSnapMicroRamp();
     testGainRingCoalesces();
     testWakeDeadlineAndRingSignal();
+    testRingSetCapacityConcurrentWithReadWrite();
 }
 
 } // namespace sub_0

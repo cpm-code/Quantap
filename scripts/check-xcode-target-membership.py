@@ -205,6 +205,35 @@ def prod_quantap_swift_basenames_on_disk() -> dict[str, Path]:
             )
         mapping[key] = path
     return mapping
+def check_project_yml_o3_parity(pbx_text: str) -> list[str]:
+    yml_path = ROOT / "project.yml"
+    if not yml_path.is_file():
+        return []
+    yml_text = yml_path.read_text(encoding="utf-8")
+    o3_yml = re.findall(r'path:\s+(Quantap/[^\s]+)\n\s+compilerFlags:\s+"-O3"', yml_text)
+    errors: list[str] = []
+    missing = sorted(p for p in o3_yml if not (ROOT / p).exists())
+    if missing:
+        errors.append(
+            "project.yml -O3 paths missing on disk:\n"
+            + "\n".join(f"  {m}" for m in missing)
+        )
+    o3_pbx = set(
+        re.findall(r'/\*\s+([^/*\s]+)\s+in Sources\s+\*/.*?COMPILER_FLAGS\s*=\s*"-O3"', pbx_text)
+    )
+    o3_yml_names = {Path(p).name for p in o3_yml}
+    if o3_pbx != o3_yml_names:
+        only_pbx = sorted(o3_pbx - o3_yml_names)
+        only_yml = sorted(o3_yml_names - o3_pbx)
+        lines = ["project.yml <-> project.pbxproj -O3 file list mismatch:"]
+        if only_pbx:
+            lines.append("  only in project.pbxproj: " + ", ".join(only_pbx))
+        if only_yml:
+            lines.append("  only in project.yml: " + ", ".join(only_yml))
+        errors.append("\n".join(lines))
+    return errors
+
+
 def check_membership(text: str) -> list[str]:
     errors: list[str] = []
     build_to_ref, file_refs = parse_pbx(text)
@@ -315,6 +344,7 @@ def check_membership(text: str) -> list[str]:
     errors.extend(
         check_app_source_paths_on_disk(text, build_to_ref, file_refs, app_entries)
     )
+    errors.extend(check_project_yml_o3_parity(text))
     return errors
 def self_test() -> None:
     group_sample = (

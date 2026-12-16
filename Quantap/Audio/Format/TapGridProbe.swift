@@ -190,7 +190,7 @@ extension TapProbeLog {
         return max(0, Int((Date().timeIntervalSince(start) * 1_000).rounded()))
     }
 
-    func markRaceTapLocked(kind: String, gridConfirm: Int) {
+    func markRaceTapLocked(kind: String, gridConfirm: Int, uptimeNs: UInt64 = 0) {
         guard raceStart != nil, raceNotifyMs != nil else { return }
         if raceConfirmEmitted { return }
 
@@ -213,7 +213,7 @@ extension TapProbeLog {
             recordedFirst = true
             raceTapNote = "\(kind) grid=\(gridConfirm)/\(Self.gridConfirmDenom)"
             let line =
-                "\(Self.stamp()) race-tap-first #\(raceID) t+\(ms)ms \(raceTapNote)"
+                "\(Self.stamp(uptimeNs: uptimeNs)) race-tap-first #\(raceID) t+\(ms)ms \(raceTapNote)"
             emitProbeLine(line, amount: .quiet)
         }
         // Require a subsequent window so confirm never ties first-tap at the same timestamp.
@@ -222,17 +222,17 @@ extension TapProbeLog {
            !recordedFirst {
             raceTapConfirmMs = ms
             let line =
-                "\(Self.stamp()) race-tap-confirm #\(raceID) t+\(ms)ms \(kind) grid=\(gridConfirm)/\(Self.gridConfirmDenom)"
+                "\(Self.stamp(uptimeNs: uptimeNs)) race-tap-confirm #\(raceID) t+\(ms)ms \(kind) grid=\(gridConfirm)/\(Self.gridConfirmDenom)"
             emitProbeLine(line, amount: .quiet)
         }
-        maybeSummarizeRaceLocked()
+        maybeSummarizeRaceLocked(uptimeNs: uptimeNs)
     }
 
     static let raceEventOrder: [String: Int] = [
         "notify": 0, "source": 1, "confirm": 2,
     ]
 
-    func maybeSummarizeRaceLocked() {
+    func maybeSummarizeRaceLocked(uptimeNs: UInt64 = 0) {
         guard raceNotifyMs != nil else { return }
 
         var events: [(String, Int)] = []
@@ -270,7 +270,7 @@ extension TapProbeLog {
         }
 
         let line =
-            "\(Self.stamp()) race-summary #\(raceID) leader=\(leader.0) \(relative) track=\(raceTrack)"
+            "\(Self.stamp(uptimeNs: uptimeNs)) race-summary #\(raceID) leader=\(leader.0) \(relative) track=\(raceTrack)"
         emitProbeLine(line, amount: .quiet)
         let raceSummary = onRaceSummary
         raceSummary?(line, ui)

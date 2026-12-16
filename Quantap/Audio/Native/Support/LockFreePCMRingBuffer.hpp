@@ -245,6 +245,7 @@ class LockFreePCMRingBuffer {
 
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mClaim;
     std::atomic<bool> mReading;
+    std::atomic<bool> mResizing{false};
     std::atomic<int> mConsumerFloor{0};
 
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mConsumed;

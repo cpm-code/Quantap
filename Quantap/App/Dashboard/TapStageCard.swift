@@ -69,7 +69,11 @@ extension StageStatusView {
                 width: session.tapIdentifiedWidth.significantBitsLabel,
                 signal: session.tapQualityLabel,
                 scrubDot: CaptureChrome.showsScrubWitness(
-                    sawOffUnitDyadic: session.telemetry.tapIoprocSawOffUnitDyadic
+                    sawOffUnitDyadic: session.telemetry.tapIoprocSawOffUnitDyadic,
+                    tapHasGridLock: GridSession.ownsLockRate(session.gridHuntState),
+                    slidingOff: chrome.slidingOff,
+                    gridOffMusicLive: chrome.huntCadence.gridOffMusicLive,
+                    scrubProving: chrome.scrubProving
                 ),
                 color: chrome.qualityTone.color,
                 help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: chrome.qualityHelp(handoff24: session.showsHandoff24Badge))

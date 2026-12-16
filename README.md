@@ -1,55 +1,89 @@
 # Quantap
 
-**Listen to lossless Apple Music through your local USB DAC or a DLNA renderer on your network — without the macOS system mixer resampling or re-quantizing your audio.**
+**Bit-perfect lossless Apple Music playback, integer-family FIR upsampling, and audiophile DSP for macOS — direct to a USB DAC or DLNA renderer.**
+
+[![Latest Release](https://img.shields.io/github/v/release/cpm-code/Quantap)](https://github.com/cpm-code/Quantap/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20Silicon-black)](#requirements)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
+
+**[Download latest `.dmg`](https://github.com/cpm-code/Quantap/releases/latest)** · [Key Features](#key-features) · [Quick Start](#quick-start) · [Audio Integrity](#audio-integrity) · [Architecture](architecture.md) · [Build from Source](BUILDING.md)
 
 ![Quantap dashboard playing lossless Apple Music through 16× MQT DSP to a USB DAC](docs/media/dashboard.png)
 
-> [!IMPORTANT]
-> **Early Alpha — Please Read First**
->
-> Quantap is an early alpha focused on local **USB DAC** playback. **DLNA network rendering** is still under active development and needs further real-world soak testing.
->
-> I'm sharing Quantap early because it is already useful for USB listening, and feedback and ideas are very welcome.
->
-> - **Protect your hearing and gear:** this is alpha software — unexpected volume jumps are rare but possible. Always start with **Software** volume control until you are comfortable with how Quantap behaves, and be extra careful if your DAC has no physical volume knob.
-> - **Current test hardware:** Quantap is primarily tested with a **FiiO KA3** using USB hardware volume control.
-> - **Recommended DSP preset:** if your DAC supports higher sample rates, try setting DSP to **MQT**.
-
-macOS app for **Apple Silicon** (**macOS 15.0+**). Licensed under [GPL-3.0](LICENSE).
-
-| Guide | What it covers |
-| --- | --- |
-| **Product & usage** | This README |
-| **Build, test & release** | [`BUILDING.md`](BUILDING.md) |
-| **How to contribute** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
-| **All documentation** | [`docs/index.md`](docs/index.md) |
-| **Architecture (normative)** | [`architecture.md`](architecture.md) |
+> [!NOTE]
+> **Early Alpha:** Local **USB DAC** playback is the primary focus and ready for daily listening; **DLNA network rendering** is under active development. New DACs start in **Software** volume mode with a **40%** safety cap by default — check your volume level before switching to USB hardware volume.
 
 ---
 
-## Why Quantap exists
+## Why Quantap
 
-Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but getting that audio out of your Mac untouched takes extra care:
+Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but macOS does not send it to your DAC untouched by default:
 
-- **macOS mixes and resamples by default.** Core Audio's system mixer, system volume, EQ, Sound Check, and shared output devices all sit between Apple Music and your DAC.
-- **AirPlay resamples.** Casual network playback does not preserve native sample rates, and a DLNA renderer expects a clean live PCM/WAV stream at a rate it actually supports.
-- **Honest upsampling stays in the family.** Multiplying a sample rate should stay in the track's own clock family (`44.1 → 88.2 / 176.4 / 352.8 / 705.6 kHz`, or `48 → 96 / 192 / 384 / 768 kHz`) — never `44.1 → 192 kHz`.
+- **Shared system mixing & resampling:** Core Audio's system mixer, system volume, EQ, Sound Check, and shared output devices sit between Apple Music and your DAC.
+- **No built-in exclusive USB mode or DSP:** Apple Music doesn't take exclusive control of a USB DAC, doesn't verify bit-exact delivery, and doesn't offer parametric EQ, headphone profiles, or integer-family upsampling.
+- **AirPlay resamples:** Casual network playback does not preserve native sample rates, and a DLNA renderer expects a clean live PCM/WAV stream at a rate it actually supports.
 
-Quantap captures Apple Music's PCM stream directly as **Source**, automatically steers the system mixer to match each track's true sample rate, optionally upsamples by a whole-number factor (`2×`–`16×`), and sends the result exclusively to your USB DAC and/or DLNA renderer.
-
-A typical session takes seconds: open **Apple Music** on a lossless album (with Music's volume at **100%**), choose **Local DAC** or a renderer in Quantap, and click **Start**. Quantap hunts for the track's true sample rate, locks once it proves 16-bit or 24-bit integrity, and begins playing cleanly.
+**How Quantap differs from log-based sample-rate switchers:** Quantap captures Apple Music's PCM stream directly via a Core Audio process tap, automatically steers the clock to match each track's true sample rate, **mathematically proves** 16-bit bit-perfect or 24-bit bit-direct integrity on the live audio stream, and sends the result exclusively to your USB DAC and/or DLNA renderer — with an optional, latency-aligned DSP and metering pipeline in between.
 
 ---
 
-## How Apple Music streams behave
+## Key Features
 
-Apple Music doesn't always deliver the exact Hi-Res stream you selected in settings. Quantap's hunt and integrity display reflect what Music actually sends:
+### Verified Bit-Perfect & Bit-Direct Playback
+- **Automatic sample-rate grid hunting (`44.1–192 kHz`):** Walks `Mix → Cadence → Play` and locks only after proving 16-bit or 24-bit integrity on the live stream.
+- **Built-in Bit Tests:** Includes Quantap walking-bit / PRBS test patterns and RME ADI-2 bit-test WAV verification to confirm your DAC path end to end.
+- **Automatic Apple Music checklist:** Inspects Lossless, EQ, Sound Check, Sound Enhancer, Crossfade / AutoMix, Dolby Atmos, and Music's 100% volume state so nothing silently alters your signal.
 
-- **Bandwidth drops:** If your connection or Mac can't sustain Hi-Res bandwidth, Music may fall back to **Lossy** or to a **lower lossless rate** (such as 44.1 or 48 kHz). Quantap will not play lossy audio as lossless — it keeps hunting for a clean lossless stream. Standard 44.1 / 48 kHz lossless plays normally, and if Music later steps up to Hi-Res, Quantap can hunt and lock the higher rate.
-- **Track starts and gapless transitions:** Music sometimes sends non-exact PCM for a brief moment at the start of a track. Quantap normally filters that out and plays only proven exact audio. Across a **gapless** transition, there is a split-second handoff where Quantap lets audio pass continuously so you don't hear a gap, even though integrity isn't bit-exact for that instant.
-- **Animated album artwork:** When Music is in the foreground on an album page with animated artwork, macOS can occasionally glitch or stall the audio feed (observed on Def Leppard's *Hysteria*). Keeping Music in the background, using the Mini Player, enabling **Low Power Mode**, or turning on **Reduce Motion** in **System Settings → Accessibility → Motion** keeps artwork still and the audio feed clean.
+### Integer-Family Upsampling & Noise-Shaped Dither
+- **Strict clock-family upsampling (`2×` / `4×` / `8×` / `16×`):** Multiplies within the track's own family (`44.1 → 88.2 / 176.4 / 352.8 / 705.6 kHz`, or `48 → 96 / 192 / 384 / 768 kHz`) — never `44.1 → 192 kHz`.
+- **MQT & selectable polyphase FIR presets:** Only engaged when every armed output supports the target rate and 24-bit depth, keeping the filter preset fixed for the session with no mid-track stepping.
+- **Psychoacoustic & HP-TPDF dither:** 3rd-order F-weighted psychoacoustic noise shaping (automatically safety-gated to 16-bit output at 44.1 / 48 kHz, with bit-identical fallback to HP-TPDF shaped at 24/32-bit or above 48 kHz).
 
-### Audio integrity labels
+### PEQ, OPRA, Convolution & Blind ABX
+- **Source-rate EQ & headphone profiles:** Parametric EQ, Graphic EQ, Crossfeed, and built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0) applied *before* any upsampling.
+- **Impulse Response convolution (`Import IR…`):** Load a WAV, AIFF, or FLAC impulse response as an exclusive Curve engine.
+- **Live A|B & ABX comparison:** Parallel-pipeline switching across **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference.
+
+### Time-Aligned Analyser & Meters
+- **Metal-accelerated FFT & VU meters:** Configurable **Auto / 30 / 60 / 120 Hz** refresh (capped to your display's refresh rate) with **RMS** or **LUFS (ML / SL)** scaling, `BS.1770-4` 4× True Peak, Crest factor, and Clip counts.
+- **Latency-aligned traces:** When DSP is active, the **Source** trace is delayed by DSP latency to align with the DSP output; **Hold** captures pre-PEQ Source, **PEQ** shows post-PEQ Source, and **Solo Δ** shows `Hold − DSP Unshaped` (the exact difference DSP made).
+- **Precision markers & export:** `−96.33 dBFS` (16-bit), `−120.41 dBFS` (20-bit), and `−144.49 dBFS` (24-bit) noise-floor lines, collapsible **Compare** bar, and CSV / PNG export.
+
+### Exclusive USB DAC, DLNA & Volume Safety
+- **Outputs:** Exclusive **Local DAC** mode, **Local renderer** (HTTP stream to the same DAC), and **Remote renderer** (LAN DLNA, runnable alongside Local DAC with automatic **PipeCeiling** capability capping to the least capable armed sink).
+- **Always-24 / Always-32 Handoff:** Optional sink-only widening (`Auto / 16 / 24 / 32`) so 16-bit and 24-bit playlist changes stay in an `int32` ring without rebuilding.
+- **Volume safety:** New DACs default to **Software** volume with a **40%** ceiling (`40% / 60% / 80% / 100%` selectable) and per-DAC **USB** hardware volume memory. Optional PEQ headroom recovery uses DAC hardware volume instead of digital gain.
+
+### Notes & Artwork
+- Click the album artwork to open release-matched liner notes and credits from MusicBrainz, Fanart.tv, and Deezer (with **Wrong** / **Looks right** feedback controls).
+
+---
+
+## Quick Start
+
+### Requirements
+- **Apple Silicon Mac** running **macOS 15.0 or later**
+- **Apple Music** with Lossless streaming enabled
+- **[BlackHole 2ch](https://existential.audio/blackhole/)** (or equivalent 2-channel loopback driver) set as macOS System Sound Output
+- Optional: a **USB DAC** and/or a **DLNA renderer** on your local network
+
+### Setup
+1. **Install BlackHole 2ch** so Quantap can steer Apple Music's output clock cleanly while keeping macOS system alerts out of your speakers:
+   ```bash
+   brew install --cask blackhole-2ch
+   ```
+   Reboot after installing, then open **System Settings → Sound** and set **Output** to **BlackHole 2ch**.
+2. **Download & launch Quantap** from [Releases](https://github.com/cpm-code/Quantap/releases/latest) and grant the three first-launch permissions when prompted:
+   - **Automation (Apple Music)** — checks Music's lossless, Atmos, EQ, and Sound Check settings.
+   - **Microphone** — required by macOS to open your USB DAC for audio output.
+   - **System Audio Recording** — captures Apple Music's playback stream directly.
+   *(Note: macOS treats each newly downloaded ad-hoc build as a new binary and may re-prompt once.)*
+3. **Verify the in-app Apple Music checklist:** Ensure Lossless is on, Apple Music's volume is at **100%**, and EQ, Sound Check, Sound Enhancer, Crossfade / AutoMix, and Dolby Atmos are off.
+4. **Play:** Start a lossless track in Apple Music, arm **Local DAC** (or a renderer) in Quantap, and click **Start**. Click **Stop** to close playback ingest while keeping Source monitoring and meters active.
+
+---
+
+## Audio Integrity
 
 | Label | What it means |
 | --- | --- |
@@ -58,118 +92,23 @@ Apple Music doesn't always deliver the exact Hi-Res stream you selected in setti
 
 *Dolby Atmos / Spatial Audio is not supported.*
 
----
-
-## Getting started
-
-### Requirements
-
-- **Apple Silicon Mac** running **macOS 15.0 or later**
-- **Apple Music** playing a lossless track (volume at **100%**, EQ & Sound Check off)
-- A **2-channel loopback audio driver** set as macOS's default Sound Output (see below)
-- Optional: a **USB DAC** and/or a **DLNA renderer** on your local network
-
-### First-launch permissions
-
-The first time you open Quantap, macOS asks for three permissions:
-
-1. **Automation (Apple Music)** — lets Quantap read Music's lossless, Atmos, and Sound Check settings so it can warn you if anything would alter your audio.
-2. **Microphone** — required by macOS for Quantap to open your USB DAC for audio output.
-3. **System Audio Recording** — lets Quantap capture Apple Music's playback stream directly.
-
-Grant these once when prompted. Note that when you install a new ad-hoc build, macOS treats it as a new binary and may ask once again.
-
-### System mixer setup (BlackHole 2ch)
-
-Quantap taps Apple Music's audio before it reaches your speakers or DAC. However, Apple Music still decides what sample rate to output based on your Mac's **System Output** device — so setting System Output to a clean virtual loopback device lets Quantap steer Music's clock automatically *and* keeps macOS system alerts out of your speakers.
-
-**Recommended:** Install [BlackHole 2ch](https://existential.audio/blackhole/):
-
-```bash
-brew install --cask blackhole-2ch
-```
-
-Reboot after installing, then open **System Settings → Sound** and set **Output** to **BlackHole 2ch**.
-
-### Quick start
-
-1. Open **Apple Music**, set its volume slider to **100%**, and start playing a lossless track.
-2. In Quantap, arm **Local DAC**, **Local renderer**, and/or **Remote renderer**.
-3. Click **Start**. Quantap walks **Mix → Cadence → Play** (or **Step** to the next candidate rate) and locks onto the track.
-4. Click **Stop** to close playback ingest while keeping Source monitoring and VU meters active.
+### How Apple Music streams behave
+- **Bandwidth drops:** If your connection or Mac can't sustain Hi-Res bandwidth, Music may drop to Lossy or standard 44.1 / 48 kHz lossless. Quantap will never pass lossy audio off as lossless — it keeps hunting until a clean lossless stream arrives.
+- **Track starts & gapless transitions:** Music can emit brief non-exact PCM at track starts (filtered out) or across gapless handoffs (passed smoothly for a split second so playback never stutters).
+- **Animated album artwork:** Keeping Music in the foreground on an animated album page can occasionally glitch macOS audio feeds. Using the Mini Player, keeping Music in the background, or enabling **Reduce Motion** (**System Settings → Accessibility → Motion**) keeps the feed clean.
 
 ---
 
-## Outputs
+## Live Signal Path & Architecture
 
-| Output | How it works |
-| --- | --- |
-| **Local DAC** | Plays directly to your USB DAC in exclusive mode. No network streaming. |
-| **Local renderer** | Serves a local HTTP stream and plays it to the same DAC (cannot be combined with Local DAC exclusive mode). |
-| **Remote renderer** | Discovers a DLNA renderer on your LAN and can run alongside **Local DAC**. When both are armed, Quantap automatically caps the stream to what the *least capable* output supports. |
-
-Network playback defaults to a live **WAV** stream (paced in real time, non-seeking), with raw PCM as an option.
-
----
-
-## Optional DSP & EQ
-
-- **Off:** Passes Source audio straight through without upsampling (bit-perfect / bit-direct).
-- **Upsampling (On):** Whole-number upsampling (`2×`, `4×`, `8×`, `16×`) engaged only when every armed output supports the higher rate and 24-bit depth. The filter preset stays fixed for the session so there is never mid-track stepping.
-- **PEQ / Curves:** Source-rate Room and Headphone EQ applied *before* any upsampling, with **Live / Preset / Bypass** modes and **A|B & ABX** parallel-pipeline comparison (covering **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference). Includes built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0).
-- **Impulse Response (Import IR…):** Load a WAV, AIFF, or FLAC impulse response as an exclusive Curve engine (replaces PEQ / OPRA / Graphic EQ rather than stacking).
-- **Dither & Noise Shaping:** Includes a **Psychoacoustic** dither option (3rd-order F-weighted noise shaping), automatically safety-gated to 16-bit output at 44.1 / 48 kHz with bit-identical fallback to HP-TPDF shaped at 24/32-bit or above 48 kHz.
-
----
-
-## Analyser & meters
-
-The built-in spectrum analyser and meters are grouped into three clean sections:
-
-- **Display:** Window function, Slope, Smoothing, and Averaging.
-- **Scale:** Meter mode (RMS or LUFS ML / SL), Noise Floor, and Zoom.
-- **Plot:** Hold trace, Reset, and Export (CSV / PNG) alongside the live FFT readout.
-
-Beneath the legend sits a live summary line showing **RMS / LUFS**, **True Peak** (`BS.1770-4 4×`), **Crest factor**, and **Clip** counts. Even when a stage's VU bar or hop card is hidden, a small status dot shows live signal activity at a glance (green, orange above `−6 dBFS`, red above `−1 dBFS`).
-
-- **Time-aligned traces:** Every trace represents the same moment in audio. When DSP is active, the **Source** trace is delayed by DSP latency so it lines up with the DSP output. **Hold** captures pre-PEQ Source; **PEQ** shows post-PEQ Source; **Solo Δ** shows `Hold − DSP Unshaped` (the exact difference DSP made).
-- **Legend chips:** Click **Peak** to cycle `Off → Peak (1.7 s hold) → Max (all-time)`, and click the channel chip to cycle `L+R → L → R → L&R → L−R`.
-- **Refresh rate:** Under **Setup → Settings**, **VU and spectrum refresh** lets you choose **Auto**, **30**, **60**, or **120 Hz** (capped to your display's refresh rate).
-- **Bit floors & Compare:** Quiet gutter markers at **−96.33 dBFS (16-bit)**, **−120.41 dBFS (20-bit)**, and **−144.49 dBFS (24-bit)** let you see the noise floor at a glance, and the collapsible **Compare** bar lets you inspect any two lanes side by side.
-
-For the math behind trace alignment and binning, see [`docs/analyser-align-bin.md`](docs/analyser-align-bin.md).
-
----
-
-## Volume & safety
-
-- **Software volume first:** New or unfamiliar DACs always start in **Software** volume mode so a device can never jump in at 100% hardware gain. Quantap remembers **USB** vs **Software** mode per DAC.
-- **Volume cap:** Set a safety ceiling of **40%**, **60%**, **80%**, or **100%** beside the Software/USB toggle (defaults to **40%**; **Reset to defaults** restores **25%** volume and a **40%** cap).
-- **Optional DAC headroom bump:** In PEQ Setup (off by default), when using USB volume and your PEQ curve sits below `0 dB`, Quantap can recover that headroom using the DAC's own hardware volume control instead of digital gain.
-- Keep **Apple Music's** own volume slider at **100%**.
-
----
-
-## Notes & artwork
-
-Clicking the album artwork opens the **Notes** window with track background and credits from MusicBrainz, Fanart.tv, Deezer, and related sources. Packaging art is strictly matched to the playing release so unrelated sleeves never mix. If an image or section looks wrong, use **Wrong** / **Looks right** to hide or confirm it for that release.
-
-## About Quantap
-
-Open **About Quantap** from the Apple menu to view the version (`Version x.y.z α (commit)`), license terms, OPRA credits, and **Buy Me a Coffee** link. Closing the About window never quits the app.
-
----
-
-## Live Signal Path & architecture
-
-The **Live Signal Path** at the top of the Dashboard shows the complete chain from **Music → Mix → Source → Egress → Sink → Volume** (and includes the blue **DSP** hop whenever DSP is active and attached).
-
-- **Green** means proven and clean; **amber** flags software volume; **red** warns when Music's own settings (such as EQ, Sound Check, or low volume) interfere with a clean Source.
-- **Neutral** during rate hunting prevents false greens; **proving** appears briefly after a seek until a fresh clean window confirms the grid.
-
-### Audio pipeline
+The **Live Signal Path** at the top of the Dashboard shows the complete chain from **Music → Mix → Source → Egress → Sink → Volume** (plus the blue **DSP** hop when DSP is active). **Green** means proven and clean, **amber** flags software volume, **red** warns when Music settings interfere, and **neutral / proving** prevent false greens during rate hunting or seeks.
 
 ![Audio pipeline](docs/diagrams/audio-pipeline.svg)
+
+<details>
+<summary>Architecture & internal terminology</summary>
+
+### Pipeline stages
 
 | Stage | Role |
 | --- | --- |
@@ -192,64 +131,40 @@ The **Live Signal Path** at the top of the Dashboard shows the complete chain fr
 | **EgressClock** | Single writer for Local DAC Nominal, AUHAL, and ring format | [`architecture.md`](architecture.md) |
 | **Fan-out** | Flush barrier, PCM rings, and HTTP/DLNA stream adopt | [`docs/fanout-flush-barrier.md`](docs/fanout-flush-barrier.md) |
 
-### Screenshots
+### Glossary
 
-On-device screenshots are tracked in [`docs/field-checklist.md`](docs/field-checklist.md); the remaining placeholder tiles in [`docs/media/`](docs/media/) will be replaced as additional field captures land:
-
-| Capture | Preview | What it shows |
+| Term | Where you see it | Meaning |
 | --- | --- | --- |
-| Dashboard & hop cards | ![Dashboard & hop cards](docs/media/dashboard.png) | Live Signal Path row and hop cards at clean lock |
-| Analyser (Source vs DSP) | ![awaiting capture](docs/media/placeholder-analyser.svg) | Aligned Source, DSP Shaped, and Unshaped traces |
-| Local DAC + remote DLNA | ![awaiting capture](docs/media/placeholder-outputs.svg) | Both sinks armed under PipeCeiling |
-| Grid hunt Play | ![awaiting capture](docs/media/placeholder-hunt.svg) | Mix → Cadence → Play progression |
+| **Source** | Dashboard, hop cards, **Handoff**, spectrum **Hold** | Apple Music's captured PCM stream (referred to as **TAP** / `CATap` in internal C++ docs). |
+| **Source Out** | Grid-vote hop card | 16-bit / 24-bit integrity vote on the Source stream. |
+| **Source×L** | Grid / DSP UI | Source sample rate multiplied by integer `L`. |
+| **TAP** (in UI) | DSP filter copy only | Number of **FIR filter taps** (e.g., `255` or `39` taps). |
+| **Grid** | Classifier & hunt | Sample-rate and `16\|24`-bit integrity domain. |
+| **Cadence** | Hunt state | Post-`Mix Set` wall-clock IOProc measurement (`±2%` around candidate rate). |
+| **Lock** | Hunt state | Hunt has proven rate and bit depth; playback opens cleanly. |
+| **Soft keep / Hard leave** | Track transitions | Stay locked without muting vs. mute → stop fan-out → wipe → gate on rate/grid mismatch. |
+| **Wipe / Silence** | Play ring | **Wipe** empties the play ring; **Silence** sends zeros while keeping ring PCM intact. |
+| **Claim** | Play ring | DAC read/play cursor (`mConsumed ≤ mClaim ≤ mWrite`). |
+
+</details>
 
 ---
 
-## Capabilities at a glance
+## Documentation
 
-| Feature | Summary |
+| Guide | What it covers |
 | --- | --- |
-| **Source capture** | Core Audio process tap on Apple Music at native Mix clock; grid vote classifies 16-bit vs 24-bit integrity. |
-| **Grid hunt** | Automatic `Mix → Cadence (±2%) → Play\|Step` rate matching. |
-| **DSP upsampling** | Optional whole-number `2× / 4× / 8× / 16×` FIR upsampling when all armed sinks allow it; `noop` identity hop when off. |
-| **PEQ & Convolution** | Source-rate PEQ, OPRA headphone profiles, Graphic EQ, or exclusive imported Impulse Response (`.qir`). |
-| **Outputs** | Local DAC (exclusive), Local renderer, Remote DLNA renderer — capped to the least capable armed sink. |
-| **Volume & safety** | Software volume default, `40% / 60% / 80% / 100%` cap, per-DAC USB mode memory, optional PEQ headroom DAC bump. |
-| **Always-24 / Always-32** | Optional sink-only widening (`Auto / 16 / 24 / 32` under Source **Handoff**) so 16/24-bit playlist changes stay in an `int32` ring without rebuilding. |
+| **Build, test & release** | [`BUILDING.md`](BUILDING.md) |
+| **How to contribute** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| **Architecture (normative)** | [`architecture.md`](architecture.md) |
+| **Analyser math & binning** | [`docs/analyser-align-bin.md`](docs/analyser-align-bin.md) |
+| **All documentation** | [`docs/index.md`](docs/index.md) |
 
 **Not in scope yet:** Dolby Atmos / Spatial Audio; long-running `> 2 GiB` unknown-length WAV soak testing on Signature Rendu SE.
 
 ---
 
-## Glossary
-
-### Source vs TAP
-
-In the app UI, the capture path is always called **Source**. In code and older diagrams you may still see **TAP** (referring to Core Audio's process tap).
-
-| Term | Where you see it | Meaning |
-| --- | --- | --- |
-| **Source** | Dashboard, hop cards, **Handoff**, spectrum **Hold** | Apple Music's captured PCM stream. |
-| **Source Out** | Grid-vote hop card | 16-bit / 24-bit integrity vote on the Source stream. |
-| **Source×L** | Grid / DSP UI | Source sample rate multiplied by integer `L`. |
-| **TAP** (in UI) | DSP filter copy only | Number of **FIR filter taps** (e.g., `255` or `39` taps) — never the capture path. |
-| **TAP** (in code) | Native C++ / internal docs | Core Audio process tap (`CATap`) plumbing. |
-
-### Playback & hunt terms
-
-| Term | Meaning |
-| --- | --- |
-| **Grid** | Sample-rate and `16\|24`-bit integrity domain (sliding classifier, hunt, lock). |
-| **Cadence** | Post-`Mix Set` wall-clock IOProc measurement (`±2%` around candidate rate). |
-| **Lock** | Hunt has proven rate and bit depth; playback may open cleanly. |
-| **Soft keep** | Lock-owned track transition that stays locked without muting or wiping. |
-| **Hard leave** | Proven rate/grid mismatch sequence: mute → stop fan-out → wipe → gate. |
-| **Wipe** vs **Silence** | **Wipe** empties the play ring; **Silence** sends zeros while keeping ring PCM intact. |
-| **Claim** | DAC read/play cursor on the PCM ring (`mConsumed ≤ mClaim ≤ mWrite`). |
-
----
-
-## Related projects
+## Related Projects
 
 Other great macOS projects in the Apple Music lossless and EQ space:
 

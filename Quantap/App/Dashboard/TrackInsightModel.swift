@@ -13,8 +13,17 @@ final class TrackInsightModel {
 
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     private var shown: MusicInsightQuery.Request?
+    private var inFlightInsightQuery: MusicInsightQuery.Request?
+    private var inFlightNoteQuery: MusicInsightQuery.Request?
     private var noteState = TrackNoteState()
     private var lastNoteAvailable: Bool?
+
+    func cancelInFlight() {
+        teardownBag.cancelTask(forKey: "insight")
+        teardownBag.cancelTask(forKey: "note")
+        inFlightInsightQuery = nil
+        inFlightNoteQuery = nil
+    }
 
     func follow(session: StreamSession) {
         follow(
@@ -50,8 +59,9 @@ final class TrackInsightModel {
         let agent = "Quantap/\(version) (com.quantap.app)"
         let noteAvail = noteAvailabilityOverride ?? (OnDeviceNoteModel.availability() == .available)
         followNote(query: query, available: noteAvail)
-        guard next.fetch, let query else { return }
+        guard next.fetch, let query, inFlightInsightQuery != query else { return }
         teardownBag.cancelTask(forKey: "insight")
+        inFlightInsightQuery = query
         let country = Locale.current.region?.identifier ?? "US"
         let customFetch = httpFetch
         let spawned = Task { [weak self] in
@@ -60,6 +70,9 @@ final class TrackInsightModel {
                 return await MusicInsightURLFetch.data(for: request)
             }
             guard !Task.isCancelled, let self else { return }
+            if inFlightInsightQuery == query {
+                inFlightInsightQuery = nil
+            }
             MusicInsightMemory.insert(load, query: query)
             guard let applied = MusicInsightFollow.apply(
                 load: load,
@@ -83,12 +96,19 @@ final class TrackInsightModel {
                 break
             }
         }
+        if let query, inFlightNoteQuery == query, lastNoteAvailable == available {
+            return
+        }
         lastNoteAvailable = available
         let file = OnDeviceNoteClient.notesFileURL()
         teardownBag.cancelTask(forKey: "note")
+        inFlightNoteQuery = query
         let spawned = Task { [weak self] in
             let cache = await TrackNoteFile.readOffCaller(file)
             guard !Task.isCancelled, let self else { return }
+            if inFlightNoteQuery == query {
+                inFlightNoteQuery = nil
+            }
             let cached = query.flatMap { cache.get(MusicInsightQuery.cacheKey($0)) }
             let started = trackNoteFollowStep(state: noteState, query: query, available: available, cached: cached)
             noteState = started.0

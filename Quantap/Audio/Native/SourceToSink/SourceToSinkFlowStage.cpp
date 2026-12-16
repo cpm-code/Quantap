@@ -417,10 +417,15 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
     if (slot->facts.lockedHz >= quantap_pcm_min_rate()) {
         return;
     }
+    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (!(tapPeak >= 0.f) || tapPeak > 0.00005f) {
+        slot->lastSilentNudgeNs = nowNs;
         return;
     }
-    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (slot->lastSilentNudgeNs == 0) {
+        slot->lastSilentNudgeNs = nowNs;
+        return;
+    }
     if (quantap_sourcesink_silent_nudge_due(
             slot->silentNudgeCount, slot->lastSilentNudgeNs, nowNs) == 0) {
         return;
@@ -444,7 +449,8 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
     halKickMusicOutputGraph(slot, 1);
     halEnsureMixPark(slot, "silence-nudge");
     if (slot->hal.ioArmed != 0 && slot->parkHz >= quantap_pcm_min_rate()) {
-        halMix(slot, quantapMixPathGridHunt);
+        halAdoptTapNominal(slot);
+        halPrepare(slot);
     }
 }
 
@@ -614,7 +620,7 @@ void stopStep(Slot* slot) {
         quantap_control_dac_enter_silent_frames(slot->control, quantap_mix_hunt_fade_out_frames());
     }
     halCancelLiveRateHandoff(slot);
-    slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
+    halResetPostLockRestartState(slot, false);
     halStopIngest(slot);
     slot->cancel.store(0, std::memory_order_release);
     slot->pendingMonitor = 0;

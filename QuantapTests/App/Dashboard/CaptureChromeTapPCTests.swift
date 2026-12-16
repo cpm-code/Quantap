@@ -123,7 +123,8 @@ extension CaptureChromeTests {
             snap.slidingOff = true
             #expect(snap.qualityLabel == "proving", "\(phase) scrub")
             snap.scrubProving = false
-            #expect(snap.qualityLabel == "off-grid", "\(phase) post-settle slidingOff paints off-grid data")
+            #expect(snap.qualityLabel == "bit-perfect", "\(phase) locked scrub allowance stays bit-perfect while ScrubWitnessDot marks it")
+            #expect(snap.qualityTone == .green)
             snap.slidingOff = false
             snap.slidingOn = true
             #expect(snap.qualityLabel == "bit-perfect", "\(phase) clean")

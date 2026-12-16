@@ -461,7 +461,6 @@
 		944E0CC8FDDF2A587CECA4FC /* SpectrumAlignBinImagesAboveMixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5F073946BD44C68342331 /* SpectrumAlignBinImagesAboveMixTests.swift */; };
 		946D58EB47958C2285115FFC /* PackedPipeRebuildSampleDoor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3B6EE0E2E6D992417468D13 /* PackedPipeRebuildSampleDoor.cpp */; };
 		9491C738CFFED8B8D5109EC7 /* DSPLiveGoldenHybridBandsLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A680D3BE2B8C883B511C34 /* DSPLiveGoldenHybridBandsLiveTests.swift */; };
-		94CCA97E4963CB43223C81C3 /* HPSSInverseOverlap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3F266DA04586AD12CC9F141C /* HPSSInverseOverlap.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
 		956FC32049C5B63DC32B341C /* CaptureStatusChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A97D7D06F5BEB9795724862 /* CaptureStatusChrome.swift */; };
 		95DA611A66C3E458B009AAB8 /* SessionPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D5C100D0AF6117D5F2A79E /* SessionPhase.swift */; };
 		95E858FDBBECC95769089205 /* SpectrumPolicyCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF65235A19E7F49830261F0C /* SpectrumPolicyCopy.swift */; };
@@ -1024,7 +1023,6 @@
 		3E5391204D793653A60F791B /* HALDeviceVolumeDAC2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HALDeviceVolumeDAC2Tests.swift; sourceTree = "<group>"; };
 		3E88CEAC3AFD98C3F5F11548 /* DSPQuantizerRecoverInt24.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPQuantizerRecoverInt24.cpp; sourceTree = "<group>"; };
 		3E8FC0640087DFB2CEF500E2 /* StreamFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamFormat.swift; sourceTree = "<group>"; };
-		3F266DA04586AD12CC9F141C /* HPSSInverseOverlap.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HPSSInverseOverlap.cpp; sourceTree = "<group>"; };
 		3F942A5E51D609D508190159 /* SettingsManagerListeningKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManagerListeningKeysTests.swift; sourceTree = "<group>"; };
 		3FBF3D7D9FFBAFA0038E74A0 /* StreamSessionDiagnostic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamSessionDiagnostic.swift; sourceTree = "<group>"; };
 		4042A2E35E64A22C1CB8E5F2 /* DSPToneCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPToneCurve.swift; sourceTree = "<group>"; };
@@ -2752,7 +2750,6 @@
 				019FE5EE921B96F301360256 /* DSPToneImportDoor.cpp */,
 				683EDEE397491B581B0CE49E /* HPSSDSP.cpp */,
 				A1CCA64B40580988CBC3D1DD /* HPSSDSPAPI.cpp */,
-				3F266DA04586AD12CC9F141C /* HPSSInverseOverlap.cpp */,
 				FC2C9FFC248CF4E8C1247A8B /* HPSSOverlap.cpp */,
 				D0E3AA40C2D40D4F84006597 /* InterpolatorDSP.cpp */,
 				1B9ACFD4A0BFEC976C942CA2 /* InterpolatorDSPFIR.cpp */,
@@ -3461,7 +3458,6 @@
 				82A757935A392FC7D182C490 /* HALPropertyListenerDoor.cpp in Sources */,
 				30895511BB58534427F2F102 /* HPSSDSP.cpp in Sources */,
 				7A2EB9DE2C20A89A2D3844EE /* HPSSDSPAPI.cpp in Sources */,
-				94CCA97E4963CB43223C81C3 /* HPSSInverseOverlap.cpp in Sources */,
 				7D46CCB2523513F48C44D13F /* HPSSOverlap.cpp in Sources */,
 				93C54510ACAC673E0E69FD49 /* HTTPFetchDoorWait.cpp in Sources */,
 				385CE7E7A6BE038038A8ACBF /* HTTPIdleRearm.cpp in Sources */,

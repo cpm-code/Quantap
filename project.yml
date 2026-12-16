@@ -124,6 +124,7 @@ targets:
           - "Audio/Native/DSP/DSPBlockToneEQ.cpp"
           - "Audio/Native/DSP/DSPBlockToneMailbox.cpp"
           - "Audio/Native/DSP/DSPCrossfeed.cpp"
+          - "Audio/Native/DSP/DSPLoudness.cpp"
           - "Audio/Native/DSP/DSPQuantizer.cpp"
           - "Audio/Native/DSP/DSPQuantizerRecoverInt24.cpp"
           - "Audio/Native/DSP/DSPToneEQMagnitude.cpp"
@@ -133,7 +134,6 @@ targets:
           - "Audio/Native/DSP/DSPToneGraphicFFTOverlap.cpp"
           - "Audio/Native/DSP/HPSSDSP.cpp"
           - "Audio/Native/DSP/HPSSDSPAPI.cpp"
-          - "Audio/Native/DSP/HPSSInverseOverlap.cpp"
           - "Audio/Native/DSP/HPSSOverlap.cpp"
           - "Audio/Native/DSP/InterpolatorDSP.cpp"
           - "Audio/Native/DSP/InterpolatorDSPFIR.cpp"
@@ -191,6 +191,8 @@ targets:
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPCrossfeed.cpp
         compilerFlags: "-O3"
+      - path: Quantap/Audio/Native/DSP/DSPLoudness.cpp
+        compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPQuantizer.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPQuantizerRecoverInt24.cpp
@@ -208,8 +210,6 @@ targets:
       - path: Quantap/Audio/Native/DSP/HPSSDSP.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/HPSSDSPAPI.cpp
-        compilerFlags: "-O3"
-      - path: Quantap/Audio/Native/DSP/HPSSInverseOverlap.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/HPSSOverlap.cpp
         compilerFlags: "-O3"

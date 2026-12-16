@@ -229,6 +229,9 @@ struct DSPSetupView: View {
         if !dsp.dspLoudnessEnabled {
             return "Off"
         }
+        if !session.showsDAC {
+            return "Inactive (external renderer volume)"
+        }
         if dsp.dspLoudnessStrength <= 0 {
             return "Strength 0% — flat (0.0 dB)"
         }

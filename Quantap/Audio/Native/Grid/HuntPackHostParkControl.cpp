@@ -14,7 +14,9 @@
 #include "SessionOrchestrationState.h"
 #include "TapPath.h"
 
-extern QuantapControl* g_session_execution_control;
+#include <atomic>
+
+extern std::atomic<QuantapControl*> g_session_execution_control;
 
 namespace {
 
@@ -23,7 +25,7 @@ QuantapControl* controlLoop() {
     if (quantap_play_path_copy(&path) != 0 && path.control != nullptr) {
         return (QuantapControl*)path.control;
     }
-    return g_session_execution_control;
+    return g_session_execution_control.load(std::memory_order_acquire);
 }
 
 void logMix(void*, int32_t, const char* message) {

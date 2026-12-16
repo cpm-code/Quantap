@@ -425,14 +425,6 @@ int quantap_sourcesink_hunt_may_configure_dsp(int startJob, int needsConfigure) 
     return needsConfigure != 0 ? 1 : 0;
 }
 
-int quantap_sourcesink_hunt_play_needs_dac_start(
-    int playing, int startOrStopJob, int hasDeadline, int hasOutputDevice) {
-    if (playing != 0 || startOrStopJob != 0 || hasDeadline != 0 || hasOutputDevice == 0) {
-        return 0;
-    }
-    return 1;
-}
-
 int quantap_sourcesink_park_dac_egress_lead_frames(int afterMixLTeardown) {
     if (afterMixLTeardown != 0) {
         return 0;

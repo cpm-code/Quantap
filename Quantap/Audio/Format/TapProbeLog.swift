@@ -99,7 +99,7 @@ final class TapProbeLog: @unchecked Sendable {
         case Int(quantapRTLogKindOffGrid):
             let probe = Self.probe(from: record)
             let samples = Self.dump(from: record)
-            let line = Self.offGridLine(probe: probe, gridConfirm: Int(record.i0))
+            let line = Self.offGridLine(probe: probe, gridConfirm: Int(record.i0), uptimeNs: record.pushedUptimeNs)
             append(line + "\n")
             appendSamples(samples.array)
             emitOSLog(line, debug: false)
@@ -116,18 +116,18 @@ final class TapProbeLog: @unchecked Sendable {
             let kind = QuantapLogPolicy.windowKindName(record.windowKind)
             let commit = Self.windowStats(from: record)
             let samples = Self.dump(from: record)
-            let line = Self.windowLine(kind: kind, commit: commit, gridConfirm: Int(record.i0))
+            let line = Self.windowLine(kind: kind, commit: commit, gridConfirm: Int(record.i0), uptimeNs: record.pushedUptimeNs)
             append(line + "\n")
             appendSamples(samples.array)
             emitOSLog(line, debug: true)
             if let depth, depth.isBitPerfect {
-                markRaceTapLocked(kind: kind, gridConfirm: Int(record.i0))
+                markRaceTapLocked(kind: kind, gridConfirm: Int(record.i0), uptimeNs: record.pushedUptimeNs)
             }
         case Int(quantapRTLogKindGridConfirm):
             let kind = QuantapLogPolicy.gridConfirmName(record.windowKind)
             let gridConfirm = Int(record.i0)
-            markRaceTapLocked(kind: kind, gridConfirm: gridConfirm)
-            emitDiag(file: "grid-confirm \(kind) \(gridConfirm)/\(Self.gridConfirmDenom)", ui: "Source grid \(kind)", debug: false)
+            markRaceTapLocked(kind: kind, gridConfirm: gridConfirm, uptimeNs: record.pushedUptimeNs)
+            emitDiag(file: "grid-confirm \(kind) \(gridConfirm)/\(Self.gridConfirmDenom)", ui: "Source grid \(kind)", debug: false, uptimeNs: record.pushedUptimeNs)
         case Int(quantapRTLogKindGridSkip):
             let measuredHz = record.d0
             let packHz = record.d1
@@ -148,7 +148,7 @@ final class TapProbeLog: @unchecked Sendable {
                     packHz
                 )
             }
-            emitDiag(file: fileLine, ui: uiLine, debug: false)
+            emitDiag(file: fileLine, ui: uiLine, debug: false, uptimeNs: record.pushedUptimeNs)
         case Int(quantapRTLogKindGridResume):
             emitDiag(
                 file: String(format: "grid-vote resume tap=%.0f pack=%.0f", record.d0, record.d1),
@@ -157,30 +157,33 @@ final class TapProbeLog: @unchecked Sendable {
                     record.d0,
                     record.d1
                 ),
-                debug: false
+                debug: false,
+                uptimeNs: record.pushedUptimeNs
             )
         case Int(quantapRTLogKindCadenceLost):
             emitDiag(
                 file: String(format: "tap-cadence lost was=%.0f", record.d0),
                 ui: String(format: "Source cadence lost · was %.0f Hz", record.d0),
-                debug: true
+                debug: true,
+                uptimeNs: record.pushedUptimeNs
             )
         case Int(quantapRTLogKindCadence):
             emitDiag(
                 file: String(format: "tap-cadence %.0f", record.d0),
                 ui: String(format: "Source cadence · %.0f Hz", record.d0),
-                debug: true
+                debug: true,
+                uptimeNs: record.pushedUptimeNs
             )
         case Int(quantapRTLogKindNote):
             let text = Self.noteText(record)
-            emitDiag(file: text, ui: text, debug: record.amount >= UInt8(quantapLogAmountDebug))
+            emitDiag(file: text, ui: text, debug: record.amount >= UInt8(quantapLogAmountDebug), uptimeNs: record.pushedUptimeNs)
         default:
             break
         }
     }
 
-    func emitDiag(file: String, ui: String, debug: Bool = false) {
-        let line = "\(Self.stamp()) \(file)"
+    func emitDiag(file: String, ui: String, debug: Bool = false, uptimeNs: UInt64 = 0) {
+        let line = "\(Self.stamp(uptimeNs: uptimeNs)) \(file)"
         append(line + "\n")
         emitOSLog(line, debug: debug)
         let diag = onDiagLine

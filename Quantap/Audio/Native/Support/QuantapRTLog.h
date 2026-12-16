@@ -79,6 +79,7 @@ typedef struct {
     uint8_t windowKind;
     uint8_t flags;
     uint32_t component;
+    uint64_t pushedUptimeNs;
     int32_t i0;
     int32_t i1;
     int32_t i2;

@@ -387,7 +387,7 @@ struct DSPToneSetupView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(session.dsp.dspTone.bands.enumerated()), id: \.offset) { index, band in
                         DSPToneBandRow(
                             index: index,
@@ -398,6 +398,7 @@ struct DSPToneSetupView: View {
                             onSelect: { selectedBand = index },
                             onChange: { selectedBand = index; session.setToneBand(index, $0) }
                         )
+                        .equatable()
                     }
                 }
             }

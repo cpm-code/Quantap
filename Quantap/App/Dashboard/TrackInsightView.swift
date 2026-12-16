@@ -10,6 +10,7 @@ struct TrackInsightView: View {
     @State var heroPanBase: CGSize = .zero
     @State var albumStripWidth: CGFloat = 672
     @State var feedbackTick: Int = 0
+    @State private var isWindowVisible = false
 
     var body: some View {
         ScrollView {
@@ -25,7 +26,14 @@ struct TrackInsightView: View {
         .background(backdrop)
         .quantapChromeRoot()
         .frame(minWidth: 720, minHeight: 560)
-        .onAppear(perform: follow)
+        .onAppear {
+            isWindowVisible = true
+            follow()
+        }
+        .onDisappear {
+            isWindowVisible = false
+            model.cancelInFlight()
+        }
         .onChange(of: session.musicCardTrackName) { _, _ in follow() }
         .onChange(of: session.music.musicTrackTitle) { _, _ in follow() }
         .onChange(of: session.music.musicAlbumName) { _, _ in follow() }
@@ -44,6 +52,7 @@ struct TrackInsightView: View {
     }
 
     func follow() {
+        guard isWindowVisible else { return }
         model.follow(session: session)
     }
 

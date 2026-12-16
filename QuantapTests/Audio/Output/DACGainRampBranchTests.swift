@@ -66,11 +66,20 @@ extension DACGainRampTests {
         let uneven: [Int32] = [0x40_0000, 0x10_0000, 0, 0, 0, 0, 0, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
             let peaks = packI24(uneven).withUnsafeBufferPointer { src in
-                probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 0, gainEnd: 0)
+                probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 2, gain: 0, gainEnd: 0)
             }
             #expect(out[0].bitPattern == 0)
             #expect(abs((peaks.peakL) - 0.5) <= 1e-7)
             #expect(abs((peaks.peakR) - (Float(0x10_0000) / 8_388_608)) <= 1e-7)
+        }
+        let monoMute: [Int32] = [0x20_0000, -0x10_0000, 0x08_0000, 0]
+        withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
+            let peaks = packI24(monoMute).withUnsafeBufferPointer { src in
+                probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 0, gainEnd: 0)
+            }
+            #expect(out[0].bitPattern == 0)
+            #expect(abs((peaks.peakL) - 0.25) <= 1e-7)
+            #expect(peaks.peakR == peaks.peakL)
         }
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
             let peaks = packed.withUnsafeBufferPointer { src in

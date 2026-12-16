@@ -224,15 +224,50 @@ enum UPnPSOAP {
         quantap_upnp_soap_protocol_info_timeout()
     }
 
-    static func runAsync<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            ioQueue.async {
-                do {
-                    try continuation.resume(returning: work())
-                } catch {
-                    continuation.resume(throwing: error)
+    private final class AsyncState<T: Sendable>: @unchecked Sendable {
+        var continuation: CheckedContinuation<T, Error>?
+        var cancelled = false
+    }
+
+    static func runAsync<T: Sendable>(
+        on queue: DispatchQueue = ioQueue,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        let state = Mutex(AsyncState<T>())
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let alreadyCancelled = state.withLock { s -> Bool in
+                    if s.cancelled || Task.isCancelled {
+                        s.cancelled = true
+                        return true
+                    }
+                    s.continuation = continuation
+                    return false
+                }
+                if alreadyCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                queue.async {
+                    let isCancelled = state.withLock { $0.cancelled }
+                    if isCancelled { return }
+                    let result = Result { try work() }
+                    let pending = state.withLock { s -> CheckedContinuation<T, Error>? in
+                        let c = s.continuation
+                        s.continuation = nil
+                        return c
+                    }
+                    pending?.resume(with: result)
                 }
             }
+        } onCancel: {
+            let pending = state.withLock { s -> CheckedContinuation<T, Error>? in
+                s.cancelled = true
+                let c = s.continuation
+                s.continuation = nil
+                return c
+            }
+            pending?.resume(throwing: CancellationError())
         }
     }
 
@@ -268,6 +303,8 @@ enum UPnPSOAP {
 }
 
 enum AVTransport {
+    private static let transportQueue = DispatchQueue(label: "com.quantap.upnp.avtransport", qos: .userInitiated)
+
     static func setURI(controlURL: URL, streamURL: URL, format: StreamFormat, body: HTTPStreamBody = .default, title: String? = nil, artist: String? = nil) async throws {
         let didl = body.didlLite(streamURL: streamURL, format: format, title: title, artist: artist)
         try await sendAsync(controlURL, .setAVTransportURI, streamURL.absoluteString, didl)
@@ -290,7 +327,7 @@ enum AVTransport {
     }
 
     private static func sendAsync(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") async throws {
-        try await UPnPSOAP.runAsync {
+        try await UPnPSOAP.runAsync(on: transportQueue) {
             try send(control, action, stream, didl)
         }
     }

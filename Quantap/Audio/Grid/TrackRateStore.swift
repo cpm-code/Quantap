@@ -145,6 +145,11 @@ struct NowPlayingTrack: Equatable, Sendable {
     var probedSampleRate: Double?
     var isPlaying: Bool = true
 
+    var hasLocalFile: Bool {
+        if let path = filePath, !path.isEmpty { return true }
+        return probedSampleRate != nil
+    }
+
     static func updating(from info: MusicPlayerInfo, previous: NowPlayingTrack?) -> NowPlayingTrack? {
         let hasFileFields = info.hasFilePath != 0 || info.hasKind != 0 || info.hasSampleRate != 0
             || info.hasBitRate != 0 || info.hasProbedRate != 0 || info.hasFileSeed != 0

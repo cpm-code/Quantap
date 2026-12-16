@@ -41,8 +41,9 @@ Peaks fillFloat(
         return sampleWord(p, 0, 0, pipeBPS);
     };
     if (from <= 0 && to <= 0) {
-        return fillMutePeaks(abl, n, packed, got, pipeBPS);
+        return fillMutePeaks(abl, n, packed, got, pipeBPS, ch);
     }
+    const int rampFrames = (got < n && from > 0.0 && to <= 0.0) ? std::max(got, 1) : n;
     bool constantGain = from == to;
     double scale = from * inv;
     bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
@@ -50,19 +51,19 @@ Peaks fillFloat(
         auto* left = (float*)abl->mBuffers[0].mData;
         auto* right = (float*)abl->mBuffers[1].mData;
         const bool wideBPS = pipeBPS == 2 || pipeBPS == 3 || pipeBPS == 4;
-        if (constantGain && ch >= 2 && wideBPS) {
+        if (constantGain && ch == 2 && wideBPS) {
             fill_float_const::convertPlanar(left, right, packed, got, pipeBPS, scale, peakL, peakR);
         } else if (!constantGain && ch == 2 && wideBPS) {
-            fill_float_ramp::rampPlanarStereo(left, right, packed, got, n, pipeBPS, from, to, inv, peakL, peakR);
+            fill_float_ramp::rampPlanarStereo(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
         } else if (ch == 1 && wideBPS) {
-            fill_float_ramp::rampPlanarMono(left, right, packed, got, n, pipeBPS, from, to, inv, peakL, peakR);
+            fill_float_ramp::rampPlanarMono(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
         } else {
             for (int i = 0; i < got; i++) {
                 int32_t l = word(i, 0);
                 int32_t r = ch > 1 ? word(i, 1) : l;
                 peakL = std::max(peakL, magnitude(l));
                 peakR = std::max(peakR, magnitude(r));
-                double g = constantGain ? from : gainAt(from, to, n, i);
+                double g = constantGain ? from : gainAt(from, to, rampFrames, i);
                 left[i] = (float)((double)l * (g * inv));
                 right[i] = (float)((double)r * (g * inv));
             }
@@ -79,18 +80,18 @@ Peaks fillFloat(
     int outCh = std::max((int)abl->mBuffers[0].mNumberChannels, 1);
     silenceBuffersFrom(abl, 1);
     const bool wideBPS = pipeBPS == 2 || pipeBPS == 3 || pipeBPS == 4;
-    if (constantGain && ch >= 2 && outCh == 2 && wideBPS) {
+    if (constantGain && ch == 2 && outCh == 2 && wideBPS) {
         fill_float_const::convertInterleaved(interleaved, packed, got, pipeBPS, scale, peakL, peakR);
     } else if (!constantGain && ch == 2 && outCh == 2 && wideBPS) {
-        fill_float_ramp::rampInterleavedStereo(interleaved, packed, got, n, pipeBPS, from, to, inv, peakL, peakR);
+        fill_float_ramp::rampInterleavedStereo(interleaved, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
     } else if (ch == 1 && (outCh == 1 || outCh == 2) && wideBPS) {
-        fill_float_ramp::rampInterleavedMono(interleaved, outCh, packed, got, n, pipeBPS, from, to, inv, peakL, peakR);
+        fill_float_ramp::rampInterleavedMono(interleaved, outCh, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
     } else if (wideBPS && outCh >= 2 && (ch == 1 || ch == 2)) {
         fill_float_ramp::rampInterleavedWide(
-            interleaved, outCh, ch, packed, got, n, pipeBPS, from, to, inv, peakL, peakR);
+            interleaved, outCh, ch, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
     } else {
         for (int i = 0; i < got; i++) {
-            double g = constantGain ? from : gainAt(from, to, n, i);
+            double g = constantGain ? from : gainAt(from, to, rampFrames, i);
             int32_t l = word(i, 0);
             int32_t r = ch > 1 ? word(i, 1) : l;
             peakL = std::max(peakL, magnitude(l));
@@ -134,7 +135,7 @@ Peaks fillInteger(
         return std::pair<int32_t, int32_t>(l, r);
     };
     if (silent) {
-        return fillMutePeaks(abl, n, packed, got, pipeBPS);
+        return fillMutePeaks(abl, n, packed, got, pipeBPS, 2);
     }
     bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
     Grid grid = gridOf(containerBytes, bits, alignedHigh);
@@ -266,7 +267,7 @@ Peaks fillInteger(
         // Ring was read straight into this buffer when placed in-device; avoid overlapping memcpy.
         if (interleaved != packed) memcpy(interleaved, packed, (size_t)bytes);
         if (got < n) memset(interleaved + bytes, 0, (size_t)(n - got) * (size_t)pipeBPS * 2);
-        scanPackedPeaks(packed, got, pipeBPS, peakL, peakR);
+        scanPackedPeaks(packed, got, pipeBPS, 2, peakL, peakR);
         return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
     }
     if (unity && pipeBPS == 2 && ch == 2 && (containerBytes == 3 || (containerBytes == 4 && (bits != 24 || alignedHigh)))) {

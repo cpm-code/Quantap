@@ -392,16 +392,24 @@ void logDecision(
                                 d.stepWindowBudget,
                                 (unsigned long long)d.armCadenceSeq);
         if (d.shouldReject) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                    "grid-hunt reject %d Hz why=%s cad=%d lost=%d silent=%d mod=%d absorb=%d parkTo=%dms",
-                                    quantap_round_hz(d.candidateHz),
-                                    why,
-                                    quantap_round_hz(d.cadenceHz),
-                                    d.lost,
-                                    d.silent,
-                                    d.modified24,
-                                    d.absorb,
-                                    d.parkToMs);
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentHunt,
+                "grid-hunt reject %d Hz why=%s cad=%d peak=%.4g mean=%.4f messy=%.2f hard=%d bad=%d/%d lost=%d silent=%d mod=%d absorb=%d parkTo=%dms",
+                quantap_round_hz(d.candidateHz),
+                why,
+                quantap_round_hz(d.cadenceHz),
+                (double)d.tapPeak,
+                (double)d.meanBest,
+                (double)d.messyRate,
+                d.hardResidual,
+                d.ioprocBadCount,
+                d.ioprocFrames,
+                d.lost,
+                d.silent,
+                d.modified24,
+                d.absorb,
+                d.parkToMs);
         }
     } else if (
         !d.mayPlay && (d.state == quantapGridHuntStateHunting || d.state == quantapGridHuntStateHeld) && d.action != quantapGridHuntActionNone) {

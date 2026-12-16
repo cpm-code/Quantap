@@ -110,6 +110,7 @@ extension SessionOutputController {
         // Refresh DAC capabilities before Start so Control resolves Auto L against the selected device's max rate.
         if session.usesLocalDAC {
             await handshakeRendererCaps()
+            guard !Task.isCancelled, canStartTap else { return }
         }
         session.postControlSession(op: Int32(quantapControlSessionStart))
         session.captureModel.status = "Opening \(session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName)…"
@@ -493,7 +494,7 @@ extension SessionGridHuntController {
             input.hasStored = 1
             input.storedHz = stored
         }
-        if let track = session.music.track {
+        if let track = session.music.track, track.hasLocalFile {
             input.hasTrack = 1
             input.hasSampleRate = track.sampleRate != nil ? 1 : 0
             input.sampleRate = track.sampleRate ?? 0

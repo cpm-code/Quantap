@@ -38,6 +38,8 @@ extension StreamSession {
         dspAB.abx.reset()
         dspAB.dspABInterpSlot = .live
         dspAB.dspABPEQSlot = .live
+        dspAB.abCompareCrossfeedCode = -1
+        dspAB.abCompareGainDb = 0.0
         applyDSPABSlots()
     }
 
@@ -90,8 +92,8 @@ extension StreamSession {
                 DSPToneCurve.bypassLevelMatchDb(curve: $0, sampleRate: sr)
             } ?? matchA
         }
-        // Negative diff compensates for louder B relative to A.
-        setDSPABCompareGainDb(matchB - matchA)
+        // Positive diff boosts quieter B to match A; negative diff trims louder B.
+        setDSPABCompareGainDb(matchA - matchB)
     }
 
     func startDSPABX(trials: Int = 10) {
@@ -177,7 +179,7 @@ extension StreamSession {
         log(.format, "\(title) \(label) — \(dspAB.dspABCostCaption).")
     }
 
-    func applyDSPABSlots() {
+    func applyDSPABSlots(restageCompareTone: Bool = true) {
         volume.unitVolumeCurveToken &+= 1
         guard dsp.isUpsamplingEnabled else {
             dspAB.abArmed = false
@@ -187,6 +189,8 @@ extension StreamSession {
             parkDSPABHearing()
             dspAB.dspABInterpSlot = .live
             dspAB.dspABPEQSlot = .live
+            dspAB.abCompareCrossfeedCode = -1
+            dspAB.abCompareGainDb = 0.0
             stageSourceToSinkCompareTone()
             stageSourceToSinkHearingTone()
             return
@@ -205,7 +209,9 @@ extension StreamSession {
         dspAB.dspABCompareDesigning = dspAB.dspABInterpSlot != .bypass && !isPreview
         analyser.publishDSPDelayVisual()
         stageSourceToSinkHearingTone()
-        stageSourceToSinkCompareTone()
+        if restageCompareTone {
+            stageSourceToSinkCompareTone()
+        }
         postSourceToSinkControlSettingsIfOwned()
         volume.syncUnitVolumeDACBump()
     }

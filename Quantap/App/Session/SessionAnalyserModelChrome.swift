@@ -24,14 +24,13 @@ extension SessionAnalyserModel {
         return mbps * 1_000_000 / 8
     }
 
-    func startDisplayTimer() {
-        if !session.isPreview {
-            SessionExecutionControl.active.onMainNudge = { [weak self] in
-                self?.session?.paintSourceToSinkSourceChrome()
-            }
+    @discardableResult
+    func updateDisplayTimerCadence(displayLive precomputed: Bool? = nil) -> Bool {
+        let displayLive = precomputed ?? isDisplayChromeLive()
+        if session.displayTimer != nil, displayTimerLive == displayLive {
+            return displayLive
         }
         session.displayTimer?.invalidate()
-        let displayLive = isDisplayChromeLive()
         let interval = SessionChromeCadence.chromeTickSeconds(streamingOrMonitoring: displayLive)
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -51,6 +50,17 @@ extension SessionAnalyserModel {
         // Schedule in .default, not .common, so scroll and text-selection tracking skip chrome ticks.
         RunLoop.main.add(timer, forMode: .default)
         session.displayTimer = timer
+        displayTimerLive = displayLive
+        return displayLive
+    }
+
+    func startDisplayTimer() {
+        if !session.isPreview {
+            SessionExecutionControl.active.onMainNudge = { [weak self] in
+                self?.session?.paintSourceToSinkSourceChrome()
+            }
+        }
+        let displayLive = updateDisplayTimerCadence()
         let pump = session.meterPump
         session.teardownBag.setCustomTeardown(forKey: "meterPump", runPrevious: false) {
             pump.stop()
@@ -81,6 +91,9 @@ extension SessionAnalyserModel {
     /// only when chrome is no longer live.
     func syncMeterPump(displayLive: Bool? = nil, anyWindowVisible: Bool? = nil) {
         let live = displayLive ?? isDisplayChromeLive()
+        if session.displayTimer != nil {
+            _ = updateDisplayTimerCadence(displayLive: live)
+        }
         let pump = session.meterPump
         if !live {
             if pump.stop() {

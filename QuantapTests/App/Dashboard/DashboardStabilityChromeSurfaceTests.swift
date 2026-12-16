@@ -283,6 +283,32 @@ extension DashboardStabilityTests {
         #expect(SessionChromeCadence.rounded(Double.nan, places: 2).isNaN)
         #expect(SessionChromeCadence.rounded(Double.infinity, places: 2) == .infinity)
     }
+
+    @Test @MainActor func displayTimerCadenceSwitchesBetweenIdleAndLive() {
+        let session = StreamSession(preview: .idle)
+        defer { session.displayTimer?.invalidate() }
+        session.analyser.startDisplayTimer()
+        let idleTimer = session.displayTimer
+        #expect(idleTimer != nil)
+        #expect(idleTimer?.timeInterval == 1.0)
+        #expect(session.analyser.displayTimerLive == false)
+
+        // Calling updateDisplayTimerCadence without a state change preserves the existing timer.
+        _ = session.analyser.updateDisplayTimerCadence()
+        #expect(session.displayTimer === idleTimer)
+
+        // Flipping isStreaming switches the display timer to 0.5 s (2 Hz).
+        session.isStreaming = true
+        let liveTimer = session.displayTimer
+        #expect(liveTimer != nil)
+        #expect(liveTimer !== idleTimer)
+        #expect(abs((liveTimer?.timeInterval ?? 0) - 0.5) <= 1e-12)
+        #expect(session.analyser.displayTimerLive == true)
+
+        session.isStreaming = false
+        #expect(session.displayTimer?.timeInterval == 1.0)
+        #expect(session.analyser.displayTimerLive == false)
+    }
 }
 
 extension DashboardStabilityTests {

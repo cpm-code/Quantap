@@ -416,4 +416,40 @@ extension DSPABCompareTests {
         await session.dsp.restoreDiagnosticPipeFormat(rebuild: false)
         #expect(session.diagnostics.bitExactDiagnosticPipeFormat == nil)
     }
+
+    @Test @MainActor func autoLevelMatchSignAndClearResetAndLoudnessGate() {
+        let session = StreamSession(preview: .idle)
+        session.dsp.isUpsamplingEnabled = true
+        session.dsp.dspLoudnessEnabled = true
+        session.dsp.dspLoudnessRefDb = 0.0
+        session.volume.outputVolume = 0.25
+
+        var boosted = DSPToneCurve.default
+        boosted.on = true
+        boosted.trimDb = 6.0
+
+        session.dsp.dspTone = boosted
+        session.dspAB.dspABPEQSlot = .bypass
+        session.autoLevelMatchDSPAB()
+        #expect(session.dspAB.abCompareGainDb > 4.0)
+
+        let preset = DSPToneUserConfig(id: UUID(), name: "Boosted", curve: boosted)
+        session.dsp.dspToneUserConfigs = [preset]
+        session.dsp.dspTone = .default
+        session.dspAB.dspABPEQSlot = .preset
+        session.dspAB.dspABPEQPresetID = preset.id
+        session.autoLevelMatchDSPAB()
+        #expect(session.dspAB.abCompareGainDb < -4.0)
+
+        session.dspAB.abCompareCrossfeedCode = 2
+        session.clearDSPAB()
+        #expect(session.dspAB.abCompareGainDb == 0.0)
+        #expect(session.dspAB.abCompareCrossfeedCode == -1)
+
+        session.lan.outputMode = .localDAC
+        #expect(quantap_loudness_code_enabled(session.currentLoudnessCode()) == 1)
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = false
+        #expect(quantap_loudness_code_enabled(session.currentLoudnessCode()) == 0)
+    }
 }

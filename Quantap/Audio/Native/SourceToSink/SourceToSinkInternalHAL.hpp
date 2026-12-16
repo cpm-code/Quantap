@@ -14,6 +14,7 @@ void halStepLiveRateHandoff(Slot* slot);
 void halCancelLiveRateHandoff(Slot* slot);
 void tellMusicGoToZero(Slot* slot);
 void halRestartTrackFromZeroAfterHunt(Slot* slot);
+void halResetPostLockRestartState(Slot* slot, bool keepCause);
 void finish(Slot* slot);
 void startStep(Slot* slot);
 /// User Start may open; an in-progress Stop (cancel) keeps the sleep stop.
@@ -26,7 +27,6 @@ int postStop(Slot* slot);
 /// Rolls back busy/playing/job if queue is full so Start/Stop isn't stranded without a runner.
 int postStepEntryOrRollBack(Slot* slot, QuantapControl* control);
 void noteSystemPower(Slot* slot, int asleep);
-void requestDACStart(Slot* slot);
 void monitorStep(Slot* slot);
 void stopStep(Slot* slot);
 int32_t stepEntry(void* raw);

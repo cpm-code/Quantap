@@ -1,5 +1,6 @@
 #include "SourceToSinkAB.hpp"
 #include "DSPBlock.h"
+#include "DSPBlockInternal.hpp"
 #include "DSPBlockX.h"
 #include "DSPQuantizer.h"
 #include "LivePipelineDoor.h"
@@ -29,7 +30,8 @@ namespace sourcesink {
 namespace {
 
 QuantapDSPLiveGraph* assembleCompare(const Slot* slot, const QuantapLivePipelineKernelSnap& b, QuantapToneEQ* tone) {
-    const int ditherMode = slot->hal.dspEmitBits < 32 ? quantapDitherModeHPTPDFShaped : quantapDitherModeTruncate;
+    const int ditherMode =
+        slot->hal.dspEmitBits < 32 ? quantap_dsp_last_stage_dither(b.multiplier) : quantapDitherModeTruncate;
     QuantapDSPLiveGraph* graph = nullptr;
     if (quantap_dsp_live_open(&b, tone, slot->hal.dspParkHz, ditherMode, 1, liveCeilingDb(slot), 1, &graph) == 0) {
         return nullptr;
@@ -45,7 +47,13 @@ void freeCompare(void* graph, QuantapToneEQ*& tone) {
 // `quantap_dsp_run_set_compare` synchronizes with the DSP thread before `oldGraph` is freed.
 void armCompare(Slot* slot, QuantapDSPRun* run, int lookA) {
     const QuantapSourceToSinkLiveRun& want = slot->dspLive;
-    const QuantapLivePipelineKernelSnap b = abCompareSnap(slot);
+    const bool zohHold = abHoldNeedsCompareBlock(want);
+    QuantapLivePipelineKernelSnap b = abCompareSnap(slot);
+    if (zohHold) {
+        b.filterLength = 31;
+        b.phase = quantapDSPPhaseMinimum;
+        b.convolve = quantapDSPConvolvePolyphase;
+    }
     const bool bypass = abCompareToneBypass(want);
     const bool useCustomCompareTone = want.abKind == quantapDSPABKindPEQCurve || want.compareToneGen != 0;
     QuantapToneEQ* tone = halCompareTone(slot->hal.dspParkHz, bypass, useCustomCompareTone);
@@ -56,22 +64,28 @@ void armCompare(Slot* slot, QuantapDSPRun* run, int lookA) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP, "play dsp-ab arm-fail kind=%d taps=%d", want.abKind, b.filterLength);
         return;
     }
+    QuantapDSPBlock* const cmpBlock = quantap_dsp_live_graph_block(graph);
+    if (zohHold && cmpBlock != nullptr) {
+        quantap_dsp_block_set_dither(cmpBlock, quantapDitherModeTruncate);
+        cmpBlock->zohHold = 1;
+    }
     const auto* live = static_cast<const QuantapDSPLiveGraph*>(slot->hal.dspGraph);
     const int livePeakA = quantap_dsp_live_graph_peak_index(live);
-    const int livePeakB = quantap_dsp_live_graph_peak_index(graph);
+    const int livePeakB = zohHold ? 0 : quantap_dsp_live_graph_peak_index(graph);
+    const int lookB = zohHold ? 0 : quantap_dsp_live_graph_look_ahead_tap_frames(graph);
     const int toneDelayA = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspTone);
     const ABAlign align = abAlign(
         livePeakA > 0 ? livePeakA : want.peakA,
-        livePeakB > 0 ? livePeakB : want.peakB,
+        zohHold ? 0 : (livePeakB > 0 ? livePeakB : want.peakB),
         b.multiplier,
         lookA,
-        quantap_dsp_live_graph_look_ahead_tap_frames(graph),
+        lookB,
         toneDelayA,
         quantap_tone_eq_group_delay_tap_frames(tone));
     void* oldGraph = slot->hal.dspCompareGraph;
     QuantapToneEQ* oldTone = slot->hal.dspCompareTone;
     quantap_dsp_run_set_compare_aligned(
-        run, quantap_dsp_live_graph_block(graph), align.padAOut, align.padBOut, align.needTapFrames, bypass ? 1 : 0);
+        run, cmpBlock, align.padAOut, align.padBOut, align.needTapFrames, bypass ? 1 : 0);
     quantap_dsp_run_set_compare_chrome(run, 1);
     freeCompare(oldGraph, oldTone);
     slot->hal.dspCompareGraph = graph;
@@ -131,6 +145,12 @@ void halApplyAB(Slot* slot) {
                              : 1.0;
     quantap_dsp_run_set_compare_gain(run, gainB);
     const int toneDelayA = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspTone);
+    const int dryHoldDelay = holdDelay + std::max(toneDelayA, 0);
+    if (dryHoldDelay != slot->hal.dspDryHoldDelay) {
+        dspRunSetDryHoldDelay(run, dryHoldDelay);
+        slot->hal.dspDryHoldDelay = dryHoldDelay;
+    }
+    dspRunSetHoldArmed(run, want.abHoldArmed != 0 ? 1 : 0);
     if (!abWantsCompare(want)) {
         halDropCompare(slot);
     } else if (slot->hal.dspCompareGraph == nullptr ||
@@ -138,7 +158,8 @@ void halApplyAB(Slot* slot) {
                toneDelayA != slot->hal.dspCompareToneDelayA) {
         armCompare(slot, run, lookA);
     }
-    const int hold = want.abOutput == quantapDSPABOutputHold ? 1 : 0;
+    const bool zohHoldCompare = abHoldNeedsCompareBlock(want) && slot->hal.dspCompareGraph != nullptr;
+    const int hold = (!zohHoldCompare && want.abOutput == quantapDSPABOutputHold) ? 1 : 0;
     const int holdDry = (hold != 0 && abCompareToneBypass(want)) ? 1 : 0;
     const int hearB = (slot->hal.dspCompareGraph != nullptr && want.abListenLane == 2) ? 1 : 0;
     quantap_dsp_run_set_hold_dry(run, holdDry);

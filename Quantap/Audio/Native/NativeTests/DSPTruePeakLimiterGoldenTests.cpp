@@ -40,19 +40,18 @@ struct Golden {
     uint64_t lEnd;
 };
 
-// Second 2048-frame block after a matching first block (look-ahead filled).
-// 705.6 / 768 kHz captured after those rates moved to the single-stage 2× grid.
+// Second 2048-frame block after a matching first block (look-ahead filled), tapered 255/47/23/19 cascade.
 constexpr Golden kGoldens[] = {
-    {"quiet-48k", kPCMRate48000, 0, 0xef71d78ae9c98e10ull, 0xbfd3e6d282ce9c2cull, 0x3fd0ca708f7a84a3ull, 0x3fb582364395a5b1ull},
-    {"hot-48k", kPCMRate48000, 1, 0xeef07cf4c6a1046eull, 0xbfe3b5aee41c490full, 0x3fe0a11651d119d3ull, 0x3fc54cb37fe4f884ull},
-    {"quiet-96k", 96000.0, 0, 0x4d2fcef7f397341aull, 0xbfd8ab4918273e60ull, 0x3f9f1785b0cc7527ull, 0xbf95ebe12d7d1047ull},
-    {"hot-96k", 96000.0, 1, 0x4bafa98d337a7c4eull, 0xbfe86df61fb1c0b2ull, 0x3faeca78922758b0ull, 0xbfa5b5bc4f592382ull},
-    {"quiet-192k", 192000.0, 0, 0x155fde32e41b163bull, 0xbfb72b6be19a127cull, 0x3fbd4c5ce8055cb4ull, 0x3fb4bd1f0b6b3bc4ull},
-    {"hot-192k", 192000.0, 1, 0x455945cb70477415ull, 0xbfc6f202f095d9f8ull, 0x3fcd036af467af4cull, 0x3fc4899b76e9ab80ull},
+    {"quiet-48k", kPCMRate48000, 0, 0x25dc573131ac8435ull, 0xbfd2ee6042963604ull, 0x3fc3e9ef4aa81760ull, 0x3fcec27978495a28ull},
+    {"hot-48k", kPCMRate48000, 1, 0x7ce93e0e32d6c96aull, 0xbfe2bf9f618ede98ull, 0x3fd3b8def0b41170ull, 0x3fde75eb6d2d74deull},
+    {"quiet-96k", 96000.0, 0, 0xd670adbcabb0e641ull, 0xbfdb7de939b01eafull, 0x3f999f97f68c3ce1ull, 0xbf910dd79642232aull},
+    {"hot-96k", 96000.0, 1, 0xe165724a639cfdb4ull, 0xbfeb398d1ded5a5eull, 0x3fa960144e66a820ull, 0xbfa0e3aef3387e7cull},
+    {"quiet-192k", 192000.0, 0, 0x165c76ad41d4a6bdull, 0xbf8ac9213366c661ull, 0xbfbc9e2ce04af3d0ull, 0x3fb159d22d65a74aull},
+    {"hot-192k", 192000.0, 1, 0x38eb92f215a68ccdull, 0xbf9a865315e970d8ull, 0xbfcc56dd5b52ae1eull, 0x3fc12eb1172ac9e6ull},
     {"quiet-705k", 705600.0, 0, 0x2af4a24ef25921c4ull, 0x0000000000000000ull, 0xbfce4f60837fe355ull, 0xbfd29537043b768cull},
-    {"hot-705k", 705600.0, 1, 0x975a6e37c7864127ull, 0x0000000000000000ull, 0xbfde1b531f0faf85ull, 0xbfe269853b9e7808ull},
+    {"hot-705k", 705600.0, 1, 0xcb6dc69a7ab63426ull, 0x0000000000000000ull, 0xbfde1b3d40aa0288ull, 0xbfe26977dbd79962ull},
     {"quiet-768k", 768000.0, 0, 0x8e29ec04aaefda84ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fd6e36bbae36896ull},
-    {"hot-768k", 768000.0, 1, 0x0c3420028657dedeull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fe6ae4665f8676eull},
+    {"hot-768k", 768000.0, 1, 0x8d5e25a3e8fe9fe1ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fe6ae35ec720981ull},
 };
 
 constexpr int kFrames = 2048;

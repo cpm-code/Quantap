@@ -305,10 +305,41 @@ extension TapProbeLog {
         fileSink.rotateIfNeeded()
     }
 
-    static let stampStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    static func formatUTCStamp(_ wall: timespec) -> String {
+        var sec = wall.tv_sec
+        var tmVal = tm()
+        gmtime_r(&sec, &tmVal)
+        let usec = max(0, min(999_999, wall.tv_nsec / 1_000))
+        return String(
+            format: "%04d-%02d-%02dT%02d:%02d:%02d.%06dZ",
+            tmVal.tm_year + 1_900,
+            tmVal.tm_mon + 1,
+            tmVal.tm_mday,
+            tmVal.tm_hour,
+            tmVal.tm_min,
+            tmVal.tm_sec,
+            usec
+        )
+    }
 
-    static func stamp() -> String {
-        Date().formatted(stampStyle)
+    static func stamp(uptimeNs: UInt64 = 0) -> String {
+        var wall = timespec()
+        clock_gettime(CLOCK_REALTIME, &wall)
+        if uptimeNs > 0 {
+            let nowUptimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            if uptimeNs < nowUptimeNs {
+                let deltaNs = nowUptimeNs - uptimeNs
+                let deltaSec = Int(deltaNs / 1_000_000_000)
+                let deltaSubNs = Int(deltaNs % 1_000_000_000)
+                wall.tv_sec -= deltaSec
+                wall.tv_nsec -= deltaSubNs
+                if wall.tv_nsec < 0 {
+                    wall.tv_sec -= 1
+                    wall.tv_nsec += 1_000_000_000
+                }
+            }
+        }
+        return formatUTCStamp(wall)
     }
 
     static func residualHist(_ probe: TapGridProbe) -> String {
@@ -339,11 +370,11 @@ extension TapProbeLog {
         )
     }
 
-    static func offGridLine(probe: TapGridProbe, gridConfirm: Int) -> String {
+    static func offGridLine(probe: TapGridProbe, gridConfirm: Int, uptimeNs: UInt64 = 0) -> String {
         let why = AudioFormatAnalyzer.offGridWhy(probe: probe)
         return String(
             format: "%@ off unit-dyadic grid=%d/%d %@ why=%@",
-            stamp(),
+            stamp(uptimeNs: uptimeNs),
             gridConfirm,
             Self.gridConfirmDenom,
             residualHist(probe),
@@ -351,14 +382,14 @@ extension TapProbeLog {
         )
     }
 
-    static func windowLine(kind: String, commit: TapProbeWindowStats, gridConfirm: Int) -> String {
+    static func windowLine(kind: String, commit: TapProbeWindowStats, gridConfirm: Int, uptimeNs: UInt64 = 0) -> String {
         let pct = commit.padConsidered > 0
             ? Double(commit.padZeros) / Double(commit.padConsidered) * 100
             : 0
         let ulp = commit.padConsidered - commit.padZeros
         return String(
             format: "%@ %@ grid=%d/%d lsb=%.2f%%(%d/%d) mat=%d ulp=%d %@",
-            stamp(),
+            stamp(uptimeNs: uptimeNs),
             kind,
             gridConfirm,
             Self.gridConfirmDenom,

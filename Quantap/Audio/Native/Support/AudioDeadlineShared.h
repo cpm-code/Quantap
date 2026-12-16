@@ -56,6 +56,10 @@ inline bool pcmRateLive(double rate) noexcept {
     return std::isfinite(rate) && rate >= kPCMMinRate;
 }
 
+inline bool pcmMeasuredCadenceLive(double rate) noexcept {
+    return std::isfinite(rate) && rate >= kPCMMinRate * (1.0 - kPCMCadenceTolerance);
+}
+
 inline bool pcmRatesMatch(double have, double want) noexcept {
     // Two non-finite rates match (`fabs(NaN - NaN)` is NaN and would otherwise mismatch).
     if (!std::isfinite(have) || !std::isfinite(want)) {

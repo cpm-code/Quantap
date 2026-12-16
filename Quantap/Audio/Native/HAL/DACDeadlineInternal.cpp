@@ -172,7 +172,21 @@ bool packedSilence(const uint8_t* p, int count) {
     return true;
 }
 
-void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int32_t& peakL, int32_t& peakR) {
+void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int channels, int32_t& peakL, int32_t& peakR) {
+    if (packed == nullptr || got <= 0) {
+        return;
+    }
+    const int ch = std::max(channels, 1);
+    if (ch != 2) {
+        for (int i = 0; i < got; i++) {
+            const uint8_t* frame = packed + i * ch * pipeBPS;
+            const int32_t l = sampleWord(frame, 0, 0, pipeBPS);
+            const int32_t r = ch > 1 ? sampleWord(frame, 0, 1, pipeBPS) : l;
+            peakL = std::max(peakL, magnitude(l));
+            peakR = std::max(peakR, magnitude(r));
+        }
+        return;
+    }
     if (pipeBPS == 2) {
         const auto* w = reinterpret_cast<const int16_t*>(packed);
         int32x4_t accL = vdupq_n_s32(0);

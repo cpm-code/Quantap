@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class SessionOutputController {
     @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored var capsHandshakeGeneration: UInt64 = 0
 
     var rendererCaps = RendererCapabilities.unknown
     var rendererCapsLabel = "—"

@@ -5,6 +5,7 @@
 #include "RTHandoff.hpp"
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <pthread.h>
 
@@ -23,8 +24,15 @@ struct FIRLane {
     double* outB = nullptr;
 };
 
+struct FIRFanout;
+struct WorkerArg {
+    FIRFanout* fan = nullptr;
+    int id = 0;
+};
+
 struct FIRFanout {
     pthread_t thread[kFIRWorkers]{};
+    WorkerArg workerArg[kFIRWorkers]{};
     std::atomic<int> threadLive[kFIRWorkers]{};
     QuantapWake go[kFIRWorkers];
     QuantapWake done;
@@ -39,6 +47,7 @@ struct FIRFanout {
 };
 
 std::atomic<FIRFanout*> held{nullptr};
+std::once_flag firInitOnce;
 
 void firRunLane(const FIRLane& lane) {
     if (lane.dsp == nullptr || lane.in == nullptr || lane.outA == nullptr) return;
@@ -48,15 +57,16 @@ void firRunLane(const FIRLane& lane) {
         lane.dsp->process(lane.in, lane.outA);
 }
 
-void* firWorker(void* arg) {
-    int id = (int)(intptr_t)arg;
+void* firWorker(void* rawArg) {
+    const auto* worker = static_cast<const WorkerArg*>(rawArg);
+    if (worker == nullptr || worker->fan == nullptr) return nullptr;
+    FIRFanout* self = worker->fan;
+    const int id = worker->id;
     int appliedPri = -1;
     quantap_prefer_path_worker_refresh(&appliedPri);
     QuantapWorkgroupMember wg;
     wg.refresh();
     pthread_setname_np("Quantap.FIR");
-    FIRFanout* self = held.load(std::memory_order_acquire);
-    if (self == nullptr) return nullptr;
     while (self->stop.load(std::memory_order_acquire) == 0) {
         self->go[id].wait();
         if (self->stop.load(std::memory_order_acquire) != 0) return nullptr;
@@ -74,22 +84,19 @@ void* firWorker(void* arg) {
 }
 
 void firEnsure(void) {
-    if (held.load(std::memory_order_acquire) != nullptr) return;
-    auto owned = std::unique_ptr<FIRFanout>(new (std::nothrow) FIRFanout());
-    if (owned == nullptr || !owned->done.open()) return;
-    FIRFanout* expected = nullptr;
-    if (!held.compare_exchange_strong(
-            expected, owned.get(), std::memory_order_release, std::memory_order_acquire)) {
-        owned->done.close();
-        return;
-    }
-    FIRFanout* fan = owned.release();
-    for (int i = 0; i < kFIRWorkers; i++) {
-        if (!fan->go[i].open()) continue;
-        if (pthread_create(&fan->thread[i], nullptr, firWorker, (void*)(intptr_t)i) == 0) {
-            fan->threadLive[i].store(1, std::memory_order_release);
+    std::call_once(firInitOnce, []() {
+        auto owned = std::unique_ptr<FIRFanout>(new (std::nothrow) FIRFanout());
+        if (owned == nullptr || !owned->done.open()) return;
+        FIRFanout* fan = owned.release();
+        for (int i = 0; i < kFIRWorkers; i++) {
+            fan->workerArg[i] = {fan, i};
+            if (!fan->go[i].open()) continue;
+            if (pthread_create(&fan->thread[i], nullptr, firWorker, &fan->workerArg[i]) == 0) {
+                fan->threadLive[i].store(1, std::memory_order_release);
+            }
         }
-    }
+        held.store(fan, std::memory_order_release);
+    });
 }
 
 FIRFanout* firFanout(void) {
@@ -112,13 +119,17 @@ void firPublishRun(FIRFanout* fan, const FIRLane* lanes, int n) {
     for (int i = 0; i < n; i++) fan->lane[i] = lanes[i];
     int workers = n - 1;
     if (workers > kFIRWorkers) workers = kFIRWorkers;
+    bool dispatch[kFIRWorkers] = {};
     int posted = 0;
     for (int i = 0; i < workers; i++) {
-        if (fan->threadLive[i].load(std::memory_order_acquire) != 0) posted++;
+        if (fan->threadLive[i].load(std::memory_order_acquire) != 0) {
+            dispatch[i] = true;
+            posted++;
+        }
     }
     fan->live.store(posted, std::memory_order_release);
     for (int i = 0; i < workers; i++) {
-        if (fan->threadLive[i].load(std::memory_order_acquire) != 0) {
+        if (dispatch[i]) {
             fan->posted[i + 1].v.store(1, std::memory_order_release);
             fan->go[i].signal();
         } else {

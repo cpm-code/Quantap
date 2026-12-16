@@ -101,8 +101,11 @@ void testRateAtCandidateGateBranches() {
         quantap_tap_grid_may_absorb(1, 44082.0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_grid_hunt_may_play(kPCMRate44100, 44082.0, 0, 1, 0, 1, 24), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_delivering(44084.0, 0, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_delivering(44001.0, 0, 0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_delivering(8000.0, 0, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_delivering(32000.0, 0, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_is_delivering(31603.0, 0, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_pack_matches_candidate(kPCMRate44100, 16, kPCMRate96000, 24), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_pack_matches_candidate(kPCMRate44100, 16, kPCMRate44100, 32), 0);
 }

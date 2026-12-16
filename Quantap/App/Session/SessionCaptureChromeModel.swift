@@ -63,6 +63,7 @@ final class SessionDSPModel {
     var isUpsamplingEnabled = DSPSettings.default.isUpsamplingEnabled
     var dspUserChoseOff = false
     @ObservationIgnored var dspPipeGeneration: UInt64 = 0
+    @ObservationIgnored var tonePersistPending = false
     var dspAutoOffNotice: String?
     var upsampleMultiplierMode: DSPMultiplierMode = DSPSettings.default.upsampleMultiplierMode
     var upsampleMultiplier: Int = DSPSettings.default.upsampleMultiplier

@@ -242,7 +242,6 @@ void resetRing(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* facts, in
         applied = quantap_pcm_ring_storage_set_capacity(ring, target);
         tries += 1;
     }
-    if (static_cast<int>(applied) != target) return;
     QuantapPCMRingFormat format{};
     format.sampleRate = facts->targetRate;
     format.bitDepth = facts->targetBits;

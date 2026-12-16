@@ -23,48 +23,36 @@ extern "C" int quantap_tap_path_read_spectrum(QuantapTapPath* path, float* dst, 
     const int avail = (int)path->spectrumRing->availableBytes();
     const int want = (std::min(maxFrames * bpf, avail) / bpf) * bpf;
     if (want <= 0) return 0;
-    const int frames = want / bpf;
-    const int planar = path->spectrumRingPlanar.load(std::memory_order_relaxed);
-    int n = 0;
-    if (planar) {
-        float* scratch = path->spectrumPCM.get();
-        if (scratch == nullptr) return 0;
-        n = (int)path->spectrumRing->read(scratch, (size_t)want);
-        if (n < want) return 0;
-        interleavePlanarStereo(scratch, scratch + frames, dst, frames);
-    } else {
-        n = (int)path->spectrumRing->read(dst, (size_t)want);
-        if (n <= 0) return 0;
-    }
-    // CATap→grid snap on the spectrum serial (120 Hz pump) — pack writes planar/interleaved only.
+    const int n = (int)path->spectrumRing->read(dst, (size_t)want);
+    if (n < bpf) return 0;
+    const int frames = n / bpf;
     const int gridBits = path->spectrumGridBits.load(std::memory_order_relaxed);
     quantap_spectrum_grid_quantize_interleaved(dst, frames, gridBits == 16 ? 16 : 24);
     if (rate) *rate = path->spectrumRate.load(std::memory_order_relaxed);
     return frames;
 }
 
-static void spectrumRingWritePlanar(
+static void spectrumRingWriteInterleaved(
     QuantapTapPath* path,
-    const void* left,
-    const void* right,
-    int frames,
-    int planarFeed) {
+    const float* interleavedStereo,
+    int frames) {
     auto* ring = path->spectrumRing.get();
-    if (ring == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
-    if (path->spectrumLastFeedPlanar != planarFeed) {
+    if (ring == nullptr || interleavedStereo == nullptr || frames <= 0) return;
+    const size_t bpf = sizeof(float) * 2;
+    if (path->spectrumLastFeedPlanar != 0) {
         ring->wipe();
-        path->spectrumLastFeedPlanar = planarFeed;
+        path->spectrumLastFeedPlanar = 0;
     }
-    path->spectrumRingPlanar.store(planarFeed, std::memory_order_relaxed);
-    const int planeBytes = frames * (int)sizeof(float);
-    const int chunkBytes = planeBytes * 2;
-    size_t freeBytes = ring->freeSpace();
-    if ((int)freeBytes < chunkBytes) ring->drop((size_t)chunkBytes - freeBytes);
-    if (planarFeed) {
-        ring->write(left, (size_t)planeBytes);
-        ring->write(right, (size_t)planeBytes);
-    } else {
-        ring->write(left, (size_t)chunkBytes);
+    path->spectrumRingPlanar.store(0, std::memory_order_relaxed);
+    const size_t chunkBytes = (size_t)frames * bpf;
+    const size_t freeBytes = ring->freeSpace();
+    if (freeBytes < chunkBytes) {
+        const size_t need = ((chunkBytes - freeBytes) + (bpf - 1)) / bpf * bpf;
+        ring->drop(need);
+    }
+    const size_t writable = (std::min(chunkBytes, ring->freeSpace()) / bpf) * bpf;
+    if (writable > 0) {
+        ring->write(interleavedStereo, writable);
     }
 }
 
@@ -82,7 +70,7 @@ static void feedTapSpectrum(
     if (path->spectrumPCM == nullptr || path->spectrumRing == nullptr || plan == nullptr) return;
     if (quantap_tap_spectrum_feed_is_due(path->spectrumArmed) == 0) return;
     if (frames <= 0 || frames > kPathFrames) return;
-    int channels = std::max((int)plan->channels, 1);
+    const int channels = std::max((int)plan->channels, 1);
     path->spectrumGridBits.store(plan->sourceOutBits == 16 ? 16 : 24, std::memory_order_relaxed);
     if (plan->isFloat && plan->containerBytes >= 4) {
         if (plan->planar) {
@@ -92,21 +80,33 @@ static void feedTapSpectrum(
             if (channels > 1 && abl->mNumberBuffers > 1 && abl->mBuffers[1].mData != nullptr) {
                 right = (const float*)abl->mBuffers[1].mData;
             }
-            spectrumRingWritePlanar(path, left, right, frames, 1);
+            interleavePlanarStereo(left, right, path->spectrumPCM.get(), frames);
+            spectrumRingWriteInterleaved(path, path->spectrumPCM.get(), frames);
         } else {
             if (abl->mBuffers[0].mData == nullptr) return;
-            const auto* interleaved = (const float*)abl->mBuffers[0].mData;
-            spectrumRingWritePlanar(path, interleaved, interleaved, frames, 0);
+            const auto* src = (const float*)abl->mBuffers[0].mData;
+            if (channels == 2) {
+                spectrumRingWriteInterleaved(path, src, frames);
+            } else {
+                float* dst = path->spectrumPCM.get();
+                for (int i = 0; i < frames; ++i) {
+                    const float l = src[i * channels];
+                    const float r = channels > 1 ? src[i * channels + 1] : l;
+                    dst[i * 2] = l;
+                    dst[i * 2 + 1] = r;
+                }
+                spectrumRingWriteInterleaved(path, dst, frames);
+            }
         }
     } else if (!plan->isFloat) {
-        float* base = path->gridFloatScratch != nullptr ? path->gridFloatScratch.get() : path->spectrumPCM.get();
-        if (base == nullptr) return;
-        float* dstL = base;
-        float* dstR = base + frames;
-        if (!(alreadyWidened && path->gridFloatScratch != nullptr)) {
+        if (path->gridFloatScratch == nullptr) return;
+        float* dstL = path->gridFloatScratch.get();
+        float* dstR = dstL + frames;
+        if (!alreadyWidened) {
             if (!widenTapIntegerABLToPlanarFloatNeon(abl, *plan, frames, dstL, dstR)) return;
         }
-        spectrumRingWritePlanar(path, dstL, dstR, frames, 1);
+        interleavePlanarStereo(dstL, dstR, path->spectrumPCM.get(), frames);
+        spectrumRingWriteInterleaved(path, path->spectrumPCM.get(), frames);
     } else {
         return;
     }
@@ -176,6 +176,10 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
                                : 0;
     double measuredHz = (double)(cadenceWord & kCadenceMilliMask) / 1000.0;
     int cadenceLost = (cadenceWord & kCadenceLostBit) != 0;
+    float vuL = 0, vuR = 0;
+    ablPeaks(abl, plan, frames, &vuL, &vuR);
+    noteIngress(path, vuL, vuR);
+    noteZeroRun(path, vuL, vuR, frames);
     const int cutBefore = quantap_grid_hunt_cut_frames(path->gridHunt);
     const uint64_t gridStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, hostNs);
@@ -193,10 +197,6 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
         postSideHunt(path, 1);
     }
     copyProbe(path, abl, plan);
-    float vuL = 0, vuR = 0;
-    ablPeaks(abl, plan, frames, &vuL, &vuR);
-    noteIngress(path, vuL, vuR);
-    noteZeroRun(path, vuL, vuR, frames);
     if (spectrum && !plan.muteMusicSpectrum) feedTapSpectrum(path, abl, &plan, frames, widenedToGridScratch);
     int egressOpen = egressHoldAllowsWrite(path, abl, &plan, frames);
     if (!plan.ingestOn || !egressOpen) {

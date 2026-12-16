@@ -27,6 +27,7 @@
 #include "PolicyTablesSourceToSink.h"
 #include <cmath>
 #include <climits>
+#include <time.h>
 #include "GridHuntPlayExecutionDoor.h"
 #include "GridSessionDoor.h"
 #include "HardLeaveDoor.h"
@@ -163,6 +164,9 @@ void halMix(Slot* slot, int mixPath) {
     req.authority = plan.authority;
     req.path = mixPath;
     slot->loop->mixClock().run(req);
+    if (mixPath == quantapMixPathGridHunt) {
+        slot->lastSilentNudgeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    }
     if (mixPath == quantapMixPathGridHunt && slot->hal.ioArmed != 0) {
         halAdoptTapNominal(slot);
         halPrepare(slot);
@@ -229,8 +233,8 @@ int quantap_sourcesink_listen_min_egress_bytes(int multiplier, int bytesPerFrame
 }
 
 static int mayUnmuteMix(int tapCadenceMatches, int cadenceLost, double measuredHz) {
-    return (tapCadenceMatches != 0 && cadenceLost == 0 && liveRate(measuredHz) != 0 && std::isfinite(measuredHz) &&
-            measuredHz > 0.0)
+    return (tapCadenceMatches != 0 && cadenceLost == 0 && pcmMeasuredCadenceLive(measuredHz) &&
+            std::isfinite(measuredHz) && measuredHz > 0.0)
                ? 1
                : 0;
 }
@@ -496,22 +500,7 @@ void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDe
     } else {
         slot->parkHz = hz;
     }
-    const int startOrStop = slot->job == Job::kStart || slot->job == Job::kStop ? 1 : 0;
-    if (quantap_sourcesink_hunt_play_needs_dac_start(
-            slot->playing,
-            startOrStop,
-            slot->hal.deadline != nullptr ? 1 : 0,
-            slot->settings.outputDevice != 0 ? 1 : 0) != 0 &&
-        slot->control != nullptr && slot->control->isVirtual() == 0) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                "grid-hunt play hz=%d bits=%d accept=0 why=start-dac ingest=0",
-                                quantap_round_hz(hz),
-                                bits);
-        requestDACStart(slot);
-        quantap_control_nudge_main(slot->control);
-        return;
-    }
-    // Keep DAC bring-up on StartRenderer/ListenStart rather than opening DAC mid-hunt.
+    // Keep DAC bring-up on StartRenderer/ListenStart rather than auto-starting DAC on hunt lock.
     int accepting = 0;
     const char* acceptWhy = "no-dac";
     if (sameLock == 0) {

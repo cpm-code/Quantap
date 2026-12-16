@@ -132,9 +132,14 @@ extension HALDeviceVolume {
             || blob.contains("ka13") || blob.contains("ka15") || blob.contains("ka17")
     }
 
-    static func probeExtras(_ device: AudioObjectID, name: String = "", uid: String = "") -> HALDeviceExtras {
+    static func probeExtras(
+        _ device: AudioObjectID,
+        caps precomputed: HALVolumeCaps? = nil,
+        name: String = "",
+        uid: String = ""
+    ) -> HALDeviceExtras {
         guard device != 0 else { return .none }
-        let caps = probe(device, name: name, uid: uid)
+        let caps = precomputed ?? probe(device, name: name, uid: uid)
         let family = looksLikeFiiOKAFamily(name: name, uid: uid)
         return HALDeviceExtras(
             hasVolume: caps.canSetVolume,

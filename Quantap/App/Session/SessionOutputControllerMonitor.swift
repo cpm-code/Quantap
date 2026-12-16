@@ -163,6 +163,7 @@ extension SessionOutputController {
     }
 
     func restoreRoutingOnQuit() {
+        session.flushPendingTonePersist()
         session.mixHALListenerStop()
         quantap_dac_quit_close()
         session.isStreaming = false
@@ -260,20 +261,36 @@ extension SessionOutputController {
         session.localRenderer.outputDeviceID = want
     }
 
+    private static func localDACNominalLagsPipe(_ have: Double?, pipeRate: Double) -> Bool {
+        quantap_local_dac_nominal_lags_pipe(have == nil ? 0 : 1, have ?? 0, pipeRate) != 0
+    }
+
     func localDACNominalLagsPipe(_ pipe: StreamFormat) -> Bool {
         let device = session.devices.selectedMonitorID
         guard device != 0 else { return false }
         let have: Double? = HALMainSignpost.measure("currentNominalRate.dacRetarget") {
             HALAudioDevice.currentNominalRate(device)
         }
-        return quantap_local_dac_nominal_lags_pipe(have == nil ? 0 : 1, have ?? 0, pipe.sampleRate) != 0
+        return Self.localDACNominalLagsPipe(have, pipeRate: pipe.sampleRate)
+    }
+
+    func localDACNominalLagsPipeAsync(_ pipe: StreamFormat) async -> Bool {
+        let device = session.devices.selectedMonitorID
+        guard device != 0 else { return false }
+        return await localDACNominalLagsPipeAsync(pipe, device: device)
+    }
+
+    private func localDACNominalLagsPipeAsync(_ pipe: StreamFormat, device: AudioObjectID) async -> Bool {
+        let have = await Task.detached(priority: .userInitiated) {
+            HALAudioDevice.currentNominalRate(device)
+        }.value
+        return Self.localDACNominalLagsPipe(have, pipeRate: pipe.sampleRate)
     }
 
     /// Idle hog may reopen clock-only; live IO uses a silent Ready adopt so Nominal never changes while AUHAL is running.
     func reopenLocalDACIfNominalLagsPipe(_ pipe: StreamFormat) async {
-        guard session.usesLocalDAC, localDACNominalLagsPipe(pipe) else { return }
         let device = session.devices.selectedMonitorID
-        guard device != 0 else { return }
+        guard session.usesLocalDAC, device != 0, await localDACNominalLagsPipeAsync(pipe, device: device) else { return }
         let holdsUSB = GridSession.holdsPipeReadyUSB(phase: session.gridHuntState, streaming: session.enginePlaying)
         let live = session.output.sourceToSinkLive
         QuantapLog.mixClock(
@@ -308,7 +325,9 @@ extension SessionOutputController {
                 session.openLocalDACAtNominalWhileHuntHolds(device: device, bits: pipe.bitDepth, channels: pipe.channels, onlyWhileHeld: true)
                 return
             }
-            if !localDACNominalLagsPipe(pipe) { return }
+            guard !Task.isCancelled, session.usesLocalDAC, session.devices.selectedMonitorID == device else { return }
+            if await !localDACNominalLagsPipeAsync(pipe, device: device) { return }
+            guard !Task.isCancelled, session.usesLocalDAC, session.devices.selectedMonitorID == device else { return }
         }
         _ = await requestEgress(
             format: pipe,
@@ -334,8 +353,14 @@ extension SessionOutputController {
         quantap_usb_chain_watch_stop()
     }
 
+    private static let usbChainProbeQueue = DispatchQueue(
+        label: "com.quantap.usbChainProbe",
+        qos: .userInitiated
+    )
+
     func refreshUSBChainForSelectedMonitor() {
-        if session.isPreview || session.devices.selectedMonitorID == 0 {
+        let deviceID = session.devices.selectedMonitorID
+        if session.isPreview || deviceID == 0 {
             if !session.isPreview {
                 stopUSBChainWatch()
             }
@@ -344,16 +369,21 @@ extension SessionOutputController {
             return
         }
         startUSBChainWatch()
-        let uid = session.devices.monitorDevices.first(where: { $0.id == session.devices.selectedMonitorID })?.uid ?? ""
-        var found: Int32 = 0
-        let (rawChain, rawWarn) = QuantapCString.fillPair(2_048, 2_048) { cBuf, cn, wBuf, wn in
-            found = uid.withCString {
-                quantap_usb_chain_copy_for_device(session.devices.selectedMonitorID, $0, cBuf, cn, wBuf, wn)
+        let uid = session.devices.monitorDevices.first(where: { $0.id == deviceID })?.uid ?? ""
+        Self.usbChainProbeQueue.async { [weak self] in
+            var found: Int32 = 0
+            let (rawChain, rawWarn) = QuantapCString.fillPair(2_048, 2_048) { cBuf, cn, wBuf, wn in
+                found = uid.withCString {
+                    quantap_usb_chain_copy_for_device(deviceID, $0, cBuf, cn, wBuf, wn)
+                }
+            }
+            let chain = found != 0 ? rawChain : ""
+            let warning = found != 0 ? rawWarn : ""
+            DispatchQueue.main.async {
+                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == deviceID else { return }
+                if session.devices.usbChainText != chain { session.devices.usbChainText = chain }
+                if session.devices.usbChainWarning != warning { session.devices.usbChainWarning = warning }
             }
         }
-        let chain = found != 0 ? rawChain : ""
-        let warning = found != 0 ? rawWarn : ""
-        if session.devices.usbChainText != chain { session.devices.usbChainText = chain }
-        if session.devices.usbChainWarning != warning { session.devices.usbChainWarning = warning }
     }
 }

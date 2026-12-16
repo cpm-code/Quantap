@@ -23,7 +23,7 @@ QuantapGridHuntDecision huntVoteIdle(
     QuantapGridHunt* hunt,
     const QuantapGridHuntSensors& sensors,
     QuantapGridHuntDecision d) {
-    int hasData = huntOn(huntLiveRate(sensors.measuredHz) || sensors.lost);
+    int hasData = huntOn(huntMeasuredCadenceLive(sensors.measuredHz) || sensors.lost);
     d.action = quantapGridHuntActionWait;
     if (hasData) {
         d.action = quantapGridHuntActionPark;

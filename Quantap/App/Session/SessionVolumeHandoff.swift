@@ -105,6 +105,11 @@ extension SessionVolumeController {
         )
     }
 
+    private static let hardwareVolumeProbeQueue = DispatchQueue(
+        label: "com.quantap.hardwareVolumeProbe",
+        qos: .userInitiated
+    )
+
     func refreshHardwareVolumeSupport() {
         let id = session.devices.selectedMonitorID
         guard id != 0, !session.isPreview else {
@@ -112,6 +117,7 @@ extension SessionVolumeController {
             return
         }
         let device = session.devices.monitorDevices.first(where: { $0.id == id })
+        let name = device?.name ?? session.devices.monitorOutputName
         let uid = device?.uid ?? ""
         if DACVolumeModeStore.shouldDropSessionPick(
             previousID: session.volume.lastVolumeDeviceID,
@@ -121,9 +127,32 @@ extension SessionVolumeController {
         ) {
             session.volume.resetDevicePickState()
             session.volume.lastWrittenPan = nil
+            session.volume.hardwareVolumeAvailable = false
+            session.volume.hardwareVolumeKind = .none
+            session.volume.hardwareVolumeRange = nil
+            session.volume.hardwareExtras = .none
+            session.volume.volumeAttenuatorStages = 1
+            if session.volume.outputVolumeMode != .software {
+                session.volume.outputVolumeMode = .software
+            }
         }
-        let caps = HALDeviceVolume.probe(id, name: device?.name ?? session.devices.monitorOutputName, uid: uid)
-        session.volume.hardwareExtras = HALDeviceVolume.probeExtras(id, name: device?.name ?? session.devices.monitorOutputName, uid: uid)
+        Self.hardwareVolumeProbeQueue.async { [weak self] in
+            let caps = HALDeviceVolume.probe(id, name: name, uid: uid)
+            let extras = HALDeviceVolume.probeExtras(id, caps: caps, name: name, uid: uid)
+            DispatchQueue.main.async {
+                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
+                self.applyProbedHardwareVolumeSupport(id: id, uid: uid, caps: caps, extras: extras)
+            }
+        }
+    }
+
+    private func applyProbedHardwareVolumeSupport(
+        id: AudioObjectID,
+        uid: String,
+        caps: HALVolumeCaps,
+        extras: HALDeviceExtras
+    ) {
+        session.volume.hardwareExtras = extras
         let available = caps.isHardwareVolumeCapable
         let wasUsingHardware = usesHardwareVolume
         session.volume.hardwareVolumeAvailable = available
@@ -138,7 +167,6 @@ extension SessionVolumeController {
         }
         session.volume.lastVolumeDeviceID = id
         session.volume.lastVolumeDeviceUID = uid
-        persistOutputVolume()
         applyResolvedVolumeMode(wasLive: wasUsingHardware)
     }
 

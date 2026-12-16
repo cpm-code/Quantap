@@ -337,6 +337,10 @@ void DACControl::adoptExternalVolume(double scalar, float chipDb) {
     if (mExternalVolumeSeq == 0) {
         mExternalVolumeSeq = 1;
     }
+    if (mAnalogOwned != 0 && mHaveVolumeRequest != 0 &&
+        quantap_dac_volume_request_mutes_output(mLastVolumeReq.mutesDigitalGain, mEgressAccepting) == 0) {
+        holdOrReleaseHardwarePCM(mDoneTicket, mLastVolumeReq.pcmGain, 0);
+    }
     publishSnapshot();
     quantap_rt_log_notef_at(
         quantapLogAmountGeneral,

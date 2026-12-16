@@ -219,7 +219,8 @@ extension CaptureChromeTests {
             slidingOn: true,
             slidingOff: false
         ))
-        #expect(CaptureChrome.qLabel(phase: .playing, off: true) == "off-grid", "locked slidingOff paints off-grid data")
+        #expect(CaptureChrome.qLabel(phase: .playing, off: true) == "bit-perfect", "locked slidingOff keeps bit-perfect label during scrub allowance")
+        #expect(CaptureChrome.qLabel(phase: .held, off: true) == "off-grid", "unlocked slidingOff paints off-grid data")
         #expect(CaptureChrome.qLabel(phase: .playing, music: false, silent: true, on: true, off: true) == "silent", "tapSilent still wins over pause + slidingOff")
         var snap = CaptureChrome.default
         snap.streaming = true
@@ -252,6 +253,8 @@ extension CaptureChromeTests {
         }
         #expect(!(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false)))
         #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: true), "one off-unit-dyadic sample lights the witness even when the hop is not bit-perfect")
+        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false, tapHasGridLock: true, slidingOff: true), "locked scrub allowance lights the subtle witness dot")
+        #expect(!(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false, tapHasGridLock: false, slidingOff: true)), "unlocked slidingOff does not use locked scrub witness")
         #expect(!(CaptureChrome.default.showsBitPerfect))
         var snap = CaptureChrome.default
         snap.streaming = true
@@ -376,7 +379,10 @@ extension CaptureChromeTests {
         snap.modified24 = true
         #expect(snap.qualityTone == .green, "sticky tapModified24 does not orange hop")
         snap.slidingOff = true
-        #expect(snap.qualityTone == .orange, "off-grid data highlights orange")
+        #expect(snap.qualityTone == .green, "locked scrub-allowance keeps green hop while ScrubWitnessDot shows")
+        snap.gridPhase = .held
+        #expect(snap.qualityTone == .orange, "unlocked off-grid data highlights orange")
+        snap.gridPhase = .playing
         snap.endpointLimited = true
         #expect(snap.qualityLabel == "SRC", "endpoint max below the file rate is SRC")
         #expect(snap.qualityTone == .orange)
