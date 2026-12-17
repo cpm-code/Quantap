@@ -194,7 +194,6 @@ static void browserSearchLocked(BrowserWork* work) {
     }
     quantap_ssdp_wire_set_multicast_ttl(fd, 4);
     if (!b->readSource.start(b->queue, fd, browserReadFired, b, quantap_ssdp_wire_close_fd)) {
-        quantap_ssdp_wire_close_fd(fd);
         browserEmit(b, "SSDP search failed — could not arm UDP read source");
         return;
     }

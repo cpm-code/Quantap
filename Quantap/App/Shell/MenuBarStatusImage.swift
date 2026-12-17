@@ -109,7 +109,7 @@ enum MenuBarStatusImage {
 
 /// AppKit status-bar owner; avoids SwiftUI `MenuBarExtra` replicant appearance KVO loops.
 @MainActor
-final class MenuBarStatusController: NSObject {
+final class MenuBarStatusController: NSObject, NSPopoverDelegate {
     static let shared = MenuBarStatusController()
 
     private struct StatusKey: Equatable {
@@ -143,16 +143,7 @@ final class MenuBarStatusController: NSObject {
         if popover == nil {
             let pop = NSPopover()
             pop.behavior = .transient
-            let hosting = NSHostingController(
-                rootView: MenuBarPopoverView(session: session) { [weak self] in
-                    self?.popover?.performClose(nil)
-                    self?.activateApp()
-                }
-                .quantapSessionEnvironment(session)
-                .quantapChromeRoot()
-            )
-            hosting.sizingOptions = .preferredContentSize
-            pop.contentViewController = hosting
+            pop.delegate = self
             popover = pop
         }
         if themeObserver == nil {
@@ -167,18 +158,38 @@ final class MenuBarStatusController: NSObject {
         sync()
     }
 
+    private func makePopoverContentViewController(for session: StreamSession) -> NSViewController {
+        let hosting = NSHostingController(
+            rootView: MenuBarPopoverView(session: session) { [weak self] in
+                self?.popover?.performClose(nil)
+                self?.activateApp()
+            }
+            .quantapSessionEnvironment(session)
+            .quantapChromeRoot()
+        )
+        hosting.sizingOptions = .preferredContentSize
+        return hosting
+    }
+
+    nonisolated func popoverDidClose(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            popover?.contentViewController = nil
+        }
+    }
+
     @objc private func togglePopover() {
         if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
             activateApp()
             return
         }
-        guard let button = statusItem?.button, let popover else {
+        guard let button = statusItem?.button, let popover, let session else {
             activateApp()
             return
         }
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            popover.contentViewController = makePopoverContentViewController(for: session)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
@@ -186,6 +197,14 @@ final class MenuBarStatusController: NSObject {
     @objc private func activateApp() {
         if let session {
             VolumeArrowKeyFocus.shared.bind(session)
+        }
+        if let dashboard = NSApp.windows.first(where: {
+            MusicInsightWindow.isDashboard(title: $0.title, identifier: $0.identifier?.rawValue)
+        }) {
+            if dashboard.isMiniaturized {
+                dashboard.deminiaturize(nil)
+            }
+            dashboard.makeKeyAndOrderFront(nil)
         }
         NSApp.activate()
     }

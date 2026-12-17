@@ -3,6 +3,7 @@
 #include "AnalyserUtilityGatherDoorInternal.hpp"
 #include "DACDeadline.h"
 #include "MeterSyntheticDoor.h"
+#include "QuantapNow.h"
 #include "SerialQueueDispatch.hpp"
 #include "SharedMeterBufferDoor.h"
 #include "VUMeterPeakDelay.h"
@@ -64,7 +65,7 @@ inline void gatherTick(QuantapVUMeterGatherTickIn* inOut) {
     float delayedR = 0.0f;
     quantap_vu_meter_store_align_dsp(
         inOut->store,
-        clock_gettime_nsec_np(CLOCK_UPTIME_RAW),
+        quantap_now_ns(),
         delayNs,
         dspOn,
         dspInputL,

@@ -11,6 +11,7 @@
 #include "GridHuntInternal.hpp"
 #include "MusicFileRateDoor.h"
 #include "MusicRateSeedDoor.h"
+#include "UnfairLock.hpp"
 
 extern "C" double quantap_grid_hunt_rate_hz(int32_t code);
 
@@ -219,6 +220,7 @@ HuntOrder defaultOrder() {
 }
 
 // File-scope storage avoids __cxa_guard_acquire (pthread_mutex_lock) on the RT path.
+quantap::support::UnfairLock huntOrderLock;
 Seqlock<HuntOrder> huntOrderStorage(defaultOrder());
 
 Seqlock<HuntOrder>& huntOrder() {
@@ -273,11 +275,13 @@ int quantap_grid_hunt_set_order(const double* rates, int count) {
     }
     HuntOrder order{};
     std::memcpy(order.hz, next, sizeof(order.hz));
+    quantap::support::UnfairLockGuard guard(huntOrderLock);
     huntOrder().write(order);
     return 1;
 }
 
 void quantap_grid_hunt_reset_order(void) {
+    quantap::support::UnfairLockGuard guard(huntOrderLock);
     huntOrder().write(defaultOrder());
 }
 

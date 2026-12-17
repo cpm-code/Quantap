@@ -187,9 +187,7 @@ double quantap_timing_live_delay_ms(void) {
 
 void quantap_timing_reset_peaks(void) {
     for (int th = 0; th < kTThCount; ++th) {
-        if (QuantapTimingAcc* acc = quantap_timing_bound(th)) {
-            acc->resetPeaks();
-        }
+        quantap_timing_reset_bound_peaks(th);
     }
     quantap_timing_e2e_reset();
     quantap_timing_reset_health_peaks();

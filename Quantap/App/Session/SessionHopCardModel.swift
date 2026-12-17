@@ -121,11 +121,14 @@ extension SessionDiagnosticsModel {
     func beginBitExactWAVDiagnostic(url: URL) async {
         let file: BitExactWAVFile
         do {
-            file = try BitExactWAVFile.load(url: url)
+            file = try await Task.detached(priority: .userInitiated) {
+                try BitExactWAVFile.load(url: url)
+            }.value
         } catch {
             session.log(.error, "Bit tests WAV: \(error.localizedDescription)")
             return
         }
+        guard !Task.isCancelled else { return }
         rememberBitExactWAV(url)
         if let d = SyntheticBitDepth(rawValue: Int32(file.format.bitDepth)) {
             session.diagnostics.bitExactDiagnosticDepth = d
@@ -148,25 +151,37 @@ extension SessionDiagnosticsModel {
         let depth: SyntheticBitDepth = session.diagnostics.bitExactDiagnosticDepth == .int32
             ? .int24
             : session.diagnostics.bitExactDiagnosticDepth
-        let file = BitExactWAVFile.quantapPattern(
-            depth: depth,
-            sampleRate: session.bitExactExportSampleRate,
-            stereo: session.diagnostics.bitExactDiagnosticStereo,
-            seconds: EngineDiagnosticModeController.quantapWAVExportSeconds
+        let sampleRate = session.bitExactExportSampleRate
+        let stereo = session.diagnostics.bitExactDiagnosticStereo
+        session.teardownBag.replaceDetachedThrowingTask(
+            forKey: "exportBitExactWAV",
+            work: {
+                let file = BitExactWAVFile.quantapPattern(
+                    depth: depth,
+                    sampleRate: sampleRate,
+                    stereo: stereo,
+                    seconds: EngineDiagnosticModeController.quantapWAVExportSeconds
+                )
+                try file.encoded().write(to: url, options: .atomic)
+                return file.format.shortLabel
+            },
+            onComplete: { [weak self] written in
+                guard let self else { return }
+                switch written {
+                case .success(let formatLabel):
+                    rememberBitExactWAVDirectory(url)
+                    session.diagnostics.bitExactDiagnosticLastResult =
+                        "Saved “\(url.lastPathComponent)”. Add it to Music and play to test decode→Source."
+                    session.log(
+                        .info,
+                        "Wrote Quantap bit-test WAV “\(url.lastPathComponent)” (\(formatLabel), \(stereo.bitTestLabel)). Play it from Music to test decode→Source. Not an RME Bit Test file."
+                    )
+                case .failure(let error):
+                    session.diagnostics.bitExactDiagnosticLastResult = "Save failed — \(error.localizedDescription)"
+                    session.log(.error, "Bit tests WAV export: \(error.localizedDescription)")
+                }
+            }
         )
-        do {
-            try file.encoded().write(to: url, options: .atomic)
-            rememberBitExactWAVDirectory(url)
-            session.diagnostics.bitExactDiagnosticLastResult =
-                "Saved “\(url.lastPathComponent)”. Add it to Music and play to test decode→Source."
-            session.log(
-                .info,
-                "Wrote Quantap bit-test WAV “\(url.lastPathComponent)” (\(file.format.shortLabel), \(session.diagnostics.bitExactDiagnosticStereo.bitTestLabel)). Play it from Music to test decode→Source. Not an RME Bit Test file."
-            )
-        } catch {
-            session.diagnostics.bitExactDiagnosticLastResult = "Save failed — \(error.localizedDescription)"
-            session.log(.error, "Bit tests WAV export: \(error.localizedDescription)")
-        }
     }
 
     var bitExactLastWAVReplayLabel: String {

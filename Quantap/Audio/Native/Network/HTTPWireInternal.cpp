@@ -37,12 +37,6 @@ bool tryRetain(Connection* conn) {
     }
     return false;
 }
-void closeFdAndRelease(void* ctx) {
-    auto* conn = static_cast<Connection*>(ctx);
-    closeAtomicFd(conn->fd);
-    conn->release();
-}
-void closeDeferredFd(void* p) { close(static_cast<int>(reinterpret_cast<intptr_t>(p))); }
 int activeFd(const Connection* conn) {
     return conn->cancelled.load(std::memory_order_acquire) != 0 ? kInvalidFd : conn->fd.load(std::memory_order_acquire);
 }
@@ -105,20 +99,31 @@ struct ClientConnectJob {
 
 namespace {
 
+void releaseConnOnCancel(void* ctx) {
+    if (auto* conn = static_cast<Connection*>(ctx)) conn->release();
+}
+
+void closeRawFd(int fd) {
+    if (fd >= 0) close(fd);
+}
+
 void finishClientConnect(ClientConnectJob* rawJob, int32_t ok) {
     auto job = std::unique_ptr<ClientConnectJob>(rawJob);
     Connection* raw = job->conn;
     if (raw->armedConnect == rawJob) raw->armedConnect = nullptr;
     const bool wasActive = job->writable.isActive();
-    job->writable.stop();
-    cancelTimer(job->timer);
     if (ok == 0 && job->pendingFd >= 0) {
-        if (wasActive && raw->queue != nullptr)
-            dispatch_async_f(raw->queue, reinterpret_cast<void*>(static_cast<intptr_t>(job->pendingFd)), closeDeferredFd);
-        else
+        if (wasActive)
+            job->writable.stopAndClose(closeRawFd);
+        else {
+            job->writable.stop();
             close(job->pendingFd);
+        }
         job->pendingFd = kInvalidFd;
+    } else {
+        job->writable.stop();
     }
+    cancelTimer(job->timer);
     job->stateCb(ok, job->ctx);
     raw->release();
 }
@@ -231,18 +236,22 @@ void sendWritableFired(void* ctx) {
     pumpSend(raw);
 }
 
+void failAllSends(Connection* raw, int32_t status) {
+    raw->writable.stop();
+    cancelTimer(raw->sendTimer);
+    if (raw->activeSend) completeSendJob(raw, std::move(raw->activeSend), status);
+    while (!raw->sendQueue.empty()) {                    // NOLINT(clang-analyzer-cplusplus.NewDelete)
+        auto queued = std::move(raw->sendQueue.front()); // NOLINT(clang-analyzer-cplusplus.NewDelete)
+        raw->sendQueue.pop_front();                      // NOLINT(clang-analyzer-cplusplus.NewDelete)
+        completeSendJob(raw, std::move(queued), status); // NOLINT(clang-analyzer-cplusplus.NewDelete)
+    }
+}
+
 void sendTimeoutFired(void* ctx) {
     auto* raw = static_cast<Connection*>(ctx);
     if (!raw->activeSend || raw->sendTimer == nullptr) return;
     raw->retain();
-    raw->writable.stop();
-    cancelTimer(raw->sendTimer);
-    completeSendJob(raw, std::move(raw->activeSend), ETIMEDOUT);
-    while (!raw->sendQueue.empty()) {                       // NOLINT(clang-analyzer-cplusplus.NewDelete)
-        auto queued = std::move(raw->sendQueue.front());    // NOLINT(clang-analyzer-cplusplus.NewDelete)
-        raw->sendQueue.pop_front();                         // NOLINT(clang-analyzer-cplusplus.NewDelete)
-        completeSendJob(raw, std::move(queued), ETIMEDOUT); // NOLINT(clang-analyzer-cplusplus.NewDelete)
-    }
+    failAllSends(raw, ETIMEDOUT);
     connectionCancel(raw); // NOLINT(clang-analyzer-cplusplus.NewDelete)
     raw->release();        // NOLINT(clang-analyzer-cplusplus.NewDelete)
 }
@@ -267,10 +276,12 @@ void pumpSend(Connection* raw) {
             if (n < 0) {
                 if (errno == EINTR) continue;
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    if (!raw->writable.isActive() &&
-                        !raw->writable.startWrite(raw->queue, curFd, sendWritableFired, raw, nullptr)) {
-                        status = EAGAIN;
-                        break;
+                    if (!raw->writable.isActive()) {
+                        raw->retain();
+                        if (!raw->writable.startWrite(raw->queue, curFd, sendWritableFired, raw, nullptr, releaseConnOnCancel, raw)) {
+                            status = EAGAIN;
+                            break;
+                        }
                     }
                     cancelTimer(raw->sendTimer);
                     raw->sendTimer = armOneShotTimer(raw->queue, kSendProgressTimeoutMs, sendTimeoutFired, raw);
@@ -349,22 +360,9 @@ void deliverReceive(ReceiveJob* jobRaw, int32_t error, int32_t complete) {
 void connectionCancelRun(void* ctx) {
     auto* conn = static_cast<Connection*>(ctx);
     if (conn->armedConnect != nullptr) finishClientConnect(conn->armedConnect, 0);
-    conn->writable.stop();
-    cancelTimer(conn->sendTimer);
-    if (conn->activeSend) completeSendJob(conn, std::move(conn->activeSend), ECANCELED);
-    while (!conn->sendQueue.empty()) {
-        auto queued = std::move(conn->sendQueue.front());
-        conn->sendQueue.pop_front();
-        // This function's retain outlives each send job's release().
-        completeSendJob(conn, std::move(queued), ECANCELED); // NOLINT(clang-analyzer-cplusplus.NewDelete)
-    }
+    failAllSends(conn, ECANCELED);
     if (conn->armedReceive != nullptr) // NOLINT(clang-analyzer-cplusplus.NewDelete)
         deliverReceive(conn->armedReceive, ECANCELED, 1);
-    if (conn->queue != nullptr) {
-        conn->retain();
-        dispatch_async_f(conn->queue, conn, closeFdAndRelease);
-    } else
-        closeAtomicFd(conn->fd);
     conn->release();
 }
 
@@ -374,7 +372,10 @@ void armReadable(ReceiveJob* job) {
     if (job->readable.isActive()) return;
     const int curFd = activeFd(job->conn);
     if (curFd < 0) return deliverReceive(job, ECANCELED, 1);
-    if (!job->readable.start(job->conn->queue, curFd, pumpReceive, job, nullptr)) return deliverReceive(job, EAGAIN, 1);
+    job->conn->retain();
+    if (!job->readable.start(job->conn->queue, curFd, pumpReceive, job, nullptr, releaseConnOnCancel, job->conn)) {
+        return deliverReceive(job, EAGAIN, 1);
+    }
     job->conn->armedReceive = job;
 }
 

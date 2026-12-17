@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         MenuBarStatusController.shared.teardown()
         session?.output.restoreRoutingOnQuit()
     }
@@ -69,6 +70,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nc.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
         nc.addObserver(self, selector: #selector(fenceHostingSizing(_:)), name: NSWindow.didBecomeMainNotification, object: nil)
         nc.addObserver(self, selector: #selector(fenceHostingSizing(_:)), name: NSWindow.didResizeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemDidWake(_:)),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func systemDidWake(_ note: Notification) {
+        MainActor.assumeIsolated {
+            session?.handleSystemDidWake()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let session {
+            VolumeArrowKeyFocus.shared.bind(session)
+        }
+        if let dashboard = NSApp.windows.first(where: {
+            MusicInsightWindow.isDashboard(title: $0.title, identifier: $0.identifier?.rawValue)
+        }) {
+            if dashboard.isMiniaturized {
+                dashboard.deminiaturize(nil)
+            }
+            dashboard.makeKeyAndOrderFront(nil)
+            return false
+        }
+        return true
     }
 
     /// One-shot per window after `contentMinSize` is published; leaving sizing active remeasures on every constraint pass and skips HAL IO.

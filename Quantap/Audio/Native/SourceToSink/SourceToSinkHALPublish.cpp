@@ -49,6 +49,7 @@ int32_t halEgressNewGeneration(Slot* slot, const char* why) {
     if (slot->hal.ingressRing != nullptr) {
         quantap_pcm_ring_storage_wipe(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
     }
+    halWipeHTTPFeed();
     return wiped;
 }
 
@@ -210,8 +211,9 @@ void halPublish(Slot* slot) {
 
 void halReadCadence(Slot* slot) {
     const uint64_t word = __atomic_load_n(&slot->hal.cadenceWord, __ATOMIC_ACQUIRE);
-    const double measured = static_cast<double>(word & kCadenceMilliMask) / 1000.0;
-    const int lost = (word & kCadenceLostBit) != 0 ? 1 : 0;
+    double measured = 0.0;
+    int lost = 0;
+    decodeCadenceWord(word, &measured, &lost);
     const double want = slot->parkHz;
     const int matches = quantap_tap_cadence_window_matches_wanted(measured, want, lost);
     slot->facts.measuredHz = measured;
@@ -332,17 +334,26 @@ int32_t quantap_source_to_sink_copy_dac_chrome(QuantapSourceToSinkDACChrome* out
     } else {
         out->clientKind = quantapDACHALClientIdle;
     }
-    auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+    quantap::sourcesink::RetainedRef<QuantapDACDeadline, quantap_dac_deadline_release> deadline;
+    int32_t musicIO = 0;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+        deadline = quantap::sourcesink::retainFrom<
+            QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(slot->hal.deadline);
+        musicIO = quantap_grid_hunt_last_decision(
+                      static_cast<const QuantapGridHunt*>(slot->hal.hunt))
+                      .musicIO;
+    }
     float fadeTo = 0;
     int egressAccepting = 0;
     int silent = 1;
     int fadeFrames = 0;
     QuantapDACStatus status{};
     int haveStatus = 0;
-    if (deadline != nullptr) {
+    if (deadline) {
         quantap_dac_deadline_gain_snapshot(
-            deadline, nullptr, &fadeTo, &egressAccepting, &silent, &fadeFrames);
-        haveStatus = quantap_dac_deadline_status(deadline, &status);
+            deadline.get(), nullptr, &fadeTo, &egressAccepting, &silent, &fadeFrames);
+        haveStatus = quantap_dac_deadline_status(deadline.get(), &status);
     }
     out->halBusy = quantap_dac_render_busy(
         haveStatus != 0 ? status.reason : -1,
@@ -351,8 +362,6 @@ int32_t quantap_source_to_sink_copy_dac_chrome(QuantapSourceToSinkDACChrome* out
     out->egressAccepting = egressAccepting;
     out->digitallySilent =
         quantap_dac_digitally_silent_with_fade(silent, egressAccepting, fadeFrames, fadeTo);
-    out->musicIO = quantap_grid_hunt_last_decision(
-                       static_cast<const QuantapGridHunt*>(slot->hal.hunt))
-                       .musicIO;
+    out->musicIO = musicIO;
     return 1;
 }

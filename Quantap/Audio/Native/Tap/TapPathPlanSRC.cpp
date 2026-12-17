@@ -67,14 +67,10 @@ uint32_t admitNewGeneration(const QuantapTapPathPlan& plan, const char* why, int
     return gen;
 }
 
-} // namespace
-
-extern "C" void quantap_tap_path_set_plan(QuantapTapPath* path, const QuantapTapPathPlan* plan) {
-    if (!path || !plan) return;
-    std::lock_guard<std::mutex> lock(path->planGate);
+void setPlanLocked(QuantapTapPath* path, const QuantapTapPathPlan& plan) {
     // A plan that changes what ring bytes mean starts a new generation, so no
     // pack that loaded an older plan can land a byte in the new stream.
-    QuantapTapPathPlan next = *plan;
+    QuantapTapPathPlan next = plan;
     const QuantapTapPathPlan& cur = path->plan.writerView();
     next.gen = cur.gen != 0 && sameRingFormat(cur, next) ? cur.gen : admitNewGeneration(next, "plan", nullptr);
     path->plan.write(next);
@@ -86,6 +82,14 @@ extern "C" void quantap_tap_path_set_plan(QuantapTapPath* path, const QuantapTap
         path->spectrumRing->wipe();
         path->spectrumLastFeedPlanar = -1;
     }
+}
+
+} // namespace
+
+extern "C" void quantap_tap_path_set_plan(QuantapTapPath* path, const QuantapTapPathPlan* plan) {
+    if (!path || !plan) return;
+    std::lock_guard<std::mutex> lock(path->planGate);
+    setPlanLocked(path, *plan);
 }
 
 extern "C" uint32_t quantap_tap_path_new_generation(QuantapTapPath* path, const char* why, int32_t* wiped) {
@@ -113,7 +117,7 @@ extern "C" void quantap_tap_path_wait_src(QuantapTapPath* path) {
     quantap_src_converter_wait(path->src);
 }
 
-void resampleNonMusic(
+bool resampleNonMusic(
     QuantapTapPath* path,
     const QuantapTapPathPlan& plan,
     const AudioBufferList* abl,
@@ -121,21 +125,21 @@ void resampleNonMusic(
     double inRate,
     uint64_t* convertNs,
     uint64_t* writeNs) {
-    if (path->src == nullptr || path->srcInterleaved == nullptr || path->srcPacked == nullptr) return;
-    if (!plan.isFloat || plan.containerBytes < 4) return;
-    if (abl->mBuffers[0].mData == nullptr) return;
-    const uint64_t convertStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    const auto ch = resolveFloatChannels(abl, plan);
+    if (path->src == nullptr || path->srcInterleaved == nullptr || path->srcPacked == nullptr) return false;
+    if (abl->mBuffers[0].mData == nullptr) return false;
+    const uint64_t convertStart = quantap_now_ns();
     int n = frames;
     if (n > kPathFrames) n = kPathFrames;
+    if (!plan.isFloat || plan.containerBytes < 4) return false;
+    const auto ch = resolveFloatChannels(abl, plan);
     tap_src_gather::gather(ch.left, ch.leftStride, ch.right, ch.rightStride, n, path->srcInterleaved.get());
     int32_t produced = 0;
     int code = quantap_src_converter_resample(path->src, path->srcInterleaved.get(), n, inRate, plan.outRate, &produced);
     if (code != quantapSRCResultFrames || produced <= 0) {
         if (convertNs != nullptr) {
-            *convertNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - convertStart;
+            *convertNs += quantap_now_ns() - convertStart;
         }
-        return;
+        return true;
     }
     int outBPS = std::max((int)plan.outBytesPerSample, 2);
     QuantapSRCHPTPDF dither;
@@ -147,15 +151,16 @@ void resampleNonMusic(
     path->srcPrevL = dither.prevL;
     path->srcPrevR = dither.prevR;
     if (convertNs != nullptr) {
-        *convertNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - convertStart;
+        *convertNs += quantap_now_ns() - convertStart;
     }
     int bpf = std::max((int)plan.packedBytesPerFrame, outBPS * 2);
-    const uint64_t writeStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    (void)ringWrite((LockFreePCMRingBuffer*)plan.egressRing, path->srcPacked.get(), produced * 2 * outBPS, bpf, plan.packedCeiling,
-                    plan.gen);
+    const uint64_t writeStart = quantap_now_ns();
+    const bool wrote = ringWrite((LockFreePCMRingBuffer*)plan.egressRing, path->srcPacked.get(),
+                                 produced * 2 * outBPS, bpf, plan.packedCeiling, plan.gen);
     if (writeNs != nullptr) {
-        *writeNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - writeStart;
+        *writeNs += quantap_now_ns() - writeStart;
     }
+    return wrote;
 }
 
 void considerWord(int32_t w, float* peak);
@@ -210,10 +215,8 @@ extern "C" void quantap_tap_path_update_mix_pack(
     if (path == nullptr) {
         return;
     }
-    QuantapTapPathPlan plan{};
-    if (!path->plan.tryRead(plan)) {
-        plan = path->plan.writerView();
-    }
+    std::lock_guard<std::mutex> lock(path->planGate);
+    QuantapTapPathPlan plan = path->plan.writerView();
     plan.mixRate = mixRate;
     if (outRate > 0) {
         plan.outRate = outRate;
@@ -224,5 +227,8 @@ extern "C" void quantap_tap_path_update_mix_pack(
     if (outChannels > 0) {
         plan.outChannels = outChannels;
     }
-    quantap_tap_path_set_plan(path, &plan);
+    if (outBits > 0 || outChannels > 0) {
+        plan.packedBytesPerFrame = std::max(plan.outBytesPerSample, 2) * std::max(plan.outChannels, 1);
+    }
+    setPlanLocked(path, plan);
 }

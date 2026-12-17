@@ -36,7 +36,7 @@ final class SessionVolumeController {
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var lastAppliedExternalVolumeSeq: UInt64 = 0
 
-    func restoreStartupSettings(defaults: UserDefaults = .standard) {
+    func restoreStartupSettings(defaults: UserDefaults = AppSettingsStore.defaults) {
         let stored = defaults.object(forKey: StreamSession.outputVolumeKey) as? Double
         let storedCap = defaults.object(forKey: StreamSession.outputVolumeSafetyPercentKey) as? Int
         outputVolumeSafetyPercent = HALDeviceVolume.clampSafetyPercent(storedCap ?? HALDeviceVolume.safetyPercent)
@@ -53,9 +53,10 @@ final class SessionVolumeController {
     func resetDevicePickState() {
         unknownDACHardwareEnabled = false
         userChoseHardware = false
+        unknownDACPrompt = nil
     }
 
-    func clearHardwareVolumeSupport() {
+    func resetHardwareVolumeCapabilities() {
         hardwareVolumeAvailable = false
         hardwareVolumeKind = .none
         hardwareVolumeRange = nil
@@ -63,8 +64,13 @@ final class SessionVolumeController {
         hardwareVolumeDecibels = nil
         hardwareExtras = .none
         volumeAttenuatorStages = 1
+    }
+
+    func clearHardwareVolumeSupport() {
+        resetHardwareVolumeCapabilities()
         userChoseHardware = false
         unknownDACHardwareEnabled = false
+        unknownDACPrompt = nil
         lastVolumeDeviceID = 0
         lastVolumeDeviceUID = ""
         lastWrittenPan = nil
@@ -97,13 +103,17 @@ final class SessionVolumeController {
         HALDeviceVolume.percent(fromScalar: outputVolume)
     }
 
+    private var effectiveOutputMuted: Bool {
+        outputMuted || HALDeviceVolume.chipMuted(scalar: outputVolume, muted: false)
+    }
+
     var dacVolumeDecibelText: String? {
-        guard !outputMuted else { return nil }
+        guard !effectiveOutputMuted else { return nil }
         return hardwareVolumeDecibels.map { String(format: "%+.1f dB", $0) }
     }
 
     var dacVolumeRow: String {
-        if outputMuted { return "Mute" }
+        if effectiveOutputMuted { return "Mute" }
         let pct = outputVolumePercent
         let dbText = dacVolumeDecibelText
         if usesHardwareVolume {
@@ -141,6 +151,8 @@ extension SessionVolumeController {
             session.devices.insertUID(uid, key: StreamSession.ignoredUnknownDACUSBWarningUIDsKey)
         }
         session.volume.unknownDACPrompt = nil
+        guard session.devices.selectedMonitorID == prompt.id,
+              session.volume.hardwareVolumeAvailable else { return }
         if UnknownDACUSBWarning.shouldQuietStart(uid: uid, quietStartUIDs: session.devices.uidList(StreamSession.unknownDACUSBQuietStartUIDsKey)) {
             snapUnknownDACUSBVolume()
             session.devices.insertUID(uid, key: StreamSession.unknownDACUSBQuietStartUIDsKey)
@@ -181,7 +193,7 @@ extension SessionVolumeController {
         if changed {
             session.volume.outputVolumeSafetyPercent = next
         }
-        if changed, persist, !session.isPreview { AppSettingsStore.shared.set(next, forKey: StreamSession.outputVolumeSafetyPercentKey) }
+        if changed, persist, !session.isPreview { AppSettingsStore.defaults.set(next, forKey: StreamSession.outputVolumeSafetyPercentKey) }
         if quantap_volume_above_safety_slop(session.volume.outputVolume, Int32(clamping: next)) != 0 {
             setOutputVolume(cap, snapToPercent: true, persist: persist)
             if changed { session.log(.stream, "Volume cap \(next)%") }
@@ -193,7 +205,7 @@ extension SessionVolumeController {
     func setUnitVolumeDACBumpEnabled(_ on: Bool) {
         guard session.volume.unitVolumeDACBumpEnabled != on else { return }
         session.volume.unitVolumeDACBumpEnabled = on
-        if !session.isPreview { AppSettingsStore.shared.set(on, forKey: StreamSession.unitVolumeDACBumpKey) }
+        if !session.isPreview { AppSettingsStore.defaults.set(on, forKey: StreamSession.unitVolumeDACBumpKey) }
         applyOutputVolume(allowClientRestart: false)
     }
 
@@ -265,7 +277,7 @@ extension SessionVolumeController {
     }
 
     func commitOutputBalance() {
-        if !session.isPreview { AppSettingsStore.shared.set(session.volume.outputBalance, forKey: StreamSession.outputBalanceKey) }
+        if !session.isPreview { AppSettingsStore.defaults.set(session.volume.outputBalance, forKey: StreamSession.outputBalanceKey) }
         applyOutputVolume()
     }
 

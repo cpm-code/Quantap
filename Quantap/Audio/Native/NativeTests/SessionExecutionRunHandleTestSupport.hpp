@@ -31,15 +31,6 @@ inline void resetOrchAndSourceToSinkSlots() {
     quantap_session_orch_reset();
 }
 
-inline int32_t gridHuntMixWriteOpIndex(const QuantapGridHuntMixExecutionPlan& plan) {
-    for (int32_t index = 0; index < plan.count; ++index) {
-        if (plan.ops[index] == quantapGridHuntMixOpWriteMixClock) {
-            return index;
-        }
-    }
-    return -1;
-}
-
 inline void expectHandleStepFinished(const HandleOwner& owner) {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_session_execution_run_handle_step(owner.handle), quantapSessionExecRunFinished);

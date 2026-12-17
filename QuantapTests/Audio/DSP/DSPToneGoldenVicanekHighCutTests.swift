@@ -50,14 +50,16 @@ extension DSPToneGoldenTests {
         #expect(matched != cookbook)
     }
 
-    @Test func analogMatchedPeakSixteenKilohertzAtNinetySixKilohertzIsCookbook() {
+    @Test func orfanidisPeakSixteenKilohertzAtNinetySixKilohertzKnownVector() {
         let cookbook = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .cookbook, sampleRate: 96_000)
         let matched = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .analogMatched, sampleRate: 96_000)
         assertSOS(cookbook, (1.2335136769697717, -0.76537474245965720, 0.29723580794954246, -0.76537474245965720, 0.53074948491931395))
-        assertSOS(matched, (cookbook.b0, cookbook.b1, cookbook.b2, cookbook.a1, cookbook.a2))
-        #expect(abs((matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - 1) <= 1e-12)
+        #expect(matched != cookbook)
+        assertSOS(matched, (1.3203944434883557, -0.85071636840829512, 0.24076594266082482, -0.74735844434704879, 0.45780246208793418))
+        #expect(abs((matched.magnitude(atHz: 16_000, sampleRate: 96_000)) - pow(10, 6.0 / 20)) <= 1e-12)
         let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 16_000 / 96_000, q: 1, gainLinear: pow(10, 6.0 / 20))
         #expect(abs(analog - 1.0937418432910113) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: StreamFormat.dvdRate, sampleRate: 96_000)) - analog) <= 1e-12)
     }
 
     @Test func sameNormalizedFrequencyFortyEightEqualsNinetySix() {
@@ -86,12 +88,12 @@ extension DSPToneGoldenTests {
 
     private static let impulseCases: [ImpulseCase] = [
         ImpulseCase(kind: .peak, hz: 1_000, gainDb: 6, q: 1, taps: [
-            1.0476300262002127, 0.089782182741688255, 0.078537413820210678, 0.066853523404018400,
-            0.054997984761337715, 0.043215982347102146, 0.031727814251976273, 0.020727023460346904,
+            1.0492490527555356, 0.089901485221538291, 0.078584606458519279, 0.066839282948702852,
+            0.054933134598206007, 0.04311118121925795, 0.031593288468861558, 0.020572344092569625,
         ]),
         ImpulseCase(kind: .peak, hz: 16_000, gainDb: 6, q: 1, taps: [
-            1.8378283936689059e+00, -1.8707094682694791e-01, -2.1330060980885635e-01, -8.8345298977086470e-02,
-            -1.2198167404275234e-01, -3.8805871475703441e-02, -7.1366190188000639e-02, -1.4605158460577567e-02,
+            1.4838790523800924, -0.45920391510643099, -0.11077653346575944, 0.13427022703547881,
+            -0.064470130793977898, 0.019015584302801442, -0.0019468008986913109, -0.0016289398433487806,
         ]),
         ImpulseCase(kind: .highCut, hz: 16_000, gainDb: 0, q: 1.2, taps: [
             1.0759173362038419e+00, 7.5125902608157491e-02, -2.2629099533000430e-01, 8.9291315140775471e-02,
@@ -121,7 +123,7 @@ extension DSPToneGoldenTests {
     }
 
     private static let trimGainCases: [TrimGainCase] = [
-        TrimGainCase(kind: .peak, hz: 1_000, gainDb: 6, q: 1, expectedFirstTap: 1.0476300262002127),
+        TrimGainCase(kind: .peak, hz: 1_000, gainDb: 6, q: 1, expectedFirstTap: 1.0492490527555356),
         TrimGainCase(kind: .highCut, hz: 16_000, gainDb: 0, q: 1.2, expectedFirstTap: 1.0759173362038419),
     ]
 
@@ -148,14 +150,14 @@ extension DSPToneGoldenTests {
             enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .analogMatched
         )
         let first = processImpulse(curve, frames: 4)
-        #expect(abs(first - (1.0759173362038419 * 1.8378283936689059)) <= 1e-12)
+        #expect(abs(first - (1.0759173362038419 * 1.4838790523800924)) <= 1e-12)
     }
 
     @Test func liveToneTapCookbookVersusAnalogMatchedSixteenKilohertzPeak() {
         let cook = liveToneTap0(DSPToneBand(enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .cookbook))
         let match = liveToneTap0(DSPToneBand(enabled: true, kind: .peak, frequency: 16_000, gainDb: 6, q: 1, topology: .analogMatched))
         #expect(abs(Double(cook) - 1.2107957542807388) <= 1e-5)
-        #expect(abs(Double(match) - 1.8378283936689059) <= 1e-5)
+        #expect(abs(Double(match) - 1.4838790523800924) <= 1e-5)
         #expect(abs(cook - match) > 1e-4)
     }
 
@@ -186,7 +188,7 @@ extension DSPToneGoldenTests {
             DSPToneBand(
                 enabled: true, kind: .peak, frequency: 16_000, gainDb: -6, q: 1, topology: .analogMatched
             )
-        )) - 0.53045873745276095) <= 1e-5)
+        )) - 0.67390937178878108) <= 1e-5)
         #expect(abs(Double(liveToneTap0(
             DSPToneBand(
                 enabled: true, kind: .lowCut, frequency: 16_000, gainDb: 0, q: 0.707, topology: .analogMatched

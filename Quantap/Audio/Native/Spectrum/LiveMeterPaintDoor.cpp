@@ -1,4 +1,5 @@
 #include "LiveMeterPaintDoor.h"
+#include "QuantapDbLin.hpp"
 #include "LiveMeterPresentDoor.h"
 #include "DSPToneEQ.h"
 #include "PaintTable.hpp"
@@ -34,7 +35,7 @@ double minOf(double a, double b) { return b < a ? b : a; }
 constexpr double kBallisticsMinDB = -60;
 
 double meterNorm(float level) {
-    const double db = level > 0.00001f ? 20 * std::log10(double(minOf(maxOf(level, 0), 1))) : -INFINITY;
+    const double db = level > 0.00001f ? quantap::linToDb(double(minOf(maxOf(level, 0), 1))) : -INFINITY;
     const double finite = std::isfinite(db) ? db : kBallisticsMinDB;
     return minOf(1, maxOf(0, (finite - kBallisticsMinDB) / -kBallisticsMinDB));
 }
@@ -155,7 +156,7 @@ double quantap_vu_gpu_db(float level) {
         return -INFINITY;
     }
     const float clamped = level > 1.0f ? 1.0f : level;
-    return 20.0 * std::log10(double(clamped));
+    return quantap::linToDb(double(clamped));
 }
 
 double quantap_vu_gpu_fraction(double db, double floor, double ceiling) {

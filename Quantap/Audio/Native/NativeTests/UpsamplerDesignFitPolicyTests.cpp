@@ -38,7 +38,7 @@ void testRemezTypeIDesignAndBounds() {
     std::vector<double> tiny(16, 0.0);
     QUANTAP_NATIVE_EXPECT(!quantap_dsp_design::remezTypeI(tiny.data(), 2, 0.45, 2));
     QUANTAP_NATIVE_EXPECT(!quantap_dsp_design::remezTypeI(tiny.data(), 16, 0.45, 2));
-    QUANTAP_NATIVE_EXPECT(quantap_dsp_design::remezTypeI(tiny.data(), 7, 0.0, 2) || true);
+    (void)quantap_dsp_design::remezTypeI(tiny.data(), 7, 0.0, 2);
     for (int i = 0; i < 7; ++i) {
         QUANTAP_NATIVE_EXPECT(std::isfinite(tiny[static_cast<size_t>(i)]));
     }
@@ -71,9 +71,31 @@ void testWeightedLeastSquaresDesignSymmetryAndDCGain() {
     }
 }
 
+void testWeightedLeastSquaresKaiserStopbandRejection() {
+    constexpr long kLength = 1024;
+    constexpr long kMult = 2;
+    std::vector<double> taps(static_cast<size_t>(kLength), 0.0);
+    quantap_dsp_design::weightedLeastSquares(taps.data(), kLength, kMult, 0.45);
+    // Evaluate stopband magnitude at w = 0.75 * pi (well past 0.45 * pi cutoff).
+    const double w = 0.75 * 3.14159265358979323846;
+    double re = 0.0;
+    double im = 0.0;
+    for (long i = 0; i < kLength; ++i) {
+        re += taps[static_cast<size_t>(i)] * std::cos(w * static_cast<double>(i));
+        im -= taps[static_cast<size_t>(i)] * std::sin(w * static_cast<double>(i));
+    }
+    const double mag = std::hypot(re, im) / static_cast<double>(kMult);
+    QUANTAP_NATIVE_EXPECT(mag < 1e-4); // < -80 dB stopband (was ~ -21 dB without window)
+    // R3-DSP-2: even tap count must preserve exact Type-II linear-phase symmetry.
+    for (long i = 0; i < kLength; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::fabs(taps[static_cast<size_t>(i)] - taps[static_cast<size_t>(kLength - 1 - i)]) < 1e-10);
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(UpsamplerDesignFitPolicyTests) {
     testRemezTypeIDesignAndBounds();
     testWeightedLeastSquaresDesignSymmetryAndDCGain();
+    testWeightedLeastSquaresKaiserStopbandRejection();
 }

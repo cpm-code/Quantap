@@ -32,6 +32,7 @@ void stopStep(Slot* slot);
 int32_t stepEntry(void* raw);
 void* halEnsureRing(void* existing);
 void halPublish(Slot* slot);
+void halWipeHTTPFeed();
 int32_t halEgressNewGeneration(Slot* slot, const char* why);
 void halCloseFeed(Slot* slot, const char* why, bool dspIngestOff);
 void halReopenEgress(Slot* slot);

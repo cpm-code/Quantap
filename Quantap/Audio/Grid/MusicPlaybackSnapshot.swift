@@ -102,6 +102,84 @@ struct MusicPlaybackSnapshot: Equatable, Sendable {
     }
 }
 
+extension MusicPlaybackSnapshot {
+    static func fromPlist(_ dict: [String: Any]) -> MusicPlaybackSnapshot {
+        func bool(_ key: String) -> Bool? {
+            switch dict[key] { case let v as Bool: v; case let v as NSNumber: v.boolValue; default: nil }
+        }
+        func int(_ key: String) -> Int? {
+            switch dict[key] { case let v as Int: v; case let v as NSNumber: v.intValue; default: nil }
+        }
+        func quality(_ key: String) -> MusicAudioQuality? {
+            guard let raw = int(key) else { return nil }
+            if raw == 30 { return .hiResLossless }
+            return MusicAudioQuality.knownCase(raw)
+        }
+        let lossless = bool("losslessEnabled")
+        return MusicPlaybackSnapshot(
+            losslessEnabled: lossless,
+            streamQuality: quality("preferredStreamPlaybackAudioQuality") ?? (lossless == true ? .highQuality : nil),
+            downloadQuality: quality("preferredDownloadAudioQuality"),
+            atmos: int("preferredDolbyAtmosPlaySetting").flatMap { MusicAtmosMode.knownCase($0) },
+            soundCheck: bool("optimizeSongVolume"),
+            eqEnabled: bool("eqEnabled"),
+            soundVolume: nil,
+            soundEnhancer: bool("soundEnhancerEnabled") ?? (dict.isEmpty ? nil : false),
+            transitions: bool("TransitionsEnabled") ?? bool("crossfadeEnabled") ?? bool("crossFadeEnabled")
+        )
+    }
+
+    func merging(volume: Int?, eqEnabled: Bool?) -> MusicPlaybackSnapshot {
+        var copy = self
+        if let volume { copy.soundVolume = volume }
+        if let eqEnabled { copy.eqEnabled = (copy.eqEnabled == true) || eqEnabled }
+        return copy
+    }
+
+    func preservingControls(from previous: MusicPlaybackSnapshot?) -> MusicPlaybackSnapshot {
+        guard let previous else { return self }
+        var copy = self
+        if copy.soundVolume == nil { copy.soundVolume = previous.soundVolume }
+        if copy.eqEnabled == nil { copy.eqEnabled = previous.eqEnabled }
+        return copy
+    }
+}
+
+enum MusicPlaybackSettings {
+    static let domain = "com.apple.Music"
+    private static let plistKeys: [String] = [
+        "losslessEnabled",
+        "preferredStreamPlaybackAudioQuality",
+        "preferredDownloadAudioQuality",
+        "preferredDolbyAtmosPlaySetting",
+        "optimizeSongVolume",
+        "eqEnabled",
+        "soundEnhancerEnabled",
+        "TransitionsEnabled",
+        "crossfadeEnabled",
+        "crossFadeEnabled",
+    ]
+
+    static func readPlist() -> [String: Any] {
+        CFPreferencesAppSynchronize(domain as CFString)
+        let keys = plistKeys as CFArray
+        var merged: [String: Any] = [:]
+        if let any = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] {
+            merged.merge(any) { _, new in new }
+        }
+        if let host = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any] {
+            merged.merge(host) { _, new in new }
+        }
+        return merged
+    }
+
+    static func snapshot(volume: Int? = nil, eqEnabled: Bool? = nil, previous: MusicPlaybackSnapshot? = nil) -> MusicPlaybackSnapshot {
+        MusicPlaybackSnapshot.fromPlist(readPlist())
+            .merging(volume: volume, eqEnabled: eqEnabled)
+            .preservingControls(from: previous)
+    }
+}
+
 enum MusicAutomationEvent: Equatable, Sendable, CaseIterable {
     case sessionStart
     case mixRateSwitch

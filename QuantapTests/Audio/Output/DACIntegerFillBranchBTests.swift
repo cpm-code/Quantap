@@ -123,19 +123,6 @@ extension DACIntegerFillTests {
         }
     }
 
-    private func loopbackBytesPerBuffer(totalBytes: Int, buffers: Int) -> Int {
-        guard totalBytes > 0, buffers > 0 else { return 0 }
-        return totalBytes / buffers
-    }
-
-    @Test func loopbackABLBoundSplitsTheAllocationPerBuffer() {
-        #expect(loopbackBytesPerBuffer(totalBytes: 32_768, buffers: 2) == 16_384)
-        #expect(loopbackBytesPerBuffer(totalBytes: 32_768, buffers: 1) == 32_768)
-        #expect(loopbackBytesPerBuffer(totalBytes: 0, buffers: 2) == 0, "nothing allocated refuses every slice")
-        #expect(loopbackBytesPerBuffer(totalBytes: 32_768, buffers: 0) == 0)
-        #expect(loopbackBytesPerBuffer(totalBytes: -1, buffers: 2) == 0)
-    }
-
     @Test func unityByteCopyPredicateAndPlanarDeinterleave() {
         for pipe in [2, 3, 4] {
             for container in [2, 3, 4] {

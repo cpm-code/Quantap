@@ -102,13 +102,19 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     out->huntSweeps = slot->huntSweeps;
     out->musicControlsSeq = slot->musicControlsSeq;
     out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
-    out->dspLive = slot->hal.dspRun != nullptr ? 1 : 0;
+    quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+        out->dspLive = slot->hal.dspRun != nullptr ? 1 : 0;
+        path = quantap::sourcesink::retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(
+            slot->hal.path);
+    }
     out->egressHz = quantap::sourcesink::halEgressRate(slot);
     out->multiplier = quantap::sourcesink::appliedMultiplier(slot);
     out->paintSlidingOnly = 0;
-    if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
+    if (path) {
         QuantapTapSlidingStatus status{};
-        quantap_tap_path_sliding_status(path, &status);
+        quantap_tap_path_sliding_status(path.get(), &status);
         out->sawOffUnitDyadic = status.sawOffUnitDyadic;
         out->offIoprocRun = (int32_t)status.offIoprocRun;
         out->ioprocBudget = (int32_t)status.ioprocBudget;
@@ -132,9 +138,20 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     }
     float tl = 0.f;
     float tr = 0.f;
-    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
-    if (path != nullptr) {
-        quantap_tap_path_take_ingress_peaks(path, &tl, &tr);
+    quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
+    quantap::sourcesink::RetainedRef<QuantapDSPRun, quantap_dsp_run_release> dspRun;
+    quantap::sourcesink::RetainedRef<QuantapDACDeadline, quantap_dac_deadline_release> deadline;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+        path = quantap::sourcesink::retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(
+            slot->hal.path);
+        dspRun = quantap::sourcesink::retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(
+            slot->hal.dspRun);
+        deadline = quantap::sourcesink::retainFrom<
+            QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(slot->hal.deadline);
+    }
+    if (path) {
+        quantap_tap_path_take_ingress_peaks(path.get(), &tl, &tr);
     }
     const float outL = quantap::sourcesink::sourceVUHeldPeak(
         tl, &slot->vuPeakL, &slot->vuEmptyL, quantap::sourcesink::kSourceVUEmptyHoldTicks);
@@ -152,9 +169,8 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     }
     float dl = 0.f;
     float dr = 0.f;
-    if (wantDSP != 0 && slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_take_peaks(
-            static_cast<QuantapDSPRun*>(slot->hal.dspRun), &dl, &dr);
+    if (wantDSP != 0 && dspRun) {
+        quantap_dsp_run_take_peaks(dspRun.get(), &dl, &dr);
     }
     if (dspL != nullptr) {
         *dspL = dl;
@@ -165,9 +181,9 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     const float tapPeak = std::max(std::max(tl, tr), std::max(outL, outR));
     quantap::sourcesink::halMaybeSilentSourceNudge(slot, tapPeak);
     quantap::sourcesink::halQueuePauseHoldReopen(slot);
-    if (slot->hal.deadline != nullptr) {
+    if (deadline) {
         QuantapDACStatus st{};
-        if (quantap_dac_deadline_status(static_cast<QuantapDACDeadline*>(slot->hal.deadline), &st) != 0) {
+        if (quantap_dac_deadline_status(deadline.get(), &st) != 0) {
             static std::mutex s_dacLogMu;
             std::lock_guard<std::mutex> logGuard(s_dacLogMu);
             static int s_lastWhy = -1;
@@ -180,7 +196,7 @@ int32_t quantap_source_to_sink_take_vu_peaks(
                 s_lastWhy = why;
                 s_lastUnder = under;
                 static uint64_t s_lastWhyNs = 0;
-                const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                const uint64_t now = quantap_now_ns();
                 const int shortRecover = (why == quantapDACStatusShort && under < 3 &&
                                           prevWhy == quantapDACStatusPlayed);
                 if (!shortRecover || now - s_lastWhyNs > 500000000ULL) {
@@ -205,7 +221,7 @@ int32_t quantap_source_to_sink_take_vu_peaks(
             static uint64_t s_lastHealthNs = 0;
             if (slot->playing != 0 && st.callbacks != s_lastDACCallbacks && st.callbacks % 50 == 0 &&
                 quantap_rt_log_allows(quantapLogAmountGeneral) != 0) {
-                const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                const uint64_t now = quantap_now_ns();
                 double rdPerS = -1.0;
                 double halPerS = -1.0;
                 if (s_lastDACCallbacks >= 0 && now > s_lastHealthNs) {

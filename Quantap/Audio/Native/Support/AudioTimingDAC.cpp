@@ -3,6 +3,7 @@
 #include "HALPropertyDoor.h"
 #include "LivePipelineDoor.h"
 #include "QuantapRTLog.h"
+#include "QuiescedGlobal.hpp"
 #include "TapPathHandoff.h"
 
 #include <CoreAudio/AudioHardware.h>
@@ -42,12 +43,14 @@ std::atomic<uint64_t> gTapOverloads{0};
 std::atomic<uint64_t> gDACOverloads{0};
 std::atomic<uint64_t> gRenderUnderruns{0};
 std::atomic<uint64_t> gAbnormalStops{0};
-std::atomic<const QuantapTapHandoff*> gBoundHandoff{nullptr};
+quantap::support::QuiescedGlobal<const QuantapTapHandoff> gBoundHandoff;
 std::atomic<uint64_t> gTapDropsBaseline{0};
 
 uint64_t currentTapDrops(void) {
-    const QuantapTapHandoff* h = gBoundHandoff.load(std::memory_order_acquire);
-    const uint64_t raw = quantap_tap_handoff_dropped(h);
+    uint64_t raw = 0;
+    gBoundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
+        raw = quantap_tap_handoff_dropped(h);
+    });
     const uint64_t base = gTapDropsBaseline.load(std::memory_order_relaxed);
     return raw >= base ? raw - base : raw;
 }
@@ -141,13 +144,13 @@ void quantap_timing_reset_side(void) {
     gDACOverloads.store(0, std::memory_order_relaxed);
     gRenderUnderruns.store(0, std::memory_order_relaxed);
     gAbnormalStops.store(0, std::memory_order_relaxed);
-    gBoundHandoff.store(nullptr, std::memory_order_release);
+    gBoundHandoff.clearAndWait();
     gTapDropsBaseline.store(0, std::memory_order_relaxed);
 }
 
 void quantap_timing_bind_handoff(const QuantapTapHandoff* handoff) {
     gTapDropsBaseline.store(0, std::memory_order_relaxed);
-    gBoundHandoff.store(handoff, std::memory_order_release);
+    gBoundHandoff.replaceAndWait(handoff);
 }
 
 void quantap_timing_reset_health_peaks(void) {
@@ -155,8 +158,11 @@ void quantap_timing_reset_health_peaks(void) {
     gDACOverloads.store(0, std::memory_order_relaxed);
     gRenderUnderruns.store(0, std::memory_order_relaxed);
     gAbnormalStops.store(0, std::memory_order_relaxed);
-    const QuantapTapHandoff* h = gBoundHandoff.load(std::memory_order_acquire);
-    gTapDropsBaseline.store(quantap_tap_handoff_dropped(h), std::memory_order_relaxed);
+    uint64_t dropped = 0;
+    gBoundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
+        dropped = quantap_tap_handoff_dropped(h);
+    });
+    gTapDropsBaseline.store(dropped, std::memory_order_relaxed);
 }
 
 void quantap_timing_set_dsp_graph(const QuantapDSPLiveGraph* graph) {

@@ -15,17 +15,25 @@ struct DSPToneGoldenTests {
         #expect(abs((sos.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
     }
 
-    @Test func analogMatchedPeakOneKilohertzDegeneratesToCookbook() {
+    @Test func orfanidisPeakOneKilohertzKnownVector() {
         let cookbook = sos(.peak, hz: 1_000, gainDb: 6, q: 1, .cookbook)
         let matched = sos(.peak, hz: 1_000, gainDb: 6, q: 1, .analogMatched)
-        assertSOS(matched, (cookbook.b0, cookbook.b1, cookbook.b2, cookbook.a1, cookbook.a2))
+        #expect(matched != cookbook)
+        assertSOS(matched, (1.0492490527555356, -1.8875993530670583, 0.85763234209041517, -1.8846820333983512, 0.90396407517724342))
+        #expect(abs((matched.magnitude(atHz: 1_000, sampleRate: fs)) - pow(10, 6.0 / 20)) <= 1e-12)
+        let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 1_000 / fs, q: 1, gainLinear: pow(10, 6.0 / 20))
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) <= 1e-12)
     }
 
-    @Test func analogMatchedPeakOneKilohertzCutDegeneratesToCookbook() {
+    @Test func orfanidisPeakOneKilohertzCutKnownVector() {
         let cookbook = sos(.peak, hz: 1_000, gainDb: -6, q: 1, .cookbook)
         let matched = sos(.peak, hz: 1_000, gainDb: -6, q: 1, .analogMatched)
         assertSOS(cookbook, (0.95453545143893181, -1.7992909761222717, 0.86317351021544697, -1.7992909761222717, 0.81770896165437890))
-        assertSOS(matched, (cookbook.b0, cookbook.b1, cookbook.b2, cookbook.a1, cookbook.a2))
+        #expect(matched != cookbook)
+        assertSOS(matched, (0.95306257115391479, -1.7962199045582203, 0.86153432571919419, -1.7990002927425561, 0.81737728505744456))
+        #expect(abs((matched.magnitude(atHz: 1_000, sampleRate: fs)) - pow(10, -6.0 / 20)) <= 1e-12)
+        let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 1_000 / fs, q: 1, gainLinear: pow(10, -6.0 / 20))
+        #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) <= 1e-12)
         #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
     }
 
@@ -33,13 +41,13 @@ struct DSPToneGoldenTests {
         let cookbook = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .cookbook)
         let matched = sos(.peak, hz: 16_000, gainDb: 6, q: 1, .analogMatched)
         assertSOS(cookbook, (1.2107957542807388, 1.0261373016932014, 0.36560586143334495, 1.0261373016932014, 0.57640161571408388))
-        assertSOS(matched, (1.8378283936689059, 0.065104128019600860, -1.3944271517989797, 0.13721361347733069, -0.62870824358780353))
+        assertSOS(matched, (1.4838790523800924, 0.43356452183367888, -0.16853919100757372, 0.60164501649116153, 0.14725936671503614))
         #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
         #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - 1.6161146406377196) <= 1e-12)
         let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 16_000 / fs, q: 1, gainLinear: pow(10, 6.0 / 20))
         #expect(abs(analog - 1.6161146406377196) <= 1e-12)
         #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) <= 1e-12)
-        #expect(abs((matched.magnitude(atHz: 16_000, sampleRate: fs)) - pow(10, 6.0 / 20)) <= 0.02)
+        #expect(abs((matched.magnitude(atHz: 16_000, sampleRate: fs)) - pow(10, 6.0 / 20)) <= 1e-12)
     }
 
     @Test func orfanidisPeakSixteenKilohertzCutKnownVector() {
@@ -48,14 +56,15 @@ struct DSPToneGoldenTests {
         assertSOS(cookbook, (0.82590312731484605, 0.84749000652283268, 0.47605189700759204, 0.84749000652283268, 0.30195502432243793))
         assertSOS(
             matched,
-            (0.53045873745276095, 0.022671815674111532, -0.37604900137088682,
-             -0.017911015071083034, -0.80500743317293133)
+            (0.67390937178878108, 0.40545421510340957, 0.099239467312943794,
+             0.29218319453883784, -0.11358014033370341)
         )
         #expect(abs((cookbook.magnitude(atHz: fs / 2, sampleRate: fs)) - 1) <= 1e-12)
         #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - 0.61876798517548193) <= 1e-12)
         let analog = DSPToneSOS.analogPeakMag(omega: .pi, omega0: 2 * .pi * 16_000 / fs, q: 1, gainLinear: pow(10, -6.0 / 20))
         #expect(abs(analog - 0.61876798517548193) <= 1e-12)
         #expect(abs((matched.magnitude(atHz: fs / 2, sampleRate: fs)) - analog) <= 1e-12)
+        #expect(abs((matched.magnitude(atHz: 16_000, sampleRate: fs)) - pow(10, -6.0 / 20)) <= 1e-12)
         #expect(matched != cookbook)
     }
 

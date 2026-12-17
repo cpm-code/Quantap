@@ -23,6 +23,11 @@ final class TrackInsightModel {
         teardownBag.cancelTask(forKey: "note")
         inFlightInsightQuery = nil
         inFlightNoteQuery = nil
+        if case .loading = phase { phase = .idle }
+        if noteState.phase == .loading {
+            noteState = TrackNoteState()
+            note = .idle
+        }
     }
 
     func follow(session: StreamSession) {
@@ -60,7 +65,6 @@ final class TrackInsightModel {
         let noteAvail = noteAvailabilityOverride ?? (OnDeviceNoteModel.availability() == .available)
         followNote(query: query, available: noteAvail)
         guard next.fetch, let query, inFlightInsightQuery != query else { return }
-        teardownBag.cancelTask(forKey: "insight")
         inFlightInsightQuery = query
         let country = Locale.current.region?.identifier ?? "US"
         let customFetch = httpFetch
@@ -84,7 +88,7 @@ final class TrackInsightModel {
                 phase = applied
             }
         }
-        teardownBag.storeTask(spawned, forKey: "insight")
+        teardownBag.replaceTask(spawned, forKey: "insight")
     }
 
     private func followNote(query: MusicInsightQuery.Request?, available: Bool) {
@@ -101,7 +105,6 @@ final class TrackInsightModel {
         }
         lastNoteAvailable = available
         let file = OnDeviceNoteClient.notesFileURL()
-        teardownBag.cancelTask(forKey: "note")
         inFlightNoteQuery = query
         let spawned = Task { [weak self] in
             let cache = await TrackNoteFile.readOffCaller(file)
@@ -135,7 +138,7 @@ final class TrackInsightModel {
                 note = applied.phase
             }
         }
-        teardownBag.storeTask(spawned, forKey: "note")
+        teardownBag.replaceTask(spawned, forKey: "note")
     }
 }
 

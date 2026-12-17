@@ -40,7 +40,7 @@ void testFanoutEmptyPollAndFillCeiling() {
         QUANTAP_NATIVE_EXPECT(softLo == -60.0f);
         QUANTAP_NATIVE_EXPECT(softHi == 0.0f);
         QUANTAP_NATIVE_EXPECT(tol == 1.5f);
-        QUANTAP_NATIVE_EXPECT(chip == 0.005);
+        QUANTAP_NATIVE_EXPECT(chip == 0.0001);
         QUANTAP_NATIVE_EXPECT(quantap_volume_default_percent() == 25);
     }
     QUANTAP_NATIVE_EXPECT(quantap_fanout_empty_poll_floor_seconds() == 0.002);

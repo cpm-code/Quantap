@@ -13,6 +13,7 @@
 #include "TapSlidingGrid.h"
 #include "TapGridBins.h"
 #include "MixPlaybackDoor.h"
+#include "UnfairLock.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -148,6 +149,7 @@ struct QuantapGridHunt {
     std::atomic<uint32_t> droppedCmds{0};
     std::atomic<int> leased{0};
     Seqlock<HuntCmd> overflow[9];
+    quantap::support::UnfairLock overflowLock;
     std::atomic<uint32_t> overflowMask{0};
     int armed = 0;
     int state = quantapGridHuntStateIdle;

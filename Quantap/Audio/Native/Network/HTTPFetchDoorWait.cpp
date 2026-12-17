@@ -252,8 +252,10 @@ void enqueueFetchCallback(
     }
     char rewritten[4096];
     NSURL* rewrittenURL = nil;
-    if (quantap_http_fetch_redirect_url(fromC, toC, rewritten, (int32_t)sizeof(rewritten)) != 0)
-        rewrittenURL = [NSURL URLWithString:@(rewritten)];
+    if (quantap_http_fetch_redirect_url(fromC, toC, rewritten, (int32_t)sizeof(rewritten)) != 0) {
+        NSString* rewrittenStr = [NSString stringWithUTF8String:rewritten];
+        rewrittenURL = rewrittenStr != nil ? [NSURL URLWithString:rewrittenStr] : nil;
+    }
     if (rewrittenURL == nil) {
         completionHandler(nil);
         return;
@@ -342,9 +344,15 @@ int effectivePort(NSURL* url) {
     if ([scheme isEqualToString:@"https"]) return 443;
     return -1;
 }
+NSString* safeUTF8(const char* s) {
+    return s != nullptr ? [NSString stringWithUTF8String:s] : nil;
+}
+
 int hostsDiffer(const char* fromURL, const char* toURL) {
-    NSURL* from = fromURL ? [NSURL URLWithString:@(fromURL)] : nil;
-    NSURL* to = toURL ? [NSURL URLWithString:@(toURL)] : nil;
+    NSString* fromStr = safeUTF8(fromURL);
+    NSString* toStr = safeUTF8(toURL);
+    NSURL* from = fromStr != nil ? [NSURL URLWithString:fromStr] : nil;
+    NSURL* to = toStr != nil ? [NSURL URLWithString:toStr] : nil;
     NSString* s1 = from.scheme.lowercaseString;
     NSString* s2 = to.scheme.lowercaseString;
     NSString* a = from.host.lowercaseString;
@@ -392,7 +400,8 @@ int64_t startFetch(
 }
 
 NSURL* parseURLOrReject(const char* url_cstr, dispatch_queue_t queue, QuantapHTTPFetchCallback cb, void* ctx) {
-    NSURL* url = url_cstr != nullptr ? [NSURL URLWithString:[NSString stringWithUTF8String:url_cstr]] : nil;
+    NSString* urlStr = safeUTF8(url_cstr);
+    NSURL* url = urlStr != nil ? [NSURL URLWithString:urlStr] : nil;
     if (url == nil) reject(queue, cb, ctx, EINVAL);
     return url;
 }
@@ -417,14 +426,17 @@ extern "C" int quantap_http_fetch_get_header_value(
     const char* headers, const char* name, char* out, int32_t cap) {
     if (out == nullptr || cap <= 1 || name == nullptr) return 0;
     out[0] = '\0';
+    NSString* headerName = safeUTF8(name);
+    if (headerName == nil) return 0;
     NSMutableURLRequest* request = makeGETRequest([NSURL URLWithString:@"https://example.test/"], headers);
-    return copyCString([request valueForHTTPHeaderField:@(name)].UTF8String, out, cap);
+    return copyCString([request valueForHTTPHeaderField:headerName].UTF8String, out, cap);
 }
 extern "C" int quantap_http_fetch_redirect_keeps_header(
     const char* from_url, const char* to_url, const char* name) {
     if (name == nullptr) return 0;
     if (hostsDiffer(from_url, to_url) == 0) return 1;
-    NSString* header = @(name);
+    NSString* header = safeUTF8(name);
+    if (header == nil) return 0;
     if ([header caseInsensitiveCompare:@"Authorization"] == NSOrderedSame) return 0;
     if ([header caseInsensitiveCompare:@"Cookie"] == NSOrderedSame) return 0;
     if ([header caseInsensitiveCompare:@"Proxy-Authorization"] == NSOrderedSame) return 0;
@@ -434,8 +446,10 @@ extern "C" int quantap_http_fetch_redirect_url(
     const char* from_url, const char* to_url, char* out, int32_t cap) {
     if (out == nullptr || cap <= 1 || to_url == nullptr) return 0;
     out[0] = '\0';
+    NSString* toStr = safeUTF8(to_url);
+    if (toStr == nil) return 0;
     if (hostsDiffer(from_url, to_url) == 0) return copyCString(to_url, out, cap);
-    NSURLComponents* parts = [NSURLComponents componentsWithString:@(to_url)];
+    NSURLComponents* parts = [NSURLComponents componentsWithString:toStr];
     if (parts == nil) return 0;
     NSMutableArray<NSURLQueryItem*>* kept = [NSMutableArray array];
     for (NSURLQueryItem* item in parts.queryItems) {

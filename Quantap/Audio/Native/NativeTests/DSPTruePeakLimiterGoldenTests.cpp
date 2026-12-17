@@ -303,4 +303,39 @@ QUANTAP_NATIVE_BELT_VOID(DSPTruePeakLimiterGoldenTests) {
     testTopRatesHoldTheTruePeakCeiling();
     testOverlappedCascadeMatchesTheSerialCascade();
     testSerialAndOverlappedCascadesMatchCapturedGoldens();
+    // AQ-4: Rate change clears stale delay samples so silence produces 0.0.
+    {
+        TruePeakLimiter lim;
+        lim.prepare(44100.0, 64, 1);
+        lim.setCeilingDb(-1.0);
+        lim.setEnabled(true);
+        std::vector<double> l(64, 0.8), r(64, -0.8);
+        lim.processPlanar(l.data(), r.data(), 64);
+        lim.setRate(96000.0, 1);
+        std::fill(l.begin(), l.end(), 0.0);
+        std::fill(r.begin(), r.end(), 0.0);
+        lim.processPlanar(l.data(), r.data(), 64);
+        for (int i = 0; i < 64; ++i) {
+            QUANTAP_NATIVE_EXPECT_DBL(l[static_cast<size_t>(i)], 0.0);
+            QUANTAP_NATIVE_EXPECT_DBL(r[static_cast<size_t>(i)], 0.0);
+        }
+    }
+    // R1-DSP-4b: Re-enabling limiter at same rate clears stale delay lines.
+    {
+        TruePeakLimiter lim;
+        lim.prepare(44100.0, 64, 1);
+        lim.setCeilingDb(-1.0);
+        lim.setEnabled(true);
+        std::vector<double> l(64, 0.7), r(64, -0.7);
+        lim.processPlanar(l.data(), r.data(), 64);
+        lim.setEnabled(false);
+        lim.setEnabled(true);
+        std::fill(l.begin(), l.end(), 0.0);
+        std::fill(r.begin(), r.end(), 0.0);
+        lim.processPlanar(l.data(), r.data(), 64);
+        for (int i = 0; i < 64; ++i) {
+            QUANTAP_NATIVE_EXPECT_DBL(l[static_cast<size_t>(i)], 0.0);
+            QUANTAP_NATIVE_EXPECT_DBL(r[static_cast<size_t>(i)], 0.0);
+        }
+    }
 }

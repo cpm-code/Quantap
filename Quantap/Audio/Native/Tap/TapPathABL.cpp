@@ -43,15 +43,18 @@ int tapABLIsFloat(
     if (planIsFloat != 0) return 1;
     if (containerBytes > 0 && containerBytes < 4) return planIsFloat;
     if (abl == nullptr || frames <= 0 || abl->mBuffers[0].mData == nullptr) return planIsFloat;
-    // Mixdown can deliver float32 under a stale int plan; int bits cast as float are non-finite or >4.
+    // Mixdown can deliver float32 under a stale int plan; int bits cast as float
+    // typically produce subnormals (<1e-12) or non-finite/>4 values.
     const float* p = (const float*)abl->mBuffers[0].mData;
     const int stride = planar != 0 ? 1 : std::max(channels, 1);
-    const int n = frames < 32 ? frames : 32;
+    const int step = std::max(1, frames / 64);
     int material = 0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < frames; i += step) {
         const float x = p[(ptrdiff_t)i * (ptrdiff_t)stride];
-        if (!std::isfinite(x) || std::fabs(x) > 4.f) return planIsFloat;
-        if (std::fabs(x) >= 1e-6f) material = 1;
+        const float ax = std::fabs(x);
+        if (!std::isfinite(x) || ax > 4.f) return planIsFloat;
+        if (ax > 0.f && ax < 1e-12f) return planIsFloat;
+        if (ax >= 1e-6f) material = 1;
     }
     return material != 0 ? 1 : planIsFloat;
 }

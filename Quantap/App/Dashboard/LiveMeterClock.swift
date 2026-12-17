@@ -227,6 +227,7 @@ private enum LiveTickClock {
     private static let views = NSHashTable<LiveTickTextNSView>.weakObjects()
     private static var timer: Timer?
     private static var observersInstalled = false
+    static var screensAsleep = false
 
     static func add(_ view: LiveTickTextNSView) {
         views.add(view)
@@ -237,6 +238,9 @@ private enum LiveTickClock {
                 nc.addObserver(driver, selector: #selector(LiveTickClockDriver.onVisibility), name: name, object: nil)
             }
             nc.addObserver(driver, selector: #selector(LiveTickClockDriver.onTick), name: LiveScroll.didChange, object: nil)
+            let wsnc = NSWorkspace.shared.notificationCenter
+            wsnc.addObserver(driver, selector: #selector(LiveTickClockDriver.onScreensSleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
+            wsnc.addObserver(driver, selector: #selector(LiveTickClockDriver.onScreensWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         }
         updateRunning()
         view.paint()
@@ -248,11 +252,13 @@ private enum LiveTickClock {
         timer?.invalidate()
         timer = nil
         NotificationCenter.default.removeObserver(driver)
+        NSWorkspace.shared.notificationCenter.removeObserver(driver)
+        screensAsleep = false
         observersInstalled = false
     }
 
     static func updateRunning() {
-        let visible = !NSApp.isHidden && views.allObjects.contains { DashboardWindowVisibility.isOnScreen($0.window) }
+        let visible = !NSApp.isHidden && !screensAsleep && views.allObjects.contains { DashboardWindowVisibility.isOnScreen($0.window) }
         if visible, timer == nil {
             let next = Timer(timeInterval: 0.5, target: driver, selector: #selector(LiveTickClockDriver.onTick), userInfo: nil, repeats: true)
             RunLoop.main.add(next, forMode: .default)
@@ -265,7 +271,7 @@ private enum LiveTickClock {
     }
 
     static func tickAll() {
-        guard LiveScroll.allowsPaint, !NSApp.isHidden else { return }
+        guard LiveScroll.allowsPaint, !NSApp.isHidden, !screensAsleep else { return }
         for view in views.allObjects where DashboardWindowVisibility.isOnScreen(view.window) {
             view.paint()
         }
@@ -280,5 +286,19 @@ private final class LiveTickClockDriver: NSObject {
 
     @objc func onVisibility(_ sender: Any?) {
         MainActor.assumeIsolated { LiveTickClock.updateRunning() }
+    }
+
+    @objc func onScreensSleep(_ sender: Any?) {
+        MainActor.assumeIsolated {
+            LiveTickClock.screensAsleep = true
+            LiveTickClock.updateRunning()
+        }
+    }
+
+    @objc func onScreensWake(_ sender: Any?) {
+        MainActor.assumeIsolated {
+            LiveTickClock.screensAsleep = false
+            LiveTickClock.updateRunning()
+        }
     }
 }

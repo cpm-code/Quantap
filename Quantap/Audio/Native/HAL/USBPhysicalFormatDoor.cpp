@@ -59,15 +59,26 @@ int quantap_usb_covers_rate(const QuantapRangedPhysicalFormat* desc, double rate
 int quantap_usb_rank_format(
     const QuantapRangedPhysicalFormat* desc, double rate, int wantWidth) {
     if (desc == nullptr) return 0;
+    const uint32_t flags = desc->format.formatFlags;
+    const int isFloat = isFloatFlags(flags);
     const int score = quantap_usb_physical_format_score(
         static_cast<int>(desc->format.bitsPerChannel),
-        isFloatFlags(desc->format.formatFlags),
+        isFloat,
         wantWidth);
     const int exact =
         (pcmRateLive(desc->format.sampleRate) && quantap_hal_rate_matches(desc->format.sampleRate, rate) != 0)
             ? 1
             : 0;
-    return score * 10 + exact;
+    int rank = score * 10 + exact;
+    if ((flags & kAudioFormatFlagIsBigEndian) != 0) rank -= 1000;
+    if (!isFloat && (flags & kAudioFormatFlagIsSignedInteger) == 0) rank -= 500;
+    const uint32_t ch = desc->format.channelsPerFrame;
+    if (ch == 1) {
+        rank -= 500;
+    } else if (ch > 2) {
+        rank -= 2;
+    }
+    return rank;
 }
 
 int quantap_usb_choose_physical_format(

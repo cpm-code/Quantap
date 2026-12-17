@@ -153,7 +153,7 @@ enum GridHuntOrder {
         return order.map(\.hz)
     }
 
-    static func load(from defaults: UserDefaults = .standard) -> (
+    static func load(from defaults: UserDefaults = AppSettingsStore.defaults) -> (
         preset: GridHuntOrderPreset,
         custom: [GridHuntRate],
         rates: [Double]
@@ -192,7 +192,7 @@ enum GridHuntOrder {
     }
 
     @discardableResult
-    static func applyFromStore(defaults: UserDefaults = .standard) -> Bool {
+    static func applyFromStore(defaults: UserDefaults = AppSettingsStore.defaults) -> Bool {
         let loaded = load(from: defaults)
         return apply(preset: loaded.preset, custom: loaded.custom)
     }

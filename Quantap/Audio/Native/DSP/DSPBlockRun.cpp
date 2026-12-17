@@ -207,7 +207,7 @@ void* runMain(void* arg) {
         run->ingressStarveNotedNs = 0;
         uint64_t e2eOrigin = 0;
         const int64_t e2eFrame = quantap_timing_e2e_take(ingressRing, got, 8, &e2eOrigin);
-        uint64_t t0 = monoNs();
+        uint64_t t0 = quantap_now_ns();
         QuantapDSPNanos nanos{};
         float pL = 0, pR = 0;
         const int toneABBypass = run->toneAB.load(std::memory_order_acquire);
@@ -240,6 +240,7 @@ void* runMain(void* arg) {
         const double* effBL = nullptr;
         const double* effBR = nullptr;
         int padAOut = 0;
+        double postGainB = 1.0;
         // Keep compareBusy held across meter/chrome reads of cmp (including early reset continue).
         struct CompareBusyGuard {
             QuantapDSPRun* run;
@@ -279,6 +280,11 @@ void* runMain(void* arg) {
                 quantap_dsp_block_set_crossfeed(cmp, cmpXfeed >= 0 ? cmpXfeed : run->crossfeed.load(std::memory_order_acquire));
                 quantap_dsp_block_set_loudness(cmp, run->loudness.load(std::memory_order_acquire));
                 quantap_dsp_block_set_dither(cmp, run->dither.load(std::memory_order_acquire));
+                const double rawGainB = run->compareGainB.load(std::memory_order_acquire);
+                // Positive A/B trim runs pre-limiter so cmp's True-Peak Limiter prevents clipping.
+                cmp->preLimiterGain = rawGainB > 1.0 ? rawGainB : 1.0;
+                postGainB = rawGainB > 1.0 ? 1.0 : rawGainB;
+                const double gainB = postGainB;
                 float cL = 0, cR = 0;
                 quantap_dsp_block_process_words(
                     cmp, words, nullptr, nullptr,
@@ -304,7 +310,6 @@ void* runMain(void* arg) {
                     effBR = scratch.bR;
                 }
                 run->compareFrames += (uint64_t)cmp->blockFrames;
-                const double gainB = run->compareGainB.load(std::memory_order_acquire);
                 if (quantap_dsp_run_compare_chrome_due(
                         run->compareChromeOn.load(std::memory_order_acquire),
                         (chromeMask & (uint32_t)quantapDSPChromeMaskCompare) != 0 ? 1 : 0) != 0) {
@@ -354,7 +359,8 @@ void* runMain(void* arg) {
             wantHold = quantap_may_pack_diagnostic_hold(
                 hearingHold, leavingHold, compareActive, 0, run->holdMeterBlock);
         }
-        const double gainB = run->compareGainB.load(std::memory_order_acquire);
+        const double rawGainB = run->compareGainB.load(std::memory_order_acquire);
+        const double holdGainB = rawGainB;
         const bool wantDryTone = (run->holdDry.load(std::memory_order_acquire) != 0) || !toneShapesRT(b, toneABBypass);
         const bool loudnessActive = quantap_loudness_wanted(&b->loudness) != 0;
         const int cmpXf = run->compareCrossfeed.load(std::memory_order_acquire);
@@ -363,7 +369,7 @@ void* runMain(void* arg) {
                                      : (quantap_crossfeed_code_preset(b->xfeed.requested.load(std::memory_order_acquire)) != 0 ||
                                         quantap_crossfeed_is_active(&b->xfeed) != 0);
         const bool canUseDryWords = (dryDue != 0) && wantDryTone && !loudnessActive && !xfeedActive;
-        const bool useHoldDry = canUseDryWords && (gainB == 1.0);
+        const bool useHoldDry = canUseDryWords && (holdGainB == 1.0);
         const float* const holdSrc = canUseDryWords ? dryHold : holdFloat;
         if (wantHold) {
             float hL = 0, hR = 0;
@@ -371,18 +377,42 @@ void* runMain(void* arg) {
             if (useHoldDry) {
                 quantap_dsp_pack_hold_words(dryWords, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
             } else if (canUseDryWords) {
+                double effHoldGain = holdGainB;
+                if (effHoldGain > 1.0) {
+                    int32_t maxSample = 0;
+                    for (int i = 0; i < b->blockFrames * 2; ++i) {
+                        const int32_t v = dryWords[i];
+                        const int32_t mag = v == INT32_MIN ? INT32_MAX : (v < 0 ? -v : v);
+                        if (mag > maxSample) maxSample = mag;
+                    }
+                    const double peakNorm = static_cast<double>(maxSample) / static_cast<double>(INT32_MAX);
+                    if (peakNorm * effHoldGain > 1.0) {
+                        effHoldGain = 1.0 / peakNorm;
+                    }
+                }
                 for (int i = 0; i < b->blockFrames * 2; ++i) {
                     const double scaled = std::clamp(
-                        static_cast<double>(dryWords[i]) * gainB,
+                        static_cast<double>(dryWords[i]) * effHoldGain,
                         static_cast<double>(INT32_MIN),
                         static_cast<double>(INT32_MAX));
                     dryWords[i] = static_cast<int32_t>(std::llrint(scaled));
-                    dryHold[i] = static_cast<float>(static_cast<double>(dryHold[i]) * gainB);
+                    dryHold[i] = static_cast<float>(static_cast<double>(dryHold[i]) * effHoldGain);
                 }
                 quantap_dsp_pack_hold_words(dryWords, b->blockFrames, b->multiplier, holdBits, holdPacked, &hL, &hR);
             } else {
-                if (gainB != 1.0) {
-                    const float g = static_cast<float>(gainB);
+                if (holdGainB != 1.0) {
+                    double effHoldGain = holdGainB;
+                    if (effHoldGain > 1.0) {
+                        float maxFloat = 0.f;
+                        for (int i = 0; i < b->blockFrames * 2; ++i) {
+                            const float a = std::fabs(holdFloat[i]);
+                            if (a > maxFloat) maxFloat = a;
+                        }
+                        if (static_cast<double>(maxFloat) * effHoldGain > 1.0) {
+                            effHoldGain = 1.0 / static_cast<double>(maxFloat);
+                        }
+                    }
+                    const float g = static_cast<float>(effHoldGain);
                     for (int i = 0; i < b->blockFrames * 2; ++i) {
                         holdFloat[i] *= g;
                     }
@@ -404,7 +434,7 @@ void* runMain(void* arg) {
         const double* meterR = effAR != nullptr ? effAR : b->outR.data();
         if (cmp != nullptr && effAL != nullptr && effAR != nullptr && effBL != nullptr && effBR != nullptr &&
             want != quantapDSPLaneHold && run->lane != quantapDSPLaneHold) {
-            const double gainB = run->compareGainB.load(std::memory_order_acquire);
+            const double gainB = postGainB;
             const int from = run->lane;
             const int primed = run->lanePrimed;
             run->lane = want;
@@ -531,7 +561,7 @@ void* runMain(void* arg) {
         notePeak(run->peakR, pR);
         run->peakNoted.store(1, std::memory_order_release);
         run->tapFrames.fetch_add((uint64_t)b->blockFrames, std::memory_order_relaxed);
-        const uint64_t totalNs = monoNs() - t0;
+        const uint64_t totalNs = quantap_now_ns() - t0;
         dspRunNoteTimingRT(run, b, &nanos, totalNs, inFrames);
         dspRunPublishBlockChromeRT(
             run, b, effAL, effAR, nanos, pL, pR, tone, holdFloat, dryDue ? dryHold : nullptr, packed,

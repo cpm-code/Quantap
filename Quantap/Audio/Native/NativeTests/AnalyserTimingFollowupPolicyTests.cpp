@@ -527,6 +527,7 @@ void testDSPOutputPickerPolicy() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_picker_choices(16, picker, 3), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_live_emit_bits(1, 32), 24);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_live_emit_bits(0, 32), 32);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_live_emit_bits(0, 16), 16);
 }
 
 void testPackedDepthAndHopCode() {

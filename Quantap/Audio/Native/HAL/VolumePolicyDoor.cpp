@@ -26,12 +26,14 @@ void quantap_volume_chrome_defaults(
     if (softwareDecibelLo) *softwareDecibelLo = -60.0f;
     if (softwareDecibelHi) *softwareDecibelHi = 0.0f;
     if (releasePCMToleranceDb) *releasePCMToleranceDb = 1.5f;
-    if (chipMuteThreshold) *chipMuteThreshold = 0.005;
+    if (chipMuteThreshold) *chipMuteThreshold = 0.0001;
 }
 
 int quantap_volume_default_percent(void) { return 25; }
 
 namespace {
+
+constexpr double kFloorUnmutedScalar = 0.0002;
 
 float defaultDecibelResolution() {
     float v = 0.5f;
@@ -113,7 +115,7 @@ float quantap_volume_linear_gain_db(float decibels, int muted, int stages) {
 }
 
 int quantap_volume_slider_is_silent(double scalar, int muted) {
-    double threshold = 0.005;
+    double threshold = 0.0001;
     quantap_volume_chrome_defaults(
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &threshold);
     const double s = std::isfinite(scalar) ? scalar : 1.0;
@@ -150,7 +152,7 @@ int quantap_volume_louder_blocked(double scalar, int safetyPercent) {
 }
 
 int quantap_volume_set_clears_mute(double scalar) {
-    return scalar > quantap_volume_at_cap_slop() ? 1 : 0;
+    return (std::isfinite(scalar) && quantap_volume_slider_is_silent(scalar, 0) == 0) ? 1 : 0;
 }
 
 int quantap_volume_above_safety_slop(double scalar, int safetyPercent) {
@@ -179,10 +181,25 @@ double quantap_volume_nudged_scalar(double scalar, int steps, int hasRange, floa
     const double current = std::min(1.0, std::max(0.0, std::isfinite(scalar) ? scalar : 1.0));
     if (steps == 0) return current;
     if (hasRange) {
+        const float lo = std::min(rangeLo, rangeHi);
+        const float hi = std::max(rangeLo, rangeHi);
         const float step = (std::isfinite(resolution) && resolution > 0.0f) ? resolution : defaultDecibelResolution();
-        const float db = quantap_volume_decibels(current, rangeLo, rangeHi, step);
-        const float next = quantap_volume_snap_decibels(db + static_cast<float>(steps) * step, rangeLo, rangeHi, step);
-        return quantap_volume_scalar_from_decibels(next, rangeLo, rangeHi);
+        if (quantap_volume_slider_is_silent(current, 0) != 0) {
+            if (steps < 0) return 0.0;
+            if (steps == 1) return kFloorUnmutedScalar;
+            const float next = quantap_volume_snap_decibels(lo + static_cast<float>(steps - 1) * step, lo, hi, step);
+            return std::max(kFloorUnmutedScalar, quantap_volume_scalar_from_decibels(next, lo, hi));
+        }
+        const float db = quantap_volume_decibels(current, lo, hi, step);
+        const float rawNext = db + static_cast<float>(steps) * step;
+        if (steps < 0) {
+            if (db <= lo + step * 0.5f || rawNext < lo - step * 0.5f) return 0.0;
+            const float next = quantap_volume_snap_decibels(rawNext, lo, hi, step);
+            if (next <= lo + step * 0.5f) return kFloorUnmutedScalar;
+            return quantap_volume_scalar_from_decibels(next, lo, hi);
+        }
+        const float next = quantap_volume_snap_decibels(rawNext, lo, hi, step);
+        return std::max(kFloorUnmutedScalar, quantap_volume_scalar_from_decibels(next, lo, hi));
     }
     const int nextPct = quantap_volume_clamp_percent(quantap_volume_percent_from_scalar(current) + steps, 1);
     return static_cast<double>(quantap_volume_scalar_from_percent(nextPct));
@@ -213,11 +230,15 @@ double quantap_unit_volume_bump_scalar(
     const float lo = std::min(rangeLo, rangeHi);
     const float hi = std::max(rangeLo, rangeHi);
     const float current = quantap_volume_decibels(slider, lo, hi, defaultDecibelResolution());
-    const float summed = current + static_cast<float>(bumpDb);
+    const float bump = static_cast<float>(bumpDb);
+    const float aboveLo = std::max(0.0f, current - lo);
+    const float effectiveBump = (bump > 0.0f && aboveLo < bump) ? aboveLo : bump;
+    const float summed = current + effectiveBump;
     const float aboveFloor = summed >= lo ? summed : lo;
     const float underCeiling = ceilingDb < aboveFloor ? ceilingDb : aboveFloor;
     const float capped = hi < underCeiling ? hi : underCeiling;
-    return quantap_volume_scalar_from_decibels(capped, lo, hi);
+    const double bumped = quantap_volume_scalar_from_decibels(capped, lo, hi);
+    return std::max(slider, bumped);
 }
 
 int quantap_volume_peq_cap_pins_db(

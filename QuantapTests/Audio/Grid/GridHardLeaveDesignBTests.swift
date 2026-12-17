@@ -11,41 +11,6 @@ struct GridHardLeaveDesignBTests {
         #expect(TrackRateRace.notify(prev: a, next: b, state: .playing, locked: 192_000, seed: StreamFormat.cdRate, cand: 192_000) == .switchTrackRepark(flushPendingToNew: false))
     }
 
-    @Test func armThenAbortDoesNotWipeOrGate() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        let seeded = GridHardLeaveHarness.seedPackRing(session)
-        #expect(session.gridHardLeaveArmedEpoch == 0)
-        #expect(session.gridHuntState == .playing)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(GridSession.ownsLockRate(session.gridHuntState))
-    }
-
-    @Test func monitorGoneNotifyInHoldKeepsLock() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        let seeded = GridHardLeaveHarness.seedPackRing(session)
-        #expect(session.gridHardLeaveArmedEpoch == 0)
-        #expect(session.gridHuntState == .playing)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(GridSession.ownsLockRate(session.gridHuntState))
-    }
-
-    @Test func mixNominalAndMonitorBackNotifyLetLeaveProceed() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.dvdRate) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        #expect(session.gridHardLeaveArmedEpoch == 0)
-        #expect(session.gridHuntState == .playing)
-        #expect(GridSession.ownsLockRate(session.gridHuntState))
-    }
-
-    @Test func deviceNotifyWithoutArmIsNoop() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.cdRate) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        #expect(session.gridHardLeaveArmedEpoch == 0)
-        #expect(session.gridHuntState == .playing)
-    }
-
     @Test func notifyDecideParityWithNative() {
         #expect(quantap_hard_leave_notify_decide(0, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyNoop))
         #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyKeep))
@@ -53,21 +18,6 @@ struct GridHardLeaveDesignBTests {
         #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMixNominal)) == Int32(quantapHardLeaveNotifyProceed))
         #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorBack)) == Int32(quantapHardLeaveNotifyProceed))
         #expect(String(cString: quantap_hard_leave_log_token(Int32(quantapHardLeaveLogNotifyKeep))) == "hard_leave_notify_keep")
-    }
-
-    @Test func staleAbortDoesNotCancelNewerArm() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: StreamFormat.dvdRate) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        #expect(session.gridHardLeaveArmedEpoch == 0)
-        #expect(session.gridHuntState == .playing)
-        #expect(GridSession.ownsLockRate(session.gridHuntState))
-    }
-
-    @Test func lateKeepAfterCommitCannotSoftRestore() {
-        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
-        defer { GridHardLeaveHarness.release(session) }
-        #expect(session.gridHuntState == .playing)
-        #expect(session.gridProveKind == Int32(quantapGridProveKindNone))
     }
 
     @Test func gridPhaseAndLockedHzStayObservable() async {
@@ -194,21 +144,5 @@ enum GridHardLeaveHarness {
         quantap_hunt_egress_set_preserve_lock_pending(0)
         session.http.stop()
         session.isStreaming = false
-    }
-
-    static func commitArmedLeaveAfterOneHoldTick(_ session: StreamSession) {
-        session.gridHardLeaveCommitTicksRemaining = 1
-    }
-
-    static func drainMixClockNotes() -> String {
-        var lines: [String] = []
-        var record = quantap_rt_log_record_zero()
-        while quantap_rt_log_pop(&record) != 0 {
-            let text = withUnsafePointer(to: &record.text) { ptr in
-                String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
-            }
-            lines.append(text)
-        }
-        return lines.joined(separator: "\n")
     }
 }

@@ -1,5 +1,6 @@
 #include "DACDeadlineInternal.hpp"
 #include "DACDeadlineInternalFillRamp.hpp"
+#include "DACDeadlineInternalFillSoftVol.hpp"
 #include "DACDeadlineInternalFillUnityWiden.hpp"
 #include "QuantapStereoInt24.hpp"
 #include <arm_neon.h>
@@ -118,24 +119,44 @@ Peaks fillInteger(
     float gain,
     float gainEnd,
     Dither& dither) {
+    return fillInteger(
+        abl, packed, frames, gotFrames, pipeBPS, 2, containerBytes, bits, alignedHigh, gain, gainEnd, dither);
+}
+
+Peaks fillInteger(
+    AudioBufferList* abl,
+    const uint8_t* packed,
+    int frames,
+    int gotFrames,
+    int pipeBPS,
+    int channels,
+    int containerBytes,
+    int bits,
+    int alignedHigh,
+    float gain,
+    float gainEnd,
+    Dither& dither) {
     const FillBounds lim = fillBounds(frames, gotFrames, pipeBPS);
     const int n = lim.frames;
     const int got = lim.got;
+    const int inCh = std::max(channels, 1);
     pipeBPS = lim.pipeBPS;
     if (n <= 0) return {0, 0};
     const auto [from, to] = fillGainSpan(gain, gainEnd);
+    const int rampFrames = (got < n && from > 0.0 && to <= 0.0) ? std::max(got, 1) : n;
     bool silent = from <= 0 && to <= 0;
     bool unity = from == to && std::fabs(from - 1.0) < 0.0000001;
     int32_t peakL = 0, peakR = 0;
     auto note = [&](int frame) {
-        int32_t l = sampleWord(packed, frame, 0, pipeBPS);
-        int32_t r = sampleWord(packed, frame, 1, pipeBPS);
+        const uint8_t* f = packed + (size_t)frame * (size_t)(inCh * pipeBPS);
+        int32_t l = sampleWord(f, 0, 0, pipeBPS);
+        int32_t r = inCh > 1 ? sampleWord(f, 0, 1, pipeBPS) : l;
         peakL = std::max(peakL, magnitude(l));
         peakR = std::max(peakR, magnitude(r));
         return std::pair<int32_t, int32_t>(l, r);
     };
     if (silent) {
-        return fillMutePeaks(abl, n, packed, got, pipeBPS, 2);
+        return fillMutePeaks(abl, n, packed, got, pipeBPS, inCh);
     }
     bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
     Grid grid = gridOf(containerBytes, bits, alignedHigh);
@@ -152,7 +173,7 @@ Peaks fillInteger(
     if (planar && abl->mBuffers[0].mData && abl->mBuffers[1].mData) {
         auto* left = (uint8_t*)abl->mBuffers[0].mData;
         auto* right = (uint8_t*)abl->mBuffers[1].mData;
-        bool byteCopy = unity && unityByteCopy(pipeBPS, containerBytes, bits);
+        bool byteCopy = inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits);
         if (byteCopy) {
             if (pipeBPS == 2) {
                 const auto* src = reinterpret_cast<const int16_t*>(packed);
@@ -237,16 +258,17 @@ Peaks fillInteger(
                     peakR = std::max(peakR, magnitude(sampleWord(s, 0, 1, 3)));
                 }
             }
-        } else if (unity && pipeBPS == 2 && (containerBytes == 3 || (containerBytes == 4 && (bits != 24 || alignedHigh)))) {
+        } else if (inCh == 2 && unity && fill_unity_widen::canUnityWidenPipe16(pipeBPS, containerBytes, bits, alignedHigh)) {
             tryUnityWidenPipe16Planar(
                 packed, left, right, got, containerBytes, containerBytes == 3 ? 8 : 16, peakL, peakR);
-        } else if (unity && pipeBPS == 3 && containerBytes == 4 && bits != 16) {
+        } else if (inCh == 2 && unity && fill_unity_widen::canUnityWidenPipe24(pipeBPS, containerBytes, bits)) {
             tryUnityWidenPipe24Planar(
                 packed, left, right, got, bits != 24 || alignedHigh, peakL, peakR);
+        } else if (inCh == 2 && !unity && fill_soft_vol::trySoftVolumePlanar(packed, left, right, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
         } else {
             for (int i = 0; i < got; i++) {
                 auto lr = note(i);
-                double scale = base * gainAt(from, to, n, i);
+                double scale = base * gainAt(from, to, rampFrames, i);
                 place(lr.first, left, i, scale, 0);
                 place(lr.second, right, i, scale, 1);
             }
@@ -262,35 +284,28 @@ Peaks fillInteger(
     auto* interleaved = (uint8_t*)abl->mBuffers[0].mData;
     int ch = std::max((int)abl->mBuffers[0].mNumberChannels, 1);
     silenceBuffersFrom(abl, 1);
-    if (unity && unityByteCopy(pipeBPS, containerBytes, bits) && ch == 2) {
+    int stride = containerBytes * ch;
+    if (inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits) && ch == 2) {
         int bytes = got * pipeBPS * 2;
         // Ring was read straight into this buffer when placed in-device; avoid overlapping memcpy.
         if (interleaved != packed) memcpy(interleaved, packed, (size_t)bytes);
-        if (got < n) memset(interleaved + bytes, 0, (size_t)(n - got) * (size_t)pipeBPS * 2);
         scanPackedPeaks(packed, got, pipeBPS, 2, peakL, peakR);
-        return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
-    }
-    if (unity && pipeBPS == 2 && ch == 2 && (containerBytes == 3 || (containerBytes == 4 && (bits != 24 || alignedHigh)))) {
-        const int shift = containerBytes == 3 ? 8 : 16;
-        const int stride = containerBytes * 2;
-        tryUnityWidenPipe16Interleaved(packed, interleaved, got, containerBytes, shift, peakL, peakR);
-        if (got < n) memset(interleaved + got * stride, 0, (size_t)(n - got) * (size_t)stride);
-        return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
-    }
-    if (unity && pipeBPS == 3 && containerBytes == 4 && ch == 2 && bits != 16) {
+    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe16(pipeBPS, containerBytes, bits, alignedHigh)) {
+        tryUnityWidenPipe16Interleaved(
+            packed, interleaved, got, containerBytes, containerBytes == 3 ? 8 : 16, peakL, peakR);
+    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe24(pipeBPS, containerBytes, bits)) {
         tryUnityWidenPipe24Interleaved(
             packed, interleaved, got, bits != 24 || alignedHigh, peakL, peakR);
-        if (got < n) memset(interleaved + got * 8, 0, (size_t)(n - got) * 8u);
-        return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
-    }
-    int stride = containerBytes * ch;
-    for (int i = 0; i < got; i++) {
-        auto lr = note(i);
-        double scale = base * gainAt(from, to, n, i);
-        uint8_t* frame = interleaved + i * stride;
-        place(lr.first, frame, 0, scale, 0);
-        if (ch >= 2) place(lr.second, frame + containerBytes, 0, scale, 1);
-        if (ch > 2) memset(frame + 2 * containerBytes, 0, (size_t)(ch - 2) * (size_t)containerBytes);
+    } else if (inCh == 2 && ch == 2 && !unity && fill_soft_vol::trySoftVolumeInterleaved(packed, interleaved, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
+    } else {
+        for (int i = 0; i < got; i++) {
+            auto lr = note(i);
+            double scale = base * gainAt(from, to, rampFrames, i);
+            uint8_t* frame = interleaved + i * stride;
+            place(lr.first, frame, 0, scale, 0);
+            if (ch >= 2) place(lr.second, frame + containerBytes, 0, scale, 1);
+            if (ch > 2) memset(frame + 2 * containerBytes, 0, (size_t)(ch - 2) * (size_t)containerBytes);
+        }
     }
     if (got < n) memset(interleaved + got * stride, 0, (size_t)(n - got) * (size_t)stride);
     return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
@@ -531,12 +546,13 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
     }
     int gotFrames = bpf > 0 ? got / bpf : 0;
     if (gotFrames > 0 && gateFadeIn && !t.usbPassthrough) {
-        beginGateFadeIn(2 * quantap::pcm::spliceRampFrames(t.sampleRate));
-        spliceResume = false;
-        spliced = false;
-        gainStart = outputGain;
-        applyFadeSlice(frames);
-        gainEnd = outputGain;
+        if (beginGateFadeIn(2 * quantap::pcm::spliceRampFrames(t.sampleRate))) {
+            spliceResume = false;
+            spliced = false;
+            gainStart = outputGain;
+            applyFadeSlice(frames);
+            gainEnd = outputGain;
+        }
     }
     const uint8_t* fillSrc = packed;
     int fillFrames = gotFrames;
@@ -589,7 +605,7 @@ Peaks QuantapDACDeadline::fillOut(
     const int pipeBPS = std::max(t.bytesPerFrame, 1) / std::max(t.channels, 1);
     if (!t.clientIsFloat) {
         return fillInteger(
-            abl, packed, frames, fillFrames, pipeBPS,
+            abl, packed, frames, fillFrames, pipeBPS, t.channels,
             t.containerBytes, t.bits, t.alignedHigh,
             gainStart, gainEnd, dither);
     }

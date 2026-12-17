@@ -94,7 +94,7 @@ inline double ampToDb(double amp) {
     if (!std::isfinite(amp) || amp <= 0.0) {
         return -INFINITY;
     }
-    const double db = 20.0 * std::log10(amp);
+    const double db = quantap::linToDb(amp);
     return std::isfinite(db) ? db : -INFINITY;
 }
 

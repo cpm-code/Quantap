@@ -56,6 +56,8 @@ struct ReadSourceState {
     void* ctx = nullptr;
     int fd = -1;
     void (*closeFd)(int) = nullptr;
+    void (*onCancel)(void*) = nullptr;
+    void* cancelCtx = nullptr;
 };
 
 inline void readSourceCancelCleanup(void* raw) {
@@ -63,6 +65,7 @@ inline void readSourceCancelCleanup(void* raw) {
     if (state == nullptr) return;
     auto owned = std::unique_ptr<ReadSourceState>(state);
     if (owned->closeFd != nullptr && owned->fd >= 0) owned->closeFd(owned->fd);
+    if (owned->onCancel != nullptr) owned->onCancel(owned->cancelCtx);
 }
 
 inline void readSourceFired(void* raw) {
@@ -180,6 +183,7 @@ class SerialReadSource {
   public:
     using EventFn = void (*)(void*);
     using CloseFdFn = void (*)(int);
+    using CancelFn = void (*)(void*);
 
     SerialReadSource() = default;
     SerialReadSource(const SerialReadSource&) = delete;
@@ -193,8 +197,10 @@ class SerialReadSource {
         int fd,
         EventFn onReadable,
         void* ctx,
-        CloseFdFn closeFd = nullptr) {
-        return startKind(DISPATCH_SOURCE_TYPE_READ, queue, fd, onReadable, ctx, closeFd);
+        CloseFdFn closeFd = nullptr,
+        CancelFn onCancel = nullptr,
+        void* cancelCtx = nullptr) {
+        return startKind(DISPATCH_SOURCE_TYPE_READ, queue, fd, onReadable, ctx, closeFd, onCancel, cancelCtx);
     }
 
     bool startWrite(
@@ -202,17 +208,24 @@ class SerialReadSource {
         int fd,
         EventFn onWritable,
         void* ctx,
-        CloseFdFn closeFd = nullptr) {
-        return startKind(DISPATCH_SOURCE_TYPE_WRITE, queue, fd, onWritable, ctx, closeFd);
+        CloseFdFn closeFd = nullptr,
+        CancelFn onCancel = nullptr,
+        void* cancelCtx = nullptr) {
+        return startKind(DISPATCH_SOURCE_TYPE_WRITE, queue, fd, onWritable, ctx, closeFd, onCancel, cancelCtx);
     }
 
     void stop() {
+        stopAndClose(nullptr);
+    }
+
+    void stopAndClose(CloseFdFn closeFd) {
         if (mState != nullptr) {
             mState->active.store(false, std::memory_order_release);
             {
                 UnfairLockGuard guard(mState->lock);
                 mState->onReadable = nullptr;
                 mState->ctx = nullptr;
+                if (closeFd != nullptr) mState->closeFd = closeFd;
             }
             mState = nullptr;
         }
@@ -224,15 +237,25 @@ class SerialReadSource {
     }
 
   private:
-    bool startKind(dispatch_source_type_t kind, dispatch_queue_t queue, int fd, EventFn fn, void* ctx, CloseFdFn closeFd) {
+    bool startKind(
+        dispatch_source_type_t kind,
+        dispatch_queue_t queue,
+        int fd,
+        EventFn fn,
+        void* ctx,
+        CloseFdFn closeFd,
+        CancelFn onCancel,
+        void* cancelCtx) {
         stop();
         if (queue == nullptr || fd < 0 || fn == nullptr) {
             if (closeFd != nullptr && fd >= 0) closeFd(fd);
+            if (onCancel != nullptr) onCancel(cancelCtx);
             return false;
         }
         dispatch_source_t created = dispatch_source_create(kind, static_cast<uintptr_t>(fd), 0, queue);
         if (created == nullptr) {
             if (closeFd != nullptr) closeFd(fd);
+            if (onCancel != nullptr) onCancel(cancelCtx);
             return false;
         }
         auto stateOwned = std::make_unique<detail::ReadSourceState>();
@@ -240,6 +263,8 @@ class SerialReadSource {
         stateOwned->ctx = ctx;
         stateOwned->fd = fd;
         stateOwned->closeFd = closeFd;
+        stateOwned->onCancel = onCancel;
+        stateOwned->cancelCtx = cancelCtx;
         detail::ReadSourceState* state = stateOwned.release();
         dispatch_set_context(created, state);
         dispatch_source_set_event_handler_f(created, detail::readSourceFired);

@@ -31,7 +31,7 @@ final class SessionGridHuntController {
         set { teardownBag.storeTask(newValue, forKey: "cadenceWait") }
     }
 
-    func restoreStartupSettings(defaults: UserDefaults = .standard) {
+    func restoreStartupSettings(defaults: UserDefaults = AppSettingsStore.defaults) {
         if let stored = defaults.object(forKey: StreamSession.useTrackSampleRateHistoryKey) as? Bool {
             useTrackSampleRateHistory = stored
         }
@@ -71,7 +71,7 @@ final class SessionGridHuntController {
     func applyPreset(
         _ preset: GridHuntOrderPreset,
         persist: Bool,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = AppSettingsStore.defaults
     ) -> Bool {
         guard orderPreset != preset else { return false }
         orderPreset = preset
@@ -85,7 +85,7 @@ final class SessionGridHuntController {
     func applyCustomOrder(
         _ order: [GridHuntRate],
         persist: Bool,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = AppSettingsStore.defaults
     ) -> Bool {
         guard GridHuntOrder.decodeCustom(order.map { Int($0.rawValue) }) != nil else {
             return false
@@ -102,7 +102,7 @@ final class SessionGridHuntController {
 
     func resetOrderToProduction(
         persist: Bool,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = AppSettingsStore.defaults
     ) -> Bool {
         let production = GridHuntOrder.productionRates
         guard !(orderPreset == .production && orderCustom == production) else {
@@ -123,7 +123,7 @@ final class SessionGridHuntController {
         dial: IOProcDial,
         count: Int,
         persist: Bool,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = AppSettingsStore.defaults
     ) -> Bool {
         guard GridHuntRate.from(hz: hz) != nil else { return false }
         IOProcAllowance.set(hz: hz, dial: dial, count: count)

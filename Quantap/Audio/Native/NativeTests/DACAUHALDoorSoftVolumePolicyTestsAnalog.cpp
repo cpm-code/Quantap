@@ -105,18 +105,68 @@ void testUSBNudgeStaysAtATenthOnAHalfDecibelFloor() {
 
 void testSliderZeroIsSilence() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.004, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.00005, 0), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.0002, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.004, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.01, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(0.5, 1), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(0.0, 0, -64.0f, 0.0f, 1), 0.0f);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(0.004, 0, -60.0f, 0.0f, 1), 0.0f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(0.00005, 0, -60.0f, 0.0f, 1), 0.0f);
+    const float floorGain = quantap_volume_linear_gain(0.0002, 0, -63.5f, 0.0f, 1);
+    QUANTAP_NATIVE_EXPECT(floorGain > 0.0f);
     const float onePercent = quantap_volume_linear_gain(0.01, 0, -60.0f, 0.0f, 1);
     QUANTAP_NATIVE_EXPECT(onePercent > 0.0f);
     QUANTAP_NATIVE_EXPECT(onePercent < 0.01f);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(1.0, 0, -60.0f, 0.0f, 1), 1.0f);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_linear_gain(0.5, 1, -60.0f, 0.0f, 1), 0.0f);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_unit_volume_bump_scalar(0.0, 6.0, -60.0f, 0.0f, 0.0f), 0.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_unit_volume_bump_scalar(0.004, 6.0, -60.0f, 0.0f, 0.0f), 0.004);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_unit_volume_bump_scalar(0.00005, 6.0, -60.0f, 0.0f, 0.0f), 0.00005);
+}
+
+void testKA3FloorAndOneStepBelowMute() {
+    const float lo = -63.5f;
+    const float hi = 0.0f;
+    const double at633 = quantap_volume_scalar_from_decibels(-63.3f, lo, hi);
+    const double at634 = quantap_volume_nudge_capped_scalar(at633, -1, 1, lo, hi, 40, 0.1f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(at634, 0), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(at634, lo, hi, 0.1f)), -63.4, 0.05);
+
+    const double at635 = quantap_volume_nudge_capped_scalar(at634, -1, 1, lo, hi, 40, 0.1f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(at635, 0), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(at635, lo, hi, 0.1f)), -63.5, 0.05);
+
+    const double atMute = quantap_volume_nudge_capped_scalar(at635, -1, 1, lo, hi, 40, 0.1f);
+    QUANTAP_NATIVE_EXPECT_EQ(atMute, 0.0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(atMute, 0), 1);
+
+    const double backTo635 = quantap_volume_nudge_capped_scalar(atMute, 1, 1, lo, hi, 40, 0.1f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(backTo635, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(backTo635), 1);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(backTo635, lo, hi, 0.1f)), -63.5, 0.05);
+
+    const double upTo634 = quantap_volume_nudge_capped_scalar(backTo635, 1, 1, lo, hi, 40, 0.1f);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(upTo634, lo, hi, 0.1f)), -63.4, 0.05);
+}
+
+void testPEQBumpTaperAtFloorIsMonotonic() {
+    const float lo = -63.5f;
+    const float hi = 0.0f;
+    const double bumpDb = 4.4;
+    const double floorUnmuted = quantap_volume_nudge_capped_scalar(0.0, 1, 1, lo, hi, 40, 0.1f);
+    const double outAtFloor = quantap_unit_volume_bump_scalar(floorUnmuted, bumpDb, lo, hi, 0.0f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_slider_is_silent(outAtFloor, 0), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(outAtFloor, lo, hi, 0.1f)), -63.5, 0.05);
+
+    const double midTaper = quantap_volume_scalar_from_decibels(-61.0f, lo, hi);
+    const double outMid = quantap_unit_volume_bump_scalar(midTaper, bumpDb, lo, hi, 0.0f);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(outMid, lo, hi, 0.1f)), -58.5, 0.1);
+
+    const double fullBumpStart = quantap_volume_scalar_from_decibels(-59.1f, lo, hi);
+    const double outFull = quantap_unit_volume_bump_scalar(fullBumpStart, bumpDb, lo, hi, 0.0f);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(static_cast<double>(quantap_volume_decibels(outFull, lo, hi, 0.1f)), -54.7, 0.1);
+
+    QUANTAP_NATIVE_EXPECT(outAtFloor < outMid);
+    QUANTAP_NATIVE_EXPECT(outMid < outFull);
 }
 
 void testClientRestartPlan() {
@@ -143,6 +193,8 @@ int runDACAUHALDoorSoftVolumePolicyTestsAnalog() {
     testSoftwareVolumeAppliesSamePEQBump();
     testUSBNudgeStaysAtATenthOnAHalfDecibelFloor();
     testSliderZeroIsSilence();
+    testKA3FloorAndOneStepBelowMute();
+    testPEQBumpTaperAtFloorIsMonotonic();
     testClientRestartPlan();
     return quantap::native_test::failureCount() - start;
 }

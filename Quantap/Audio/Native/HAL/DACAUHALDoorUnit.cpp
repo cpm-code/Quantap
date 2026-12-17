@@ -20,6 +20,8 @@ OSStatus illegalNullUnit() {
 bool integerClientLayout(const AudioStreamBasicDescription& asbd) {
     if (asbd.mFormatID != 0 && asbd.mFormatID != kAudioFormatLinearPCM) return false;
     if ((asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0) return false;
+    if ((asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0) return false;
+    if ((asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger) == 0) return false;
     const int channels = static_cast<int>(asbd.mChannelsPerFrame);
     if (channels < 1) return false;
     const bool planar = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;

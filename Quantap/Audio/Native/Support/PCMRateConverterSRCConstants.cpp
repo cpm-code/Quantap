@@ -119,6 +119,14 @@ void quantap_src_table_kernel_table_destroy(QuantapSRCTable* table) {
     auto owned = std::unique_ptr<QuantapSRCTable>(table);
 }
 
+int quantap_ir_resample_lead(double inRate, double outRate) {
+    if (!(inRate > 0) || !(outRate > 0) || !std::isfinite(inRate) || !std::isfinite(outRate)) return 0;
+    if (quantap_src_same_rate(inRate, outRate)) return 0;
+    const std::shared_ptr<const QuantapSRCTable> table = cachedIRKernelTable(inRate, outRate);
+    const double step = inRate / outRate;
+    return (int)std::ceil((double)table->halfWidth / step);
+}
+
 int quantap_ir_resample(const double* in, int inCount, double inRate, double outRate, double* out, int outCount) {
     if (in == nullptr || out == nullptr || inCount <= 0 || outCount <= 0) return 0;
     if (!(inRate > 0) || !(outRate > 0) || !std::isfinite(inRate) || !std::isfinite(outRate)) return 0;
@@ -134,16 +142,24 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
     int p = table->phases;
     double pd = (double)p;
     double step = inRate / outRate;
-    // Zero history on both sides: an IR is silent outside its taps.
-    const size_t paddedLen = (size_t)inCount + (size_t)m + 2;
+    const int idealLead = (int)std::ceil((double)h / step);
+    const int coreOut = std::max(1, (int)std::ceil((double)inCount / step));
+    const int lead = std::min(idealLead, std::max(0, outCount - coreOut));
+    // Zero history on both sides (2*h left pad preserves t < 0 pre-roll for causal IRs).
+    const size_t paddedLen = (size_t)inCount + (size_t)m + (size_t)h + 2;
     thread_local std::vector<double> padded;
     padded.assign(paddedLen, 0.0);
-    std::memcpy(padded.data() + h, in, (size_t)inCount * sizeof(double));
+    std::memcpy(padded.data() + 2 * h, in, (size_t)inCount * sizeof(double));
     const double* t = table->table.data();
     for (int j = 0; j < outCount; j++) {
-        double position = (double)j * step;
+        double position = (double)(j - lead) * step;
         int n0 = (int)std::floor(position);
-        if ((size_t)n0 + (size_t)m > paddedLen) {
+        int idx = n0 + h;
+        if (idx < 0) {
+            out[j] = 0.0;
+            continue;
+        }
+        if ((size_t)idx + (size_t)m > paddedLen) {
             std::memset(out + j, 0, (size_t)(outCount - j) * sizeof(double));
             break;
         }
@@ -154,7 +170,7 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
         double w0, w1, w2, w3;
         quantap_src_lagrange_weights(q - (double)pi, &w0, &w1, &w2, &w3);
         const double* base = t + (size_t)pi * (size_t)m;
-        const double* x = padded.data() + n0;
+        const double* x = padded.data() + idx;
         double y = 0;
         for (int k = 0; k < m; k++) {
             double c = w0 * base[k] + w1 * base[k + m] + w2 * base[k + 2 * m] + w3 * base[k + 3 * m];

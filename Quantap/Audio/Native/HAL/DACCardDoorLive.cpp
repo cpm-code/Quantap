@@ -2,6 +2,7 @@
 #include "AudioHALNominal.hpp"
 #include "DACDeadline.h"
 #include "FixedText.hpp"
+#include "QuantapNow.h"
 #include "IOKitUSBHelpers.hpp"
 #include "SourceToSink.h"
 #include "USBDeviceForUID.h"
@@ -238,7 +239,12 @@ int quantap_dac_card_copy(AudioObjectID device, const char* uid, QuantapDACCardL
     static double cachedNominalHz = 0;
     static double cachedActualHz = 0;
     static uint64_t lastHistoryNs = 0;
-    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t nowNs = quantap_now_ns();
+    double availSeconds = 0;
+    double leadSeconds = -1;
+    const int haveBuffer = readBuffer(&availSeconds, &leadSeconds);
+
+    std::lock_guard<std::mutex> lock(sCacheMu);
     double nominalHz = 0;
     double actualHz = 0;
     int haveRates = 0;
@@ -255,11 +261,6 @@ int quantap_dac_card_copy(AudioObjectID device, const char* uid, QuantapDACCardL
         nominalHz = cachedNominalHz;
         actualHz = cachedActualHz;
     }
-    double availSeconds = 0;
-    double leadSeconds = -1;
-    const int haveBuffer = readBuffer(&availSeconds, &leadSeconds);
-
-    std::lock_guard<std::mutex> lock(sCacheMu);
     if (!haveCache || cachedDevice != device || std::strcmp(cachedUID, resolved) != 0) {
         quantap_dac_card_history_clear(&history);
         cachedDevice = device;

@@ -10,11 +10,13 @@
 #include "ControlPrivate.hpp"
 #include "SourceToSink.h"
 #include "AudioDeadlinePolicy.h"
+#include "AudioDeadlineShared.h"
 #include "Control.h"
 #include "DSPKernelDoor.h"
 #include "LivePipelineDoor.h"
 #include "StartIngestExecutionDoor.h"
 #include "PolicyTables.h"
+#include "QuantapNow.h"
 #include "SilenceKindDoor.h"
 #include "USBPhysicalFormatDoor.h"
 
@@ -23,8 +25,8 @@ struct QuantapGridHunt;
 namespace quantap {
 namespace sourcesink {
 
-constexpr uint64_t kCadenceMilliMask = (1ull << 40) - 1;
-constexpr uint64_t kCadenceLostBit = 1ull << 40;
+using ::kCadenceLostBit;
+using ::kCadenceMilliMask;
 constexpr intptr_t kRingBytes = 8 * 1024 * 1024;
 
 extern std::mutex gDSPStageMu;
@@ -138,6 +140,7 @@ struct HAL {
     double mixHz = 0;
     int32_t ioArmed = 0;
     int32_t unitRunning = 0;
+    int32_t unitUninitialized = 0;
     int32_t auClientContainerBytes = 0;
     int32_t auClientBits = 0;
     int32_t auClientAlignedHigh = 0;
@@ -281,6 +284,45 @@ inline void slotClearOpeningFill(Slot* slot) {
     }
     slot->openingFillArmed = 0;
     slot->openingFillHz = 0;
+}
+
+template <typename T, void (*ReleaseFn)(T*)>
+class RetainedRef {
+  public:
+    RetainedRef() = default;
+    explicit RetainedRef(T* ptr) noexcept : mPtr(ptr) {}
+    ~RetainedRef() {
+        if (mPtr != nullptr) {
+            ReleaseFn(mPtr);
+        }
+    }
+    RetainedRef(const RetainedRef&) = delete;
+    RetainedRef& operator=(const RetainedRef&) = delete;
+    RetainedRef(RetainedRef&& other) noexcept : mPtr(other.mPtr) { other.mPtr = nullptr; }
+    RetainedRef& operator=(RetainedRef&& other) noexcept {
+        if (this != &other) {
+            if (mPtr != nullptr) {
+                ReleaseFn(mPtr);
+            }
+            mPtr = other.mPtr;
+            other.mPtr = nullptr;
+        }
+        return *this;
+    }
+    T* get() const noexcept { return mPtr; }
+    explicit operator bool() const noexcept { return mPtr != nullptr; }
+
+  private:
+    T* mPtr = nullptr;
+};
+
+template <typename T, void (*RetainFn)(T*), void (*ReleaseFn)(T*)>
+inline RetainedRef<T, ReleaseFn> retainFrom(void* field) noexcept {
+    auto* ptr = static_cast<T*>(field);
+    if (ptr != nullptr) {
+        RetainFn(ptr);
+    }
+    return RetainedRef<T, ReleaseFn>(ptr);
 }
 
 #include "SourceToSinkInternalHAL.hpp"

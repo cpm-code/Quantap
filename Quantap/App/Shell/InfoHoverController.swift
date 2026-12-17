@@ -23,6 +23,11 @@ enum InfoHover {
         controller.hide(from: view)
     }
 
+    static func clearOnDetach(from view: NSView, inside: inout Bool) {
+        inside = false
+        hide(from: view)
+    }
+
     static func stop() {
         controller.stop()
     }
@@ -221,7 +226,11 @@ final class HoverTrackingNSView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             stopObservingScroll()
-            setInside(false)
+            InfoHover.clearOnDetach(from: self, inside: &inside)
+            if published == true {
+                published = false
+                onChange?(false)
+            }
         }
     }
 

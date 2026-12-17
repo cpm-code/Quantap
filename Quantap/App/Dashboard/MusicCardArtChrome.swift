@@ -146,6 +146,9 @@ final class MusicCardArtModel {
     private var albumKey = ""
     private var inFlightKey = ""
     private var missedKey = ""
+    private static let coverCacheCap = 64
+    private var coverCache: [String: URL] = [:]
+    private var coverCacheOrder: [String] = []
 
     func resetTransientKeys() {
         inFlightKey = ""
@@ -159,11 +162,18 @@ final class MusicCardArtModel {
             return
         }
         let cacheKey = MusicInsightQuery.cacheKey(query)
+        let releaseKey = MusicInsightQuery.releaseCacheKey(query) ?? ""
+        let coverCacheKey = releaseKey.isEmpty ? cacheKey : releaseKey
         var albumChanged = false
         if cacheKey == followKey {
             if coverURL != nil { return }
-            if case .ready(let insight) = MusicInsightMemory.get(cacheKey), let url = insight.coverURL {
+            if case .ready(let insight) = MusicInsightMemory.load(for: query), let url = insight.coverURL {
                 coverURL = url; missedKey = ""
+                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
+                return
+            }
+            if let cached = coverCache[coverCacheKey] {
+                coverURL = cached; missedKey = ""
                 return
             }
             if inFlightKey == cacheKey || missedKey == cacheKey { return }
@@ -171,14 +181,22 @@ final class MusicCardArtModel {
             let nextAlbumKey = MusicInsightQuery.normalized(query.album)
             albumChanged = nextAlbumKey != albumKey || followKey.isEmpty
             followKey = cacheKey; albumKey = nextAlbumKey; resetTransientKeys()
-            if case .ready(let insight) = MusicInsightMemory.get(cacheKey) {
-                coverURL = insight.coverURL
-                if insight.coverURL != nil { return }
-            } else if albumChanged {
+            if case .ready(let insight) = MusicInsightMemory.load(for: query), let url = insight.coverURL {
+                coverURL = url
+                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
+                return
+            }
+            if let cached = coverCache[coverCacheKey] {
+                coverURL = cached
+                return
+            }
+            if !albumChanged, !nextAlbumKey.isEmpty, coverURL != nil {
+                return
+            }
+            if albumChanged {
                 coverURL = nil
             }
         }
-        teardownBag.cancelTask(forKey: "cover")
         inFlightKey = cacheKey
         let country = Locale.current.region?.identifier ?? "US"
         let clearCoverOnMiss = albumChanged
@@ -193,12 +211,13 @@ final class MusicCardArtModel {
             inFlightKey = ""
             if let url {
                 coverURL = url; missedKey = ""
+                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
             } else {
                 missedKey = cacheKey
                 if clearCoverOnMiss { coverURL = nil }
             }
         }
-        teardownBag.storeTask(spawned, forKey: "cover")
+        teardownBag.replaceTask(spawned, forKey: "cover")
     }
 }
 

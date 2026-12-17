@@ -239,7 +239,7 @@ struct QuantapAboutView: View {
             }
         }
         .buttonStyle(.plain)
-        .help(content.fundingLabel)
+        .infoHover(content.fundingLabel)
         .accessibilityLabel(content.fundingLabel)
     }
 
@@ -261,7 +261,7 @@ struct QuantapAboutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(link.url.absoluteString)
+                .infoHover(link.url.absoluteString)
             }
         }
         .padding(14)

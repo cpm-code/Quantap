@@ -49,15 +49,13 @@ ControlLoop::ControlLoop(Mode mode, HALPort& hal, Clock& clock, int32_t threadPo
 }
 
 void ControlLoop::stopThread() {
-    mDAC.unwatchHAL();
     if (mThread.joinable()) {
         mStop.store(true, std::memory_order_release);
-        mDAC.setServiceWake(nullptr, nullptr);
         dispatch_semaphore_signal(mWake);
         mThread.join();
-    } else {
-        mDAC.setServiceWake(nullptr, nullptr);
     }
+    mDAC.unwatchHAL();
+    mDAC.setServiceWake(nullptr, nullptr);
 }
 
 ControlLoop::~ControlLoop() {

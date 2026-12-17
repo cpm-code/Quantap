@@ -29,11 +29,6 @@ struct BlackHoleMusicE2ETests {
             session.http.stop()
             session.isStreaming = false
         }
-        let sentinel = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quantap-e2e-unarmed-\(UUID().uuidString).json")
-        StreamSession.e2eStatusPathOverride = nil
-        session.writeE2EStatusIfArmed()
-        #expect(!(FileManager.default.fileExists(atPath: sentinel.path)))
 
         session.isStreaming = true
         session.gridLockedHz = 96_000

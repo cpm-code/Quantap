@@ -24,17 +24,20 @@ extension SessionLANController {
         }
     }
 
-    func loadRendererProfiles(defaults: UserDefaults = .standard) {
+    func loadRendererProfiles(defaults: UserDefaults = AppSettingsStore.defaults) {
         guard let data = defaults.data(forKey: StreamSession.rendererProfilesKey), !data.isEmpty else {
+            rendererProfiles = [:]
+            loadRemoteRendererCeilingChoices()
             return
         }
         let decoded = RendererProfile.decodeMap(from: data)
         if !decoded.isEmpty || (QuantapJSON.decode([String: RendererProfile].self, from: data) != nil) {
             rendererProfiles = decoded
         }
+        loadRemoteRendererCeilingChoices()
     }
 
-    func persistRendererProfiles(isPreview: Bool, defaults: UserDefaults = .standard) {
+    func persistRendererProfiles(isPreview: Bool, defaults: UserDefaults = AppSettingsStore.defaults) {
         guard !isPreview else { return }
         if let data = RendererProfile.encodeMap(rendererProfiles) {
             defaults.set(data, forKey: StreamSession.rendererProfilesKey)
@@ -118,11 +121,7 @@ extension SessionLANController {
         }
         if syncPref(&lanMonitorEnabled, profile.lanMonitorEnabled, key: StreamSession.lanMonitorEnabledKey),
            !profile.lanMonitorEnabled {
-            Task { @MainActor in
-                session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
-                session.localRenderer.wipePlayRing()
-                session.output.monitorLive = false
-            }
+            fadeOutAndReleaseLocalDACMonitor()
         }
         let mode = DSPMultiplierMode.clamped(profile.dspMultiplierMode)
         _ = syncPref(&session.dsp.upsampleMultiplierMode, mode, key: StreamSession.upsampleMultiplierModeKey, store: \.rawValue)
@@ -164,6 +163,7 @@ extension SessionLANController {
         do {
             try await session.output.armRendererURI(play: session.enginePlaying)
         } catch {
+            if AVTransport.isCancellationError(error) { return }
             session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
         }
     }
@@ -172,8 +172,23 @@ extension SessionLANController {
         do {
             try await AVTransport.stop(controlURL: controlURL)
         } catch {
+            if AVTransport.isCancellationError(error) { return }
             session.log(.stream, "Renderer stop failed: \(error.localizedDescription)")
         }
+    }
+
+    private func fadeOutAndReleaseLocalDACMonitor() {
+        session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
+        session.localRenderer.wipePlayRing()
+        session.output.monitorLive = false
+    }
+
+    private func remoteStopControlURL(previous: DLNARenderer?, next: DLNARenderer) -> URL? {
+        guard let previous, previous.isRemoteRenderer, previous.id != next.id,
+              let control = previous.controlURL, control.scheme != "quantap" else {
+            return nil
+        }
+        return control
     }
 
     private func scheduleRendererTransition(
@@ -185,9 +200,7 @@ extension SessionLANController {
         let task = Task { @MainActor [weak self, weak session] in
             guard let self, let session else { return }
             if fadeOutLocalDAC {
-                session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
-                session.localRenderer.wipePlayRing()
-                session.output.monitorLive = false
+                fadeOutAndReleaseLocalDACMonitor()
             }
             if let stopControlURL {
                 await stopRendererLogging(controlURL: stopControlURL)
@@ -218,13 +231,10 @@ extension SessionLANController {
         if logOutput {
             session.log(.stream, "Output → \(renderer.name)")
         }
-        let stopControlURL: URL? = if let previous, previous.isRemoteRenderer, previous.id != renderer.id,
-                                      let control = previous.controlURL, control.scheme != "quantap" {
-            control
-        } else {
-            nil
-        }
-        scheduleRendererTransition(stopControlURL: stopControlURL, applyProfileIntent: true)
+        scheduleRendererTransition(
+            stopControlURL: remoteStopControlURL(previous: previous, next: renderer),
+            applyProfileIntent: true
+        )
     }
 
     func setLANMonitorEnabled(_ on: Bool) {
@@ -254,13 +264,7 @@ extension SessionLANController {
         selectedRenderer = renderer
         loadRemoteRendererCeilingChoices()
         session.log(.stream, "Output → \(renderer.name)")
-        let stopControlURL: URL? = if let previous, previous.isRemoteRenderer, previous.id != renderer.id,
-                                      let control = previous.controlURL, control.scheme != "quantap" {
-            control
-        } else {
-            nil
-        }
-        scheduleRendererTransition(stopControlURL: stopControlURL)
+        scheduleRendererTransition(stopControlURL: remoteStopControlURL(previous: previous, next: renderer))
     }
 }
 
@@ -276,6 +280,6 @@ extension SessionLANController {
     }
 
     func loadRendererProfiles() {
-        loadRendererProfiles(defaults: .standard)
+        loadRendererProfiles(defaults: AppSettingsStore.defaults)
     }
 }

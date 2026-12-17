@@ -400,3 +400,5 @@ int64_t quantap_timing_e2e_ns(uint64_t originNs, uint64_t outNs, int64_t frame, 
 void quantap_timing_e2e_note(uint64_t nowNs, int64_t e2eNs) QUANTAP_RT;
 void quantap_timing_e2e_reset(void);
 void quantap_timing_e2e_fill(QuantapTimingTable* out, uint64_t nowNs);
+bool quantap_timing_try_read_bound(int thread, QuantapTimingPublished* out);
+void quantap_timing_reset_bound_peaks(int thread);

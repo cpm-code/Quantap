@@ -127,11 +127,7 @@ extension SessionVolumeController {
         ) {
             session.volume.resetDevicePickState()
             session.volume.lastWrittenPan = nil
-            session.volume.hardwareVolumeAvailable = false
-            session.volume.hardwareVolumeKind = .none
-            session.volume.hardwareVolumeRange = nil
-            session.volume.hardwareExtras = .none
-            session.volume.volumeAttenuatorStages = 1
+            session.volume.resetHardwareVolumeCapabilities()
             if session.volume.outputVolumeMode != .software {
                 session.volume.outputVolumeMode = .software
             }
@@ -139,9 +135,9 @@ extension SessionVolumeController {
         Self.hardwareVolumeProbeQueue.async { [weak self] in
             let caps = HALDeviceVolume.probe(id, name: name, uid: uid)
             let extras = HALDeviceVolume.probeExtras(id, caps: caps, name: name, uid: uid)
-            DispatchQueue.main.async {
-                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
-                self.applyProbedHardwareVolumeSupport(id: id, uid: uid, caps: caps, extras: extras)
+            Task { @MainActor [weak self] in
+                guard let self, let session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
+                applyProbedHardwareVolumeSupport(id: id, uid: uid, caps: caps, extras: extras)
             }
         }
     }

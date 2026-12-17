@@ -62,7 +62,7 @@ extension StreamSession {
             always24Parked: diagnostics.bitExactDiagnosticActive
                 && diagnostics.bitExactDiagnosticSnapshot?.always24BitPipe == true,
             showsHTTP: showsHTTPOut,
-            httpSending: showsHTTPOut && telemetry.httpTxRate > 500,
+            httpSending: showsHTTPOut && telemetry.httpTxActive,
             showsDAC: showsDAC,
             auhalWidth: dacAUHALWidth,
             deviceWidth: devices.dacPhysicalWidth,
@@ -152,6 +152,8 @@ extension StreamSession {
             always24BitPipe: dsp.always24BitPipe,
             always32BitPipe: dsp.always32BitPipe
         )
+        diagnostics.bitExactDiagnosticGeneration &+= 1
+        let gen = diagnostics.bitExactDiagnosticGeneration
         let lock = EngineDiagnosticModeController.lock(from: snapshot, duration: duration)
         diagnostics.bitExactDiagnosticSnapshot = snapshot
         diagnostics.bitExactDiagnosticPipeFormat = format
@@ -168,12 +170,16 @@ extension StreamSession {
                 reason: "Bit tests diagnostic",
                 rebuildKernel: EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot)
             )
+            guard diagnostics.bitExactDiagnosticGeneration == gen,
+                  diagnostics.bitExactDiagnosticActive else { return }
         }
         if let target = targetPipe,
            !LocalDACClock.rateMatches(format.sampleRate, target.sampleRate)
            || format.bitDepth != target.bitDepth
            || format.channels != target.channels {
             await rebuildDownstreamDepth(target, reason: "Bit tests WAV pipe")
+            guard diagnostics.bitExactDiagnosticGeneration == gen,
+                  diagnostics.bitExactDiagnosticActive else { return }
         }
         if let depth = sourceKind.syntheticDepth, let stereo = sourceKind.syntheticStereo {
             diagnostics.bitExactDiagnosticSource = .synthetic(
@@ -203,18 +209,18 @@ extension StreamSession {
         diagnostics.bitExactDiagnosticEndsAt = Date().addingTimeInterval(lock.duration)
         log(.stream, "Bit tests — \(label) for \(Int(lock.duration))s. \(bitExactPathSnapshot.diagnosticDACChain()). DSP/PEQ off. \(bitExactPathSnapshot.quantapVerdictSummary()).")
         let ns = UInt64(lock.duration * 1_000_000_000)
-        diagnostics.bitExactDiagnosticTask?.cancel()
-        diagnostics.bitExactDiagnosticTask = Task { @MainActor [weak self] in
+        let task = Task { @MainActor [weak self] in
             // Bit-test length: the deadline is the event.
             _ = await CancelledWait.sleep(nanoseconds: ns)
             guard let self, !Task.isCancelled else { return }
             await endBitExactDiagnostic(rebuildPipe: true, reason: "timeout")
         }
+        diagnostics.teardownBag.replaceTask(task, forKey: "bitExactDiagnostic")
     }
 
     func endBitExactDiagnostic(rebuildPipe: Bool, reason: String) async {
-        diagnostics.bitExactDiagnosticTask?.cancel()
-        diagnostics.bitExactDiagnosticTask = nil
+        diagnostics.bitExactDiagnosticGeneration &+= 1
+        diagnostics.teardownBag.cancelTask(forKey: "bitExactDiagnostic")
         guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
         SourceToSinkDeadlineDoor.endSyntheticTap()
         let snap = bitExactPathSnapshot
@@ -222,9 +228,10 @@ extension StreamSession {
         diagnostics.bitExactDiagnosticEndsAt = nil
         diagnostics.bitExactDiagnosticLastResult = "\(snap.quantapVerdictSummary()). Ended (\(reason))."
             + (snap.musicPlaying ? " Source packing restored — Music is back." : "")
-        if let snapshot = diagnostics.bitExactDiagnosticSnapshot {
+        let snapshot = diagnostics.bitExactDiagnosticSnapshot
+        diagnostics.bitExactDiagnosticSnapshot = nil
+        if let snapshot {
             await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: rebuildPipe)
-            diagnostics.bitExactDiagnosticSnapshot = nil
         }
         await dsp.restoreDiagnosticPipeFormat(rebuild: rebuildPipe)
         log(.stream, "Bit tests ended (\(reason)) — DSP, Always-24/32, and volume restored")

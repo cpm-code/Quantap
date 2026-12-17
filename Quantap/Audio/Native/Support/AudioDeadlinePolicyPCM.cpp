@@ -93,9 +93,10 @@ int quantap_dsp_picker_choices(int rendererMax, int* out, int cap) {
 int quantap_dsp_is_enabled(int bits, int rendererMax) { return dspEnabledWidth(bits, rendererMax); }
 
 int quantap_dsp_live_emit_bits(int isFloat, int bitDepth) {
-    // bitDepth is content (24|32), not the int32 container.
     if (isFloat) return 24;
-    return bitDepth >= 32 ? 32 : 24;
+    if (bitDepth >= 32) return 32;
+    if (bitDepth > 0 && bitDepth <= 16) return 16;
+    return 24;
 }
 
 int quantap_held_same_rate_keep_live(

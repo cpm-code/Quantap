@@ -326,6 +326,20 @@ void testLiveDitherPolicyUnshapedBelowFourX() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(8), quantapDitherModeHPTPDFShaped);
 }
 
+void testComparePositiveGainBAppliedOncePreLimiter() {
+    ABRig rig(0.0, 0.0);
+    if (rig.run == nullptr || rig.pipeB.block == nullptr) return;
+    quantap_dsp_run_set_compare_aligned(rig.run, rig.pipeB.block, 64, 64, kABBlock, 0);
+    quantap_dsp_run_set_compare_gain(rig.run, 2.0);
+    quantap_dsp_run_set_ab(rig.run, 0, 1);
+    double rms = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        rms = rig.pushBlockAndReadRMS(0.4);
+    }
+    // 0.4 * 2.0 = 0.8 peak -> 0.566 RMS; double-applied 4.0x would clip near 0.9+ RMS.
+    QUANTAP_NATIVE_EXPECT(rms > 0.45 && rms < 0.65);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
@@ -336,4 +350,5 @@ QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
     testReinschGoertzelLongFIRLowFrequencyHighRate();
     testHoldArmedPrimesWithChromeMaskZeroAndRespectsLoudness();
     testLiveDitherPolicyUnshapedBelowFourX();
+    testComparePositiveGainBAppliedOncePreLimiter();
 }

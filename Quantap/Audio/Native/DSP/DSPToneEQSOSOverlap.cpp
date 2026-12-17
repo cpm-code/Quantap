@@ -73,9 +73,13 @@ SOS makeOrfanidisPeak(double f0, double q, double gainDb, double fs) {
     const double w0 = 2.0 * kPi * f0 / fs;
     const double g0 = 1.0;
     const double g = fromDb(gainDb);
-    const double dw = w0 / q;
     const double g1 = analogPeak(kPi, w0, q, g);
     const double gb = std::sqrt(std::fabs(g * g1));
+    const double den = g * (gb * gb - 1.0);
+    if (!(std::fabs(den) > 1e-18)) return {};
+    const double ratio = (g * g - gb * gb) / den;
+    if (!(ratio > 0.0)) return {};
+    const double dw = (w0 / q) * std::sqrt(ratio);
     return orfanidis(w0, dw, g0, g1, g, gb);
 }
 
@@ -126,7 +130,7 @@ ToneInterp::ToneInterp(const double* nodeHz, const double* nodeDb, int count) {
     hz.assign(nodeHz, nodeHz + count);
     db.assign(nodeDb, nodeDb + count);
     logHz.resize(static_cast<size_t>(count));
-    for (int i = 0; i < count; i++) logHz[static_cast<size_t>(i)] = ::log(maxOf(hz[static_cast<size_t>(i)], 1.0));
+    for (int i = 0; i < count; i++) logHz[static_cast<size_t>(i)] = ::log(std::max(hz[static_cast<size_t>(i)], 1.0));
     ascending = true;
     int i = 1;
     while (ascending && i < count) {
@@ -164,8 +168,8 @@ double ToneInterp::dbAt(double query) const {
     if (i >= static_cast<int>(hz.size())) return db.back();
     const double lo = logHz[static_cast<size_t>(i - 1)];
     const double hi = logHz[static_cast<size_t>(i)];
-    const double queryLog = ::log(maxOf(query, 1.0));
-    const double span = maxOf(hi - lo, 1e-9);
+    const double queryLog = ::log(std::max(query, 1.0));
+    const double span = std::max(hi - lo, 1e-9);
     const double t = (queryLog - lo) / span;
     const double a = db[static_cast<size_t>(i - 1)];
     const double b = db[static_cast<size_t>(i)];
@@ -197,10 +201,10 @@ extern "C" int quantap_tone_sos_make(
     double frequency, double gainDb, double q, double sampleRate,
     QuantapToneSOSCoeff* out) {
     if (out == nullptr || !shapes(kind, enabled, gainDb)) return 0;
-    const double fs = maxOf(sampleRate, 1.0);
+    const double fs = std::max(sampleRate, 1.0);
     const double nyquist = fs / 2.0;
-    const double f0 = minOf(maxOf(frequency, quantap_dsp_tone_band_min_hz()), nyquist * 0.90);
-    const double qq = minOf(maxOf(q, quantap_dsp_tone_q_min()), quantap_dsp_tone_q_max());
+    const double f0 = std::min(std::max(frequency, quantap_dsp_tone_band_min_hz()), nyquist * 0.90);
+    const double qq = std::min(std::max(q, quantap_dsp_tone_q_min()), quantap_dsp_tone_q_max());
     const SOS cookbook = makeCookbook(kind, f0, qq, gainDb, fs);
     SOS chosen = cookbook;
     if (topology != 0 && kind != kNotch && kind != kBandPass && kind != kBandStop) {
@@ -306,7 +310,7 @@ extern "C" void quantap_tone_graphic_make(
     const int n = graphicTapsForRate(sampleRate);
     const int m = n * 4;
     const int half = m / 2;
-    const double fs = maxOf(sampleRate, 1.0);
+    const double fs = std::max(sampleRate, 1.0);
     std::vector<double> re(static_cast<size_t>(m), 0.0);
     std::vector<double> im(static_cast<size_t>(m), 0.0);
     const ToneInterp curve(hz, db, nodes);
@@ -399,10 +403,16 @@ inline void sosStereoTiledNeon(
             stL[1] = vgetq_lane_f64(x1, 0);
             stL[2] = vgetq_lane_f64(y2, 0);
             stL[3] = vgetq_lane_f64(y1, 0);
+            if (!std::isfinite(stL[2]) || !std::isfinite(stL[3])) {
+                stL[0] = stL[1] = stL[2] = stL[3] = 0.0;
+            }
             stR[0] = vgetq_lane_f64(x2, 1);
             stR[1] = vgetq_lane_f64(x1, 1);
             stR[2] = vgetq_lane_f64(y2, 1);
             stR[3] = vgetq_lane_f64(y1, 1);
+            if (!std::isfinite(stR[2]) || !std::isfinite(stR[3])) {
+                stR[0] = stR[1] = stR[2] = stR[3] = 0.0;
+            }
         }
     }
 }
@@ -441,6 +451,9 @@ void sosChannel(
             st[1] = x1;
             st[2] = y2;
             st[3] = y1;
+            if (!std::isfinite(st[2]) || !std::isfinite(st[3])) {
+                st[0] = st[1] = st[2] = st[3] = 0.0;
+            }
         }
     }
 }

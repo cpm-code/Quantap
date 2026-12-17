@@ -229,22 +229,25 @@ extension StageStatusView {
         if session.lan.streamURL == nil { return "Down" }
         if !session.outputRouter.usesHTTPOut { return "Idle" }
         if session.telemetry.httpClientCount == 0 { return "No GET" }
-        return session.telemetry.httpTxRate > 500 ? "Sending" : "Waiting"
+        return session.telemetry.httpTxActive ? "Sending" : "Waiting"
     }
 
     var httpOutColor: Color {
         if httpOutMissingRemoteLabel != nil { return .gray }
         if session.output.httpSinkIdle { return .orange }
         if session.lan.streamURL == nil || !session.outputRouter.usesHTTPOut { return .gray }
-        return (session.telemetry.httpClientCount > 0 && session.telemetry.httpTxRate > 500) ? .green : .orange
+        return (session.telemetry.httpClientCount > 0 && session.telemetry.httpTxActive) ? .green : .orange
     }
 
     var httpInStatus: String {
-        session.lan.dmrState.httpInStatus(rxBytesPerSecond: session.telemetry.httpRxRate, clientCount: session.telemetry.httpClientCount)
+        session.lan.dmrState.httpInStatus(
+            rxBytesPerSecond: session.telemetry.httpRxActive ? 501.0 : 0.0,
+            clientCount: session.telemetry.httpClientCount
+        )
     }
 
     var httpInColor: Color {
-        if session.lan.dmrState.httpInIsPlaying(rxBytesPerSecond: session.telemetry.httpRxRate) { return .green }
+        if session.lan.dmrState.httpInIsPlaying(rxBytesPerSecond: session.telemetry.httpRxActive ? 501.0 : 0.0) { return .green }
         if session.telemetry.httpClientCount > 0 { return .orange }
         switch session.lan.dlnaStatus.kind {
         case Int32(quantapDLNATransportFailed): return .red

@@ -27,8 +27,14 @@ inline void storeIngressStereo4(int32_t* dst, int32x4_t left, int32x4_t right) {
     vst2q_s32(dst, z);
 }
 
-inline int32x4_t ingressLow24x4(int32x4_t words) {
-    return vshlq_n_s32(words, 8);
+inline void alignLow32StereoToLJ4(int32x4_t& l, int32x4_t& r, int shift) QUANTAP_RT {
+    if (shift == 16) {
+        l = vshlq_n_s32(l, 16);
+        r = vshlq_n_s32(r, 16);
+    } else if (shift == 8) {
+        l = vshlq_n_s32(l, 8);
+        r = vshlq_n_s32(r, 8);
+    }
 }
 
 struct PlanarIngressLoader {
@@ -88,14 +94,11 @@ inline void packStereoIntegerIngress(
             foldIngressPeak4(r, peakR);
         }
     } else if (container == 4) {
-        const int raw = bits >= 32 || alignedHigh != 0;
+        const int shift = quantap::pcm::lowAlignShift32(bits, alignedHigh);
         for (; i + 4 <= frames; i += 4) {
             int32x4_t l, r;
             loader.load32x4(i, l, r);
-            if (raw == 0) {
-                l = ingressLow24x4(l);
-                r = ingressLow24x4(r);
-            }
+            alignLow32StereoToLJ4(l, r, shift);
             storeIngressStereo4(dst + i * 2, l, r);
             foldIngressPeak4(l, peakL);
             foldIngressPeak4(r, peakR);

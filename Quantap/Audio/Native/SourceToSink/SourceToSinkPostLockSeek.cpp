@@ -400,15 +400,13 @@ namespace sourcesink {
 
 void dropArm(QuantapControl* control) {
     Slot* slot = find(control);
-    if (slot == nullptr) {
-        return;
-    }
-    slot->pendingMonitor = 0;
-    if (slot->pendingKick == 0) {
+    if (slot == nullptr || slot->pendingKick == 0) {
         return;
     }
     slot->pendingKick = 0;
-    slot->busy.store(0, std::memory_order_release);
+    if (slot->job == Job::kIdle) {
+        slot->busy.store(0, std::memory_order_release);
+    }
 }
 
 void unbind(QuantapControl* control) {
@@ -624,27 +622,40 @@ void halRelease(Slot* slot) {
     if (slot->hal.proc != nullptr && slot->hal.aggregate != 0) {
         quantap_timing_health_detach(slot->hal.aggregate);
         quantap_tap_path_unbind_timing_io(static_cast<QuantapTapPath*>(slot->hal.path));
-        auto* handoff = static_cast<QuantapTapHandoff*>(slot->hal.handoff);
+        QuantapTapHandoff* handoff = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(gTapPathMu);
+            handoff = static_cast<QuantapTapHandoff*>(slot->hal.handoff);
+            slot->hal.handoff = nullptr;
+        }
         quantap_tap_handoff_retire(handoff);
         quantap_tap_device_stop(slot->hal.aggregate, slot->hal.proc);
         quantap_tap_destroy_io_proc(slot->hal.aggregate, slot->hal.proc);
         quantap_tap_handoff_finish_destroy(handoff);
         slot->hal.proc = nullptr;
-        slot->hal.handoff = nullptr;
     }
     // TAP IOProc is gone: nothing writes ingressRing anymore.
     halTeardownDSP(slot);
+    const uint32_t prevUnitDevice = slot->hal.unitDevice;
     if (slot->hal.unit != nullptr) {
         auto* unit = static_cast<AudioUnit>(slot->hal.unit);
+        if (slot->hal.unitRunning != 0) {
+            quantap_dac_auhal_stop(unit);
+            quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
+        }
         quantap_dac_auhal_uninitialize(unit);
         quantap_dac_auhal_dispose(unit);
         {
             std::lock_guard<std::mutex> lock(gTapPathMu);
             slot->hal.unit = nullptr;
         }
+        slot->hal.unitRunning = 0;
         slot->hal.unitDevice = 0;
     }
-    if (slot->hal.output != 0) {
+    if (prevUnitDevice != 0) {
+        dacprog::unhogOutput(prevUnitDevice);
+    }
+    if (slot->hal.output != 0 && slot->hal.output != prevUnitDevice) {
         dacprog::unhogOutput(slot->hal.output);
     }
     slot->hal.exclusive = 0;
@@ -670,10 +681,21 @@ void halRelease(Slot* slot) {
         }
         quantap_tap_path_destroy(path);
     }
-    quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(slot->hal.hunt));
-    slot->hal.hunt = nullptr;
-    quantap_pcm_ring_storage_destroy(static_cast<QuantapPCMRing*>(slot->hal.egressRing));
-    quantap_pcm_ring_storage_destroy(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
+    QuantapGridHunt* hunt = nullptr;
+    QuantapPCMRing* egressRing = nullptr;
+    QuantapPCMRing* ingressRing = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+        slot->hal.hunt = nullptr;
+        egressRing = static_cast<QuantapPCMRing*>(slot->hal.egressRing);
+        slot->hal.egressRing = nullptr;
+        ingressRing = static_cast<QuantapPCMRing*>(slot->hal.ingressRing);
+        slot->hal.ingressRing = nullptr;
+    }
+    quantap_grid_hunt_destroy(hunt);
+    quantap_pcm_ring_storage_destroy(egressRing);
+    quantap_pcm_ring_storage_destroy(ingressRing);
     if (slot->hal.aggregateDict != nullptr) {
         CFRelease(slot->hal.aggregateDict);
         slot->hal.aggregateDict = nullptr;
@@ -682,10 +704,6 @@ void halRelease(Slot* slot) {
         CFRelease(slot->hal.description);
         slot->hal.description = nullptr;
     }
-    slot->hal.deadline = nullptr;
-    slot->hal.path = nullptr;
-    slot->hal.egressRing = nullptr;
-    slot->hal.ingressRing = nullptr;
     // After mute, IO stop, and unhog — not while DAC is still live.
     halRestoreDefault(slot);
 }

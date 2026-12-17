@@ -429,8 +429,8 @@ uint32_t ControlLoop::serviceWaits() {
             finishWait(slot, quantapControlWaitTimedOut);
             ++finished;
         } else {
-            const uint64_t next = now + slot.mPayload.periodNs;
-            slot.mDueNs = next < slot.mDeadlineNs ? next : slot.mDeadlineNs;
+            const uint64_t period = slot.mPayload.poll != nullptr ? slot.mPayload.periodNs : 0;
+            slot.mDueNs = (period != 0 && period < slot.mDeadlineNs - now) ? (now + period) : slot.mDeadlineNs;
         }
     }
     return finished;

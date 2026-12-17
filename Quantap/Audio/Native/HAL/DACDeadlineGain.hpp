@@ -120,7 +120,8 @@ struct DACGainState {
             gapFading = 0;
             gapRestoreGain = 0;
             gapFullFrames = 0;
-            const bool audible = rampSnaps && preRollMet && outputGain > kGainSilent && std::fabs(outputGain - g) > 1e-6f;
+            const bool audible =
+                rampSnaps && preRollMet && outputGain > kGainSilent && std::fabs(outputGain - g) > 1e-6f;
             fadeFrom = audible ? outputGain : g;
             fadeTo = g;
             fadeFramesTotal = audible ? kSnapRampFrames : 0;
@@ -157,15 +158,16 @@ struct DACGainState {
         }
     }
 
-    void beginGateFadeIn(int frames) QUANTAP_RT {
+    bool beginGateFadeIn(int frames) QUANTAP_RT {
         gateFadeIn = false;
-        if (gapFading) return;
+        if (gapFading) return false;
         const float target = fadeFramesTotal > 0 ? fadeTo : outputGain;
         fadeFrom = 0;
         fadeTo = target;
         outputGain = 0;
         fadeFramesTotal = std::max(frames, 1);
         fadeFramesLeft = fadeFramesTotal;
+        return true;
     }
 
     bool beginGapFadeOut() QUANTAP_RT {

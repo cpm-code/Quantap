@@ -1,85 +1,3 @@
-
-#include "GridHuntListen.h"
-#include "GridHuntListenState.h"
-#include "TapGridBins.h"
-
-#include <cstdint>
-#include <utility>
-
-namespace quantap::grid_hunt_test {
-
-constexpr int kParkFeedPin = quantapTapIOProcFrames;
-
-inline std::pair<uint64_t, QuantapGridHuntDecision> feedParkDirtyLiveWindows(
-    QuantapGridHunt* hunt,
-    double candidateHz,
-    uint64_t startNs,
-    uint64_t startSeq,
-    int count,
-    double measuredHz) {
-    const double hz = measuredHz;
-    uint64_t seq = startSeq;
-    QuantapGridHuntDecision d{};
-    if (count <= 0) {
-        return {startSeq, d};
-    }
-    for (int w = 1; w <= count; ++w) {
-        seq += 1;
-        QuantapGridHuntSensors sensors{};
-        sensors.measuredHz = hz;
-        sensors.lost = 0;
-        sensors.silent = 0;
-        sensors.slidingOff = 1;
-        sensors.slidingOn = 0;
-        sensors.modified24 = 1;
-        sensors.musicIO = 1;
-        sensors.absorb = 1;
-        sensors.packHz = candidateHz;
-        sensors.packBits = 24;
-        sensors.candidateBits = 24;
-        sensors.tapHz = candidateHz;
-        sensors.ioprocBudget = 32;
-        sensors.ioprocBadCount = 1;
-        sensors.ioprocFrames = kParkFeedPin;
-        sensors.ioprocFirstOff = 0;
-        sensors.tapPeak = 1.f;
-        sensors.nowNs = startNs + (uint64_t)w * 10000000ull;
-        sensors.cadenceSeq = seq;
-        d = quantap_grid_hunt_on_window(hunt, sensors);
-    }
-    return {seq, d};
-}
-
-inline uint64_t burnHuntingOffGrace(
-    QuantapGridHunt* hunt,
-    double candidateHz,
-    uint64_t startNs,
-    uint64_t startSeq,
-    double measuredHz) {
-    // First-arm Off grace is lock-confirm depths of live frames, not huntWait alone.
-    const int need =
-        quantap_grid_hunt_lock_confirm_needed(candidateHz) *
-        quantap_grid_depth_window_frames(candidateHz);
-    const int pin = kParkFeedPin > 0 ? kParkFeedPin : 1;
-    const int n = (need + pin - 1) / pin;
-    const int feedCount = n > 0 ? n - 1 : 0;
-    const auto out = feedParkDirtyLiveWindows(
-        hunt, candidateHz, startNs, startSeq, feedCount, measuredHz);
-    return out.first + 1;
-}
-
-inline void fillOffPin(QuantapGridHuntSensors& sensors) {
-    sensors.ioprocBudget = 32;
-    sensors.ioprocBadCount = 1;
-    sensors.ioprocFrames = kParkFeedPin;
-    sensors.ioprocFirstOff = 0;
-    sensors.slidingOff = 1;
-    sensors.slidingOn = 0;
-    sensors.tapPeak = 1.f;
-}
-
-} // namespace quantap::grid_hunt_test
-
 #include "GridHuntTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
 #include "GridHuntAllowanceDoor.h"
@@ -87,6 +5,7 @@ inline void fillOffPin(QuantapGridHuntSensors& sensors) {
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
 #include "GridHuntProveTick.h"
+#include "TapGridBins.h"
 
 #include <atomic>
 #include <cmath>

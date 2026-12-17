@@ -271,6 +271,24 @@ void testReadBackMatchesAndFacts() {
     QUANTAP_NATIVE_EXPECT_EQ(facts.bits, 0);
 }
 
+void testChoosePrefersSignedLittleEndianStereo() {
+    QuantapRangedPhysicalFormat pool[4];
+    pool[0] = makeRanged(24, kPCMRate48000, kPCMRate48000, kPCMRate48000);
+    pool[0].format.formatFlags |= kAudioFormatFlagIsBigEndian;
+    pool[1] = makeRanged(24, kPCMRate48000, kPCMRate48000, kPCMRate48000);
+    pool[1].format.formatFlags &= ~static_cast<uint32_t>(kAudioFormatFlagIsSignedInteger);
+    pool[2] = makeRanged(24, kPCMRate48000, kPCMRate48000, kPCMRate48000);
+    pool[2].format.channelsPerFrame = 1;
+    pool[3] = makeRanged(24, kPCMRate48000, kPCMRate48000, kPCMRate48000);
+
+    QuantapPhysicalASBD out{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_usb_choose_physical_format(pool, 4, kPCMRate48000, 24, &out), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(out.channelsPerFrame), 2);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(out.formatFlags & kAudioFormatFlagIsBigEndian), 0);
+    QUANTAP_NATIVE_EXPECT((out.formatFlags & kAudioFormatFlagIsSignedInteger) != 0);
+}
+
 /// Cases the removed Swift skip-cache wrapper tests pinned, now on the C++ decide directly.
 
 int runUSBPhysicalFormatClockPolicyTests();
@@ -284,6 +302,7 @@ QUANTAP_NATIVE_BELT(USBPhysicalFormatDoorPolicyTests) {
     testPhysicalBitDepthAndDeviceWidth();
     testPhysicalIntegerBitDepthsUsesCovers();
     testReadBackMatchesAndFacts();
+    testChoosePrefersSignedLittleEndianStereo();
     if (runUSBPhysicalFormatClockPolicyTests() != 0) return 1;
     return quantap::native_test::failureCount() - before;
 }

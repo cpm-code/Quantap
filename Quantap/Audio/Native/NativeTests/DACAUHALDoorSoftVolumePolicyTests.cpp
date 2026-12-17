@@ -342,8 +342,8 @@ void testVolumeOutputSnap() {
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(quantap_volume_clamped_output_scalar(0.4, 40), 0.40, 1e-6);
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(quantap_volume_clamped_output_scalar(0.25, 100), 0.25, 1e-6);
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(quantap_volume_clamped_output_scalar(nan, 40), 0.40, 1e-6);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(0.0005), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(0.0005001), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(0.00005), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(0.0002), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(0.0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_set_clears_mute(nan), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_above_safety_slop(0.4005, 40), 0);

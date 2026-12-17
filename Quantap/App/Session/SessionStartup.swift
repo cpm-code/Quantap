@@ -68,7 +68,7 @@ extension StreamSession {
         let allDevices = HALMainSignpost.measure("allDevices") { HALAudioDevice.all() }
         devices.applyLoopbackDevices(HALMainSignpost.measure("loopbacks") { HALAudioDevice.loopbacks(from: allDevices) })
         let excluding: AudioObjectID? = devices.selectedLoopbackID == 0 ? nil : devices.selectedLoopbackID
-        devices.applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.pickableMonitors(from: allDevices, excluding: excluding) })
+        devices.applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.pickableMonitors(from: allDevices, excluding: excluding) }, handshake: false)
         if AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey)?.isEmpty != false {
             devices.persistSelectedMonitorUID(devices.selectedMonitorID)
         }

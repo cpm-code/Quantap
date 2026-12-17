@@ -173,6 +173,18 @@ bool remezTypeI(double* taps, long length, double cutoff, long multiplier) {
     return true;
 }
 
+double kaiserI0(double x) {
+    double sum = 1.0;
+    double term = 1.0;
+    const double halfX2 = 0.25 * x * x;
+    for (int k = 1; k <= 32; ++k) {
+        term *= halfX2 / (static_cast<double>(k) * static_cast<double>(k));
+        sum += term;
+        if (term < 1e-15 * sum) break;
+    }
+    return sum;
+}
+
 void weightedLeastSquares(double* taps, long length, long multiplier, double cutoff) {
     const double need = std::max(static_cast<double>(length * 2), 64.0);
     const int log2n = static_cast<int>(std::ceil(std::log2(need)));
@@ -182,12 +194,29 @@ void weightedLeastSquares(double* taps, long length, long multiplier, double cut
     const double fc = cutoff * 0.5;
     const double tw = 2.0 / static_cast<double>(n);
     const double gain = static_cast<double>(multiplier);
-    for (int k = 0; k <= n / 2; ++k) {
-        re[static_cast<size_t>(k)] =
-            idealLowpassMag(static_cast<double>(k) / static_cast<double>(n), fc, tw) * gain;
-    }
-    for (int k = 1; k < n / 2; ++k) {
-        re[static_cast<size_t>(n - k)] = re[static_cast<size_t>(k)];
+    const bool even = (length & 1) == 0;
+    if (even) {
+        re[0] = idealLowpassMag(0.0, fc, tw) * gain;
+        im[0] = 0.0;
+        for (int k = 1; k < n / 2; ++k) {
+            const double mag =
+                idealLowpassMag(static_cast<double>(k) / static_cast<double>(n), fc, tw) * gain;
+            const double ph = kDSPPi * static_cast<double>(k) / static_cast<double>(n);
+            re[static_cast<size_t>(k)] = mag * std::cos(ph);
+            im[static_cast<size_t>(k)] = mag * std::sin(ph);
+            re[static_cast<size_t>(n - k)] = re[static_cast<size_t>(k)];
+            im[static_cast<size_t>(n - k)] = -im[static_cast<size_t>(k)];
+        }
+        re[static_cast<size_t>(n / 2)] = 0.0;
+        im[static_cast<size_t>(n / 2)] = 0.0;
+    } else {
+        for (int k = 0; k <= n / 2; ++k) {
+            re[static_cast<size_t>(k)] =
+                idealLowpassMag(static_cast<double>(k) / static_cast<double>(n), fc, tw) * gain;
+        }
+        for (int k = 1; k < n / 2; ++k) {
+            re[static_cast<size_t>(n - k)] = re[static_cast<size_t>(k)];
+        }
     }
     FFTSetupD setup = vDSP_create_fftsetupD(static_cast<vDSP_Length>(log2n), kFFTRadix2);
     if (!setup) {
@@ -198,7 +227,11 @@ void weightedLeastSquares(double* taps, long length, long multiplier, double cut
     vDSP_fft_zipD(setup, &split, 1, static_cast<vDSP_Length>(log2n), kFFTDirection_Inverse);
     vDSP_destroy_fftsetupD(setup);
     const double inv = 1.0 / static_cast<double>(n);
-    const int center = (static_cast<int>(length) - 1) / 2;
+    const int center = even ? static_cast<int>(length / 2) : (static_cast<int>(length) - 1) / 2;
+    constexpr double kBeta = 12.0;
+    const double invI0 = 1.0 / kaiserI0(kBeta);
+    const double halfSpan = length > 1 ? 0.5 * static_cast<double>(length - 1) : 1.0;
+    double tapSum = 0.0;
     for (int i = 0; i < length; ++i) {
         int src = i - center;
         if (src < 0) {
@@ -207,7 +240,18 @@ void weightedLeastSquares(double* taps, long length, long multiplier, double cut
         if (src >= n) {
             src -= n;
         }
-        taps[static_cast<size_t>(i)] = re[static_cast<size_t>(src)] * inv;
+        const double u = length > 1 ? (static_cast<double>(i) - halfSpan) / halfSpan : 0.0;
+        const double arg = std::max(0.0, 1.0 - u * u);
+        const double win = kaiserI0(kBeta * std::sqrt(arg)) * invI0;
+        const double v = re[static_cast<size_t>(src)] * inv * win;
+        taps[static_cast<size_t>(i)] = v;
+        tapSum += v;
+    }
+    if (std::abs(tapSum) > 1e-12) {
+        const double norm = gain / tapSum;
+        for (int i = 0; i < length; ++i) {
+            taps[static_cast<size_t>(i)] *= norm;
+        }
     }
 }
 

@@ -171,8 +171,18 @@ void completeLiveRateHandoff(Slot* slot) {
                                     "play handoff rate-wait give-up egress=%.0f physical=%.0f",
                                     egress,
                                     slot->hal.physicalHz);
-            slot->liveRateHandoff = 0;
             slot->rateWaits = 0;
+            slot->postLockClockArmed = 0;
+            (void)halFailIntegerClient(slot, egress, slot->hal.physicalHz, "handoff-rate-wait");
+            if (handoffPacked(slot) == 0 && unit != nullptr) {
+                if (halBringUpAU(slot, unit, egress, slot->playing != 0 ? 1 : 0) != 0) {
+                    quantap_rt_log_notef_at(
+                        quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff fallback au-fail egress=%.0f", egress);
+                } else {
+                    halReopenEgress(slot);
+                }
+            }
+            slot->liveRateHandoff = 0;
             setHandoffLockHold(slot, 0);
             return;
         }

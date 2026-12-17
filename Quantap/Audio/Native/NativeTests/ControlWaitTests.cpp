@@ -381,6 +381,28 @@ void testLoopNotifyRunsOnTheLoopThread() {
     QUANTAP_NATIVE_EXPECT_EQ(waits.mReleases, 3);
 }
 
+void testPeriodZeroEarlySignalReschedulesToDeadline() {
+    Probe probe;
+    FakeHALPort hal;
+    VirtualClock clock;
+    ControlLoop loop(ControlLoop::Mode::kManual, hal, clock);
+    QuantapControlCommand cmd = waitCommand(&probe, true, 0, 60ull * 1000ull * kMs, 77);
+    QUANTAP_NATIVE_EXPECT(loop.post(cmd));
+    loop.pump(8);
+
+    QuantapControlCommand sig{};
+    sig.kind = quantapControlCommandSignalWait;
+    sig.token = 77;
+    QUANTAP_NATIVE_EXPECT(loop.post(sig));
+    loop.pump(8);
+
+    // Poll returned 0 with periodNs == 0: advancing 10 ms must NOT re-poll (no busy-spin).
+    const int pollsAfterSignal = probe.mPolls;
+    clock.advance(10 * kMs);
+    loop.pump(8);
+    QUANTAP_NATIVE_EXPECT_EQ(probe.mPolls, pollsAfterSignal);
+}
+
 } // namespace
 
 int runControlWaitTestsMore() {
@@ -391,6 +413,7 @@ int runControlWaitTestsMore() {
     testCAPIWaitAndAdvance();
     testDestroyReleasesPendingWaits();
     testLoopNotifyRunsOnTheLoopThread();
+    testPeriodZeroEarlySignalReschedulesToDeadline();
     return quantap::native_test::failureCount() - start;
 }
 

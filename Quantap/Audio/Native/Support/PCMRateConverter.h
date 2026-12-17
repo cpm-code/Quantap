@@ -54,6 +54,7 @@ int quantap_src_table_kernel_matches(const QuantapSRCTable* _Nullable table, dou
 double quantap_src_table_kernel_entry(const QuantapSRCTable* _Nullable table, int phase, int tap);
 
 /// Control-side IR resample using the live Kaiser table (allocates; never call on play path).
+int quantap_ir_resample_lead(double inRate, double outRate);
 int quantap_ir_resample(
     const double* _Nullable in,
     int inCount,

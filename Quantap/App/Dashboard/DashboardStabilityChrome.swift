@@ -41,6 +41,11 @@ enum TapLifecycleStartChrome {
         }
     }
 
+    static func isWaitingForOutput(_ status: String) -> Bool {
+        let text = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text == "Waiting for MediaServer or DAC…" || text == "Waiting for an output sink"
+    }
+
     static func statusAfterMintProgress(
         current: String,
         tccMinted: Bool,
@@ -49,7 +54,13 @@ enum TapLifecycleStartChrome {
         canStart: Bool,
         rendererName: String
     ) -> String? {
-        guard !isStreaming, isStartBlockedWait(current) else { return nil }
+        guard !isStreaming else { return nil }
+        if isWaitingForOutput(current) {
+            guard canStart else { return nil }
+            let next = "Monitoring Music — Start streams to \(rendererName)"
+            return current == next ? nil : next
+        }
+        guard isStartBlockedWait(current) else { return nil }
         if ioStartArmed {
             let next = canStart
                 ? "Monitoring Music — Start streams to \(rendererName)"

@@ -12,7 +12,7 @@ enum VolumeRowChrome {
         case mid = "speaker.wave.2.fill"
         case high = "speaker.wave.3.fill"
 
-        static let quietThreshold = 0.5
+        static let quietThreshold = HALDeviceVolume.chipMuteThreshold * 100.0
         static let midThreshold = 33.0
         static let loudThreshold = 66.0
 
@@ -160,8 +160,7 @@ struct LocalDACVolumeView: View {
                             applyDraft(value)
                         }
                     ),
-                    in: 0...sliderMax,
-                    step: 1
+                    in: 0...sliderMax
                 ) { editing in
                     isEditing = editing
                     if editing {
@@ -305,12 +304,9 @@ struct LocalDACVolumeView: View {
 
     private func applyDraft(_ value: Double) {
         let next = min(sliderMax, max(0, value))
-        guard abs(next - sliderPosition) > 0.01 else { return }
-        if session.volume.usesHardwareVolume {
-            session.volume.setOutputVolume(next / 100, snapToPercent: false)
-        } else {
-            session.volume.setOutputVolume(next / 100)
-        }
+        let hitEndpoint = (next == 0 && sliderPosition > 0) || (next == sliderMax && sliderPosition < sliderMax)
+        guard hitEndpoint || abs(next - sliderPosition) > 0.01 else { return }
+        session.volume.setOutputVolume(next / 100, snapToPercent: false)
     }
 
     private func nudgeVolume(_ steps: Int) {
@@ -329,7 +325,9 @@ struct LocalDACVolumeView: View {
     }
 
     private func volumeCaption(_ shown: Double) -> String {
-        if session.volume.outputMuted { return "Mute" }
+        if session.volume.outputMuted || HALDeviceVolume.chipMuted(scalar: shown / 100, muted: false) {
+            return "Mute"
+        }
         if let db = session.volume.hardwareVolumeDecibels {
             return String(format: "%d%% %+.1f dB", Int(shown.rounded()), db)
         }

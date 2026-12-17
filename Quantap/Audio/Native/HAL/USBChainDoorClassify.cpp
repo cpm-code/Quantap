@@ -524,16 +524,7 @@ int quantap_usb_chain_walk_registry(
 
     // Release iterator-retained nodes (not usbRoot; it lives in ancestors).
     for (int i = 1; i < rawCount; ++i) {
-        int alsoAncestor = 0;
-        for (int a = 0; a < ancestorCount; ++a) {
-            if (IOObjectIsEqualTo(raw[i], ancestors[a])) {
-                alsoAncestor = 1;
-                break;
-            }
-        }
-        if (!alsoAncestor) {
-            IOObjectRelease(raw[i]);
-        }
+        IOObjectRelease(raw[i]);
     }
     for (int i = 1; i < ancestorCount; ++i) {
         IOObjectRelease(ancestors[i]);

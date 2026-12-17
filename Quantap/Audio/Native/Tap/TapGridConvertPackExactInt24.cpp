@@ -50,7 +50,7 @@ bool tryPackInt24Exact(
 
     if (planar || srcCh == 1) {
         packExactPlanarInt24(baseL, baseR, srcCh, cont, high, frames, outBPS, out, &peakL, &peakR);
-    } else if (cont == 3 && outBPS == 3) {
+    } else if (srcCh == 2 && cont == 3 && outBPS == 3) {
         std::memcpy(out, baseL, (size_t)frames * 6u);
         int i = 0;
         for (; i + 4 <= frames; i += 4) {
@@ -587,7 +587,7 @@ bool tryPackIntegerExact(
     }
     if (srcBits != 16 && srcBits != 32) return false;
     if (srcBits == 32 && outBPS != 4) return false;
-    if (srcBits == 16 && (outBPS < 2 || outBPS > 4)) return false;
+    if (srcBits == 16 && (f.containerBytes != 2 || outBPS < 2 || outBPS > 4)) return false;
 
     bool planar = f.isNonInterleaved != 0;
     int srcCh = std::max(f.channels, 1);
@@ -616,7 +616,7 @@ bool tryPackIntegerExact(
                 pack16in24(L, R, frames, out);
             else
                 pack16in32(L, R, frames, out);
-        } else {
+        } else if (srcCh == 2) {
             const auto* src = reinterpret_cast<const int16_t*>(baseL);
             peaksInt16Interleaved(src, frames, &peakL, &peakR);
             if (outBPS == 2)
@@ -625,6 +625,30 @@ bool tryPackIntegerExact(
                 widenInterleavedInt16To24(src, frames, out);
             else
                 widenInterleavedInt16To32(src, frames, out);
+        } else {
+            const auto* src = reinterpret_cast<const int16_t*>(baseL);
+            const size_t stride = static_cast<size_t>(srcCh);
+            for (int i = 0; i < frames; ++i) {
+                const int16_t l = src[static_cast<size_t>(i) * stride];
+                const int16_t r = src[static_cast<size_t>(i) * stride + 1];
+                peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<int>(l))) / 32768.f);
+                peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<int>(r))) / 32768.f);
+                uint8_t* d = out + static_cast<size_t>(i) * static_cast<size_t>(outBPS) * 2u;
+                if (outBPS == 2) {
+                    const int16_t pair[2] = {l, r};
+                    std::memcpy(d, pair, 4);
+                } else if (outBPS == 3) {
+                    const uint32_t wl = static_cast<uint32_t>(static_cast<int32_t>(l) << 8);
+                    const uint32_t wr = static_cast<uint32_t>(static_cast<int32_t>(r) << 8);
+                    std::memcpy(d, &wl, 3);
+                    std::memcpy(d + 3, &wr, 3);
+                } else {
+                    const int32_t pair[2] = {
+                        static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(l)) << 16),
+                        static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(r)) << 16)};
+                    std::memcpy(d, pair, 8);
+                }
+            }
         }
     } else {
         // int32 → 32 only.
@@ -646,10 +670,22 @@ bool tryPackIntegerExact(
                 dst[i * 2 + 1] = R[i];
             }
             peaksInt32Planar(L, R, frames, &peakL, &peakR);
-        } else {
+        } else if (srcCh == 2) {
             const auto* src = reinterpret_cast<const int32_t*>(baseL);
             std::memcpy(out, src, (size_t)frames * 8u);
             peaksInt32Interleaved(src, frames, &peakL, &peakR);
+        } else {
+            const auto* src = reinterpret_cast<const int32_t*>(baseL);
+            auto* dst = reinterpret_cast<int32_t*>(out);
+            const size_t stride = static_cast<size_t>(srcCh);
+            for (int i = 0; i < frames; ++i) {
+                const int32_t l = src[static_cast<size_t>(i) * stride];
+                const int32_t r = src[static_cast<size_t>(i) * stride + 1];
+                peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<double>(l)) / 2147483648.0));
+                peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<double>(r)) / 2147483648.0));
+                dst[i * 2] = l;
+                dst[i * 2 + 1] = r;
+            }
         }
     }
 

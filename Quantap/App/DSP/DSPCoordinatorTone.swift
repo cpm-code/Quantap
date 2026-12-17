@@ -85,15 +85,28 @@ extension StreamSession {
         }
     }
 
-    private func referencedConvolutionIDs(live: DSPToneCurve) -> Set<UUID> {
+    func referencedConvolutionIDs(live: DSPToneCurve) -> Set<UUID> {
         DSPConvolutionStore.referencedIDs(live: live, presets: dsp.dspToneUserConfigs)
             .union(dsp.toneUndoStack.referencedConvolutionIDs)
     }
 
     /// Convolution presets share on-disk IR files by UUID; delete an IR only when neither Live, undo history, nor any saved preset references it.
+    func releaseConvolutionIfOrphaned(id: UUID?, live: DSPToneCurve? = nil) {
+        guard let id else { return }
+        DSPConvolutionStore.removeUnlessReferenced(id: id, by: referencedConvolutionIDs(live: live ?? dsp.dspTone))
+    }
+
     private func releaseConvolutionIfOrphaned(previous: DSPToneCurve, next: DSPToneCurve) {
         guard let old = previous.convolution?.id, old != next.convolution?.id else { return }
-        DSPConvolutionStore.removeUnlessReferenced(id: old, by: referencedConvolutionIDs(live: next))
+        releaseConvolutionIfOrphaned(id: old, live: next)
+    }
+
+    private func commitToneCurve(_ next: DSPToneCurve) {
+        let previous = dsp.dspTone
+        dsp.dspTone = next
+        dsp.toneUndoStack.record(previous: previous, current: next)
+        releaseConvolutionIfOrphaned(previous: previous, next: next)
+        dsp.toneSoloBandIndex = nil
     }
 
     func setToneSoloBand(_ index: Int?) {
@@ -113,12 +126,36 @@ extension StreamSession {
         }
     }
 
-    func persistTone() {
+    func cancelPendingTonePersist() {
         dsp.tonePersistPending = false
         teardownBag.cancelTask(forKey: "persistTone")
+    }
+
+    func persistTone() {
+        cancelPendingTonePersist()
         guard !isPreview else { return }
         if let data = DSPToneUserConfig.encodeCurve(dsp.dspTone) {
             AppSettingsStore.defaults.set(data, forKey: StreamSession.dspToneCurveKey)
+        }
+    }
+
+    func resetToneAndABForDefaultsReload() {
+        cancelPendingTonePersist()
+        dsp.toneSoloBandIndex = nil
+        dsp.toneUndoStack = DSPToneUndoStack()
+        dsp.lastOPRAGhostCurve = nil
+        if dspAB.dspABPEQPresetID != nil {
+            dspAB.dspABPEQPresetID = nil
+            dropDSPABPEQPreset(reason: "PEQ Preset — reset to defaults.")
+        }
+        if dspAB.dspABInterpPresetID != nil {
+            dspAB.dspABInterpPresetID = nil
+            dropDSPABInterpPreset(reason: "Interpolator Preset — reset to defaults.")
+        }
+        if dsp.isUpsamplingEnabled {
+            applyDSPABSlots(restageCompareTone: true)
+        } else {
+            stageSourceToSinkHearingTone()
         }
     }
 
@@ -188,13 +225,9 @@ extension StreamSession {
     }
 
     func flattenTone() {
-        let previous = dsp.dspTone
-        let next = previous.flattened()
-        guard next != previous else { return }
-        dsp.dspTone = next
-        dsp.toneSoloBandIndex = nil
-        dsp.toneUndoStack.record(previous: previous, current: next)
-        releaseConvolutionIfOrphaned(previous: previous, next: next)
+        let next = dsp.dspTone.flattened()
+        guard next != dsp.dspTone else { return }
+        commitToneCurve(next)
         pushToneLive()
         log(.format, "PEQ flattened")
     }
@@ -220,14 +253,10 @@ extension StreamSession {
     }
 
     func applyOPRAToneConfig(_ config: DSPToneUserConfig) {
-        let previous = dsp.dspTone
         var next = config.curve.clamped(sampleRate: dsp.toneSampleRate)
         next.convolution = nil
-        dsp.dspTone = next
-        dsp.toneUndoStack.record(previous: previous, current: next)
-        releaseConvolutionIfOrphaned(previous: previous, next: next)
+        commitToneCurve(next)
         dsp.lastOPRAGhostCurve = next
-        dsp.toneSoloBandIndex = nil
         var list = dsp.dspToneUserConfigs
         if let idx = list.firstIndex(where: { $0.sourceID == config.sourceID && config.sourceID != nil }) {
             var updated = config
@@ -258,13 +287,9 @@ extension StreamSession {
     func applyImportedTone(_ text: String) -> SessionDSPModel.ToneImportOutcome {
         switch DSPToneImport.parse(text) {
         case .success(let result):
-            let previous = dsp.dspTone
             var next = result.curve.clamped(sampleRate: dsp.toneSampleRate)
             next.convolution = nil
-            dsp.dspTone = next
-            dsp.toneUndoStack.record(previous: previous, current: next)
-            releaseConvolutionIfOrphaned(previous: previous, next: next)
-            dsp.toneSoloBandIndex = nil
+            commitToneCurve(next)
             pushToneLive()
             log(.format, "Imported \(result.caption)")
             return .applied(caption: result.caption, note: result.needsNote)
@@ -276,19 +301,20 @@ extension StreamSession {
     }
 
     func applyImportedIR(at url: URL) -> SessionDSPModel.ToneImportOutcome {
-        switch DSPConvolutionImport.importFile(at: url) {
+        applyImportedIRResult(DSPConvolutionImport.importFile(at: url))
+    }
+
+    func applyImportedIRResult(
+        _ imported: Swift.Result<DSPConvolutionImport.Result, DSPConvolutionImport.Failure>
+    ) -> SessionDSPModel.ToneImportOutcome {
+        switch imported {
         case .success(let result):
-            let previous = dsp.dspTone
             var next = DSPToneCurve.default
             next.on = true
             next.trimDb = 0
             next.convolution = result.meta
             next.graphicNodes = []
-            next = next.clamped(sampleRate: dsp.toneSampleRate)
-            dsp.dspTone = next
-            dsp.toneUndoStack.record(previous: previous, current: next)
-            releaseConvolutionIfOrphaned(previous: previous, next: next)
-            dsp.toneSoloBandIndex = nil
+            commitToneCurve(next.clamped(sampleRate: dsp.toneSampleRate))
             pushToneLive()
             log(.format, result.caption)
             return .applied(caption: result.caption, note: result.truncated)
@@ -312,11 +338,7 @@ extension StreamSession {
     func applyDSPToneUserConfig(_ config: DSPToneUserConfig) {
         let next = config.curve.clamped(sampleRate: dsp.toneSampleRate)
         guard dsp.dspTone != next else { return }
-        let previous = dsp.dspTone
-        dsp.dspTone = next
-        dsp.toneUndoStack.record(previous: previous, current: next)
-        releaseConvolutionIfOrphaned(previous: previous, next: next)
-        dsp.toneSoloBandIndex = nil
+        commitToneCurve(next)
         if config.sourceKind == "opra" {
             dsp.lastOPRAGhostCurve = next
         }
@@ -388,10 +410,7 @@ extension StreamSession {
             syncDSPABCompareAfterLiveChange()
         }
         if let orphanedIR, orphanedIR != nextIR {
-            DSPConvolutionStore.removeUnlessReferenced(
-                id: orphanedIR,
-                by: referencedConvolutionIDs(live: dsp.dspTone)
-            )
+            releaseConvolutionIfOrphaned(id: orphanedIR)
         }
         log(.format, "Saved tone preset “\(name)”")
         return true
@@ -401,12 +420,7 @@ extension StreamSession {
         let removedIR = config.curve.convolution?.id
         dsp.dspToneUserConfigs.removeAll { $0.id == config.id }
         persistToneUserConfigs()
-        if let removedIR {
-            DSPConvolutionStore.removeUnlessReferenced(
-                id: removedIR,
-                by: referencedConvolutionIDs(live: dsp.dspTone)
-            )
-        }
+        releaseConvolutionIfOrphaned(id: removedIR)
         if dspAB.dspABPEQPresetID == config.id {
             dspAB.dspABPEQPresetID = nil
             dropDSPABPEQPreset(reason: "PEQ Preset — preset deleted.")

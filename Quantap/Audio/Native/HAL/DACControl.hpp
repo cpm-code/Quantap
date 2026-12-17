@@ -19,6 +19,7 @@ namespace control {
 
 /// One handoff fade step.
 inline constexpr double kHandoffStepSeconds = 0.01;
+inline constexpr uint64_t kNsPerMs = 1000000ull;
 
 class DACControl {
   public:
@@ -66,6 +67,9 @@ class DACControl {
         int32_t unityPending = 0;
         uint64_t waitTicket = 0;
         uint64_t mDueNs = 0;
+        uint64_t fadeDeadlineNs = 0;
+        uint64_t unityDeadlineNs = 0;
+        int32_t mHALRetryCount = 0;
     };
 
     void bind(uint32_t device);
@@ -78,6 +82,7 @@ class DACControl {
     void serviceHandoff();
     void servicePCMRelease();
     void holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int deferUnity);
+    void releasePCMToUnity(float unity, uint64_t ticket);
     bool deferVolumeForFIRAlign(const QuantapDACVolumeRequest& req, uint64_t ticket);
     void serviceBumpAlign();
     void clearBumpAlign();

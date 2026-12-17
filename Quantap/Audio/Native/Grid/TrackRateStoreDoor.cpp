@@ -72,11 +72,11 @@ class TrackRateStore {
                 foundRate = sqlite3_column_int64(mSelect, 0);
             }
             sqlite3_reset(mSelect);
+            cacheStore(key, hit ? foundRate : -1);
         }
         if (hit && outRate != nullptr) {
             *outRate = foundRate;
         }
-        cacheStore(key, hit ? foundRate : -1);
         return hit;
     }
 
@@ -96,9 +96,9 @@ class TrackRateStore {
             sqlite3_bind_int64(mUpsert, 2, rate);
             ok = sqlite3_step(mUpsert) == SQLITE_DONE;
             sqlite3_reset(mUpsert);
-        }
-        if (ok) {
-            cacheStore(key, rate);
+            if (ok) {
+                cacheStore(key, rate);
+            }
         }
         return ok;
     }
@@ -119,9 +119,9 @@ class TrackRateStore {
             sqlite3_bind_int64(mDelete, 1, key);
             ok = sqlite3_step(mDelete) == SQLITE_DONE;
             sqlite3_reset(mDelete);
-        }
-        if (ok) {
-            cacheStore(key, -1);
+            if (ok) {
+                cacheStore(key, -1);
+            }
         }
         return ok;
     }
@@ -137,10 +137,10 @@ class TrackRateStore {
             } else {
                 ok = execLocked("DELETE FROM track_rate;");
             }
-        }
-        if (ok) {
-            quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
-            mCache.clear();
+            if (ok) {
+                quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
+                mCache.clear();
+            }
         }
         return ok;
     }

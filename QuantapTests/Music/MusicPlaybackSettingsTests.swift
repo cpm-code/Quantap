@@ -19,8 +19,8 @@ struct MusicPlaybackSettingsTests {
     @Test func thisMacStyleLosslessStreamingIsOK() {
         let snap = MusicPlaybackSnapshot.fromPlist([
             "losslessEnabled": true,
-            "preferredStreamPlaybackAudioQuality": 20,
-            "preferredDownloadAudioQuality": 20,
+            "preferredStreamPlaybackAudioQuality": 15,
+            "preferredDownloadAudioQuality": 15,
             "preferredDolbyAtmosPlaySetting": 30,
             "optimizeSongVolume": 0,
         ]).merging(volume: 100, eqEnabled: false)
@@ -29,6 +29,24 @@ struct MusicPlaybackSettingsTests {
         #expect(snap.looksConfirmedLossless)
         #expect(!(snap.looksConfirmedHiRes))
         #expect(snap.atmos == .off)
+
+        let hiRes20 = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 20,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+        ]).merging(volume: 100, eqEnabled: false)
+        #expect(hiRes20.streamQuality == .hiResLossless)
+        #expect(hiRes20.looksConfirmedHiRes)
+
+        let hiRes30 = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 30,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+        ]).merging(volume: 100, eqEnabled: false)
+        #expect(hiRes30.streamQuality == .hiResLossless)
+        #expect(hiRes30.looksConfirmedHiRes)
     }
 
     @Test func highQualityAACIsAStreamConflict() {
@@ -61,13 +79,23 @@ struct MusicPlaybackSettingsTests {
         #expect(empty.conflicts.isEmpty)
         #expect(empty.soundEnhancer == nil)
 
-        let readable = MusicPlaybackSnapshot.fromPlist(["losslessEnabled": true])
+        // When losslessEnabled is true and preferredStreamPlaybackAudioQuality is absent,
+        // Apple Music is set to High Quality (AAC 256 kbps).
+        let aacDefault = MusicPlaybackSnapshot.fromPlist(["losslessEnabled": true])
+        #expect(aacDefault.streamQuality == .highQuality)
+        #expect(aacDefault.conflicts.map(\.kind) == [.stream])
+        #expect(aacDefault.soundEnhancer == false)
+
+        let readable = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 15,
+        ])
         #expect(readable.conflicts.isEmpty)
         #expect(readable.soundEnhancer == false)
     }
 
     @Test func qualityAndAtmosLabels() {
-        for (raw, label) in [(20, "Lossless"), (30, "Hi-Res Lossless")] as [(Int32, String)] {
+        for (raw, label) in [(15, "Lossless"), (20, "Hi-Res Lossless")] as [(Int32, String)] {
             #expect(MusicAudioQuality(rawValue: raw)?.label == label)
         }
         for (raw, label) in [(10, "Automatic"), (20, "Always On"), (30, "Off")] as [(Int32, String)] {
@@ -88,8 +116,8 @@ struct MusicPlaybackSettingsTests {
     @Test func downloadQualityIsNotAConflict() {
         let plistOnly = MusicPlaybackSnapshot.fromPlist([
             "losslessEnabled": true,
-            "preferredStreamPlaybackAudioQuality": 30,
-            "preferredDownloadAudioQuality": 20,
+            "preferredStreamPlaybackAudioQuality": 20,
+            "preferredDownloadAudioQuality": 15,
             "preferredDolbyAtmosPlaySetting": 30,
             "optimizeSongVolume": 0,
         ])
@@ -101,6 +129,33 @@ struct MusicPlaybackSettingsTests {
         #expect(snap.conflicts.isEmpty)
         #expect(snap.controlsVerified)
         #expect(snap.looksConfirmedHiRes)
+    }
+
+    @Test func plistEQEnabledConflictsWithoutAppleScript() {
+        let plistOnly = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 15,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+            "eqEnabled": 1,
+        ]).merging(volume: nil, eqEnabled: nil)
+        #expect(plistOnly.eqEnabled == true)
+        #expect(plistOnly.conflicts.map(\.kind) == [.eq])
+
+        // AppleScript's broken `EQ enabled == false` on macOS 27.2.1 must not mask plist eqEnabled = 1.
+        let maskedByScript = plistOnly.merging(volume: 100, eqEnabled: false)
+        #expect(maskedByScript.eqEnabled == true)
+        #expect(maskedByScript.conflicts.map(\.kind) == [.eq])
+
+        // Once Music quits and clears eqEnabled from the plist, a subsequent refresh clears the conflict.
+        let clearedAfterQuit = MusicPlaybackSnapshot.fromPlist([
+            "losslessEnabled": true,
+            "preferredStreamPlaybackAudioQuality": 15,
+            "preferredDolbyAtmosPlaySetting": 30,
+            "optimizeSongVolume": 0,
+        ]).merging(volume: 100, eqEnabled: false).preservingControls(from: maskedByScript)
+        #expect(clearedAfterQuit.eqEnabled == false)
+        #expect(clearedAfterQuit.conflicts.isEmpty)
     }
 
     @Test func plistRereadKeepsLaunchVolumeAndEQ() {
@@ -187,7 +242,7 @@ struct MusicPlaybackSettingsTests {
     }
 
     @Test func qualityAndAtmosLabelsAndPlistBoolNSNumber() {
-        #expect([10, 20, 30].compactMap { MusicAudioQuality(rawValue: $0) } == [.highQuality, .lossless, .hiResLossless])
+        #expect([10, 15, 20].compactMap { MusicAudioQuality(rawValue: $0) } == [.highQuality, .lossless, .hiResLossless])
         #expect(MusicAudioQuality.highQuality.label == "High Quality")
         #expect(MusicAudioQuality.lossless.label == "Lossless")
         #expect(MusicAudioQuality.hiResLossless.label == "Hi-Res Lossless")
@@ -198,8 +253,8 @@ struct MusicPlaybackSettingsTests {
 
         let numbered = MusicPlaybackSnapshot.fromPlist([
             "losslessEnabled": NSNumber(value: true),
-            "preferredStreamPlaybackAudioQuality": NSNumber(value: 20),
-            "preferredDownloadAudioQuality": 20,
+            "preferredStreamPlaybackAudioQuality": NSNumber(value: 15),
+            "preferredDownloadAudioQuality": 15,
             "preferredDolbyAtmosPlaySetting": NSNumber(value: 30),
             "optimizeSongVolume": NSNumber(value: false),
         ]).merging(volume: 100, eqEnabled: false)

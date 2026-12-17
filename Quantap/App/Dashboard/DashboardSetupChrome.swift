@@ -401,7 +401,7 @@ enum BitPerfectChecklist {
         case false:
             Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Off", status: .pass, hint: nil)
         case true:
-            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "On", status: .warn, hint: "Turn off EQ in Music → Window → Equalizer.")
+            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "On", status: .warn, hint: "Turn off EQ in Music → Window → Equalizer (quit and reopen Music if it still shows On).")
         case nil:
             Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm EQ is off in Music → Window → Equalizer.")
         }

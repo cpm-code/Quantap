@@ -309,40 +309,6 @@ extension SessionOutputController {
     }
 }
 
-enum MusicPlaybackSettings {
-    static let domain = "com.apple.Music"
-    private static let plistKeys: [String] = [
-        "losslessEnabled",
-        "preferredStreamPlaybackAudioQuality",
-        "preferredDownloadAudioQuality",
-        "preferredDolbyAtmosPlaySetting",
-        "optimizeSongVolume",
-        "soundEnhancerEnabled",
-        "TransitionsEnabled",
-        "crossfadeEnabled",
-        "crossFadeEnabled",
-    ]
-
-    static func readPlist() -> [String: Any] {
-        CFPreferencesAppSynchronize(domain as CFString)
-        let keys = plistKeys as CFArray
-        var merged: [String: Any] = [:]
-        if let any = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] {
-            merged.merge(any) { _, new in new }
-        }
-        if let host = CFPreferencesCopyMultiple(keys, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any] {
-            merged.merge(host) { _, new in new }
-        }
-        return merged
-    }
-
-    static func snapshot(volume: Int? = nil, eqEnabled: Bool? = nil, previous: MusicPlaybackSnapshot? = nil) -> MusicPlaybackSnapshot {
-        MusicPlaybackSnapshot.fromPlist(readPlist())
-            .preservingControls(from: previous)
-            .merging(volume: volume, eqEnabled: eqEnabled)
-    }
-}
-
 extension SessionOutputController {
     func sourceToSinkDeadline() -> OpaquePointer? {
         SourceToSinkDeadlineDoor.deadline()
@@ -387,7 +353,9 @@ extension SessionOutputController {
         }
         do {
             try await AVTransport.play(controlURL: control)
-            guard !Task.isCancelled, session.usesLocalRenderer else { return }
+            guard !Task.isCancelled,
+                  session.lan.selectedRenderer?.id == selected.id,
+                  selected.isLocalRenderer ? session.usesLocalRenderer : session.usesRemoteHTTP else { return }
             if selected.isLocalRenderer {
                 if LocalRendererPlay.publishesStopped(halLive: sourceToSinkLive) {
                     do {
@@ -406,6 +374,8 @@ extension SessionOutputController {
                 session.lan.dlnaStatus = .playing
             }
         } catch {
+            if AVTransport.isCancellationError(error) { return }
+            guard session.lan.selectedRenderer?.id == selected.id else { return }
             session.lan.dlnaStatus = .failed(error.localizedDescription)
             session.log(.error, "AVTransport Play failed: \(error.localizedDescription)")
         }
@@ -443,10 +413,14 @@ extension SessionOutputController {
                 return
             }
             try await AVTransport.play(controlURL: control)
-            guard !Task.isCancelled, session.usesLocalRenderer, !Task.isCancelled else { return }
+            guard !Task.isCancelled,
+                  session.usesRemoteHTTP,
+                  session.lan.selectedRenderer?.id == selected.id else { return }
             session.lan.dlnaStatus = .playing
             session.log(.stream, "Remote renderer playing \(url.absoluteString)")
         } catch {
+            if AVTransport.isCancellationError(error) { return }
+            guard session.lan.selectedRenderer?.id == selected.id else { return }
             session.lan.dlnaStatus = .failed(error.localizedDescription)
             session.log(.error, "Remote Play failed: \(error.localizedDescription)")
         }

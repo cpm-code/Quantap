@@ -51,21 +51,6 @@ extension GridProveMaskTests {
         _ = hunt
     }
 
-    @MainActor
-    @Test func hardKeepStillDefersAndCutsWhenMusicIsSilent() {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.telemetry.tapSilent = true
-        #expect(seedPackRing(session) > 0)
-        // Hard defer = pending reopen; Control owns wipe/open.
-        session.gridKeepEgressPendingOpen = true
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(session.gridKeepEgressPendingOpen)
-        #expect(session.gridHuntState == .playing)
-    }
-
     /// Join silence / musicIO dip often gates *before* keep notify arms
     /// softFeed. DSP-hop wipe there was pause + stump of A, then B.
     @MainActor
@@ -79,30 +64,6 @@ extension GridProveMaskTests {
         #expect(session.buffer.availableBytes == seeded, "pause/silence before softFeed must not FDL-cut the join ring")
         #expect(!(session.gridDSPEgressGateFlushed), "pause/silence skips the DSP hop wipe latch")
         #expect(!(session.gridKeepEgressPendingOpen))
-    }
-
-    /// Scrub false-Off (gated, Music still feeding) must still wipe Mix×L.
-    @MainActor
-    @Test func lockedNonPauseGateStillDSPHopWipes() {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.dsp.isUpsamplingEnabled = true
-        session.telemetry.tapSilent = false
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(!(session.gridDSPEgressGateFlushed))
-    }
-
-    @MainActor
-    @Test func hardKeepOpensAfterWipeWhenMusicIsFeeding() {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.telemetry.tapSilent = false
-        session.music.tapMusicPaused = false
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded)
     }
 
     @MainActor

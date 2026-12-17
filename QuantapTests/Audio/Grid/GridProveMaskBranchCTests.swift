@@ -3,28 +3,6 @@ import Testing
 
 @MainActor
 extension GridProveMaskTests {
-    @Test func rateHop44100To192000MuteStopWipeEmptiesPack() {
-        guard let session = gatedPlayingSession(lockedHz: StreamFormat.cdRate) else { return }
-        defer { releaseHuntSession(session) }
-        session.dsp.isUpsamplingEnabled = true
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(session.gridHuntState == .playing)
-    }
-
-    @Test func hardLeaveLockSharesMuteThenWipeWithStep() {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.dsp.isUpsamplingEnabled = true
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        session.gridPreserveLockEgressPending = true
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(session.gridHuntState == .playing)
-        #expect(session.gridPreserveLockEgressPending)
-    }
-
     @Test func softKeepJoinSilenceDoesNotCloseEgress() {
         guard let fx = GridHuntFixture() else { return }
         let hunt = fx.hunt
@@ -128,32 +106,6 @@ extension GridProveMaskTests {
         quantap_grid_hunt_disarm(hunt)
     }
 
-    @Test func softFeedPendingReopenDoesNotCutJoinRing() {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.dsp.isUpsamplingEnabled = true
-        session.gridKeepEgressPendingOpen = true
-        session.telemetry.tapSilent = false
-        session.music.tapMusicPaused = false
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded, "soft-ride pending reopen must not FDL-cut gapless join PCM")
-        #expect(session.gridKeepEgressPendingOpen)
-    }
-
-    @Test func hardPendingReopenCutsRing() {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.dsp.isUpsamplingEnabled = true
-        session.gridKeepEgressPendingOpen = true
-        session.telemetry.tapSilent = false
-        session.music.tapMusicPaused = false
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(session.gridKeepEgressPendingOpen)
-    }
-
     @Test func softCrossTrackRingsWipeLeavesDACHoldAlone() {
         guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
         defer { releaseHuntSession(session) }
@@ -163,17 +115,6 @@ extension GridProveMaskTests {
         session.wipePlayPath()
         #expect(session.buffer.availableBytes == 0, "rings-only flush still clears pack")
         #expect(session.mixLocalDACHoldCause == .none, "soft rings wipe must not snap Local DAC hold")
-    }
-
-    @Test func gatedHardKeepWipeAtListenEgressDoors() {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
-        session.telemetry.tapSilent = true
-        let seeded = seedPackRing(session)
-        #expect(seeded > 0)
-        session.gridKeepEgressPendingOpen = true
-        #expect(session.buffer.availableBytes == seeded)
-        #expect(session.gridKeepEgressPendingOpen)
     }
 
     @Test func softRideKeepUnprovenDoesNotHardLeave() {

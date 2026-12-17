@@ -132,22 +132,6 @@ struct TapGridPackTests {
     // order: 16, 24, a float below 24 (off unit-dyadic, not int32), a sample
     // below every LSB (off unit-dyadic), and NaN / ±inf / past ±1.
 
-    private func tapPackPathLive(
-        tapIOLive: Bool,
-        isStreaming: Bool,
-        captureRunning: Bool,
-        gridPhase: GridSessionPhase
-    ) -> Bool {
-        guard tapIOLive else { return false }
-        if isStreaming || captureRunning { return true }
-        switch gridPhase {
-        case .idle:
-            return false
-        case .hunting, .held, .handingOff, .playing:
-            return true
-        }
-    }
-
     private func applyEffective(
         logAmount: QuantapLogAmount,
         packTraceArmed: Bool,
@@ -189,11 +173,17 @@ struct TapGridPackTests {
         ))
     }
 
+    @MainActor
     @Test func tapPackPathLiveGridPhases() {
-        #expect(!tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: .idle))
-        for phase in GridSessionPhase.allCases where phase != .idle {
-            #expect(tapPackPathLive(tapIOLive: true, isStreaming: false, captureRunning: false, gridPhase: phase), "\(phase)")
+        let session = StreamSession(preview: .idle)
+        defer {
+            session.http.stop()
+            session.isStreaming = false
         }
+        session.captureModel.tapIOStartArmed = false
+        #expect(!session.tapPackPathLiveForDigBudget())
+        session.captureModel.tapIOStartArmed = true
+        #expect(session.tapPackPathLiveForDigBudget())
     }
 
     @Test func applyEffectiveDemotesPackAndPCMWhileLive() {

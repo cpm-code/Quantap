@@ -51,6 +51,13 @@ inline constexpr int kPCMRateCount = 10;
 inline constexpr int kPCMHuntRateCount = 6;
 /// Shared 2% cadence tolerance: absorbs clock jitter while rejecting adjacent grid rates.
 inline constexpr double kPCMCadenceTolerance = 0.02;
+inline constexpr uint64_t kCadenceMilliMask = (1ull << 40) - 1;
+inline constexpr uint64_t kCadenceLostBit = 1ull << 40;
+
+inline void decodeCadenceWord(uint64_t word, double* hz, int* lost) noexcept {
+    if (hz != nullptr) *hz = static_cast<double>(word & kCadenceMilliMask) / 1000.0;
+    if (lost != nullptr) *lost = (word & kCadenceLostBit) != 0 ? 1 : 0;
+}
 
 inline bool pcmRateLive(double rate) noexcept {
     return std::isfinite(rate) && rate >= kPCMMinRate;

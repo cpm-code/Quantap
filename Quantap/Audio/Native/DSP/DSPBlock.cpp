@@ -50,6 +50,9 @@ QuantapDSPBlock* quantap_dsp_block_create(
     b->inR.assign((size_t)b->blockFrames, 0);
     b->dryL.assign((size_t)b->blockFrames, 0);
     b->dryR.assign((size_t)b->blockFrames, 0);
+    constexpr int kToneABDelayCap = 131072;
+    b->toneABDryDelayL.ensureCap(kToneABDelayCap);
+    b->toneABDryDelayR.ensureCap(kToneABDelayCap);
     b->outL.assign((size_t)b->outFrames, 0);
     b->outR.assign((size_t)b->outFrames, 0);
     b->scratch.assign((size_t)b->blockFrames, 0);
@@ -103,6 +106,9 @@ void quantap_dsp_block_reset(QuantapDSPBlock* b) {
     quantap_loudness_reset(&b->loudness);
     quantap_crossfeed_reset(&b->xfeed);
     b->toneABPrimed = 0;
+    b->toneABDelayFrames = 0;
+    b->toneABDryDelayL.rewind(0);
+    b->toneABDryDelayR.rewind(0);
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXAllocate(b);
     dspOneXPrepare(b);
@@ -115,6 +121,9 @@ void dspBlockResetRT(QuantapDSPBlock* b) {
     quantap_loudness_reset(&b->loudness);
     quantap_crossfeed_reset(&b->xfeed);
     b->toneABPrimed = 0;
+    b->toneABDelayFrames = 0;
+    b->toneABDryDelayL.rewind(0);
+    b->toneABDryDelayR.rewind(0);
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXPrepare(b);
 }
@@ -234,11 +243,25 @@ static void processPlanar(
     int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR, uint64_t t0) {
     double abTarget = toneABBypass ? 1 : 0;
     int keepDry = toneABBypass || b->toneABPhase > 0;
-    if (keepDry) {
+    const int toneDelay = b->tone ? std::max(0, quantap_tone_eq_group_delay_tap_frames(b->tone)) : 0;
+    if (toneDelay != b->toneABDelayFrames) {
+        b->toneABDryDelayL.rewind(toneDelay);
+        b->toneABDryDelayR.rewind(toneDelay);
+        b->toneABDelayFrames = toneDelay;
+    }
+    if (toneDelay > 0) {
+        if (keepDry) {
+            b->toneABDryDelayL.process(b->inL.data(), b->dryL.data(), b->blockFrames);
+            b->toneABDryDelayR.process(b->inR.data(), b->dryR.data(), b->blockFrames);
+        } else {
+            b->toneABDryDelayL.pushOnly(b->inL.data(), b->blockFrames);
+            b->toneABDryDelayR.pushOnly(b->inR.data(), b->blockFrames);
+        }
+    } else if (keepDry) {
         memcpy(b->dryL.data(), b->inL.data(), (size_t)b->blockFrames * sizeof(double));
         memcpy(b->dryR.data(), b->inR.data(), (size_t)b->blockFrames * sizeof(double));
     }
-    uint64_t t1 = nanos ? monoNs() : 0;
+    uint64_t t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t widenNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (b->tone) quantap_tone_eq_process(b->tone, b->inL.data(), b->inR.data(), b->blockFrames);
@@ -247,13 +270,13 @@ static void processPlanar(
             b->inL.data(), b->inR.data(), b->dryL.data(), b->dryR.data(),
             b->blockFrames, b->toneABPhase, abTarget, roundedFrames(kABSeconds, b->sampleRate));
     }
-    t1 = nanos ? monoNs() : 0;
+    t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t peqNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     // Loudness and crossfeed sit after PEQ (and its A/B) and before the analyser tap and FIR.
     quantap_loudness_process(&b->loudness, b->inL.data(), b->inR.data(), b->blockFrames);
     quantap_crossfeed_process(&b->xfeed, b->inL.data(), b->inR.data(), b->blockFrames);
-    t1 = nanos ? monoNs() : 0;
+    t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t xfeedNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (toneTap) {
@@ -261,7 +284,7 @@ static void processPlanar(
         vDSP_vdpsp(b->inR.data(), 1, toneTap + 1, 2, (vDSP_Length)b->blockFrames);
     }
     renderBlock(b);
-    t1 = nanos ? monoNs() : 0;
+    t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t renderNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (b->multiplier == 1) {
@@ -275,10 +298,15 @@ static void processPlanar(
         return;
     }
     b->oneXTransparent = 0;
+    if (b->preLimiterGain != 1.0) {
+        const double preGain = b->preLimiterGain;
+        vDSP_vsmulD(b->outL.data(), 1, &preGain, b->outL.data(), 1, (vDSP_Length)b->outFrames);
+        vDSP_vsmulD(b->outR.data(), 1, &preGain, b->outR.data(), 1, (vDSP_Length)b->outFrames);
+    }
     if (b->zohHold == 0 && b->truePeak && b->limiter) {
         quantap_dsp_true_peak_limiter_state_process_planar((QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
     }
-    t1 = nanos ? monoNs() : 0;
+    t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t limitNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (packed != nullptr) {
@@ -290,7 +318,7 @@ static void processPlanar(
         nanos->xfeed = xfeedNs;
         nanos->render = renderNs;
         nanos->limit = limitNs;
-        nanos->pack = monoNs() - t0;
+        nanos->pack = quantap_now_ns() - t0;
     }
 }
 
@@ -300,7 +328,7 @@ void quantap_dsp_block_process(
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;
     if (b == nullptr || src == nullptr) return;
-    uint64_t t0 = monoNs();
+    uint64_t t0 = nanos ? quantap_now_ns() : 0;
     double abTarget = toneABBypass ? 1 : 0;
     if (!b->toneABPrimed) {
         b->toneABPhase = abTarget;
@@ -316,7 +344,7 @@ void quantap_dsp_block_process_words(
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;
     if (b == nullptr || src == nullptr) return;
-    uint64_t t0 = monoNs();
+    uint64_t t0 = nanos ? quantap_now_ns() : 0;
     double abTarget = toneABBypass ? 1 : 0;
     if (!b->toneABPrimed) {
         b->toneABPhase = abTarget;
@@ -382,13 +410,26 @@ float quantap_bandwidth_render(
     }
     m->prevTapMix = quantap_lerp_tap(m->mix.data(), n, m->multiplier, m->prevTapMix, m->mixHR.data());
     m->mixDelay.process(m->mixHR.data(), m->mixDelayed.data(), outN);
-    m->delayL.process(m->wideL.data(), m->alignedL.data(), outN);
-    m->delayR.process(m->wideR.data(), m->alignedR.data(), outN);
+    const double* brickL = m->brickLbuf.data();
+    const double* brickR = m->brickRbuf.data();
+    const double* wideL = m->wideL.data();
+    const double* wideR = m->wideR.data();
+    if (m->delayBrick != 0) {
+        m->delayL.process(brickL, m->alignedL.data(), outN);
+        m->delayR.process(brickR, m->alignedR.data(), outN);
+        brickL = m->alignedL.data();
+        brickR = m->alignedR.data();
+    } else {
+        m->delayL.process(wideL, m->alignedL.data(), outN);
+        m->delayR.process(wideR, m->alignedR.data(), outN);
+        wideL = m->alignedL.data();
+        wideR = m->alignedR.data();
+    }
     double peak = std::max(
-        quantap_delta_peak_of(m->brickLbuf.data(), m->alignedL.data(), outN, soloDelta ? outL : m->scratch.data()),
-        quantap_delta_peak_of(m->brickRbuf.data(), m->alignedR.data(), outN, soloDelta ? outR : m->scratch.data()));
+        quantap_delta_peak_of(brickL, wideL, outN, soloDelta ? outL : m->scratch.data()),
+        quantap_delta_peak_of(brickR, wideR, outN, soloDelta ? outR : m->scratch.data()));
     if (soloDelta) return (float)peak;
-    quantap_mix_per_sample(m->brickLbuf.data(), m->alignedL.data(), m->mixDelayed.data(), outN, outL);
-    quantap_mix_per_sample(m->brickRbuf.data(), m->alignedR.data(), m->mixDelayed.data(), outN, outR);
+    quantap_mix_per_sample(brickL, wideL, m->mixDelayed.data(), outN, outL);
+    quantap_mix_per_sample(brickR, wideR, m->mixDelayed.data(), outN, outR);
     return (float)peak;
 }

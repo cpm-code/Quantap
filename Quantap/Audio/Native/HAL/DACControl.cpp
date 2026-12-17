@@ -17,13 +17,7 @@ namespace control {
 
 namespace {
 
-constexpr uint64_t kNsPerMs = 1000000ull;
 constexpr double kFadeWaitSlackSeconds = 0.05;
-
-int fadeFrames(double seconds, double rate) {
-    const double hz = std::max(rate, kPCMMinRate);
-    return std::max(static_cast<int>(std::llround(seconds * hz)), 1);
-}
 
 } // namespace
 
@@ -161,6 +155,7 @@ void DACControl::completeTicket(uint64_t ticket) {
     mActiveTicket = 0;
     // Clear due time so completed ticket does not keep waking the control loop.
     mHandoff.mDueNs = 0;
+    mHandoff.fadeDeadlineNs = 0;
     publishSnapshot();
 }
 
@@ -192,7 +187,7 @@ void DACControl::fadeGain(float gain, double seconds, uint64_t ticket, int frame
     mGainTarget = quantap_volume_clamp_unit_gain(gain);
     if (mDeadline != nullptr) {
         const double rate = quantap_dac_deadline_transport_rate(mDeadline);
-        const int count = frames > 0 ? frames : fadeFrames(seconds, rate);
+        const int count = frames > 0 ? frames : quantap_clock_domain_fade_frames(seconds, rate);
         const double hz = std::max(rate, kPCMMinRate);
         const double wait = frames > 0 ? static_cast<double>(count) / hz : seconds;
         quantap_dac_deadline_fade(mDeadline, mGainTarget, count);
@@ -201,6 +196,7 @@ void DACControl::fadeGain(float gain, double seconds, uint64_t ticket, int frame
         mPendingRenderSeq = posted;
         mActiveTicket = ticket;
         mHandoff.waitTicket = ticket;
+        mHandoff.fadeDeadlineNs = 0;
         mHandoff.mDueNs = mClock.nowNs() + static_cast<uint64_t>((wait + kFadeWaitSlackSeconds) * 1e9);
         return;
     }
@@ -287,14 +283,26 @@ void DACControl::refreshAnalog(uint64_t ticket) {
 }
 
 void DACControl::service() {
-    if (mActiveTicket != 0 && mHandoff.mDueNs != 0 && mClock.nowNs() >= mHandoff.mDueNs) {
-        if (renderedAcknowledged()) {
-            completeTicket(mActiveTicket);
-            mHandoff.mDueNs = 0;
-        } else if (mClock.nowNs() > mHandoff.mDueNs + 50 * kNsPerMs) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "dac-control fade wait timeout");
-            completeTicket(mActiveTicket);
-            mHandoff.mDueNs = 0;
+    if (mActiveTicket != 0 && mHandoff.mDueNs != 0) {
+        const uint64_t now = mClock.nowNs();
+        if (now >= mHandoff.mDueNs) {
+            if (renderedAcknowledged()) {
+                completeTicket(mActiveTicket);
+                mHandoff.mDueNs = 0;
+                mHandoff.fadeDeadlineNs = 0;
+            } else {
+                if (mHandoff.fadeDeadlineNs == 0) {
+                    mHandoff.fadeDeadlineNs = mHandoff.mDueNs + 50 * kNsPerMs;
+                }
+                if (now > mHandoff.fadeDeadlineNs) {
+                    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "dac-control fade wait timeout");
+                    completeTicket(mActiveTicket);
+                    mHandoff.mDueNs = 0;
+                    mHandoff.fadeDeadlineNs = 0;
+                } else {
+                    mHandoff.mDueNs = now + 2 * kNsPerMs;
+                }
+            }
         }
     }
     serviceHandoff();

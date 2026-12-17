@@ -11,6 +11,7 @@ struct OPRABrowserView: View {
     @State private var selectedVendor: OPRACatalog.Vendor?
     @State private var applyError: String?
     @State private var filteredRows: [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] = []
+    @State private var refreshNonce = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,7 +22,7 @@ struct OPRABrowserView: View {
                     .textFieldStyle(.roundedBorder)
                     .textEntryFocusGate("opraSearch")
                 Button("Refresh now") {
-                    Task { await store.refresh() }
+                    refreshNonce += 1
                 }
                 .disabled(store.isRefreshing)
             }
@@ -49,6 +50,10 @@ struct OPRABrowserView: View {
         .padding(16)
         .frame(minWidth: 720, minHeight: 520)
         .task { await store.ensureCatalog() }
+        .task(id: refreshNonce) {
+            guard refreshNonce > 0 else { return }
+            await store.refresh()
+        }
     }
 
     private var attributionHeader: some View {

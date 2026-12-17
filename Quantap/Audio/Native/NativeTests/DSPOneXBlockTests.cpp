@@ -404,6 +404,76 @@ void testTwoXOutputUnchangedGolden() {
     QUANTAP_NATIVE_EXPECT(b->truePeak == 1 && b->limiter != nullptr);
 }
 
+void testOneXWarmupLimitsRemainingBlockSamples() {
+    Assembled a = makeGraph(kPCMRate48000, 1, nullptr, quantapDitherModeTruncate);
+    QuantapDSPBlock* b = quantap_dsp_live_graph_block(a.assembled.graph);
+    QUANTAP_NATIVE_EXPECT(b != nullptr);
+    const int warm = (b->oneXDelay / kBlock) + 4;
+    std::vector<int32_t> quiet((size_t)kBlock * 2, 1 << 24);
+    std::vector<uint8_t> packed((size_t)kBlock * 6);
+    for (int n = 0; n < warm; ++n) process(a, quiet.data(), packed.data(), 24, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(b->oneXTransparent, 1);
+
+    std::vector<int32_t> hot((size_t)kBlock * 2);
+    for (int i = 0; i < kBlock; ++i) {
+        const double t = (double)i / kPCMRate48000;
+        const double x = std::sin(2.0 * M_PI * 997.0 * t);
+        hot[(size_t)i * 2] = (int32_t)std::llround(x * 2147483647.0);
+        hot[(size_t)i * 2 + 1] = hot[(size_t)i * 2];
+    }
+    const int32_t ceiling = (int32_t)std::llround(8388607.0 * std::pow(10.0, -0.5 / 20.0)) + 64;
+    quantap_dsp_block_set_loudness(b, quantap_loudness_code_make(1, 25.0, 100));
+    process(a, hot.data(), packed.data(), 24, 24);
+    QUANTAP_NATIVE_EXPECT(packPeak(packed.data(), kBlock, 6, 1) <= ceiling);
+}
+
+void testToneABBypassCompensatesConvolutionGroupDelay() {
+    std::vector<double> ir(64, 0.0);
+    ir[32] = 1.0;
+    QuantapToneEQ* eq = quantap_tone_eq_create(kPCMRate48000, 0);
+    QUANTAP_NATIVE_EXPECT(eq != nullptr);
+    QuantapToneBlob blob{};
+    blob.ir = ir.data();
+    blob.nTaps = 64;
+    blob.trimGain = 1.0;
+    blob.bypass = 0;
+    blob.kind = "conv";
+    quantap_tone_eq_load(eq, &blob);
+
+    Assembled a = makeGraph(kPCMRate48000, 1, eq, quantapDitherModeTruncate);
+    QuantapDSPBlock* b = quantap_dsp_live_graph_block(a.assembled.graph);
+    QUANTAP_NATIVE_EXPECT(b != nullptr);
+    const int warm = (b->oneXDelay / kBlock) + 4;
+    std::vector<int32_t> zeros((size_t)kBlock * 2, 0);
+    std::vector<int32_t> impulse((size_t)kBlock * 2, 0);
+    impulse[0] = 1 << 24;
+    impulse[1] = 1 << 24;
+    std::vector<uint8_t> packed((size_t)kBlock * 6);
+
+    auto locate = [&](int ab) {
+        for (int n = 0; n < warm; ++n) process(a, zeros.data(), packed.data(), 24, 24, ab);
+        process(a, impulse.data(), packed.data(), 24, 24, ab);
+        int bestAt = -1;
+        int32_t best = 0;
+        for (int blk = 0; blk < 8; ++blk) {
+            for (int i = 0; i < kBlock; ++i) {
+                const int32_t v = std::abs(unpack24(packed.data() + (size_t)i * 6));
+                if (v > best) {
+                    best = v;
+                    bestAt = blk * kBlock + i;
+                }
+            }
+            process(a, zeros.data(), packed.data(), 24, 24, ab);
+        }
+        return best >= (1 << 14) ? bestAt : -1;
+    };
+
+    const int first = locate(0);
+    const int second = locate(1);
+    QUANTAP_NATIVE_EXPECT_EQ(first, b->oneXDelay + 32);
+    QUANTAP_NATIVE_EXPECT_EQ(second, first);
+}
+
 } // namespace
 
 int runDSPOneXBlockTestsMore() {
@@ -417,6 +487,8 @@ int runDSPOneXBlockTestsMore() {
     testOneXDitherOnlyOnProcessedBlocks();
     testOneXLoudnessEngagesLimiterAndReturnsTransparent();
     testTwoXOutputUnchangedGolden();
+    testOneXWarmupLimitsRemainingBlockSamples();
+    testToneABBypassCompensatesConvolutionGroupDelay();
     return quantap::native_test::failureCount() - start;
 }
 

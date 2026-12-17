@@ -15,9 +15,6 @@
 
 namespace {
 
-void testApplyCaptureSyncNullTapIsSafe() {
-}
-
 using quantap::sliding_grid_test::gridMaterialLSB;
 using quantap::sliding_grid_test::kOffUnitDyadicShapeBad;
 using quantap::sliding_grid_test::scaled16Word;
@@ -262,7 +259,6 @@ int runTapPathMixClockSoftOffMicroPolicyTestsMore();
 
 QUANTAP_NATIVE_BELT(TapPathMixClockSoftOffMicroPolicyTests) {
     const int start = quantap::native_test::failureCount();
-    testApplyCaptureSyncNullTapIsSafe();
     testUnitDyadicGoodFloatThroughTapPathConfirms16();
     testMusicLikeSoftResidualFloatSoftOffClearsC16();
     testMaterial24GoodThenSoftOffClearsConfirm();
@@ -315,11 +311,34 @@ void testNoteCadenceRateHopReanchorsWithoutDoubleRateSpike() {
     quantap_tap_path_destroy(path);
 }
 
+void testUpdateMixPackUpdatesPackedBytesPerFrame() {
+    QuantapTapPath* path = quantap_tap_path_create();
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (path == nullptr) return;
+    QuantapTapPathPlan plan{};
+    plan.outBytesPerSample = 2;
+    plan.outChannels = 2;
+    plan.packedBytesPerFrame = 4;
+    plan.outRate = 44100.0;
+    plan.mixRate = 44100.0;
+    quantap_tap_path_set_plan(path, &plan);
+    const uint32_t genBefore = quantap_tap_path_generation(path);
+
+    quantap_tap_path_update_mix_pack(path, 96000.0, 96000.0, 24, 2);
+    QuantapTapPathPlan updated{};
+    QUANTAP_NATIVE_EXPECT(path->plan.tryRead(updated));
+    QUANTAP_NATIVE_EXPECT_EQ(updated.outBytesPerSample, 3);
+    QUANTAP_NATIVE_EXPECT_EQ(updated.packedBytesPerFrame, 6);
+    QUANTAP_NATIVE_EXPECT(quantap_tap_path_generation(path) > genBefore);
+    quantap_tap_path_destroy(path);
+}
+
 } // namespace
 
 int runTapPathMixClockSoftOffMicroPolicyTestsMore() {
     const int start = quantap::native_test::failureCount();
     testNoteCadenceRateHopReanchorsWithoutDoubleRateSpike();
+    testUpdateMixPackUpdatesPackedBytesPerFrame();
     return quantap::native_test::failureCount() - start;
 }
 

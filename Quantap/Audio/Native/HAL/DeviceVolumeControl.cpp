@@ -56,11 +56,16 @@ void DeviceVolumeControl::refreshTargets() {
     (void)loadTargets();
 }
 
+static inline uint32_t propElementOf(uint32_t scope, uint32_t element) {
+    return scope == kAudioObjectPropertyScopeGlobal ? static_cast<uint32_t>(kAudioObjectPropertyElementMain) : element;
+}
+
 bool DeviceVolumeControl::anyMuted() const {
     for (int32_t i = 0; i < mTargets.muteCount; ++i) {
         const auto& t = mTargets.mute[i];
         uint32_t value = 0;
-        if (mHAL.getU32(t.object, t.selector, t.scope, t.element, &value) == 0 && value == 1) {
+        if (mHAL.getU32(t.object, t.selector, t.scope, propElementOf(t.scope, t.element), &value) == 0 &&
+            value == 1) {
             return true;
         }
     }
@@ -79,12 +84,13 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
     const uint32_t flag = muted ? 1u : 0u;
     for (int32_t i = 0; i < mTargets.muteCount; ++i) {
         const auto& t = mTargets.mute[i];
+        const uint32_t propElem = propElementOf(t.scope, t.element);
         uint32_t current = 0;
-        const int32_t has = mHAL.getU32(t.object, t.selector, t.scope, t.element, &current);
+        const int32_t has = mHAL.getU32(t.object, t.selector, t.scope, propElem, &current);
         if (quantap_dac_volume_mute_needs_write(has == 0 ? 1 : 0, current, muted ? 1 : 0) == 0) {
             continue;
         }
-        const int32_t wrote = mHAL.setU32(t.object, t.selector, t.scope, t.element, flag);
+        const int32_t wrote = mHAL.setU32(t.object, t.selector, t.scope, propElem, flag);
         if (wrote != 0) {
             return wrote;
         }
@@ -95,17 +101,20 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
             (unsigned)t.element,
             (unsigned)flag);
     }
-    for (uint32_t element : {static_cast<uint32_t>(kAudioObjectPropertyElementMain), 1u, 2u}) {
-        uint32_t current = 0;
-        const int32_t has =
-            mHAL.getU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, &current);
-        if (quantap_dac_volume_mute_needs_write(has == 0 ? 1 : 0, current, muted ? 1 : 0) == 0) {
-            continue;
-        }
-        const int32_t wrote =
-            mHAL.setU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, flag);
-        if (wrote != 0) {
-            return wrote;
+    if (mTargets.muteCount == 0) {
+        for (uint32_t element : {static_cast<uint32_t>(kAudioObjectPropertyElementMain), 1u, 2u}) {
+            uint32_t current = 0;
+            const int32_t has =
+                mHAL.getU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, &current);
+            if (has != 0 ||
+                quantap_dac_volume_mute_needs_write(1, current, muted ? 1 : 0) == 0) {
+                continue;
+            }
+            const int32_t wrote =
+                mHAL.setU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, flag);
+            if (wrote != 0) {
+                return wrote;
+            }
         }
     }
     return 0;
@@ -123,16 +132,17 @@ int32_t DeviceVolumeControl::writeVolumeScalar(double scalar, float loDb, float 
     float confirmedDb = db;
     for (int32_t i = 0; i < mTargets.volumeCount; ++i) {
         const auto& t = mTargets.volume[i];
+        const uint32_t propElem = propElementOf(t.scope, t.element);
         const float want = quantap_dac_volume_element_db(t.element, hasMaster, db);
         float current = 0;
-        const int32_t has = mHAL.getFloat(t.object, t.dbSel, t.scope, t.element, &current);
+        const int32_t has = mHAL.getFloat(t.object, t.dbSel, t.scope, propElem, &current);
         if (quantap_dac_volume_needs_write(has == 0 ? 1 : 0, current, want) == 0) {
             continue;
         }
-        const int32_t st = mHAL.setFloat(t.object, t.dbSel, t.scope, t.element, want);
+        const int32_t st = mHAL.setFloat(t.object, t.dbSel, t.scope, propElem, want);
         if (st != 0 && status == 0) status = st;
         float after = 0;
-        const int32_t readBack = mHAL.getFloat(t.object, t.dbSel, t.scope, t.element, &after);
+        const int32_t readBack = mHAL.getFloat(t.object, t.dbSel, t.scope, propElem, &after);
         if (readBack == 0 && (hasMaster == 0 || t.element == 0)) {
             confirmedDb = after;
             confirmed = 1;
@@ -162,7 +172,7 @@ int32_t DeviceVolumeControl::applyVolume(double scalar, bool muted, float loDb, 
     if (loaded != 0) {
         return loaded;
     }
-    const int chipMuted = quantap_dac_volume_chip_muted(scalar, muted ? 1 : 0, 0.005);
+    const int chipMuted = quantap_volume_slider_is_silent(scalar, muted ? 1 : 0);
     const int wasMuted = anyMuted() ? 1 : 0;
     const int plan = quantap_dac_volume_write_plan(chipMuted, wasMuted);
     float db = 0;
@@ -232,7 +242,7 @@ int32_t DeviceVolumeControl::loudestDb(float* out) {
     for (int32_t i = 0; i < mTargets.volumeCount; ++i) {
         const auto& t = mTargets.volume[i];
         float value = 0;
-        if (mHAL.getFloat(t.object, t.dbSel, t.scope, t.element, &value) != 0) {
+        if (mHAL.getFloat(t.object, t.dbSel, t.scope, propElementOf(t.scope, t.element), &value) != 0) {
             continue;
         }
         if (t.element == 0) {
@@ -250,13 +260,20 @@ int32_t DeviceVolumeControl::loudestDb(float* out) {
     return 0;
 }
 
+static float releasePCMToleranceDb() {
+    float tol = 1.5f;
+    quantap_volume_chrome_defaults(
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &tol, nullptr);
+    return tol;
+}
+
 bool DeviceVolumeControl::safeToReleasePCM(double scalar, float loDb, float hiDb) {
     float loudest = 0;
     if (loudestDb(&loudest) != 0) {
         return false;
     }
     const float target = quantap_volume_decibels(scalar, loDb, hiDb, kDefaultDecibelResolution);
-    return quantap_dac_volume_is_safe_to_release_pcm(1, loudest, target, 0.25f) != 0;
+    return quantap_dac_volume_is_safe_to_release_pcm(1, loudest, target, releasePCMToleranceDb()) != 0;
 }
 
 bool DeviceVolumeControl::chipLouderThan(double scalar, float loDb, float hiDb) {
@@ -265,7 +282,7 @@ bool DeviceVolumeControl::chipLouderThan(double scalar, float loDb, float hiDb) 
         return false;
     }
     const float target = quantap_volume_decibels(scalar, loDb, hiDb, kDefaultDecibelResolution);
-    return loudest > target + 0.25f;
+    return loudest > target + releasePCMToleranceDb();
 }
 
 } // namespace control

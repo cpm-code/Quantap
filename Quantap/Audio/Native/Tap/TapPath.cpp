@@ -245,7 +245,7 @@ TapIOHealthEmit::~TapIOHealthEmit() {
     if (rate < kPCMMinRate) rate = plan->outRate;
     if (rate < kPCMMinRate) rate = kPCMRate48000;
     TapIOHealthStages stages;
-    stages.totalNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - bufStart;
+    stages.totalNs = quantap_now_ns() - bufStart;
     stages.gridNs = gridNs;
     stages.huntNs = path->huntNsThisBuffer;
     stages.convertNs = convertNs;
@@ -306,8 +306,7 @@ QuantapTapPathPlan loadPlan(QuantapTapPath* path) QUANTAP_RT {
 }
 
 extern "C" void quantap_tap_path_cadence_decode(uint64_t word, double* hz, int* lost) {
-    if (hz != nullptr) *hz = (double)(word & kCadenceMilliMask) / 1000.0;
-    if (lost != nullptr) *lost = (word & kCadenceLostBit) != 0 ? 1 : 0;
+    decodeCadenceWord(word, hz, lost);
 }
 
 /// Depth of the source word: 16, 24, 32, or 0 for float / unsupported.

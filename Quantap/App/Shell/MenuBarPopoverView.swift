@@ -56,7 +56,7 @@ struct MenuBarPopoverView: View {
                 .buttonStyle(.bordered)
                 .tint(vol.outputMuted ? .red : .secondary)
                 .disabled(!session.showsDAC)
-                .help("Panic Mute (⌘.)")
+                .infoHover("Panic Mute (⌘.)")
                 .accessibilityLabel("Panic Mute")
             }
             Divider()

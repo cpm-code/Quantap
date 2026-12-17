@@ -269,7 +269,7 @@ extension DashboardStabilityTests {
         let quiet = VolumeRowChrome.SpeakerSymbol.quietThreshold
         let mid = VolumeRowChrome.SpeakerSymbol.midThreshold
         let loud = VolumeRowChrome.SpeakerSymbol.loudThreshold
-        #expect(quiet == 0.5)
+        #expect(quiet == HALDeviceVolume.chipMuteThreshold * 100.0)
         #expect(mid == 33)
         #expect(loud == 66)
 

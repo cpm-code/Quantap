@@ -306,7 +306,9 @@ void CoreAudioHALPort::watchVolume(
         if (tgt.object == 0 || tgt.dbSel == 0) {
             continue;
         }
-        const AudioObjectPropertyAddress addr{tgt.dbSel, tgt.scope, tgt.element};
+        const uint32_t propElem =
+            tgt.scope == kAudioObjectPropertyScopeGlobal ? static_cast<uint32_t>(kAudioObjectPropertyElementMain) : tgt.element;
+        const AudioObjectPropertyAddress addr{tgt.dbSel, tgt.scope, propElem};
         const int32_t slot = mVolumeListeners->count;
         if (mVolumeListeners->listeners[slot].install(
                 tgt.object, addr, mWatchQueue, state, fireVolumeWatch, detachVolumeWatch) != noErr) {

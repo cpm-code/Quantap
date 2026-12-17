@@ -254,7 +254,7 @@ struct DSPKernelGoldenTests {
         #expect(DSPLive.allowedMultipliers == [2, 4, 8, 16])
         #expect(DSPMultiplierMode.clamped(0) == .auto)
         for mode in DSPLive.allowedMultipliers {
-            #expect(DSPMultiplierMode.clamped(mode) == DSPMultiplierMode.clamped(mode))
+            #expect(DSPMultiplierMode.clamped(mode).storedInt == mode)
         }
         #expect(DSPMultiplierMode.clamped(1) == .times1)
         #expect(DSPMultiplierMode.clamped(3) == .auto)

@@ -35,8 +35,8 @@ extension SessionAnalyserModel {
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let session = self?.session else { return }
-                if NSApp.isHidden, !session.isStreaming { return }
-                let windowVisible = SessionChromeCadence.anyDashboardWindowVisible()
+                if NSApp.isHidden || self?.screensAsleep == true, !session.isStreaming { return }
+                let windowVisible = self?.screensAsleep == true ? false : SessionChromeCadence.anyDashboardWindowVisible()
                 session.analyser.syncMeterPump(anyWindowVisible: windowVisible)
                 session.analyser.logDACStatus()
                 if LiveScroll.allowsLayout {
@@ -74,15 +74,41 @@ extension SessionAnalyserModel {
         ].map { name in
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.session != nil, !NSApp.isHidden, SessionChromeCadence.anyDashboardWindowVisible() else { return }
+                    guard let self, self.session != nil, !NSApp.isHidden, !self.screensAsleep,
+                          SessionChromeCadence.anyDashboardWindowVisible() else { return }
                     self.syncMeterPump(anyWindowVisible: true)
                     self.refreshSessionChrome(anyWindowVisible: true)
                 }
             }
         }
+        let wsnc = NSWorkspace.shared.notificationCenter
+        nonisolated(unsafe) let sleepTokens: [NSObjectProtocol] = [
+            wsnc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.session != nil else { return }
+                    self.screensAsleep = true
+                    self.syncMeterPump(displayLive: false, anyWindowVisible: false)
+                }
+            },
+            wsnc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.session != nil else { return }
+                    self.screensAsleep = false
+                    guard !NSApp.isHidden else { return }
+                    let vis = SessionChromeCadence.anyDashboardWindowVisible()
+                    self.syncMeterPump(anyWindowVisible: vis)
+                    if vis {
+                        self.refreshSessionChrome(anyWindowVisible: true)
+                    }
+                }
+            },
+        ]
         session.teardownBag.setCustomTeardown(forKey: "chromeVisibility", runPrevious: true) {
             for token in visibilityTokens {
                 NotificationCenter.default.removeObserver(token)
+            }
+            for token in sleepTokens {
+                NSWorkspace.shared.notificationCenter.removeObserver(token)
             }
         }
     }
@@ -103,7 +129,7 @@ extension SessionAnalyserModel {
         }
         if SessionChromeCadence.meterPumpShouldRun(
             streamingOrMonitoring: true,
-            appHidden: NSApp.isHidden,
+            appHidden: NSApp.isHidden || screensAsleep,
             anyWindowVisible: anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible()
         ) {
             pump.start()
@@ -165,6 +191,7 @@ extension SessionAnalyserModel {
         MenuBarStatusController.shared.sync(chrome: capChrome)
         guard LiveScroll.allowsPaint,
               !NSApp.isHidden,
+              !screensAsleep,
               windowVisible else { return }
         session.music.flushHeldPlayerInfo()
         // Update cached physical rate before the HAL-busy guard so the DAC card stays current during clock writes.

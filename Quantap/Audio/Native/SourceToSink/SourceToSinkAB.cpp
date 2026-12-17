@@ -13,6 +13,7 @@
 #include "UnfairLock.hpp"
 #include <vector>
 #include "SourceToSinkInternal.hpp"
+#include "QuantapDbLin.hpp"
 #include "SourceToSinkSettingsLog.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "DACControl.h"
@@ -141,7 +142,7 @@ void halApplyAB(Slot* slot) {
     const int cmpXfeed = want.compareCrossfeedOverride > 0 ? (want.compareCrossfeedOverride - 1) : -1;
     quantap_dsp_run_set_compare_crossfeed(run, cmpXfeed);
     const double gainB = (std::isfinite(want.compareGainDb) && std::abs(want.compareGainDb) > 1e-6)
-                             ? std::pow(10.0, std::clamp(want.compareGainDb, -18.0, 18.0) / 20.0)
+                             ? quantap::dbToLin(std::clamp(want.compareGainDb, -18.0, 18.0))
                              : 1.0;
     quantap_dsp_run_set_compare_gain(run, gainB);
     const int toneDelayA = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspTone);

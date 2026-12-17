@@ -7,6 +7,14 @@
 
 namespace fill_unity_widen {
 
+inline bool canUnityWidenPipe16(int pipeBPS, int containerBytes, int bits, int alignedHigh) {
+    return pipeBPS == 2 && (containerBytes == 3 || (containerBytes == 4 && (bits >= 32 || alignedHigh != 0)));
+}
+
+inline bool canUnityWidenPipe24(int pipeBPS, int containerBytes, int bits) {
+    return pipeBPS == 3 && containerBytes == 4 && bits > 16;
+}
+
 template <typename WritePair>
 inline bool widenPipe16(
     const uint8_t* packed,

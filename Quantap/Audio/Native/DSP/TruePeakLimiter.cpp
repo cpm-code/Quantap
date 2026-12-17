@@ -203,10 +203,11 @@ void TruePeakLimiter::setRate(double outputRate, int multiplier) {
     if (!(outputRate > 0.0) || !std::isfinite(outputRate)) {
         return;
     }
+    const double prevOutputRate = mOutputRate;
     mOutputRate = outputRate;
     mL = std::max(1, multiplier);
     const int os = oversamplingFor(outputRate);
-    if (os != mOS || mStages != stagesFor(os)) {
+    if (os != mOS || mStages != stagesFor(os) || std::fabs(outputRate - prevOutputRate) > 1e-6) {
         mOS = os;
         mStages = stagesFor(os);
         clearCascadeHistory();
@@ -275,8 +276,17 @@ void TruePeakLimiter::resetEnvelope() {
     mT = 0;
     mUnitySamples = 0;
     mG = 1.0;
+    mBrickCurrent = mBrick;
+    mBrickStep = 0.0;
+    mFastPeak = 0.0;
+    mSlowPeak = 0.0;
     mDequeHead = 0;
     mDequeCount = 0;
+    const size_t delayClear = std::min(static_cast<size_t>(std::max(mN, 0)), mDelayL.size());
+    if (delayClear > 0) {
+        std::fill_n(mDelayL.data(), delayClear, 0.0);
+        std::fill_n(mDelayR.data(), std::min(delayClear, mDelayR.size()), 0.0);
+    }
     // Cap to preallocated capacity when prepared so RT rate changes never allocate.
     const int cap = static_cast<int>(mBoxRing[0].size());
     const int box = (mPrepared && cap > 0) ? std::min(std::max(mBox, 1), cap) : std::max(mBox, 1);
@@ -305,12 +315,20 @@ void TruePeakLimiter::setCeilingDb(double db) {
     if (!std::isfinite(db)) {
         return;
     }
+    const double prevBrick = mBrickCurrent;
     mCeilingDb = std::min(0.0, std::max(-24.0, db));
     mCeiling = dbToLin(mCeilingDb);
     mBrick = mCeiling / std::max(1.0, mOvershoot);
+    if (mPrepared && mN > 0 && mBrick < prevBrick) {
+        mBrickStep = (prevBrick - mBrick) / static_cast<double>(mN);
+    } else {
+        mBrickCurrent = mBrick;
+        mBrickStep = 0.0;
+    }
 }
 
 void TruePeakLimiter::setEnabled(bool on) {
+    const bool wasEnabled = mEnabled;
     mEnabled = on;
     if (!on) {
         mOutputDelay = 0;
@@ -320,6 +338,10 @@ void TruePeakLimiter::setEnabled(bool on) {
         mTruePeakIn = 0.0f;
     } else if (mPrepared) {
         recomputeWindow();
+        if (!wasEnabled) {
+            clearCascadeHistory();
+            resetEnvelope();
+        }
     }
 }
 

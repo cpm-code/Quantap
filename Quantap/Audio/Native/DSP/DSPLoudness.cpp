@@ -1,4 +1,5 @@
 #include "DSPLoudness.hpp"
+#include "QuantapDbLin.hpp"
 #include "DSPBlock.h"
 #include "DSPStageFadeSlew.hpp"
 
@@ -382,5 +383,5 @@ void quantap_loudness_design(uint64_t code, double sampleRate, QuantapLoudnessDe
     out->bassBoostDb = std::max(0.0, cascadeGainDbAt(out->coeffs, 50.0, fs));
     out->trebleBoostDb = std::max(0.0, cascadeGainDbAt(out->coeffs, 10000.0, fs));
     out->headroomDb = -maxDb;
-    out->headroomGain = std::pow(10.0, out->headroomDb / 20.0);
+    out->headroomGain = quantap::dbToLin(out->headroomDb);
 }

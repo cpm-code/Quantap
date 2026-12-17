@@ -93,7 +93,8 @@ struct HALDeviceVolumeTests {
         #expect(abs((HALDeviceVolume.linearGain(scalar: 1, range: range)) - 1) <= 0.0001)
         #expect(abs((HALDeviceVolume.linearGain(scalar: 0.5, range: range)) - pow(10 as Float, Float(-32) / 20)) <= 0.0001)
         #expect(abs((HALDeviceVolume.linearGain(scalar: 0, range: range)) - 0) <= 0.0001)
-        #expect(abs((HALDeviceVolume.linearGain(scalar: 0.004, range: range)) - 0) <= 0.0001)
+        #expect(abs((HALDeviceVolume.linearGain(scalar: 0.00005, range: range)) - 0) <= 0.0001)
+        #expect(HALDeviceVolume.linearGain(scalar: 0.0002, range: range) > 0)
         #expect(HALDeviceVolume.linearGain(scalar: 0.01, range: range) > 0)
         #expect(HALDeviceVolume.linearGain(scalar: 0.5, muted: true, range: range) == 0)
         #expect(abs((HALDeviceVolume.linearGain(decibels: 0)) - 1) <= 0.0001)
@@ -149,7 +150,9 @@ struct HALDeviceVolumeTests {
 
     @Test func zeroSliderIsChipMuteAndUnmuteRewritesVolume() {
         #expect(HALDeviceVolume.chipMuted(scalar: 0, muted: false))
-        #expect(HALDeviceVolume.chipMuted(scalar: 0.004, muted: false))
+        #expect(HALDeviceVolume.chipMuted(scalar: 0.00005, muted: false))
+        #expect(!(HALDeviceVolume.chipMuted(scalar: 0.0002, muted: false)))
+        #expect(!(HALDeviceVolume.chipMuted(scalar: 0.004, muted: false)))
         #expect(!(HALDeviceVolume.chipMuted(scalar: 0.01, muted: false)))
         #expect(HALDeviceVolume.chipMuted(scalar: 0.5, muted: true))
         #expect(HALDeviceVolume.writePlan(chipMuted: true, wasMuted: false) == Int32(quantapDACVolumeWritePlanVolumeMute))

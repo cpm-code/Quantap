@@ -19,9 +19,15 @@ void InterpolatorDSP::processDual(const double* inAudio, double* outA, double* o
         fftInputPartitioned(inAudio);
         if (mKernelBank) {
             applyPartitioned(*mKernelBank, mOlaTail.data(), outA);
+        } else if (outA != nullptr) {
+            std::fill_n(outA, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
         }
-        if (outB && mKernelBankB) {
-            applyPartitioned(*mKernelBankB, mOlaTailB.data(), outB);
+        if (outB != nullptr) {
+            if (mKernelBankB) {
+                applyPartitioned(*mKernelBankB, mOlaTailB.data(), outB);
+            } else {
+                std::fill_n(outB, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
+            }
         }
     } else {
         processUnpartitionedDual(inAudio, outA, outB);
@@ -33,6 +39,12 @@ void InterpolatorDSP::processUnpartitioned(const double* inAudio, double* outAud
     const int overlap = mOverlap;
 
     overlapSaveStage(mTime.data(), mHistory.data(), inAudio, overlap, mInputBlock, mFFTSize);
+    if (!mKernelBank) {
+        if (outAudio != nullptr) {
+            std::fill_n(outAudio, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
+        }
+        return;
+    }
 
     DSPDoubleSplitComplex inputFFT{mInputRe.data(), mInputIm.data()};
     vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(mTime.data()), 2, &inputFFT, 1, static_cast<vDSP_Length>(half));
@@ -159,6 +171,8 @@ void InterpolatorDSP::processPartitioned(const double* inAudio, double* outAudio
     fftInputPartitioned(inAudio);
     if (mKernelBank) {
         applyPartitioned(*mKernelBank, mOlaTail.data(), outAudio);
+    } else if (outAudio != nullptr) {
+        std::fill_n(outAudio, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
     }
 }
 

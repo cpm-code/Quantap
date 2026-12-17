@@ -269,7 +269,7 @@ int bufferHasSample(const AudioBufferList* abl, const QuantapTapPathPlan* plan, 
         return int16HasSample((const int16_t*)data, n);
     }
     const int packed24 = container == 3;
-    const int low24 = container == 4 && plan->bits < 32 && !plan->alignedHigh;
+    const int low24 = container == 4 && plan->bits > 16 && plan->bits < 32 && !plan->alignedHigh;
     if (packed24 || low24) {
         if (plan->planar) {
             int buffers = std::min((int)abl->mNumberBuffers, channels);

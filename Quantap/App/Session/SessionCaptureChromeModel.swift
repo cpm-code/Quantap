@@ -140,6 +140,8 @@ final class SessionTelemetryModel {
     var httpClientCount = 0
     var httpTxRate = 0.0
     var httpRxRate = 0.0
+    var httpTxActive = false
+    var httpRxActive = false
 
     var dspTonePeak: Float = 0
     var dspKernelFill: Double = 0
@@ -236,7 +238,8 @@ final class SessionDiagnosticsModel {
     var bitExactDiagnosticActive = false
     var bitExactDiagnosticDepth: SyntheticBitDepth = .int24
     var bitExactDiagnosticStereo: SyntheticStereoMode = .identical
-    @ObservationIgnored var bitExactDiagnosticTask: Task<Void, Never>?
+    @ObservationIgnored let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored var bitExactDiagnosticGeneration: UInt64 = 0
     var bitExactDiagnosticSnapshot: EngineDiagnosticSnapshot?
     var bitExactDiagnosticPipeFormat: StreamFormat?
     var bitExactDiagnosticEndsAt: Date?

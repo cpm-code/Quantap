@@ -6,7 +6,7 @@ let quantapMixHALListenerTrampoline: @convention(c) (UnsafeMutableRawPointer?, D
     Task { @MainActor in
         guard let session = CBridgeTokenRegistry.lookup(token, as: StreamSession.self) else { return }
         if hz >= StreamFormat.minRate {
-            session.devices.loopbackSampleRate = hz
+            session.setIfChanged(\.devices.loopbackSampleRate, hz)
         }
     }
 }
@@ -41,21 +41,21 @@ extension StreamSession {
 
     func applyMixHALHijackResult2(_ result: inout QuantapMixHALHijackResult, installListener: Bool) {
         if result.kind == quantapMixHALHijackMissing {
-            devices.systemOutputIsLoopback = false
+            setIfChanged(\.devices.systemOutputIsLoopback, false)
             return
         }
         if devices.selectedLoopbackID != result.loopback {
             mixHALListenerStop()
-            devices.selectedLoopbackID = result.loopback
+            setIfChanged(\.devices.selectedLoopbackID, result.loopback)
         }
         let name = quantapBridgedFixedCString(result.name)
-        devices.loopbackDeviceName = name
-        devices.musicMixDeviceName = name
-        devices.outputDeviceName = name
+        setIfChanged(\.devices.loopbackDeviceName, name)
+        setIfChanged(\.devices.musicMixDeviceName, name)
+        setIfChanged(\.devices.outputDeviceName, name)
         if result.loopbackHz >= StreamFormat.minRate {
-            devices.loopbackSampleRate = result.loopbackHz
+            setIfChanged(\.devices.loopbackSampleRate, result.loopbackHz)
         }
-        devices.systemOutputIsLoopback = result.systemOutputIsLoopback != 0
+        setIfChanged(\.devices.systemOutputIsLoopback, result.systemOutputIsLoopback != 0)
         if installListener {
             mixHALListenerStart(result.loopback)
         }

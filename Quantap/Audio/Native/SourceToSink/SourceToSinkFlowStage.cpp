@@ -417,7 +417,7 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
     if (slot->facts.lockedHz >= quantap_pcm_min_rate()) {
         return;
     }
-    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t nowNs = quantap_now_ns();
     if (!(tapPeak >= 0.f) || tapPeak > 0.00005f) {
         slot->lastSilentNudgeNs = nowNs;
         return;

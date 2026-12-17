@@ -4,11 +4,6 @@ import Metal
 import QuartzCore
 import Synchronization
 
-/// Encode and present on the dedicated meter-present queue, never the main thread.
-private func quantapRunOnPresentQueue(_ body: @escaping @Sendable () -> Void) {
-    MetalAlphaPipeline.runOnPresentQueue(body)
-}
-
 struct VUMeterGPUPresent: Equatable, Sendable {
     var left: Float
     var right: Float
@@ -42,10 +37,24 @@ final nonisolated class MetalSlotPresenter<Payload: Sendable>: Sendable {
         var scheduledCount: UInt64 = 0
     }
 
-    private let vertexPool = MetalVertexPool(device: MetalAlphaPipeline.shared?.device, minimumBytes: 4_096)
+    private let workQueue: DispatchQueue?
+    private let vertexPool: MetalVertexPool?
     private let gate = Mutex(Gate())
     var scheduledCount: UInt64 {
         gate.withLock { $0.scheduledCount }
+    }
+
+    init(workQueue: DispatchQueue? = nil, minimumBytes: Int = 4_096) {
+        self.workQueue = workQueue
+        vertexPool = MetalVertexPool(device: MetalAlphaPipeline.shared?.device, minimumBytes: minimumBytes)
+    }
+
+    private func dispatchWork(_ body: @escaping @Sendable () -> Void) {
+        if let workQueue {
+            workQueue.async(execute: body)
+        } else {
+            MetalAlphaPipeline.runOnPresentQueue(body)
+        }
     }
 
     func bind(_ metal: CAMetalLayer?) {
@@ -98,7 +107,7 @@ final nonisolated class MetalSlotPresenter<Payload: Sendable>: Sendable {
             }
         }
         guard start else { return }
-        quantapRunOnPresentQueue { [weak self] in
+        dispatchWork { [weak self] in
             self?.runEncode(payload, encode: encode)
         }
     }
@@ -125,7 +134,7 @@ final nonisolated class MetalSlotPresenter<Payload: Sendable>: Sendable {
     private func continueAfterPresent(encode: @escaping EncodeFn) {
         let next = gate.withLock { $0.slot.finish() }
         guard let next else { return }
-        quantapRunOnPresentQueue { [weak self] in
+        dispatchWork { [weak self] in
             self?.runEncode(next, encode: encode)
         }
     }

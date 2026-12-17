@@ -28,6 +28,7 @@ struct QuantapDMRState {
     std::vector<uint8_t> carry;
     std::vector<uint8_t> carryScratch;
     int bytesPerFrame = 4;
+    int lpcmBigEndianBps = 0;
     QuantapHTTPTcpConnection* pull = nullptr;
     uint64_t generation = 0;
     int64_t bytesReceived = 0;

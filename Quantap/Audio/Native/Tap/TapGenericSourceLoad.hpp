@@ -16,7 +16,8 @@ enum class Kind { kF32,
                   kI16,
                   kI24,
                   kI32,
-                  kI32As24 };
+                  kI32As24,
+                  kI32As16 };
 enum class Layout { kMono,
                     kStereo,
                     kDuplicate,
@@ -43,6 +44,10 @@ inline bool kindOf(const QuantapTapSourceFormat& format, Kind* kind) {
         return true;
     }
     if (format.containerBytes == 4) {
+        if (format.bitsPerChannel <= 16) {
+            *kind = Kind::kI32As16;
+            return true;
+        }
         *kind = format.bitsPerChannel == 24 ? Kind::kI32As24 : Kind::kI32;
         return true;
     }
@@ -57,9 +62,14 @@ inline int containerOf(Kind kind) {
 }
 
 inline double denomOf(Kind kind) {
-    if (kind == Kind::kI16) return quantap::pcm::kInt16FullScale;
+    if (kind == Kind::kI16 || kind == Kind::kI32As16) return quantap::pcm::kInt16FullScale;
     if (kind == Kind::kI24 || kind == Kind::kI32As24) return quantap::pcm::kInt24FullScale;
     return quantap::pcm::kInt32FullScale;
+}
+
+inline int32x4_t extend16(int32x4_t w, bool alignedHigh) {
+    if (alignedHigh) return vshrq_n_s32(w, 16);
+    return vshrq_n_s32(vshlq_n_s32(w, 16), 16);
 }
 
 inline int32x4_t extend24(int32x4_t w, bool alignedHigh) {
@@ -104,6 +114,9 @@ inline double readAt(Kind kind, bool alignedHigh, const uint8_t* p) {
     }
     if (kind == Kind::kI24) {
         return (double)quantap::pcm::loadNative(p, 3) / quantap::pcm::kInt24FullScale;
+    }
+    if (kind == Kind::kI32As16) {
+        return (double)quantap::pcm::loadNativeGrid(p, 4, 16, alignedHigh ? 1 : 0) / quantap::pcm::kInt16FullScale;
     }
     if (kind == Kind::kI32As24) {
         return (double)quantap::pcm::loadNative24(p, 4, alignedHigh ? 1 : 0) / quantap::pcm::kInt24FullScale;
@@ -165,6 +178,7 @@ inline void storeF64(double* dest, int frame, Layout layout, float64x2_t left, f
 }
 
 inline int32x4_t prep32(int32x4_t w, Kind kind, bool alignedHigh) {
+    if (kind == Kind::kI32As16) return extend16(w, alignedHigh);
     if (kind == Kind::kI32As24) return extend24(w, alignedHigh);
     return w;
 }

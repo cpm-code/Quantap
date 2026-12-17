@@ -107,14 +107,17 @@ bool labeledNumber(const std::string& compact, const char* name, double* out) {
         if (c == ',') c = '.';
     }
     const std::string key = name;
-    for (size_t i = 0; i < folded.size(); ++i) {
+    for (size_t i = 0; i + key.size() < folded.size(); ++i) {
+        if (i > 0 && wordChar(static_cast<unsigned char>(folded[i - 1]))) continue;
         if (!asciiIeq(folded.substr(i, key.size()), key)) continue;
+        const unsigned char after = static_cast<unsigned char>(folded[i + key.size()]);
+        if (after != ':' && after != '=' && !std::isspace(after)) continue;
         size_t j = i + key.size();
-        while (j < folded.size() && std::isspace(static_cast<unsigned char>(folded[j]))) ++j;
+        while (j < folded.size() && (std::isspace(static_cast<unsigned char>(folded[j])) || folded[j] == ':' || folded[j] == '=')) ++j;
         if (j >= folded.size()) continue;
         char* end = nullptr;
         const double v = std::strtod(folded.c_str() + j, &end);
-        if (end == folded.c_str() + j) continue;
+        if (end == folded.c_str() + j || !std::isfinite(v)) continue;
         *out = v;
         return true;
     }
@@ -235,15 +238,15 @@ void quantap_dsp_tone_band_clamp(
     const double kMaxGain = quantap_dsp_tone_band_gain_max_db();
     constexpr int kSlopes[] = {6, 12, 18, 24, 30, 36};
     const double top = nyquist * 0.90 > kMinHz + 1 ? nyquist * 0.90 : kMinHz + 1;
-    double f = in.frequency;
+    double f = std::isfinite(in.frequency) ? in.frequency : kMinHz;
     if (f < kMinHz) f = kMinHz;
     if (f > top) f = top;
     out->frequency = f;
-    double g = in.gainDb;
+    double g = std::isfinite(in.gainDb) ? in.gainDb : 0.0;
     if (g < kMinGain) g = kMinGain;
     if (g > kMaxGain) g = kMaxGain;
     out->gainDb = g;
-    double q = in.q;
+    double q = std::isfinite(in.q) ? in.q : 0.707;
     if (q < kMinQ) q = kMinQ;
     if (q > kMaxQ) q = kMaxQ;
     out->q = q;

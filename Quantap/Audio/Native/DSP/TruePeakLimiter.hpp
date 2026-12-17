@@ -141,6 +141,8 @@ class TruePeakLimiter {
     double mCeiling = 0.988553094656;
     double mOvershoot = 1.0;
     double mBrick = 0.988553094656;
+    double mBrickCurrent = 0.988553094656;
+    double mBrickStep = 0.0;
     double mG = 1.0;
     double mFastPeak = 0.0;
     double mSlowPeak = 0.0;

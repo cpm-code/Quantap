@@ -326,6 +326,10 @@ enum AVTransport {
         try await sendAsync(controlURL, .stop)
     }
 
+    static func isCancellationError(_ error: Error) -> Bool {
+        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
     private static func sendAsync(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") async throws {
         try await UPnPSOAP.runAsync(on: transportQueue) {
             try send(control, action, stream, didl)

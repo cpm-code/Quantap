@@ -1,5 +1,6 @@
 #include "AudioTimingAcc.hpp"
 #include "QuantapRTLog.h"
+#include "QuiescedGlobal.hpp"
 
 #include <algorithm>
 #include "UnfairLock.hpp"
@@ -9,7 +10,7 @@
 
 namespace {
 
-std::atomic<QuantapTimingAcc*> gAcc[kTThCount] = {};
+quantap::support::QuiescedGlobal<QuantapTimingAcc> gAcc[kTThCount];
 quantap::support::UnfairLock gComposerMu;
 constexpr uint64_t kTickNs = 500000000ull;
 
@@ -257,19 +258,34 @@ void emitLogs(QuantapTimingTable* t, uint64_t nowNs, int live) {
 
 void quantap_timing_bind(int thread, QuantapTimingAcc* acc) {
     if (thread < 0 || thread >= kTThCount) return;
-    gAcc[thread].store(acc, std::memory_order_release);
+    gAcc[thread].publish(acc);
 }
 
 void quantap_timing_unbind(int thread, QuantapTimingAcc* acc) {
     if (thread < 0 || thread >= kTThCount) return;
-    QuantapTimingAcc* cur = gAcc[thread].load(std::memory_order_acquire);
-    if (cur == acc) gAcc[thread].store(nullptr, std::memory_order_release);
-    if (cur == acc && (thread == kTThDAC || thread == kTThTapIO)) quantap_timing_e2e_reset();
+    const bool removed = gAcc[thread].unpublishAndWait(acc);
+    if (removed && (thread == kTThDAC || thread == kTThTapIO)) quantap_timing_e2e_reset();
 }
 
 QuantapTimingAcc* quantap_timing_bound(int thread) {
     if (thread < 0 || thread >= kTThCount) return nullptr;
-    return gAcc[thread].load(std::memory_order_acquire);
+    return gAcc[thread].peek();
+}
+
+bool quantap_timing_try_read_bound(int thread, QuantapTimingPublished* out) {
+    if (thread < 0 || thread >= kTThCount || out == nullptr) return false;
+    bool ok = false;
+    gAcc[thread].withBorrowed([&](QuantapTimingAcc* acc) {
+        ok = acc->tryRead(out) != 0;
+    });
+    return ok;
+}
+
+void quantap_timing_reset_bound_peaks(int thread) {
+    if (thread < 0 || thread >= kTThCount) return;
+    gAcc[thread].withBorrowed([](QuantapTimingAcc* acc) {
+        acc->resetPeaks();
+    });
 }
 
 void quantap_timing_reset_composer(void) {
@@ -345,10 +361,8 @@ int copyTable(QuantapTimingTable* out, uint64_t now) {
     int haveAge = 0;
 
     auto take = [&](int thread, void (*compose)(QuantapTimingTable*, const QuantapTimingPublished&, int)) {
-        QuantapTimingAcc* acc = quantap_timing_bound(thread);
-        if (acc == nullptr) return;
         QuantapTimingPublished snap;
-        if (acc->tryRead(&snap) == 0 || snap.live == 0) return;
+        if (!quantap_timing_try_read_bound(thread, &snap) || snap.live == 0) return;
         live = 1;
         double age = 0;
         if (snap.publishedAtNs != 0 && now >= snap.publishedAtNs) {

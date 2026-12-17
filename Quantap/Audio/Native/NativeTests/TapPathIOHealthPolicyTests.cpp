@@ -299,6 +299,25 @@ void testSpectrumReadMultiCallbackLargeMaxFramesPreservesStereo() {
     quantap_pcm_ring_storage_destroy(egress);
 }
 
+void testInt32LoudSignalNotMisclassifiedAsFloat() {
+    constexpr int kFrames = 256;
+    std::vector<int32_t> pcm(static_cast<size_t>(kFrames) * 2, 0);
+    for (int i = 0; i < kFrames; ++i) {
+        // Sweep across -7 dBFS..0 dBFS where raw int32 bit patterns overlap finite float32 [1e-6, 4.0],
+        // plus small quiet values that produce subnormal float patterns.
+        const double phase = static_cast<double>(i) / static_cast<double>(kFrames);
+        const int32_t sample = i == 0 ? 1024 : static_cast<int32_t>(std::llround(0.45 * static_cast<double>(INT32_MAX) * std::sin(phase * 6.283185307179586)));
+        pcm[static_cast<size_t>(i) * 2] = sample;
+        pcm[static_cast<size_t>(i) * 2 + 1] = sample;
+    }
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = static_cast<UInt32>(pcm.size() * sizeof(int32_t));
+    abl.mBuffers[0].mData = pcm.data();
+    QUANTAP_NATIVE_EXPECT_EQ(tapABLIsFloat(&abl, 0, 2, kFrames, 4, 0), 0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(TapPathIOHealthPolicyTests) {
@@ -312,4 +331,5 @@ QUANTAP_NATIVE_BELT_VOID(TapPathIOHealthPolicyTests) {
     testZeroRunEveryFormat();
     testZeroRunSaturates();
     testZeroRunIgnoresRejectedBuffers();
+    testInt32LoudSignalNotMisclassifiedAsFloat();
 }

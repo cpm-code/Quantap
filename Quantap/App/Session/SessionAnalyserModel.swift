@@ -19,6 +19,7 @@ final class SessionAnalyserModel {
     @ObservationIgnored private var analyserPanelShown = false
     @ObservationIgnored private var toneLiveSpectrumShown = false
     @ObservationIgnored var displayTimerLive: Bool?
+    @ObservationIgnored var screensAsleep = false
 }
 
 private struct SpectrumDefaultsField: Sendable {
@@ -83,14 +84,15 @@ extension SessionAnalyserModel {
         .string(StreamSession.spectrumDeltaLegendKey, \.deltaLegend, parse: { SpectrumDeltaLegend.clamped(stored: $0) }, encode: \.stored),
     ]
 
-    func restore(defaults: UserDefaults = .standard) {
+    func restore(defaults: UserDefaults = AppSettingsStore.defaults) {
         var mode = SpectrumMode.default
         for field in Self.defaultsFields {
             field.read(defaults, &mode)
         }
-        if let a = defaults.string(forKey: StreamSession.spectrumDeltaAKey),
-           let b = defaults.string(forKey: StreamSession.spectrumDeltaBKey) {
+        if let a = defaults.string(forKey: StreamSession.spectrumDeltaAKey) {
             mode.deltaA = SpectrumDeltaEnd.clamped(a)
+        }
+        if let b = defaults.string(forKey: StreamSession.spectrumDeltaBKey) {
             mode.deltaB = SpectrumDeltaEnd.clamped(b)
         }
         if let raw = defaults.string(forKey: StreamSession.spectrumEnableKey) {
@@ -101,7 +103,7 @@ extension SessionAnalyserModel {
         spectrumMode = mode.clamped()
     }
 
-    func applyEnable(_ enable: SpectrumEnable, persist: Bool, defaults: UserDefaults = .standard) -> SpectrumEnable? {
+    func applyEnable(_ enable: SpectrumEnable, persist: Bool, defaults: UserDefaults = AppSettingsStore.defaults) -> SpectrumEnable? {
         let next = SpectrumEnable.clamped(enable.persistName)
         guard next != spectrumEnable else { return nil }
         spectrumEnable = next
@@ -111,7 +113,7 @@ extension SessionAnalyserModel {
         return next
     }
 
-    func applyMode(_ mode: SpectrumMode, persist: Bool, defaults: UserDefaults = .standard) -> SpectrumMode? {
+    func applyMode(_ mode: SpectrumMode, persist: Bool, defaults: UserDefaults = AppSettingsStore.defaults) -> SpectrumMode? {
         let previous = spectrumMode
         var next = mode.clamped()
         if next.channel != previous.channel {
@@ -190,10 +192,12 @@ extension SessionAnalyserModel {
         let csv = SpectrumExport.csv(snap, mode: session.analyser.spectrumMode)
         let name = SpectrumExport.fileName(stamp: Date(), ext: SpectrumExport.csvExtension)
         QuantapFilePanel.saveFile(name: name, allowedContentTypes: [.commaSeparatedText]) { url in
-            do {
-                try csv.write(to: url, atomically: true, encoding: .utf8)
-            } catch {
-                QuantapLog.write(.quiet, .app, .error, "Spectrum CSV export failed: \(error.localizedDescription)")
+            Task.detached(priority: .userInitiated) {
+                do {
+                    try csv.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    QuantapLog.write(.quiet, .app, .error, "Spectrum CSV export failed: \(error.localizedDescription)")
+                }
             }
         }
     }
@@ -287,8 +291,15 @@ extension SessionAnalyserModel {
         let instTx = Double(max(0, tx - session.hopTxBytes)) / dt
         let instRx = Double(max(0, rx - session.hopRxBytes)) / dt
         let alpha = min(1, dt / 1.0)
-        session.setIfChanged(\.telemetry.httpTxRate, Self.publishedByteRate(session.telemetry.httpTxRate * (1 - alpha) + instTx * alpha))
-        session.setIfChanged(\.telemetry.httpRxRate, Self.publishedByteRate(session.telemetry.httpRxRate * (1 - alpha) + instRx * alpha))
+        let nextTx = Self.publishedByteRate(session.telemetry.httpTxRate * (1 - alpha) + instTx * alpha)
+        let nextRx = Self.publishedByteRate(session.telemetry.httpRxRate * (1 - alpha) + instRx * alpha)
+        session.setIfChanged(\.telemetry.httpTxRate, nextTx)
+        session.setIfChanged(\.telemetry.httpRxRate, nextRx)
+        session.setIfChanged(\.telemetry.httpTxActive, nextTx > 500)
+        session.setIfChanged(
+            \.telemetry.httpRxActive,
+            QuantapDMRTransportState.stopped.httpInIsPlaying(rxBytesPerSecond: nextRx)
+        )
         session.hopTxBytes = tx
         session.hopRxBytes = rx
         session.hopSampleAt = now

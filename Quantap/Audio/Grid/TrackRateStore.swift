@@ -185,40 +185,6 @@ enum MusicAppleScript {
     static let queue = DispatchQueue(label: "com.quantap.music.playerinfo", qos: .utility)
 }
 
-extension MusicPlaybackSnapshot {
-    static func fromPlist(_ dict: [String: Any]) -> MusicPlaybackSnapshot {
-        func bool(_ key: String) -> Bool? {
-            switch dict[key] { case let v as Bool: v; case let v as NSNumber: v.boolValue; default: nil }
-        }
-        func int(_ key: String) -> Int? {
-            switch dict[key] { case let v as Int: v; case let v as NSNumber: v.intValue; default: nil }
-        }
-        return MusicPlaybackSnapshot(
-            losslessEnabled: bool("losslessEnabled"),
-            streamQuality: int("preferredStreamPlaybackAudioQuality").flatMap { MusicAudioQuality.knownCase($0) },
-            downloadQuality: int("preferredDownloadAudioQuality").flatMap { MusicAudioQuality.knownCase($0) },
-            atmos: int("preferredDolbyAtmosPlaySetting").flatMap { MusicAtmosMode.knownCase($0) },
-            soundCheck: bool("optimizeSongVolume"),
-            eqEnabled: nil,
-            soundVolume: nil,
-            soundEnhancer: bool("soundEnhancerEnabled") ?? (dict.isEmpty ? nil : false),
-            transitions: bool("TransitionsEnabled") ?? bool("crossfadeEnabled") ?? bool("crossFadeEnabled")
-        )
-    }
-
-    func merging(volume: Int?, eqEnabled: Bool?) -> MusicPlaybackSnapshot {
-        var copy = self; if let volume { copy.soundVolume = volume }; if let eqEnabled { copy.eqEnabled = eqEnabled }; return copy
-    }
-
-    func preservingControls(from previous: MusicPlaybackSnapshot?) -> MusicPlaybackSnapshot {
-        guard let previous else { return self }
-        var copy = self
-        if copy.soundVolume == nil { copy.soundVolume = previous.soundVolume }
-        if copy.eqEnabled == nil { copy.eqEnabled = previous.eqEnabled }
-        return copy
-    }
-}
-
 typealias MusicPlayerState = QuantapMusicPlayerState
 extension QuantapMusicPlayerState: Equatable, Hashable {
     public static func == (lhs: QuantapMusicPlayerState, rhs: QuantapMusicPlayerState) -> Bool {

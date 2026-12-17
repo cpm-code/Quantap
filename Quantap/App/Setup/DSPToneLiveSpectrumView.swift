@@ -331,12 +331,10 @@ private enum DSPToneLiveSpectrumGeometry {
 
     private static let workspace = Mutex(Workspace())
 
-    static func encode(
+    static func build(
         _ present: DSPToneLiveSpectrumPresent,
-        metal: CAMetalLayer?,
-        gpu: MetalAlphaPipeline,
         pool: MetalVertexPool
-    ) {
+    ) -> (checkout: MetalVertexPool.Checkout?, vertexCount: Int, viewport: SIMD2<Float>) {
         let scale = max(1.0, present.scale)
         let viewport = SIMD2<Float>(
             Float(max(present.size.width * scale, 1)),
@@ -344,7 +342,7 @@ private enum DSPToneLiveSpectrumGeometry {
         )
         let maxHz = max(DSPToneBand.minHz + 1, present.nyquist)
         let plot = DSPTonePlot(size: present.size, minHz: DSPToneBand.minHz, maxHz: maxHz)
-        let pixels = max(2, Int((plot.plotW * scale).rounded(.up)))
+        let pixels = min(max(2, Int(plot.plotW.rounded(.up))), 600)
         let result: (checkout: MetalVertexPool.Checkout?, vertexCount: Int) = workspace.withLock { ws in
             if let store = present.store {
                 store.refreshSnapshot(&ws.frame, laneMask: SpectrumStore.toneLiveLaneMask)
@@ -372,11 +370,7 @@ private enum DSPToneLiveSpectrumGeometry {
             }
             return (checkout, vCount)
         }
-        if let checkout = result.checkout {
-            _ = gpu.encodeTriangles(to: metal, viewport: viewport, checkout: checkout, vertexCount: result.vertexCount, pool: pool)
-        } else {
-            _ = gpu.encodeTriangles(to: metal, viewport: viewport)
-        }
+        return (result.checkout, result.vertexCount, viewport)
     }
 
     private static func push(_ x: Float, _ y: Float, _ c: SIMD4<Float>, clipX: ClosedRange<Float>, clipY: ClosedRange<Float>, into verts: inout [Float]) {
@@ -462,6 +456,48 @@ private enum DSPToneLiveSpectrumGeometry {
     }
 }
 
+private final nonisolated class DSPToneLiveSpectrumPresenter: Sendable {
+    private let core = MetalSlotPresenter<DSPToneLiveSpectrumPresent>(
+        workQueue: DispatchQueue(label: "com.quantap.peq-spectrum-build", qos: .userInitiated),
+        minimumBytes: 1_024
+    )
+
+    func bind(_ metal: CAMetalLayer?) {
+        core.bind(metal)
+    }
+
+    func detach() {
+        core.detach()
+    }
+
+    func schedule(_ present: DSPToneLiveSpectrumPresent) {
+        core.schedule(
+            present,
+            action: { last, next in last == next ? .skip : .enqueue },
+            encode: { payload, metal, gpu, pool in
+                let built = DSPToneLiveSpectrumGeometry.build(payload, pool: pool)
+                guard metal != nil else {
+                    if let checkout = built.checkout {
+                        pool.recycle(checkout.id)
+                    }
+                    return
+                }
+                if let checkout = built.checkout {
+                    _ = gpu.encodeTriangles(
+                        to: metal,
+                        viewport: built.viewport,
+                        checkout: checkout,
+                        vertexCount: built.vertexCount,
+                        pool: pool
+                    )
+                } else {
+                    _ = gpu.encodeTriangles(to: metal, viewport: built.viewport)
+                }
+            }
+        )
+    }
+}
+
 final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
     var store: SpectrumStore?
     var nyquist: Double = 24_000 {
@@ -493,7 +529,7 @@ final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
         active && DashboardWindowVisibility.isOnScreen(window) && !isHiddenOrHasHiddenAncestor
     }
 
-    private let presenter = MetalSlotPresenter<DSPToneLiveSpectrumPresent>()
+    private let presenter = DSPToneLiveSpectrumPresenter()
     private var lastHopSeq: UInt64 = .max
     private var cachedColorAlpha: CGFloat = -1
     private var cachedColors = DSPToneLiveSpectrumColors.clear
@@ -541,14 +577,14 @@ final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        syncDrawableSize(scale: max(1.0, window?.backingScaleFactor ?? 2.0))
+        syncDrawableAndBindIfNeeded { presenter.bind($0) }
         refreshFromStore(force: true)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
-            presenter.bind(metalLayer)
+            syncDrawableAndBindIfNeeded(force: true) { presenter.bind($0) }
             DSPToneLiveSpectrumClock.add(self)
             refreshFromStore(force: true)
         }
@@ -566,7 +602,7 @@ final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
             seq = 0
         }
         lastHopSeq = seq
-        let scale = max(1.0, window?.backingScaleFactor ?? 2.0)
+        let scale = resolvedBackingScale
         syncDrawableSize(scale: scale)
         ensureColors(alpha: CGFloat(min(max(spectrumOpacity, 0.1), 1.0)))
         let present = DSPToneLiveSpectrumPresent(
@@ -577,8 +613,6 @@ final class DSPToneLiveSpectrumNSView: MetalLayerHostView {
             nyquist: nyquist,
             colors: cachedColors
         )
-        presenter.schedule(present, action: { $0 == $1 ? .skip : .enqueue }) { present, metal, gpu, pool in
-            DSPToneLiveSpectrumGeometry.encode(present, metal: metal, gpu: gpu, pool: pool)
-        }
+        presenter.schedule(present)
     }
 }

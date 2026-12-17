@@ -93,6 +93,7 @@ int tapSourceBits(const QuantapTapSourceFormat* format) {
     case 3:
         return 24;
     case 4:
+        if (format->bitsPerChannel <= 16) return 16;
         return format->bitsPerChannel == 24 ? 24 : 32;
     default:
         return 0;
@@ -134,6 +135,9 @@ static double tapSourceRead(
     }
     switch (format.containerBytes) {
     case 4:
+        if (format.bitsPerChannel <= 16) {
+            return (double)quantap::pcm::loadNativeGrid(src + offset, 4, 16, format.alignedHigh != 0) / quantap::pcm::kInt16FullScale;
+        }
         if (format.bitsPerChannel == 24) {
             return (double)loadInt24Word(src + offset, 4, format.alignedHigh != 0) / quantap::pcm::kInt24FullScale;
         }

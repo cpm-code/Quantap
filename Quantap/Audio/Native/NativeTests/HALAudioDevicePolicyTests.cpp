@@ -438,11 +438,13 @@ void testReentrantResetKeepsStateAliveUntilTheBlockIsReleased() {
     state->listener = &listener;
     QUANTAP_NATIVE_EXPECT_EQ(
         listener.installWithHooks(7, anyAddress(), queue, state, fireReset, detach, &hooked), noErr);
+    dispatch_suspend(queue);
     listener.testInvoke();
     QUANTAP_NATIVE_EXPECT_EQ(state->marker, 12);
     QUANTAP_NATIVE_EXPECT(state->useAfterReset >= 2);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<long long>(state.use_count()), 2);
     QUANTAP_NATIVE_EXPECT(!listener.installed());
+    dispatch_resume(queue);
     quantap::support::drainSerialQueue(queue);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<long long>(state.use_count()), 1);
     QUANTAP_NATIVE_EXPECT_EQ(state->marker, 12);

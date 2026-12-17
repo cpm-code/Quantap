@@ -86,7 +86,7 @@ void expectPack(int cont, int alignedHigh, int channels, int frames, int outBPS,
             storeWord(lv, outBPS, d);
             storeWord(lv, outBPS, d + outBPS);
         }
-    } else if (cont == 3 && outBPS == 3) {
+    } else if (ch == 2 && cont == 3 && outBPS == 3) {
         std::memcpy(want.data(), src.data(), (size_t)frames * 6);
         for (int i = 0; i < frames; ++i) {
             const uint8_t* s = src.data() + i * 6;
@@ -317,12 +317,54 @@ void testPlanarRejects() {
     expectBits(peaks.peakR, 0.0f);
 }
 
+void testMultichannelInterleavedIntegerStrides() {
+    QuantapTapSourceFormat f24{};
+    f24.containerBytes = 3;
+    f24.bitsPerChannel = 24;
+    f24.channels = 4;
+    const uint8_t src24[24] = {
+        0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F};
+    uint8_t out24[12]{};
+    QuantapDACFillPeaks peaks{};
+    QUANTAP_NATIVE_EXPECT(tryPackInt24Exact(f24, nullptr, nullptr, src24, 2, 3, 2, out24, &peaks));
+    QUANTAP_NATIVE_EXPECT_EQ(out24[6], 0x01);
+    QUANTAP_NATIVE_EXPECT_EQ(out24[9], 0x04);
+
+    QuantapTapSourceFormat f16{};
+    f16.containerBytes = 2;
+    f16.bitsPerChannel = 16;
+    f16.channels = 4;
+    const int16_t src16[8] = {100, -200, 30000, 30000, 300, -400, 30000, 30000};
+    int16_t out16[4]{};
+    QUANTAP_NATIVE_EXPECT(tryPackIntegerExact(
+        f16, nullptr, nullptr, src16, 2, 2, 2, reinterpret_cast<uint8_t*>(out16), &peaks));
+    QUANTAP_NATIVE_EXPECT_EQ(out16[0], 100);
+    QUANTAP_NATIVE_EXPECT_EQ(out16[1], -200);
+    QUANTAP_NATIVE_EXPECT_EQ(out16[2], 300);
+    QUANTAP_NATIVE_EXPECT_EQ(out16[3], -400);
+
+    QuantapTapSourceFormat f32{};
+    f32.containerBytes = 4;
+    f32.bitsPerChannel = 32;
+    f32.channels = 4;
+    const int32_t src32[8] = {1000, -2000, 999999, 999999, 3000, -4000, 999999, 999999};
+    int32_t out32[4]{};
+    QUANTAP_NATIVE_EXPECT(tryPackIntegerExact(
+        f32, nullptr, nullptr, src32, 2, 4, 2, reinterpret_cast<uint8_t*>(out32), &peaks));
+    QUANTAP_NATIVE_EXPECT_EQ(out32[0], 1000);
+    QUANTAP_NATIVE_EXPECT_EQ(out32[1], -2000);
+    QUANTAP_NATIVE_EXPECT_EQ(out32[2], 3000);
+    QUANTAP_NATIVE_EXPECT_EQ(out32[3], -4000);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(TapExactInt24PlanarPolicyTests) {
     testPlanarInt24MinInto32();
     testPlanarMatrix();
     testPlanarRejects();
+    testMultichannelInterleavedIntegerStrides();
 }
 
 } // namespace sub_2

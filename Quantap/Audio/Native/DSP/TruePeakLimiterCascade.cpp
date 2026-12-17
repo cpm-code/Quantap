@@ -404,7 +404,19 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     if (nDel <= 0 || mBox <= 0 || nOS <= 0) {
         return 0.0;
     }
-    const double brick = mBrick;
+    const double targetBrick = mBrick;
+    double brick = targetBrick;
+    if (mBrickCurrent > targetBrick) {
+        const double nextBrick = std::max(targetBrick, mBrickCurrent - mBrickStep * static_cast<double>(nOS));
+        brick = nextBrick;
+        mBrickCurrent = nextBrick;
+        if (nextBrick <= targetBrick) {
+            mBrickStep = 0.0;
+        }
+    } else {
+        mBrickCurrent = targetBrick;
+        mBrickStep = 0.0;
+    }
     const vDSP_Length n = static_cast<vDSP_Length>(nOS);
     double* peak = mPeakOS.data();
     double* oldL = mDelayedL.data();
@@ -470,7 +482,8 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
                              static_cast<int>(mBoxRing[2].size()) >= box &&
                              static_cast<int>(mDequeTime.size()) >= nDel + 1 &&
                              mDequeValue.size() == mDequeTime.size();
-    if (tpMax <= brick && mG == 1.0 && dequeUnity && boxesSteady) {
+    const bool slewingBrick = mBrickCurrent > targetBrick || mBrickStep > 0.0;
+    if (tpMax <= brick && !slewingBrick && mG == 1.0 && dequeUnity && boxesSteady) {
         double fp = mFastPeak;
         double sp = mSlowPeak;
         const double fd = mFastDecay;

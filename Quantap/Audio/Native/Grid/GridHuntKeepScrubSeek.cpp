@@ -225,10 +225,9 @@ extern "C" int quantap_grid_hunt_on_tap(
     const uint64_t word = cadenceWord != nullptr
                               ? __atomic_load_n(cadenceWord, __ATOMIC_ACQUIRE)
                               : 0;
-    constexpr uint64_t milliMask = (1ull << 40) - 1;
-    constexpr uint64_t lostBit = 1ull << 40;
-    const double measured = (double)(word & milliMask) / 1000.0;
-    const int lost = (word & lostBit) != 0 ? 1 : 0;
+    double measured = 0.0;
+    int lost = 0;
+    decodeCadenceWord(word, &measured, &lost);
     double candidate = quantap_grid_hunt_candidate_hz(hunt);
     double want = candidate >= huntPCMMin() ? candidate : packHz;
     const int gridMayAbsorb =

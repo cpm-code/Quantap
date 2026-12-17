@@ -71,7 +71,7 @@ extension DSPLastStagePolicyTests {
         #expect(DSPMultiplierMode.clamped(3) == .auto)
         #expect(DSPMultiplierMode.clamped(32) == .auto)
         for L in allowed {
-            #expect(DSPMultiplierMode.clamped(L) == DSPMultiplierMode.clamped(L))
+            #expect(DSPMultiplierMode.clamped(L).storedInt == L)
         }
 
         func block(

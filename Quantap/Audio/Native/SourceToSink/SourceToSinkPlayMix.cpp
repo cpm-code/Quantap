@@ -165,7 +165,7 @@ void halMix(Slot* slot, int mixPath) {
     req.path = mixPath;
     slot->loop->mixClock().run(req);
     if (mixPath == quantapMixPathGridHunt) {
-        slot->lastSilentNudgeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        slot->lastSilentNudgeNs = quantap_now_ns();
     }
     if (mixPath == quantapMixPathGridHunt && slot->hal.ioArmed != 0) {
         halAdoptTapNominal(slot);

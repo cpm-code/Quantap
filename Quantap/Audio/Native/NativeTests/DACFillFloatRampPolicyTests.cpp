@@ -1,5 +1,6 @@
 #include "NativeTestAssert.hpp"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include <AudioToolbox/AudioToolbox.h>
 #include <algorithm>
 #include <cmath>
@@ -188,11 +189,139 @@ void testEmptyFillStaysSilent() {
     QUANTAP_NATIVE_EXPECT_EQ(bitsOf(quantap_dac_fill_float(nullptr, nullptr, 4, 4, 4, 2, 1.f, 0.f).peakL), bitsOf(0.f));
 }
 
+void testFillIntegerUnderrunTaperAndNEONBitExactParity() {
+    // 1. Short-read underrun (got < n) tapers all the way to ~0 at frame got - 1.
+    constexpr int kFrames = 16;
+    constexpr int kGot = 8;
+    std::vector<uint8_t> rampIn(static_cast<size_t>(kFrames) * 4, 0);
+    for (int i = 0; i < kFrames; ++i) {
+        const int16_t s = 16000;
+        std::memcpy(rampIn.data() + i * 4, &s, 2);
+        std::memcpy(rampIn.data() + i * 4 + 2, &s, 2);
+    }
+    std::vector<uint8_t> rampOut(static_cast<size_t>(kFrames) * 4, 0);
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = static_cast<UInt32>(rampOut.size());
+    abl.mBuffers[0].mData = rampOut.data();
+    Dither taperDither;
+    (void)fillInteger(&abl, rampIn.data(), kFrames, kGot, 2, 2, 16, 0, 1.f, 0.f, taperDither);
+    int16_t lastL = 0;
+    std::memcpy(&lastL, rampOut.data() + (kGot - 1) * 4, 2);
+    QUANTAP_NATIVE_EXPECT(std::abs(static_cast<int>(lastL)) <= 2050);
+
+    // 2. Bit-exact NEON parity against scalar softwareVolumeWord across all (pipeBPS, containerBytes, planar/interleaved, const/ramp).
+    constexpr int kParityFrames = 19;
+    const float kGains[2][2] = {{0.35f, 0.35f}, {0.8f, 0.2f}};
+    for (int pipeBPS : {2, 3, 4}) {
+        std::vector<uint8_t> src(static_cast<size_t>(kParityFrames) * static_cast<size_t>(pipeBPS) * 2, 0);
+        for (int i = 0; i < kParityFrames; ++i) {
+            for (int ch = 0; ch < 2; ++ch) {
+                const int32_t raw = (i * 131071 + ch * 524287 - 900000);
+                int32_t val = raw;
+                if (pipeBPS == 2)
+                    val = static_cast<int16_t>((i * 1733 + ch * 4111) - 15000);
+                else if (pipeBPS == 3)
+                    val = (raw & 0x007fffff) - 0x00400000;
+                uint8_t* p = src.data() + (i * 2 + ch) * pipeBPS;
+                writeWordBytes(val, p, pipeBPS);
+            }
+        }
+        for (int containerBytes : {2, 3, 4}) {
+            const int bits = containerBytes * 8;
+            const Grid grid = gridOf(containerBytes, bits, 0);
+            const double base = softwareVolumeScale(1.0, pipeBPS, grid.bits);
+            for (int gIdx = 0; gIdx < 2; ++gIdx) {
+                const float g0 = kGains[gIdx][0];
+                const float g1 = kGains[gIdx][1];
+                const auto [from, to] = fillGainSpan(g0, g1);
+                for (int planar = 0; planar <= 1; ++planar) {
+                    Dither dRef;
+                    Dither dSimd;
+                    if (planar != 0) {
+                        std::vector<uint8_t> simdL(static_cast<size_t>(kParityFrames * containerBytes), 0);
+                        std::vector<uint8_t> simdR(static_cast<size_t>(kParityFrames * containerBytes), 0);
+                        std::vector<uint8_t> refL(static_cast<size_t>(kParityFrames * containerBytes), 0);
+                        std::vector<uint8_t> refR(static_cast<size_t>(kParityFrames * containerBytes), 0);
+                        struct {
+                            UInt32 mNumberBuffers;
+                            AudioBuffer mBuffers[2];
+                        } planarABL{};
+                        planarABL.mNumberBuffers = 2;
+                        planarABL.mBuffers[0] = {1, static_cast<UInt32>(simdL.size()), simdL.data()};
+                        planarABL.mBuffers[1] = {1, static_cast<UInt32>(simdR.size()), simdR.data()};
+                        const Peaks simdPeaks = fillInteger(
+                            reinterpret_cast<AudioBufferList*>(&planarABL),
+                            src.data(),
+                            kParityFrames,
+                            kParityFrames,
+                            pipeBPS,
+                            containerBytes,
+                            bits,
+                            0,
+                            g0,
+                            g1,
+                            dSimd);
+                        int32_t peakL = 0, peakR = 0;
+                        for (int i = 0; i < kParityFrames; ++i) {
+                            const int32_t sl = sampleWord(src.data(), i, 0, pipeBPS);
+                            const int32_t sr = sampleWord(src.data(), i, 1, pipeBPS);
+                            peakL = std::max(peakL, magnitude(sl));
+                            peakR = std::max(peakR, magnitude(sr));
+                            const double sc = base * gainAt(from, to, kParityFrames, i);
+                            writeWordBytes(softwareVolumeWord(sl, sc, grid.bits, grid.shift, dRef.next(0)), refL.data() + i * containerBytes, containerBytes);
+                            writeWordBytes(softwareVolumeWord(sr, sc, grid.bits, grid.shift, dRef.next(1)), refR.data() + i * containerBytes, containerBytes);
+                        }
+                        QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(simdL.data(), refL.data(), refL.size()), 0);
+                        QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(simdR.data(), refR.data(), refR.size()), 0);
+                        QUANTAP_NATIVE_EXPECT_EQ(bitsOf(simdPeaks.l), bitsOf(peakScale(peakL, pipeBPS)));
+                        QUANTAP_NATIVE_EXPECT_EQ(bitsOf(simdPeaks.r), bitsOf(peakScale(peakR, pipeBPS)));
+                    } else {
+                        std::vector<uint8_t> simdBuf(static_cast<size_t>(kParityFrames * containerBytes * 2), 0);
+                        std::vector<uint8_t> refBuf(static_cast<size_t>(kParityFrames * containerBytes * 2), 0);
+                        AudioBufferList interleavedABL{};
+                        interleavedABL.mNumberBuffers = 1;
+                        interleavedABL.mBuffers[0] = {2, static_cast<UInt32>(simdBuf.size()), simdBuf.data()};
+                        const Peaks simdPeaks = fillInteger(
+                            &interleavedABL,
+                            src.data(),
+                            kParityFrames,
+                            kParityFrames,
+                            pipeBPS,
+                            containerBytes,
+                            bits,
+                            0,
+                            g0,
+                            g1,
+                            dSimd);
+                        int32_t peakL = 0, peakR = 0;
+                        for (int i = 0; i < kParityFrames; ++i) {
+                            const int32_t sl = sampleWord(src.data(), i, 0, pipeBPS);
+                            const int32_t sr = sampleWord(src.data(), i, 1, pipeBPS);
+                            peakL = std::max(peakL, magnitude(sl));
+                            peakR = std::max(peakR, magnitude(sr));
+                            const double sc = base * gainAt(from, to, kParityFrames, i);
+                            uint8_t* frame = refBuf.data() + i * containerBytes * 2;
+                            writeWordBytes(softwareVolumeWord(sl, sc, grid.bits, grid.shift, dRef.next(0)), frame, containerBytes);
+                            writeWordBytes(softwareVolumeWord(sr, sc, grid.bits, grid.shift, dRef.next(1)), frame + containerBytes, containerBytes);
+                        }
+                        QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(simdBuf.data(), refBuf.data(), refBuf.size()), 0);
+                        QUANTAP_NATIVE_EXPECT_EQ(bitsOf(simdPeaks.l), bitsOf(peakScale(peakL, pipeBPS)));
+                        QUANTAP_NATIVE_EXPECT_EQ(bitsOf(simdPeaks.r), bitsOf(peakScale(peakR, pipeBPS)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DACFillFloatRampPolicyTests) {
     testRampLayoutsMatchTheScalarGain();
     testEmptyFillStaysSilent();
+    testFillIntegerUnderrunTaperAndNEONBitExactParity();
 }
 
 } // namespace sub_0

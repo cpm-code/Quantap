@@ -140,6 +140,8 @@ extension StreamSession {
             telemetry.httpClientCount = 0
             telemetry.httpTxRate = 0
             telemetry.httpRxRate = 0
+            telemetry.httpTxActive = false
+            telemetry.httpRxActive = false
             telemetry.pipelineLatencyMs = 42
             telemetry.bufferSeconds = 0.18
             telemetry.bufferFill = 0.03

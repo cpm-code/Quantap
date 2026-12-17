@@ -218,6 +218,7 @@ struct QuantapBandwidth {
     HPSSDSP hpssL, hpssR;
     Detector detector;
     double prevTapMix = 0;
+    int delayBrick = 0;
     std::vector<double> brickLbuf, brickRbuf, wideL, wideR, alignedL, alignedR, harmL, harmR, percL, percR, scratch, mix, mixHR, mixDelayed;
     QuantapBandwidth(int block, int mult)
         : blockFrames(std::max(block, 1)),
@@ -246,6 +247,7 @@ struct QuantapDSPBlock {
     int truePeak = 1;
     int zohHold = 0;
     double sampleRate = kPCMMinRate;
+    double preLimiterGain = 1.0;
     int solo = 0;
     InterpolatorDSP *upL = nullptr, *upR = nullptr;
     void *quantizer = nullptr, *limiter = nullptr;
@@ -258,6 +260,8 @@ struct QuantapDSPBlock {
     int ownsCascade = 0;
     double toneABPhase = 0;
     int toneABPrimed = 0;
+    int toneABDelayFrames = 0;
+    DelayLine toneABDryDelayL, toneABDryDelayR;
     float deltaPeak = 0;
     QuantapLoudness loudness;
     QuantapCrossfeed xfeed;

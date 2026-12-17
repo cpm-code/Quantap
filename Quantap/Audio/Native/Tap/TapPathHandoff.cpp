@@ -172,7 +172,10 @@ QuantapTapHandoff* quantap_tap_handoff_create(QuantapTapIngestFn fn, void* ctx) 
             path->timingPack.reset();
             quantap_timing_bind(kTThTapPack, &path->timingPack);
         }
-        if (path->gridHunt != nullptr) quantap_grid_hunt_lease(path->gridHunt, 1);
+        if (path->gridHunt != nullptr &&
+            path->gridHuntLeaseHeld.exchange(1, std::memory_order_acq_rel) == 0) {
+            quantap_grid_hunt_lease(path->gridHunt, 1);
+        }
     }
     return handoffOwned.release();
 }

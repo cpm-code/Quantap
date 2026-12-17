@@ -12,6 +12,7 @@
 #include "QuantapAtomic.h"
 #include "QuantapStereoInt24.hpp"
 #include "QuantapPCMWord.hpp"
+#include "TapIntegerIngressPlanar.hpp"
 
 void tapPathBindPack(QuantapTapHandoff* handoff, int slotIndex) {
     if (handoff == nullptr || handoff->fn != quantapTapPathConsume) return;
@@ -30,15 +31,22 @@ void tapPathDetachProbeBorrows(QuantapTapHandoff* handoff) {
     for (int i = 0; i < 2; i++) {
         ProbeSlot* slot = &path->probe[i];
         for (;;) {
-            if (slot->borrowHandoff != handoff) break;
-            int parked = 2;
-            if (slot->state.compare_exchange_strong(parked, 1, std::memory_order_acq_rel)) {
-                releaseProbeBorrow(slot);
-                slot->state.store(0, std::memory_order_release);
-                break;
+            const int s = slot->state.load(std::memory_order_acquire);
+            if (s == 0) break;
+            if (s == 2) {
+                int parked = 2;
+                if (slot->state.compare_exchange_strong(parked, 1, std::memory_order_acq_rel)) {
+                    if (slot->borrowHandoff == handoff) {
+                        releaseProbeBorrow(slot);
+                        slot->state.store(0, std::memory_order_release);
+                    } else {
+                        slot->state.store(2, std::memory_order_release);
+                    }
+                    break;
+                }
+                continue;
             }
-            if (parked == 0) break;
-            // The borrower holds the slot only while copying; yield until it parks it.
+            // The borrower holds the slot only while copying/releasing; yield until it settles.
             sched_yield();
         }
     }
@@ -58,7 +66,7 @@ bool widenTapIntegerABLToPlanarFloatNeon(
     }
     const int channels = std::max((int)plan.channels, 1);
     const int container = std::max((int)plan.containerBytes, 1);
-    const bool shift8 = plan.bits < 32 && !plan.alignedHigh;
+    const int shift = quantap::pcm::lowAlignShift32(plan.bits, plan.alignedHigh);
     if (plan.planar) {
         const auto* left = (const uint8_t*)abl->mBuffers[0].mData;
         const auto* right = left;
@@ -88,10 +96,7 @@ bool widenTapIntegerABLToPlanarFloatNeon(
             for (; i + 4 <= frames; i += 4) {
                 int32x4_t wl = vld1q_s32(l32 + i);
                 int32x4_t wr = vld1q_s32(r32 + i);
-                if (shift8) {
-                    wl = vshlq_n_s32(wl, 8);
-                    wr = vshlq_n_s32(wr, 8);
-                }
+                alignLow32StereoToLJ4(wl, wr, shift);
                 vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 31));
                 vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 31));
             }
@@ -126,10 +131,7 @@ bool widenTapIntegerABLToPlanarFloatNeon(
         const auto* s32 = reinterpret_cast<const int32_t*>(src);
         for (; i + 4 <= frames; i += 4) {
             int32x4x2_t z = vld2q_s32(s32 + i * 2);
-            if (shift8) {
-                z.val[0] = vshlq_n_s32(z.val[0], 8);
-                z.val[1] = vshlq_n_s32(z.val[1], 8);
-            }
+            alignLow32StereoToLJ4(z.val[0], z.val[1], shift);
             vst1q_f32(dstL + i, vcvtq_n_f32_s32(z.val[0], 31));
             vst1q_f32(dstR + i, vcvtq_n_f32_s32(z.val[1], 31));
         }

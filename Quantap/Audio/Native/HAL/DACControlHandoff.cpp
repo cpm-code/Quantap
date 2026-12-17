@@ -35,30 +35,76 @@ float handoffTargetDb(const QuantapDACVolumeRequest& req, bool toSoftware) {
 
 } // namespace
 
+constexpr uint64_t kRenderAckPollNs = 2ull * kNsPerMs;
+constexpr uint64_t kUnityPendingTimeoutNs = 100ull * kNsPerMs;
+constexpr uint64_t kHALRetryBackoffNs = 10ull * kNsPerMs;
+constexpr int32_t kMaxHALRetries = 5;
+
 void DACControl::serviceHandoff() {
     if (mHandoff.kind == HandoffKind::kNone || mActiveTicket != 0) {
         return;
     }
+    const uint64_t now = mClock.nowNs();
+    const auto clearHandoff = [&]() {
+        mHandoff.kind = HandoffKind::kNone;
+        mHandoff.step = 0;
+        mHandoff.chipPending = 0;
+        mHandoff.unityPending = 0;
+        mHandoff.mDueNs = 0;
+        mHandoff.fadeDeadlineNs = 0;
+        mHandoff.unityDeadlineNs = 0;
+        mHandoff.mHALRetryCount = 0;
+    };
+    const auto failOrBackoff = [&]() {
+        mHandoff.mHALRetryCount += 1;
+        if (mHandoff.mHALRetryCount >= kMaxHALRetries) {
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentDAC,
+                "dac-control handoff aborted after HAL write errors");
+            completeTicket(mHandoff.waitTicket);
+            clearHandoff();
+            publishSnapshot();
+            return;
+        }
+        mHandoff.mDueNs = mClock.nowNs() + kHALRetryBackoffNs;
+    };
     const auto& req = mHandoff.req;
     // PCM fade lands before chip rises so software handoff never runs louder than target.
     if (mHandoff.unityPending != 0) {
         if (!renderedAcknowledged()) {
-            if (mHandoff.mDueNs == 0) {
-                mHandoff.mDueNs = mClock.nowNs();
+            if (mHandoff.unityDeadlineNs == 0) {
+                mHandoff.unityDeadlineNs = now + kUnityPendingTimeoutNs;
             }
+            if (now >= mHandoff.unityDeadlineNs) {
+                quantap_rt_log_notef_at(
+                    quantapLogAmountGeneral,
+                    quantapLogComponentDAC,
+                    "dac-control unity handoff timeout");
+                completeTicket(mHandoff.waitTicket);
+                clearHandoff();
+                publishSnapshot();
+                return;
+            }
+            mHandoff.mDueNs = now + kRenderAckPollNs;
+            return;
+        }
+        if (mHandoff.mHALRetryCount != 0 && mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
             return;
         }
         if (mVolume.setUnity() != 0) {
+            failOrBackoff();
             return;
         }
         mAnalogParkedAtUnity = 1;
-        mHandoff.unityPending = 0;
-        mHandoff.kind = HandoffKind::kNone;
-        mHandoff.mDueNs = 0;
+        clearHandoff();
         if (req.hasPan != 0) {
             mVolume.setPan(req.balance);
         }
         publishSnapshot();
+        return;
+    }
+    if (mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
         return;
     }
     if (mHandoff.chipPending != 0) {
@@ -69,8 +115,10 @@ void DACControl::serviceHandoff() {
                 req.rangeLoDb,
                 req.rangeHiDb,
                 &db) != 0) {
+            failOrBackoff();
             return;
         }
+        mHandoff.mHALRetryCount = 0;
         mHandoff.chipDbReadback = db;
         mHandoff.chipDbValid = 1;
         mHandoff.chipPending = 0;
@@ -92,7 +140,7 @@ void DACControl::serviceHandoff() {
             if (quantap_volume_slider_is_silent(req.scalar, req.muted) != 0) {
                 snapGain(0.f, mHandoff.waitTicket);
             } else if (safe) {
-                snapGain(1.f, mHandoff.waitTicket);
+                releasePCMToUnity(quantap_dac_volume_bit_perfect_pcm_gain(), mHandoff.waitTicket);
             } else {
                 mPCMReleaseAttempts = 1;
                 mPCMReleaseDueNs =
@@ -115,8 +163,10 @@ void DACControl::serviceHandoff() {
                 req.rangeLoDb,
                 req.rangeHiDb,
                 &written) != 0) {
+            failOrBackoff();
             return;
         }
+        mHandoff.mHALRetryCount = 0;
         mHandoff.chipDbReadback = written;
         mHandoff.chipDbValid = 1;
         const float chipLin = quantap_volume_linear_gain_db(mHandoff.chipDbReadback, req.muted, req.stages);
@@ -146,11 +196,15 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
     mHandoff.kind = HandoffKind::kNone;
     mHandoff.step = 0;
     mHandoff.stepCount = 0;
+    mHandoff.fadeDeadlineNs = 0;
+    mHandoff.unityDeadlineNs = 0;
+    mHandoff.mHALRetryCount = 0;
     const bool toSoftware = req.mode == quantapDACVolumeSoftware;
-    const int silent = (mEgressAccepting == 0 || !(mGainTarget > 0.f)) ? 1 : 0;
+    const int silent =
+        (mEgressAccepting == 0 || (!(mGainTarget > 0.f) && renderedAcknowledged())) ? 1 : 0;
     if (toSoftware) {
         mAnalogOwned = 0;
-        const float pcm = quantap_volume_clamp_unit_gain(req.pcmGain);
+        const float pcm = req.muted != 0 ? 0.f : quantap_volume_clamp_unit_gain(req.pcmGain);
         noteVolumeGain(pcm);
         publishSnapshot();
         // Snap PCM to the slider first so parking the chip at unity cannot pop.
@@ -166,10 +220,11 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
             publishSnapshot();
             return;
         }
-        if (mAnalogParkedAtUnity != 0) {
+        if (mAnalogParkedAtUnity != 0 || silent != 0) {
             if (mVolume.setUnity() != 0) {
                 mAnalogParkedAtUnity = 0;
             } else {
+                mAnalogParkedAtUnity = 1;
                 if (req.hasPan != 0) {
                     mVolume.setPan(req.balance);
                 }
@@ -182,7 +237,9 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
         mHandoff.waitTicket = ticket;
         mHandoff.kind = HandoffKind::kToSoftware;
         mHandoff.unityPending = 1;
-        mHandoff.mDueNs = mClock.nowNs();
+        const uint64_t now = mClock.nowNs();
+        mHandoff.unityDeadlineNs = now + kUnityPendingTimeoutNs;
+        mHandoff.mDueNs = now;
         publishSnapshot();
         return;
     }
@@ -217,6 +274,10 @@ void DACControl::abortHandoffAtBoundary() {
     mHandoff.step = 0;
     mHandoff.chipPending = 0;
     mHandoff.unityPending = 0;
+    mHandoff.mDueNs = 0;
+    mHandoff.fadeDeadlineNs = 0;
+    mHandoff.unityDeadlineNs = 0;
+    mHandoff.mHALRetryCount = 0;
 }
 
 void DACControl::clearBumpAlign() {

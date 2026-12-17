@@ -448,7 +448,14 @@ int quantap_pcm_ring_read_sink(
             const uint8_t* inFrame = scratch + (size_t)f * (size_t)ringBytesPerFrame;
             uint8_t* outFrame = out + (size_t)f * (size_t)outBytesPerFrame;
             for (int c = 0; c < ch; c++) {
-                const int32_t lj = quantap::pcm::loadLJ(inFrame + c * (ringBytesPerFrame / ch), ringBps);
+                const uint8_t* samplePtr = inFrame + c * (ringBytesPerFrame / ch);
+                int32_t lj = 0;
+                if (isFloat != 0 && ringBps >= 4) {
+                    const double v = std::clamp<double>(quantap::pcm::loadUnit(samplePtr, ringBps, 1), -1.0, 1.0);
+                    lj = quantap::pcm::quantizeGrid(v * quantap::pcm::kInt32FullScale, 32);
+                } else {
+                    lj = quantap::pcm::loadLJ(samplePtr, ringBps);
+                }
                 quantap::pcm::storeFromLJ(outFrame + c * outBps, lj, grid, nullptr, 0);
                 if (!wantPeaks) continue;
                 const int32_t mag = lj == INT32_MIN ? INT32_MAX : std::abs(lj);

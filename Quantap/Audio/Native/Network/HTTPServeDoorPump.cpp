@@ -30,10 +30,12 @@ void liveFormat(const QuantapPCMHTTPServer* server, double* rate, int* bits, int
     if (quantap_http_packed_pipe_load(&loadedRate, &loadedBits, &loadedCh, &loadedRing) != 0 &&
         loadedRate >= quantap_pcm_min_rate()) {
         *rate = loadedRate;
-        *bits = loadedBits;
-        *channels = loadedCh;
-        *ringBpf = loadedRing > 0 ? loadedRing : quantap_stream_bytes_per_frame(loadedCh, loadedBits);
-        *contentBpf = quantap_stream_bytes_per_frame(loadedCh, loadedBits);
+        *bits = loadedBits > 0 ? loadedBits : server->bits;
+        *channels = loadedCh > 0 ? loadedCh : server->channels;
+        const int useBits = *bits > 0 ? *bits : 16;
+        const int useCh = *channels > 0 ? *channels : 2;
+        *ringBpf = loadedRing > 0 ? loadedRing : quantap_stream_bytes_per_frame(useCh, useBits);
+        *contentBpf = quantap_stream_bytes_per_frame(useCh, useBits);
         return;
     }
     *rate = server->rate;
@@ -172,6 +174,24 @@ void pcmHTTPPump(void* context) {
     }
     server->lastChunkAt.store(now, std::memory_order_release);
     const int sendN = quantap_http_pump_scratch_send_bytes(cap, got);
+    // DLNA/RFC 2586 audio/L16 and audio/L24 require big-endian (network byte order) PCM.
+    if (server->streamBody == quantapHTTPStreamBodyLPCM && sendN > 0) {
+        const int bps = (channels > 0 && contentBpf > 0) ? (contentBpf / channels) : (bits / 8);
+        if (bps == 2) {
+            for (int off = 0; off + 1 < sendN; off += 2) {
+                std::swap(payload[off], payload[off + 1]);
+            }
+        } else if (bps == 3) {
+            for (int off = 0; off + 2 < sendN; off += 3) {
+                std::swap(payload[off], payload[off + 2]);
+            }
+        } else if (bps == 4) {
+            for (int off = 0; off + 3 < sendN; off += 4) {
+                std::swap(payload[off], payload[off + 3]);
+                std::swap(payload[off + 1], payload[off + 2]);
+            }
+        }
+    }
     server->sendBudgetBytes += sendN;
     server->bytesSent.store(quantap_http_stream_advance_bytes_sent(server->bytesSent.load(std::memory_order_acquire), sendN), std::memory_order_release);
     if (server->chunked != 0 && sendN > 0) {
@@ -217,7 +237,9 @@ void pcmHTTPOnPrelude(int32_t status, void* context) {
     if (server == nullptr) return;
     if (ok && job->bytes > 0) server->bytesSent.fetch_add(job->bytes, std::memory_order_acq_rel);
     if (!ok || job->generation != server->generation || server->live != job->conn) {
-        if (!ok) quantap_pcmhttp_server_drop_live(server);
+        if (!ok && server->live == job->conn && job->generation == server->generation) {
+            quantap_pcmhttp_server_drop_live(server);
+        }
         return;
     }
     QuantapHTTPTcpConnection* conn = job->conn;

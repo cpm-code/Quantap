@@ -8,6 +8,7 @@
 #include "HPSSDSP.hpp"
 #include "LockFreePCMRingBuffer.hpp"
 #include "QuantapDither.hpp"
+#include "QuantapNow.h"
 
 #include <Accelerate/Accelerate.h>
 #include <TargetConditionals.h>
@@ -45,10 +46,6 @@ static const double kABSeconds = 0.02;
 static const double kFadeSeconds = 0.05;
 static const double kHistSeconds = 0.25;
 static const int kMinHist = 4096;
-
-inline uint64_t monoNs(void) {
-    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-}
 
 inline int roundedFrames(double seconds, double rate) {
     double sr = rate > 0 && std::isfinite(rate) ? rate : 1;
@@ -194,24 +191,27 @@ struct ToneStage {
         // The long-FIR split keeps an accumulator after the input window.
         if (taps > quantap_tone_graphic_tap_count()) maxFrames /= 2;
         if (histN > 0 && maxFrames <= 0) return;
-        if (histN > 0 && frames > maxFrames) frames = maxFrames;
         const double* irRight = stereo ? irR.data() : ir.data();
         if (taps == 1) {
             quantap_dsp_tone_eq_process_graphic(ir.data(), taps, nullptr, nullptr, left, frames);
             quantap_dsp_tone_eq_process_graphic(irRight, taps, nullptr, nullptr, right, frames);
             return;
         }
-        quantap_dsp_tone_eq_process_graphic_overlap(
-            ir.data(),
-            irRight,
-            taps,
-            histL.data(),
-            histR.data(),
-            workL.data(),
-            workR.data(),
-            left,
-            right,
-            frames);
+        const int step = histN > 0 ? maxFrames : frames;
+        for (int offset = 0; offset < frames; offset += step) {
+            const int n = std::min(step, frames - offset);
+            quantap_dsp_tone_eq_process_graphic_overlap(
+                ir.data(),
+                irRight,
+                taps,
+                histL.data(),
+                histR.data(),
+                workL.data(),
+                workR.data(),
+                left + offset,
+                right + offset,
+                n);
+        }
     }
 
     void process(double* left, double* right, int frames) {
@@ -240,6 +240,10 @@ struct ToneStage {
             int take = std::min(histN, count);
             int dst = histN - take;
             int src = count - take;
+            if (std::fabs(trim - 1) >= 1e-12) {
+                vDSP_vsmulD(orderedL + src, 1, &trim, orderedL + src, 1, (vDSP_Length)take);
+                vDSP_vsmulD(orderedR + src, 1, &trim, orderedR + src, 1, (vDSP_Length)take);
+            }
             if (fft != nullptr) {
                 quantap_dsp_tone_graphic_fft_reset(fft);
                 if (!irR.empty() && (int)irR.size() == (int)ir.size() && fftR != nullptr) {
@@ -260,6 +264,10 @@ struct ToneStage {
             memcpy(histR.data() + dst, orderedR + src, (size_t)take * sizeof(double));
             return;
         }
+        if (std::fabs(trim - 1) >= 1e-12) {
+            vDSP_vsmulD(orderedL, 1, &trim, orderedL, 1, (vDSP_Length)count);
+            vDSP_vsmulD(orderedR, 1, &trim, orderedR, 1, (vDSP_Length)count);
+        }
         runSOS(orderedL, orderedR, count);
     }
 
@@ -279,6 +287,10 @@ struct ToneStage {
 
     void warmFeed(double* orderedL, double* orderedR, int count) QUANTAP_RT {
         if (count <= 0 || bypass) return;
+        if (std::fabs(trim - 1) >= 1e-12) {
+            vDSP_vsmulD(orderedL, 1, &trim, orderedL, 1, (vDSP_Length)count);
+            vDSP_vsmulD(orderedR, 1, &trim, orderedR, 1, (vDSP_Length)count);
+        }
         if (ir.empty()) {
             runSOS(orderedL, orderedR, count);
             return;

@@ -9,6 +9,7 @@
 #include <CoreAudio/AudioHardware.h>
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include "QuantapRTLog.h"
 
 namespace mixhal {
@@ -269,6 +270,8 @@ struct MixHALListenerState {
 };
 
 struct ActiveListener {
+    quantap::support::OwnedSerialQueue queue{"com.quantap.mix-hal-listener"};
+    std::mutex listenerMutex;
     quantap::support::UnfairLock lock;
     quantap::hal::HALScopedPropertyListener listener;
     std::shared_ptr<MixHALListenerState> state;
@@ -287,8 +290,7 @@ void detachMixListener(MixHALListenerState& state) {
 }
 
 dispatch_queue_t listenerQueue() {
-    static quantap::support::OwnedSerialQueue queue("com.quantap.mix-hal-listener");
-    return queue.get();
+    return gActive.queue.get();
 }
 
 AudioObjectPropertyAddress rateAddress() {
@@ -338,7 +340,13 @@ int32_t quantap_mix_hal_listener_install(
     QuantapControl* loop,
     QuantapMixHALListenerCallback callback,
     void* context) {
-    quantap_mix_hal_listener_remove();
+    std::lock_guard<std::mutex> listenerGuard(gActive.listenerMutex);
+    {
+        quantap::support::UnfairLockGuard guard(gActive.lock);
+        gActive.state.reset();
+        gActive.loopback = 0;
+    }
+    gActive.listener.reset();
     if (loopback == 0) {
         return 0;
     }
@@ -367,6 +375,7 @@ int32_t quantap_mix_hal_listener_install(
 }
 
 void quantap_mix_hal_listener_remove(void) {
+    std::lock_guard<std::mutex> listenerGuard(gActive.listenerMutex);
     {
         quantap::support::UnfairLockGuard guard(gActive.lock);
         gActive.state.reset();

@@ -130,8 +130,7 @@ final class LiveHopMeterNSView: NSView {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: LiveScroll.didChange, object: nil)
         guard window != nil else {
-            hoverInside = false
-            InfoHover.hide(from: self)
+            InfoHover.clearOnDetach(from: self, inside: &hoverInside)
             return
         }
         NotificationCenter.default.addObserver(self, selector: #selector(liveScrollDidChange), name: LiveScroll.didChange, object: nil)

@@ -48,8 +48,8 @@ extension QuantapTrackRateIdentity: Equatable {
 
 enum MusicAudioQuality: Int32, CaseIterable, Equatable, Sendable {
     case highQuality = 10
-    case lossless = 20
-    case hiResLossless = 30
+    case lossless = 15
+    case hiResLossless = 20
 
     var label: String {
         switch self {

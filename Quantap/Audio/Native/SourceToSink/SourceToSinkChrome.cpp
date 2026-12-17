@@ -17,6 +17,7 @@
 #include "HTTPWireDoor.h"
 #include "MixPlaybackDoor.h"
 #include "LockFreePCMRingBuffer.hpp"
+#include "QuiescedGlobal.hpp"
 #include "SessionExecutionPlayPath.h"
 #include "UnfairLock.hpp"
 #include <atomic>
@@ -57,26 +58,34 @@ QuantapSilenceVerdict fillSilence(
         f.processHop = ioPtr->processHop;
         f.zeroRunFrames = ioPtr->zeroRunFrames;
     }
-    const auto* handoff = static_cast<const QuantapTapHandoff*>(slot->hal.handoff);
-    f.handoffID = reinterpret_cast<uintptr_t>(handoff);
-    f.tapDrops = quantap_tap_handoff_dropped(handoff);
-    if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+    RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    RetainedRef<QuantapDACDeadline, quantap_dac_deadline_release> deadline;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        const auto* handoff = static_cast<const QuantapTapHandoff*>(slot->hal.handoff);
+        f.handoffID = reinterpret_cast<uintptr_t>(handoff);
+        f.tapDrops = quantap_tap_handoff_dropped(handoff);
+        run = retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot->hal.dspRun);
+        if (slot->hal.ingressRing != nullptr) {
+            f.ingressBytes = quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
+        }
+        deadline = retainFrom<QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(
+            slot->hal.deadline);
+    }
+    if (run) {
         QuantapDSPRunPipelineDiag diag{};
-        quantap_dsp_run_pipeline_diag(run, &diag);
-        f.dspID = reinterpret_cast<uintptr_t>(run);
+        quantap_dsp_run_pipeline_diag(run.get(), &diag);
+        f.dspID = reinterpret_cast<uintptr_t>(run.get());
         f.dspTapFrames = diag.tapFrames;
         f.dspEgressBytes = diag.egressBytes;
     }
-    if (slot->hal.ingressRing != nullptr) {
-        f.ingressBytes = quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
-    }
-    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+    if (deadline) {
         QuantapDACStatus st{};
-        f.haveDAC = quantap_dac_deadline_status(deadline, &st);
+        f.haveDAC = quantap_dac_deadline_status(deadline.get(), &st);
         f.dacReason = st.reason;
         f.egressAccepting = st.egressAccepting;
         f.underrunStreak = st.underrunStreak;
-        quantap_dac_deadline_gain_snapshot(deadline, &f.gain, &f.fadeTo, nullptr, nullptr, nullptr);
+        quantap_dac_deadline_gain_snapshot(deadline.get(), &f.gain, &f.fadeTo, nullptr, nullptr, nullptr);
     }
     const int32_t before = slot->silence.kind;
     const QuantapSilenceVerdict v = quantap_silence_decide(&f, &slot->silence, nowNs);
@@ -102,20 +111,30 @@ void fillSourceDisplay(Slot* slot, QuantapSourceToSinkSourceChrome* out) {
         return;
     }
     constexpr uint64_t kCallbackStallNs = 750'000'000ULL;
-    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    auto* path = static_cast<const QuantapTapPath*>(slot->hal.path);
+    const uint64_t nowNs = quantap_now_ns();
+    RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
+    bool haveHunt = false;
+    QuantapGridHuntDecision decision{};
+    int32_t cadenceReady = 0;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        path = retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(slot->hal.path);
+        if (auto* hunt = static_cast<const QuantapGridHunt*>(slot->hal.hunt)) {
+            haveHunt = true;
+            decision = quantap_grid_hunt_last_decision(hunt);
+            cadenceReady = quantap_grid_hunt_cadence_ready(hunt);
+        }
+    }
     QuantapTapPathIOHealth io{};
-    const bool haveIO = quantap_tap_path_copy_io_health(path, &io) != 0;
+    const bool haveIO = quantap_tap_path_copy_io_health(path.get(), &io) != 0;
     const QuantapSilenceVerdict sv = fillSilence(slot, nowNs, haveIO ? &io : nullptr);
     out->silence = quantap_silence_pack(sv);
-    auto* hunt = static_cast<const QuantapGridHunt*>(slot->hal.hunt);
-    if (hunt != nullptr) {
-        const QuantapGridHuntDecision decision = quantap_grid_hunt_last_decision(hunt);
+    if (haveHunt) {
         out->silent = decision.silent != 0 ? 1 : 0;
         out->musicIO = decision.musicIO != 0 ? 1 : 0;
         out->modified24 = decision.modified24 != 0 ? 1 : 0;
         out->huntWhy = decision.why;
-        out->cadenceReady = quantap_grid_hunt_cadence_ready(hunt);
+        out->cadenceReady = cadenceReady;
     }
     if (haveIO) {
         out->ioCycleUsage = io.usage;
@@ -133,12 +152,13 @@ void fillSourceDisplay(Slot* slot, QuantapSourceToSinkSourceChrome* out) {
     }
     out->tapDrops = quantap_tap_handoff_dropped(static_cast<const QuantapTapHandoff*>(slot->hal.handoff));
     const uint64_t word = __atomic_load_n(&slot->hal.cadenceWord, __ATOMIC_ACQUIRE);
-    const double measured = static_cast<double>(word & kCadenceMilliMask) / 1000.0;
-    const int32_t wordLost = (word & kCadenceLostBit) != 0 ? 1 : 0;
+    double measured = 0.0;
+    int32_t wordLost = 0;
+    decodeCadenceWord(word, &measured, &wordLost);
     const double expected = slot->parkHz >= quantap_pcm_min_rate() ? slot->parkHz : out->rate;
     out->cadenceExpectedHz = expected;
     if (!haveIO || slot->hal.tap == 0 || slot->hal.ioArmed == 0 || io.callbacks == 0) {
-        slot->chromePathID = haveIO ? reinterpret_cast<uintptr_t>(path) : 0;
+        slot->chromePathID = haveIO ? reinterpret_cast<uintptr_t>(path.get()) : 0;
         slot->chromeLastCallbacks = haveIO ? io.callbacks : 0;
         slot->chromeLastCallbackNs = 0;
         out->cadenceLost = wordLost;
@@ -147,7 +167,7 @@ void fillSourceDisplay(Slot* slot, QuantapSourceToSinkSourceChrome* out) {
         out->zeroData = 0;
         return;
     }
-    const uintptr_t pathID = reinterpret_cast<uintptr_t>(path);
+    const uintptr_t pathID = reinterpret_cast<uintptr_t>(path.get());
     if (pathID != slot->chromePathID || io.callbacks < slot->chromeLastCallbacks) {
         slot->chromePathID = pathID;
         slot->chromeLastCallbacks = io.callbacks;
@@ -224,11 +244,9 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     const auto* liveGraph = static_cast<const QuantapDSPLiveGraph*>(slot->hal.dspGraph);
     out->peakIndex = quantap_dsp_live_graph_peak_index(liveGraph);
     out->limiterTapFrames = quantap_dsp_live_graph_look_ahead_tap_frames(liveGraph);
-    if (QuantapTimingAcc* dspAcc = quantap_timing_bound(kTThDSP)) {
-        QuantapTimingPublished pub{};
-        if (dspAcc->tryRead(&pub) != 0 && pub.live != 0) {
-            out->overBudgetBlocks = pub.overBudget;
-        }
+    QuantapTimingPublished pub{};
+    if (quantap_timing_try_read_bound(kTThDSP, &pub) && pub.live != 0) {
+        out->overBudgetBlocks = pub.overBudget;
     }
     if (const auto* inRing = static_cast<const QuantapPCMRing*>(slot->hal.ingressRing);
         inRing != nullptr && out->tapRate > 0) {
@@ -244,7 +262,7 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     static std::atomic<uint64_t> s_lastLogNs{0};
     const uint64_t lastTap = s_lastTap.load(std::memory_order_relaxed);
     if (out->tapFrames > 0 && (lastTap == 0 || out->tapFrames >= lastTap + 220500)) {
-        const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        const uint64_t now = quantap_now_ns();
         const uint64_t lastLogNs = s_lastLogNs.load(std::memory_order_relaxed);
         if (lastLogNs == 0 || now - lastLogNs > 2'000'000'000ULL) {
             s_lastLogNs.store(now, std::memory_order_relaxed);
@@ -270,7 +288,7 @@ extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
 
 namespace {
 
-std::atomic<LockFreePCMRingBuffer*> gFeed{nullptr};
+quantap::support::QuiescedGlobal<LockFreePCMRingBuffer> gFeed;
 std::atomic<LockFreePCMRingBuffer*> gSource{nullptr};
 std::atomic<LockFreePCMRingBuffer*> gRendererRing{nullptr};
 std::atomic<int> gArmedLog{0};
@@ -346,11 +364,14 @@ extern "C" void quantap_source_to_sink_http_feed_from_ring(
         return;
     }
     LockFreePCMRingBuffer* source = gSource.load(std::memory_order_acquire);
-    LockFreePCMRingBuffer* feed = gFeed.load(std::memory_order_acquire);
-    if (source == nullptr || feed == nullptr || ring != source || feed == source) {
+    if (source == nullptr || ring != source) {
         return;
     }
-    (void)feed->writeDropOldest(data, static_cast<size_t>(length), bpf, ceiling);
+    gFeed.withBorrowed([&](LockFreePCMRingBuffer* feed) {
+        if (feed != source) {
+            (void)feed->writeDropOldest(data, static_cast<size_t>(length), bpf, ceiling);
+        }
+    });
 }
 
 extern "C" void quantap_source_to_sink_http_feed_discard_newest(void* ring, int length) {
@@ -358,12 +379,25 @@ extern "C" void quantap_source_to_sink_http_feed_discard_newest(void* ring, int 
         return;
     }
     LockFreePCMRingBuffer* source = gSource.load(std::memory_order_acquire);
-    LockFreePCMRingBuffer* feed = gFeed.load(std::memory_order_acquire);
-    if (source == nullptr || feed == nullptr || ring != source || feed == source) {
+    if (source == nullptr || ring != source) {
         return;
     }
-    (void)feed->discardNewest(static_cast<size_t>(length));
+    gFeed.withBorrowed([&](LockFreePCMRingBuffer* feed) {
+        if (feed != source) {
+            (void)feed->discardNewest(static_cast<size_t>(length));
+        }
+    });
 }
+
+namespace quantap::sourcesink {
+
+void halWipeHTTPFeed() {
+    gFeed.withBorrowed([](LockFreePCMRingBuffer* feed) {
+        feed->wipe();
+    });
+}
+
+} // namespace quantap::sourcesink
 
 namespace {
 
@@ -371,7 +405,7 @@ void armHTTPFeedFromPath(const QuantapSessionExecutionPlayBindings* path) {
     if (path == nullptr || path->packRing == nullptr) {
         return;
     }
-    gFeed.store(asRing(path->packRing), std::memory_order_release);
+    gFeed.replaceAndWait(asRing(path->packRing));
     quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
     void* egress = nullptr;
     if (slot != nullptr) {
@@ -411,7 +445,7 @@ extern "C" void quantap_source_to_sink_arm_http_feed(void) {
 }
 
 extern "C" void quantap_source_to_sink_disarm_http_feed(void) {
-    gFeed.store(nullptr, std::memory_order_release);
+    gFeed.clearAndWait();
     gSource.store(nullptr, std::memory_order_release);
     gArmedLog.store(0, std::memory_order_relaxed);
     quantap::support::UnfairLockGuard lock(gNotedMu);
@@ -438,7 +472,7 @@ extern "C" int32_t quantap_source_to_sink_play_renderer_ring(
     auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
     const int ch = channels > 0 ? channels : 2;
     const int emitBits = bits >= 16 ? bits : 24;
-    const int clientIsFloat = 0;
+    const int clientIsFloat = slot->hal.auClientIsFloat;
     int containerBytes = slot->hal.auClientContainerBytes > 0 ? slot->hal.auClientContainerBytes : 4;
     int clientBits = slot->hal.auClientBits > 0 ? slot->hal.auClientBits : emitBits;
     int alignedHigh = slot->hal.auClientAlignedHigh;

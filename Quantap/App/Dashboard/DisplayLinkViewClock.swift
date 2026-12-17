@@ -6,6 +6,7 @@ private final class DisplayLinkClockDriver: NSObject {
     var onVsyncWaitTick: ((_ duration: CFTimeInterval, _ targetTimestamp: CFTimeInterval) -> Void)?
     var onChromeChange: (() -> Void)?
     var onAppHide: (() -> Void)?
+    var onScreenSleepChanged: ((Bool) -> Void)?
 
     @objc func chromeDidChange(_ notification: Notification) {
         MainActor.assumeIsolated {
@@ -16,6 +17,18 @@ private final class DisplayLinkClockDriver: NSObject {
     @objc func appDidHide(_ notification: Notification) {
         MainActor.assumeIsolated {
             onAppHide?()
+        }
+    }
+
+    @objc func screensDidSleep(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            onScreenSleepChanged?(true)
+        }
+    }
+
+    @objc func screensDidWake(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            onScreenSleepChanged?(false)
         }
     }
 }
@@ -52,6 +65,7 @@ final class DisplayLinkViewClock<View: NSView> {
     private weak var host: View?
     private weak var hostWindow: NSWindow?
     private var observersInstalled = false
+    private var screensAsleep = false
     private var lastTickTarget: CFTimeInterval = 0
     private let notesPresentStall: Bool
 
@@ -189,7 +203,7 @@ final class DisplayLinkViewClock<View: NSView> {
     func updateRunning() {
         let currentViews = allViews
         let anyActive = currentViews.contains(where: isViewActive)
-        let appHidden = NSApp?.isHidden ?? false
+        let appHidden = (NSApp?.isHidden ?? false) || screensAsleep
         let allowsPaint = LiveScroll.allowsPaint
         let paused = computePaused(appHidden, allowsPaint, anyActive)
         let wasPaused = isPaused
@@ -328,9 +342,17 @@ final class DisplayLinkViewClock<View: NSView> {
             name: NSApplication.didHideNotification,
             object: nil
         )
+        driver.onScreenSleepChanged = { [weak self] asleep in
+            self?.screensAsleep = asleep
+            self?.updateRunning()
+        }
+        let wsnc = NSWorkspace.shared.notificationCenter
+        wsnc.addObserver(driver, selector: #selector(DisplayLinkClockDriver.screensDidSleep(_:)), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        wsnc.addObserver(driver, selector: #selector(DisplayLinkClockDriver.screensDidWake(_:)), name: NSWorkspace.screensDidWakeNotification, object: nil)
         let target = driver
         teardownBag.setCustomTeardown(forKey: "observers", runPrevious: false) {
             NotificationCenter.default.removeObserver(target)
+            NSWorkspace.shared.notificationCenter.removeObserver(target)
         }
     }
 
@@ -338,6 +360,8 @@ final class DisplayLinkViewClock<View: NSView> {
         guard observersInstalled else { return }
         teardownBag.setCustomTeardown(forKey: "observers", runPrevious: false, nil)
         NotificationCenter.default.removeObserver(driver)
+        NSWorkspace.shared.notificationCenter.removeObserver(driver)
+        screensAsleep = false
         observersInstalled = false
     }
 }

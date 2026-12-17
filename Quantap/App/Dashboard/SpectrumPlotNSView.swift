@@ -106,6 +106,7 @@ final class SpectrumPlotNSView: NSView {
         if newWindow == nil {
             SpectrumPlotClock.remove(self)
             metalTraces.detach()
+            chromeRevealSize = .zero
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -124,13 +125,25 @@ final class SpectrumPlotNSView: NSView {
             nc.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: window)
             nc.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: window)
             SpectrumPlotClock.add(self)
+            metalTraces.bind(metalHost.metalLayer)
             notePlotGeometry()
+        } else {
+            InfoHover.clearOnDetach(from: self, inside: &hoverInside)
         }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if window != nil {
+            metalHost.syncDrawableAndBindIfNeeded { metalTraces.bind($0) }
+            needsDisplay = true
+            scheduleMetalTrace(force: true)
+        }
     }
 
     @objc func windowKeyChanged(_ notification: Notification) {
@@ -182,19 +195,13 @@ final class SpectrumPlotNSView: NSView {
         metalHost.frame = plot
         notePlotGeometry()
         refreshBitFloorOverlay(gridBits: frameSnapshot.sourceOutBits)
-        let scale = window?.backingScaleFactor ?? 2
-        let drawableChanged = metalHost.syncDrawableSize(scale: scale)
         let sizeChanged = plot.size != chromeRevealSize
         if sizeChanged {
             chromeRevealSize = plot.size
             chromeRevealPending = true
         }
-        if drawableChanged || sizeChanged || metalHost.metalLayer.device == nil {
-            metalTraces.bind(metalHost.metalLayer)
-            scheduleMetalTrace(force: true)
-        } else {
-            scheduleMetalTrace(force: false)
-        }
+        let drawableChanged = metalHost.syncDrawableAndBindIfNeeded(force: sizeChanged) { metalTraces.bind($0) }
+        scheduleMetalTrace(force: drawableChanged || sizeChanged)
     }
 
     func revealChromeAfterPresent() {
@@ -267,13 +274,9 @@ final class SpectrumPlotNSView: NSView {
         guard Double(plot.width) > SpectrumPlotPaint.minPlotExtent,
               Double(plot.height) > SpectrumPlotPaint.minPlotExtent else { return }
         lastGPUHop = present
-        let pointScale = window?.backingScaleFactor ?? metalHost.metalLayer.contentsScale
-        metalHost.syncDrawableSize(scale: pointScale > 0 ? pointScale : 2)
-        if metalHost.metalLayer.device == nil {
-            metalTraces.bind(metalHost.metalLayer)
-        }
+        metalHost.syncDrawableAndBindIfNeeded { metalTraces.bind($0) }
         let range = mode.displayRange(tapNyquist: chrome.tapNyquist, dspNyquist: chrome.overlayNyquist)
-        let scale = Double(window?.backingScaleFactor ?? metalHost.metalLayer.contentsScale)
+        let scale = Double(metalHost.resolvedBackingScale)
         metalTraces.schedule(
             SpectrumGPUPresent(
                 store: store,

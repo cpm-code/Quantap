@@ -66,17 +66,20 @@ double currentHostTime() {
     return static_cast<double>(CVGetCurrentHostTime()) / freq;
 }
 
-void nop(void*) {}
+void cancelStallTimerOnQueue(void* ctx) {
+    auto* wait = static_cast<QuantapDisplayVsyncWait*>(ctx);
+    if (wait == nullptr || wait->stallTimer == nullptr) return;
+    dispatch_source_cancel(wait->stallTimer);
+    dispatch_release(wait->stallTimer);
+    wait->stallTimer = nullptr;
+}
 
 void cancelStallTimer(QuantapDisplayVsyncWait* wait) {
     if (wait == nullptr) return;
-    if (wait->stallTimer != nullptr) {
-        dispatch_source_cancel(wait->stallTimer);
-        dispatch_release(wait->stallTimer);
-        wait->stallTimer = nullptr;
-    }
     if (wait->stallQueue != nullptr) {
-        dispatch_sync_f(wait->stallQueue, nullptr, &nop);
+        dispatch_sync_f(wait->stallQueue, wait, &cancelStallTimerOnQueue);
+    } else {
+        cancelStallTimerOnQueue(wait);
     }
 }
 

@@ -1,5 +1,6 @@
 #include "QuantapTestHooks.h"
 #include "DSPBlockInternal.hpp"
+#include "QuantapDbLin.hpp"
 #include "DSPBlockLane.hpp"
 #include "MeterSyntheticDoor.h"
 #include "QuantapStereoMix.hpp"
@@ -120,9 +121,9 @@ void quantap_dsp_run_start(QuantapDSPRun* run, QuantapDSPBlock* block, void* ing
     gKickRing.store(ingressRing, std::memory_order_release);
     dspRunAttachTones(run);
     if (pthread_create(&run->thread, nullptr, runMain, run) != 0) {
-        if (gKickRun.unpublish(run)) {
-            gKickRing.store(nullptr, std::memory_order_seq_cst);
-        }
+        dspRunQuiesceKick(run);
+        quantap_timing_unbind(kTThDSP, &run->timing);
+        dspRunDetachTones(run);
         run->started = 0;
         run->running.store(0, std::memory_order_release);
     }
@@ -516,7 +517,7 @@ double quantap_tone_fir_magnitude_db(
     const double* ir, int taps, double frequency, double sampleRate, double trimGain) {
     if (!(trimGain > 0.0)) return -120.0;
     if (ir == nullptr || taps <= 0 || !(sampleRate > 0.0) || !std::isfinite(frequency)) {
-        return 20.0 * std::log10(std::max(trimGain, 1e-12));
+        return quantap::linToDb(std::max(trimGain, 1e-12));
     }
     // Reinsch's modified Goertzel recurrence avoids s1^2+s2^2-2*cos(w)*s1*s2
     // cancellation near DC (e.g. 20 Hz at 768 kHz) and near Nyquist.
@@ -549,7 +550,7 @@ double quantap_tone_fir_magnitude_db(
         im = sw * (d - s);
     }
     const double mag = std::hypot(re, im) * trimGain;
-    return mag < 1e-12 ? -120.0 : 20.0 * std::log10(mag);
+    return mag < 1e-12 ? -120.0 : quantap::linToDb(mag);
 }
 
 double quantap_tone_q_from_bandwidth_octaves(double bandwidthOctaves) {
@@ -637,7 +638,7 @@ double quantap_tone_design_magnitude_db(
     if (usesGraphic != 0) {
         const double db = quantap_tone_interp_db(graphicHz, graphicDb, graphicNodes, frequency);
         if (trimGain <= 0.0) return -120.0;
-        return db + 20.0 * std::log10(trimGain);
+        return db + quantap::linToDb(trimGain);
     }
     double mag = trimGain;
     for (int i = 0; i < nSections; i++) {
@@ -645,7 +646,7 @@ double quantap_tone_design_magnitude_db(
         mag *= quantap_tone_sos_coeff_magnitude(&sections[i], frequency, sampleRate);
     }
     if (mag < 1e-12) return -120.0;
-    return 20.0 * std::log10(mag);
+    return quantap::linToDb(mag);
 }
 
 int quantap_tone_magnitude_trace(

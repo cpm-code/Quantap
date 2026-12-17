@@ -54,6 +54,7 @@ QuantapPhysicalASBD scriptPod() {
     QuantapPhysicalASBD pod{};
     pod.sampleRate = gScript.physicalHz;
     pod.formatID = static_cast<uint32_t>(quantapAudioFormatLinearPCM);
+    pod.formatFlags = static_cast<uint32_t>(kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked);
     pod.bitsPerChannel = static_cast<uint32_t>(gScript.physicalBits);
     pod.channelsPerFrame = 2;
     pod.framesPerPacket = 1;
@@ -220,12 +221,9 @@ int readFirstPhysical(uint32_t device, QuantapPhysicalASBD* out) {
 
 int copyStreamFormats(uint32_t stream, QuantapRangedPhysicalFormat* out, int cap) {
     if (gScript.enabled || out == nullptr || cap <= 0 || stream == 0) return 0;
-    int wrote = 0;
-    const uint32_t selectors[] = {
-        kAudioStreamPropertyAvailablePhysicalFormats, kAudioStreamPropertyAvailableVirtualFormats};
-    for (uint32_t selector : selectors) {
-        if (wrote >= cap) break;
-        wrote += copySelector(stream, selector, out + wrote, cap - wrote);
+    int wrote = copySelector(stream, kAudioStreamPropertyAvailablePhysicalFormats, out, cap);
+    if (wrote <= 0) {
+        wrote = copySelector(stream, kAudioStreamPropertyAvailableVirtualFormats, out, cap);
     }
     return wrote;
 }

@@ -124,6 +124,7 @@ class HALScopedPropertyListener {
         mBlock = copied;
         mObject = object;
         mAddress = address;
+        quantap::support::detail::retainDispatchObject(queue);
         mQueue = queue;
         mHookCtx = resolved.ctx;
         mRemove = resolved.remove;
@@ -158,10 +159,15 @@ class HALScopedPropertyListener {
                 &address,
                 queue,
                 reinterpret_cast<AudioObjectPropertyListenerBlock>(block));
-            quantap::support::drainSerialQueue(queue);
+            if (!inBlock && detail::listenerBlockDepth() == 0) {
+                quantap::support::drainSerialQueue(queue);
+            }
         }
         std::shared_ptr<Model> retained = std::move(mBlockRetain);
         if (block == nullptr) {
+            if (queue != nullptr) {
+                quantap::support::detail::releaseDispatchObject(queue);
+            }
             return;
         }
         // Defer Block_release onto listener queue if running/queued on it.
@@ -177,9 +183,13 @@ class HALScopedPropertyListener {
                     Block_release(owned->block);
                 }
             });
+            quantap::support::detail::releaseDispatchObject(queue);
             return;
         }
         Block_release(block);
+        if (queue != nullptr) {
+            quantap::support::detail::releaseDispatchObject(queue);
+        }
     }
 
     bool installed() const { return mBlock != nullptr; }
@@ -188,10 +198,14 @@ class HALScopedPropertyListener {
         if (mBlock == nullptr) {
             return;
         }
-        AudioObjectPropertyListenerBlock block =
-            reinterpret_cast<AudioObjectPropertyListenerBlock>(mBlock);
+        std::shared_ptr<Model> keepModel = mBlockRetain;
+        void* copied = Block_copy(mBlock);
+        if (copied == nullptr) {
+            return;
+        }
         AudioObjectPropertyAddress address = mAddress;
-        block(1, &address);
+        reinterpret_cast<AudioObjectPropertyListenerBlock>(copied)(1, &address);
+        Block_release(copied);
     }
 
   private:

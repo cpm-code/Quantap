@@ -362,6 +362,45 @@ void testComparePipePassbandStridesAndFallbacks() {
     quantap_spectrum_pump_context_destroy(ctx);
 }
 
+void testAverageInfiniteNotWipedByUnrelatedModeChange() {
+    QuantapSpectrumPumpContext* ctx = quantap_spectrum_pump_context_create();
+    QUANTAP_NATIVE_EXPECT(ctx != nullptr);
+    if (ctx == nullptr) return;
+
+    QuantapSpectrumPumpPushMode mode{};
+    mode.fftSize = 512;
+    mode.window = 0;
+    mode.average = 0;
+    mode.averageInfinite = 1;
+    mode.averageAlpha = 0.2;
+    mode.floorDb = -120.0;
+    quantap_spectrum_pump_context_set_push_mode(ctx, &mode, &mode);
+
+    auto* tap = SpectrumPumpExecute::trioAt(ctx, SpectrumPumpExecute::kTrioTap);
+    QUANTAP_NATIVE_EXPECT(tap != nullptr && tap->trio.hop != nullptr);
+    if (tap != nullptr && tap->trio.hop != nullptr) {
+        quantap_spectrum_hop_state_rebuild(tap->trio.hop, 512, -120.0f);
+        double* mag = quantap_spectrum_hop_state_mag(tap->trio.hop, 0);
+        QUANTAP_NATIVE_EXPECT(mag != nullptr);
+        if (mag != nullptr) {
+            mag[1] = 0.75;
+            quantap_spectrum_hop_state_blend_average(tap->trio.hop, 0, 1, 0.2);
+            mode.smooth = 0.5;
+            quantap_spectrum_pump_context_set_push_mode(ctx, &mode, &mode);
+            mag[1] = 0.0;
+            quantap_spectrum_hop_state_blend_average(tap->trio.hop, 0, 1, 0.2);
+            QUANTAP_NATIVE_EXPECT(mag[1] > 0.1);
+
+            mode.averageInfinite = 0;
+            quantap_spectrum_pump_context_set_push_mode(ctx, &mode, &mode);
+            mag[1] = 0.0;
+            quantap_spectrum_hop_state_blend_average(tap->trio.hop, 0, 0, 0.2);
+            QUANTAP_NATIVE_EXPECT_DBL(mag[1], 0.0);
+        }
+    }
+    quantap_spectrum_pump_context_destroy(ctx);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(SpectrumPumpPublishDoorPolicyTests) {
@@ -375,4 +414,5 @@ QUANTAP_NATIVE_BELT_VOID(SpectrumPumpPublishDoorPolicyTests) {
     testTickSourceToSinkNullGuardsAndSingleHopPublish();
     testRecordingFloorRingWraparoundAndGatherResetPreservesCapacity();
     testComparePipePassbandStridesAndFallbacks();
+    testAverageInfiniteNotWipedByUnrelatedModeChange();
 }

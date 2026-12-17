@@ -31,19 +31,13 @@ InterpolatorDSP::InterpolatorDSP(int highRateTaps, int inputBlockSize, int multi
         throw std::runtime_error("Failed to create interpolator FFT setup.");
     }
 
-    auto initBank = std::make_shared<KernelBank>();
-    const size_t kernelSpectra = mPartitioned
-                                     ? static_cast<size_t>(mL) * static_cast<size_t>(mParts)
-                                     : static_cast<size_t>(mL);
-    initBank->re.assign(kernelSpectra * static_cast<size_t>(half), 0.0);
-    initBank->im.assign(kernelSpectra * static_cast<size_t>(half), 0.0);
-    initBank->tileSize = mTileSize;
-    mKernelBank = std::move(initBank);
-    mInputRe.assign(static_cast<size_t>(half), 0.0);
-    mInputIm.assign(static_cast<size_t>(half), 0.0);
+    if (!mPartitioned) {
+        mInputRe.assign(static_cast<size_t>(half), 0.0);
+        mInputIm.assign(static_cast<size_t>(half), 0.0);
+        mHistory.assign(static_cast<size_t>(std::max(mOverlap, 0)), 0.0);
+    }
     mWorkRe.assign(static_cast<size_t>(half), 0.0);
     mWorkIm.assign(static_cast<size_t>(half), 0.0);
-    mHistory.assign(static_cast<size_t>(std::max(mOverlap, 0)), 0.0);
     mTime.assign(static_cast<size_t>(mFFTSize), 0.0);
     mPhaseScratch.assign(static_cast<size_t>(mPhaseLen), 0.0);
     mTempRe.assign(static_cast<size_t>(half), 0.0);
@@ -60,7 +54,6 @@ InterpolatorDSP::InterpolatorDSP(int highRateTaps, int inputBlockSize, int multi
         mFdlRe.assign(static_cast<size_t>(mParts) * static_cast<size_t>(half), 0.0);
         mFdlIm.assign(static_cast<size_t>(mParts) * static_cast<size_t>(half), 0.0);
         mOlaTail.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
-        mOlaTailB.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
         mPhaseOut.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
     }
     mScaleFactor = 1.0 / (2.0 * static_cast<double>(mFFTSize));
@@ -121,11 +114,17 @@ bool InterpolatorDSP::adoptPrimaryKernel(const InterpolatorDSP& src) {
 
 bool InterpolatorDSP::adoptSecondKernel(const InterpolatorDSP& src) {
     if (this == &src || !kernelGeometryMatches(src) || !src.mKernelBankB) return false;
+    if (mPartitioned && mOlaTailB.empty()) {
+        mOlaTailB.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
+    }
     mKernelBankB = src.mKernelBankB;
     return true;
 }
 
 void InterpolatorDSP::loadSecondKernel(const double* taps, int count) {
+    if (mPartitioned && mOlaTailB.empty()) {
+        mOlaTailB.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
+    }
     mKernelBankB = buildKernelBank(taps, count);
 }
 

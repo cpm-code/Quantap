@@ -344,7 +344,7 @@ int quantap_bitexact_wav_parse(
         const uint32_t id = loadU32(bytes + cursor);
         const int size = static_cast<int>(loadU32(bytes + cursor + 4));
         cursor += 8;
-        if (size < 0 || cursor + size > count) {
+        if (size < 0 || size > count - cursor) {
             break;
         }
         if (id == kFourCCFmt) {
@@ -431,14 +431,22 @@ int quantap_bitexact_wav_is_high_aligned(
     if (pcm == nullptr || samples <= 0 || containerBytes != 4) {
         return 0;
     }
-    const int n = std::min(samples, 512);
+    int seen = 0;
     int lowZero = 0;
-    for (int i = 0; i < n; ++i) {
-        if (pcm[i * 4] == 0) {
+    for (int i = 0; i < samples && seen < 512; ++i) {
+        const uint8_t* w = pcm + static_cast<size_t>(i) * 4u;
+        if ((w[0] | w[1] | w[2] | w[3]) == 0) {
+            continue;
+        }
+        ++seen;
+        if (w[0] == 0) {
             ++lowZero;
         }
     }
-    return (lowZero * 4 >= n * 3) ? 1 : 0;
+    if (seen == 0) {
+        return 1;
+    }
+    return (lowZero * 4 >= seen * 3) ? 1 : 0;
 }
 
 int quantap_bitexact_wav_pack_integer_pcm(
@@ -450,8 +458,11 @@ int quantap_bitexact_wav_pack_integer_pcm(
     uint8_t* out,
     int outCap,
     int* outCount) {
+    if (outCount == nullptr) {
+        return quantapBitExactWAVEmpty;
+    }
     *outCount = 0;
-    if (pcm == nullptr) {
+    if (pcm == nullptr || pcmCount <= 0) {
         return quantapBitExactWAVEmpty;
     }
     const int packedBytes = (validBits + 7) / 8;

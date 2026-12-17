@@ -93,7 +93,7 @@ void huntListenOnCadenceWindow(
     int ioprocFrames,
     int closeCadenceWindow) {
     if (path == nullptr) return;
-    const uint64_t huntStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t huntStart = quantap_now_ns();
     // Always bump seq and commit depth on window close even if an Off/recovery listen already voted.
     uint64_t seq = 0;
     if (path->cadenceWindowSeq != nullptr) {
@@ -184,7 +184,7 @@ void huntListenOnCadenceWindow(
         }
     }
     if (decision.apply != 0) postSideHunt(path, 1);
-    path->huntNsThisBuffer += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - huntStart;
+    path->huntNsThisBuffer += quantap_now_ns() - huntStart;
 }
 
 void noteCadence(QuantapTapPath* path, const QuantapTapPathPlan& plan, int frames, uint64_t hostNs) {
@@ -218,8 +218,9 @@ void noteCadence(QuantapTapPath* path, const QuantapTapPathPlan& plan, int frame
     path->cadenceRateKey = rateKey;
     if (path->cadenceHostNs == 0 || hostNs <= path->cadenceHostNs || hostNs - path->cadenceHostNs > 500000000ull) {
         uint64_t prev = word != nullptr ? __atomic_load_n(word, __ATOMIC_ACQUIRE) : 0;
-        double wasHz = (double)(prev & kCadenceMilliMask) / 1000.0;
-        int wasLost = (prev & kCadenceLostBit) != 0;
+        double wasHz = 0.0;
+        int wasLost = 0;
+        decodeCadenceWord(prev, &wasHz, &wasLost);
         if (wasHz >= kPCMMinRate) {
             storeCadence(0, 1);
             if (loadHop(2) > 0 && loadHop(4) == 0) storeHop(4, hostNs);

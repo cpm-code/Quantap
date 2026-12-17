@@ -177,6 +177,10 @@ void testGainRingCoalesces() {
     QUANTAP_NATIVE_EXPECT(!s.overflowMode);
     s.applyGainCommands(false);
     QUANTAP_NATIVE_EXPECT_EQ(s.fadeFramesTotal, 100);
+    // R1-HAL-4: beginGateFadeIn returns false during gapFading.
+    DACGainState up;
+    up.gapFading = 1;
+    QUANTAP_NATIVE_EXPECT(!up.beginGateFadeIn(128));
 }
 
 void testWakeDeadlineAndRingSignal() {

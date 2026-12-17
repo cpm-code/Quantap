@@ -114,7 +114,7 @@ final class SessionDeviceController {
         DACRetargetGeneration.shouldAbort(jobGeneration: job, currentGeneration: dacRetargetGeneration, cancelled: Task.isCancelled)
     }
 
-    func persistSelectedMonitorUID(_ id: AudioObjectID, isPreview: Bool, defaults: UserDefaults = .standard) {
+    func persistSelectedMonitorUID(_ id: AudioObjectID, isPreview: Bool, defaults: UserDefaults = AppSettingsStore.defaults) {
         guard !isPreview else { return }
         let uid = monitorDevices.first(where: { $0.id == id })?.uid ?? ""
         if uid.isEmpty {
@@ -209,13 +209,13 @@ final class SessionDeviceController {
             let drift = quantapBridgedFixedCString(lines.drift)
             let buffer = quantapBridgedFixedCString(lines.buffer)
             let warn = lines.warnSync != 0
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
                 inFlight.withLock { $0 = false }
-                guard let self, self.selectedMonitorID == deviceID else { return }
-                if self.dacCardModeText != mode { self.dacCardModeText = mode }
-                if self.dacCardDriftText != drift { self.dacCardDriftText = drift }
-                if self.dacCardBufferText != buffer { self.dacCardBufferText = buffer }
-                if self.dacCardSyncWarn != warn { self.dacCardSyncWarn = warn }
+                guard let self, selectedMonitorID == deviceID else { return }
+                if dacCardModeText != mode { dacCardModeText = mode }
+                if dacCardDriftText != drift { dacCardDriftText = drift }
+                if dacCardBufferText != buffer { dacCardBufferText = buffer }
+                if dacCardSyncWarn != warn { dacCardSyncWarn = warn }
             }
         }
     }

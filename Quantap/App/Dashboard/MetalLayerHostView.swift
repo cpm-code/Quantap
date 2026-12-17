@@ -44,6 +44,11 @@ class MetalLayerHostView: NSView {
         nil
     }
 
+    var resolvedBackingScale: CGFloat {
+        let s = window?.backingScaleFactor ?? metalLayer.contentsScale
+        return s > 0 ? s : 2
+    }
+
     @discardableResult
     func syncDrawableSize(scale: CGFloat) -> Bool {
         let resolvedScale = scale > 0 ? scale : 2
@@ -54,6 +59,15 @@ class MetalLayerHostView: NSView {
         metalLayer.contentsScale = resolvedScale
         metalLayer.drawableSize = want
         return true
+    }
+
+    @discardableResult
+    func syncDrawableAndBindIfNeeded(force: Bool = false, bind: (CAMetalLayer) -> Void) -> Bool {
+        let changed = syncDrawableSize(scale: resolvedBackingScale)
+        if force || changed || metalLayer.device == nil {
+            bind(metalLayer)
+        }
+        return changed
     }
 }
 

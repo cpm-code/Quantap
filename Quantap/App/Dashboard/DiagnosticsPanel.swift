@@ -9,6 +9,7 @@ struct DiagnosticsPanel: View {
     @State var showBitExactWAVWarning = false
     @State var pendingBitExactWAV: URL?
     @State var summaryCopied = false
+    @State private var copyResetToken = 0
 
     private var diagnostics: SessionDiagnosticsModel {
         envDiagnostics ?? session.diagnostics
@@ -27,6 +28,12 @@ struct DiagnosticsPanel: View {
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 diagnosticsActionBar
+                    .task(id: copyResetToken) {
+                        guard copyResetToken > 0 else { return }
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        guard !Task.isCancelled else { return }
+                        summaryCopied = false
+                    }
                 Divider()
                 halSection
                 costTickSections
@@ -103,11 +110,7 @@ struct DiagnosticsPanel: View {
         let report = DiagnosticsSummaryReport.build(session: session)
         QuantapPasteboard.copy(report)
         summaryCopied = true
-        Task { @MainActor in
-            // How long the Copied label shows.
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            summaryCopied = false
-        }
+        copyResetToken &+= 1
     }
 
     private func diagnosticSettingBinding<T>(

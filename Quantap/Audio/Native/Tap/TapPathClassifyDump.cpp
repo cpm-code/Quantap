@@ -42,7 +42,7 @@ void logTapClassifyDump(
     const QuantapTapPathPlan& feedPlan,
     int frames) {
     static uint64_t s_lastClassifyDumpNs = 0;
-    const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t nowNs = quantap_now_ns();
     if (s_lastClassifyDumpNs == 0 || nowNs - s_lastClassifyDumpNs >= 5000000000ull) {
         s_lastClassifyDumpNs = nowNs;
         const UInt32 nBuf = abl->mNumberBuffers;

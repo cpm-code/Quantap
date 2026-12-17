@@ -77,8 +77,8 @@ int maxAdvertised(const int* depths, int count) {
 QuantapPhysicalASBD picked(uint32_t stream, double rate, int depth, int* has) {
     QuantapPhysicalASBD chosen{};
     *has = 0;
-    QuantapRangedPhysicalFormat available[64];
-    const int count = copyStreamFormats(stream, available, 64);
+    QuantapRangedPhysicalFormat available[256];
+    const int count = copyStreamFormats(stream, available, 256);
     if (count > 0 && quantap_usb_choose_physical_format(available, count, rate, depth, &chosen) != 0) {
         *has = 1;
         return chosen;
@@ -111,8 +111,8 @@ int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int 
     const int rateCount = copyNominalRates(device, rates, 48);
     const double target = quantap_usb_resolved_nominal_rate(rate, rates, rateCount);
     if (quantap_usb_nominal_clock_matches(hasNominal, nominal, target) == 0) return 0;
-    QuantapRangedPhysicalFormat formats[96];
-    const int formatCount = copyDeviceFormats(device, formats, 96);
+    QuantapRangedPhysicalFormat formats[256];
+    const int formatCount = copyDeviceFormats(device, formats, 256);
     int depths[8];
     const int depthCount = quantap_usb_physical_integer_bit_depths(formats, formatCount, target, depths, 8);
     const int maxDepth = maxAdvertised(depths, depthCount);
@@ -148,8 +148,8 @@ int setOutputSampleRate(
     double rates[48];
     const int rateCount = copyNominalRates(device, rates, 48);
     const double target = quantap_usb_resolved_nominal_rate(rate, rates, rateCount);
-    QuantapRangedPhysicalFormat formats[96];
-    const int formatCount = copyDeviceFormats(device, formats, 96);
+    QuantapRangedPhysicalFormat formats[256];
+    const int formatCount = copyDeviceFormats(device, formats, 256);
     int depths[8];
     const int depthCount = quantap_usb_physical_integer_bit_depths(formats, formatCount, target, depths, 8);
     const int maxDepth = maxAdvertised(depths, depthCount);
@@ -172,9 +172,10 @@ int setOutputSampleRate(
                 quantap_usb_physical_clock_matches(&current, &format) != 0) {
                 continue;
             }
-            setStreamPhysical(streams[i], &format);
-            wrotePhysical = 1;
-            noteReadBack(streams[i], format);
+            if (setStreamPhysical(streams[i], &format) == noErr) {
+                wrotePhysical = 1;
+                noteReadBack(streams[i], format);
+            }
         }
         if (wrotePhysical) {
             char line[96];

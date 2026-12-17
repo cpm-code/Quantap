@@ -341,7 +341,14 @@ extern "C" void quantap_dsp_make_liftered_phase(double* taps, long count, double
         spec.im[static_cast<size_t>(i)] = mag * sin(ph);
     }
 
-    ifftCopyScaled(taps, count, spec.n, spec.log2n, spec.setup, spec.re.data(), spec.im.data());
+    vDSP_fft_zipD(spec.setup, &split, 1, static_cast<vDSP_Length>(spec.log2n), FFT_INVERSE);
+    vDSP_vsmulD(spec.re.data(), 1, &invN, spec.re.data(), 1, static_cast<vDSP_Length>(spec.n));
+    const long shift = static_cast<long>(std::llround(a * 0.5 * static_cast<double>(count - 1)));
+    for (long i = 0; i < count; ++i) {
+        long src = (i - shift) % spec.n;
+        if (src < 0) src += spec.n;
+        taps[i] = spec.re[static_cast<size_t>(src)];
+    }
 }
 
 extern "C" void quantap_dsp_make_intermediate_phase(double* taps, long count) {

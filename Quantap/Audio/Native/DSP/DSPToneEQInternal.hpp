@@ -5,6 +5,7 @@
 #include "AudioDeadlineShared.h"
 
 #include <algorithm>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -74,8 +75,6 @@ struct ToneInterp {
     double dbAt(double query) const;
 };
 
-inline double maxOf(double a, double b) { return b > a ? b : a; }
-inline double minOf(double a, double b) { return b < a ? b : a; }
 inline double fromDb(double db) { return quantap::dbToLin(db); }
 inline bool usesGain(int kind) {
     return kind == kPeak || kind == kLowShelf || kind == kHighShelf;

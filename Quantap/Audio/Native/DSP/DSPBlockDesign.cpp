@@ -226,8 +226,8 @@ QuantapBandwidth* quantap_bandwidth_assemble(
         const std::vector<double> wide = designLive(filterLength, L, 3, 0, prototype);
         const int brickPeak = peakIndexOf(brick);
         const int widePeak = peakIndexOf(wide);
-        const int align = std::max(0, brickPeak - widePeak);
-        const int mixDelay = std::max(0, brickPeak);
+        const int align = std::abs(brickPeak - widePeak);
+        const int mixDelay = std::max(brickPeak, widePeak);
         auto left = std::make_unique<InterpolatorDSP>(filterLength, frames, L);
         auto right = std::make_unique<InterpolatorDSP>(filterLength, frames, L);
         left->loadKernel(brick.data(), filterLength);
@@ -241,6 +241,7 @@ QuantapBandwidth* quantap_bandwidth_assemble(
         m->brickR = right.get();
         m->ownedBrickL = std::move(left);
         m->ownedBrickR = std::move(right);
+        m->delayBrick = widePeak > brickPeak ? 1 : 0;
         m->delayL.reset(align);
         m->delayR.reset(align);
         m->mixDelay.reset(mixDelay);

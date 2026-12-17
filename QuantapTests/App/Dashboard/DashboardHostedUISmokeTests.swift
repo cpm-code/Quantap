@@ -33,14 +33,29 @@ struct DashboardHostedUISmokeTests {
         try verify(host)
     }
 
-    private func collectSubviews(of view: NSView) -> [NSView] {
-        var result: [NSView] = [view]
-        var index = 0
-        while index < result.count {
-            result.append(contentsOf: result[index].subviews)
-            index += 1
+    private func hasNonFlatBitmap(in host: NSView) -> Bool {
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let data = rep.bitmapData else { return false }
+        let bpp = rep.bitsPerPixel / 8
+        let width = rep.pixelsWide
+        let height = rep.pixelsHigh
+        guard bpp >= 3, width > 0, height > 0 else { return false }
+        let r0 = data[0]
+        let g0 = data[1]
+        let b0 = data[2]
+        let stepY = max(1, height / 32)
+        let stepX = max(1, width / 32)
+        for y in Swift.stride(from: 0, to: height, by: stepY) {
+            let row = y * rep.bytesPerRow
+            for x in Swift.stride(from: 0, to: width, by: stepX) {
+                let offset = row + x * bpp
+                if data[offset] != r0 || data[offset + 1] != g0 || data[offset + 2] != b0 {
+                    return true
+                }
+            }
         }
-        return result
+        return false
     }
 
     @Test func dashboardRendersAcrossPreviewLayoutsAndSizes() throws {
@@ -48,7 +63,7 @@ struct DashboardHostedUISmokeTests {
             for size in [CGSize(width: 800, height: 600), CGSize(width: 1_280, height: 860)] {
                 let session = StreamSession(preview: layout)
                 try withHostedView(DashboardView(session: session), size: size) { host in
-                    #expect(!collectSubviews(of: host).isEmpty)
+                    #expect(hasNonFlatBitmap(in: host))
                 }
             }
         }
@@ -90,10 +105,10 @@ struct DashboardHostedUISmokeTests {
         let offSession = StreamSession(preview: .idle)
         offSession.dsp.isUpsamplingEnabled = false
         try withHostedView(DSPSetupView(session: offSession), size: CGSize(width: 780, height: 420)) { host in
-            #expect(!collectSubviews(of: host).isEmpty)
+            #expect(hasNonFlatBitmap(in: host))
         }
         try withHostedView(DSPToneSetupView(session: offSession), size: CGSize(width: 780, height: 420)) { host in
-            #expect(!collectSubviews(of: host).isEmpty)
+            #expect(hasNonFlatBitmap(in: host))
         }
 
         let onSession = StreamSession(preview: .streaming)
@@ -102,10 +117,10 @@ struct DashboardHostedUISmokeTests {
         onSession.dspAB.abArmed = true
         onSession.dspAB.dspABInterpSlot = .bypass
         try withHostedView(DSPSetupView(session: onSession), size: CGSize(width: 780, height: 520)) { host in
-            #expect(!collectSubviews(of: host).isEmpty)
+            #expect(hasNonFlatBitmap(in: host))
         }
         try withHostedView(DSPToneSetupView(session: onSession), size: CGSize(width: 780, height: 520)) { host in
-            #expect(!collectSubviews(of: host).isEmpty)
+            #expect(hasNonFlatBitmap(in: host))
         }
     }
 
@@ -113,7 +128,7 @@ struct DashboardHostedUISmokeTests {
         for layout in [StreamSession.PreviewLayout.idle, .streaming] {
             let session = StreamSession(preview: layout)
             try withHostedView(DiagnosticsPanel(session: session), size: CGSize(width: 780, height: 520)) { host in
-                #expect(!collectSubviews(of: host).isEmpty)
+                #expect(hasNonFlatBitmap(in: host))
             }
         }
     }
@@ -123,7 +138,7 @@ struct DashboardHostedUISmokeTests {
             for size in [CGSize(width: 520, height: 520), CGSize(width: 720, height: 680)] {
                 let session = StreamSession(preview: .idle)
                 try withHostedView(SetupView(session: session, initialTab: tab), size: size) { host in
-                    #expect(!collectSubviews(of: host).isEmpty)
+                    #expect(hasNonFlatBitmap(in: host))
                 }
             }
         }

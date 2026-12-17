@@ -124,6 +124,21 @@ void sendFaultFor(QuantapHTTPTcpConnection* conn, int action) {
 constexpr const char* const kCM = "urn:schemas-upnp-org:service:ConnectionManager:1";
 constexpr const char* const kCD = "urn:schemas-upnp-org:service:ContentDirectory:1";
 
+void liveDLNAMIME(const QuantapPCMHTTPServer* server, char* mime, int cap) {
+    double rate = server->rate;
+    int bits = server->bits;
+    int channels = server->channels;
+    double loadedRate = 0;
+    int loadedBits = 0, loadedCh = 0, loadedRing = 0;
+    if (quantap_http_packed_pipe_load(&loadedRate, &loadedBits, &loadedCh, &loadedRing) != 0 &&
+        loadedRate >= quantap_pcm_min_rate()) {
+        rate = loadedRate;
+        if (loadedBits > 0) bits = loadedBits;
+        if (loadedCh > 0) channels = loadedCh;
+    }
+    quantap_stream_dlna_mime(bits, quantap_stream_frames_per_second(rate), channels, mime, cap);
+}
+
 void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHTTPTcpConnection* conn) {
     switch (action) {
     case quantapSOAPActionGetProtocolInfo: {
@@ -131,8 +146,7 @@ void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHT
         char fallback[320];
         if (src == nullptr || src[0] == '\0') {
             char mime[128];
-            quantap_stream_dlna_mime(
-                server->bits, quantap_stream_frames_per_second(server->rate), server->channels, mime, 128);
+            liveDLNAMIME(server, mime, 128);
             snprintf(fallback, sizeof(fallback), "http-get:*:audio/wav:*,http-get:*:%s:*", mime);
             src = fallback;
         }
@@ -174,8 +188,7 @@ void handleContentDirectory(
         snprintf(fallback, sizeof(fallback), "http://127.0.0.1/%s", rel[0] ? rel : "stream.wav");
         const char* url = (lan_url != nullptr && lan_url[0] != '\0') ? lan_url : fallback;
         char mime[128];
-        quantap_stream_dlna_mime(
-            server->bits, quantap_stream_frames_per_second(server->rate), server->channels, mime, 128);
+        liveDLNAMIME(server, mime, 128);
         const int didlNeed = quantap_http_stream_body_didl_lite(
             server->streamBody, url, mime, server->didlTitle, server->didlArtist, nullptr, 0);
         std::string didl(static_cast<size_t>(std::max(didlNeed, 0)) + 1, '\0');

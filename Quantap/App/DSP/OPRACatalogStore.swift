@@ -55,6 +55,7 @@ final class OPRACatalogStore: Identifiable {
     func ensureCatalog(force: Bool = false) async {
         if isRefreshing { return }
         if snapshot == nil { await loadCachedCatalog() }
+        guard !Task.isCancelled else { return }
         let age = snapshot.map { Date().timeIntervalSince($0.fetchedAt) } ?? .infinity
         if !force, snapshot != nil, age < OPRACatalog.refreshInterval {
             isStale = age >= OPRACatalog.staleAfter
@@ -64,6 +65,7 @@ final class OPRACatalogStore: Identifiable {
     }
 
     func refresh() async {
+        guard !Task.isCancelled, !isRefreshing else { return }
         isRefreshing = true
         lastError = nil
         defer { isRefreshing = false }
@@ -107,6 +109,7 @@ final class OPRACatalogStore: Identifiable {
 
     private func noteRefreshFailure(_ error: Error) async {
         if snapshot == nil { await loadCachedCatalog() }
+        guard !Task.isCancelled else { return }
         if snapshot != nil {
             isOfflineUsingCache = true
             if let fetched = snapshot?.fetchedAt {

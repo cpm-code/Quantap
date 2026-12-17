@@ -50,6 +50,40 @@ final nonisolated class DeinitTeardownBag: Sendable {
         replaceTask(nil, forKey: key)
     }
 
+    @MainActor
+    func replaceDetachedTask<T: Sendable>(
+        forKey key: String,
+        priority: TaskPriority = .userInitiated,
+        work: @escaping @Sendable () -> T,
+        onCancelled: (@MainActor (T) -> Void)? = nil,
+        onComplete: @escaping @MainActor (T) -> Void
+    ) {
+        let task = Task { @MainActor in
+            let value = await Task.detached(priority: priority, operation: work).value
+            if Task.isCancelled {
+                onCancelled?(value)
+                return
+            }
+            onComplete(value)
+        }
+        replaceTask(task, forKey: key)
+    }
+
+    @MainActor
+    func replaceDetachedThrowingTask<T: Sendable>(
+        forKey key: String,
+        priority: TaskPriority = .userInitiated,
+        work: @escaping @Sendable () throws -> T,
+        onComplete: @escaping @MainActor (Swift.Result<T, Error>) -> Void
+    ) {
+        let task = Task { @MainActor in
+            let result = await Task.detached(priority: priority, operation: work).result
+            guard !Task.isCancelled else { return }
+            onComplete(result)
+        }
+        replaceTask(task, forKey: key)
+    }
+
     func cancelAllTasks() {
         let detached = state.withLock { current -> [Task<Void, Never>] in
             let values = Array(current.tasks.values)
@@ -158,23 +192,19 @@ final nonisolated class DeinitTeardownBag: Sendable {
         }
     }
 
-    private static func invalidateTimerOnMain(_ timer: UncheckedSendableBox<Timer>) {
+    private static func runOnMain(_ action: @escaping @Sendable () -> Void) {
         if Thread.isMainThread {
-            timer.value.invalidate()
+            action()
         } else {
-            DispatchQueue.main.async {
-                timer.value.invalidate()
-            }
+            DispatchQueue.main.async(execute: action)
         }
     }
 
+    private static func invalidateTimerOnMain(_ timer: UncheckedSendableBox<Timer>) {
+        runOnMain { timer.value.invalidate() }
+    }
+
     private static func removeEventMonitorOnMain(_ monitor: UncheckedSendableBox<Any>) {
-        if Thread.isMainThread {
-            NSEvent.removeMonitor(monitor.value)
-        } else {
-            DispatchQueue.main.async {
-                NSEvent.removeMonitor(monitor.value)
-            }
-        }
+        runOnMain { NSEvent.removeMonitor(monitor.value) }
     }
 }

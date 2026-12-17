@@ -133,10 +133,10 @@ struct StageClock {
     uint64_t* acc = nullptr;
     uint64_t t0 = 0;
     explicit StageClock(uint64_t* a)
-        : acc(a), t0(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) {}
+        : acc(a), t0(quantap_now_ns()) {}
     ~StageClock() {
         if (acc != nullptr) {
-            *acc += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
+            *acc += quantap_now_ns() - t0;
         }
     }
     StageClock(const StageClock&) = delete;
@@ -174,17 +174,18 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     uint64_t cadenceWord = plan.cadenceWord != nullptr
                                ? __atomic_load_n(plan.cadenceWord, __ATOMIC_ACQUIRE)
                                : 0;
-    double measuredHz = (double)(cadenceWord & kCadenceMilliMask) / 1000.0;
-    int cadenceLost = (cadenceWord & kCadenceLostBit) != 0;
+    double measuredHz = 0.0;
+    int cadenceLost = 0;
+    decodeCadenceWord(cadenceWord, &measuredHz, &cadenceLost);
     float vuL = 0, vuR = 0;
     ablPeaks(abl, plan, frames, &vuL, &vuR);
     noteIngress(path, vuL, vuR);
     noteZeroRun(path, vuL, vuR, frames);
     const int cutBefore = quantap_grid_hunt_cut_frames(path->gridHunt);
-    const uint64_t gridStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t gridStart = quantap_now_ns();
     const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, hostNs);
     noteOpenHuntIOProc(path, plan, frames, measuredHz, cadenceLost, hostNs);
-    ioHealth.gridNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - gridStart;
+    ioHealth.gridNs = quantap_now_ns() - gridStart;
     noteCadence(path, plan, frames, hostNs);
     if (path->gridHunt != nullptr) {
         quantap_grid_hunt_keep_sync_modified(path->gridHunt, path->huntModified24.load(std::memory_order_relaxed));
@@ -227,8 +228,9 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     if (inRate < kPCMMinRate) inRate = plan.outRate;
     uint64_t cadence = 0;
     if (plan.cadenceWord != nullptr) cadence = __atomic_load_n(plan.cadenceWord, __ATOMIC_ACQUIRE);
-    double measured = (double)(cadence & kCadenceMilliMask) / 1000.0;
-    int lost = (cadence & kCadenceLostBit) != 0;
+    double measured = 0.0;
+    int lost = 0;
+    decodeCadenceWord(cadence, &measured, &lost);
     if (plan.musicClock) {
         double packHz = huntPackHz(plan);
         if (!gaplessKeepMatches(packHz) && !cadenceAllows(measured, packHz, lost)) {
@@ -320,8 +322,12 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     }
     if (quantap_hal_rate_matches(inRate, plan.outRate) == 0 && inRate >= kPCMMinRate && plan.outRate >= kPCMMinRate) {
         if (!plan.musicClock) {
-            resampleNonMusic(path, plan, abl, frames, inRate, &ioHealth.convertNs, &ioHealth.writeNs);
-            ioHealth.writeSkip = quantapTapWriteOk;
+            if (!resampleNonMusic(path, plan, abl, frames, inRate, &ioHealth.convertNs, &ioHealth.writeNs)) {
+                markIngestDiscontinuity(plan);
+                ioHealth.writeSkip = quantapTapWriteSkipPackFail;
+            } else {
+                ioHealth.writeSkip = quantapTapWriteOk;
+            }
         } else {
             ioHealth.writeSkip = quantapTapWriteSkipRateMismatch;
         }

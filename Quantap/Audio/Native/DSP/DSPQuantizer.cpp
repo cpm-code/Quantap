@@ -1,6 +1,7 @@
 #include "DSPQuantizer.h"
 #include "DSPQuantizerInternal.hpp"
 #include "QuantapDither.hpp"
+#include "QuantapNow.h"
 #include "QuantapRTLog.h"
 
 #include <arm_neon.h>
@@ -176,7 +177,7 @@ static void notePeakNonFinite(int frames, int dirty, double peakL, double peakR)
         return;
     }
     static std::atomic<uint64_t> s_lastNs{0};
-    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    const uint64_t now = quantap_now_ns();
     const uint64_t prev = s_lastNs.load(std::memory_order_relaxed);
     if (prev != 0 && now - prev < kPeakNonFiniteLogThrottleNs) {
         return;

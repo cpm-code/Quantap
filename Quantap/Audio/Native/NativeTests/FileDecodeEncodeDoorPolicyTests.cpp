@@ -271,6 +271,26 @@ void testConvertPackedToPlanar16() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_converter_dispose(conv), noErr);
 }
 
+void testParseOverflowAndPackNegativeCountRejects() {
+    // WAV chunk with INT32_MAX size (0x7FFFFFFF) must not overflow cursor + size.
+    const uint8_t badWAV[20] = {
+        'R', 'I', 'F', 'F', 12, 0, 0, 0, 'W', 'A', 'V', 'E',
+        'f', 'm', 't', ' ', 0xFF, 0xFF, 0xFF, 0x7F};
+    QuantapBitExactWAVFmt parsed{};
+    QUANTAP_NATIVE_EXPECT(quantap_bitexact_wav_parse(badWAV, sizeof(badWAV), &parsed) != quantapBitExactWAVOk);
+
+    const uint8_t pcm[4] = {};
+    uint8_t out[8] = {};
+    int32_t outCount = 123;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_bitexact_wav_pack_integer_pcm(pcm, -4, 2, 2, 16, out, sizeof(out), &outCount),
+        quantapBitExactWAVEmpty);
+    QUANTAP_NATIVE_EXPECT_EQ(outCount, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_bitexact_wav_pack_integer_pcm(pcm, 4, 2, 2, 16, out, sizeof(out), nullptr),
+        quantapBitExactWAVEmpty);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(FileDecodeEncodeDoorPolicyTests) {
@@ -284,4 +304,5 @@ QUANTAP_NATIVE_BELT_VOID(FileDecodeEncodeDoorPolicyTests) {
     testAudioConverterNewDispose16();
     testConvertPackedToPlanarNullRejects();
     testConvertPackedToPlanar16();
+    testParseOverflowAndPackNegativeCountRejects();
 }

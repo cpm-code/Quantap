@@ -137,7 +137,6 @@ static void advertiserOpenLocked(QuantapSSDPAdvertiser* a) {
     for (int i = 0; i < n; ++i) quantap_ssdp_wire_join_group(fd, nics[i].inAddr);
     quantap_ssdp_wire_set_multicast_ttl(fd, 4);
     if (!a->readSource.start(a->queue, fd, advertiserReadFired, a, quantap_ssdp_wire_close_fd)) {
-        quantap_ssdp_wire_close_fd(fd);
         return;
     }
     a->fd = fd;

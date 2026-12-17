@@ -126,24 +126,29 @@ final class FillBarNSView: MetalLayerHostView {
         lastBounds = .zero
         if window != nil {
             FillBarClock.add(self)
+            syncDrawableAndBindIfNeeded(force: true) { bars.bind($0) }
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if window != nil {
+            syncDrawableAndBindIfNeeded(force: true) { bars.bind($0) }
         }
     }
 
     override func layout() {
         super.layout()
-        let scale = window?.backingScaleFactor ?? 2
-        let drawableChanged = syncDrawableSize(scale: scale)
-        if drawableChanged || bounds.size != lastBounds || metalLayer.device == nil {
+        let drawableChanged = syncDrawableAndBindIfNeeded(force: bounds.size != lastBounds) { bars.bind($0) }
+        if drawableChanged || bounds.size != lastBounds {
             lastBounds = bounds.size
-            bars.bind(metalLayer)
         }
     }
 
     func paintFrame() {
-        let scale = window?.backingScaleFactor ?? 2
-        if bounds.width > 1, syncDrawableSize(scale: scale) {
+        let scale = resolvedBackingScale
+        if bounds.width > 1, syncDrawableAndBindIfNeeded(bind: { bars.bind($0) }) {
             lastBounds = bounds.size
-            bars.bind(metalLayer)
         }
         var nextLanes = lanes(syncSmooth)
         let pixelSteps = max(Double(bounds.width * scale), 1.0)

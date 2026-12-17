@@ -2,6 +2,7 @@
 #include "SpectrumSharedBufferDoorInternal.hpp"
 
 #include "SpectrumPresentClock.hpp"
+#include "QuantapNow.h"
 #include "SpectrumPumpPublishDoorInternal.hpp"
 
 #include <algorithm>
@@ -199,7 +200,7 @@ void copyPresentLocked(
 } // namespace
 
 double quantapSharedBuffer::hostSeconds() {
-    return static_cast<double>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) * 1e-9;
+    return quantap_now_sec();
 }
 
 void quantapSharedBuffer::publishStamped(

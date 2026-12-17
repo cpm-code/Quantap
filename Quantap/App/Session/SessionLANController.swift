@@ -87,7 +87,7 @@ final class SessionLANController {
         }
     }
 
-    func restoreStartupSettings(isPreview: Bool, defaults: UserDefaults = .standard) {
+    func restoreStartupSettings(isPreview: Bool, defaults: UserDefaults = AppSettingsStore.defaults) {
         if let stored = defaults.object(forKey: StreamSession.httpStreamBodyKey) as? String,
            let body = HTTPStreamBody(rawValue: stored) {
             httpStreamBody = body
@@ -127,17 +127,49 @@ final class SessionLANController {
         monitor.pathUpdateHandler = { [weak self] _ in
             let adapters = LANAddress.multicastIPv4Interfaces()
             let ip = LANAddress.ipv4()
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
                 guard let self else { return }
-                if self.cachedLANIPv4 != ip {
-                    self.cachedLANIPv4 = ip
+                let prevIP = cachedLANIPv4
+                let prevAdapters = lanAdapters
+                let ipChanged = prevIP != ip
+                let adaptersChanged = prevAdapters != adapters
+                if ipChanged {
+                    cachedLANIPv4 = ip
                 }
-                if self.lanAdapters != adapters {
-                    self.lanAdapters = adapters
+                if adaptersChanged {
+                    lanAdapters = adapters
                 }
+                guard ipChanged || adaptersChanged else { return }
+                let pinned = selectedLANAdapterName
+                let pinnedChanged = !pinned.isEmpty && (
+                    prevAdapters.first(where: { $0.name == pinned })?.ip != adapters.first(where: { $0.name == pinned })?.ip
+                )
+                scheduleLANPathRebind(ipChanged: ipChanged, pinnedAdapterChanged: pinnedChanged)
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.quantap.network.path"))
+    }
+
+    private func scheduleLANPathRebind(ipChanged: Bool, pinnedAdapterChanged: Bool) {
+        guard session.bringUpStarted else { return }
+        let task = Task { @MainActor [weak self] in
+            let result = await SessionExecutionControl.active.wait(timeout: 400_000_000)
+            guard result != .cancelled, let self else { return }
+            teardownBag.storeTask(nil, forKey: "lanPathRebind")
+            ssdp.refreshMembership()
+            ssdp.setServer(location: session.http.descriptionURL)
+            ssdp.setRenderer(location: session.localRenderer.lanLocation)
+            session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL)
+            session.setIfChanged(\.lan.serverDescriptionURL, session.http.descriptionURL)
+            session.setIfChanged(\.lan.serverLANURL, session.http.lanStreamURL)
+            if outputMode == .remoteRenderer || pinnedAdapterChanged {
+                browser.search(reset: pinnedAdapterChanged)
+            }
+            if session.isStreaming, session.usesRemoteHTTP, ipChanged {
+                try? await session.output.armRendererURI(play: true)
+            }
+        }
+        teardownBag.replaceTask(task, forKey: "lanPathRebind")
     }
 
     func mergeRenderers(_ discovered: [DLNARenderer], localDevice: DLNARenderer?) {
@@ -223,6 +255,20 @@ final class SessionLANController {
             let ip = LANAddress.ipv4()
             let pretty = LANAddress.displayName(bsd: selectedLANAdapterName)
             session.log(.stream, "Network → \(pretty) (\(selectedLANAdapterName) · \(ip)). SSDP and stream URL stay on this NIC.")
+        }
+    }
+
+    func handleSystemDidWake() {
+        guard session.bringUpStarted else { return }
+        refreshLANAdapters()
+        ssdp.refreshMembership()
+        ssdp.setServer(location: session.http.descriptionURL)
+        ssdp.setRenderer(location: session.localRenderer.lanLocation)
+        session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL)
+        session.setIfChanged(\.lan.serverDescriptionURL, session.http.descriptionURL)
+        session.setIfChanged(\.lan.serverLANURL, session.http.lanStreamURL)
+        if outputMode == .remoteRenderer {
+            browser.search(reset: false)
         }
     }
 }

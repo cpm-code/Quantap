@@ -144,22 +144,25 @@ void applyAnalyserMode(
         return;
     }
     const int fftN = mode->fftSize;
-    if (fftN != prevFFTSize && state->trio.hop != nullptr) {
-        quantap_spectrum_hop_state_rebuild(state->trio.hop, fftN, static_cast<float>(mode->floorDb));
-        quantap_spectrum_fft_kernel_set_size(
-            state->trio.fft,
-            fftN,
-            static_cast<QuantapSpectrumFFTWindow>(mode->window));
-        state->hasFFT = 0;
-    } else if (mode->window != prevWindow && state->trio.fft != nullptr) {
-        quantap_spectrum_fft_kernel_set_size(
-            state->trio.fft,
-            fftN,
-            static_cast<QuantapSpectrumFFTWindow>(mode->window));
+    const int initialized =
+        state->trio.hop != nullptr && quantap_spectrum_hop_state_bin_count(state->trio.hop) > 0;
+    if (initialized) {
+        if (fftN != prevFFTSize) {
+            quantap_spectrum_hop_state_rebuild(state->trio.hop, fftN, static_cast<float>(mode->floorDb));
+            quantap_spectrum_fft_kernel_set_size(
+                state->trio.fft,
+                fftN,
+                static_cast<QuantapSpectrumFFTWindow>(mode->window));
+            state->hasFFT = 0;
+        } else if (mode->window != prevWindow && state->trio.fft != nullptr) {
+            quantap_spectrum_fft_kernel_set_size(
+                state->trio.fft,
+                fftN,
+                static_cast<QuantapSpectrumFFTWindow>(mode->window));
+        }
     }
-    const int averageChanged =
-        (mode->average != 0 && prevAverageKind == 0) || (mode->average == 0 && prevAverageKind != 0) || (mode->averageInfinite != 0 && prevAverageKind != 4);
-    if (averageChanged && state->trio.hop != nullptr) {
+    const int nextAvg = mode->averageInfinite != 0 ? 2 : (mode->average != 0 ? 1 : 0);
+    if (nextAvg != prevAverageKind && state->trio.hop != nullptr) {
         quantap_spectrum_hop_state_clear_averages(state->trio.hop);
     }
 }
@@ -312,10 +315,10 @@ void quantap_spectrum_pump_context_set_push_mode(
     }
     const int prevTapFFT = exec->tapMode.fftSize;
     const int prevTapWindow = exec->tapMode.window;
-    const int prevTapAvg = exec->tapMode.average != 0 ? 1 : 0;
+    const int prevTapAvg = exec->tapMode.averageInfinite != 0 ? 2 : (exec->tapMode.average != 0 ? 1 : 0);
     const int prevOverlayFFT = exec->overlayMode.fftSize;
     const int prevOverlayWindow = exec->overlayMode.window;
-    const int prevOverlayAvg = exec->overlayMode.average != 0 ? 1 : 0;
+    const int prevOverlayAvg = exec->overlayMode.averageInfinite != 0 ? 2 : (exec->overlayMode.average != 0 ? 1 : 0);
 
     SpectrumPumpExecute::mapPushMode(tapMode, &exec->tapMode);
     SpectrumPumpExecute::mapPushMode(overlayMode, &exec->overlayMode);

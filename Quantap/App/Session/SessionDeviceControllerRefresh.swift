@@ -69,6 +69,7 @@ extension SessionDeviceController {
                 session.localRenderer.outputDeviceID = chosen
                 session.devices.refreshCaptureSources()
                 session.volume.refreshHardwareVolumeSupport()
+                session.syncCaptureUI()
                 return (MonitorDeviceRefreshAction(cCode: actionCode), chosen)
             }
             guard let refreshPlan else { return }
@@ -107,9 +108,22 @@ extension SessionDeviceController {
         session.log(.stream, "Local DAC disconnected — refreshed device list")
         let adopted = quantap_sourcesink_unplug_recovery_device()
         if adopted != 0 {
-            session.devices.selectedMonitorID = adopted
+            session.setIfChanged(\.devices.selectedMonitorID, adopted)
             session.localRenderer.outputDeviceID = adopted
-            session.devices.monitorOutputName = session.devices.monitorDevices.first { $0.id == adopted }?.displayName ?? session.devices.monitorOutputName
+            let adoptedName = session.devices.monitorDevices.first { $0.id == adopted }?.displayName ?? session.devices.monitorOutputName
+            session.setIfChanged(\.devices.monitorOutputName, adoptedName)
+            session.devices.clearStaleDACCardClock()
+            if adopted != replacement {
+                session.volume.resetDevicePickState()
+                session.output.refreshUSBChainForSelectedMonitor()
+                session.volume.refreshHardwareVolumeSupport()
+            }
+            await session.output.handshakeRendererCaps()
+            session.applyRememberedMusicChain()
+            if session.format.sampleRate >= StreamFormat.minRate {
+                session.httpAdoptPackedPipe(session.format)
+            }
+            session.syncCaptureUI()
             return
         }
         if session.output.sourceToSinkLive || session.output.sourceToSinkExclusive {
@@ -244,8 +258,9 @@ extension SessionDeviceController {
               HALAudioDevice.mayPickAsMonitor(device) else { return }
         if quantap_hal_monitor_pick_should_retarget(session.devices.selectedMonitorID, id) == 0 { return }
         session.volume.resetDevicePickState()
-        session.devices.selectedMonitorID = id
-        session.devices.monitorOutputName = session.devices.monitorDevices.first(where: { $0.id == id })?.displayName ?? "—"
+        session.setIfChanged(\.devices.selectedMonitorID, id)
+        let monitorName = session.devices.monitorDevices.first(where: { $0.id == id })?.displayName ?? "—"
+        session.setIfChanged(\.devices.monitorOutputName, monitorName)
         session.output.refreshUSBChainForSelectedMonitor()
         persistSelectedMonitorUID(id)
         clearStaleDACCardClock()
@@ -287,26 +302,30 @@ extension SessionDeviceController {
         return !localDACRetargetJobShouldAbort(job)
     }
 
-    func applyMonitorDevices(_ list: [HALAudioDevice]) {
-        session.devices.monitorDevices = list
+    func applyMonitorDevices(_ list: [HALAudioDevice], handshake: Bool = true) {
+        session.setIfChanged(\.devices.monitorDevices, list)
         let preferredUID = HALAudioDevice.usablePreferredUID(
             stored: AppSettingsStore.defaults.string(forKey: StreamSession.selectedMonitorUIDKey),
             in: list
         )
-        session.devices.selectedMonitorID = HALAudioDevice.resolvedMonitorID(
+        let resolvedID = HALAudioDevice.resolvedMonitorID(
             previous: session.devices.selectedMonitorID,
             devices: list,
             preferredUID: preferredUID
         )
-        session.devices.monitorOutputName = list.first(where: { $0.id == session.devices.selectedMonitorID })?.displayName ?? "—"
+        session.setIfChanged(\.devices.selectedMonitorID, resolvedID)
+        let resolvedName = list.first(where: { $0.id == session.devices.selectedMonitorID })?.displayName ?? "—"
+        session.setIfChanged(\.devices.monitorOutputName, resolvedName)
         session.output.refreshUSBChainForSelectedMonitor()
         session.localRenderer.outputDeviceID = session.devices.selectedMonitorID
         session.volume.refreshHardwareVolumeSupport()
-        let task = Task { @MainActor [weak session] in
-            guard let session else { return }
-            await session.output.handshakeRendererCaps()
+        if handshake {
+            let task = Task { @MainActor [weak session] in
+                guard let session else { return }
+                await session.output.handshakeRendererCaps()
+            }
+            session.teardownBag.replaceTask(task, forKey: "handshakeCaps")
         }
-        session.teardownBag.replaceTask(task, forKey: "handshakeCaps")
     }
 
     func setSelectedLoopback(_ id: AudioObjectID) {
@@ -315,8 +334,9 @@ extension SessionDeviceController {
             session.log(.info, "Mix dump is locked after Allow.")
             return
         }
-        session.devices.selectedLoopbackID = id
-        session.devices.loopbackDeviceName = session.devices.loopbackDevices.first(where: { $0.id == id })?.name ?? "—"
+        session.setIfChanged(\.devices.selectedLoopbackID, id)
+        let loopName = session.devices.loopbackDevices.first(where: { $0.id == id })?.name ?? "—"
+        session.setIfChanged(\.devices.loopbackDeviceName, loopName)
         if session.isPreview { return }
         if session.devices.selectedMonitorID == id {
             applyMonitorDevices(HALMainSignpost.measure("monitors") { HALAudioDevice.monitors(excluding: id) })

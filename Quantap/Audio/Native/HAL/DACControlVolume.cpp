@@ -13,6 +13,17 @@
 namespace quantap {
 namespace control {
 
+constexpr float kUnityGainEpsilon = 1e-4f;
+constexpr uint64_t kSafePCMReleaseSettleNs = 15ull * 1000ull * 1000ull;
+
+void DACControl::releasePCMToUnity(float unity, uint64_t ticket) {
+    if (mGainTarget + kUnityGainEpsilon < unity) {
+        fadeGain(unity, quantap_software_volume_ramp_seconds(), ticket);
+    } else {
+        snapGain(unity, ticket);
+    }
+}
+
 void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int deferUnity) {
     if (quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted != 0) != 0) {
         noteVolumeGain(0.f);
@@ -37,7 +48,7 @@ void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int d
              mAnalogScalar, mLastVolumeReq.rangeLoDb, mLastVolumeReq.rangeHiDb))
             ? 1
             : 0;
-    const int quietHold = hold + 1e-4f < unity ? 1 : 0;
+    const int quietHold = hold + kUnityGainEpsilon < unity ? 1 : 0;
     // USB intended level stays bit-perfect; deadline PCM may lag until FU is at slider.
     noteVolumeGain(unity);
     if (muted != 0) {
@@ -47,11 +58,7 @@ void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int d
         return;
     }
     if (safe != 0 && deferUnity == 0) {
-        if (mGainTarget <= 0.f) {
-            fadeGain(unity, quantap_software_volume_ramp_seconds(), ticket);
-        } else {
-            snapGain(unity, ticket);
-        }
+        releasePCMToUnity(unity, ticket);
         mPCMReleaseAttempts = 0;
         mPCMReleaseDueNs = 0;
         return;
@@ -64,8 +71,10 @@ void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int d
     }
     snapGain(pcm, ticket);
     mPCMReleaseAttempts = 1;
-    mPCMReleaseDueNs =
-        mClock.nowNs() + static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
+    const uint64_t delayNs =
+        safe != 0 ? kSafePCMReleaseSettleNs
+                  : static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
+    mPCMReleaseDueNs = mClock.nowNs() + delayNs;
 }
 
 void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) {
@@ -95,7 +104,8 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
         const float heard =
             quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted) != 0 ? 0.f : req.pcmGain;
         noteVolumeGain(heard);
-        if (muteNow == 0 && heard != 0.f && mDevice != 0 && mAnalogParkedAtUnity == 0) {
+        if (muteNow == 0 && mDevice != 0 && mAnalogParkedAtUnity == 0 &&
+            mEgressAccepting != 0 && mGainTarget > 0.f) {
             // Handoff order prevents full-scale burst if chip is still attenuated.
             startHandoff(req, ticket);
             return;
@@ -194,7 +204,7 @@ void DACControl::servicePCMRelease() {
                          : 0;
     const float unity = quantap_dac_volume_bit_perfect_pcm_gain();
     const float hold = quantap_volume_clamp_unit_gain(mLastVolumeReq.pcmGain);
-    const int quietHold = hold + 1e-4f < unity ? 1 : 0;
+    const int quietHold = hold + kUnityGainEpsilon < unity ? 1 : 0;
     const int louder =
         mVolume.chipLouderThan(mAnalogScalar, mLastVolumeReq.rangeLoDb, mLastVolumeReq.rangeHiDb) ? 1 : 0;
     noteVolumeGain(unity);
@@ -214,11 +224,7 @@ void DACControl::servicePCMRelease() {
         if (mPCMReleaseAttempts == 1 && mLastVolumeReq.clientIsInteger == 0) {
             mEffects |= quantapDACFxRestartClient;
         }
-        if (mGainTarget <= 0.f) {
-            fadeGain(unity, quantap_software_volume_ramp_seconds(), mDoneTicket);
-        } else {
-            snapGain(unity, mDoneTicket);
-        }
+        releasePCMToUnity(unity, mDoneTicket);
         mPCMReleaseAttempts = 0;
         return;
     }

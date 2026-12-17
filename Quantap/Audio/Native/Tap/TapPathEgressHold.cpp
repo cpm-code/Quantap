@@ -82,9 +82,9 @@ extern "C" void quantap_tap_path_disarm_egress_hold(QuantapTapPath* path) {
 
 extern "C" int32_t quantap_tap_path_wait_pack_idle(QuantapTapPath* path, uint64_t timeoutNs) {
     if (path == nullptr) return 0;
-    const uint64_t deadlineNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + timeoutNs;
+    const uint64_t deadlineNs = quantap_now_ns() + timeoutNs;
     while (path->musicInFlight.load(std::memory_order_seq_cst) != 0) {
-        if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadlineNs) return -1;
+        if (quantap_now_ns() >= deadlineNs) return -1;
         sched_yield();
     }
     return 0;
@@ -161,15 +161,12 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
             maxR = std::max(maxR, static_cast<uint32_t>(vmaxvq_s32(accR)) << 16);
         } else if (!plan.planar && channels == 2 && c == 4) {
             const auto* s32 = reinterpret_cast<const int32_t*>(base);
-            const bool shift8 = plan.bits < 32 && !plan.alignedHigh;
+            const int shift = quantap::pcm::lowAlignShift32(plan.bits, plan.alignedHigh);
             int32x4_t accL = vdupq_n_s32(0);
             int32x4_t accR = vdupq_n_s32(0);
             for (; i + 4 <= frames; i += 4) {
                 int32x4x2_t z = vld2q_s32(s32 + i * 2);
-                if (shift8) {
-                    z.val[0] = vshlq_n_s32(z.val[0], 8);
-                    z.val[1] = vshlq_n_s32(z.val[1], 8);
-                }
+                alignLow32StereoToLJ4(z.val[0], z.val[1], shift);
                 accL = vmaxq_s32(accL, vqabsq_s32(z.val[0]));
                 accR = vmaxq_s32(accR, vqabsq_s32(z.val[1]));
             }
@@ -195,16 +192,13 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
         } else if (plan.planar && c == 4) {
             const auto* l32 = reinterpret_cast<const int32_t*>(base);
             const auto* r32 = reinterpret_cast<const int32_t*>(right);
-            const bool shift8 = plan.bits < 32 && !plan.alignedHigh;
+            const int shift = quantap::pcm::lowAlignShift32(plan.bits, plan.alignedHigh);
             int32x4_t accL = vdupq_n_s32(0);
             int32x4_t accR = vdupq_n_s32(0);
             for (; i + 4 <= frames; i += 4) {
                 int32x4_t vl = vld1q_s32(l32 + i);
                 int32x4_t vr = vld1q_s32(r32 + i);
-                if (shift8) {
-                    vl = vshlq_n_s32(vl, 8);
-                    vr = vshlq_n_s32(vr, 8);
-                }
+                alignLow32StereoToLJ4(vl, vr, shift);
                 accL = vmaxq_s32(accL, vqabsq_s32(vl));
                 accR = vmaxq_s32(accR, vqabsq_s32(vr));
             }
@@ -284,6 +278,11 @@ extern "C" void quantap_tap_path_set_grid_hunt(
     QuantapGridHuntWakeFn wake,
     void* wakeCtx) {
     if (path == nullptr) return;
+    QuantapGridHunt* prev = path->gridHunt;
+    if (prev != nullptr && prev != hunt &&
+        path->gridHuntLeaseHeld.exchange(0, std::memory_order_acq_rel) == 1) {
+        quantap_grid_hunt_lease(prev, 0);
+    }
     path->gridHunt = hunt;
     path->cadenceWindowSeq = cadenceWindowSeq;
     path->huntWakeCtx.store(wakeCtx, std::memory_order_relaxed);

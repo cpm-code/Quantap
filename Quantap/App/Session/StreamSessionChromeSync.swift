@@ -125,7 +125,7 @@ extension StreamSession {
             uid: resolvedUID,
             profileKey: resolvedProfile,
             trackIdentity: gridHunt.trackIdentity,
-            defaults: .standard,
+            defaults: AppSettingsStore.defaults,
             trackRateStore: TrackRateStore.shared,
             plan: plan
         )
@@ -237,11 +237,14 @@ extension StreamSession {
         volume.applyOutputVolume()
         analyser.restoreSpectrumMode()
         restoreDSP()
+        resetToneAndABForDefaultsReload()
         // Last-format hunt/remembered is not a rate origin; Source shows File, DB, or Discovered.
         music.musicRateOrigin = .remembered
         http.streamBody = lan.httpStreamBody
         http.wavUnknownLength = lan.httpWAVUnknownLength
         LANAddress.preferredBSDName = nil
+        AppSettingsStore.shared.resetPanelOrder()
+        diagnostics.bitExactLastWAVURL = nil
     }
 }
 
@@ -268,17 +271,10 @@ enum DACProbeNote {
 
 extension StreamSession {
     func tapPackPathLiveForDigBudget() -> Bool {
-        guard TapIORunningWait.isLive(
+        TapIORunningWait.isLive(
             armed: captureModel.tapIOStartArmed,
             tapPresent: captureModel.tapIOStartArmed
-        ) else { return false }
-        if isStreaming || captureModel.tapIOStartArmed { return true }
-        switch gridHuntState {
-        case .idle:
-            return false
-        case .hunting, .held, .handingOff, .playing:
-            return true
-        }
+        )
     }
 
     func applyDigTraceBudget() {
@@ -300,5 +296,14 @@ extension StreamSession {
             packTrace: diagnostics.tapPackTraceEnabled && !demote,
             pcmTrace: diagnostics.tapPCMTraceEnabled && !demote
         )
+    }
+
+    func handleSystemDidWake() {
+        guard !isPreview else { return }
+        analyser.screensAsleep = false
+        devices.scheduleHardwareDeviceRefresh()
+        lan.handleSystemDidWake()
+        analyser.syncMeterPump()
+        analyser.refreshSessionChrome()
     }
 }

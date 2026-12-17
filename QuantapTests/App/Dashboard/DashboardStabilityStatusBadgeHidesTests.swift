@@ -99,6 +99,15 @@ extension DashboardStabilityTests {
         #expect(TapLifecycleStartChrome.mintStatus(TapLifecycleStartChrome.tapMissingPreMint, renderer: "KA3") == TapLifecycleStartChrome.postMintArmIO)
     }
 
+    @Test func waitingForOutputClearsWhenCanStartBecomesTrue() {
+        for waitStatus in ["Waiting for MediaServer or DAC…", "Waiting for an output sink"] {
+            #expect(TapLifecycleStartChrome.mintStatus(waitStatus, canStart: false, renderer: "Local DAC") == nil)
+            let cleared = TapLifecycleStartChrome.mintStatus(waitStatus, canStart: true, renderer: "Local DAC")
+            #expect(cleared == "Monitoring Music — Start streams to Local DAC")
+            #expect(DashboardStatusBadge.label(cleared ?? "") == nil)
+        }
+    }
+
     @Test func macSpeakerCaptionIsBitPerfectOnlyWhenInteger() {
         let speakers = HALHardwareVolumeKind.builtin
         #expect(OutputVolumePathCaption.line(

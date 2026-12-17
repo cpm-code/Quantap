@@ -136,12 +136,15 @@ class SerialOneShotTimer {
             cancel();
             return false;
         }
+        tagSerialQueue(queue);
         dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
         if (source == nullptr) {
             return false;
         }
         auto boxOwned = std::unique_ptr<detail::OneShotBox>(new (std::nothrow) detail::OneShotBox);
         if (boxOwned == nullptr) {
+            dispatch_source_cancel(source);
+            dispatch_resume(source);
             detail::releaseDispatchObject(source);
             return false;
         }

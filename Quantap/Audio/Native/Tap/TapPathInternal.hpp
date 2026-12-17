@@ -1,6 +1,7 @@
 #pragma once
 
 #include "QuantapAtomic.h"
+#include "QuantapNow.h"
 #include "QuantapHeap.hpp"
 #include "RTHandoff.hpp"
 #include "TapPathHandoff.h"
@@ -76,7 +77,6 @@ void releaseSlotHold(TapSlot& slot);
 #include "TapSlidingGrid.h"
 #include "TapGridBins.h"
 #include "SpectrumFFT.h"
-#include "QuantapAtomic.h"
 #include "AudioTimingAcc.hpp"
 
 #include <Accelerate/Accelerate.h>
@@ -86,8 +86,6 @@ void releaseSlotHold(TapSlot& slot);
 
 inline constexpr int kPathFrames = 8192;
 inline constexpr int kProbeScratch = 32768;
-inline constexpr uint64_t kCadenceMilliMask = (1ull << 40) - 1;
-inline constexpr uint64_t kCadenceLostBit = 1ull << 40;
 inline constexpr int kEgressHoldMask = 0xff;
 inline constexpr int kEgressScrubBit = 0x100;
 
@@ -307,7 +305,7 @@ int bufferHasSample(const AudioBufferList* abl, const QuantapTapPathPlan* plan, 
 
 int publishEgressHold(QuantapTapPath* path, int expect, int next);
 
-void resampleNonMusic(QuantapTapPath* path, const QuantapTapPathPlan& plan, const AudioBufferList* abl, int frames, double inRate, uint64_t* convertNs = nullptr, uint64_t* writeNs = nullptr);
+bool resampleNonMusic(QuantapTapPath* path, const QuantapTapPathPlan& plan, const AudioBufferList* abl, int frames, double inRate, uint64_t* convertNs = nullptr, uint64_t* writeNs = nullptr);
 
 float probeMaxMag(const float* p, int stride, int n);
 

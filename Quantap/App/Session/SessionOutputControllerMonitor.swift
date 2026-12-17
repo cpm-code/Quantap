@@ -68,7 +68,9 @@ extension SessionOutputController {
         if session.lan.selectedRenderer == nil, session.lan.outputMode == .localDAC {
             session.lan.selectedRenderer = .localDAC
         }
-        session.devices.refreshAudioDevices()
+        if session.devices.monitorDevices.isEmpty, session.devices.loopbackDevices.isEmpty {
+            session.devices.refreshAudioDevices()
+        }
         session.captureModel.status = "Starting MediaServer and outputs…"
         session.log(.info, "Startup — MediaServer + Local DAC; Music Source installs when Music is running")
         let task = Task { [weak session] in
@@ -132,7 +134,7 @@ extension SessionOutputController {
     }
 
     func armTap(force: Bool = false) {
-        if force {
+        if force, session.devices.monitorDevices.isEmpty, session.devices.loopbackDevices.isEmpty {
             session.devices.refreshAudioDevices()
         }
         if session.isStreaming || session.captureModel.tapIOStartArmed, !force {
@@ -364,8 +366,8 @@ extension SessionOutputController {
             if !session.isPreview {
                 stopUSBChainWatch()
             }
-            if !session.devices.usbChainText.isEmpty { session.devices.usbChainText = "" }
-            if !session.devices.usbChainWarning.isEmpty { session.devices.usbChainWarning = "" }
+            session.setIfChanged(\.devices.usbChainText, "")
+            session.setIfChanged(\.devices.usbChainWarning, "")
             return
         }
         startUSBChainWatch()
@@ -379,10 +381,10 @@ extension SessionOutputController {
             }
             let chain = found != 0 ? rawChain : ""
             let warning = found != 0 ? rawWarn : ""
-            DispatchQueue.main.async {
-                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == deviceID else { return }
-                if session.devices.usbChainText != chain { session.devices.usbChainText = chain }
-                if session.devices.usbChainWarning != warning { session.devices.usbChainWarning = warning }
+            Task { @MainActor [weak self] in
+                guard let self, let session, !session.isPreview, session.devices.selectedMonitorID == deviceID else { return }
+                session.setIfChanged(\.devices.usbChainText, chain)
+                session.setIfChanged(\.devices.usbChainWarning, warning)
             }
         }
     }

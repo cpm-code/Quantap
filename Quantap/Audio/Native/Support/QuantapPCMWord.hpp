@@ -57,10 +57,16 @@ inline int32_t loadLJ(const uint8_t* p) QUANTAP_RT {
     return loadLJ(p, Bytes);
 }
 
+inline constexpr int lowAlignShift32(int bits, int alignedHigh) QUANTAP_RT {
+    if (alignedHigh != 0 || bits >= 32) return 0;
+    return bits <= 16 ? 16 : 8;
+}
+
 inline int32_t loadLJ(const uint8_t* p, int bytes, int bits, int alignedHigh) QUANTAP_RT {
-    if (bytes >= 4 && bits < 32 && alignedHigh == 0) {
+    const int shift = bytes >= 4 ? lowAlignShift32(bits, alignedHigh) : 0;
+    if (shift != 0) {
         const int32_t w = loadNative(p, 4);
-        return static_cast<int32_t>(w << 8) >> 8 << 8;
+        return static_cast<int32_t>(static_cast<uint32_t>(w) << shift);
     }
     const int b = bytes < 2 ? 2 : (bytes > 4 ? 4 : bytes);
     return loadLJ(p, b);
@@ -111,7 +117,7 @@ struct WordGrid {
 inline WordGrid gridFor(int bytes, int bits, int alignedHigh) QUANTAP_RT {
     if (bytes == 2) return {2, 16, 0};
     if (bytes == 3) return {3, 24, 0};
-    if (bits <= 16) return {4, 16, 16};
+    if (bits <= 16) return {4, 16, alignedHigh ? 16 : 0};
     if (bits == 24) return {4, 24, alignedHigh ? 8 : 0};
     return {4, 32, 0};
 }
@@ -122,7 +128,8 @@ inline int32_t loadNativeGrid(const uint8_t* p, int bytes, int bits, int aligned
     const WordGrid grid = gridFor(bytes, bits, alignedHigh);
     const int32_t w = loadNative(p, 4);
     if (grid.shift != 0) return w >> grid.shift;
-    if (grid.bits == 24) return static_cast<int32_t>(w << 8) >> 8;
+    if (grid.bits == 16) return static_cast<int16_t>(w);
+    if (grid.bits == 24) return static_cast<int32_t>(static_cast<uint32_t>(w) << 8) >> 8;
     return w;
 }
 

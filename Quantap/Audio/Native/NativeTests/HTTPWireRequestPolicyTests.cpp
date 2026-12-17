@@ -305,6 +305,29 @@ void testReadVerdictSplitHeadersUTF8AndNulHeader() {
     QUANTAP_NATIVE_EXPECT(quantap_http_header_pairs_find(pairs, "x-missing") == nullptr);
 }
 
+void testRejectNonUTF8InputsWithoutCrashing() {
+    const char* bad = "http://127.0.0.1/\xFF\xFE";
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    int32_t seenError = -1;
+    FetchTestCtx testCtx{sem, &seenError};
+    quantap_http_fetch_get(
+        bad,
+        nullptr,
+        1.0,
+        1024,
+        1,
+        dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
+        fetchTestCallback,
+        &testCtx);
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    dispatch_release(sem);
+    QUANTAP_NATIVE_EXPECT_EQ(seenError, EINVAL);
+
+    char out[64] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url("http://127.0.0.1/", bad, out, sizeof(out)), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header("http://127.0.0.1/", bad, "\xFF"), 0);
+}
+
 } // namespace
 
 int runHTTPWireRequestPolicyTests() {
@@ -317,5 +340,6 @@ int runHTTPWireRequestPolicyTests() {
     testRejectNullURL();
     testRejectInvalidMaxBytes();
     testReadVerdictSplitHeadersUTF8AndNulHeader();
+    testRejectNonUTF8InputsWithoutCrashing();
     return quantap::native_test::failureCount() - start;
 }

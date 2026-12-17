@@ -52,7 +52,10 @@ static void drainLocked(QuantapGridHunt* hunt) {
 
 static void stashOverflow(QuantapGridHunt* hunt, const QuantapGridHunt::HuntCmd& c) {
     if (c.kind >= 9) return;
-    hunt->overflow[c.kind].write(c);
+    {
+        quantap::support::UnfairLockGuard guard(hunt->overflowLock);
+        hunt->overflow[c.kind].write(c);
+    }
     hunt->overflowMask.fetch_or(1u << c.kind, std::memory_order_release);
     hunt->droppedCmds.fetch_add(1, std::memory_order_relaxed);
 }

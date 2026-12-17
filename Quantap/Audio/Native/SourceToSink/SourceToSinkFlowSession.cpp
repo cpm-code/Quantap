@@ -32,57 +32,19 @@ namespace quantap {
 namespace sourcesink {
 
 void armStart(QuantapControl* control, const QuantapControlSessionPayload& payload) {
-    if (payload.op == quantapControlSessionSettings) {
-        Slot* slot = claim(control);
-        if (slot == nullptr) {
-            return;
-        }
-        slot->settings = payload;
-        applyStagedDSPSettings(slot);
-        logSourceToSinkSettings(
-            "arm-settings",
-            slot,
-            payload.multiplier,
-            appliedMultiplier(slot),
-            0,
-            0,
-            0,
-            0,
-            slot->dspKernelStaged);
-        if (control->isVirtual() || control->loop.mode() != quantap::control::ControlLoop::Mode::kThreaded) {
-            return;
-        }
-        if (slot->busy.load(std::memory_order_acquire) != 0) {
-            return;
-        }
-        if (slot->job == Job::kMonitor || slot->job == Job::kStart || slot->job == Job::kStop) {
-            return;
-        }
-        if (slot->hal.tap != 0 && slot->hal.ioArmed != 0) {
-            return;
-        }
-        slot->pendingMonitor = 1;
-        return;
-    }
-    if (payload.op != quantapControlSessionStart) {
+    if (payload.op != quantapControlSessionSettings && payload.op != quantapControlSessionStart) {
         return;
     }
     Slot* slot = claim(control);
     if (slot == nullptr) {
         return;
     }
-    slot->settings = payload;
-    applyStagedDSPSettings(slot);
-    slot->cancel.store(0, std::memory_order_release);
-    slot->pendingKick = 1;
-    if (slot->busy.load(std::memory_order_acquire) != 0) {
-        // Queue the Start; finish() kicks it when the in-flight job settles.
-        return;
+    if (payload.op == quantapControlSessionStart) {
+        slot->cancel.store(0, std::memory_order_release);
+        slot->pendingKick = 1;
+        int expected0 = 0;
+        (void)slot->busy.compare_exchange_strong(expected0, 1, std::memory_order_acq_rel);
     }
-    slot->sub = 0;
-    slot->opSub = 0;
-    slot->opIndex = 0;
-    slot->busy.store(1, std::memory_order_release);
 }
 
 int postStepEntryOrRollBack(Slot* slot, QuantapControl* control) {
@@ -168,7 +130,14 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
         slot->settings = payload;
         applyStagedDSPSettings(slot);
         const int multChanged = prevMult != appliedMultiplier(slot);
-        if (slot->pendingMonitor == 0) {
+        const bool needMonitor =
+            slot->control != nullptr &&
+            !slot->control->isVirtual() &&
+            slot->control->loop.mode() == quantap::control::ControlLoop::Mode::kThreaded &&
+            slot->busy.load(std::memory_order_acquire) == 0 &&
+            slot->job != Job::kMonitor && slot->job != Job::kStart && slot->job != Job::kStop &&
+            (slot->hal.tap == 0 || slot->hal.ioArmed == 0);
+        if (!needMonitor && slot->pendingMonitor == 0) {
             const int mayFeeder = quantap_source_to_sink_may_configure_dsp_feeder(
                 slot->playing, slot->facts.lockedHz);
             const int needs = halDSPNeedsConfigure(slot);
@@ -223,7 +192,9 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
         return;
     }
     slot->settings = payload;
+    applyStagedDSPSettings(slot);
     slot->pendingKick = 0;
+    slot->busy.store(1, std::memory_order_release);
     slot->job = Job::kStart;
     slot->sub = 0;
     slot->opIndex = 0;

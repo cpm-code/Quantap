@@ -189,7 +189,7 @@ final class MeterColumnView: NSView {
 
     override func layout() {
         super.layout()
-        let scale = window?.backingScaleFactor ?? 2
+        let scale = barHost.resolvedBackingScale
         let geometryChanged = bounds.size != lastLayoutBounds
             || scale != lastLayoutScale
             || showsTitle != lastShowsTitle
@@ -219,10 +219,9 @@ final class MeterColumnView: NSView {
             valueL.applyAppearance(scale: scale, appearance: effectiveAppearance)
             valueR.applyAppearance(scale: scale, appearance: effectiveAppearance)
         }
-        let drawableChanged = barHost.syncDrawableSize(scale: scale)
-        if geometryChanged || drawableChanged || barHost.metalLayer.device == nil {
+        let drawableChanged = barHost.syncDrawableAndBindIfNeeded(force: geometryChanged) { bars.bind($0) }
+        if geometryChanged || drawableChanged {
             chrome.needsDisplay = true
-            bars.bind(barHost.metalLayer)
             if paintedLeft >= 0 {
                 presentBars(scale: scale)
             }
@@ -231,18 +230,17 @@ final class MeterColumnView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        let scale = window?.backingScaleFactor ?? 2
+        let scale = barHost.resolvedBackingScale
         valueL.applyAppearance(scale: scale, appearance: effectiveAppearance)
         valueR.applyAppearance(scale: scale, appearance: effectiveAppearance)
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        let scale = window?.backingScaleFactor ?? 2
+        let scale = barHost.resolvedBackingScale
         valueL.applyAppearance(scale: scale, appearance: effectiveAppearance)
         valueR.applyAppearance(scale: scale, appearance: effectiveAppearance)
-        barHost.syncDrawableSize(scale: scale)
-        bars.bind(barHost.metalLayer)
+        barHost.syncDrawableAndBindIfNeeded(force: true) { bars.bind($0) }
         if paintedLeft >= 0 {
             presentBars(scale: scale)
         }
@@ -278,6 +276,8 @@ final class MeterColumnView: NSView {
 
     func detachBars() {
         bars.detach()
+        lastLayoutBounds = .zero
+        lastLayoutScale = 0
     }
 
     private func track(_ frame: CGRect) -> VUMeterGPUMesh.Track {

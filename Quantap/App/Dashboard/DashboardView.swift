@@ -50,7 +50,9 @@ struct DashboardView: View {
         .quantapChromeRoot()
         .frame(minWidth: 800, minHeight: 600)
         .onAppear {
-            session.output.startMonitoring()
+            if !session.bringUpStarted {
+                session.output.startMonitoring()
+            }
         }
         .unknownDACUSBWarning(session: session)
     }

@@ -136,7 +136,11 @@ extension DSPToneSetupView {
             ],
             message: "AutoEq ParametricEQ.txt or FixedBandEQ.txt, GraphicEQ.txt, REW filter text, .req, or Quantap JSON."
         ) { url in
-            applyImportedTone(try? String(contentsOf: url, encoding: .utf8))
+            session.teardownBag.replaceDetachedTask(
+                forKey: "importTone",
+                work: { try? String(contentsOf: url, encoding: .utf8) },
+                onComplete: { text in applyImportedTone(text) }
+            )
         }
     }
 
@@ -145,7 +149,18 @@ extension DSPToneSetupView {
             allowedContentTypes: [.wav, .aiff, UTType(filenameExtension: "flac") ?? .audio],
             message: "Impulse response WAV, AIFF, or FLAC. Replaces the Live Curve (exclusive with PEQ / OPRA / GraphicEQ)."
         ) { url in
-            handleToneImportResult(session.applyImportedIR(at: url), defaultBand: 0)
+            session.teardownBag.replaceDetachedTask(
+                forKey: "importIR",
+                work: { DSPConvolutionImport.importFile(at: url) },
+                onCancelled: { imported in
+                    if case .success(let result) = imported {
+                        session.releaseConvolutionIfOrphaned(id: result.meta.id)
+                    }
+                },
+                onComplete: { imported in
+                    handleToneImportResult(session.applyImportedIRResult(imported), defaultBand: 0)
+                }
+            )
         }
     }
 
@@ -162,18 +177,31 @@ extension DSPToneSetupView {
             name: "ParametricEQ.txt",
             allowedContentTypes: [.plainText, .json]
         ) { url in
-            do {
-                if url.pathExtension.lowercased() == "json" {
-                    guard let data = DSPToneUserConfig.encodeCurve(session.dsp.dspTone) else {
-                        throw CocoaError(.fileWriteUnknown)
+            let curve = session.dsp.dspTone
+            let apo = session.exportToneAPO()
+            let isJSON = url.pathExtension.lowercased() == "json"
+            Task { @MainActor in
+                let wrote = await Task.detached(priority: .userInitiated) {
+                    if isJSON {
+                        guard let data = DSPToneUserConfig.encodeCurve(curve) else { return false }
+                        do {
+                            try data.write(to: url, options: .atomic)
+                            return true
+                        } catch {
+                            return false
+                        }
                     }
-                    try data.write(to: url, options: .atomic)
-                } else {
-                    try session.exportToneAPO().write(to: url, atomically: true, encoding: .utf8)
+                    do {
+                        try apo.write(to: url, atomically: true, encoding: .utf8)
+                        return true
+                    } catch {
+                        return false
+                    }
+                }.value
+                if !wrote {
+                    exportFailMessage = DSPToneSetupCopy.exportWriteFailed(fileName: url.lastPathComponent)
+                    exportFailed = true
                 }
-            } catch {
-                exportFailMessage = DSPToneSetupCopy.exportWriteFailed(fileName: url.lastPathComponent)
-                exportFailed = true
             }
         }
     }
