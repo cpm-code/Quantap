@@ -69,35 +69,7 @@ void pushSeed(QuantapHuntIdentityPlan* plan, int hasNextSeed, double nextSeed, i
     }
 }
 
-void pushKeep(const QuantapHuntIdentityKeepInput* in, QuantapHuntIdentityPlan* plan) {
-    plan->identityTrusted = quantap_music_trust_after_notify_bind();
-    plan->flushPending = in->flushPending;
-    if (in->hardLeaveCommitted != 0) {
-        pushOp(plan, quantapHuntIdentityOpClearPending);
-        pushOp(plan, quantapHuntIdentityOpAssignIdentity);
-        pushOp(plan, quantapHuntIdentityOpAssignSeedIdentity);
-        pushOp(plan, quantapHuntIdentityOpClearGapless);
-        pushOp(plan, quantapHuntIdentityOpWipe);
-        pushOp(plan, quantapHuntIdentityOpLogAdoptAfterHardLeave);
-        return;
-    }
-
-    int hasFile = 0;
-    double fileHz = 0.0;
-    if (in->hasTrack != 0) {
-        hasFile = quantap_music_file_seed_hz(
-            in->kind,
-            in->hasSampleRate,
-            in->sampleRate,
-            in->hasBitRate,
-            in->bitRate,
-            in->hasProbedDepth,
-            in->probedDepth,
-            in->hasProbedRate,
-            in->probedRate,
-            &fileHz);
-    }
-
+QuantapTrackRateSoftKeepPlan computeSoftKeepPlan(const QuantapHuntIdentityKeepInput* in) {
     const int owns = quantap_grid_session_owns_lock_rate(in->sessionPhase);
     int cadenceAlive = 0;
     if (in->hasLockedHz != 0) {
@@ -118,6 +90,31 @@ void pushKeep(const QuantapHuntIdentityKeepInput* in, QuantapHuntIdentityPlan* p
     softIn.albumUnchanged = in->albumUnchanged;
     QuantapTrackRateSoftKeepPlan soft{};
     quantap_track_rate_soft_keep_plan(&softIn, &soft);
+    return soft;
+}
+
+void pushKeep(const QuantapHuntIdentityKeepInput* in, QuantapHuntIdentityPlan* plan) {
+    plan->identityTrusted = quantap_music_trust_after_notify_bind();
+    plan->flushPending = in->flushPending;
+    if (in->hardLeaveCommitted != 0) {
+        pushOp(plan, quantapHuntIdentityOpClearPending);
+        pushOp(plan, quantapHuntIdentityOpAssignIdentity);
+        pushOp(plan, quantapHuntIdentityOpAssignSeedIdentity);
+        pushOp(plan, quantapHuntIdentityOpClearGapless);
+        pushOp(plan, quantapHuntIdentityOpWipe);
+        pushOp(plan, quantapHuntIdentityOpLogAdoptAfterHardLeave);
+        return;
+    }
+
+    int hasFile = 0;
+    double fileHz = 0.0;
+    if (in->hasTrack != 0) {
+        hasFile = quantap_music_file_seed_hz(
+            in->kind, in->hasSampleRate, in->sampleRate, in->hasBitRate, in->bitRate,
+            in->hasProbedDepth, in->probedDepth, in->hasProbedRate, in->probedRate, &fileHz);
+    }
+
+    const QuantapTrackRateSoftKeepPlan soft = computeSoftKeepPlan(in);
     plan->softCrossTrackKeep = soft.softCrossTrackKeep;
     plan->gaplessPreFence = soft.softCrossTrackKeep;
     plan->gaplessAlbumKeep = soft.gaplessAlbumKeep;
@@ -128,15 +125,8 @@ void pushKeep(const QuantapHuntIdentityKeepInput* in, QuantapHuntIdentityPlan* p
     pushOp(plan, quantapHuntIdentityOpClearPending);
     pushOp(plan, quantapHuntIdentityOpAssignIdentity);
     rememberOrDrop(
-        plan,
-        in->flushPending,
-        in->historyEnabled,
-        hasFile,
-        bitPerfectStore,
-        in->hasPending,
-        in->pendingHz,
-        quantapHuntIdentityOpLogKeepFlush,
-        1);
+        plan, in->flushPending, in->historyEnabled, hasFile, bitPerfectStore,
+        in->hasPending, in->pendingHz, quantapHuntIdentityOpLogKeepFlush, 1);
     pushOp(plan, quantapHuntIdentityOpAssignSeedIdentity);
     if (in->hasLockedHz != 0) {
         double stash = 0.0;
@@ -151,17 +141,8 @@ void pushKeep(const QuantapHuntIdentityKeepInput* in, QuantapHuntIdentityPlan* p
     int outMode = 0;
     int effects[quantapGridSessionMaxEffects] = {};
     (void)quantap_grid_session_transition(
-        in->sessionPhase,
-        quantapGridSessionEventTrackKeep,
-        quantapGridPlayingModeProven,
-        1,
-        0,
-        0,
-        1,
-        1,
-        &outPhase,
-        &outMode,
-        effects);
+        in->sessionPhase, quantapGridSessionEventTrackKeep, quantapGridPlayingModeProven,
+        1, 0, 0, 1, 1, &outPhase, &outMode, effects);
     plan->setPhase = 1;
     plan->phaseCode = outPhase;
     pushOp(plan, quantapHuntIdentityOpTrackKeep);
@@ -226,6 +207,77 @@ QuantapHuntIdentityKeepInput keepFromCommit(const QuantapHuntIdentityCommitInput
     return keep;
 }
 
+void resolveCommitSeeds(
+    const QuantapHuntIdentityCommitInput* input,
+    int owns,
+    int* outHasFile,
+    double* outFileHz,
+    int* outHasNextSeed,
+    double* outNextSeed) {
+    int hasFile = 0;
+    double fileHz = 0.0;
+    if (input->hasTrack != 0) {
+        hasFile = quantap_music_file_seed_hz(
+            input->kind,
+            input->hasSampleRate,
+            input->sampleRate,
+            input->hasBitRate,
+            input->bitRate,
+            input->hasProbedDepth,
+            input->probedDepth,
+            input->hasProbedRate,
+            input->probedRate,
+            &fileHz);
+    }
+    double normalized = 0.0;
+    double content = 0.0;
+    int hasContent = 0;
+    if (quantap_music_normalize_rate(input->hasProbedRate, input->probedRate, &normalized) != 0) {
+        hasContent = quantap_music_file_play_seed_hz(1, normalized, &content);
+    }
+    double nextSeed = 0.0;
+    const int hasNextSeed = quantap_music_notify_seed_hz(
+        input->hasStored,
+        input->storedHz,
+        hasFile,
+        fileHz,
+        owns,
+        hasContent,
+        content,
+        &nextSeed);
+    *outHasFile = hasFile;
+    *outFileHz = fileHz;
+    *outHasNextSeed = hasNextSeed;
+    *outNextSeed = nextSeed;
+}
+
+void decideCommitNotify(
+    const QuantapHuntIdentityCommitInput* input,
+    int hasLocked,
+    int hasCandidate,
+    int gridClean,
+    int hasNextSeed,
+    double nextSeed,
+    QuantapTrackRateNotifyDecision* outDecision) {
+    QuantapTrackRateNotifyInput notify{};
+    notify.hasNextIdentity = 1;
+    notify.hasPreviousIdentity = input->hasPreviousIdentity;
+    notify.identitiesEqual = input->identitiesEqual;
+    notify.sessionPhase = input->sessionPhase;
+    notify.gridClean = gridClean;
+    notify.hasPendingLockHz = input->hasPendingLockHz;
+    notify.pendingLockHz = input->pendingLockHz;
+    notify.hasPendingAge = input->hasPendingAge;
+    notify.pendingAgeSeconds = input->pendingAgeSeconds;
+    notify.hasLockedHz = hasLocked;
+    notify.lockedHz = input->lockedHz;
+    notify.hasNextSeedHz = hasNextSeed;
+    notify.nextSeedHz = nextSeed;
+    notify.hasCandidateHz = hasCandidate;
+    notify.candidateHz = input->candidateHz;
+    quantap_track_rate_notify_decide(&notify, outDecision);
+}
+
 } // namespace
 
 extern "C" {
@@ -263,55 +315,12 @@ void quantap_hunt_identity_commit(
 
     int hasFile = 0;
     double fileHz = 0.0;
-    if (input->hasTrack != 0) {
-        hasFile = quantap_music_file_seed_hz(
-            input->kind,
-            input->hasSampleRate,
-            input->sampleRate,
-            input->hasBitRate,
-            input->bitRate,
-            input->hasProbedDepth,
-            input->probedDepth,
-            input->hasProbedRate,
-            input->probedRate,
-            &fileHz);
-    }
-
-    double normalized = 0.0;
-    double content = 0.0;
-    int hasContent = 0;
-    if (quantap_music_normalize_rate(input->hasProbedRate, input->probedRate, &normalized) != 0) {
-        hasContent = quantap_music_file_play_seed_hz(1, normalized, &content);
-    }
+    int hasNextSeed = 0;
     double nextSeed = 0.0;
-    const int hasNextSeed = quantap_music_notify_seed_hz(
-        input->hasStored,
-        input->storedHz,
-        hasFile,
-        fileHz,
-        owns,
-        hasContent,
-        content,
-        &nextSeed);
+    resolveCommitSeeds(input, owns, &hasFile, &fileHz, &hasNextSeed, &nextSeed);
 
-    QuantapTrackRateNotifyInput notify{};
-    notify.hasNextIdentity = 1;
-    notify.hasPreviousIdentity = input->hasPreviousIdentity;
-    notify.identitiesEqual = input->identitiesEqual;
-    notify.sessionPhase = input->sessionPhase;
-    notify.gridClean = gridClean;
-    notify.hasPendingLockHz = input->hasPendingLockHz;
-    notify.pendingLockHz = input->pendingLockHz;
-    notify.hasPendingAge = input->hasPendingAge;
-    notify.pendingAgeSeconds = input->pendingAgeSeconds;
-    notify.hasLockedHz = hasLocked;
-    notify.lockedHz = input->lockedHz;
-    notify.hasNextSeedHz = hasNextSeed;
-    notify.nextSeedHz = nextSeed;
-    notify.hasCandidateHz = hasCandidate;
-    notify.candidateHz = input->candidateHz;
     QuantapTrackRateNotifyDecision decision{};
-    quantap_track_rate_notify_decide(&notify, &decision);
+    decideCommitNotify(input, hasLocked, hasCandidate, gridClean, hasNextSeed, nextSeed, &decision);
     out->action = decision.action;
     out->flushPending = decision.flushPendingToNew;
 

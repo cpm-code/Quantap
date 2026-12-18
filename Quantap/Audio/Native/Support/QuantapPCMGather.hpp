@@ -54,6 +54,25 @@ inline float32x4_t loadStrided4(const float* src, int stride) {
     return v;
 }
 
+/// Interleaves non-overlapping planar L/R float buffers into stereo `dest` without null/overlap checks.
+inline void interleavePlanarStereo(
+    const float* left,
+    const float* right,
+    int frames,
+    float* dest) {
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        float32x4x2_t pair;
+        pair.val[0] = vld1q_f32(left + i);
+        pair.val[1] = vld1q_f32(right + i);
+        vst2q_f32(dest + i * 2, pair);
+    }
+    for (; i < frames; ++i) {
+        dest[i * 2] = left[i];
+        dest[i * 2 + 1] = right[i];
+    }
+}
+
 /// Interleaved L/R dest from two strided float sources. Same floats as a
 /// one-frame loop. Falls back to one frame at a time when dest overlaps a source.
 inline void gatherStridedStereo(
@@ -82,12 +101,8 @@ inline void gatherStridedStereo(
             return;
         }
         if (leftStride == 1 && rightStride == 1) {
-            for (; i + 4 <= frames; i += 4) {
-                float32x4x2_t pair;
-                pair.val[0] = vld1q_f32(left + i);
-                pair.val[1] = vld1q_f32(right + i);
-                vst2q_f32(dest + i * 2, pair);
-            }
+            interleavePlanarStereo(left, right, frames, dest);
+            return;
         } else {
             for (; i + 4 <= frames; i += 4) {
                 float32x4x2_t pair;

@@ -290,11 +290,7 @@ struct BufferList3 {
     AudioBuffer mBuffers[3];
 };
 
-uint32_t bitsOf(float x) {
-    uint32_t u = 0;
-    std::memcpy(&u, &x, 4);
-    return u;
-}
+using quantap::native_test::bitsOf;
 
 void store24(uint8_t* p, int32_t native) {
     const uint32_t u = (uint32_t)native;

@@ -16,6 +16,31 @@ extension StreamSession {
         _ = TrackRateStore.shared.warmOpen()
         lan.wireDiscovery(session: self)
         lan.mergeRenderers([])
+        wireStartupCallbacksAndRenderer()
+        lan.ssdp.start()
+        volume.restoreStartupSettings()
+        volume.refreshHardwareVolumeSupport()
+        volume.applyOutputVolume()
+        discoverStartupDevices()
+        restoreStartupPreferences()
+        analyser.restoreSpectrumMode()
+        restoreDSP()
+        postControlSession(op: Int32(quantapControlSessionSettings))
+        QuantapLogAmount.apply(diagnostics.logAmount)
+        QuantapLogComponent.apply(diagnostics.logComponents)
+        applyDigTraceBudget()
+        if dsp.isUpsamplingEnabled, let fmt = analyser.musicFormatForDSPHop() {
+            computeAndApplyDSPMultiplier(for: fmt, reconfigure: false)
+        }
+        music.watchMusicLifecycle()
+        _ = makeSessionExecutionPlayBindings()
+        log(.info, "Quantap ready")
+        music.refreshMusicPlaybackSettings(force: true)
+        output.startMonitoring()
+        devices.startHardwareDeviceWatcher()
+    }
+
+    private func wireStartupCallbacksAndRenderer() {
         TapProbeLog.shared.onRaceSummary = { [weak self] _, uiLine in
             Task { @MainActor in
                 guard LiveScroll.allowsLayout, let self else { return }
@@ -55,16 +80,15 @@ extension StreamSession {
         } catch {
             log(.error, "Local renderer failed to listen: \(error.localizedDescription)")
         }
-        lan.ssdp.start()
-        volume.restoreStartupSettings()
-        volume.refreshHardwareVolumeSupport()
-        volume.applyOutputVolume()
         coordinator.setOnPlaybackChange { [weak self] playing in
             Task { @MainActor in
                 guard let session = self, session.isMusicSource else { return }
                 session.analyser.applyMusicPlaybackChange(playing: playing)
             }
         }
+    }
+
+    private func discoverStartupDevices() {
         let allDevices = HALMainSignpost.measure("allDevices") { HALAudioDevice.all() }
         devices.applyLoopbackDevices(HALMainSignpost.measure("loopbacks") { HALAudioDevice.loopbacks(from: allDevices) })
         let excluding: AudioObjectID? = devices.selectedLoopbackID == 0 ? nil : devices.selectedLoopbackID
@@ -74,6 +98,9 @@ extension StreamSession {
         }
         devices.refreshCaptureSources()
         music.watchedMusicPID = (devices.captureSources.first(where: \.isMusic) ?? .music).resolvedPID() ?? 0
+    }
+
+    private func restoreStartupPreferences() {
         let defaults = AppSettingsStore.defaults
         defaults.restore(&dsp.always24BitPipe, forKey: StreamSession.always24BitPipeKey)
         defaults.restore(&dsp.always32BitPipe, forKey: StreamSession.always32BitPipeKey)
@@ -111,21 +138,6 @@ extension StreamSession {
         if let stored = AppSettingsStore.defaults.array(forKey: StreamSession.collapsedHopCardsKey) as? [String] {
             hopCards.collapsedHopCards = HopCardSlot.decode(stored)
         }
-        analyser.restoreSpectrumMode()
-        restoreDSP()
-        postControlSession(op: Int32(quantapControlSessionSettings))
-        QuantapLogAmount.apply(diagnostics.logAmount)
-        QuantapLogComponent.apply(diagnostics.logComponents)
-        applyDigTraceBudget()
-        if dsp.isUpsamplingEnabled, let fmt = analyser.musicFormatForDSPHop() {
-            computeAndApplyDSPMultiplier(for: fmt, reconfigure: false)
-        }
-        music.watchMusicLifecycle()
-        _ = makeSessionExecutionPlayBindings()
-        log(.info, "Quantap ready")
-        music.refreshMusicPlaybackSettings(force: true)
-        output.startMonitoring()
-        devices.startHardwareDeviceWatcher()
     }
 
     nonisolated static func isMusicBundle(_ id: String?) -> Bool {

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <source_location>
 #include <type_traits>
 #include <utility>
@@ -40,6 +41,24 @@ inline long long testPrintScalar(T value) {
     } else {
         return static_cast<long long>(value);
     }
+}
+
+inline uint32_t bitsOf(float x) {
+    uint32_t u = 0;
+    std::memcpy(&u, &x, sizeof(u));
+    return u;
+}
+
+inline double toneAmplitude(const float* pcm, int frames, double hz, double rate) {
+    double re = 0;
+    double im = 0;
+    for (int i = 0; i < frames; ++i) {
+        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / (frames - 1));
+        const double ph = 2 * M_PI * hz * i / rate;
+        re += w * pcm[static_cast<size_t>(i) * 2] * std::cos(ph);
+        im -= w * pcm[static_cast<size_t>(i) * 2] * std::sin(ph);
+    }
+    return std::sqrt(re * re + im * im);
 }
 
 // a + w*(b-a) with contraction off, so a test expected value is not an FMA.

@@ -32,14 +32,7 @@ extension StreamSession {
     }
 
     func clearDSPAB() {
-        dspAB.abArmed = false
-        dspAB.abMode = .ab
-        dspAB.abListen = .a
-        dspAB.abx.reset()
-        dspAB.dspABInterpSlot = .live
-        dspAB.dspABPEQSlot = .live
-        dspAB.abCompareCrossfeedCode = -1
-        dspAB.abCompareGainDb = 0.0
+        dspAB.resetABState()
         applyDSPABSlots()
     }
 
@@ -182,15 +175,8 @@ extension StreamSession {
     func applyDSPABSlots(restageCompareTone: Bool = true) {
         volume.unitVolumeCurveToken &+= 1
         guard dsp.isUpsamplingEnabled else {
-            dspAB.abArmed = false
-            dspAB.abMode = .ab
-            dspAB.abListen = .a
-            dspAB.abx.reset()
+            dspAB.resetABState()
             parkDSPABHearing()
-            dspAB.dspABInterpSlot = .live
-            dspAB.dspABPEQSlot = .live
-            dspAB.abCompareCrossfeedCode = -1
-            dspAB.abCompareGainDb = 0.0
             stageSourceToSinkCompareTone()
             stageSourceToSinkHearingTone()
             return

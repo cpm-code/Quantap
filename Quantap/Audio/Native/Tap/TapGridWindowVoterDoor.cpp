@@ -1,4 +1,5 @@
 #include "TapGridWindowVoterDoor.h"
+#include "TapPackRatePolicy.hpp"
 #include "TapDepthDoor.h"
 #include "TapHuntGridDoor.h"
 #include "MixHALDoor.h"
@@ -120,29 +121,25 @@ extern "C" {
 double quantap_tap_pack_cadence_tol(void) { return kPCMCadenceTolerance; }
 
 double quantap_tap_pack_input_rate(double mix, double tapASBD, int ioStartArmed) {
-    const double minR = quantap_pcm_min_rate();
-    if (ioStartArmed != 0 && mix >= minR) return mix;
-    if (mix >= minR && tapASBD >= minR && quantap_hal_rate_matches(mix, tapASBD) == 0) {
-        return tapASBD;
-    }
-    if (mix >= minR) return mix;
-    if (tapASBD >= minR) return tapASBD;
-    return 0.0;
+    return quantap::tap_pack::inputRate(
+        mix,
+        tapASBD,
+        ioStartArmed,
+        quantap_pcm_min_rate(),
+        quantap_hal_rate_matches(mix, tapASBD) != 0);
 }
 
 int quantap_tap_pack_cadence_allows(double measuredHz, double packHz, int lost) {
-    const double minR = quantap_pcm_min_rate();
-    if (!(packHz >= minR)) return 0;
-    if (lost != 0) return 0;
-    if (!std::isfinite(measuredHz) || measuredHz <= 0.0) return 1;
-    return std::fabs(measuredHz - packHz) <= packHz * kPCMCadenceTolerance ? 1 : 0;
+    return quantap::tap_pack::cadenceAllows(
+               measuredHz, packHz, lost, quantap_pcm_min_rate(), kPCMCadenceTolerance)
+               ? 1
+               : 0;
 }
 
 int quantap_tap_pack_may_gapless_keep(double packHz, double trustedHz, int lost) {
     (void)lost; // A cadence-lost blip at a same-rate keep must still pack.
-    const double minR = quantap_pcm_min_rate();
-    if (!(trustedHz >= minR) || !(packHz >= minR)) return 0;
-    return quantap_hal_rate_matches(packHz, trustedHz);
+    return quantap::tap_pack::mayGaplessKeep(
+        packHz, trustedHz, quantap_pcm_min_rate(), quantap_hal_rate_matches(packHz, trustedHz) != 0);
 }
 
 int quantap_tap_cadence_window_matches_wanted(double measuredHz, double wantHz, int lost) {

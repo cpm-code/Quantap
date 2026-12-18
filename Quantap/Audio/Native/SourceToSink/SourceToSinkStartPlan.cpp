@@ -17,7 +17,10 @@
 #include "DSPBlock.h"
 #include "TrackRateNotify.h"
 #include "QuantapNow.h"
+#include <atomic>
 #include <cmath>
+#include <dispatch/dispatch.h>
+#include <mutex>
 #include <time.h>
 
 namespace quantap {
@@ -139,6 +142,13 @@ Yield waitTap(Slot* slot) {
     switch (slot->opSub) {
     case 0:
         slot->tapAttempts = 0;
+        if (slot->parkSkip != 0) {
+            halRefresh(slot);
+            if (slot->facts.cadenceMatches != 0) {
+                slot->opSub = 2;
+                break;
+            }
+        }
         slot->opSub = 1;
         if (armTimer(slot, kSettleNs) == 0) {
             break;
@@ -178,6 +188,87 @@ Yield waitTap(Slot* slot) {
     return Yield::kContinue;
 }
 
+static Yield runMusicVolumeForceOp(Slot* slot) {
+#if QUANTAP_TEST_HOOKS
+    if (testIsNativeRunner() != 0) {
+        return Yield::kOpDone;
+    }
+#endif
+    if (slot->control != nullptr && slot->control->isVirtual() != 0) {
+        return Yield::kOpDone;
+    }
+    const int tapInstalled = slot->hal.tap != 0 ? 1 : 0;
+    const int ioArmed = slot->hal.ioArmed != 0 ? 1 : 0;
+    const int pidLive = slot->hal.pid > 0 ? 1 : 0;
+    const int loopback = halMixDumpIsLoopback(slot);
+    const int onMix = halDefaultOnMixDump(slot);
+    if (quantap_music_volume_force_route_safe(tapInstalled, ioArmed, pidLive, loopback, onMix) == 0) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentMusic,
+            "music volume force skipped — route not isolated tap=%d armed=%d pid=%d loopback=%d defaultOnMix=%d",
+            tapInstalled,
+            ioArmed,
+            pidLive,
+            loopback,
+            onMix);
+        return Yield::kOpDone;
+    }
+    const int access = quantap_music_automation_access(1);
+    if (access != quantapMusicAutomationGranted) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentMusic,
+            "music volume force skipped — automation=%d",
+            access);
+        return Yield::kOpDone;
+    }
+    static std::atomic<int> inFlight{0};
+    if (inFlight.exchange(1, std::memory_order_acq_rel) == 0) {
+        struct VolumeForceJob {
+            Slot* slot;
+            int32_t access;
+            std::atomic<int>* inFlight;
+        };
+        static dispatch_queue_t volumeForceQueue =
+            dispatch_queue_create("com.quantap.music-volume-force", DISPATCH_QUEUE_SERIAL);
+        auto* job = new VolumeForceJob{slot, access, &inFlight};
+        dispatch_async_f(volumeForceQueue, job, [](void* raw) {
+            auto* item = static_cast<VolumeForceJob*>(raw);
+            Slot* s = item->slot;
+            const int32_t acc = item->access;
+            std::atomic<int>* flag = item->inFlight;
+            delete item;
+            int32_t outcome = quantapMusicVolumeOutcomeScriptFailed;
+            int32_t volume = -1;
+            int32_t didWrite = 0;
+            int32_t beforeVol = -1;
+            int32_t wasMuted = -1;
+            quantap_music_automation_force_volume(acc, 100, &outcome, &volume, &didWrite, &beforeVol, &wasMuted);
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentMusic,
+                "music volume force outcome=%d vol=%d didWrite=%d before=%d wasMuted=%d",
+                (int)outcome, (int)volume, (int)didWrite, (int)beforeVol, (int)wasMuted);
+            if (outcome == quantapMusicVolumeOutcomeAlreadyMax || outcome == quantapMusicVolumeOutcomeSetConfirmed) {
+                QuantapControl* ctrl = nullptr;
+                {
+                    std::lock_guard<std::mutex> lock(gTapPathMu);
+                    if (s->occupied && s->control != nullptr) {
+                        s->musicControlsSeq.fetch_add(1, std::memory_order_relaxed);
+                        ctrl = s->control;
+                    }
+                }
+                if (ctrl != nullptr) {
+                    quantap_control_nudge_main(ctrl);
+                }
+            }
+            flag->store(0, std::memory_order_release);
+        });
+    }
+    return Yield::kOpDone;
+}
+
 Yield runOp(Slot* slot) {
     switch (slot->plan.ops[slot->opIndex]) {
     case quantapStartIngestOpInstallTap:
@@ -202,62 +293,8 @@ Yield runOp(Slot* slot) {
         }
         halPrepare(slot);
         return Yield::kOpDone;
-    case quantapStartIngestOpMusicVolumeForce: {
-#if QUANTAP_TEST_HOOKS
-        if (testIsNativeRunner() != 0) {
-            return Yield::kOpDone;
-        }
-#endif
-        if (slot->control != nullptr && slot->control->isVirtual() != 0) {
-            return Yield::kOpDone;
-        }
-        const int tapInstalled = slot->hal.tap != 0 ? 1 : 0;
-        const int ioArmed = slot->hal.ioArmed != 0 ? 1 : 0;
-        const int pidLive = slot->hal.pid > 0 ? 1 : 0;
-        const int loopback = halMixDumpIsLoopback(slot);
-        const int onMix = halDefaultOnMixDump(slot);
-        if (quantap_music_volume_force_route_safe(tapInstalled, ioArmed, pidLive, loopback, onMix) == 0) {
-            quantap_rt_log_notef_at(
-                quantapLogAmountGeneral,
-                quantapLogComponentMusic,
-                "music volume force skipped — route not isolated tap=%d armed=%d pid=%d loopback=%d defaultOnMix=%d",
-                tapInstalled,
-                ioArmed,
-                pidLive,
-                loopback,
-                onMix);
-            return Yield::kOpDone;
-        }
-        const int access = quantap_music_automation_access(1);
-        if (access != quantapMusicAutomationGranted) {
-            quantap_rt_log_notef_at(
-                quantapLogAmountGeneral,
-                quantapLogComponentMusic,
-                "music volume force skipped — automation=%d",
-                access);
-            return Yield::kOpDone;
-        }
-        int32_t outcome = quantapMusicVolumeOutcomeScriptFailed;
-        int32_t volume = -1;
-        int32_t didWrite = 0;
-        int32_t beforeVol = -1;
-        int32_t wasMuted = -1;
-        quantap_music_automation_force_volume(access, 100, &outcome, &volume, &didWrite, &beforeVol, &wasMuted);
-        quantap_rt_log_notef_at(
-            quantapLogAmountGeneral,
-            quantapLogComponentMusic,
-            "music volume force outcome=%d vol=%d didWrite=%d before=%d wasMuted=%d",
-            (int)outcome,
-            (int)volume,
-            (int)didWrite,
-            (int)beforeVol,
-            (int)wasMuted);
-        if (outcome == quantapMusicVolumeOutcomeAlreadyMax || outcome == quantapMusicVolumeOutcomeSetConfirmed) {
-            slot->musicControlsSeq += 1;
-            quantap_control_nudge_main(slot->control);
-        }
-        return Yield::kOpDone;
-    }
+    case quantapStartIngestOpMusicVolumeForce:
+        return runMusicVolumeForceOp(slot);
     case quantapStartIngestOpParkHunt:
         halPark(slot);
         return Yield::kOpDone;

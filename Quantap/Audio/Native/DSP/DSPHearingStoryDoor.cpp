@@ -136,6 +136,128 @@ void paintCompare(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* 
     dspHearingAddCrossfeedChip(out, f.crossfeedCode);
 }
 
+void paintExtras(
+    const QuantapDSPHearingFacts& live,
+    QuantapDSPHearingStoryPaint* out,
+    int L,
+    int phase,
+    int conv,
+    int protoLive,
+    int passLive,
+    int splitLive) {
+    char extras[1024] = {0};
+    auto addEx = [&](const char* s) {
+        if (s == nullptr || s[0] == '\0') {
+            return;
+        }
+        if (extras[0] != '\0') {
+            std::strncat(extras, " ", sizeof(extras) - std::strlen(extras) - 1);
+        }
+        std::strncat(extras, s, sizeof(extras) - std::strlen(extras) - 1);
+    };
+    if (protoLive != 0) {
+        if (const DSPHearingCodeText* row = paintFindByCode(std::span{kPrototypeExtra}, int32_t(live.prototype))) {
+            addEx(row->text);
+        }
+    }
+    if (passLive != 0) {
+        if (live.allowImaging != 0) {
+            addEx("Images: a little of the first copy of the spectrum is let through so the filter can be less steep.");
+        } else if (live.passband != 0) {
+            char line[192];
+            (void)formatInto(line, "Cutoff is {} of Music’s top frequency — a bit less ring, a little less air.", dspHearingPassPicker(live.passband));
+            addEx(line);
+        }
+    }
+    if (splitLive != 0 && live.hybridSplit == 1) {
+        addEx("Split is HPSS: tones vs hits, not a 5 kHz crossover.");
+    }
+    if (quantap_dsp_clamp_solo_delta(live.soloDelta, phase, conv, L) != 0) {
+        addEx("Hear-ring-only is on: you are hearing the ring difference, not the music.");
+    }
+    if (live.toneABBypass != 0) {
+        addEx("A/B Curve Off — PEQ stays on, curve not in the path. Press P for the curve.");
+    } else if (live.toneShaping != 0) {
+        char trim[16];
+        dspHearingTrimCaption(trim, sizeof(trim), live.trimDb);
+        char line[160];
+        (void)formatInto(line, "Room / Headphones PEQ on (trim {}).", trim);
+        addEx(line);
+    }
+    char last[256];
+    (void)formatInto(last, "True-peak limit {} after the interpolator, then {:d}-bit Handoff, with a quiet hiss pushed above hearing when the rate is higher than Music.", dspHearingLimitPicker(live.limitCeilingDb), live.outputBits);
+    addEx(last);
+    paintCopy(out->extraBuf, sizeof(out->extraBuf), extras);
+}
+
+void paintChipsAndFillCaption(
+    const QuantapDSPHearingFacts& live,
+    QuantapDSPHearingStoryPaint* out,
+    int filling,
+    const char* delay,
+    const char* fillWait,
+    const char* taps) {
+    dspHearingAddChip(out, live.outputRateLabel);
+    if (filling != 0) {
+        dspHearingAddChip(out, "Filling");
+    } else if (live.delaySeconds < 0.015) {
+        dspHearingAddChip(out, "With Music");
+    } else {
+        char wait[48];
+        (void)formatInto(wait, "Wait {}", delay);
+        dspHearingAddChip(out, wait);
+    }
+    dspHearingAddChip(out, taps);
+    if (live.toneABBypass != 0) {
+        dspHearingAddChip(out, "A/B Curve Off");
+    } else if (live.toneShaping != 0) {
+        dspHearingAddChip(out, "PEQ");
+    }
+    dspHearingAddCrossfeedChip(out, live.crossfeedCode);
+    char limitChip[48];
+    (void)formatInto(limitChip, "Limit {}", dspHearingLimitPicker(live.limitCeilingDb));
+    dspHearingAddChip(out, limitChip);
+
+    if (filling != 0) {
+        (void)formatInto(out->fillCaptionBuf, "Filling until you hear Music — {} left.", fillWait);
+    } else if (live.delaySeconds < 0.015) {
+        paintCopy(out->fillCaptionBuf, sizeof(out->fillCaptionBuf), "Filled. Timing stays with Music.");
+    } else {
+        (void)formatInto(out->fillCaptionBuf, "Filled. Marker is when you hear Music (wait {}).", delay);
+    }
+}
+
+void paintPipelineFilterLabel(
+    const QuantapDSPHearingFacts& live,
+    QuantapDSPHearingStoryPaint* out,
+    const char* taps,
+    int half,
+    int bandwidth,
+    int phase,
+    int protoLive,
+    int passLive) {
+    char filter[128];
+    paintCopy(filter, sizeof(filter), taps);
+    auto addPart = [&](const char* p) {
+        std::strncat(filter, " · ", sizeof(filter) - std::strlen(filter) - 1);
+        std::strncat(filter, p, sizeof(filter) - std::strlen(filter) - 1);
+    };
+    if (half != 0) {
+        addPart("octaves");
+    } else if (bandwidth != 0) {
+        addPart("hits tight");
+    } else {
+        addPart(dspHearingShort(phase));
+    }
+    if (protoLive != 0 && live.prototype != 0) {
+        addPart(dspHearingProtoShort(live.prototype));
+    }
+    if (passLive != 0 && live.passband != 0) {
+        addPart(dspHearingPassShort(live.passband));
+    }
+    paintCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), filter);
+}
+
 void paintMake(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out, int enabled) {
     QuantapDSPHearingFacts live = f;
     live.enabled = enabled;
@@ -205,99 +327,9 @@ void paintMake(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out
         paintPhaseStory(out, phase, rateBit, delay);
     }
 
-    char extras[1024] = {0};
-    auto addEx = [&](const char* s) {
-        if (s == nullptr || s[0] == '\0') {
-            return;
-        }
-        if (extras[0] != '\0') {
-            std::strncat(extras, " ", sizeof(extras) - std::strlen(extras) - 1);
-        }
-        std::strncat(extras, s, sizeof(extras) - std::strlen(extras) - 1);
-    };
-    if (protoLive != 0) {
-        if (const DSPHearingCodeText* row = paintFindByCode(std::span{kPrototypeExtra}, int32_t(live.prototype))) {
-            addEx(row->text);
-        }
-    }
-    if (passLive != 0) {
-        if (live.allowImaging != 0) {
-            addEx("Images: a little of the first copy of the spectrum is let through so the filter can be less steep.");
-        } else if (live.passband != 0) {
-            char line[192];
-            (void)formatInto(line, "Cutoff is {} of Music’s top frequency — a bit less ring, a little less air.", dspHearingPassPicker(live.passband));
-            addEx(line);
-        }
-    }
-    if (splitLive != 0 && live.hybridSplit == 1) {
-        addEx("Split is HPSS: tones vs hits, not a 5 kHz crossover.");
-    }
-    if (quantap_dsp_clamp_solo_delta(live.soloDelta, phase, conv, L) != 0) {
-        addEx("Hear-ring-only is on: you are hearing the ring difference, not the music.");
-    }
-    if (live.toneABBypass != 0) {
-        addEx("A/B Curve Off — PEQ stays on, curve not in the path. Press P for the curve.");
-    } else if (live.toneShaping != 0) {
-        char trim[16];
-        dspHearingTrimCaption(trim, sizeof(trim), live.trimDb);
-        char line[160];
-        (void)formatInto(line, "Room / Headphones PEQ on (trim {}).", trim);
-        addEx(line);
-    }
-    char last[256];
-    (void)formatInto(last, "True-peak limit {} after the interpolator, then {:d}-bit Handoff, with a quiet hiss pushed above hearing when the rate is higher than Music.", dspHearingLimitPicker(live.limitCeilingDb), live.outputBits);
-    addEx(last);
-    paintCopy(out->extraBuf, sizeof(out->extraBuf), extras);
-
-    dspHearingAddChip(out, live.outputRateLabel);
-    if (filling != 0) {
-        dspHearingAddChip(out, "Filling");
-    } else if (live.delaySeconds < 0.015) {
-        dspHearingAddChip(out, "With Music");
-    } else {
-        char wait[48];
-        (void)formatInto(wait, "Wait {}", delay);
-        dspHearingAddChip(out, wait);
-    }
-    dspHearingAddChip(out, taps);
-    if (live.toneABBypass != 0) {
-        dspHearingAddChip(out, "A/B Curve Off");
-    } else if (live.toneShaping != 0) {
-        dspHearingAddChip(out, "PEQ");
-    }
-    dspHearingAddCrossfeedChip(out, live.crossfeedCode);
-    char limitChip[48];
-    (void)formatInto(limitChip, "Limit {}", dspHearingLimitPicker(live.limitCeilingDb));
-    dspHearingAddChip(out, limitChip);
-
-    if (filling != 0) {
-        (void)formatInto(out->fillCaptionBuf, "Filling until you hear Music — {} left.", fillWait);
-    } else if (live.delaySeconds < 0.015) {
-        paintCopy(out->fillCaptionBuf, sizeof(out->fillCaptionBuf), "Filled. Timing stays with Music.");
-    } else {
-        (void)formatInto(out->fillCaptionBuf, "Filled. Marker is when you hear Music (wait {}).", delay);
-    }
-
-    char filter[128];
-    paintCopy(filter, sizeof(filter), taps);
-    auto addPart = [&](const char* p) {
-        std::strncat(filter, " · ", sizeof(filter) - std::strlen(filter) - 1);
-        std::strncat(filter, p, sizeof(filter) - std::strlen(filter) - 1);
-    };
-    if (half != 0) {
-        addPart("octaves");
-    } else if (bandwidth != 0) {
-        addPart("hits tight");
-    } else {
-        addPart(dspHearingShort(phase));
-    }
-    if (protoLive != 0 && live.prototype != 0) {
-        addPart(dspHearingProtoShort(live.prototype));
-    }
-    if (passLive != 0 && live.passband != 0) {
-        addPart(dspHearingPassShort(live.passband));
-    }
-    paintCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), filter);
+    paintExtras(live, out, L, phase, conv, protoLive, passLive, splitLive);
+    paintChipsAndFillCaption(live, out, filling, delay, fillWait, taps);
+    paintPipelineFilterLabel(live, out, taps, half, bandwidth, phase, protoLive, passLive);
 }
 
 } // namespace

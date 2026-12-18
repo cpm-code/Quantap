@@ -154,6 +154,130 @@ void MixClockPlan::publishSnapshot() {
     mPublished.write(snap);
 }
 
+void MixClockPlan::configureTapBufferForHop(double mix, double want) {
+    const double hopRate = quantap_mix_hal_hop_buffer_rate(mix, want);
+    if (mLastRoute.tapDevice != 0 && quantap_tap_io_buffer_may_set(mLastRoute.tapIOStartArmed) != 0) {
+        const uint32_t frames = quantap_tap_hal_buffer_frames(hopRate);
+        uint32_t cur = 0;
+        mIOBufferStatus = mHAL.bufferFrameSize(mLastRoute.tapDevice, &cur);
+        if (quantap_tap_io_keep_buffer(cur, frames) == 0) {
+            mIOBufferStatus = mHAL.setBufferFrameSize(mLastRoute.tapDevice, frames);
+        }
+        mIOBufferFrames = frames;
+    }
+}
+
+bool MixClockPlan::collectAndApplyMixTargets(
+    const QuantapControlMixClockRequestPayload& req,
+    double want,
+    double minRate,
+    double mix,
+    int maySet,
+    int already,
+    Result& out,
+    int& didSet) {
+    double loopProbe = 0;
+    if (mLastRoute.loopback != 0) {
+        mHAL.nominalRate(mLastRoute.loopback, &loopProbe);
+    }
+    if ((loopProbe >= minRate && quantap_hal_rate_matches(loopProbe, want) != 0) ||
+        mLastRoute.outputIsWireless != 0) {
+        return true;
+    }
+    if (mLastRoute.loopback == 0) {
+        const uint32_t pick = pickMixDeviceWhenNoLoopback(mLastRoute, want);
+        uint32_t currentDefault = 0;
+        mHAL.defaultDevice(kDefaultOutputSelector, &currentDefault);
+        if (pick != 0 && pick != currentDefault) {
+            out.mix = static_cast<double>(pick);
+            if (mSystemOutput != nullptr && mRouteRetry == 0) {
+                mRouteRetry = 1;
+                mSystemOutput->setRouteFacts(mLastRoute);
+                mSystemOutput->route(pick);
+                uint32_t routed = 0;
+                // Bind only if System Default moved; otherwise return NeedsRoute without setting Nominal.
+                if (mHAL.defaultDevice(kDefaultOutputSelector, &routed) == 0 && routed == pick) {
+                    mLastRoute.loopback = pick;
+                    mRoute.write(mLastRoute);
+                }
+                out = run(req);
+                mRouteRetry = 0;
+                return false;
+            }
+            out.mStatus = quantapMixClockStatusNeedsRoute;
+            emitMixClockLog(maySet, 0, want, mix, policyAuthorityCode(req.authority), already);
+            publishSnapshot();
+            return false;
+        }
+    }
+    uint32_t targets[3]{};
+    int targetCount = 0;
+    auto pushTarget = [&](uint32_t id) {
+        if (id == 0 || targetCount >= 3) return;
+        for (int i = 0; i < targetCount; ++i) {
+            if (targets[i] == id) return;
+        }
+        QuantapMixClockDeviceFacts facts{};
+        for (int32_t i = 0; i < mLastRoute.deviceCount && i < quantapMixClockMaxDevices; ++i) {
+            if (mLastRoute.devices[i].id == id) {
+                facts = mLastRoute.devices[i];
+                break;
+            }
+        }
+        if (facts.id != 0 && !deviceSupportsRate(facts, want)) return;
+        targets[targetCount++] = id;
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock, "mix-clock push-target dev=%u hz=%.0f", static_cast<unsigned>(id), want);
+    };
+    pushTarget(mLastRoute.loopback);
+    pushTarget(mLastRoute.outputDevice);
+    if (quantap_packed_mix_hal_writes_local_dac(
+            mLastRoute.loopback != 0 ? 1 : 0, mLastRoute.musicSharesLocalDAC) != 0) {
+        pushTarget(mLastRoute.localDAC);
+    }
+    noteLoopbackHz(quantap_sanitized_rate(want, minRate));
+    for (int i = 0; i < targetCount; ++i) {
+        if (req.huntEpoch != 0 && !huntEpochMatches(req.huntEpoch)) {
+            out.mStatus = quantapMixClockStatusAborted;
+            return false;
+        }
+        const int32_t st = mHAL.setNominalRate(targets[i], want);
+        if (st != 0) {
+            char name[64];
+            (void)formatInto(name, "device {}", targets[i]);
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
+                                    "Could not set %s to %d Hz (OSStatus %d)",
+                                    name,
+                                    static_cast<int>(std::llround(want)),
+                                    st);
+        }
+        didSet = 1;
+    }
+    return true;
+}
+
+void MixClockPlan::logMixClockDidSet(double want) {
+    mMixSetHostNs = mClock.nowNs();
+    clearHopStamps();
+    mHopStamps[0] = quantap_mix_hop_target_word(want);
+    recordVisit(want);
+    const char* musicIO = mSourceAtMixSet.hasMusicIO == 0
+                              ? "?"
+                              : (mSourceAtMixSet.musicRunningOutput != 0 ? "1" : "0");
+    const int physHz = mSourceAtMixSet.physHz > 0 ? static_cast<int>(std::llround(mSourceAtMixSet.physHz)) : 0;
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
+                            "tap-src mix-set musicIO=%s stream0=%u phys=%d/%d",
+                            musicIO,
+                            mSourceAtMixSet.stream0,
+                            physHz,
+                            mSourceAtMixSet.physBits);
+    if (mLedger.mHasLastVisit != 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
+                                "mix-hop n=%d first=%d home=?",
+                                mLedger.mLastVisit.index,
+                                mLedger.mLastVisit.firstVisit);
+    }
+}
+
 MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayload& req) {
     Result out{};
     const double minRate = quantap_pcm_min_rate();
@@ -179,10 +303,7 @@ MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayloa
         std::memset(&mLastRoute, 0, sizeof(mLastRoute));
     }
     const int mayRefresh = quantap_write_mix_clock_may_refresh_nominal(
-        req.path,
-        req.path >= 0 ? 1 : 0,
-        mLastRoute.tapIOStartArmed,
-        maySet);
+        req.path, req.path >= 0 ? 1 : 0, mLastRoute.tapIOStartArmed, maySet);
     double mix = mLoopbackHz.load(std::memory_order_relaxed);
     if (mayRefresh != 0 && mLastRoute.loopback != 0) {
         double probed = 0;
@@ -202,124 +323,22 @@ MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayloa
             mHAL.tapSourceSnapshot(mLastRoute.loopback, mLastRoute, &source);
         }
         mSourceAtMixSet = source;
-        // A hunt-driven request may clear leftover native. A non-hunt hop
-        // (epoch 0) must not stamp or clear hunt-native from phys/ASBD.
+        // A hunt-driven request may clear leftover native; a non-hunt hop must not.
         if (req.huntEpoch != 0) {
             setTapNativeHz(0, 0);
         }
-        const double hopRate = quantap_mix_hal_hop_buffer_rate(mix, want);
-        if (mLastRoute.tapDevice != 0 && quantap_tap_io_buffer_may_set(mLastRoute.tapIOStartArmed) != 0) {
-            const uint32_t frames = quantap_tap_hal_buffer_frames(hopRate);
-            uint32_t cur = 0;
-            mIOBufferStatus = mHAL.bufferFrameSize(mLastRoute.tapDevice, &cur);
-            if (quantap_tap_io_keep_buffer(cur, frames) == 0) {
-                mIOBufferStatus = mHAL.setBufferFrameSize(mLastRoute.tapDevice, frames);
-            }
-            mIOBufferFrames = frames;
-        }
+        configureTapBufferForHop(mix, want);
         if (req.huntEpoch != 0 && !huntEpochMatches(req.huntEpoch)) {
             out.mStatus = quantapMixClockStatusAborted;
             return out;
         }
-        double loopProbe = 0;
-        if (mLastRoute.loopback != 0) {
-            mHAL.nominalRate(mLastRoute.loopback, &loopProbe);
-        }
-        uint32_t targets[3]{};
-        int targetCount = 0;
-        if ((loopProbe < minRate || quantap_hal_rate_matches(loopProbe, want) == 0) &&
-            mLastRoute.outputIsWireless == 0) {
-            if (mLastRoute.loopback == 0) {
-                const uint32_t pick = pickMixDeviceWhenNoLoopback(mLastRoute, want);
-                uint32_t currentDefault = 0;
-                mHAL.defaultDevice(kDefaultOutputSelector, &currentDefault);
-                if (pick != 0 && pick != currentDefault) {
-                    out.mix = static_cast<double>(pick);
-                    if (mSystemOutput != nullptr && mRouteRetry == 0) {
-                        mRouteRetry = 1;
-                        mSystemOutput->setRouteFacts(mLastRoute);
-                        mSystemOutput->route(pick);
-                        uint32_t routed = 0;
-                        // Bind only if System Default moved; otherwise return NeedsRoute without setting Nominal.
-                        if (mHAL.defaultDevice(kDefaultOutputSelector, &routed) == 0 && routed == pick) {
-                            mLastRoute.loopback = pick;
-                            mRoute.write(mLastRoute);
-                        }
-                        out = run(req);
-                        mRouteRetry = 0;
-                        return out;
-                    }
-                    out.mStatus = quantapMixClockStatusNeedsRoute;
-                    emitMixClockLog(maySet, 0, want, mix, policyAuthorityCode(req.authority), already);
-                    publishSnapshot();
-                    return out;
-                }
-            }
-            auto pushTarget = [&](uint32_t id) {
-                if (id == 0 || targetCount >= 3) return;
-                for (int i = 0; i < targetCount; ++i) {
-                    if (targets[i] == id) return;
-                }
-                QuantapMixClockDeviceFacts facts{};
-                for (int32_t i = 0; i < mLastRoute.deviceCount && i < quantapMixClockMaxDevices; ++i) {
-                    if (mLastRoute.devices[i].id == id) {
-                        facts = mLastRoute.devices[i];
-                        break;
-                    }
-                }
-                if (facts.id != 0 && !deviceSupportsRate(facts, want)) return;
-                targets[targetCount++] = id;
-                quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock, "mix-clock push-target dev=%u hz=%.0f", static_cast<unsigned>(id), want);
-            };
-            pushTarget(mLastRoute.loopback);
-            pushTarget(mLastRoute.outputDevice);
-            if (quantap_packed_mix_hal_writes_local_dac(
-                    mLastRoute.loopback != 0 ? 1 : 0, mLastRoute.musicSharesLocalDAC) != 0) {
-                pushTarget(mLastRoute.localDAC);
-            }
-            noteLoopbackHz(quantap_sanitized_rate(want, minRate));
-            for (int i = 0; i < targetCount; ++i) {
-                if (req.huntEpoch != 0 && !huntEpochMatches(req.huntEpoch)) {
-                    out.mStatus = quantapMixClockStatusAborted;
-                    return out;
-                }
-                const int32_t st = mHAL.setNominalRate(targets[i], want);
-                if (st != 0) {
-                    char name[64];
-                    (void)formatInto(name, "device {}", targets[i]);
-                    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
-                                            "Could not set %s to %d Hz (OSStatus %d)",
-                                            name,
-                                            static_cast<int>(std::llround(want)),
-                                            st);
-                }
-                didSet = 1;
-            }
+        if (!collectAndApplyMixTargets(req, want, minRate, mix, maySet, already, out, didSet)) {
+            return out;
         }
     }
     emitMixClockLog(maySet, didSet, want, mix, policyAuthorityCode(req.authority), already);
     if (didSet != 0) {
-        mMixSetHostNs = mClock.nowNs();
-        clearHopStamps();
-        mHopStamps[0] = quantap_mix_hop_target_word(want);
-        recordVisit(want);
-        const char* musicIO = mSourceAtMixSet.hasMusicIO == 0
-                                  ? "?"
-                                  : (mSourceAtMixSet.musicRunningOutput != 0 ? "1" : "0");
-        const int physHz = mSourceAtMixSet.physHz > 0 ? static_cast<int>(std::llround(mSourceAtMixSet.physHz))
-                                                      : 0;
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
-                                "tap-src mix-set musicIO=%s stream0=%u phys=%d/%d",
-                                musicIO,
-                                mSourceAtMixSet.stream0,
-                                physHz,
-                                mSourceAtMixSet.physBits);
-        if (mLedger.mHasLastVisit != 0) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMixClock,
-                                    "mix-hop n=%d first=%d home=?",
-                                    mLedger.mLastVisit.index,
-                                    mLedger.mLastVisit.firstVisit);
-        }
+        logMixClockDidSet(want);
     }
     out.mix = mix;
     out.mDidSet = didSet;

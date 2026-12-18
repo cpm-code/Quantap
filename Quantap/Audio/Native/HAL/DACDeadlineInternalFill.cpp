@@ -123,6 +123,68 @@ Peaks fillInteger(
         abl, packed, frames, gotFrames, pipeBPS, 2, containerBytes, bits, alignedHigh, gain, gainEnd, dither);
 }
 
+namespace {
+
+void fillIntegerInterleavedRT(
+    AudioBufferList* abl,
+    const uint8_t* packed,
+    int n,
+    int got,
+    int pipeBPS,
+    int inCh,
+    int containerBytes,
+    int bits,
+    int alignedHigh,
+    const Grid& grid,
+    double base,
+    double from,
+    double to,
+    int rampFrames,
+    bool unity,
+    Dither& dither,
+    int32_t& peakL,
+    int32_t& peakR) QUANTAP_RT {
+    auto* interleaved = (uint8_t*)abl->mBuffers[0].mData;
+    const int ch = std::max((int)abl->mBuffers[0].mNumberChannels, 1);
+    silenceBuffersFrom(abl, 1);
+    const int stride = containerBytes * ch;
+    if (inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits) && ch == 2) {
+        const int bytes = got * pipeBPS * 2;
+        if (interleaved != packed) memcpy(interleaved, packed, (size_t)bytes);
+        scanPackedPeaks(packed, got, pipeBPS, 2, peakL, peakR);
+    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe16(pipeBPS, containerBytes, bits, alignedHigh)) {
+        tryUnityWidenPipe16Interleaved(
+            packed, interleaved, got, containerBytes, containerBytes == 3 ? 8 : 16, peakL, peakR);
+    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe24(pipeBPS, containerBytes, bits)) {
+        tryUnityWidenPipe24Interleaved(
+            packed, interleaved, got, bits != 24 || alignedHigh, peakL, peakR);
+    } else if (inCh == 2 && ch == 2 && !unity && fill_soft_vol::trySoftVolumeInterleaved(packed, interleaved, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
+    } else {
+        for (int i = 0; i < got; i++) {
+            const uint8_t* f = packed + (size_t)i * (size_t)(inCh * pipeBPS);
+            const int32_t l = sampleWord(f, 0, 0, pipeBPS);
+            const int32_t r = inCh > 1 ? sampleWord(f, 0, 1, pipeBPS) : l;
+            peakL = std::max(peakL, magnitude(l));
+            peakR = std::max(peakR, magnitude(r));
+            const double scale = base * gainAt(from, to, rampFrames, i);
+            uint8_t* frame = interleaved + i * stride;
+            auto put = [&](int32_t sample, uint8_t* dst, int channel) {
+                if (unity) {
+                    writeUnity(sample, dst, containerBytes, bits, alignedHigh, pipeBPS);
+                } else {
+                    writeWordBytes(softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel)), dst, containerBytes);
+                }
+            };
+            put(l, frame, 0);
+            if (ch >= 2) put(r, frame + containerBytes, 1);
+            if (ch > 2) memset(frame + 2 * containerBytes, 0, (size_t)(ch - 2) * (size_t)containerBytes);
+        }
+    }
+    if (got < n) memset(interleaved + got * stride, 0, (size_t)(n - got) * (size_t)stride);
+}
+
+} // namespace
+
 Peaks fillInteger(
     AudioBufferList* abl,
     const uint8_t* packed,
@@ -144,119 +206,41 @@ Peaks fillInteger(
     if (n <= 0) return {0, 0};
     const auto [from, to] = fillGainSpan(gain, gainEnd);
     const int rampFrames = (got < n && from > 0.0 && to <= 0.0) ? std::max(got, 1) : n;
-    bool silent = from <= 0 && to <= 0;
-    bool unity = from == to && std::fabs(from - 1.0) < 0.0000001;
+    if (from <= 0 && to <= 0) {
+        return fillMutePeaks(abl, n, packed, got, pipeBPS, inCh);
+    }
+    const bool unity = from == to && std::fabs(from - 1.0) < 0.0000001;
     int32_t peakL = 0, peakR = 0;
     auto note = [&](int frame) {
         const uint8_t* f = packed + (size_t)frame * (size_t)(inCh * pipeBPS);
-        int32_t l = sampleWord(f, 0, 0, pipeBPS);
-        int32_t r = inCh > 1 ? sampleWord(f, 0, 1, pipeBPS) : l;
+        const int32_t l = sampleWord(f, 0, 0, pipeBPS);
+        const int32_t r = inCh > 1 ? sampleWord(f, 0, 1, pipeBPS) : l;
         peakL = std::max(peakL, magnitude(l));
         peakR = std::max(peakR, magnitude(r));
         return std::pair<int32_t, int32_t>(l, r);
     };
-    if (silent) {
-        return fillMutePeaks(abl, n, packed, got, pipeBPS, inCh);
-    }
-    bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
-    Grid grid = gridOf(containerBytes, bits, alignedHigh);
-    double base = softwareVolumeScale(1.0, pipeBPS, grid.bits);
+    const bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
+    const Grid grid = gridOf(containerBytes, bits, alignedHigh);
+    const double base = softwareVolumeScale(1.0, pipeBPS, grid.bits);
     auto place = [&](int32_t sample, uint8_t* dest, int index, double scale, int channel) {
         uint8_t* p = dest + index * containerBytes;
         if (unity) {
             writeUnity(sample, p, containerBytes, bits, alignedHigh, pipeBPS);
         } else {
-            int32_t word = softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel));
+            const int32_t word = softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel));
             writeWordBytes(word, p, containerBytes);
         }
     };
     if (planar && abl->mBuffers[0].mData && abl->mBuffers[1].mData) {
         auto* left = (uint8_t*)abl->mBuffers[0].mData;
         auto* right = (uint8_t*)abl->mBuffers[1].mData;
-        bool byteCopy = inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits);
-        if (byteCopy) {
+        if (inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits)) {
             if (pipeBPS == 2) {
-                const auto* src = reinterpret_cast<const int16_t*>(packed);
-                auto* L = reinterpret_cast<int16_t*>(left);
-                auto* R = reinterpret_cast<int16_t*>(right);
-                int i = 0;
-                int32x4_t maxL = vdupq_n_s32(0);
-                int32x4_t maxR = vdupq_n_s32(0);
-                for (; i + 8 <= got; i += 8) {
-                    int16x8x2_t z = vld2q_s16(src + i * 2);
-                    vst1q_s16(L + i, z.val[0]);
-                    vst1q_s16(R + i, z.val[1]);
-                    int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[0])));
-                    int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
-                    int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
-                    int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-                    maxL = vmaxq_s32(maxL, vmaxq_s32(a0, a1));
-                    maxR = vmaxq_s32(maxR, vmaxq_s32(b0, b1));
-                }
-                if (i > 0) {
-                    peakL = std::max(peakL, vmaxvq_s32(maxL));
-                    peakR = std::max(peakR, vmaxvq_s32(maxR));
-                }
-                for (; i < got; i++) {
-                    int16_t lv = src[i * 2];
-                    int16_t rv = src[i * 2 + 1];
-                    L[i] = lv;
-                    R[i] = rv;
-                    peakL = std::max(peakL, magnitude((int32_t)lv));
-                    peakR = std::max(peakR, magnitude((int32_t)rv));
-                }
+                deinterleavePlanarInt16RT(packed, left, right, got, peakL, peakR);
             } else if (pipeBPS == 4) {
-                const auto* src = reinterpret_cast<const int32_t*>(packed);
-                auto* L = reinterpret_cast<int32_t*>(left);
-                auto* R = reinterpret_cast<int32_t*>(right);
-                int i = 0;
-                int32x4_t maxL = vdupq_n_s32(0);
-                int32x4_t maxR = vdupq_n_s32(0);
-                for (; i + 4 <= got; i += 4) {
-                    int32x4x2_t z = vld2q_s32(src + i * 2);
-                    vst1q_s32(L + i, z.val[0]);
-                    vst1q_s32(R + i, z.val[1]);
-                    maxL = vmaxq_s32(maxL, vqabsq_s32(z.val[0]));
-                    maxR = vmaxq_s32(maxR, vqabsq_s32(z.val[1]));
-                }
-                if (i > 0) {
-                    peakL = std::max(peakL, vmaxvq_s32(maxL));
-                    peakR = std::max(peakR, vmaxvq_s32(maxR));
-                }
-                for (; i < got; i++) {
-                    int32_t lv = src[i * 2];
-                    int32_t rv = src[i * 2 + 1];
-                    L[i] = lv;
-                    R[i] = rv;
-                    peakL = std::max(peakL, magnitude(lv));
-                    peakR = std::max(peakR, magnitude(rv));
-                }
+                deinterleavePlanarInt32RT(packed, left, right, got, peakL, peakR);
             } else {
-                int32x4_t accL = vdupq_n_s32(0);
-                int32x4_t accR = vdupq_n_s32(0);
-                int i = 0;
-                for (; i + 4 <= got; i += 4) {
-                    const QuantapStereoInt24x4 z = loadStereoInt24x4(packed + i * 6);
-                    storePlanarInt24x4(left + i * 3, z.left);
-                    storePlanarInt24x4(right + i * 3, z.right);
-                    accL = vmaxq_s32(accL, vqabsq_s32(z.left));
-                    accR = vmaxq_s32(accR, vqabsq_s32(z.right));
-                }
-                peakL = std::max(peakL, vmaxvq_s32(accL));
-                peakR = std::max(peakR, vmaxvq_s32(accR));
-                for (; i < got; i++) {
-                    const uint8_t* s = packed + i * 6;
-                    uint8_t* ld = left + i * 3;
-                    uint8_t* rd = right + i * 3;
-                    ld[0] = s[0];
-                    ld[1] = s[1];
-                    ld[2] = s[2];
-                    rd[0] = s[3];
-                    rd[1] = s[4];
-                    rd[2] = s[5];
-                    peakL = std::max(peakL, magnitude(sampleWord(s, 0, 0, 3)));
-                    peakR = std::max(peakR, magnitude(sampleWord(s, 0, 1, 3)));
-                }
+                deinterleavePlanarInt24RT(packed, left, right, got, peakL, peakR);
             }
         } else if (inCh == 2 && unity && fill_unity_widen::canUnityWidenPipe16(pipeBPS, containerBytes, bits, alignedHigh)) {
             tryUnityWidenPipe16Planar(
@@ -267,8 +251,8 @@ Peaks fillInteger(
         } else if (inCh == 2 && !unity && fill_soft_vol::trySoftVolumePlanar(packed, left, right, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
         } else {
             for (int i = 0; i < got; i++) {
-                auto lr = note(i);
-                double scale = base * gainAt(from, to, rampFrames, i);
+                const auto lr = note(i);
+                const double scale = base * gainAt(from, to, rampFrames, i);
                 place(lr.first, left, i, scale, 0);
                 place(lr.second, right, i, scale, 1);
             }
@@ -281,33 +265,9 @@ Peaks fillInteger(
         return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
     }
     if (!abl || abl->mNumberBuffers < 1 || !abl->mBuffers[0].mData) return {0, 0};
-    auto* interleaved = (uint8_t*)abl->mBuffers[0].mData;
-    int ch = std::max((int)abl->mBuffers[0].mNumberChannels, 1);
-    silenceBuffersFrom(abl, 1);
-    int stride = containerBytes * ch;
-    if (inCh == 2 && unity && unityByteCopy(pipeBPS, containerBytes, bits) && ch == 2) {
-        int bytes = got * pipeBPS * 2;
-        // Ring was read straight into this buffer when placed in-device; avoid overlapping memcpy.
-        if (interleaved != packed) memcpy(interleaved, packed, (size_t)bytes);
-        scanPackedPeaks(packed, got, pipeBPS, 2, peakL, peakR);
-    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe16(pipeBPS, containerBytes, bits, alignedHigh)) {
-        tryUnityWidenPipe16Interleaved(
-            packed, interleaved, got, containerBytes, containerBytes == 3 ? 8 : 16, peakL, peakR);
-    } else if (inCh == 2 && ch == 2 && unity && fill_unity_widen::canUnityWidenPipe24(pipeBPS, containerBytes, bits)) {
-        tryUnityWidenPipe24Interleaved(
-            packed, interleaved, got, bits != 24 || alignedHigh, peakL, peakR);
-    } else if (inCh == 2 && ch == 2 && !unity && fill_soft_vol::trySoftVolumeInterleaved(packed, interleaved, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
-    } else {
-        for (int i = 0; i < got; i++) {
-            auto lr = note(i);
-            double scale = base * gainAt(from, to, rampFrames, i);
-            uint8_t* frame = interleaved + i * stride;
-            place(lr.first, frame, 0, scale, 0);
-            if (ch >= 2) place(lr.second, frame + containerBytes, 0, scale, 1);
-            if (ch > 2) memset(frame + 2 * containerBytes, 0, (size_t)(ch - 2) * (size_t)containerBytes);
-        }
-    }
-    if (got < n) memset(interleaved + got * stride, 0, (size_t)(n - got) * (size_t)stride);
+    fillIntegerInterleavedRT(
+        abl, packed, n, got, pipeBPS, inCh, containerBytes, bits, alignedHigh,
+        grid, base, from, to, rampFrames, unity, dither, peakL, peakR);
     return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
 }
 
@@ -325,40 +285,274 @@ bool spliceFormatOf(const Transport& t, quantap::pcm::SpliceFormat& f) QUANTAP_R
     return true;
 }
 
+struct DACRenderNote {
+    QuantapDACDeadline* deadline;
+    UInt32 inFrames;
+    uint64_t t0;
+    ~DACRenderNote() QUANTAP_RT {
+        quantap_signpost_dac_end();
+        const uint64_t t1 = quantap_now_ns();
+        const Transport& tr = deadline->transport;
+        uint64_t stages[kTStCount] = {};
+        stages[kTStDACRender] = t1 >= t0 ? t1 - t0 : 0;
+        const uint64_t period = quantap_timing_period_ns((int)inFrames, tr.sampleRate);
+        int64_t avail = 0;
+        int sampledQ = 0;
+        const QuantapDACStatus& st = deadline->status.writerView();
+        if (deadline->callbacks > 0 && st.availFrames >= 0) {
+            avail = st.availFrames;
+            sampledQ = 1;
+        }
+        quantap_timing_note(
+            &deadline->timingDAC,
+            t1,
+            period,
+            (int)inFrames,
+            stages,
+            avail,
+            sampledQ,
+            stages[kTStDACRender]);
+    }
+};
+
+struct ClaimGuard {
+    LockFreePCMRingBuffer* ring = nullptr;
+    LockFreePCMRingBuffer::ReadSpans spans{};
+    ~ClaimGuard() QUANTAP_RT { release(); }
+    void release() QUANTAP_RT {
+        if (ring != nullptr && spans.total > 0) {
+            ring->finishRead(spans);
+            spans.total = 0;
+        }
+    }
+};
+
+int selectPlaceDirect(
+    const Transport& t,
+    const AudioBufferList* abl,
+    float gainStart,
+    float gainEnd) QUANTAP_RT {
+    const int devBuffers = abl != nullptr ? (int)abl->mNumberBuffers : 0;
+    const int devChannels =
+        abl != nullptr && abl->mNumberBuffers > 0 ? (int)abl->mBuffers[0].mNumberChannels : 0;
+    const int pipeBPS = std::max(t.bytesPerFrame, 1) / std::max(t.channels, 1);
+    if (quantap_unity_copies_packed_bytes(pipeBPS, t.containerBytes, t.bits) == 0) {
+        return 0;
+    }
+    return quantap_dac_ring_places_in_device(
+        t.clientIsFloat,
+        t.channels,
+        t.bytesPerFrame,
+        t.containerBytes,
+        gainStart,
+        gainEnd,
+        devBuffers,
+        devChannels);
+}
+
+int readRingIntoPlaceOrClaim(
+    LockFreePCMRingBuffer* ring,
+    int place,
+    uint8_t* packed,
+    ClaimGuard& claimGuard,
+    int bytes) QUANTAP_RT {
+    if (place != 0) {
+        return (int)ring->read(packed, (size_t)bytes);
+    }
+    return (int)ring->claimRead((size_t)bytes, claimGuard.spans);
+}
+
+bool sliceIsSilent(
+    int place,
+    const uint8_t* packed,
+    const ClaimGuard& claimGuard,
+    int bytes) QUANTAP_RT {
+    if (place != 0) {
+        return packedSilence(packed, bytes);
+    }
+    bool silentSpans = claimGuard.spans.firstBytes == 0 ||
+                       packedSilence(claimGuard.spans.first, (int)claimGuard.spans.firstBytes);
+    if (silentSpans && claimGuard.spans.secondBytes > 0) {
+        silentSpans = packedSilence(claimGuard.spans.second, (int)claimGuard.spans.secondBytes);
+    }
+    return silentSpans;
+}
+
+void startGapFadeInRT(QuantapDACDeadline& d, int frames, float gainStart, float& gainEnd) QUANTAP_RT {
+    if (d.beginGapFadeIn()) {
+        d.outputGain = gainStart;
+        d.fadeFrom = gainStart;
+        d.fadeFramesLeft = d.fadeFramesTotal;
+        d.applyFadeSlice(frames);
+        gainEnd = d.outputGain;
+        d.gapFullFrames = 0;
+    }
+}
+
+int renderPrerollRT(
+    QuantapDACDeadline& d,
+    const Transport& t,
+    int place,
+    uint8_t* packed,
+    ClaimGuard& claimGuard,
+    int frames,
+    int bpf,
+    int want,
+    int openLeadBytes,
+    int avail,
+    uint64_t outNs,
+    bool& spliced,
+    float gainStart,
+    float& gainEnd) QUANTAP_RT {
+    // Leave lead unread; require armPlayable cushion past lead before opening preroll.
+    int armPlayable = want;
+    if (t.egressLeadFrames > 0 && t.prerollPlayableBytes > armPlayable) {
+        armPlayable = t.prerollPlayableBytes;
+    }
+    if (d.underrunRecovering) {
+        const int cap = (int)t.ring->capacity();
+        const int maxAboveLead = cap > openLeadBytes ? (cap - openLeadBytes) / 2 : want;
+        const int recoveryPlayable = std::min(want * 4, std::max(maxAboveLead, want));
+        if (recoveryPlayable > armPlayable) {
+            armPlayable = recoveryPlayable;
+        }
+    }
+    if (avail <= openLeadBytes || avail - openLeadBytes < armPlayable) {
+        return 0;
+    }
+    d.preRollMet = 1;
+    d.underrunRecovering = false;
+    const int got = readRingIntoPlaceOrClaim(t.ring, place, packed, claimGuard, want);
+    quantap_timing_e2e_dac_read(t.ring, (size_t)got, bpf, t.sampleRate, outNs);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play first-audio hz=%.0f frames=%d", t.sampleRate, got / bpf);
+    d.underrunStreak = 0;
+    d.spliceResume = false;
+    spliced = false;
+    if (d.gapFading && !t.usbPassthrough && want > 0 && got >= want && t.egressAccepting &&
+        !sliceIsSilent(place, packed, claimGuard, got)) {
+        startGapFadeInRT(d, frames, gainStart, gainEnd);
+    }
+    return got;
+}
+
+int renderSteadyReadRT(
+    QuantapDACDeadline& d,
+    const Transport& t,
+    int place,
+    uint8_t* packed,
+    ClaimGuard& claimGuard,
+    int frames,
+    int bpf,
+    int want,
+    int openLead,
+    int avail,
+    uint64_t outNs,
+    float gainStart,
+    float& gainEnd) QUANTAP_RT {
+    const int readable = avail - openLead * bpf;
+    int got = 0;
+    if (readable > 0) {
+        const int toRead = want < readable ? want : readable;
+        got = readRingIntoPlaceOrClaim(t.ring, place, packed, claimGuard, toRead);
+        quantap_timing_e2e_dac_read(t.ring, (size_t)got, bpf, t.sampleRate, outNs);
+    }
+    if (got < want) {
+        d.underrunStreak += 1;
+        if (quantap_dac_underrun_streak_counts(d.underrunStreak) != 0) {
+            quantap_timing_note_underrun();
+        }
+    } else {
+        d.underrunStreak = 0;
+    }
+    const int fullSlice = want > 0 && got >= want;
+    const int gotFrames = bpf > 0 ? got / bpf : 0;
+    const int packedSilent =
+        (d.gapFading && !t.usbPassthrough && fullSlice) ? (sliceIsSilent(place, packed, claimGuard, got) ? 1 : 0) : 0;
+    const int actionFade = d.preRollMet && frames > 0 && gotFrames < frames && d.underrunStreak >= kUnderrunStreak;
+    if (packedSilent || got < want)
+        d.gapFullFrames = 0;
+    else if (d.gapFading)
+        d.gapFullFrames += gotFrames;
+    // Fade on live TAP starve; short hitches stay under kUnderrunStreak (3).
+    if (actionFade && !t.usbPassthrough) {
+        const int taper = gotFrames > 0 && gotFrames < frames;
+        const int started = d.beginGapFadeOut() ? 1 : 0;
+        if (taper) {
+            d.outputGain = gainStart;
+            d.fadeFrom = gainStart;
+            d.fadeTo = 0;
+            const int apply = std::max(gotFrames, 1);
+            d.fadeFramesTotal = apply;
+            d.fadeFramesLeft = apply;
+            d.applyFadeSlice(apply);
+            gainEnd = d.outputGain;
+        } else if (started) {
+            d.outputGain = gainStart;
+            d.fadeFrom = gainStart;
+            d.fadeFramesLeft = d.fadeFramesTotal;
+            d.applyFadeSlice(frames);
+            gainEnd = d.outputGain;
+        }
+    }
+    if (t.egressLeadFrames > 0 && readable <= 0 && d.underrunStreak >= kUnderrunStreak &&
+        (t.usbPassthrough || !d.gapFading || !std::isfinite(d.outputGain) || d.outputGain <= 0.0005f)) {
+        d.underrunRecovering = true;
+        d.preRollMet = 0;
+        d.underrunStreak = 0;
+    }
+    if (!t.usbPassthrough && fullSlice && !packedSilent && t.egressAccepting && d.gapFading && d.gapFullFrames >= 1) {
+        startGapFadeInRT(d, frames, gainStart, gainEnd);
+    }
+    return got;
+}
+
+int prepareFillSourceRT(
+    QuantapDACDeadline& d,
+    const Transport& t,
+    int place,
+    uint8_t* packed,
+    ClaimGuard& claimGuard,
+    int frames,
+    int got,
+    int gotFrames,
+    bool spliced,
+    const uint8_t** outFillSrc) QUANTAP_RT {
+    if (place != 0) {
+        *outFillSrc = packed;
+        return d.spliceRead(t, frames, gotFrames, spliced, packed);
+    }
+    quantap::pcm::SpliceFormat sf{};
+    const bool canSplice = !t.usbPassthrough && spliceFormatOf(t, sf);
+    const bool needsSpliceWrite =
+        canSplice && (gotFrames < frames || ((spliced || d.spliceResume) && !d.gateFadeIn));
+    if (got > 0 && claimGuard.spans.secondBytes == 0 && !needsSpliceWrite) {
+        *outFillSrc = claimGuard.spans.first;
+        if (canSplice) {
+            quantap::pcm::spliceCaptureLast(*outFillSrc, gotFrames, sf, d.spliceLast);
+            d.spliceResume = false;
+        }
+        return gotFrames;
+    }
+    if (claimGuard.spans.total > 0) {
+        std::memcpy(packed, claimGuard.spans.first, claimGuard.spans.firstBytes);
+        if (claimGuard.spans.secondBytes > 0) {
+            std::memcpy(
+                packed + claimGuard.spans.firstBytes,
+                claimGuard.spans.second,
+                claimGuard.spans.secondBytes);
+        }
+        claimGuard.release();
+    }
+    *outFillSrc = packed;
+    return d.spliceRead(t, frames, gotFrames, spliced, packed);
+}
+
 } // namespace
 
 OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint64_t outNs) QUANTAP_RT {
     const uint64_t t0 = quantap_now_ns();
     quantap_signpost_dac_begin();
-    struct DACRenderNote {
-        QuantapDACDeadline* deadline;
-        UInt32 inFrames;
-        uint64_t t0;
-        ~DACRenderNote() QUANTAP_RT {
-            quantap_signpost_dac_end();
-            const uint64_t t1 = quantap_now_ns();
-            const Transport& tr = deadline->transport;
-            uint64_t stages[kTStCount] = {};
-            stages[kTStDACRender] = t1 >= t0 ? t1 - t0 : 0;
-            const uint64_t period = quantap_timing_period_ns((int)inFrames, tr.sampleRate);
-            int64_t avail = 0;
-            int sampledQ = 0;
-            const QuantapDACStatus& st = deadline->status.writerView();
-            if (deadline->callbacks > 0 && st.availFrames >= 0) {
-                avail = st.availFrames;
-                sampledQ = 1;
-            }
-            quantap_timing_note(
-                &deadline->timingDAC,
-                t1,
-                period,
-                (int)inFrames,
-                stages,
-                avail,
-                sampledQ,
-                stages[kTStDACRender]);
-        }
-    } note{this, inFrames, t0};
+    DACRenderNote note{this, inFrames, t0};
     consumePrerollReset();
     const Transport& t = loadTransport();
     applyGainCommands(!t.usbPassthrough);
@@ -370,8 +564,8 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
         fadeFramesLeft = 0;
         clearGap();
     }
-    int bps = t.clientIsFloat ? (int)sizeof(float) : std::max(t.containerBytes, 1);
-    int frames = renderBound((int)inFrames, abl, bps);
+    const int bps = t.clientIsFloat ? (int)sizeof(float) : std::max(t.containerBytes, 1);
+    const int frames = renderBound((int)inFrames, abl, bps);
     float gainStart = outputGain;
     // Advance fade even when gated so it does not resume stale.
     applyFadeSlice(frames);
@@ -382,169 +576,33 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
         return gateOut(abl, frames, t, quantapDACStatusHuntGated, gainStart, gainEnd);
     }
     if (!t.live || !t.egressAccepting || !t.ring || scratch == nullptr) {
-        int why = !t.live              ? quantapDACStatusNotLive
-                  : !t.egressAccepting ? quantapDACStatusEgressClosed
-                                       : quantapDACStatusNoRing;
+        const int why = !t.live              ? quantapDACStatusNotLive
+                        : !t.egressAccepting ? quantapDACStatusEgressClosed
+                                             : quantapDACStatusNoRing;
         return gateOut(abl, frames, t, why, gainStart, gainEnd);
     }
-    int bpf = std::max(t.bytesPerFrame, 1);
+    const int bpf = std::max(t.bytesPerFrame, 1);
     if (frames < 0 || frames > scratchBytes / bpf) return silentOut(abl, frames, t, quantapDACStatusOversize);
-    int want = frames * bpf;
-    const int devBuffers = abl != nullptr ? (int)abl->mNumberBuffers : 0;
-    const int devChannels =
-        abl != nullptr && abl->mNumberBuffers > 0 ? (int)abl->mBuffers[0].mNumberChannels : 0;
-    const int pipeBPS = std::max(t.bytesPerFrame, 1) / std::max(t.channels, 1);
-    const int place = quantap_unity_copies_packed_bytes(pipeBPS, t.containerBytes, t.bits) != 0
-                          ? quantap_dac_ring_places_in_device(
-                                t.clientIsFloat,
-                                t.channels,
-                                t.bytesPerFrame,
-                                t.containerBytes,
-                                gainStart,
-                                gainEnd,
-                                devBuffers,
-                                devChannels)
-                          : 0;
+    const int want = frames * bpf;
+    const int place = selectPlaceDirect(t, abl, gainStart, gainEnd);
     uint8_t* packed = scratch.get();
     if (place != 0 && abl != nullptr && abl->mBuffers[0].mData != nullptr) {
         packed = static_cast<uint8_t*>(abl->mBuffers[0].mData);
     }
-    struct ClaimGuard {
-        LockFreePCMRingBuffer* ring = nullptr;
-        LockFreePCMRingBuffer::ReadSpans spans{};
-        ~ClaimGuard() QUANTAP_RT { release(); }
-        void release() QUANTAP_RT {
-            if (ring != nullptr && spans.total > 0) {
-                ring->finishRead(spans);
-                spans.total = 0;
-            }
-        }
-    } claimGuard{t.ring};
-    int got = 0;
+    ClaimGuard claimGuard{t.ring};
     const int openLead = dacReadLeadFrames(t.egressLeadFrames, t.sampleRate, frames);
-    int openLeadBytes = openLead * bpf;
+    const int openLeadBytes = openLead * bpf;
     t.ring->setConsumerFloor(quantap_ring_consumer_floor_frames(openLead, frames) * bpf);
     bool spliced = t.ring->takeDiscontinuity();
-    int avail = (int)t.ring->availableBytes();
+    const int avail = (int)t.ring->availableBytes();
     if (t.egressLeadFrames > 0 && avail == 0) {
         if (preRollMet != 0 && underrunStreak >= kUnderrunStreak) underrunRecovering = true;
         preRollMet = 0;
     }
-    const auto sliceIsSilent = [&](int bytes) QUANTAP_RT -> bool {
-        if (place != 0) {
-            return packedSilence(packed, bytes);
-        }
-        bool silentSpans = claimGuard.spans.firstBytes == 0 ||
-                           packedSilence(claimGuard.spans.first, (int)claimGuard.spans.firstBytes);
-        if (silentSpans && claimGuard.spans.secondBytes > 0) {
-            silentSpans = packedSilence(claimGuard.spans.second, (int)claimGuard.spans.secondBytes);
-        }
-        return silentSpans;
-    };
-    const auto startGapFadeIn = [&]() QUANTAP_RT {
-        if (beginGapFadeIn()) {
-            outputGain = gainStart;
-            fadeFrom = gainStart;
-            fadeFramesLeft = fadeFramesTotal;
-            applyFadeSlice(frames);
-            gainEnd = outputGain;
-            gapFullFrames = 0;
-        }
-    };
-    if (!preRollMet) {
-        // Leave lead unread; require armPlayable cushion past lead before opening preroll.
-        int armPlayable = want;
-        if (t.egressLeadFrames > 0 && t.prerollPlayableBytes > armPlayable) {
-            armPlayable = t.prerollPlayableBytes;
-        }
-        if (underrunRecovering) {
-            const int cap = (int)t.ring->capacity();
-            const int maxAboveLead = cap > openLeadBytes ? (cap - openLeadBytes) / 2 : want;
-            const int recoveryPlayable = std::min(want * 4, std::max(maxAboveLead, want));
-            if (recoveryPlayable > armPlayable) {
-                armPlayable = recoveryPlayable;
-            }
-        }
-        if (avail > openLeadBytes && avail - openLeadBytes >= armPlayable) {
-            preRollMet = 1;
-            underrunRecovering = false;
-            if (place != 0) {
-                got = (int)t.ring->read(packed, (size_t)want);
-            } else {
-                got = (int)t.ring->claimRead((size_t)want, claimGuard.spans);
-            }
-            quantap_timing_e2e_dac_read(t.ring, (size_t)got, bpf, t.sampleRate, outNs);
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play first-audio hz=%.0f frames=%d", t.sampleRate, got / bpf);
-            underrunStreak = 0;
-            spliceResume = false;
-            spliced = false;
-            if (gapFading && !t.usbPassthrough && want > 0 && got >= want && t.egressAccepting && !sliceIsSilent(got)) {
-                startGapFadeIn();
-            }
-        }
-    } else {
-        int leadBytes = openLead * bpf;
-        int readable = avail - leadBytes;
-        if (readable <= 0) {
-            got = 0;
-        } else {
-            int toRead = want < readable ? want : readable;
-            if (place != 0) {
-                got = (int)t.ring->read(packed, (size_t)toRead);
-            } else {
-                got = (int)t.ring->claimRead((size_t)toRead, claimGuard.spans);
-            }
-            quantap_timing_e2e_dac_read(t.ring, (size_t)got, bpf, t.sampleRate, outNs);
-        }
-        if (got < want) {
-            underrunStreak += 1;
-            if (quantap_dac_underrun_streak_counts(underrunStreak) != 0) {
-                quantap_timing_note_underrun();
-            }
-        } else {
-            underrunStreak = 0;
-        }
-        int fullSlice = want > 0 && got >= want;
-        int gotFrames = bpf > 0 ? got / bpf : 0;
-        int packedSilent = (gapFading && !t.usbPassthrough && fullSlice) ? (sliceIsSilent(got) ? 1 : 0) : 0;
-        int actionFade = preRollMet && frames > 0 && gotFrames < frames && underrunStreak >= kUnderrunStreak;
-        if (packedSilent || got < want)
-            gapFullFrames = 0;
-        else if (gapFading)
-            gapFullFrames += gotFrames;
-        // Fade on live TAP starve; short hitches stay under kUnderrunStreak (3).
-        if (actionFade && !t.usbPassthrough) {
-            int taper = gotFrames > 0 && gotFrames < frames;
-            int started = beginGapFadeOut() ? 1 : 0;
-            if (taper) {
-                outputGain = gainStart;
-                fadeFrom = gainStart;
-                fadeTo = 0;
-                int apply = std::max(gotFrames, 1);
-                fadeFramesTotal = apply;
-                fadeFramesLeft = apply;
-                applyFadeSlice(apply);
-                gainEnd = outputGain;
-            } else if (started) {
-                outputGain = gainStart;
-                fadeFrom = gainStart;
-                fadeFramesLeft = fadeFramesTotal;
-                applyFadeSlice(frames);
-                gainEnd = outputGain;
-            }
-        }
-        if (t.egressLeadFrames > 0 && readable <= 0 && underrunStreak >= kUnderrunStreak &&
-            (t.usbPassthrough || !gapFading || !std::isfinite(outputGain) || outputGain <= 0.0005f)) {
-            underrunRecovering = true;
-            preRollMet = 0;
-            underrunStreak = 0;
-        }
-        int hold = 1;
-        if (!t.usbPassthrough && fullSlice && !packedSilent && t.egressAccepting && gapFading && gapFullFrames >= hold) {
-            startGapFadeIn();
-        }
-    }
-    int gotFrames = bpf > 0 ? got / bpf : 0;
+    const int got = !preRollMet
+                        ? renderPrerollRT(*this, t, place, packed, claimGuard, frames, bpf, want, openLeadBytes, avail, outNs, spliced, gainStart, gainEnd)
+                        : renderSteadyReadRT(*this, t, place, packed, claimGuard, frames, bpf, want, openLead, avail, outNs, gainStart, gainEnd);
+    const int gotFrames = bpf > 0 ? got / bpf : 0;
     if (gotFrames > 0 && gateFadeIn && !t.usbPassthrough) {
         if (beginGateFadeIn(2 * quantap::pcm::spliceRampFrames(t.sampleRate))) {
             spliceResume = false;
@@ -555,41 +613,14 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
         }
     }
     const uint8_t* fillSrc = packed;
-    int fillFrames = gotFrames;
-    if (place == 0) {
-        quantap::pcm::SpliceFormat sf{};
-        const bool canSplice = !t.usbPassthrough && spliceFormatOf(t, sf);
-        const bool needsSpliceWrite =
-            canSplice && (gotFrames < frames || ((spliced || spliceResume) && !gateFadeIn));
-        if (got > 0 && claimGuard.spans.secondBytes == 0 && !needsSpliceWrite) {
-            fillSrc = claimGuard.spans.first;
-            if (canSplice) {
-                quantap::pcm::spliceCaptureLast(fillSrc, gotFrames, sf, spliceLast);
-                spliceResume = false;
-            }
-        } else {
-            if (claimGuard.spans.total > 0) {
-                std::memcpy(packed, claimGuard.spans.first, claimGuard.spans.firstBytes);
-                if (claimGuard.spans.secondBytes > 0) {
-                    std::memcpy(
-                        packed + claimGuard.spans.firstBytes,
-                        claimGuard.spans.second,
-                        claimGuard.spans.secondBytes);
-                }
-                claimGuard.release();
-            }
-            fillFrames = spliceRead(t, frames, gotFrames, spliced, packed);
-        }
-    } else {
-        fillFrames = spliceRead(t, frames, gotFrames, spliced, packed);
-    }
+    const int fillFrames = prepareFillSourceRT(*this, t, place, packed, claimGuard, frames, got, gotFrames, spliced, &fillSrc);
     Peaks peaks = fillOut(abl, frames, fillFrames, t, gainStart, gainEnd, fillSrc);
     claimGuard.release();
     notePeaks(peaks.l, peaks.r);
     publishSnap();
-    int why = !preRollMet           ? quantapDACStatusPreroll
-              : gotFrames >= frames ? quantapDACStatusPlayed
-                                    : quantapDACStatusShort;
+    const int why = !preRollMet           ? quantapDACStatusPreroll
+                    : gotFrames >= frames ? quantapDACStatusPlayed
+                                          : quantapDACStatusShort;
     noteStatus(t, why, frames, gotFrames, openLead);
     return noErr;
 }

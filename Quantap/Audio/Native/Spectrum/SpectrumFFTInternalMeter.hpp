@@ -121,6 +121,21 @@ struct Biquad {
         return std::isfinite(y) ? y : 0.0;
     }
 
+    float64x2_t processStereo(Biquad& right, float64x2_t x) {
+        const float64x2_t vz1 = {z1, right.z1};
+        const float64x2_t vz2 = {z2, right.z2};
+        float64x2_t y = vfmaq_n_f64(vz1, x, b0);
+        const float64x2_t nz1 = vaddq_f64(vfmaq_n_f64(vmulq_n_f64(x, b1), y, -a1), vz2);
+        const float64x2_t nz2 = vfmaq_n_f64(vmulq_n_f64(x, b2), y, -a2);
+        z1 = vgetq_lane_f64(nz1, 0);
+        right.z1 = vgetq_lane_f64(nz1, 1);
+        z2 = vgetq_lane_f64(nz2, 0);
+        right.z2 = vgetq_lane_f64(nz2, 1);
+        if (!std::isfinite(vgetq_lane_f64(y, 0))) y = vsetq_lane_f64(0.0, y, 0);
+        if (!std::isfinite(vgetq_lane_f64(y, 1))) y = vsetq_lane_f64(0.0, y, 1);
+        return y;
+    }
+
     void reset() {
         z1 = 0;
         z2 = 0;
@@ -170,47 +185,51 @@ struct TruePeakState {
         std::fill(std::begin(tail), std::end(tail), 0.0);
     }
 
-    /// Max |·| over `x[i]` and 4 Annex 2 phases; tap-order FMA is bit-identical to scalar. `work >= kTail + n`, `acc >= kTruePeakTile`.
+    /// Max |·| over `x[i]` and 4 Annex 2 phases; tap-order FMA is bit-identical to scalar. `work >= kTail + n`.
     void pushBlock(
         const double* x,
         int n,
         double* out,
-        double* work,
-        double* acc) {
-        if (x == nullptr || out == nullptr || work == nullptr || acc == nullptr || n <= 0) {
+        double* work) {
+        if (x == nullptr || out == nullptr || work == nullptr || n <= 0) {
             return;
         }
         std::memcpy(work, tail, sizeof(tail));
         std::memcpy(work + kTail, x, static_cast<size_t>(n) * sizeof(double));
-        vDSP_vabsD(x, 1, out, 1, static_cast<vDSP_Length>(n));
-        for (int p = 0; p < kTruePeakPhases; ++p) {
-            sweepPhase(kTruePeakFIR[p], kTruePeakTaps, work, n, out, acc);
+        int i = 0;
+        for (; i + 2 <= n; i += 2) {
+            const double* cur = work + kTail + i;
+            float64x2_t a0 = vdupq_n_f64(0.0);
+            float64x2_t a1 = vdupq_n_f64(0.0);
+            float64x2_t a2 = vdupq_n_f64(0.0);
+            float64x2_t a3 = vdupq_n_f64(0.0);
+            const float64x2_t x0 = vld1q_f64(cur);
+            for (int t = 0; t < kTruePeakTaps; ++t) {
+                const float64x2_t vx = vld1q_f64(cur - t);
+                a0 = vfmaq_n_f64(a0, vx, kTruePeakFIR[0][t]);
+                a1 = vfmaq_n_f64(a1, vx, kTruePeakFIR[1][t]);
+                a2 = vfmaq_n_f64(a2, vx, kTruePeakFIR[2][t]);
+                a3 = vfmaq_n_f64(a3, vx, kTruePeakFIR[3][t]);
+            }
+            const float64x2_t m01 = vmaxq_f64(vabsq_f64(a0), vabsq_f64(a1));
+            const float64x2_t m23 = vmaxq_f64(vabsq_f64(a2), vabsq_f64(a3));
+            vst1q_f64(out + i, vmaxq_f64(vabsq_f64(x0), vmaxq_f64(m01, m23)));
+        }
+        if (i < n) {
+            const double* cur = work + kTail + i;
+            double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+            for (int t = 0; t < kTruePeakTaps; ++t) {
+                const double vx = *(cur - t);
+                a0 = std::fma(vx, kTruePeakFIR[0][t], a0);
+                a1 = std::fma(vx, kTruePeakFIR[1][t], a1);
+                a2 = std::fma(vx, kTruePeakFIR[2][t], a2);
+                a3 = std::fma(vx, kTruePeakFIR[3][t], a3);
+            }
+            out[i] = std::max(
+                std::fabs(*cur),
+                std::max(std::max(std::fabs(a0), std::fabs(a1)), std::max(std::fabs(a2), std::fabs(a3))));
         }
         std::memcpy(tail, work + n, sizeof(tail));
-    }
-
-  private:
-    static void sweepPhase(
-        const double* h,
-        int taps,
-        const double* work,
-        int n,
-        double* out,
-        double* acc) {
-        for (int start = 0; start < n; start += kTruePeakTile) {
-            const int len = std::min(kTruePeakTile, n - start);
-            const double* cur = work + kTail + start;
-            // `vDSP_vsmaD` per tap in scalar order keeps output bit-identical.
-            vDSP_vclrD(acc, 1, static_cast<vDSP_Length>(len));
-            for (int t = 0; t < taps; ++t) {
-                const double ht = h[t];
-                const double* lag = cur - t;
-                vDSP_vsmaD(lag, 1, &ht, acc, 1, acc, 1, static_cast<vDSP_Length>(len));
-            }
-            double* o = out + start;
-            vDSP_vabsD(acc, 1, acc, 1, static_cast<vDSP_Length>(len));
-            vDSP_vmaxD(o, 1, acc, 1, o, 1, static_cast<vDSP_Length>(len));
-        }
     }
 };
 

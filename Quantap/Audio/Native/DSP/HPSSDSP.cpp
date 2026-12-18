@@ -165,6 +165,188 @@ void HPSSDSP::run(
     }
 }
 
+namespace {
+
+void updateHarmonicMedians(
+    const double* mag,
+    double* magHist,
+    double* harmSorted,
+    double* harm,
+    int half,
+    int histWrite,
+    int histFilled,
+    int historyCap) noexcept {
+    const bool evict = histFilled == historyCap;
+    for (int k = 0; k <= half; ++k) {
+        double* ring = magHist + static_cast<size_t>(k) * historyCap;
+        double* sorted = harmSorted + static_cast<size_t>(k) * historyCap;
+        const double v = mag[static_cast<size_t>(k)];
+        int count = histFilled;
+        if (evict) {
+            HPSSDSP::sortedReplace(sorted, count, ring[histWrite], v);
+        } else {
+            HPSSDSP::sortedInsert(sorted, count, v);
+        }
+        ring[histWrite] = v;
+        harm[static_cast<size_t>(k)] = HPSSDSP::medianSorted(sorted, count);
+    }
+}
+
+void updatePercussiveMedians(
+    const double* mag,
+    double* percSorted,
+    double* perc,
+    int half,
+    int medianBins) noexcept {
+    const int r = medianBins / 2;
+    int count = 0;
+    const int seed = std::min(half, r);
+    for (int k = 0; k <= seed; ++k) {
+        HPSSDSP::sortedInsert(percSorted, count, mag[static_cast<size_t>(k)]);
+    }
+    for (int k = 0; k <= half; ++k) {
+        perc[static_cast<size_t>(k)] = HPSSDSP::medianSorted(percSorted, count);
+        const int leave = k - r;
+        const int enter = k + r + 1;
+        if (leave >= 0 && enter <= half) {
+            HPSSDSP::sortedReplace(percSorted, count, mag[static_cast<size_t>(leave)], mag[static_cast<size_t>(enter)]);
+        } else {
+            if (leave >= 0) {
+                HPSSDSP::sortedRemove(percSorted, count, mag[static_cast<size_t>(leave)]);
+            }
+            if (enter <= half) {
+                HPSSDSP::sortedInsert(percSorted, count, mag[static_cast<size_t>(enter)]);
+            }
+        }
+    }
+}
+
+double computeSoftMaskAndEnergy(
+    const double* harm,
+    const double* perc,
+    const double* mag,
+    const double* re,
+    const double* im,
+    double* hr,
+    double* hi,
+    int half,
+    bool reconstruct) noexcept {
+    double eH = 0.0;
+    double eP = 0.0;
+    auto doEdgeBin = [&](int k) {
+        const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
+        const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
+        const double den = h2 + p2 + 1e-18;
+        const double mh = h2 / den;
+        const double mp = p2 / den;
+        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)];
+        eH += e * mh;
+        eP += e * mp;
+        if (reconstruct) {
+            if (k == 0) {
+                hr[0] = re[0] * mh;
+            } else {
+                hi[0] = im[0] * mh;
+            }
+        }
+    };
+    doEdgeBin(0);
+    const float64x2_t vEps = vdupq_n_f64(1e-18);
+    const float64x2_t vTwo = vdupq_n_f64(2.0);
+    const float64x2_t vOne = vdupq_n_f64(1.0);
+    float64x2_t vEH = vdupq_n_f64(0.0);
+    float64x2_t vEP = vdupq_n_f64(0.0);
+    int k = 1;
+    for (; k + 2 <= half; k += 2) {
+        const float64x2_t vh = vld1q_f64(harm + k);
+        const float64x2_t vp = vld1q_f64(perc + k);
+        const float64x2_t vm = vld1q_f64(mag + k);
+        const float64x2_t h2 = vmulq_f64(vh, vh);
+        const float64x2_t p2 = vmulq_f64(vp, vp);
+        const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
+        const float64x2_t mh = vmulq_f64(h2, invDen);
+        const float64x2_t mp = vmulq_f64(p2, invDen);
+        const float64x2_t e = vmulq_f64(vmulq_f64(vm, vm), vTwo);
+        vEH = vaddq_f64(vEH, vmulq_f64(e, mh));
+        vEP = vaddq_f64(vEP, vmulq_f64(e, mp));
+        if (reconstruct) {
+            const float64x2_t vre = vld1q_f64(re + k);
+            const float64x2_t vim = vld1q_f64(im + k);
+            vst1q_f64(hr + k, vmulq_f64(vre, mh));
+            vst1q_f64(hi + k, vmulq_f64(vim, mh));
+        }
+    }
+    eH += vgetq_lane_f64(vEH, 0) + vgetq_lane_f64(vEH, 1);
+    eP += vgetq_lane_f64(vEP, 0) + vgetq_lane_f64(vEP, 1);
+    for (; k < half; ++k) {
+        const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
+        const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
+        const double den = h2 + p2 + 1e-18;
+        const double mh = h2 / den;
+        const double mp = p2 / den;
+        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)] * 2.0;
+        eH += e * mh;
+        eP += e * mp;
+        if (reconstruct) {
+            hr[static_cast<size_t>(k)] = re[static_cast<size_t>(k)] * mh;
+            hi[static_cast<size_t>(k)] = im[static_cast<size_t>(k)] * mh;
+        }
+    }
+    if (half > 0) {
+        doEdgeBin(half);
+    }
+    return eP / (eH + eP + 1e-18);
+}
+
+void reconstructOLA(
+    FFTSetupD setup,
+    vDSP_Length log2n,
+    int n,
+    int half,
+    int h,
+    double* hr,
+    double* hi,
+    const double* time,
+    double* timeH,
+    double* olaH,
+    double* olaP,
+    double* outH,
+    double* outP,
+    int outCap,
+    int& outCount) noexcept {
+    const double inv = 1.0 / static_cast<double>(n);
+    DSPDoubleSplitComplex hSpec{hr, hi};
+    vDSP_fft_zripD(setup, &hSpec, 1, log2n, kFFTDirection_Inverse);
+    vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(timeH), 2, static_cast<vDSP_Length>(half));
+    const float64x2_t vInv = vdupq_n_f64(inv);
+    int i = 0;
+    for (; i + 2 <= n; i += 2) {
+        const float64x2_t th = vmulq_f64(vld1q_f64(timeH + i), vInv);
+        const float64x2_t orig = vld1q_f64(time + i);
+        vst1q_f64(olaH + i, vaddq_f64(vld1q_f64(olaH + i), th));
+        vst1q_f64(olaP + i, vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig, th)));
+    }
+    for (; i < n; ++i) {
+        const double hVal = timeH[static_cast<size_t>(i)] * inv;
+        olaH[static_cast<size_t>(i)] += hVal;
+        olaP[static_cast<size_t>(i)] += time[static_cast<size_t>(i)] - hVal;
+    }
+    if (outCount < 0 || outCount + h > outCap) {
+        outCount = 0;
+    }
+    const size_t hopBytes = static_cast<size_t>(h) * sizeof(double);
+    const size_t keepBytes = static_cast<size_t>(n - h) * sizeof(double);
+    std::memcpy(outH + outCount, olaH, hopBytes);
+    std::memcpy(outP + outCount, olaP, hopBytes);
+    outCount += h;
+    std::memmove(olaH, olaH + h, keepBytes);
+    std::memmove(olaP, olaP + h, keepBytes);
+    std::memset(olaH + (n - h), 0, hopBytes);
+    std::memset(olaP + (n - h), 0, hopBytes);
+}
+
+} // namespace
+
 double HPSSDSP::processHop(const double* samples, bool reconstruct) {
     const int n = mFFTN;
     const int half = mFFTN / 2;
@@ -194,143 +376,21 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         DSPDoubleSplitComplex midSpec{mRe.data() + 1, mIm.data() + 1};
         vDSP_zvabsD(&midSpec, 1, mMag.data() + 1, 1, static_cast<vDSP_Length>(half - 1));
     }
-    // Harmonic axis: swap one value per bin in sorted kHistory ring.
-    const bool evict = mHistFilled == kHistory;
-    for (int k = 0; k <= half; ++k) {
-        double* ring = mMagHist.data() + static_cast<size_t>(k) * kHistory;
-        double* sorted = mHarmSorted.data() + static_cast<size_t>(k) * kHistory;
-        const double v = mMag[static_cast<size_t>(k)];
-        int count = mHistFilled;
-        if (evict) {
-            sortedRemove(sorted, count, ring[mHistWrite]);
-        }
-        sortedInsert(sorted, count, v);
-        ring[mHistWrite] = v;
-        mHarm[static_cast<size_t>(k)] = medianSorted(sorted, count);
-    }
+    updateHarmonicMedians(
+        mMag.data(), mMagHist.data(), mHarmSorted.data(), mHarm.data(), half, mHistWrite, mHistFilled, kHistory);
     mHistWrite = (mHistWrite + 1) % kHistory;
-    if (!evict) {
+    if (mHistFilled < kHistory) {
         mHistFilled += 1;
     }
-
-    // Percussive axis: sliding sorted window [max(0, k-r), min(half, k+r)] across hop.
-    {
-        const int r = kMedianBins / 2;
-        double* win = mPercSorted.data();
-        int count = 0;
-        const int seed = std::min(half, r);
-        for (int k = 0; k <= seed; ++k) {
-            sortedInsert(win, count, mMag[static_cast<size_t>(k)]);
-        }
-        for (int k = 0; k <= half; ++k) {
-            mPerc[static_cast<size_t>(k)] = medianSorted(win, count);
-            const int leave = k - r;
-            if (leave >= 0) {
-                sortedRemove(win, count, mMag[static_cast<size_t>(leave)]);
-            }
-            const int enter = k + r + 1;
-            if (enter <= half) {
-                sortedInsert(win, count, mMag[static_cast<size_t>(enter)]);
-            }
-        }
-    }
-
-    double eH = 0.0;
-    double eP = 0.0;
-    auto doEdgeBin = [&](int k) {
-        const double h2 = mHarm[static_cast<size_t>(k)] * mHarm[static_cast<size_t>(k)];
-        const double p2 = mPerc[static_cast<size_t>(k)] * mPerc[static_cast<size_t>(k)];
-        const double den = h2 + p2 + 1e-18;
-        const double mh = h2 / den;
-        const double mp = p2 / den;
-        const double e = mMag[static_cast<size_t>(k)] * mMag[static_cast<size_t>(k)];
-        eH += e * mh;
-        eP += e * mp;
-        if (reconstruct) {
-            if (k == 0) {
-                mHr[0] = mRe[0] * mh;
-            } else {
-                mHi[0] = mIm[0] * mh;
-            }
-        }
-    };
-    doEdgeBin(0);
-    const float64x2_t vEps = vdupq_n_f64(1e-18);
-    const float64x2_t vTwo = vdupq_n_f64(2.0);
-    float64x2_t vEH = vdupq_n_f64(0.0);
-    float64x2_t vEP = vdupq_n_f64(0.0);
-    const float64x2_t vOne = vdupq_n_f64(1.0);
-    int k = 1;
-    for (; k + 2 <= half; k += 2) {
-        const float64x2_t vh = vld1q_f64(mHarm.data() + k);
-        const float64x2_t vp = vld1q_f64(mPerc.data() + k);
-        const float64x2_t vm = vld1q_f64(mMag.data() + k);
-        const float64x2_t h2 = vmulq_f64(vh, vh);
-        const float64x2_t p2 = vmulq_f64(vp, vp);
-        const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
-        const float64x2_t mh = vmulq_f64(h2, invDen);
-        const float64x2_t mp = vmulq_f64(p2, invDen);
-        const float64x2_t e = vmulq_f64(vmulq_f64(vm, vm), vTwo);
-        vEH = vaddq_f64(vEH, vmulq_f64(e, mh));
-        vEP = vaddq_f64(vEP, vmulq_f64(e, mp));
-        if (reconstruct) {
-            const float64x2_t vre = vld1q_f64(mRe.data() + k);
-            const float64x2_t vim = vld1q_f64(mIm.data() + k);
-            vst1q_f64(mHr.data() + k, vmulq_f64(vre, mh));
-            vst1q_f64(mHi.data() + k, vmulq_f64(vim, mh));
-        }
-    }
-    eH += vgetq_lane_f64(vEH, 0) + vgetq_lane_f64(vEH, 1);
-    eP += vgetq_lane_f64(vEP, 0) + vgetq_lane_f64(vEP, 1);
-    for (; k < half; ++k) {
-        const double h2 = mHarm[static_cast<size_t>(k)] * mHarm[static_cast<size_t>(k)];
-        const double p2 = mPerc[static_cast<size_t>(k)] * mPerc[static_cast<size_t>(k)];
-        const double den = h2 + p2 + 1e-18;
-        const double mh = h2 / den;
-        const double mp = p2 / den;
-        const double e = mMag[static_cast<size_t>(k)] * mMag[static_cast<size_t>(k)] * 2.0;
-        eH += e * mh;
-        eP += e * mp;
-        if (reconstruct) {
-            mHr[static_cast<size_t>(k)] = mRe[static_cast<size_t>(k)] * mh;
-            mHi[static_cast<size_t>(k)] = mIm[static_cast<size_t>(k)] * mh;
-        }
-    }
-    if (half > 0) {
-        doEdgeBin(half);
-    }
-    const double hopMix = eP / (eH + eP + 1e-18);
+    updatePercussiveMedians(mMag.data(), mPercSorted.data(), mPerc.data(), half, kMedianBins);
+    const double hopMix = computeSoftMaskAndEnergy(
+        mHarm.data(), mPerc.data(), mMag.data(), mRe.data(), mIm.data(), mHr.data(), mHi.data(), half, reconstruct);
     if (reconstruct) {
-        const double inv = 1.0 / static_cast<double>(n);
-        DSPDoubleSplitComplex hSpec{mHr.data(), mHi.data()};
-        vDSP_fft_zripD(mSetup, &hSpec, 1, mLog2n, kFFTDirection_Inverse);
-        vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(mTimeH.data()), 2, static_cast<vDSP_Length>(half));
-        const float64x2_t vInv = vdupq_n_f64(inv);
-        int i = 0;
-        for (; i + 2 <= n; i += 2) {
-            const float64x2_t th = vmulq_f64(vld1q_f64(mTimeH.data() + i), vInv);
-            const float64x2_t orig = vld1q_f64(mTime.data() + i);
-            vst1q_f64(mOlaH.data() + i, vaddq_f64(vld1q_f64(mOlaH.data() + i), th));
-            vst1q_f64(mOlaP.data() + i, vaddq_f64(vld1q_f64(mOlaP.data() + i), vsubq_f64(orig, th)));
-        }
-        for (; i < n; ++i) {
-            const double hVal = mTimeH[static_cast<size_t>(i)] * inv;
-            mOlaH[static_cast<size_t>(i)] += hVal;
-            mOlaP[static_cast<size_t>(i)] += mTime[static_cast<size_t>(i)] - hVal;
-        }
-        const int cap = static_cast<int>(mOutH.size());
-        if (mOutCount < 0 || mOutCount + h > cap) {
-            mOutCount = 0;
-        }
-        const size_t hopBytes = static_cast<size_t>(h) * sizeof(double);
-        const size_t keepBytes = static_cast<size_t>(n - h) * sizeof(double);
-        std::memcpy(mOutH.data() + mOutCount, mOlaH.data(), hopBytes);
-        std::memcpy(mOutP.data() + mOutCount, mOlaP.data(), hopBytes);
-        mOutCount += h;
-        std::memmove(mOlaH.data(), mOlaH.data() + h, keepBytes);
-        std::memmove(mOlaP.data(), mOlaP.data() + h, keepBytes);
-        std::memset(mOlaH.data() + (n - h), 0, hopBytes);
-        std::memset(mOlaP.data() + (n - h), 0, hopBytes);
+        reconstructOLA(
+            mSetup, mLog2n, n, half, h,
+            mHr.data(), mHi.data(), mTime.data(), mTimeH.data(),
+            mOlaH.data(), mOlaP.data(), mOutH.data(), mOutP.data(),
+            static_cast<int>(mOutH.size()), mOutCount);
     }
     return hopMix;
 }

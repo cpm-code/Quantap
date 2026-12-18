@@ -372,11 +372,7 @@ QUANTAP_NATIVE_BELT_VOID(TapExactInt24PlanarPolicyTests) {
 namespace sub_3 {
 namespace {
 
-uint32_t bitsOf(float x) {
-    uint32_t u = 0;
-    std::memcpy(&u, &x, sizeof(u));
-    return u;
-}
+using quantap::native_test::bitsOf;
 
 QuantapTapSourceFormat source(int isFloat, int planar, int container, int bits, int alignedHigh, int channels) {
     QuantapTapSourceFormat f{};

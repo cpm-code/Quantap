@@ -29,6 +29,7 @@
 #include "TapPath.h"
 #include "TapGridConvert.hpp"
 #include "TapPathInternal.hpp"
+#include "TapPackRatePolicy.hpp"
 #include "HALPressureDoor.h"
 
 extern "C" uint64_t quantap_tap_path_cadence_encode(double hz, int lost) {
@@ -50,11 +51,8 @@ uint64_t cadenceWord(double hz, int lost) {
 }
 
 double inputRate(double mix, double tap, int armed) {
-    if (armed && mix >= kPCMMinRate) return mix;
-    if (mix >= kPCMMinRate && tap >= kPCMMinRate && quantap_hal_rate_matches(mix, tap) == 0) return tap;
-    if (mix >= kPCMMinRate) return mix;
-    if (tap >= kPCMMinRate) return tap;
-    return 0;
+    return quantap::tap_pack::inputRate(
+        mix, tap, armed, kPCMMinRate, quantap_hal_rate_matches(mix, tap) != 0);
 }
 
 /// Hunt / cadence pack identity = Mix-side integer pipe (pre-DSP). Mix×L outRate is not packHz.
@@ -70,11 +68,7 @@ double huntPackHz(const QuantapTapPathPlan& plan) {
 }
 
 bool cadenceAllows(double measured, double packHz, int lost) {
-    if (packHz < kPCMMinRate) return false;
-    if (lost) return false;
-    // Unread (≤ 0) allows pack. In-band under 44.1 packs; 8–32 kHz does not.
-    if (!std::isfinite(measured) || measured <= 0.0) return true;
-    return std::fabs(measured - packHz) <= packHz * kPCMCadenceTolerance;
+    return quantap::tap_pack::cadenceAllows(measured, packHz, lost, kPCMMinRate, kPCMCadenceTolerance);
 }
 
 bool ringWrite(LockFreePCMRingBuffer* ring, const void* bytes, int length, int bpf, int ceiling, uint32_t gen) {

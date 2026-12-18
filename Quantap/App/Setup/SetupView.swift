@@ -22,6 +22,8 @@ enum SetupSettingsBridge {
 struct SetupView: View {
     var session: StreamSession
     @State private var selectedTab: SetupSettingsTab
+    @State private var hoveredTab: SetupSettingsTab?
+    @State private var pendingClearAction: SetupClearAction?
     @AppStorage(QuantapChrome.defaultsKey) private var prefersGlassChrome = QuantapChrome.defaultPrefersGlass
 
     init(session: StreamSession, initialTab: SetupSettingsTab = .checklist) {
@@ -61,8 +63,9 @@ struct SetupView: View {
 
     private var tabBar: some View {
         HStack(spacing: 4) {
-            ForEach(SetupSettingsTab.allCases) { tab in
+            ForEach(Array(SetupSettingsTab.allCases.enumerated()), id: \.element) { idx, tab in
                 let selected = selectedTab == tab
+                let hovered = hoveredTab == tab
                 Button {
                     selectedTab = tab
                 } label: {
@@ -76,11 +79,21 @@ struct SetupView: View {
                     .padding(.horizontal, 6)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(selected ? Color.accentColor.opacity(0.14) : Color.clear)
+                            .fill(
+                                selected
+                                    ? Color.accentColor.opacity(0.14)
+                                    : (hovered ? Color.primary.opacity(0.06) : Color.clear)
+                            )
                     )
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: [.command])
+                .onHover { inside in
+                    hoveredTab = inside ? tab : (hoveredTab == tab ? nil : hoveredTab)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -376,21 +389,21 @@ struct SetupView: View {
             }
 
             Section("Traces") {
-                Toggle("Pack Trace", isOn: Binding(
+                Toggle("Pack trace", isOn: Binding(
                     get: { diagnostics.tapPackTraceEnabled },
                     set: { analyser.setTapPackTraceEnabled($0) }
                 ))
-                Toggle("PCM Trace", isOn: Binding(
+                Toggle("PCM trace", isOn: Binding(
                     get: { diagnostics.tapPCMTraceEnabled },
                     set: { analyser.setTapPCMTraceEnabled($0) }
                 ))
-                .infoHover("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log.", title: "PCM Trace")
+                .infoHover("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log.", title: "PCM trace")
                 Toggle("Keep traces while live", isOn: Binding(
                     get: { diagnostics.keepDigTracesWhileLive },
                     set: { analyser.setKeepDigTracesWhileLive($0) }
                 ))
                 .infoHover(
-                    "When off, pack-trace and PCM Trace auto-pause during live Source pack so handoff slots are not starved.",
+                    "When off, pack trace and PCM trace auto-pause during live Source pack so handoff slots are not starved.",
                     title: "Keep traces while live"
                 )
             }
@@ -422,8 +435,12 @@ struct SetupView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        Button(SetupClearChrome.title(for: action), role: destructive ? .destructive : nil) {
-                            session.performSetupClear(action)
+                        Button(clearButtonTitle(for: action), role: destructive ? .destructive : nil) {
+                            if destructive {
+                                pendingClearAction = action
+                            } else {
+                                session.performSetupClear(action)
+                            }
                         }
                         .disabled(!enabled)
                     }
@@ -437,6 +454,31 @@ struct SetupView: View {
             }
         }
         .formStyle(.grouped)
+        .alert(
+            pendingClearAction.map { SetupClearChrome.title(for: $0) } ?? "",
+            isPresented: Binding(
+                get: { pendingClearAction != nil },
+                set: { if !$0 { pendingClearAction = nil } }
+            ),
+            presenting: pendingClearAction
+        ) { action in
+            Button("Cancel", role: .cancel) {}
+            Button(SetupClearChrome.title(for: action), role: .destructive) {
+                session.performSetupClear(action)
+            }
+        } message: { action in
+            Text(SetupClearChrome.help(for: action))
+        }
+    }
+
+    private func clearButtonTitle(for action: SetupClearAction) -> String {
+        switch action {
+        case .resetListeningDefaults: "Reset…"
+        case .forgetThisDAC: "Forget"
+        case .forgetAllDACs: "Forget all…"
+        case .clearTrackSampleRateHistory: "Clear history…"
+        case .clearCurrentTrackSampleRate: "Clear track"
+        }
     }
 }
 

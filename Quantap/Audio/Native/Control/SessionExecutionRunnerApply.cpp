@@ -15,6 +15,76 @@
 
 namespace {
 
+void runApplyHoldTimeoutOp(
+    struct QuantapGridHunt* hunt,
+    const QuantapSessionExecutionPlayBindings* playBindings,
+    QuantapSessionExecutionPlayExecState* playExecState) {
+    const int phase = playBindings != nullptr ? playBindings->sessionHuntPhase
+                                              : quantapTrackRatePhaseIdle;
+    int outPhase = phase;
+    int outMode = quantapGridPlayingModeProven;
+    int effects[quantapGridSessionMaxEffects]{};
+    (void)quantap_grid_session_transition(
+        phase,
+        quantapGridSessionEventHoldTimeout,
+        quantapGridPlayingModeProven,
+        1,
+        0,
+        0,
+        1,
+        1,
+        &outPhase,
+        &outMode,
+        effects);
+    if (hunt != nullptr) {
+        quantap_grid_hunt_set_session_phase(hunt, outPhase);
+    }
+    if (playExecState != nullptr) {
+        playExecState->gridHuntPhaseCode = outPhase;
+        playExecState->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldWaitExpired;
+        quantap_session_execution_commit_play_exec_session_stamps(playExecState);
+    }
+}
+
+void runApplyProveMaskOp(
+    const QuantapGridHuntApplyOutcomeExecutionPlan* plan,
+    const QuantapSessionExecutionPlayBindings* playBindings,
+    QuantapSessionExecutionProveState* proveState) {
+    if (playBindings == nullptr || proveState == nullptr) {
+        return;
+    }
+    QuantapGridProveApplyExecutionPlan provePlan{};
+    quantap_grid_prove_apply_execution_plan(
+        playBindings->gridProveStateCode,
+        playBindings->gridProveKindCode,
+        plan->proveMaskEvent,
+        0,
+        &provePlan);
+    if (provePlan.action == quantapGridProveActionNone) {
+        return;
+    }
+    QuantapGridProveApplyRunInputs inputs{};
+    inputs.gapless = provePlan.useGaplessPreFence;
+    inputs.wasKeep = provePlan.releaseFromKeep;
+    inputs.wasScrub = provePlan.releaseFromScrub;
+    quantap_session_execution_run_grid_prove_apply(
+        &provePlan, &inputs, playBindings, proveState);
+}
+
+void runApplyGateDownstreamOp(
+    const QuantapGridHuntApplyOutcomeExecutionPlan* plan,
+    const QuantapSessionExecutionPlayBindings* playBindings,
+    QuantapSessionExecutionHuntStepGateState* huntStepGateState) {
+    if (playBindings == nullptr) return;
+    const char* reason =
+        quantap_session_execution_hunt_step_gate_reason(plan->gateDownstreamExec);
+    quantap_session_execution_apply_hunt_step_gate(
+        playBindings, reason, huntStepGateState);
+    if (huntStepGateState != nullptr) {
+        quantap_session_hunt_step_gate_state_init(huntStepGateState);
+    }
+}
+
 void runApplyOutcomeCppOp(
     struct QuantapGridHunt* hunt,
     const QuantapGridHuntApplyOutcome* outcome,
@@ -46,15 +116,7 @@ void runApplyOutcomeCppOp(
         }
         break;
     case quantapGridHuntApplyOutcomeOpGateDownstream:
-        if (play_bindings != nullptr) {
-            const char* reason =
-                quantap_session_execution_hunt_step_gate_reason(plan->gateDownstreamExec);
-            quantap_session_execution_apply_hunt_step_gate(
-                play_bindings, reason, hunt_step_gate_state);
-            if (hunt_step_gate_state != nullptr) {
-                quantap_session_hunt_step_gate_state_init(hunt_step_gate_state);
-            }
-        }
+        runApplyGateDownstreamOp(plan, play_bindings, hunt_step_gate_state);
         break;
     case quantapGridHuntApplyOutcomeOpTrustIdentity:
         if (snap != nullptr) {
@@ -92,56 +154,12 @@ void runApplyOutcomeCppOp(
         quantap_session_execution_apply_stale_wrong_hz_open_egress(
             play_bindings, keep_notify_state);
         break;
-    case quantapGridHuntApplyOutcomeOpApplyHoldTimeout: {
-        const int phase = play_bindings != nullptr ? play_bindings->sessionHuntPhase
-                                                   : quantapTrackRatePhaseIdle;
-        int out_phase = phase;
-        int out_mode = quantapGridPlayingModeProven;
-        int effects[quantapGridSessionMaxEffects]{};
-        (void)quantap_grid_session_transition(
-            phase,
-            quantapGridSessionEventHoldTimeout,
-            quantapGridPlayingModeProven,
-            1,
-            0,
-            0,
-            1,
-            1,
-            &out_phase,
-            &out_mode,
-            effects);
-        if (hunt != nullptr) {
-            quantap_grid_hunt_set_session_phase(hunt, out_phase);
-        }
-        if (play_exec_state != nullptr) {
-            play_exec_state->gridHuntPhaseCode = out_phase;
-            play_exec_state->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldWaitExpired;
-            quantap_session_execution_commit_play_exec_session_stamps(play_exec_state);
-        }
+    case quantapGridHuntApplyOutcomeOpApplyHoldTimeout:
+        runApplyHoldTimeoutOp(hunt, play_bindings, play_exec_state);
         break;
-    }
-    case quantapGridHuntApplyOutcomeOpApplyProveMask: {
-        if (play_bindings == nullptr || prove_state == nullptr) {
-            break;
-        }
-        QuantapGridProveApplyExecutionPlan prove_plan{};
-        quantap_grid_prove_apply_execution_plan(
-            play_bindings->gridProveStateCode,
-            play_bindings->gridProveKindCode,
-            plan->proveMaskEvent,
-            0,
-            &prove_plan);
-        if (prove_plan.action == quantapGridProveActionNone) {
-            break;
-        }
-        QuantapGridProveApplyRunInputs inputs{};
-        inputs.gapless = prove_plan.useGaplessPreFence;
-        inputs.wasKeep = prove_plan.releaseFromKeep;
-        inputs.wasScrub = prove_plan.releaseFromScrub;
-        quantap_session_execution_run_grid_prove_apply(
-            &prove_plan, &inputs, play_bindings, prove_state);
+    case quantapGridHuntApplyOutcomeOpApplyProveMask:
+        runApplyProveMaskOp(plan, play_bindings, prove_state);
         break;
-    }
     case quantapGridHuntApplyOutcomeOpSpawnJob:
         quantap_session_execution_apply_outcome_spawn_job(&plan->job, step_epoch, run_ctx);
         break;

@@ -3,24 +3,45 @@ import SwiftUI
 
 struct OPRABrowserView: View {
     var store: OPRACatalogStore
+    var sampleRate: Double = 48_000
+    var nyquist: Double = 24_000
     var onApply: (DSPToneUserConfig) -> Void
+    var onRevert: ((Int) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
     @State private var selectedProduct: OPRACatalog.Product?
     @State private var selectedVendor: OPRACatalog.Vendor?
+    @State private var selectedEQID: String?
+    @State private var appliedEQID: String?
+    @State private var appliedCount = 0
     @State private var applyError: String?
     @State private var filteredRows: [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] = []
     @State private var refreshNonce = 0
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             attributionHeader
             statusRow
             HStack {
-                TextField("Search headphones…", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .textEntryFocusGate("opraSearch")
+                HStack(spacing: 4) {
+                    TextField("Search headphones…", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($searchFocused)
+                        .textEntryFocusGate("opraSearch")
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            searchFocused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
                 Button("Refresh now") {
                     refreshNonce += 1
                 }
@@ -32,7 +53,10 @@ struct OPRABrowserView: View {
                 eqList
                     .frame(maxWidth: .infinity)
             }
-            .onAppear { refreshFilteredRows() }
+            .onAppear {
+                refreshFilteredRows()
+                searchFocused = true
+            }
             .onChange(of: query) { _, _ in refreshFilteredRows() }
             .onChange(of: store.snapshot?.fetchedAt) { _, _ in refreshFilteredRows() }
             .frame(minHeight: 360)
@@ -43,8 +67,16 @@ struct OPRABrowserView: View {
             }
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel") {
+                    if appliedCount > 0 {
+                        onRevert?(appliedCount)
+                    }
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
@@ -97,8 +129,11 @@ struct OPRABrowserView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if let snap = store.snapshot {
-                Text("\(snap.headphones.count) headphones · \(snap.eqs.count) profiles")
-                    .font(.caption)
+                let countText = OPRASearchText.normalized(query).isEmpty
+                    ? "\(snap.headphones.count) headphones · \(snap.eqs.count) profiles"
+                    : "\(filteredRows.count) of \(snap.headphones.count) headphones"
+                Text(countText)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             if let err = store.lastError, store.snapshot == nil {
@@ -118,6 +153,7 @@ struct OPRABrowserView: View {
                 if let id, let row = rows.first(where: { $0.product.id == id }) {
                     selectedProduct = row.product
                     selectedVendor = row.vendor
+                    selectedEQID = store.eqs(forProductID: row.product.id).first?.id
                 }
             }
         )) {
@@ -146,6 +182,7 @@ struct OPRABrowserView: View {
     private var eqList: some View {
         if let product = selectedProduct {
             let eqs = store.eqs(forProductID: product.id)
+            let previewEQ = eqs.first(where: { $0.id == selectedEQID }) ?? eqs.first
             VStack(alignment: .leading, spacing: 8) {
                 Text(product.name)
                     .font(.headline)
@@ -154,8 +191,21 @@ struct OPRABrowserView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                List {
+                if let previewEQ,
+                   case .applied(let previewConfig) = OPRAApply.userConfig(profile: previewEQ, product: product, vendor: selectedVendor) {
+                    DSPToneMagnitudeSketch(
+                        curve: previewConfig.curve,
+                        sampleRate: sampleRate,
+                        nyquist: nyquist,
+                        selectedBand: -1,
+                        onSelectBand: { _ in },
+                        onDragBand: nil
+                    )
+                    .frame(height: 112)
+                }
+                List(selection: $selectedEQID) {
                     ForEach(eqs) { eq in
+                        let isApplied = appliedEQID == eq.id
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(eq.author)
@@ -166,17 +216,20 @@ struct OPRABrowserView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Text(String(format: "Trim %+.1f dB · %d bands · via OPRA", eq.gainDb, eq.bands.count))
-                                    .font(.caption2)
+                                    .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Apply") {
+                            Button(isApplied ? "Applied ✓" : "Apply") {
+                                selectedEQID = eq.id
                                 apply(eq, product: product, vendor: selectedVendor)
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(isApplied ? .green : .accentColor)
                             .controlSize(.small)
                         }
                         .padding(.vertical, 2)
+                        .tag(eq.id)
                     }
                 }
                 .listStyle(.inset)
@@ -206,8 +259,9 @@ struct OPRABrowserView: View {
             applyError = msg
         case .applied(let config):
             applyError = nil
+            appliedEQID = eq.id
+            appliedCount += 1
             onApply(config)
-            dismiss()
         }
     }
 }

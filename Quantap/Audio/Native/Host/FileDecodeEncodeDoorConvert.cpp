@@ -318,6 +318,61 @@ void clearFmt(QuantapBitExactWAVFmt* out) {
     out->detail = 0;
 }
 
+int parseWAVFmtChunk(
+    const uint8_t* chunk,
+    int size,
+    QuantapBitExactWAVFmt* out,
+    int* outIsFloat,
+    int* outChannels,
+    int* outContainerBytes,
+    int* outValidBits,
+    double* outRate) {
+    if (size < 16) {
+        return quantapBitExactWAVNotWAV;
+    }
+    const int audioFormat = static_cast<int>(loadU16(chunk));
+    const int channels = static_cast<int>(loadU16(chunk + 2));
+    const double rate = static_cast<double>(loadU32(chunk + 4));
+    const int blockAlign = static_cast<int>(loadU16(chunk + 12));
+    const int containerBits = static_cast<int>(loadU16(chunk + 14));
+    if (channels != 2) {
+        out->detail = channels;
+        return quantapBitExactWAVNotStereo;
+    }
+    int isFloat = 0;
+    int validBits = containerBits;
+    switch (audioFormat) {
+    case 1:
+        break;
+    case 3:
+        isFloat = 1;
+        break;
+    case 0xFFFE: {
+        if (size < 40) {
+            return quantapBitExactWAVNotWAV;
+        }
+        const uint8_t* guid = chunk + 24;
+        if (std::memcmp(guid, kFloatSubFormat, 16) == 0 ||
+            std::memcmp(guid, kPCMSubFormat, 16) != 0) {
+            return quantapBitExactWAVNotIntegerPCM;
+        }
+        const int reportedValid = static_cast<int>(loadU16(chunk + 18));
+        if (reportedValid > 0) {
+            validBits = reportedValid;
+        }
+        break;
+    }
+    default:
+        return quantapBitExactWAVNotIntegerPCM;
+    }
+    *outIsFloat = isFloat;
+    *outChannels = channels;
+    *outValidBits = validBits;
+    *outRate = rate;
+    *outContainerBytes = blockAlign > 0 ? blockAlign / channels : (containerBits + 7) / 8;
+    return quantapBitExactWAVOk;
+}
+
 } // namespace
 
 int quantap_bitexact_wav_parse(
@@ -348,49 +403,11 @@ int quantap_bitexact_wav_parse(
             break;
         }
         if (id == kFourCCFmt) {
-            if (size < 16) {
-                return quantapBitExactWAVNotWAV;
+            const int status = parseWAVFmtChunk(
+                bytes + cursor, size, out, &isFloat, &channels, &containerBytes, &validBits, &rate);
+            if (status != quantapBitExactWAVOk) {
+                return status;
             }
-            const int audioFormat = static_cast<int>(loadU16(bytes + cursor));
-            channels = static_cast<int>(loadU16(bytes + cursor + 2));
-            rate = static_cast<double>(loadU32(bytes + cursor + 4));
-            const int blockAlign = static_cast<int>(loadU16(bytes + cursor + 12));
-            const int containerBits = static_cast<int>(loadU16(bytes + cursor + 14));
-            if (channels != 2) {
-                out->detail = channels;
-                return quantapBitExactWAVNotStereo;
-            }
-            switch (audioFormat) {
-            case 1:
-                isFloat = 0;
-                validBits = containerBits;
-                break;
-            case 3:
-                isFloat = 1;
-                validBits = containerBits;
-                break;
-            case 0xFFFE: {
-                if (size < 40) {
-                    return quantapBitExactWAVNotWAV;
-                }
-                const uint8_t* guid = bytes + cursor + 24;
-                if (std::memcmp(guid, kFloatSubFormat, 16) == 0) {
-                    return quantapBitExactWAVNotIntegerPCM;
-                }
-                if (std::memcmp(guid, kPCMSubFormat, 16) != 0) {
-                    return quantapBitExactWAVNotIntegerPCM;
-                }
-                isFloat = 0;
-                const int reportedValid =
-                    static_cast<int>(loadU16(bytes + cursor + 18));
-                validBits = reportedValid > 0 ? reportedValid : containerBits;
-                break;
-            }
-            default:
-                return quantapBitExactWAVNotIntegerPCM;
-            }
-            containerBytes = blockAlign > 0 ? blockAlign / channels
-                                            : (containerBits + 7) / 8;
         } else if (id == kFourCCData) {
             out->dataOffset = cursor;
             out->dataByteCount = size;

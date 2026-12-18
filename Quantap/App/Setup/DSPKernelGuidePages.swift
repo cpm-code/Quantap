@@ -298,7 +298,7 @@ enum DSPKernelGuidePages {
             preRing: "N/A.",
             postRing: "N/A.",
             frequency: "N/A.",
-            when: "MQT is the default: hybrid transients, Kaiser, HPSS, spectral mix. Tracks Music is the historical min-phase 1M brick-wall. Transient bandwidth mixes two min-phase cutoffs. Linear-phase is the N/2 reference. 90% min-phase rolls off earlier. Gaussian has no oscillatory ring.",
+            when: "MQT is the default: hybrid transients, Kaiser, HPSS, spectral mix. Tracks Music is the historical min-phase 1M brick-wall. Transient bandwidth mixes two min-phase cutoffs. Linear-phase is the N/2 reference. 90% min-phase rolls off earlier. Gaussian has no oscillatory ring. Bypass skips the FIR interpolator at 1× while keeping EQ, loudness, crossfeed, and the limiter active.",
             down: "A name is only a snapshot of knobs, not a claim that one preset sounds better.",
             irCaption: ""
         )

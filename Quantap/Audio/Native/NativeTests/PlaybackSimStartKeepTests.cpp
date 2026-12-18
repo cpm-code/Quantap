@@ -175,7 +175,7 @@ void testStartKeepOpenThenListenFillsEgress() {
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halOpenDAC(&s), 0);
     });
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
-    QUANTAP_NATIVE_EXPECT(gAssemble > 0);
+    QUANTAP_NATIVE_EXPECT_EQ(gAssemble, 0);
     w.runUntil(w.now() + kPlayNs, [&w] {
         quantap::sourcesink::halListen(&w.slot());
         return dspDiag(w).blocks > 0 && spt::accepting(w.slot()) != 0 &&

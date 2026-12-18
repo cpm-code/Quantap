@@ -308,44 +308,54 @@ inline void rampInterleavedWide(
     int32_t& peakL,
     int32_t& peakR) {
     if (got <= 0 || outCh < 2) return;
-    int i = 0;
+    auto storeWide1 = [&](int k, float fl, float fr) {
+        float* frame = dest + k * outCh;
+        frame[0] = fl;
+        frame[1] = fr;
+        for (int c = 2; c < outCh; c++) frame[c] = 0.0f;
+    };
     if (packedCh == 2) {
-        int32x4_t accL = vdupq_n_s32(0);
-        int32x4_t accR = vdupq_n_s32(0);
-        for (; i + 4 <= got; i += 4) {
-            alignas(16) int32_t lw[4];
-            alignas(16) int32_t rw[4];
-            if (!loadStereo4(packed, i, pipeBPS, lw, rw, accL, accR)) break;
-            double s[4];
-            scales4(from, to, n, i, inv, s);
-            storeInterleavedWide4(dest, outCh, lw, rw, s, i);
-        }
-        peakL = std::max(peakL, vmaxvq_s32(accL));
-        peakR = std::max(peakR, vmaxvq_s32(accR));
-    } else if (packedCh == 1) {
-        int32x4_t acc = vdupq_n_s32(0);
-        for (; i + 4 <= got; i += 4) {
-            alignas(16) int32_t w[4];
-            if (!loadMono4(packed, i, pipeBPS, w, acc)) break;
-            double s[4];
-            scales4(from, to, n, i, inv, s);
-            storeInterleavedWide4(dest, outCh, w, w, s, i);
-        }
-        const int32_t monoPeak = vmaxvq_s32(acc);
-        peakL = std::max(peakL, monoPeak);
-        peakR = std::max(peakR, monoPeak);
+        rampStereo(
+            packed,
+            got,
+            n,
+            pipeBPS,
+            from,
+            to,
+            inv,
+            peakL,
+            peakR,
+            [&](const int32_t lw[4], const int32_t rw[4], const double s[4], int k) {
+                storeInterleavedWide4(dest, outCh, lw, rw, s, k);
+            },
+            storeWide1);
+        return;
     }
-    for (; i < got; i++) {
+    if (packedCh == 1) {
+        rampMono(
+            packed,
+            got,
+            n,
+            pipeBPS,
+            from,
+            to,
+            inv,
+            peakL,
+            peakR,
+            [&](const int32_t w[4], const double s[4], int k) {
+                storeInterleavedWide4(dest, outCh, w, w, s, k);
+            },
+            [&](int k, float fw) { storeWide1(k, fw, fw); });
+        return;
+    }
+    for (int i = 0; i < got; i++) {
         const int32_t l = packedCh > 1 ? sampleWord(packed, i, 0, pipeBPS)
                                        : sampleWord(packed + i * pipeBPS, 0, 0, pipeBPS);
         const int32_t r = packedCh > 1 ? sampleWord(packed, i, 1, pipeBPS) : l;
         peakL = std::max(peakL, magnitude(l));
         peakR = std::max(peakR, magnitude(r));
         const double g = gainScale(from, to, n, i, inv);
-        float* frame = dest + i * outCh;
-        frame[0] = (float)((double)l * g);
-        frame[1] = (float)((double)r * g);
-        for (int c = 2; c < outCh; c++) frame[c] = 0.0f;
+        storeWide1(i, (float)((double)l * g), (float)((double)r * g));
     }
 }
 

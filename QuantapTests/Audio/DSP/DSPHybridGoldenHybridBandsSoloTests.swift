@@ -184,9 +184,9 @@ extension DSPHybridGoldenTests {
         #expect(windowA.upperBound < windowB.lowerBound)
         #expect(windowB.upperBound < hybrid.count)
 
-        let errPre = rmsDiff(hybrid, linear, windowPre)
-        let errA = rmsDiff(hybrid, linear, windowA)
-        let errB = rmsDiff(hybrid, linear, windowB)
+        let errPre = AudioTestHelpers.rmsDiff(hybrid, linear, windowPre)
+        let errA = AudioTestHelpers.rmsDiff(hybrid, linear, windowA)
+        let errB = AudioTestHelpers.rmsDiff(hybrid, linear, windowB)
         #expect(abs(errA - errPre) <= max(errPre * 0.5, 1e-5), "mix applied at TAP-now: hybrid left linear right after the click (errA=\(errA) vs pre \(errPre))")
         #expect(errB > max(errPre, 1e-6) * 20, "mix never reached the aligned impulse: hybrid stayed linear at D (errB=\(errB), pre \(errPre))")
     }
@@ -221,23 +221,12 @@ extension DSPHybridGoldenTests {
 
         let wait = 0..<waitEnd
         let hit = peak..<min(peak + 8, n)
-        let waitLin = rmsDiff(combined, lin, wait)
-        let waitMin = rmsDiff(combined, aligned, wait)
+        let waitLin = AudioTestHelpers.rmsDiff(combined, lin, wait)
+        let waitMin = AudioTestHelpers.rmsDiff(combined, aligned, wait)
         #expect(waitLin < waitMin, "wait should follow linear, not min-phase")
-        let hitMin = rmsDiff(combined, aligned, hit)
-        let hitLin = rmsDiff(combined, lin, hit)
+        let hitMin = AudioTestHelpers.rmsDiff(combined, aligned, hit)
+        let hitLin = AudioTestHelpers.rmsDiff(combined, lin, hit)
         #expect(hitMin < hitLin, "hit should lean min-phase, not linear")
-    }
-
-    func rmsDiff(_ a: [Double], _ b: [Double], _ range: Range<Int>) -> Double {
-        var acc = 0.0
-        var n = 0
-        for i in range {
-            let d = a[i] - b[i]
-            acc += d * d
-            n += 1
-        }
-        return n == 0 ? 0 : sqrt(acc / Double(n))
     }
 
     func renderHybrid(

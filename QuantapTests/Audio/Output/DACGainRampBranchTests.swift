@@ -7,7 +7,7 @@ extension DACGainRampTests {
         let frames = 4
         let s16: [Int16] = [32_767, -32_768, 100, -100, 0, 1, -1, 2]
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
-            let peaks = packI16(s16).withUnsafeBufferPointer { src in
+            let peaks = AudioTestHelpers.packI16(s16).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 2, channels: 2, gain: 0.5, gainEnd: 0.5)
             }
             for i in 0..<s16.count {
@@ -18,7 +18,7 @@ extension DACGainRampTests {
         }
         let s32: [Int32] = [Int32.max, Int32.min, 65_536, -65_536, 1, -1, 0, 3]
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
-            let peaks = packI32(s32).withUnsafeBufferPointer { src in
+            let peaks = AudioTestHelpers.packI32(s32).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 4, channels: 2, gain: 1, gainEnd: 1)
             }
             for i in 0..<s32.count {
@@ -29,7 +29,7 @@ extension DACGainRampTests {
         }
         let mono: [Int32] = [0x20_0000, -0x20_0000, 0x08_0000, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
-            let peaks = packI24(mono).withUnsafeBufferPointer { src in
+            let peaks = AudioTestHelpers.packI24(mono).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 1, gainEnd: 1)
             }
             for i in 0..<mono.count {
@@ -39,7 +39,7 @@ extension DACGainRampTests {
             #expect(peaks.peakR == peaks.peakL)
         }
         withPlanarFloatABL(frames: frames) { abl, left, right in
-            _ = packI24(mono).withUnsafeBufferPointer { src in
+            _ = AudioTestHelpers.packI24(mono).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 1, gainEnd: 1)
             }
             for i in 0..<mono.count {
@@ -52,7 +52,7 @@ extension DACGainRampTests {
     @Test func floatFillSilenceShortSliceAndGuards() {
         let frames = 4
         let words: [Int32] = [0x40_0000, -0x40_0000, 0x10_0000, -0x20_0000, 1, 2, 3, 4]
-        let packed = packI24(words)
+        let packed = AudioTestHelpers.packI24(words)
         withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in
             let peaks = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 2, gain: 0, gainEnd: 0)
@@ -65,7 +65,7 @@ extension DACGainRampTests {
         }
         let uneven: [Int32] = [0x40_0000, 0x10_0000, 0, 0, 0, 0, 0, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
-            let peaks = packI24(uneven).withUnsafeBufferPointer { src in
+            let peaks = AudioTestHelpers.packI24(uneven).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 2, gain: 0, gainEnd: 0)
             }
             #expect(out[0].bitPattern == 0)
@@ -74,7 +74,7 @@ extension DACGainRampTests {
         }
         let monoMute: [Int32] = [0x20_0000, -0x10_0000, 0x08_0000, 0]
         withInterleavedFloatABL(frames: frames, channels: 1) { abl, out in
-            let peaks = packI24(monoMute).withUnsafeBufferPointer { src in
+            let peaks = AudioTestHelpers.packI24(monoMute).withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, channels: 1, gain: 0, gainEnd: 0)
             }
             #expect(out[0].bitPattern == 0)
@@ -119,76 +119,10 @@ extension DACGainRampTests {
         }
     }
 
-    func packI16(_ samples: [Int16]) -> [UInt8] {
-        var out = [UInt8]()
-        for s in samples {
-            let u = UInt16(bitPattern: s)
-            out.append(UInt8(truncatingIfNeeded: u))
-            out.append(UInt8(truncatingIfNeeded: u >> 8))
-        }
-        return out
-    }
-
-    func packI24(_ samples: [Int32]) -> [UInt8] {
-        var out = [UInt8]()
-        for s in samples {
-            let v = UInt32(bitPattern: s) & 0x00FF_FFFF
-            out.append(UInt8(truncatingIfNeeded: v))
-            out.append(UInt8(truncatingIfNeeded: v >> 8))
-            out.append(UInt8(truncatingIfNeeded: v >> 16))
-        }
-        return out
-    }
-
-    func packI32(_ samples: [Int32]) -> [UInt8] {
-        var out = [UInt8]()
-        for s in samples {
-            let u = UInt32(bitPattern: s)
-            for shift in stride(from: 0, to: 32, by: 8) {
-                out.append(UInt8(truncatingIfNeeded: u >> UInt32(shift)))
-            }
-        }
-        return out
-    }
-
     func readI24LE(_ p: UnsafePointer<UInt8>) -> Int32 {
         var v = Int32(p[0]) | Int32(p[1]) << 8 | Int32(p[2]) << 16
         if v & 0x80_0000 != 0 { v |= ~0xFF_FFFF }
         return v
-    }
-
-    func readI32LE(_ p: UnsafePointer<UInt8>) -> Int32 {
-        let u = UInt32(p[0]) | UInt32(p[1]) << 8 | UInt32(p[2]) << 16 | UInt32(p[3]) << 24
-        return Int32(bitPattern: u)
-    }
-
-    func withInterleavedABL(
-        frames: Int,
-        containerBytes: Int,
-        body: (UnsafeMutableAudioBufferListPointer, UnsafeMutablePointer<UInt8>) -> Void
-    ) {
-        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: containerBytes, body: body)
-    }
-
-    func withPlanarABL(
-        frames: Int,
-        containerBytes: Int,
-        body: (UnsafeMutableAudioBufferListPointer, UnsafeMutablePointer<UInt8>, UnsafeMutablePointer<UInt8>) -> Void
-    ) {
-        let bytes = frames * containerBytes
-        let left = UnsafeMutablePointer<UInt8>.allocate(capacity: bytes)
-        let right = UnsafeMutablePointer<UInt8>.allocate(capacity: bytes)
-        left.initialize(repeating: 0xFF, count: bytes)
-        right.initialize(repeating: 0xFF, count: bytes)
-        defer {
-            left.deallocate()
-            right.deallocate()
-        }
-        let storage = AudioBufferList.allocate(maximumBuffers: 2)
-        defer { storage.unsafeMutablePointer.deallocate() }
-        storage[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes), mData: left)
-        storage[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes), mData: right)
-        body(storage, left, right)
     }
 
     @discardableResult
@@ -308,11 +242,11 @@ extension DACGainRampTests {
                     words.append(right)
                 }
                 let packed: [UInt8] = if width.pipe == 2 {
-                    packI16(words.map { Int16(truncatingIfNeeded: $0) })
+                    AudioTestHelpers.packI16(words.map { Int16(truncatingIfNeeded: $0) })
                 } else if width.pipe == 3 {
-                    packI24(words)
+                    AudioTestHelpers.packI24(words)
                 } else {
-                    packI32(words)
+                    AudioTestHelpers.packI32(words)
                 }
                 for gain in [Float(1), Float(0.5)] {
                     withInterleavedFloatABL(frames: frames, channels: 2) { abl, out in

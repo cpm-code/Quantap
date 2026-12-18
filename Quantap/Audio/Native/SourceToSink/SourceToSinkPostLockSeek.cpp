@@ -418,6 +418,9 @@ int resolveAppliedMultiplier(const QuantapControlSessionPayload& payload) {
         return payload.multiplier > 1 ? payload.multiplier : 1;
     }
     const int mode = payload.multiplier;
+    if (mode == 1) {
+        return 1;
+    }
     const double native = payload.endpointRate >= quantap_pcm_min_rate()
                               ? payload.endpointRate
                               : kPCMMinRate;
@@ -490,6 +493,18 @@ void quantap_source_to_sink_wipe_play_path(const QuantapPlayPathWipe* wipe, cons
     }
 }
 
+static bool stopAndDestroySyntheticFeed(quantap::sourcesink::Slot* slot) {
+    if (slot->hal.syntheticFeed == nullptr) {
+        return false;
+    }
+    auto* prev = static_cast<QuantapSyntheticTapFeed*>(slot->hal.syntheticFeed);
+    slot->hal.syntheticFeed = nullptr;
+    slot->hal.syntheticSampleRate = 0;
+    quantap_synthetic_tap_feed_stop(prev);
+    quantap_synthetic_tap_feed_destroy(prev);
+    return true;
+}
+
 int32_t quantap_source_to_sink_begin_synthetic_tap(
     const float* left,
     const float* right,
@@ -515,13 +530,7 @@ int32_t quantap_source_to_sink_begin_synthetic_tap(
         quantap_synthetic_tap_feed_destroy(feed);
         return 0;
     }
-    if (slot->hal.syntheticFeed != nullptr) {
-        auto* prev = static_cast<QuantapSyntheticTapFeed*>(slot->hal.syntheticFeed);
-        slot->hal.syntheticFeed = nullptr;
-        slot->hal.syntheticSampleRate = 0;
-        quantap_synthetic_tap_feed_stop(prev);
-        quantap_synthetic_tap_feed_destroy(prev);
-    }
+    (void)stopAndDestroySyntheticFeed(slot);
     auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
     slot->hal.syntheticFeed = feed;
     slot->hal.syntheticSampleRate = sampleRate;
@@ -556,13 +565,7 @@ void quantap_source_to_sink_end_synthetic_tap(void) {
     if (slot == nullptr) {
         return;
     }
-    if (slot->hal.syntheticFeed != nullptr) {
-        auto* prev = static_cast<QuantapSyntheticTapFeed*>(slot->hal.syntheticFeed);
-        slot->hal.syntheticFeed = nullptr;
-        slot->hal.syntheticSampleRate = 0;
-        quantap_synthetic_tap_feed_stop(prev);
-        quantap_synthetic_tap_feed_destroy(prev);
-    }
+    (void)stopAndDestroySyntheticFeed(slot);
     if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
         (void)quantap_tap_path_set_input_source(path, 0);
         (void)quantap::sourcesink::halEgressNewGeneration(slot, "synthetic-tap-end");
@@ -587,22 +590,16 @@ void halStopIngest(Slot* slot) {
     halResetPostLockRestartState(slot, false);
     quantap_hunt_identity_clear_notify_action();
     slotClearOpeningFill(slot);
-    if (slot->hal.syntheticFeed != nullptr) {
-        auto* synth = static_cast<QuantapSyntheticTapFeed*>(slot->hal.syntheticFeed);
-        slot->hal.syntheticFeed = nullptr;
-        slot->hal.syntheticSampleRate = 0;
-        quantap_synthetic_tap_feed_stop(synth);
-        quantap_synthetic_tap_feed_destroy(synth);
-        if (slot->hal.path != nullptr) {
-            (void)quantap_tap_path_set_input_source(static_cast<QuantapTapPath*>(slot->hal.path), 0);
-        }
+    if (stopAndDestroySyntheticFeed(slot) && slot->hal.path != nullptr) {
+        (void)quantap_tap_path_set_input_source(static_cast<QuantapTapPath*>(slot->hal.path), 0);
     }
     if (slot->hal.path != nullptr) {
         quantap_tap_path_disarm_egress_hold(static_cast<QuantapTapPath*>(slot->hal.path));
         halPublish(slot);
     }
-    if (slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 0);
+    if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+        quantap_dsp_run_set_ingest(run, 0);
+        quantap_dsp_run_request_reset(run);
     }
     if (slot->hal.deadline != nullptr) {
         quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
@@ -636,38 +633,7 @@ void halRelease(Slot* slot) {
     }
     // TAP IOProc is gone: nothing writes ingressRing anymore.
     halTeardownDSP(slot);
-    const uint32_t prevUnitDevice = slot->hal.unitDevice;
-    if (slot->hal.unit != nullptr) {
-        auto* unit = static_cast<AudioUnit>(slot->hal.unit);
-        if (slot->hal.unitRunning != 0) {
-            quantap_dac_auhal_stop(unit);
-            quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
-        }
-        quantap_dac_auhal_uninitialize(unit);
-        quantap_dac_auhal_dispose(unit);
-        {
-            std::lock_guard<std::mutex> lock(gTapPathMu);
-            slot->hal.unit = nullptr;
-        }
-        slot->hal.unitRunning = 0;
-        slot->hal.unitDevice = 0;
-    }
-    if (prevUnitDevice != 0) {
-        dacprog::unhogOutput(prevUnitDevice);
-    }
-    if (slot->hal.output != 0 && slot->hal.output != prevUnitDevice) {
-        dacprog::unhogOutput(slot->hal.output);
-    }
-    slot->hal.exclusive = 0;
-    quantap_timing_health_detach_all();
-    quantap_control_dac_bind(slot->control, nullptr, 0);
-    QuantapDACDeadline* dead = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(gTapPathMu);
-        dead = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
-        slot->hal.deadline = nullptr;
-    }
-    quantap_dac_deadline_destroy(dead);
+    halTeardownDACOutput(slot, true);
     if (slot->hal.path != nullptr) {
         quantap_tap_path_set_grid_hunt(
             static_cast<QuantapTapPath*>(slot->hal.path), nullptr, nullptr, nullptr, nullptr);

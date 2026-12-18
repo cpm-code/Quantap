@@ -33,11 +33,17 @@ struct QuantapApp: App {
                     QuantapAbout.orderFront()
                 }
             }
-            CommandMenu("Setup") {
-                Button("Setup") {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
                     openWindow(id: QuantapSetupWindow.id)
                 }
                 .keyboardShortcut(",", modifiers: [.command])
+            }
+            CommandGroup(after: .windowList) {
+                Button(MusicInsightWindow.title) {
+                    openWindow(id: MusicInsightWindow.id)
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             }
             ListenCommands(session: session)
         }
@@ -82,6 +88,10 @@ private struct ListenCommands: Commands {
             }
             .keyboardShortcut(".", modifiers: [.command])
             .disabled(!session.showsDAC)
+            Button("Refresh Audio Devices") {
+                session.devices.refreshAudioDevices()
+            }
+            .keyboardShortcut("r", modifiers: [.command])
             Divider()
             Button("Interpolator \(session.dspAB.dspABHearingLabel(.interpolator))") {
                 session.cycleDSPABBank(.interpolator)

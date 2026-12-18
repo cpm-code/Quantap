@@ -337,12 +337,7 @@ extension SessionVolumeController {
         applyPanAndPublishDecibels()
     }
 
-    func dacVolumeRequest(allowClientRestart: Bool) -> QuantapDACVolumeRequest {
-        var req = QuantapDACVolumeRequest()
-        req.mode = usesHardwareVolume ? Int32(quantapDACVolumeHardware) : Int32(quantapDACVolumeSoftware)
-        req.pcmGain = Float(localDACHoldGain)
-        req.scalar = Float(hardwareUnitScalar())
-        req.muted = session.volume.outputMuted ? 1 : 0
+    func populateCommonVolumeFields(_ req: inout QuantapDACVolumeRequest) {
         req.balance = Int32(session.volume.outputBalance)
         req.hasPan = session.volume.hardwareExtras.hasStereoPan ? 1 : 0
         req.rangeLoDb = volumeDecibelRange.lowerBound
@@ -351,6 +346,15 @@ extension SessionVolumeController {
         req.matchPipeBitDepth = session.matchDACPipeBitDepth ? 1 : 0
         req.deviceBitDepth = Int32(session.liveDACPhysicalBits)
         req.clientIsInteger = session.output.sourceToSinkClientIsInteger ? 1 : 0
+    }
+
+    func dacVolumeRequest(allowClientRestart: Bool) -> QuantapDACVolumeRequest {
+        var req = QuantapDACVolumeRequest()
+        req.mode = usesHardwareVolume ? Int32(quantapDACVolumeHardware) : Int32(quantapDACVolumeSoftware)
+        req.pcmGain = Float(localDACHoldGain)
+        req.scalar = Float(hardwareUnitScalar())
+        req.muted = session.volume.outputMuted ? 1 : 0
+        populateCommonVolumeFields(&req)
         req.allowClientRestart = allowClientRestart ? 1 : 0
         req.mutesDigitalGain = (session.reclockPhase.mutesDigitalGain && !session.output.sourceToSinkEgressAccepting) ? 1 : 0
         return req

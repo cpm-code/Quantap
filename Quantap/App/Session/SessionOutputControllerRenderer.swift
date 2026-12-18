@@ -192,22 +192,23 @@ extension SessionOutputController {
                     startLocalDACPlaybackNow(play: play)
                 }
                 // Source->Sink owns AUHAL; mark live so Swift does not retry exclusive start.
+                let dacChrome = currentSourceToSinkDACChrome()
                 if session.output.sourceToSinkDeadline() != nil {
                     session.output.rendererConnected = true
                     session.output.monitorLive = play
                 } else {
-                    session.output.rendererConnected = session.output.sourceToSinkExclusive
-                    session.output.monitorLive = play ? session.output.sourceToSinkLive : session.output.sourceToSinkExclusive
+                    session.output.rendererConnected = dacChrome.exclusive != 0
+                    session.output.monitorLive = (play ? dacChrome.live : dacChrome.exclusive) != 0
                 }
                 if !play {
                     session.lan.dlnaStatus = .selected
                     session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — exclusive at Start")
                 } else {
                     _ = skipLiveWait
-                    let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
+                    let mode = dacChrome.exclusive != 0 ? "exclusive" : "shared"
                     session.lan.dlnaStatus = .playing
                     session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
-                    session.output.monitorLive = session.output.sourceToSinkLive
+                    session.output.monitorLive = dacChrome.live != 0
                 }
             }
         } else {
@@ -563,7 +564,7 @@ extension SessionOutputController {
     func integerDeclineReason(from chrome: QuantapSourceToSinkDACChrome) -> String? {
         guard chrome.integerDeclined != 0 else { return nil }
         let hz = chrome.integerDeclineRateHz >= StreamFormat.minRate
-            ? String(format: "%.0f Hz", chrome.integerDeclineRateHz)
+            ? StreamFormat.rateLabel(for: chrome.integerDeclineRateHz)
             : "unknown rate"
         return "integer AUHAL declined at \(hz)"
     }

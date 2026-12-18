@@ -2,9 +2,9 @@
 import Testing
 
 extension DSPKernelGoldenTests {
-    @Test func shippedDSPPresetsAreSixDistinctSnapshotsWithMQTDefault() {
+    @Test func shippedDSPPresetsAreSevenDistinctSnapshotsWithMQTDefault() {
         let factory = DSPUserConfig.factory
-        #expect(factory.count == 6)
+        #expect(factory.count == 7)
         #expect(factory.map(\.name) == [
             "MQT",
             "Tracks Music",
@@ -12,22 +12,24 @@ extension DSPKernelGoldenTests {
             "Linear-phase",
             "90% min-phase",
             "Gaussian",
+            "Bypass",
         ])
         #expect(DSPUserConfig.defaultPreset.name == "MQT")
         #expect(DSPUserConfig.defaultPreset.id == factory[0].id)
-        #expect(Set(factory.map(\.id)).count == 6)
-        #expect(Set(factory.map { $0.name.lowercased() }).count == 6)
+        #expect(Set(factory.map(\.id)).count == 7)
+        #expect(Set(factory.map { $0.name.lowercased() }).count == 7)
         for config in factory {
             #expect(DSPUserConfig.sanitizeName(config.name) == config.name)
             #expect(DSPUserConfig.isFactoryName(config.name))
             #expect(config.isUpsamplingEnabled)
-            #expect(config.upsampleMultiplierMode == .auto)
+            #expect(config.upsampleMultiplierMode == (config.name == "Bypass" ? .times1 : .auto))
             #expect(config.taps == DSPSincKernel.TapLength.default)
             #expect(!(config.allowImaging))
             #expect(config.phaseMath == .soxLerp)
         }
         #expect(DSPUserConfig.isFactoryName("  tracks music  "))
         #expect(DSPUserConfig.isFactoryName(" mqt "))
+        #expect(DSPUserConfig.isFactoryName("  bypass  "))
         #expect(!(DSPUserConfig.isFactoryName("Night")))
         #expect(!(DSPUserConfig.isFactoryName("")))
 

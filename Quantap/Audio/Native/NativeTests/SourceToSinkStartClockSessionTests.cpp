@@ -44,10 +44,14 @@ void testStartKeepAlreadyAtMixLDoesNotProgram() {
             slot.playing,
             1),
         quantapDSPFeedKeepAU);
+    void* const savedGraph = slot.hal.dspGraph;
+    void* const savedRun = slot.hal.dspRun;
     slot.job = Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(halOpenDAC(&slot), 0);
     expectSingleClock(lockedEgress(1, kLock48, 8));
-    QUANTAP_NATIVE_EXPECT(gAssemble > 0);
+    QUANTAP_NATIVE_EXPECT_EQ(gAssemble, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.dspGraph, savedGraph);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.dspRun, savedRun);
     QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 1);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_source_to_sink_listen_may_retarget_au(), 0);
@@ -77,12 +81,33 @@ void testStartKeepAtMusicRateProgramsOnceAtMixL() {
     disableHarness();
 }
 
+void testStopIngestResetsFIRDelay() {
+    enableHarness();
+    Slot slot{};
+    initLockedSlot(slot, 1, kLock48, 8);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+    auto* run = static_cast<QuantapDSPRun*>(slot.hal.dspRun);
+    QUANTAP_NATIVE_EXPECT(run != nullptr);
+    if (run != nullptr) {
+        QuantapDSPRunPipelineDiag before{};
+        quantap_dsp_run_pipeline_diag(run, &before);
+        halStopIngest(&slot);
+        QuantapDSPRunPipelineDiag after{};
+        quantap_dsp_run_pipeline_diag(run, &after);
+        QUANTAP_NATIVE_EXPECT_EQ(after.ingestOn, 0);
+        QUANTAP_NATIVE_EXPECT(after.resetRequests > before.resetRequests);
+    }
+    shutdownSlot(slot);
+    disableHarness();
+}
+
 } // namespace
 
 int runSourceToSinkStartKeepSessionTests() {
     const int start = quantap::native_test::failureCount();
     testStartKeepAlreadyAtMixLDoesNotProgram();
     testStartKeepAtMusicRateProgramsOnceAtMixL();
+    testStopIngestResetsFIRDelay();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkStartKeepSessionTests

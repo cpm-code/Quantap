@@ -153,6 +153,77 @@ using SpectrumPumpPublish::resolveDeltaKind;
 using SpectrumPumpPublish::snapshotLane;
 using SpectrumPumpPublish::snapshotLaneIf;
 
+namespace {
+
+int buildDeltaAndShapedLanes(
+    QuantapSpectrumPumpContext* ctx,
+    QuantapSpectrumPumpPublishIn* inOut,
+    const SpectrumPumpLaneScratch& tap,
+    const SpectrumPumpLaneScratch& dsp,
+    const SpectrumPumpLaneScratch& bypassHold,
+    SpectrumPumpLaneScratch& shaped,
+    SpectrumPumpLaneScratch& delta) {
+    const int deltaKind = resolveDeltaKind(inOut->dspLive, inOut->deltaA, inOut->deltaB);
+    const bool needDSPForDelta =
+        deltaKind != 0 &&
+        (inOut->deltaA == quantapSpectrumDeltaEndDSP || inOut->deltaB == quantapSpectrumDeltaEndDSP);
+    SpectrumPumpLaneScratch& dspForDelta = ctx->dspForDelta;
+    if (needDSPForDelta && !dsp.db.empty()) {
+        hzAlignLane(&dsp, &tap, &dspForDelta);
+    } else {
+        clearLane(&dspForDelta);
+    }
+
+    SpectrumPumpLaneScratch& shapedRaw = ctx->shapedRaw;
+    if (!shapedRaw.db.empty()) {
+        if (ratesMatch(shapedRaw.sampleRate, tap.sampleRate) && shapedRaw.fftSize == tap.fftSize) {
+            shaped.db.swap(shapedRaw.db);
+            shaped.dbSecondary.swap(shapedRaw.dbSecondary);
+            shaped.sampleRate = shapedRaw.sampleRate;
+            shaped.fftSize = shapedRaw.fftSize;
+        } else {
+            hzAlignLane(&shapedRaw, &tap, &shaped);
+        }
+    } else {
+        clearLane(&shaped);
+    }
+
+    SpectrumPumpLaneScratch& compare = ctx->compare;
+    snapshotLaneIf(inOut->abLive, &inOut->dspB, 0, &compare);
+
+    if (deltaKind != 0) {
+        genericDeltaLane(
+            inOut->deltaA, inOut->deltaB, inOut->dspLive,
+            &tap, &dspForDelta, &compare, &bypassHold, &shaped, &delta);
+    } else {
+        clearLane(&delta);
+    }
+    return deltaKind;
+}
+
+QuantapSpectrumPublishScalarsIn fillProductionPublishScalars(
+    const QuantapSpectrumPumpPublishIn* inOut,
+    int deltaKind,
+    int combKind) {
+    QuantapSpectrumPublishScalarsIn scalarsIn{};
+    scalarsIn.hold = inOut->holdMode;
+    scalarsIn.dspLive = inOut->dspLive;
+    scalarsIn.dspPipeSampleRate = inOut->dspPipeSampleRate;
+    scalarsIn.abLive = inOut->abLive;
+    scalarsIn.holdLive = inOut->holdLive;
+    scalarsIn.deltaKind = deltaKind;
+    std::memcpy(scalarsIn.deltaTitle, inOut->deltaTitle, sizeof(scalarsIn.deltaTitle));
+    scalarsIn.combKind = combKind;
+    scalarsIn.lastStage = inOut->lastStage;
+    scalarsIn.hopSeq = inOut->hopSeq;
+    scalarsIn.sourceOutBits = inOut->sourceOutBits;
+    scalarsIn.recordingFloorDb = inOut->recordingFloorDb;
+    scalarsIn.meters = inOut->meters;
+    return scalarsIn;
+}
+
+} // namespace
+
 void spectrumPumpPublishProduction(
     QuantapSpectrumPumpContext* ctx,
     QuantapSpectrumStore* store,
@@ -176,57 +247,15 @@ void spectrumPumpPublishProduction(
     SpectrumPumpLaneScratch& shapedPipe = ctx->lanes[quantapSpectrumLaneShapedPipe];
 
     snapshotLane(&inOut->tap, 0, &tap);
-
     snapshotLaneIf(inOut->dspLive, &inOut->dsp, 0, &dsp);
     snapshotLaneIf(inOut->holdTraceLive, &inOut->hold, 0, &bypassHold);
     snapshotLaneIf(inOut->toneLive, &inOut->tone, 0, &tone);
     snapshotLaneIf(inOut->soloLive, &inOut->solo, 0, &solo);
-
-    SpectrumPumpLaneScratch& shapedRaw = ctx->shapedRaw;
-    snapshotLaneIf(inOut->shapedLive, &inOut->shaped, 0, &shapedRaw);
+    snapshotLaneIf(inOut->shapedLive, &inOut->shaped, 0, &ctx->shapedRaw);
     snapshotLaneIf(inOut->shapedLive, &inOut->shapedPipe, 0, &shapedPipe);
 
-    const int deltaKind = resolveDeltaKind(inOut->dspLive, inOut->deltaA, inOut->deltaB);
-    const bool needDSPForDelta =
-        deltaKind != 0 &&
-        (inOut->deltaA == quantapSpectrumDeltaEndDSP || inOut->deltaB == quantapSpectrumDeltaEndDSP);
-    SpectrumPumpLaneScratch& dspForDelta = ctx->dspForDelta;
-    if (needDSPForDelta && !dsp.db.empty()) {
-        hzAlignLane(&dsp, &tap, &dspForDelta);
-    } else {
-        clearLane(&dspForDelta);
-    }
-
-    if (!shapedRaw.db.empty()) {
-        if (ratesMatch(shapedRaw.sampleRate, tap.sampleRate) && shapedRaw.fftSize == tap.fftSize) {
-            shaped.db.swap(shapedRaw.db);
-            shaped.dbSecondary.swap(shapedRaw.dbSecondary);
-            shaped.sampleRate = shapedRaw.sampleRate;
-            shaped.fftSize = shapedRaw.fftSize;
-        } else {
-            hzAlignLane(&shapedRaw, &tap, &shaped);
-        }
-    } else {
-        clearLane(&shaped);
-    }
-
-    SpectrumPumpLaneScratch& compare = ctx->compare;
-    snapshotLaneIf(inOut->abLive, &inOut->dspB, 0, &compare);
-
-    if (deltaKind != 0) {
-        genericDeltaLane(
-            inOut->deltaA,
-            inOut->deltaB,
-            inOut->dspLive,
-            &tap,
-            &dspForDelta,
-            &compare,
-            &bypassHold,
-            &shaped,
-            &delta);
-    } else {
-        clearLane(&delta);
-    }
+    const int deltaKind = buildDeltaAndShapedLanes(
+        ctx, inOut, tap, dsp, bypassHold, shaped, delta);
 
     clearLane(&underlay);
     if (inOut->underlayOther != 0) {
@@ -234,7 +263,6 @@ void spectrumPumpPublishProduction(
     }
 
     const int combKind = combDetectTapLinear(&inOut->tap, tap.sampleRate, tap.fftSize);
-
     const SpectrumPumpLaneScratch* shapedPipeLane = shapedPipe.db.empty() ? &shaped : &shapedPipe;
 
     QuantapSpectrumLaneIn laneIns[quantapSpectrumLaneCount]{};
@@ -248,21 +276,8 @@ void spectrumPumpPublishProduction(
     fillLaneIn(shaped, &laneIns[quantapSpectrumLaneShaped]);
     fillLaneIn(*shapedPipeLane, &laneIns[quantapSpectrumLaneShapedPipe]);
 
-    QuantapSpectrumPublishScalarsIn scalarsIn{};
-    scalarsIn.hold = inOut->holdMode;
-    scalarsIn.dspLive = inOut->dspLive;
-    scalarsIn.dspPipeSampleRate = inOut->dspPipeSampleRate;
-    scalarsIn.abLive = inOut->abLive;
-    scalarsIn.holdLive = inOut->holdLive;
-    scalarsIn.deltaKind = deltaKind;
-    std::memcpy(scalarsIn.deltaTitle, inOut->deltaTitle, sizeof(scalarsIn.deltaTitle));
-    scalarsIn.combKind = combKind;
-    scalarsIn.lastStage = inOut->lastStage;
-    scalarsIn.hopSeq = inOut->hopSeq;
-    scalarsIn.sourceOutBits = inOut->sourceOutBits;
-    scalarsIn.recordingFloorDb = inOut->recordingFloorDb;
-    scalarsIn.meters = inOut->meters;
-
+    const QuantapSpectrumPublishScalarsIn scalarsIn =
+        fillProductionPublishScalars(inOut, deltaKind, combKind);
     quantapSharedBuffer::publishStamped(
         store, laneIns, &scalarsIn, contentSeconds, quantapSharedBuffer::hostSeconds());
 }

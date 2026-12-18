@@ -61,8 +61,8 @@ void quantap_spectrum_meter_kernel_push(
     vDSP_vspdp(interleaved + 1, 2, planarR, 1, n);
     spectrumScrubNonFinite(planarL, frames);
     spectrumScrubNonFinite(planarR, frames);
-    kernel->tpL.pushBlock(planarL, frames, tpL, kernel->truePeakWork.data(), kernel->truePeakAcc.data());
-    kernel->tpR.pushBlock(planarR, frames, tpR, kernel->truePeakWork.data(), kernel->truePeakAcc.data());
+    kernel->tpL.pushBlock(planarL, frames, tpL, kernel->truePeakWork.data());
+    kernel->tpR.pushBlock(planarR, frames, tpR, kernel->truePeakWork.data());
     for (int i = 0; i < frames; ++i) {
         const double l = planarL[i];
         const double r = planarR[i];
@@ -86,8 +86,10 @@ void quantap_spectrum_meter_kernel_push(
         if (tp >= truePeakClipLevel) {
             kernel->truePeakClipCount += 1;
         }
-        const double yL = kernel->kHPL.process(kernel->kShelfL.process(l));
-        const double yR = kernel->kHPR.process(kernel->kShelfR.process(r));
+        const float64x2_t y = kernel->kHPL.processStereo(
+            kernel->kHPR, kernel->kShelfL.processStereo(kernel->kShelfR, float64x2_t{l, r}));
+        const double yL = vgetq_lane_f64(y, 0);
+        const double yR = vgetq_lane_f64(y, 1);
         // BS.1770 sums channel mean squares (G = 1 for L/R); averaging reads 3.01 dB low.
         const double ms = yL * yL + yR * yR;
         kernel->lufsBlockAcc += ms;

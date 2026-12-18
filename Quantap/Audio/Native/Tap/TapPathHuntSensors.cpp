@@ -84,6 +84,74 @@ QuantapGridHuntSensors gatherHuntSensors(
     return sensors;
 }
 
+namespace {
+
+void commitCadenceDepthWindow(QuantapTapPath* path) {
+    if (path->slidingGrid == nullptr) return;
+    const int before = quantap_sliding_grid_confirm_windows(path->slidingGrid);
+    const int beforeBits = quantap_sliding_grid_confirm_bits(path->slidingGrid);
+    quantap_sliding_grid_commit_depth_window(path->slidingGrid);
+    const int after = quantap_sliding_grid_confirm_windows(path->slidingGrid);
+    const int afterBits = quantap_sliding_grid_confirm_bits(path->slidingGrid);
+    if (after > 0 && (afterBits == 16 || afterBits == 24) &&
+        (after != before || afterBits != beforeBits) &&
+        quantap_rt_log_pack_allows(quantapLogAmountGeneral)) {
+        QuantapRTLogRecord record = quantap_rt_log_record_zero();
+        record.amount = static_cast<uint8_t>(quantapLogAmountGeneral);
+        record.kind = static_cast<uint8_t>(quantapRTLogKindGridConfirm);
+        record.component = (uint32_t)quantapLogComponentHunt;
+        record.windowKind = afterBits == 16
+                                ? static_cast<uint8_t>(quantapRTLogWindowPerfect16)
+                                : static_cast<uint8_t>(quantapRTLogWindowPerfect24);
+        record.i0 = after;
+        (void)quantap_rt_log_push(&record);
+    }
+}
+
+void logSlidingProbeIfChanged(QuantapTapPath* path, const QuantapGridHuntSensors& sensors) {
+    if (path->slidingGrid == nullptr || !quantap_rt_log_pack_allows(quantapLogAmountGeneral)) return;
+    int token = 0; // build
+    if (sensors.slidingOn)
+        token = 1;
+    else if (sensors.slidingOff)
+        token = 2;
+    const int goodRun = sensors.slidingGoodRun;
+    const int depthZ = sensors.depthPadZeros;
+    const int depthM = sensors.depthMaterialStrays;
+    const int burst = quantap_sliding_grid_off_burst(path->slidingGrid);
+    const int hard = quantap_sliding_grid_off_burst_hard(path->slidingGrid);
+    const int firstOff = quantap_sliding_grid_ioproc_first_off(path->slidingGrid);
+    const int ioprocBad = sensors.ioprocBadCount;
+    const int changed = !path->slideProbeValid || path->slideProbeToken != token ||
+                        path->slideProbeGoodRun != goodRun || path->slideProbeDepthZ != depthZ ||
+                        path->slideProbeDepthM != depthM || path->slideProbeBurst != burst ||
+                        path->slideProbeHard != hard || path->slideProbeFirstOff != firstOff ||
+                        path->slideProbeIoprocBad != ioprocBad;
+    if (!changed) return;
+    path->slideProbeValid = 1;
+    path->slideProbeToken = token;
+    path->slideProbeGoodRun = goodRun;
+    path->slideProbeDepthZ = depthZ;
+    path->slideProbeDepthM = depthM;
+    path->slideProbeBurst = burst;
+    path->slideProbeHard = hard;
+    path->slideProbeFirstOff = firstOff;
+    path->slideProbeIoprocBad = ioprocBad;
+    const char* tokenName = token == 1 ? "on" : (token == 2 ? "off" : "build");
+    double firstErr = quantap_sliding_grid_off_burst_first_err(path->slidingGrid);
+    double worstErr = quantap_sliding_grid_off_burst_worst_err(path->slidingGrid);
+    if (!std::isfinite(firstErr)) firstErr = 0;
+    if (!std::isfinite(worstErr)) worstErr = 0;
+    quantap_rt_log_notef_at(
+        quantapLogAmountDebug,
+        quantapLogComponentSource,
+        "slide=%s goodRun=%d/%d depthZ=%d depthM=%d burst=%d firstErr=%.3f worstErr=%.3f hard=%d firstOff=%d ioprocBad=%d",
+        tokenName, goodRun, quantap_sliding_grid_live_window_frames(path->slidingGrid),
+        depthZ, depthM, burst, firstErr, worstErr, hard, firstOff, ioprocBad);
+}
+
+} // namespace
+
 void huntListenOnCadenceWindow(
     QuantapTapPath* path,
     const QuantapTapPathPlan& plan,
@@ -97,11 +165,9 @@ void huntListenOnCadenceWindow(
     // Always bump seq and commit depth on window close even if an Off/recovery listen already voted.
     uint64_t seq = 0;
     if (path->cadenceWindowSeq != nullptr) {
-        if (closeCadenceWindow) {
-            seq = __atomic_fetch_add(path->cadenceWindowSeq, 1, __ATOMIC_ACQ_REL) + 1;
-        } else {
-            seq = __atomic_load_n(path->cadenceWindowSeq, __ATOMIC_ACQUIRE);
-        }
+        seq = closeCadenceWindow
+                  ? __atomic_fetch_add(path->cadenceWindowSeq, 1, __ATOMIC_ACQ_REL) + 1
+                  : __atomic_load_n(path->cadenceWindowSeq, __ATOMIC_ACQUIRE);
     }
     QuantapGridHunt* hunt = path->gridHunt;
     if (hunt == nullptr) {
@@ -113,23 +179,8 @@ void huntListenOnCadenceWindow(
         path->huntListenDone = 1;
         return;
     }
-    if (closeCadenceWindow && path->slidingGrid != nullptr) {
-        const int before = quantap_sliding_grid_confirm_windows(path->slidingGrid);
-        const int beforeBits = quantap_sliding_grid_confirm_bits(path->slidingGrid);
-        quantap_sliding_grid_commit_depth_window(path->slidingGrid);
-        const int after = quantap_sliding_grid_confirm_windows(path->slidingGrid);
-        const int afterBits = quantap_sliding_grid_confirm_bits(path->slidingGrid);
-        if (after > 0 && (afterBits == 16 || afterBits == 24) && (after != before || afterBits != beforeBits) && quantap_rt_log_pack_allows(quantapLogAmountGeneral)) {
-            QuantapRTLogRecord record = quantap_rt_log_record_zero();
-            record.amount = static_cast<uint8_t>(quantapLogAmountGeneral);
-            record.kind = static_cast<uint8_t>(quantapRTLogKindGridConfirm);
-            record.component = (uint32_t)quantapLogComponentHunt;
-            record.windowKind = afterBits == 16
-                                    ? static_cast<uint8_t>(quantapRTLogWindowPerfect16)
-                                    : static_cast<uint8_t>(quantapRTLogWindowPerfect24);
-            record.i0 = after;
-            (void)quantap_rt_log_push(&record);
-        }
+    if (closeCadenceWindow) {
+        commitCadenceDepthWindow(path);
     }
     if (path->huntListenDone) return;
     path->huntListenDone = 1;
@@ -142,47 +193,7 @@ void huntListenOnCadenceWindow(
             quantap_sliding_grid_note_lock(path->slidingGrid);
         }
     }
-    if (path->slidingGrid != nullptr && quantap_rt_log_pack_allows(quantapLogAmountGeneral)) {
-        int token = 0; // build
-        if (sensors.slidingOn)
-            token = 1;
-        else if (sensors.slidingOff)
-            token = 2;
-        const int goodRun = sensors.slidingGoodRun;
-        const int depthZ = sensors.depthPadZeros;
-        const int depthM = sensors.depthMaterialStrays;
-        const int burst = quantap_sliding_grid_off_burst(path->slidingGrid);
-        const int hard = quantap_sliding_grid_off_burst_hard(path->slidingGrid);
-        const int firstOff = quantap_sliding_grid_ioproc_first_off(path->slidingGrid);
-        const int ioprocBad = sensors.ioprocBadCount;
-        const int changed = !path->slideProbeValid || path->slideProbeToken != token || path->slideProbeGoodRun != goodRun || path->slideProbeDepthZ != depthZ || path->slideProbeDepthM != depthM || path->slideProbeBurst != burst || path->slideProbeHard != hard || path->slideProbeFirstOff != firstOff || path->slideProbeIoprocBad != ioprocBad;
-        if (changed) {
-            path->slideProbeValid = 1;
-            path->slideProbeToken = token;
-            path->slideProbeGoodRun = goodRun;
-            path->slideProbeDepthZ = depthZ;
-            path->slideProbeDepthM = depthM;
-            path->slideProbeBurst = burst;
-            path->slideProbeHard = hard;
-            path->slideProbeFirstOff = firstOff;
-            path->slideProbeIoprocBad = ioprocBad;
-            const char* tokenName = "build";
-            if (token == 1)
-                tokenName = "on";
-            else if (token == 2)
-                tokenName = "off";
-            double firstErr = quantap_sliding_grid_off_burst_first_err(path->slidingGrid);
-            double worstErr = quantap_sliding_grid_off_burst_worst_err(path->slidingGrid);
-            if (!std::isfinite(firstErr)) firstErr = 0;
-            if (!std::isfinite(worstErr)) worstErr = 0;
-            quantap_rt_log_notef_at(
-                quantapLogAmountDebug,
-                quantapLogComponentSource,
-                "slide=%s goodRun=%d/%d depthZ=%d depthM=%d burst=%d firstErr=%.3f worstErr=%.3f hard=%d firstOff=%d ioprocBad=%d",
-                tokenName, goodRun, quantap_sliding_grid_live_window_frames(path->slidingGrid),
-                depthZ, depthM, burst, firstErr, worstErr, hard, firstOff, ioprocBad);
-        }
-    }
+    logSlidingProbeIfChanged(path, sensors);
     if (decision.apply != 0) postSideHunt(path, 1);
     path->huntNsThisBuffer += quantap_now_ns() - huntStart;
 }

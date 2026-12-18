@@ -322,9 +322,9 @@ struct DSPLiveGoldenTests {
         #expect(windowA.upperBound < windowB.lowerBound)
         #expect(windowB.upperBound < hybrid.count)
 
-        let errPre = rmsDiff(hybrid, linear, windowPre)
-        let errA = rmsDiff(hybrid, linear, windowA)
-        let errB = rmsDiff(hybrid, linear, windowB)
+        let errPre = AudioTestHelpers.rmsDiff(hybrid, linear, windowPre)
+        let errA = AudioTestHelpers.rmsDiff(hybrid, linear, windowA)
+        let errB = AudioTestHelpers.rmsDiff(hybrid, linear, windowB)
         #expect(abs(errA - errPre) <= max(errPre * 0.5, 1e-5), "TAP-now mix: errA=\(errA) vs pre \(errPre)")
         #expect(errB > max(errPre, 1e-6) * 20, "mix missed aligned hit: errB=\(errB) pre=\(errPre)")
     }

@@ -96,96 +96,12 @@ struct LocalDACVolumeView: View {
         let shown = isEditing ? draft : sliderPosition
         let peq = session.volume.volumePEQCapChrome
         VStack(alignment: .leading, spacing: menuBar ? 6 : 4) {
-            if menuBar {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .center, spacing: 8) {
-                        Text("Mode")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        volumeModePicker
-                    }
-                    HStack(alignment: .center, spacing: 8) {
-                        Text("Cap")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        volumeCapPicker(draft: $draft)
-                    }
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    volumeModePicker
-                    volumeCapPicker(draft: $draft)
-                    Text(session.volume.outputVolumePathCaption)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .infoHover(session.volume.outputVolumeModeHelp, title: "Volume")
-                }
-            }
+            modeAndCapHeader
             HStack(spacing: 8) {
-                Button(action: session.volume.toggleOutputMute) {
-                    let symbol = VolumeRowChrome.SpeakerSymbol.resolve(muted: session.volume.outputMuted, percent: shown)
-                    ZStack {
-                        ForEach(VolumeRowChrome.SpeakerSymbol.allCases, id: \.self) { candidate in
-                            Image(systemName: candidate.systemName)
-                                .hidden()
-                                .accessibilityHidden(true)
-                        }
-                        Image(systemName: symbol.systemName)
-                    }
-                    .frame(
-                        width: VolumeRowChrome.speakerIconWidth,
-                        height: VolumeRowChrome.speakerIconHeight
-                    )
-                }
-                .buttonStyle(.borderless)
-                .infoHover(session.volume.outputMuted ? "Unmute Local DAC" : "Mute Local DAC")
-                Button {
-                    nudgeVolume(-1)
-                } label: {
-                    Image(systemName: "minus")
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .disabled(shown <= 0)
-                .infoHover(nudgeHelp(down: true))
-                Slider(
-                    value: Binding(
-                        get: { isEditing ? draft : sliderPosition },
-                        set: { value in
-                            draft = value
-                            applyDraft(value)
-                        }
-                    ),
-                    in: 0...sliderMax
-                ) { editing in
-                    isEditing = editing
-                    if editing {
-                        draft = sliderPosition
-                    }
-                    applyDraft(draft)
-                }
-                .overlay {
-                    if let fraction = VolumeRowChrome.markFraction(
-                        markPercent: peq.markPercent,
-                        capPercent: session.volume.outputVolumeSafetyPercent
-                    ) {
-                        PEQCapMark(fraction: fraction)
-                    }
-                }
-                .infoHover(peq.note.isEmpty ? volumeHelp : peq.note, title: "Volume")
-                Button {
-                    nudgeVolume(1)
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .disabled(louderBlocked)
-                .infoHover(nudgeHelp(down: false))
+                muteButton(shown: shown)
+                volumeNudgeButton(delta: -1, systemImage: "minus", disabled: shown <= 0, help: nudgeHelp(down: true))
+                volumeSlider(peq: peq)
+                volumeNudgeButton(delta: 1, systemImage: "plus", disabled: louderBlocked, help: nudgeHelp(down: false))
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
                     .frame(width: menuBar ? 84 : 92, alignment: .trailing)
@@ -203,29 +119,7 @@ struct LocalDACVolumeView: View {
                 }
             }
             if session.volume.hardwareExtras.hasStereoPan {
-                HStack(spacing: 8) {
-                    Text("L")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Slider(
-                        value: .mainActor(
-                            get: { Double(session.volume.outputBalance) },
-                            set: { session.volume.setOutputBalance(Int($0.rounded())) }
-                        ),
-                        in: -50...50,
-                        step: 1
-                    )
-                    .infoHover(VolumeRowChrome.balanceHelp, title: "Balance")
-                    Text("R")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
-                        .font(.caption.monospaced())
-                        .frame(width: 28, alignment: .trailing)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Local DAC balance")
-                .accessibilityValue(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
+                balanceRow
             }
         }
         .onAppear { draft = sliderPosition }
@@ -234,6 +128,116 @@ struct LocalDACVolumeView: View {
                 draft = sliderPosition
             }
         }
+    }
+
+    @ViewBuilder
+    private var modeAndCapHeader: some View {
+        if menuBar {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Mode").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    volumeModePicker
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Cap").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    volumeCapPicker(draft: $draft)
+                }
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                volumeModePicker
+                volumeCapPicker(draft: $draft)
+                Text(session.volume.outputVolumePathCaption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .infoHover(session.volume.outputVolumeModeHelp, title: "Volume")
+            }
+        }
+    }
+
+    private func muteButton(shown: Double) -> some View {
+        Button(action: session.volume.toggleOutputMute) {
+            let symbol = VolumeRowChrome.SpeakerSymbol.resolve(muted: session.volume.outputMuted, percent: shown)
+            ZStack {
+                ForEach(VolumeRowChrome.SpeakerSymbol.allCases, id: \.self) { candidate in
+                    Image(systemName: candidate.systemName)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Image(systemName: symbol.systemName)
+            }
+            .frame(width: VolumeRowChrome.speakerIconWidth, height: VolumeRowChrome.speakerIconHeight)
+        }
+        .buttonStyle(.borderless)
+        .infoHover(session.volume.outputMuted ? "Unmute Local DAC" : "Mute Local DAC")
+    }
+
+    private func volumeNudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
+        Button {
+            nudgeVolume(delta)
+        } label: {
+            Image(systemName: systemImage)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .disabled(disabled)
+        .infoHover(help)
+    }
+
+    private func volumeSlider(peq: VolumePEQCapChrome) -> some View {
+        Slider(
+            value: Binding(
+                get: { isEditing ? draft : sliderPosition },
+                set: { value in
+                    draft = value
+                    applyDraft(value)
+                }
+            ),
+            in: 0...sliderMax
+        ) { editing in
+            isEditing = editing
+            if editing {
+                draft = sliderPosition
+            }
+            applyDraft(draft)
+        }
+        .overlay {
+            if let fraction = VolumeRowChrome.markFraction(
+                markPercent: peq.markPercent,
+                capPercent: session.volume.outputVolumeSafetyPercent
+            ) {
+                PEQCapMark(fraction: fraction)
+            }
+        }
+        .infoHover(peq.note.isEmpty ? volumeHelp : peq.note, title: "Volume")
+    }
+
+    private var balanceRow: some View {
+        HStack(spacing: 8) {
+            Text("L").font(.caption2).foregroundStyle(.secondary)
+            Slider(
+                value: .mainActor(
+                    get: { Double(session.volume.outputBalance) },
+                    set: { session.volume.setOutputBalance(Int($0.rounded())) }
+                ),
+                in: -50...50,
+                step: 1
+            )
+            .infoHover(VolumeRowChrome.balanceHelp, title: "Balance")
+            Text("R").font(.caption2).foregroundStyle(.secondary)
+            Text(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
+                .font(.caption.monospaced())
+                .frame(width: 28, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Local DAC balance")
+        .accessibilityValue(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
     }
 
     private var volumeModePicker: some View {

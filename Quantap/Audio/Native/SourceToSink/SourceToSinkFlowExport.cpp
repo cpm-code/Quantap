@@ -100,7 +100,7 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     out->lockedHz = slot->facts.lockedHz;
     out->huntArmed = slot->facts.huntArmed;
     out->huntSweeps = slot->huntSweeps;
-    out->musicControlsSeq = slot->musicControlsSeq;
+    out->musicControlsSeq = slot->musicControlsSeq.load(std::memory_order_relaxed);
     out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
     quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
     {
@@ -124,6 +124,119 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     }
     quantap::sourcesink::fillSourceDisplay(slot, out);
     return 1;
+}
+
+static void logDACWhyTransition(const quantap::sourcesink::Slot* slot, const QuantapDACStatus& st) {
+    static int s_lastWhy = -1;
+    static int s_lastUnder = -1;
+    if (slot->playing == 0 || (st.reason == s_lastWhy && st.underrunStreak == s_lastUnder)) {
+        return;
+    }
+    const int prevWhy = s_lastWhy;
+    s_lastWhy = st.reason;
+    s_lastUnder = st.underrunStreak;
+    static uint64_t s_lastWhyNs = 0;
+    const uint64_t now = quantap_now_ns();
+    const int shortRecover = (st.reason == quantapDACStatusShort && st.underrunStreak < 3 &&
+                              prevWhy == quantapDACStatusPlayed);
+    if (!shortRecover || now - s_lastWhyNs > 500000000ULL) {
+        s_lastWhyNs = now;
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                QUANTAP_SOURCESINK_PLAY_DAC_WHY_FMT,
+                                st.reason, st.live, st.egressAccepting, st.huntGated, st.preRollMet,
+                                st.leadFrames, st.wantFrames, st.gotFrames, st.underrunStreak);
+    }
+}
+
+static void logDACStatusTransitionAndHealth(
+    quantap::sourcesink::Slot* slot,
+    QuantapDACDeadline* deadline,
+    float dl,
+    float dr) {
+    QuantapDACStatus st{};
+    if (quantap_dac_deadline_status(deadline, &st) == 0) {
+        return;
+    }
+    static std::mutex s_dacLogMu;
+    std::lock_guard<std::mutex> logGuard(s_dacLogMu);
+    logDACWhyTransition(slot, st);
+    static long long s_lastDACCallbacks = -1;
+    static long long s_lastRead = 0;
+    static long long s_lastHAL = 0;
+    static QuantapDSPRunPipelineDiag s_lastDSP{};
+    static uint64_t s_lastHealthNs = 0;
+    if (slot->playing == 0 || st.callbacks == s_lastDACCallbacks || st.callbacks % 50 != 0 ||
+        quantap_rt_log_allows(quantapLogAmountGeneral) == 0) {
+        return;
+    }
+    const uint64_t now = quantap_now_ns();
+    double rdPerS = -1.0;
+    double halPerS = -1.0;
+    if (s_lastDACCallbacks >= 0 && now > s_lastHealthNs) {
+        const double dt = (double)(now - s_lastHealthNs) / 1e9;
+        if (dt > 0.01) {
+            rdPerS = (double)(st.readFrames - s_lastRead) / dt;
+            halPerS = (double)(st.halFrames - s_lastHAL) / dt;
+        }
+    }
+    s_lastDACCallbacks = st.callbacks;
+    s_lastRead = st.readFrames;
+    s_lastHAL = st.halFrames;
+    s_lastHealthNs = now;
+    QuantapDSPRunPipelineDiag dsp{};
+    if (slot->hal.dspRun != nullptr) {
+        quantap_dsp_run_pipeline_diag(static_cast<QuantapDSPRun*>(slot->hal.dspRun), &dsp);
+    }
+    const int egressBpf = dsp.packedBpf > 0 ? dsp.packedBpf : 8;
+    const size_t inB = slot->hal.ingressRing != nullptr
+                           ? quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.ingressRing))
+                           : 0;
+    const size_t outB = slot->hal.egressRing != nullptr
+                            ? quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.egressRing))
+                            : 0;
+    static void* s_lastRun = nullptr;
+    if (std::exchange(s_lastRun, slot->hal.dspRun) != slot->hal.dspRun) s_lastDSP = {};
+    const uint64_t dBlk = dsp.blocks - s_lastDSP.blocks;
+    const uint64_t dBy = dsp.egressBytes - s_lastDSP.egressBytes;
+    const uint64_t dGate = dsp.egressGated - s_lastDSP.egressGated;
+    const uint64_t dMiss = dsp.egressMiss - s_lastDSP.egressMiss;
+    const uint64_t dStarve = dsp.ingressStarve - s_lastDSP.ingressStarve;
+    const uint64_t dRst = dsp.resetDiscard - s_lastDSP.resetDiscard;
+    const uint64_t dRstReq = dsp.resetRequests - s_lastDSP.resetRequests;
+    const uint64_t dIoff = dsp.ingestOffWipes - s_lastDSP.ingestOffWipes;
+    const uint64_t dReadB = (dsp.tapFrames - s_lastDSP.tapFrames) * 8u;
+    s_lastDSP = dsp;
+    QuantapTapPathIOHealth io{};
+    if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
+        quantap_tap_path_copy_io_health(path, &io);
+    }
+    static uint64_t s_lastTapCb = 0;
+    static uint64_t s_lastTapDrop = 0;
+    const uint64_t tapDrops = quantap_tap_handoff_dropped(static_cast<const QuantapTapHandoff*>(slot->hal.handoff));
+    static uint64_t s_lastStale = 0;
+    auto* egressR = static_cast<const QuantapPCMRing*>(slot->hal.egressRing);
+    auto* ingressR = static_cast<const QuantapPCMRing*>(slot->hal.ingressRing);
+    const uint64_t stale = quantap_pcm_ring_stale_refused(egressR) +
+                           (ingressR != egressR ? quantap_pcm_ring_stale_refused(ingressR) : 0);
+    static uint64_t s_lastInW = 0;
+    static uint64_t s_lastInC = 0;
+    const QuantapPCMRing* dspIn = ingressR != egressR ? ingressR : nullptr;
+    const unsigned long long dInW = counterDelta(quantap_pcm_ring_total_written(dspIn), s_lastInW);
+    const unsigned long long dInC = counterDelta(quantap_pcm_ring_total_consumed(dspIn), s_lastInC);
+    const unsigned long long dInX = dInC > dReadB ? dInC - dReadB : 0;
+    quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDAC,
+                            QUANTAP_SOURCESINK_PLAY_HEALTH_FMT,
+                            st.reason, st.availFrames, st.leadFrames, st.wantFrames, st.gotFrames,
+                            st.underrunStreak, (long long)st.silentCallbacks, rdPerS, halPerS, st.sampleRate,
+                            st.bytesPerFrame, (unsigned long long)dBlk, (unsigned long long)dBy,
+                            (unsigned long long)dGate, (unsigned long long)dMiss, (unsigned long long)dStarve,
+                            (unsigned long long)dRst, dsp.ingestOn, (unsigned long long)dsp.tapFrames,
+                            inB, outB, egressBpf > 0 ? (int)(outB / (size_t)egressBpf) : 0,
+                            quantap_audio_hunt_egress_gated(), (double)dl, (double)dr,
+                            io.writeSkip, io.processHop, io.ingestOn, io.isFloat, io.containerBytes,
+                            counterDelta(io.callbacks, s_lastTapCb), counterDelta(tapDrops, s_lastTapDrop),
+                            counterDelta(stale, s_lastStale), (unsigned long long)dRstReq,
+                            (unsigned long long)dIoff, dInW, dInX);
 }
 
 int32_t quantap_source_to_sink_take_vu_peaks(
@@ -157,183 +270,29 @@ int32_t quantap_source_to_sink_take_vu_peaks(
         tl, &slot->vuPeakL, &slot->vuEmptyL, quantap::sourcesink::kSourceVUEmptyHoldTicks);
     const float outR = quantap::sourcesink::sourceVUHeldPeak(
         tr, &slot->vuPeakR, &slot->vuEmptyR, quantap::sourcesink::kSourceVUEmptyHoldTicks);
-    if (tapL != nullptr) {
-        *tapL = outL;
-    }
-    if (tapR != nullptr) {
-        *tapR = outR;
-    }
+    if (tapL != nullptr) *tapL = outL;
+    if (tapR != nullptr) *tapR = outR;
     const int wantDSP = slot->settings.dspOn != 0 ? 1 : 0;
-    if (dspOn != nullptr) {
-        *dspOn = wantDSP;
-    }
+    if (dspOn != nullptr) *dspOn = wantDSP;
     float dl = 0.f;
     float dr = 0.f;
     if (wantDSP != 0 && dspRun) {
         quantap_dsp_run_take_peaks(dspRun.get(), &dl, &dr);
     }
-    if (dspL != nullptr) {
-        *dspL = dl;
-    }
-    if (dspR != nullptr) {
-        *dspR = dr;
-    }
+    if (dspL != nullptr) *dspL = dl;
+    if (dspR != nullptr) *dspR = dr;
     const float tapPeak = std::max(std::max(tl, tr), std::max(outL, outR));
     quantap::sourcesink::halMaybeSilentSourceNudge(slot, tapPeak);
     quantap::sourcesink::halQueuePauseHoldReopen(slot);
     if (deadline) {
-        QuantapDACStatus st{};
-        if (quantap_dac_deadline_status(deadline.get(), &st) != 0) {
-            static std::mutex s_dacLogMu;
-            std::lock_guard<std::mutex> logGuard(s_dacLogMu);
-            static int s_lastWhy = -1;
-            static int s_lastUnder = -1;
-            if (slot->playing != 0 &&
-                (st.reason != s_lastWhy || st.underrunStreak != s_lastUnder)) {
-                const int why = st.reason;
-                const int under = st.underrunStreak;
-                const int prevWhy = s_lastWhy;
-                s_lastWhy = why;
-                s_lastUnder = under;
-                static uint64_t s_lastWhyNs = 0;
-                const uint64_t now = quantap_now_ns();
-                const int shortRecover = (why == quantapDACStatusShort && under < 3 &&
-                                          prevWhy == quantapDACStatusPlayed);
-                if (!shortRecover || now - s_lastWhyNs > 500000000ULL) {
-                    s_lastWhyNs = now;
-                    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                            QUANTAP_SOURCESINK_PLAY_DAC_WHY_FMT,
-                                            why,
-                                            st.live,
-                                            st.egressAccepting,
-                                            st.huntGated,
-                                            st.preRollMet,
-                                            st.leadFrames,
-                                            st.wantFrames,
-                                            st.gotFrames,
-                                            under);
-                }
-            }
-            static long long s_lastDACCallbacks = -1;
-            static long long s_lastRead = 0;
-            static long long s_lastHAL = 0;
-            static QuantapDSPRunPipelineDiag s_lastDSP{};
-            static uint64_t s_lastHealthNs = 0;
-            if (slot->playing != 0 && st.callbacks != s_lastDACCallbacks && st.callbacks % 50 == 0 &&
-                quantap_rt_log_allows(quantapLogAmountGeneral) != 0) {
-                const uint64_t now = quantap_now_ns();
-                double rdPerS = -1.0;
-                double halPerS = -1.0;
-                if (s_lastDACCallbacks >= 0 && now > s_lastHealthNs) {
-                    const double dt = (double)(now - s_lastHealthNs) / 1e9;
-                    if (dt > 0.01) {
-                        rdPerS = (double)(st.readFrames - s_lastRead) / dt;
-                        halPerS = (double)(st.halFrames - s_lastHAL) / dt;
-                    }
-                }
-                s_lastDACCallbacks = st.callbacks;
-                s_lastRead = st.readFrames;
-                s_lastHAL = st.halFrames;
-                s_lastHealthNs = now;
-                QuantapDSPRunPipelineDiag dsp{};
-                if (slot->hal.dspRun != nullptr) {
-                    quantap_dsp_run_pipeline_diag(
-                        static_cast<QuantapDSPRun*>(slot->hal.dspRun), &dsp);
-                }
-                size_t inB = 0;
-                size_t outB = 0;
-                int egressBpf = dsp.packedBpf > 0 ? dsp.packedBpf : 8;
-                if (slot->hal.ingressRing != nullptr) {
-                    inB = quantap_pcm_ring_storage_available(
-                        static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
-                }
-                if (slot->hal.egressRing != nullptr) {
-                    outB = quantap_pcm_ring_storage_available(
-                        static_cast<QuantapPCMRing*>(slot->hal.egressRing));
-                }
-                static void* s_lastRun = nullptr; // a rebuilt run's counters restart at 0
-                if (std::exchange(s_lastRun, slot->hal.dspRun) != slot->hal.dspRun) s_lastDSP = {};
-                const uint64_t dBlk = dsp.blocks - s_lastDSP.blocks;
-                const uint64_t dBy = dsp.egressBytes - s_lastDSP.egressBytes;
-                const uint64_t dGate = dsp.egressGated - s_lastDSP.egressGated;
-                const uint64_t dMiss = dsp.egressMiss - s_lastDSP.egressMiss;
-                const uint64_t dStarve = dsp.ingressStarve - s_lastDSP.ingressStarve;
-                const uint64_t dRst = dsp.resetDiscard - s_lastDSP.resetDiscard;
-                const uint64_t dRstReq = dsp.resetRequests - s_lastDSP.resetRequests;
-                const uint64_t dIoff = dsp.ingestOffWipes - s_lastDSP.ingestOffWipes;
-                const uint64_t dReadB = (dsp.tapFrames - s_lastDSP.tapFrames) * 8u;
-                s_lastDSP = dsp;
-                QuantapTapPathIOHealth io{};
-                if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
-                    quantap_tap_path_copy_io_health(path, &io);
-                }
-                static uint64_t s_lastTapCb = 0;
-                static uint64_t s_lastTapDrop = 0;
-                const uint64_t tapDrops = quantap_tap_handoff_dropped(
-                    static_cast<const QuantapTapHandoff*>(slot->hal.handoff));
-                static uint64_t s_lastStale = 0;
-                auto* egressR = static_cast<const QuantapPCMRing*>(slot->hal.egressRing);
-                auto* ingressR = static_cast<const QuantapPCMRing*>(slot->hal.ingressRing);
-                const uint64_t stale = quantap_pcm_ring_stale_refused(egressR) +
-                                       (ingressR != egressR ? quantap_pcm_ring_stale_refused(ingressR) : 0);
-                static uint64_t s_lastInW = 0;
-                static uint64_t s_lastInC = 0;
-                const QuantapPCMRing* dspIn = ingressR != egressR ? ingressR : nullptr;
-                const unsigned long long dInW = counterDelta(quantap_pcm_ring_total_written(dspIn), s_lastInW);
-                const unsigned long long dInC = counterDelta(quantap_pcm_ring_total_consumed(dspIn), s_lastInC);
-                const unsigned long long dInX = dInC > dReadB ? dInC - dReadB : 0;
-                quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDAC,
-                                        QUANTAP_SOURCESINK_PLAY_HEALTH_FMT,
-                                        st.reason,
-                                        st.availFrames,
-                                        st.leadFrames,
-                                        st.wantFrames,
-                                        st.gotFrames,
-                                        st.underrunStreak,
-                                        (long long)st.silentCallbacks,
-                                        rdPerS,
-                                        halPerS,
-                                        st.sampleRate,
-                                        st.bytesPerFrame,
-                                        (unsigned long long)dBlk,
-                                        (unsigned long long)dBy,
-                                        (unsigned long long)dGate,
-                                        (unsigned long long)dMiss,
-                                        (unsigned long long)dStarve,
-                                        (unsigned long long)dRst,
-                                        dsp.ingestOn,
-                                        (unsigned long long)dsp.tapFrames,
-                                        inB,
-                                        outB,
-                                        egressBpf > 0 ? (int)(outB / (size_t)egressBpf) : 0,
-                                        quantap_audio_hunt_egress_gated(),
-                                        (double)dl,
-                                        (double)dr,
-                                        io.writeSkip,
-                                        io.processHop,
-                                        io.ingestOn,
-                                        io.isFloat,
-                                        io.containerBytes,
-                                        counterDelta(io.callbacks, s_lastTapCb),
-                                        counterDelta(tapDrops, s_lastTapDrop),
-                                        counterDelta(stale, s_lastStale),
-                                        (unsigned long long)dRstReq,
-                                        (unsigned long long)dIoff,
-                                        dInW,
-                                        dInX);
-            }
-        }
+        logDACStatusTransitionAndHealth(slot, deadline.get(), dl, dr);
     }
     static int s_vuNoted = 0;
     if (s_vuNoted == 0 && (tl > 0.00005f || tr > 0.00005f || dl > 0.00005f || dr > 0.00005f)) {
         s_vuNoted = 1;
         quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDSP,
                                 "play vu first peak tap=%.4g/%.4g dsp=%.4g/%.4g on=%d",
-                                (double)tl,
-                                (double)tr,
-                                (double)dl,
-                                (double)dr,
-                                wantDSP);
+                                (double)tl, (double)tr, (double)dl, (double)dr, wantDSP);
     }
     return 1;
 }

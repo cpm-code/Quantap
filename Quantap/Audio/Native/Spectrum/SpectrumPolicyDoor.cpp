@@ -219,6 +219,114 @@ double quantap_spectrum_hold_zoh_rate(double tapRate, int multiplier) {
     return tapRate * static_cast<double>(copies);
 }
 
+namespace {
+
+QuantapSpectrumUsagePlan resolveOverlayPlan(
+    const QuantapSpectrumUsagePlan& dspPlan,
+    const QuantapSpectrumUsagePlan& shapedPlan,
+    int dspFeedHas,
+    int shapedFeedHas) {
+    if (dspFeedHas != 0 && shapedFeedHas != 0) {
+        return quantap_spectrum_usage_shorter(dspPlan, shapedPlan);
+    }
+    if (shapedFeedHas != 0) {
+        return shapedPlan;
+    }
+    return dspPlan;
+}
+
+void resolveDSPShapedCursors(
+    const QuantapSpectrumHopGatesIn* in,
+    int dspOn,
+    int dspFeedLive,
+    int shapedFeedLive,
+    int dspHop,
+    int* hasDSP,
+    int* hasShaped,
+    uint64_t* dspCursor,
+    uint64_t* shapedCursor) {
+    if (dspOn == 0) return;
+    if (dspFeedLive != 0 && shapedFeedLive != 0) {
+        const uint64_t peek = std::min(in->dspPeek, in->shapedPeek);
+        const uint64_t last = (in->lastDSPSeq == 0 || in->lastShapedSeq == 0)
+                                  ? 0
+                                  : std::min(in->lastDSPSeq, in->lastShapedSeq);
+        uint64_t shared = 0;
+        if (quantap_spectrum_hop_cursor(last, peek, dspHop, &shared) != 0) {
+            *hasDSP = 1;
+            *hasShaped = 1;
+            *dspCursor = shared;
+            *shapedCursor = shared;
+        }
+    } else if (dspFeedLive != 0) {
+        uint64_t solo = 0;
+        if (quantap_spectrum_hop_cursor(in->lastDSPSeq, in->dspPeek, dspHop, &solo) != 0) {
+            *hasDSP = 1;
+            *dspCursor = solo;
+        }
+    } else if (shapedFeedLive != 0) {
+        uint64_t solo = 0;
+        if (quantap_spectrum_hop_cursor(in->lastShapedSeq, in->shapedPeek, dspHop, &solo) != 0) {
+            *hasShaped = 1;
+            *shapedCursor = solo;
+        }
+    }
+}
+
+void computeGateReadiness(
+    const QuantapSpectrumHopGatesIn* in,
+    int dspOn,
+    int toneWanted,
+    int hop,
+    int holdHop,
+    int dspFeedLive,
+    int shapedFeedLive,
+    int hasDSP,
+    int hasShaped,
+    int hasCompare,
+    QuantapSpectrumHopGatesOut* out) {
+    const int dspReady = (dspOn != 0 && out->dspPlan.live != 0 && hasDSP != 0) ? 1 : 0;
+    const int shapedReady = (dspOn != 0 && out->shapedPlan.live != 0 && hasShaped != 0) ? 1 : 0;
+
+    int tapReady =
+        (out->tapPlan.live != 0 && quantap_spectrum_hop_should(in->lastTapSeq, in->tapPeek, hop) != 0) ? 1 : 0;
+    if (dspOn != 0 && (dspReady != 0 || shapedReady != 0)) {
+        tapReady =
+            ((out->tapPlan.live != 0 || shapedReady != 0) && (dspReady != 0 || shapedReady != 0)) ? 1 : 0;
+    } else if (dspOn != 0 && (dspFeedLive != 0 || shapedFeedLive != 0)) {
+        tapReady = 0;
+    }
+
+    const int bReady = (in->bPeek > 0 && out->comparePlan.live != 0 && hasCompare != 0) ? 1 : 0;
+
+    int holdReady =
+        (dspOn != 0 && out->holdPlan.live != 0 && in->holdPeek > 0 &&
+         quantap_spectrum_hop_should(in->lastHoldSeq, in->holdPeek, holdHop) != 0)
+            ? 1
+            : 0;
+    if (dspOn != 0 && out->holdPlan.live != 0 && in->holdPeek > 0 && (dspReady != 0 || shapedReady != 0)) {
+        holdReady = 1;
+    } else if (dspOn != 0 && in->holdPeek == 0) {
+        holdReady = 0;
+    }
+
+    const int toneReady =
+        (toneWanted != 0 && out->tonePlan.live != 0 &&
+         quantap_spectrum_hop_should(in->lastToneSeq, in->tonePeek, out->tonePlan.hopFrames) != 0)
+            ? 1
+            : 0;
+
+    out->tapReady = tapReady;
+    out->dspReady = dspReady;
+    out->bReady = bReady;
+    out->holdReady = holdReady;
+    out->toneReady = toneReady;
+    out->shapedReady = shapedReady;
+    out->anyReady = tapReady | dspReady | bReady | holdReady | toneReady | shapedReady;
+}
+
+} // namespace
+
 void quantap_spectrum_hop_gates_decide(
     const QuantapSpectrumHopGatesIn* in, QuantapSpectrumHopGatesOut* out) {
     QuantapSpectrumHopGatesOut z{};
@@ -241,17 +349,11 @@ void quantap_spectrum_hop_gates_decide(
     const QuantapSpectrumUsagePlan comparePlan = quantap_spectrum_usage_resolve(in->compareRate);
     const QuantapSpectrumUsagePlan tonePlan = quantap_spectrum_usage_resolve(in->toneRate);
 
-    const int dspFeedHas = (in->dspPeek > 0 && dspPlan.live != 0) ? 1 : 0;
-    const int shapedFeedHas = (in->shapedPeek > 0 && shapedPlan.live != 0) ? 1 : 0;
-    QuantapSpectrumUsagePlan overlay = dspPlan;
-    if (dspFeedHas != 0 && shapedFeedHas != 0) {
-        overlay = quantap_spectrum_usage_shorter(dspPlan, shapedPlan);
-    } else if (dspFeedHas != 0) {
-        overlay = dspPlan;
-    } else if (shapedFeedHas != 0) {
-        overlay = shapedPlan;
-    }
-
+    const QuantapSpectrumUsagePlan overlay = resolveOverlayPlan(
+        dspPlan,
+        shapedPlan,
+        (in->dspPeek > 0 && dspPlan.live != 0) ? 1 : 0,
+        (in->shapedPeek > 0 && shapedPlan.live != 0) ? 1 : 0);
     const QuantapSpectrumUsagePlan tapPlan =
         dspOn != 0 ? quantap_spectrum_usage_matching_dsp(tapResolved, overlay) : tapResolved;
 
@@ -270,11 +372,6 @@ void quantap_spectrum_hop_gates_decide(
     const int hop = tapPlan.hopFrames;
     const int dspHop = std::max(hop, 1) * std::max(rebinStride, 1);
     const int holdHop = std::max(hop, 1);
-    const int tapPhase = quantap_spectrum_lrebin_tap_phase(in->peakIndex, rebinStride);
-    const int tapDelayFrames =
-        quantap_spectrum_lrebin_tap_delay_frames(in->peakIndex, rebinStride, in->limiterTapFrames);
-    const int alignUsesHold = (dspOn != 0 && in->holdPeek > 0) ? 1 : 0;
-
     const int shapedFeedLive = (in->shapedPeek > 0 && shapedPlan.live != 0) ? 1 : 0;
     const int dspFeedLive = (in->dspPeek > 0 && dspPlan.live != 0) ? 1 : 0;
 
@@ -282,68 +379,14 @@ void quantap_spectrum_hop_gates_decide(
     int hasShaped = 0;
     uint64_t dspCursor = 0;
     uint64_t shapedCursor = 0;
-    if (dspOn != 0 && dspFeedLive != 0 && shapedFeedLive != 0) {
-        const uint64_t peek = std::min(in->dspPeek, in->shapedPeek);
-        const uint64_t last = (in->lastDSPSeq == 0 || in->lastShapedSeq == 0)
-                                  ? 0
-                                  : std::min(in->lastDSPSeq, in->lastShapedSeq);
-        uint64_t shared = 0;
-        if (quantap_spectrum_hop_cursor(last, peek, dspHop, &shared) != 0) {
-            hasDSP = 1;
-            hasShaped = 1;
-            dspCursor = shared;
-            shapedCursor = shared;
-        }
-    } else if (dspOn != 0 && dspFeedLive != 0) {
-        uint64_t solo = 0;
-        if (quantap_spectrum_hop_cursor(in->lastDSPSeq, in->dspPeek, dspHop, &solo) != 0) {
-            hasDSP = 1;
-            dspCursor = solo;
-        }
-    } else if (dspOn != 0 && shapedFeedLive != 0) {
-        uint64_t solo = 0;
-        if (quantap_spectrum_hop_cursor(in->lastShapedSeq, in->shapedPeek, dspHop, &solo) != 0) {
-            hasShaped = 1;
-            shapedCursor = solo;
-        }
-    }
+    resolveDSPShapedCursors(
+        in, dspOn, dspFeedLive, shapedFeedLive, dspHop, &hasDSP, &hasShaped, &dspCursor, &shapedCursor);
 
     int hasCompare = 0;
     uint64_t compareCursor = 0;
     if (quantap_spectrum_hop_cursor(in->lastDSPBSeq, in->bPeek, dspHop, &compareCursor) != 0) {
         hasCompare = 1;
     }
-
-    const int dspReady = (dspOn != 0 && dspPlan.live != 0 && hasDSP != 0) ? 1 : 0;
-    const int shapedReady = (dspOn != 0 && shapedPlan.live != 0 && hasShaped != 0) ? 1 : 0;
-
-    int tapReady =
-        (tapPlan.live != 0 && quantap_spectrum_hop_should(in->lastTapSeq, in->tapPeek, hop) != 0) ? 1 : 0;
-    if (dspOn != 0 && (dspReady != 0 || shapedReady != 0)) {
-        tapReady =
-            ((tapPlan.live != 0 || shapedReady != 0) && (dspReady != 0 || shapedReady != 0)) ? 1 : 0;
-    } else if (dspOn != 0 && (dspFeedLive != 0 || shapedFeedLive != 0)) {
-        tapReady = 0;
-    }
-
-    const int bReady = (in->bPeek > 0 && comparePlan.live != 0 && hasCompare != 0) ? 1 : 0;
-
-    int holdReady =
-        (dspOn != 0 && holdPlan.live != 0 && in->holdPeek > 0 &&
-         quantap_spectrum_hop_should(in->lastHoldSeq, in->holdPeek, holdHop) != 0)
-            ? 1
-            : 0;
-    if (dspOn != 0 && holdPlan.live != 0 && in->holdPeek > 0 && (dspReady != 0 || shapedReady != 0)) {
-        holdReady = 1;
-    } else if (dspOn != 0 && in->holdPeek == 0) {
-        holdReady = 0;
-    }
-
-    const int toneReady =
-        (toneWanted != 0 && tonePlan.live != 0 &&
-         quantap_spectrum_hop_should(in->lastToneSeq, in->tonePeek, tonePlan.hopFrames) != 0)
-            ? 1
-            : 0;
 
     out->tapPlan = tapPlan;
     out->dspPlan = dspPlan;
@@ -353,22 +396,19 @@ void quantap_spectrum_hop_gates_decide(
     out->shapedPlan = shapedPlan;
     out->multiplier = rebinStride;
     out->dspHop = dspHop;
-    out->tapPhase = tapPhase;
-    out->tapDelayFrames = tapDelayFrames;
-    out->alignUsesHold = alignUsesHold;
+    out->tapPhase = quantap_spectrum_lrebin_tap_phase(in->peakIndex, rebinStride);
+    out->tapDelayFrames =
+        quantap_spectrum_lrebin_tap_delay_frames(in->peakIndex, rebinStride, in->limiterTapFrames);
+    out->alignUsesHold = (dspOn != 0 && in->holdPeek > 0) ? 1 : 0;
     out->hasDSPCursor = hasDSP;
     out->hasShapedCursor = hasShaped;
     out->hasCompareCursor = hasCompare;
     out->dspCursor = dspCursor;
     out->shapedCursor = shapedCursor;
     out->compareCursor = compareCursor;
-    out->tapReady = tapReady;
-    out->dspReady = dspReady;
-    out->bReady = bReady;
-    out->holdReady = holdReady;
-    out->toneReady = toneReady;
-    out->shapedReady = shapedReady;
-    out->anyReady = tapReady | dspReady | bReady | holdReady | toneReady | shapedReady;
+
+    computeGateReadiness(
+        in, dspOn, toneWanted, hop, holdHop, dspFeedLive, shapedFeedLive, hasDSP, hasShaped, hasCompare, out);
 }
 
 } // extern "C"

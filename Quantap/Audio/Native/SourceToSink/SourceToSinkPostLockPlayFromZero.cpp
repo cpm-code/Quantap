@@ -213,19 +213,14 @@ void resumePostLockSplice(Slot* slot) {
     }
 }
 
-} // namespace
-
-void halRestartTrackFromZeroAfterHunt(Slot* slot) {
-    if (slot == nullptr || slot->playFromZeroCause == quantapPlayFromZeroCauseNone) {
-        return;
-    }
+bool checkPostLockRestartPermits(Slot* slot, int* outPermits) {
     if (quantap_play_from_zero_permits(slot->playFromZeroCause) == 0) {
         skipPlayFromZero(slot, "cause");
-        return;
+        return false;
     }
     if (slot->playing == 0) {
         skipPlayFromZero(slot, "stopped");
-        return;
+        return false;
     }
 #if QUANTAP_TEST_HOOKS
     const bool simRestart = testHasMusicRestartHook() != 0;
@@ -234,12 +229,12 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
 #endif
     if (slot->control != nullptr && slot->control->isVirtual() && !simRestart) {
         skipPlayFromZero(slot, "virtual");
-        return;
+        return false;
     }
 #if QUANTAP_TEST_HOOKS
     if (!simRestart && testIsNativeRunner() != 0) {
         skipPlayFromZero(slot, "test-runner");
-        return;
+        return false;
     }
 #endif
     QuantapTapLifeSnap snap{};
@@ -253,31 +248,13 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         quantapAllowOpTellApplicationMusic, quantapAllowMomentPostLockRestart, snap);
     if (permits == 0) {
         skipPlayFromZero(slot, "not-allowed");
-        return;
+        return false;
     }
-    if (slot->postLockSpliceStep > 0) {
-        resumePostLockSplice(slot);
-        return;
-    }
-    const int locked = quantap_sourcesink_may_program_dac(slot->facts.lockedHz);
-    const int keepFill = slotKeepsOpeningFill(slot);
-    if (locked == 0) {
-        tellMusicGoToZero(slot); // no seek hold; the FIR keeps filling
-        return;
-    }
-    if (keepFill != 0 && slot->postLockSeekTries == 0) {
-        skipPlayFromZero(slot, "keep-fill");
-        return;
-    }
-    if (keepFill == 0) {
-        if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
-            quantap_dac_deadline_set_egress_accepting(deadline, 0);
-        }
-    }
-    const uint64_t now = quantap_now_ns();
-    if (slot->postLockRestartNs == 0) {
-        slot->postLockRestartNs = now;
-    }
+    *outPermits = permits;
+    return true;
+}
+
+bool preparePostLockSeekDAC(Slot* slot, uint64_t now, int* outDACReady) {
     if (handoffNeedsClockHop(slot) != 0) {
         handoffStopUninitAU(slot);
     }
@@ -299,6 +276,168 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
             logPlayFromZero(slot, 0, 0.0, quantapMusicPostLockOutcomeDACReadyTimeout);
             finishPostLockSeek(slot);
         }
+        return false;
+    }
+    *outDACReady = dacReady;
+    return true;
+}
+
+void probeMusicRestartPosition(int* access, int* hasPos, double* pos, int* initialIsPlaying) {
+#if QUANTAP_TEST_HOOKS
+    if (testHasMusicRestartHook() != 0) {
+        testProbeMusicRestart(access, hasPos, pos);
+        return;
+    }
+#endif
+    *access = quantap_music_automation_access(1);
+    if (*access == quantapMusicAutomationGranted) {
+        QuantapMusicAutomationProbe probe{};
+        quantap_music_automation_probe(*access, &probe);
+        *hasPos = probe.hasPosition;
+        *pos = probe.positionSecondsValue;
+        if (probe.hasPosition != 0) {
+            *initialIsPlaying = probe.isPlayingFlag;
+        }
+    }
+}
+
+void handlePostLockScrubOutcome(
+    Slot* slot,
+    int scriptResult,
+    int hasPos,
+    double pos,
+    int isPlaying,
+    int dacReady,
+    double already,
+    uint64_t toldAt) {
+    const int atZero = quantap_music_post_lock_is_player_at_zero(hasPos, pos, already);
+    if (scriptResult == 2) {
+        closeAfterVerifiedSeek(slot);
+        quantap_music_post_lock_set_restart_paused(1);
+        if (hasPos == 0 || atZero != 0) {
+            slot->postLockSpliceStep = 1;
+            tryBringUpAUForPostLockSplice(slot);
+            return;
+        }
+        if (elapsedSeconds(slot->postLockSeekNs, toldAt) >= quantap_music_post_lock_post_scrub_timeout_seconds()) {
+            logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomePlayFailed);
+            finishPostLockSeek(slot);
+        }
+        return;
+    }
+    if (scriptResult == 3) {
+        if (hasPos != 0 && atZero == 0) {
+            if (elapsedSeconds(slot->postLockSeekNs, toldAt) >= quantap_music_post_lock_post_scrub_timeout_seconds()) {
+                disarmSeekPath(slot);
+                logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomePlayFailed);
+                finishPostLockSeek(slot);
+            }
+            return;
+        }
+        if (slot->hal.hunt != nullptr) {
+            quantap_grid_hunt_arm_post_lock_restart_grace(
+                static_cast<QuantapGridHunt*>(slot->hal.hunt), slot->facts.lockedHz);
+        }
+        closeAfterVerifiedSeek(slot);
+        disarmSeekPath(slot);
+        if (isPlaying == 0) {
+            quantap_music_post_lock_set_restart_paused(1);
+            slot->postLockSpliceStep = 1;
+            return;
+        }
+        logPlayFromZero(slot, hasPos, pos, quantap_music_post_lock_restart_outcome(quantapMusicPostLockActionRestart, dacReady, 1, 1, 1));
+        finishPostLockSeek(slot);
+        return;
+    }
+    if (scriptResult == 1 || atZero != 0) {
+        closeAfterVerifiedSeek(slot);
+        if (isPlaying == 0) {
+            quantap_music_post_lock_set_restart_paused(1);
+            slot->postLockSpliceStep = 1;
+            return;
+        }
+        logPlayFromZero(slot, hasPos, pos, quantap_music_post_lock_restart_outcome(quantapMusicPostLockActionRestart, dacReady, 1, 1, 1));
+        finishPostLockSeek(slot);
+        return;
+    }
+    if (elapsedSeconds(slot->postLockSeekNs, toldAt) >= quantap_music_post_lock_post_scrub_timeout_seconds()) {
+        disarmSeekPath(slot);
+        logPlayFromZero(slot, hasPos, pos, quantap_music_post_lock_restart_outcome(quantapMusicPostLockActionRestart, dacReady, 1, 0, 0));
+        finishPostLockSeek(slot);
+    }
+}
+
+void executePostLockMusicScrub(
+    Slot* slot,
+    int access,
+    int hasPos,
+    double pos,
+    int dacReady,
+    double already) {
+    armSeekPath(slot);
+    int scriptResult = 0;
+    int isPlaying = 1;
+    int playOK = 0;
+#if QUANTAP_TEST_HOOKS
+    if (testHasMusicRestartHook() != 0) {
+        testRunMusicRestart(&access, &hasPos, &pos, &playOK);
+        testProbeMusicRestart(&access, &hasPos, &pos);
+        scriptResult = testMusicRestartScriptResult();
+    } else
+#endif
+    {
+        (void)playOK;
+        scriptResult = quantap_music_automation_restart_if_past(access, already);
+        QuantapMusicAutomationProbe probe{};
+        quantap_music_automation_probe(access, &probe);
+        hasPos = probe.hasPosition;
+        pos = probe.positionSecondsValue;
+        isPlaying = probe.isPlayingFlag;
+    }
+    slot->postLockSeekTries += 1;
+    const uint64_t toldAt = quantap_now_ns();
+    if (slot->postLockSeekNs == 0) {
+        slot->postLockSeekNs = toldAt;
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
+                            "play post-lock scrub result=%d has=%d pos=%.2f", scriptResult, hasPos, pos);
+    handlePostLockScrubOutcome(slot, scriptResult, hasPos, pos, isPlaying, dacReady, already, toldAt);
+}
+
+} // namespace
+
+void halRestartTrackFromZeroAfterHunt(Slot* slot) {
+    if (slot == nullptr || slot->playFromZeroCause == quantapPlayFromZeroCauseNone) {
+        return;
+    }
+    int permits = 0;
+    if (!checkPostLockRestartPermits(slot, &permits)) {
+        return;
+    }
+    if (slot->postLockSpliceStep > 0) {
+        resumePostLockSplice(slot);
+        return;
+    }
+    const int keepFill = slotKeepsOpeningFill(slot);
+    if (quantap_sourcesink_may_program_dac(slot->facts.lockedHz) == 0) {
+        tellMusicGoToZero(slot); // no seek hold; the FIR keeps filling
+        return;
+    }
+    if (keepFill != 0 && slot->postLockSeekTries == 0) {
+        skipPlayFromZero(slot, "keep-fill");
+        return;
+    }
+    if (keepFill == 0) {
+        if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+            quantap_dac_deadline_set_egress_accepting(deadline, 0);
+        }
+    }
+    const uint64_t now = quantap_now_ns();
+    if (slot->postLockRestartNs == 0) {
+        slot->postLockRestartNs = now;
+    }
+    int dacReady = 0;
+    if (!preparePostLockSeekDAC(slot, now, &dacReady)) {
         return;
     }
 
@@ -306,30 +445,11 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
     int hasPos = 0;
     double pos = 0;
     int initialIsPlaying = 1;
-    int playOK = 0;
-#if QUANTAP_TEST_HOOKS
-    if (testHasMusicRestartHook() != 0) {
-        testProbeMusicRestart(&access, &hasPos, &pos);
-    } else
-#endif
-    {
-        access = quantap_music_automation_access(1);
-        if (access == quantapMusicAutomationGranted) {
-            QuantapMusicAutomationProbe probe{};
-            quantap_music_automation_probe(access, &probe);
-            hasPos = probe.hasPosition;
-            pos = probe.positionSecondsValue;
-            if (probe.hasPosition != 0) initialIsPlaying = probe.isPlayingFlag;
-        }
-    }
+    probeMusicRestartPosition(&access, &hasPos, &pos, &initialIsPlaying);
     const double already = quantap_music_post_lock_already_at_zero_seconds();
     const int action = quantap_music_post_lock_restart_action(
-        quantapMusicPostLockTriggerGridLock,
-        access == quantapMusicAutomationGranted ? 1 : 0,
-        permits,
-        hasPos,
-        pos,
-        already);
+        quantapMusicPostLockTriggerGridLock, access == quantapMusicAutomationGranted ? 1 : 0,
+        permits, hasPos, pos, already);
     if (action == quantapMusicPostLockActionSkipAlreadyAtZero && slot->postLockSeekTries != 0) {
         if (initialIsPlaying == 0) {
             quantap_music_post_lock_set_restart_paused(1);
@@ -359,9 +479,36 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         return;
     }
 
+    executePostLockMusicScrub(slot, access, hasPos, pos, dacReady, already);
+}
+
+void halResetPostLockRestartState(Slot* slot, bool keepCause) {
+    if (slot == nullptr) {
+        return;
+    }
+    if (!keepCause) {
+        slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
+    }
+    slot->postLockSeekTries = 0;
+    slot->postLockSpliceStep = 0;
+    slot->postLockRestartNs = 0;
+    slot->postLockSeekNs = 0;
+    slot->huntSeekLeftoverWipe = 0;
+    quantap_music_post_lock_set_restart_paused(0);
+    disarmSeekPath(slot);
+}
+
+void executePostLockMusicScrub(
+    Slot* slot,
+    int access,
+    int hasPos,
+    double pos,
+    int dacReady,
+    double already) {
     armSeekPath(slot);
     int scriptResult = 0;
     int isPlaying = 1;
+    int playOK = 0;
 #if QUANTAP_TEST_HOOKS
     if (testHasMusicRestartHook() != 0) {
         testRunMusicRestart(&access, &hasPos, &pos, &playOK);
@@ -385,86 +532,7 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
     }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                             "play post-lock scrub result=%d has=%d pos=%.2f", scriptResult, hasPos, pos);
-    const int atZero = quantap_music_post_lock_is_player_at_zero(hasPos, pos, already);
-    if (scriptResult == 2) {
-        closeAfterVerifiedSeek(slot);
-        quantap_music_post_lock_set_restart_paused(1);
-        if (hasPos == 0 || atZero != 0) {
-            slot->postLockSpliceStep = 1;
-            tryBringUpAUForPostLockSplice(slot);
-            return;
-        }
-        if (elapsedSeconds(slot->postLockSeekNs, toldAt) >=
-            quantap_music_post_lock_post_scrub_timeout_seconds()) {
-            logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomePlayFailed);
-            finishPostLockSeek(slot);
-        }
-        return;
-    }
-    if (scriptResult == 3) {
-        if (hasPos != 0 && atZero == 0) {
-            if (elapsedSeconds(slot->postLockSeekNs, toldAt) >=
-                quantap_music_post_lock_post_scrub_timeout_seconds()) {
-                disarmSeekPath(slot);
-                logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomePlayFailed);
-                finishPostLockSeek(slot);
-            }
-            return;
-        }
-        if (slot->hal.hunt != nullptr) {
-            quantap_grid_hunt_arm_post_lock_restart_grace(
-                static_cast<QuantapGridHunt*>(slot->hal.hunt), slot->facts.lockedHz);
-        }
-        closeAfterVerifiedSeek(slot);
-        disarmSeekPath(slot);
-        if (isPlaying == 0) {
-            quantap_music_post_lock_set_restart_paused(1);
-            slot->postLockSpliceStep = 1;
-            return;
-        }
-        const int outcome = quantap_music_post_lock_restart_outcome(
-            quantapMusicPostLockActionRestart, dacReady, 1, 1, 1);
-        logPlayFromZero(slot, hasPos, pos, outcome);
-        finishPostLockSeek(slot);
-        return;
-    }
-    if (scriptResult == 1 || atZero != 0) {
-        closeAfterVerifiedSeek(slot);
-        if (isPlaying == 0) {
-            quantap_music_post_lock_set_restart_paused(1);
-            slot->postLockSpliceStep = 1;
-            return;
-        }
-        const int outcome = quantap_music_post_lock_restart_outcome(
-            quantapMusicPostLockActionRestart, dacReady, 1, 1, 1);
-        logPlayFromZero(slot, hasPos, pos, outcome);
-        finishPostLockSeek(slot);
-        return;
-    }
-    if (elapsedSeconds(slot->postLockSeekNs, toldAt) >=
-        quantap_music_post_lock_post_scrub_timeout_seconds()) {
-        disarmSeekPath(slot);
-        const int outcome = quantap_music_post_lock_restart_outcome(
-            quantapMusicPostLockActionRestart, dacReady, 1, 0, 0);
-        logPlayFromZero(slot, hasPos, pos, outcome);
-        finishPostLockSeek(slot);
-    }
-}
-
-void halResetPostLockRestartState(Slot* slot, bool keepCause) {
-    if (slot == nullptr) {
-        return;
-    }
-    if (!keepCause) {
-        slot->playFromZeroCause = quantapPlayFromZeroCauseNone;
-    }
-    slot->postLockSeekTries = 0;
-    slot->postLockSpliceStep = 0;
-    slot->postLockRestartNs = 0;
-    slot->postLockSeekNs = 0;
-    slot->huntSeekLeftoverWipe = 0;
-    quantap_music_post_lock_set_restart_paused(0);
-    disarmSeekPath(slot);
+    handlePostLockScrubOutcome(slot, scriptResult, hasPos, pos, isPlaying, dacReady, already, toldAt);
 }
 
 } // namespace sourcesink

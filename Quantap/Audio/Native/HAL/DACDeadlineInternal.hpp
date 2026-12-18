@@ -144,6 +144,9 @@ Peaks fillFloat(
 
 void silenceBuffersFrom(AudioBufferList* abl, UInt32 first);
 void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int channels, int32_t& peakL, int32_t& peakR);
+void deinterleavePlanarInt16RT(const uint8_t* packed, uint8_t* left, uint8_t* right, int got, int32_t& peakL, int32_t& peakR) QUANTAP_RT;
+void deinterleavePlanarInt32RT(const uint8_t* packed, uint8_t* left, uint8_t* right, int got, int32_t& peakL, int32_t& peakR) QUANTAP_RT;
+void deinterleavePlanarInt24RT(const uint8_t* packed, uint8_t* left, uint8_t* right, int got, int32_t& peakL, int32_t& peakR) QUANTAP_RT;
 
 inline Peaks fillMutePeaks(AudioBufferList* abl, int /*frames*/, const uint8_t* packed, int got, int pipeBPS, int channels) {
     silenceABL(abl);

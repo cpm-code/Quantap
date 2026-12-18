@@ -144,15 +144,7 @@ struct PEQHandoffRig {
 };
 
 double toneAmplitude(const float* pcm, int frames, double hz) {
-    double re = 0;
-    double im = 0;
-    for (int i = 0; i < frames; ++i) {
-        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / (frames - 1));
-        const double ph = 2 * M_PI * hz * i / kRate;
-        re += w * pcm[static_cast<size_t>(i) * 2] * std::cos(ph);
-        im -= w * pcm[static_cast<size_t>(i) * 2] * std::sin(ph);
-    }
-    return std::sqrt(re * re + im * im);
+    return quantap::native_test::toneAmplitude(pcm, frames, hz, kRate);
 }
 
 double measuredGainDb(const std::vector<float>& post, const std::vector<float>& pre) {

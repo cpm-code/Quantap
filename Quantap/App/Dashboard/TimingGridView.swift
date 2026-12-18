@@ -51,7 +51,7 @@ struct TimingGridView: View {
             Button("Copy Timing Table") {
                 QuantapPasteboard.copy(Self.copyText())
             }
-            Button("Reset Session Peaks") {
+            Button("Reset Peaks") {
                 Self.resetPeaks()
                 refreshIfActive()
             }
@@ -129,10 +129,18 @@ struct TimingGridView: View {
     }
 
     @MainActor
+    private static var stageHelpCache: [String: String] = [:]
+
+    @MainActor
     static func stageHelp(_ label: String) -> String {
-        label.withCString { cStr in
+        if let cached = stageHelpCache[label] {
+            return cached
+        }
+        let decoded = label.withCString { cStr in
             QuantapCString.decode(quantap_timing_stage_help(cStr))
         }
+        stageHelpCache[label] = decoded
+        return decoded
     }
 }
 

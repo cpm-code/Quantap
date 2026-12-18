@@ -3,6 +3,7 @@ import CoreAudio
 import Foundation
 import Network
 import Observation
+import os
 
 extension SessionDSPModel {
     var dspSectionBody: DSPSectionBody {
@@ -180,8 +181,16 @@ extension SessionDSPModel {
     }
 
     var matchedDSPToneUserConfig: DSPToneUserConfig? {
-        session.dsp.dspToneUserConfigs.first { $0.curve == session.dsp.dspTone }
-            ?? DSPToneUserConfig.factory.first { $0.curve == session.dsp.dspTone }
+        let curve = session.dsp.dspTone
+        let configs = session.dsp.dspToneUserConfigs
+        if let key = matchedToneConfigKey, key.curve == curve, key.configs == configs {
+            return matchedToneConfigCached
+        }
+        let found = configs.first { $0.curve == curve }
+            ?? DSPToneUserConfig.factory.first { $0.curve == curve }
+        matchedToneConfigKey = (curve, configs)
+        matchedToneConfigCached = found
+        return found
     }
 
     var tonePeakCaption: String {
@@ -258,7 +267,7 @@ extension QuantapDSPHearingStoryPaint {
     }
 }
 
-struct RendererCapabilities: Equatable, Sendable {
+struct RendererCapabilities: Equatable, Hashable, Sendable {
     var rates: [Double]
     var bitDepths: [Int] {
         didSet { bitDepths32 = bitDepths.map { pipeInt($0) } }
@@ -471,6 +480,17 @@ extension RendererCapabilities {
         } ?? .unknown
     }
 
+    private struct CapsLabels: Sendable {
+        var summary: String
+        var hopCapsLabel: String
+        var capsHover: String
+        var hopDepthToken: String
+        var hopRateToken: String?
+        var detailLabel: String
+    }
+
+    private static let capsLabelsCache = OSAllocatedUnfairLock<[RendererCapabilities: CapsLabels]>(initialState: [:])
+
     func capsLabelPaint() -> QuantapRendererCapsLabelPaint {
         formatArrays { ratesPtr, rateCount, _, modeDepths, modeCount, depths, depthCount in
             var facts = QuantapRendererCapsLabelFacts()
@@ -490,29 +510,50 @@ extension RendererCapabilities {
         }
     }
 
+    private func resolvedLabels() -> CapsLabels {
+        if let cached = Self.capsLabelsCache.withLock({ $0[self] }) {
+            return cached
+        }
+        let paint = capsLabelPaint()
+        let decoded = CapsLabels(
+            summary: quantapBridgedFixedCString(paint.summary),
+            hopCapsLabel: quantapBridgedFixedCString(paint.hopCapsLabel),
+            capsHover: quantapBridgedFixedCString(paint.capsHover),
+            hopDepthToken: quantapBridgedFixedCString(paint.hopDepthToken),
+            hopRateToken: paint.hasHopRateToken != 0 ? quantapBridgedFixedCString(paint.hopRateToken) : nil,
+            detailLabel: quantapBridgedFixedCString(paint.detailLabel)
+        )
+        Self.capsLabelsCache.withLock { cache in
+            if cache.count >= 16 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[self] = decoded
+        }
+        return decoded
+    }
+
     var summary: String {
-        quantapBridgedFixedCString(capsLabelPaint().summary)
+        resolvedLabels().summary
     }
 
     var hopCapsLabel: String {
-        quantapBridgedFixedCString(capsLabelPaint().hopCapsLabel)
+        resolvedLabels().hopCapsLabel
     }
 
     var capsHover: String {
-        quantapBridgedFixedCString(capsLabelPaint().capsHover)
+        resolvedLabels().capsHover
     }
 
     var hopDepthToken: String {
-        quantapBridgedFixedCString(capsLabelPaint().hopDepthToken)
+        resolvedLabels().hopDepthToken
     }
 
     var hopRateToken: String? {
-        let paint = capsLabelPaint()
-        return paint.hasHopRateToken != 0 ? quantapBridgedFixedCString(paint.hopRateToken) : nil
+        resolvedLabels().hopRateToken
     }
 
     var detailLabel: String {
-        quantapBridgedFixedCString(capsLabelPaint().detailLabel)
+        resolvedLabels().detailLabel
     }
 
     var accepts24: Bool {

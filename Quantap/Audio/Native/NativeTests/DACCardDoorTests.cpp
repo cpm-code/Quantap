@@ -180,10 +180,25 @@ void testFormatModeDriftBuffer() {
         &lines);
     QUANTAP_NATIVE_EXPECT(std::strcmp(lines.mode, "UAC2 · Async") == 0);
     QUANTAP_NATIVE_EXPECT_EQ(lines.warnSync, 0);
-    QUANTAP_NATIVE_EXPECT(std::strstr(lines.drift, "+1.0 ppm · 48 kHz") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(lines.drift, " +1.0 ppm · 48 kHz") == 0);
     QUANTAP_NATIVE_EXPECT(std::strstr(lines.buffer, " 42 ms · ") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(lines.buffer, " of ") == nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(lines.buffer, " 38– 51 ms") != nullptr);
+
+    QuantapDACCardLines twoDigit{};
+    quantap_dac_card_format(
+        quantapUSBAudioClass2,
+        quantapUSBAudioSyncAsynchronous,
+        1,
+        48'000,
+        48'000.48,
+        0,
+        0,
+        -1,
+        nullptr,
+        &twoDigit);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(twoDigit.drift, "+10.0 ppm · 48 kHz") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(std::strlen(lines.drift), std::strlen(twoDigit.drift));
 
     QuantapDACCardLines adaptive{};
     quantap_dac_card_format(quantapUSBAudioClass2, quantapUSBAudioSyncAdaptive, 0, 0, 0, 0, 0, 0, nullptr, &adaptive);
@@ -206,8 +221,22 @@ void testFormatModeDriftBuffer() {
         &builtIn);
     QUANTAP_NATIVE_EXPECT(builtIn.mode[0] == 0);
     QUANTAP_NATIVE_EXPECT_EQ(builtIn.warnSync, 0);
-    QUANTAP_NATIVE_EXPECT(std::strstr(builtIn.drift, "+0.0 ppm") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(builtIn.drift, " +0.0 ppm · 44.1 kHz") == 0);
     QUANTAP_NATIVE_EXPECT(std::strcmp(builtIn.buffer, " 20 ms") == 0);
+
+    QuantapDACCardLines negTiny{};
+    quantap_dac_card_format(
+        quantapUSBAudioClassUnknown,
+        quantapUSBAudioSyncUnknown,
+        1,
+        44'100,
+        44'099.9995,
+        0,
+        0,
+        -1,
+        nullptr,
+        &negTiny);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(negTiny.drift, " +0.0 ppm · 44.1 kHz") == 0);
 }
 
 void testParseUSBAudioUID() {

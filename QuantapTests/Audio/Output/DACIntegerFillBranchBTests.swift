@@ -6,10 +6,10 @@ extension DACIntegerFillTests {
     @Test func fullScaleNegativeInt32MetersFullScaleInsteadOfTrapping() {
         let frames = 2
         let samples: [Int32] = [.min, .min, 0, .max]
-        let packed = packI32(samples)
+        let packed = AudioTestHelpers.packI32(samples)
         let layout = DACIntegerLayout.make()
         for gain: Float in [1, 0.5] {
-            withInterleavedABL(frames: frames, containerBytes: 4) { abl, _ in
+            AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, _ in
                 let peaks = packed.withUnsafeBufferPointer { src in
                     DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout, gain: gain)
                 }
@@ -17,7 +17,7 @@ extension DACIntegerFillTests {
                 #expect(abs((peaks.peakR) - 1) <= 0, "gain \(gain)")
             }
         }
-        withPlanarABL(frames: frames, containerBytes: 4) { abl, _, _ in
+        AudioTestHelpers.withPlanarABL(frames: frames, containerBytes: 4) { abl, _, _ in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: DACIntegerLayout.make(planar: true))
             }
@@ -59,8 +59,8 @@ extension DACIntegerFillTests {
     @Test func widerPipeIntoInt16ContainerNarrowsToNearestInsteadOfClipping() {
         let layout = DACIntegerLayout.make(container: 2, bits: 16, alignedHigh: false)
         let i24: [Int32] = [0x40_0000, -0x40_0000, 0x00_0080, -0x80_0000]
-        let packed24 = packI24(i24)
-        withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
+        let packed24 = AudioTestHelpers.packI24(i24)
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
             _ = packed24.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 3, layout: layout)
             }
@@ -72,7 +72,7 @@ extension DACIntegerFillTests {
             #expect(out[2] == 1, "half a step rounds up — a shift would have floored it to 0")
             #expect(out[3] == -0x8000)
         }
-        withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
             _ = packed24.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 3, layout: layout, gain: 0.5)
             }
@@ -85,8 +85,8 @@ extension DACIntegerFillTests {
             #expect(abs(Double(out[3]) - -0x4000) <= 1.5)
         }
         let i32: [Int32] = [0x4000_0000, -0x4000_0000, .max, .min]
-        let packed32 = packI32(i32)
-        withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
+        let packed32 = AudioTestHelpers.packI32(i32)
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
             _ = packed32.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 4, layout: layout)
             }
@@ -98,7 +98,7 @@ extension DACIntegerFillTests {
             #expect(out[2] == .max, "Int32.max rounds one past 0x7FFF and clamps")
             #expect(out[3] == .min)
         }
-        withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 2) { abl, dest in
             _ = packed32.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 4, layout: layout, gain: 0.5)
             }
@@ -111,8 +111,8 @@ extension DACIntegerFillTests {
             #expect(abs(Double(out[3]) - -0x4000) <= 1.5)
         }
         let i16: [Int16] = [30_000, -30_000]
-        let packed16 = packI16(i16)
-        withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
+        let packed16 = AudioTestHelpers.packI16(i16)
+        AudioTestHelpers.withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
             _ = packed16.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 1, pipeBPS: 2, layout: layout, gain: 2)
             }
@@ -156,7 +156,7 @@ extension DACIntegerFillTests {
             let bits = pipe == 2 ? 16 : (pipe == 3 ? 24 : 32)
             let layout = DACIntegerLayout.make(planar: true, container: pipe, bits: bits, alignedHigh: false)
             #expect(DACIntegerFill.unityCopiesPackedBytes(pipeBPS: pipe, layout: layout))
-            withPlanarABL(frames: frames, containerBytes: pipe) { abl, left, right in
+            AudioTestHelpers.withPlanarABL(frames: frames, containerBytes: pipe) { abl, left, right in
                 raw.withUnsafeBufferPointer { src in
                     _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: pipe, layout: layout)
                     for i in 0..<frames {
@@ -178,19 +178,19 @@ extension DACIntegerFillTests {
 extension DACIntegerFillTests {
     @Test func softwareVolumeDitherSequenceContinuesAcrossSlices() {
         let value: Int16 = 1_000
-        let packed = packI16([value, value])
+        let packed = AudioTestHelpers.packI16([value, value])
         let layout = DACIntegerLayout(planar: false, containerBytes: 2, bits: 16, alignedHigh: false, channels: 2)
         var continued = HPTPDFDither(seed: 42)
         var oneShot: [Int16] = []
         var chained: [Int16] = []
         for _ in 0..<64 {
-            withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
+            AudioTestHelpers.withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
                 packed.withUnsafeBufferPointer { src in
                     _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 1, pipeBPS: 2, layout: layout, gain: 0.1234)
                 }
                 oneShot.append(Int16(bitPattern: UInt16(dest[0]) | UInt16(dest[1]) << 8))
             }
-            withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
+            AudioTestHelpers.withInterleavedABL(frames: 1, containerBytes: 2) { abl, dest in
                 packed.withUnsafeBufferPointer { src in
                     _ = DACIntegerFill.fill(
                         abl: abl,
@@ -215,8 +215,8 @@ extension DACIntegerFillTests {
         let layout = DACIntegerLayout(planar: false, containerBytes: 3, bits: 24, alignedHigh: false, channels: 2)
         // A 16-bit pipe sits high in the 24-bit word; a raw copy would be 48 dB down.
         let i16: [Int16] = [0x4000, -0x4000, 1, -1]
-        let packed16 = packI16(i16)
-        withInterleavedABL(frames: 2, containerBytes: 3) { abl, dest in
+        let packed16 = AudioTestHelpers.packI16(i16)
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 3) { abl, dest in
             _ = packed16.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 2, layout: layout)
             }
@@ -227,8 +227,8 @@ extension DACIntegerFillTests {
         // 32-bit pipe narrows to nearest, ties away, and full scale clamps
         // instead of wrapping negative in the 3-byte pack.
         let i32: [Int32] = [0x4000_0080, -0x4000_0080, .max, .min, 0x7F, -0x7F]
-        let packed32 = packI32(i32)
-        withInterleavedABL(frames: 3, containerBytes: 3) { abl, dest in
+        let packed32 = AudioTestHelpers.packI32(i32)
+        AudioTestHelpers.withInterleavedABL(frames: 3, containerBytes: 3) { abl, dest in
             _ = packed32.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 3, pipeBPS: 4, layout: layout)
             }
@@ -250,9 +250,9 @@ extension DACIntegerFillTests {
     @Test func zeroGainSilencesAndMeterStaysOnTapPeaksWhenGained() {
         let frames = 1
         let samples: [Int16] = [16_384, -16_384]
-        let packed = packI16(samples)
+        let packed = AudioTestHelpers.packI16(samples)
         let layout = DACIntegerLayout.make(container: 2, bits: 16, alignedHigh: false)
-        withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 2, layout: layout, gain: 0.5)
             }
@@ -260,7 +260,7 @@ extension DACIntegerFillTests {
             #expect(abs((peaks.peakR) - 0.5) <= 0.0001)
         }
         for muted: Float in [0, -0.5, .nan, -.infinity] {
-            withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
+            AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
                 let peaks = packed.withUnsafeBufferPointer { src in
                     DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 2, layout: layout, gain: muted)
                 }
@@ -272,7 +272,7 @@ extension DACIntegerFillTests {
                 #expect(abs((peaks.peakR) - 0.5) <= 0.0001)
             }
         }
-        withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 0, pipeBPS: 2, layout: layout, gain: 0.5)
             }
@@ -283,9 +283,9 @@ extension DACIntegerFillTests {
 
     @Test func muteAndUnityInt24PeaksMatchSampleWordViews() {
         let i24: [Int32] = [0x40_0000, -0x20_0000, 0x10_0000, -0x08_0000]
-        let packed24 = packI24(i24)
+        let packed24 = AudioTestHelpers.packI24(i24)
         let layout24 = DACIntegerLayout.make(container: 3, bits: 24, alignedHigh: false)
-        withInterleavedABL(frames: 2, containerBytes: 3) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: 2, containerBytes: 3) { abl, dest in
             let unity = packed24.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 2, pipeBPS: 3, layout: layout24)
             }
@@ -300,9 +300,9 @@ extension DACIntegerFillTests {
         }
 
         let i32: [Int32] = [0x4000_0000, -0x2000_0000]
-        let packed32 = packI32(i32)
+        let packed32 = AudioTestHelpers.packI32(i32)
         let layout32 = DACIntegerLayout.make(alignedHigh: false)
-        withInterleavedABL(frames: 1, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: 1, containerBytes: 4) { abl, dest in
             let unity = packed32.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: 1, pipeBPS: 4, layout: layout32)
             }
@@ -324,13 +324,13 @@ extension DACIntegerFillTests {
             samples[i * 2] = Int16(truncatingIfNeeded: i)
             samples[i * 2 + 1] = Int16(truncatingIfNeeded: -i)
         }
-        let packed = packI16(samples)
+        let packed = AudioTestHelpers.packI16(samples)
         let layout = DACIntegerLayout.make(container: 2, bits: 16, alignedHigh: false)
         let repeats = 64
         var sink: Float = 0
         let start = DispatchTime.now().uptimeNanoseconds
         for _ in 0..<repeats {
-            withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
+            AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, _ in
                 let peaks = packed.withUnsafeBufferPointer { src in
                     DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 2, layout: layout)
                 }
@@ -347,9 +347,9 @@ extension DACIntegerFillTests {
     @Test func meterPeaksFollowIntegerLevelInsteadOfPinningFullScale() {
         let frames = 4
         let quiet: [Int16] = [16_384, -8_192, 4_096, -1_024, 512, -256, 128, -64]
-        let packed = packI16(quiet)
+        let packed = AudioTestHelpers.packI16(quiet)
         let layout = DACIntegerLayout.make(container: 2, bits: 16, alignedHigh: false)
-        withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
             for i in packed.indices {
                 dest[i] = packed[i]
             }
@@ -359,7 +359,7 @@ extension DACIntegerFillTests {
             #expect(peaks.l < 0.9)
             #expect(peaks.r < 0.9)
         }
-        withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
             for i in 0..<(frames * 4) {
                 dest[i] = 0
             }

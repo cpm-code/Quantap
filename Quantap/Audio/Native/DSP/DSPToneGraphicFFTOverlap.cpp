@@ -26,7 +26,7 @@ quantapOverlap::Feeder<GraphicJob> feeder;
 } // namespace
 
 void ensureFan() {
-    feeder.prepare(&runGraphicJob, "Quantap.Tone");
+    feeder.prepare(&runGraphicJob);
 }
 
 bool graphicSerial() {

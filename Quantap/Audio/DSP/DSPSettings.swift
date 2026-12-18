@@ -108,6 +108,10 @@ struct DSPSettings: Equatable, Sendable {
 
     func matchesPreset(_ config: DSPUserConfig) -> Bool {
         let applied = applying(preset: config)
+        if config.upsampleMultiplierMode == .times1 {
+            return isUpsamplingEnabled == applied.isUpsamplingEnabled
+                && upsampleMultiplierMode == .times1
+        }
         return isUpsamplingEnabled == applied.isUpsamplingEnabled
             && upsampleMultiplierMode == applied.upsampleMultiplierMode
             && upsampleFilterLength == applied.upsampleFilterLength

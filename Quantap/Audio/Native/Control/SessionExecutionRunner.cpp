@@ -118,6 +118,28 @@ constexpr ProveStateFlagRow kProveStateFlagRows[] = {
     {quantapGridProveApplyOpClearScrubSeekPending, &QuantapSessionExecutionProveState::scrubSeekPending, 0},
 };
 
+void runGridProveKeepReleaseReenterGate(
+    const QuantapGridProveApplyRunInputs* inputs,
+    const QuantapSessionExecutionPlayBindings* play,
+    QuantapSessionExecutionProveState* state) {
+    if (inputs->wasKeep == 0 || play == nullptr || play->holdKeepProve == 0) {
+        return;
+    }
+    if (quantap_grid_session_holds_egress_until_proven(play->sessionHuntPhase) != 0) {
+        quantap_session_execution_log_keep_release_reenter_held();
+        if (state != nullptr) {
+            state->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldNone;
+        }
+        quantap_session_execution_hold_downstream_play_path(play);
+        return;
+    }
+    if (state != nullptr) {
+        state->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldNone;
+    }
+    quantap_session_execution_reopen_downstream_after_proven_gate(
+        play, 1, state != nullptr ? &state->keepNotify : nullptr);
+}
+
 void runGridProveApplyOp(
     int32_t op,
     const QuantapGridProveApplyExecutionPlan* plan,
@@ -206,23 +228,7 @@ void runGridProveApplyOp(
         }
         break;
     case quantapGridProveApplyOpKeepReleaseReenterGate:
-        if (inputs->wasKeep != 0 && play != nullptr && play->holdKeepProve != 0) {
-            if (quantap_grid_session_holds_egress_until_proven(play->sessionHuntPhase) != 0) {
-                quantap_session_execution_log_keep_release_reenter_held();
-                if (state != nullptr) {
-                    state->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldNone;
-                }
-                quantap_session_execution_hold_downstream_play_path(play);
-            } else {
-                if (state != nullptr) {
-                    state->mixLocalDACHoldCauseCode = quantapMusicPostLockHoldNone;
-                }
-                quantap_session_execution_reopen_downstream_after_proven_gate(
-                    play,
-                    1,
-                    state != nullptr ? &state->keepNotify : nullptr);
-            }
-        }
+        runGridProveKeepReleaseReenterGate(inputs, play, state);
         break;
     default:
         break;

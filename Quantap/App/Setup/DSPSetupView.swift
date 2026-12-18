@@ -121,22 +121,21 @@ struct DSPSetupView: View {
         }
     }
 
-    @ViewBuilder
     var abModeToolbar: some View {
-        if session.dspAB.abArmed {
-            Picker("", selection: Binding(
-                get: { session.dspAB.abMode },
-                set: { session.setDSPABMode($0) }
-            )) {
-                ForEach(DSPABMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
+        Picker("", selection: Binding(
+            get: { session.dspAB.abMode },
+            set: { session.setDSPABMode($0) }
+        )) {
+            ForEach(DSPABMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
             }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .frame(width: 112)
-            .labelsHidden()
         }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .frame(width: 112)
+        .labelsHidden()
+        .disabled(!session.dspAB.abArmed)
+        .infoHover("Switch between A|B and blind ABX (arm A|B first).", title: "Compare mode")
     }
 
     func abSection(state: DSPSectionBody) -> some View {
@@ -178,6 +177,7 @@ struct DSPSetupView: View {
                 controlGroup("Oversampling") {
                     controlGrid {
                         oversamplingLPicker
+                            .disabled(dsp.upsampleMultiplierMode == .times1)
                     }
                 }
             }
@@ -216,7 +216,7 @@ struct DSPSetupView: View {
     }
 
     var loudnessHeaderSummary: some View {
-        LoudnessStatusText(session: session, font: .caption)
+        LoudnessStatusText(session: session, font: .caption.monospacedDigit())
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -261,48 +261,52 @@ struct DSPSetupView: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 if dsp.dspLoudnessEnabled {
-                    HStack(spacing: 8) {
-                        Text("Reference")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 64, alignment: .leading)
-                        Slider(
-                            value: .mainActor(
-                                get: { dsp.dspLoudnessRefDb },
-                                set: { session.setDSPLoudness(refDb: $0) }
-                            ),
-                            in: -50...0,
-                            step: 0.5
-                        )
-                        .controlSize(.small)
-                        Text(String(format: "%.1f dB", dsp.dspLoudnessRefDb))
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 56, alignment: .trailing)
-                        Button("Use current") {
-                            let currentDb = Double(session.volume.analogVolumeDecibels())
-                            let snappedDb = (currentDb * 2.0).rounded() / 2.0
-                            session.setDSPLoudness(refDb: snappedDb)
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Reference")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 64, alignment: .leading)
+                            Slider(
+                                value: .mainActor(
+                                    get: { dsp.dspLoudnessRefDb },
+                                    set: { session.setDSPLoudness(refDb: $0) }
+                                ),
+                                in: -50...0,
+                                step: 0.5
+                            )
+                            .controlSize(.small)
+                            Text(String(format: "%.1f dB", dsp.dspLoudnessRefDb))
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 56, alignment: .trailing)
+                            Button("Use current") {
+                                let currentDb = Double(session.volume.analogVolumeDecibels())
+                                let snappedDb = (currentDb * 2.0).rounded() / 2.0
+                                session.setDSPLoudness(refDb: snappedDb)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                    HStack(spacing: 8) {
-                        Text("Strength")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 64, alignment: .leading)
-                        Slider(
-                            value: .mainActor(
-                                get: { dsp.dspLoudnessStrength },
-                                set: { session.setDSPLoudness(strength: $0) }
-                            ),
-                            in: 0...1,
-                            step: 0.05
-                        )
-                        .controlSize(.small)
-                        Text("\(Int((dsp.dspLoudnessStrength * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 56, alignment: .trailing)
+                        GridRow {
+                            Text("Strength")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 64, alignment: .leading)
+                            Slider(
+                                value: .mainActor(
+                                    get: { dsp.dspLoudnessStrength },
+                                    set: { session.setDSPLoudness(strength: $0) }
+                                ),
+                                in: 0...1,
+                                step: 0.05
+                            )
+                            .controlSize(.small)
+                            Text("\(Int((dsp.dspLoudnessStrength * 100).rounded()))%")
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 56, alignment: .trailing)
+                            Color.clear
+                                .frame(width: 1, height: 1)
+                        }
                     }
                     LoudnessStatusText(session: session, font: .caption2.monospacedDigit())
                 } else {

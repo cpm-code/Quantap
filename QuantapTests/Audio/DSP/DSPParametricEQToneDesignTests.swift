@@ -518,4 +518,21 @@ extension DSPParametricEQTests {
         #expect(scratch.points.allSatisfy { $0.tapY != nil && $0.toneY == nil && $0.deltaDb == nil })
         #expect(scratch.points.allSatisfy { $0.x.isFinite && ($0.tapY?.isFinite ?? true) })
     }
+
+    @Test
+    func tonePlot2DHitTestRejectsDistantYAndPicksNearest2D() {
+        let plot = DSPTonePlot(size: CGSize(width: 400, height: 156), minHz: 20, maxHz: 24_000)
+        let b0 = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6.0, q: 1.0)
+        let b1 = DSPToneBand(enabled: true, kind: .peak, frequency: 1_050, gainDb: -6.0, q: 1.0)
+        let bands = [b0, b1]
+
+        let p0 = CGPoint(x: plot.x(forHz: 1_000), y: plot.y(forDb: 6.0))
+        let p1 = CGPoint(x: plot.x(forHz: 1_050), y: plot.y(forDb: -6.0))
+        #expect(plot.hitTest(p0, bands: bands) == 0)
+        #expect(plot.hitTest(p1, bands: bands) == 1)
+
+        // Far above both dots at the same X must miss instead of snapping in 1D.
+        let farAbove = CGPoint(x: p0.x, y: plot.topPad)
+        #expect(plot.hitTest(farAbove, bands: bands) == nil)
+    }
 }

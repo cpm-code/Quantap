@@ -256,21 +256,15 @@ void quantap_hunt_pack_packed_pipe(
     capFormat(caps, &next, out);
 }
 
-void quantap_hunt_pack_pipe_format(
+static void computeRemoteHTTPIdle(
     const QuantapHuntPackFormatFactsLive* facts,
     const QuantapHuntPackFormat* music,
-    int32_t holdLiveContainer,
-    QuantapHuntPackFormat* out) {
-    if (facts == nullptr || music == nullptr || out == nullptr) {
-        return;
-    }
-    quantap_hunt_pack_format_facts_publish(facts);
+    QuantapHuntPackRemoteHTTPIdleFacts* out) {
     QuantapHuntPackFormat formatted{};
     quantap_hunt_pack_packed_pipe(facts, &facts->endpoint, music, &formatted);
-    QuantapHuntPackRemoteHTTPIdleFacts idle{};
-    idle.usesRemoteHTTP = facts->usesRemoteHTTP;
-    idle.remoteCapsUnknown = facts->remote.isUnknown;
-    idle.acceptsPacked = quantap_renderer_accepts(
+    out->usesRemoteHTTP = facts->usesRemoteHTTP;
+    out->remoteCapsUnknown = facts->remote.isUnknown;
+    out->acceptsPacked = quantap_renderer_accepts(
         formatted.sampleRate,
         formatted.bitDepth,
         formatted.channels,
@@ -285,8 +279,22 @@ void quantap_hunt_pack_pipe_format(
         facts->remote.modeCount > 0 ? facts->remote.modeRates : nullptr,
         facts->remote.modeCount > 0 ? facts->remote.modeDepths : nullptr,
         facts->remote.modeCount);
-    idle.packed = formatted;
-    QuantapHuntPackFormat next = formatted;
+    out->packed = formatted;
+}
+
+void quantap_hunt_pack_pipe_format(
+    const QuantapHuntPackFormatFactsLive* facts,
+    const QuantapHuntPackFormat* music,
+    int32_t holdLiveContainer,
+    QuantapHuntPackFormat* out) {
+    if (facts == nullptr || music == nullptr || out == nullptr) {
+        return;
+    }
+    quantap_hunt_pack_format_facts_publish(facts);
+
+    QuantapHuntPackRemoteHTTPIdleFacts idle{};
+    computeRemoteHTTPIdle(facts, music, &idle);
+    QuantapHuntPackFormat next = idle.packed;
     if (facts->isLocalDACMode != 0 && remoteIdle(&idle) != 0) {
         quantap_hunt_pack_packed_pipe(facts, &facts->dacPipe, music, &next);
     }
@@ -308,26 +316,7 @@ void quantap_hunt_pack_remote_http_idle(
         return;
     }
     quantap_hunt_pack_format_facts_publish(facts);
-    QuantapHuntPackFormat formatted{};
-    quantap_hunt_pack_packed_pipe(facts, &facts->endpoint, music, &formatted);
-    out->usesRemoteHTTP = facts->usesRemoteHTTP;
-    out->remoteCapsUnknown = facts->remote.isUnknown;
-    out->acceptsPacked = quantap_renderer_accepts(
-        formatted.sampleRate,
-        formatted.bitDepth,
-        formatted.channels,
-        formatted.isFloat,
-        facts->remote.isUnknown,
-        facts->remote.pcmRateOpen,
-        facts->remote.noSharedModes,
-        facts->remote.rateCount > 0 ? facts->remote.rates : nullptr,
-        facts->remote.rateCount,
-        facts->remote.depthCount > 0 ? facts->remote.depths : nullptr,
-        facts->remote.depthCount,
-        facts->remote.modeCount > 0 ? facts->remote.modeRates : nullptr,
-        facts->remote.modeCount > 0 ? facts->remote.modeDepths : nullptr,
-        facts->remote.modeCount);
-    out->packed = formatted;
+    computeRemoteHTTPIdle(facts, music, out);
 }
 
 void quantap_hunt_pack_native_format_bind(

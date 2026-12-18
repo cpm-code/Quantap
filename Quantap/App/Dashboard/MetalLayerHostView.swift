@@ -160,17 +160,13 @@ nonisolated struct MetalAlphaPipeline: Sendable {
     ) -> Bool {
         if !Self.onPresentQueue {
             let layer = MetalHandle(metal)
-            let borrowed = checkout
-            let vp = viewport
-            let count = vertexCount
-            let vertexPool = pool
             Self.runOnPresentQueue {
                 _ = encodeTriangles(
                     to: layer.value,
-                    viewport: vp,
-                    checkout: borrowed,
-                    vertexCount: count,
-                    pool: vertexPool,
+                    viewport: viewport,
+                    checkout: checkout,
+                    vertexCount: vertexCount,
+                    pool: pool,
                     onCommitted: onCommitted
                 )
             }
@@ -198,34 +194,16 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         guard Self.shouldAcquireDrawable(inFlight: 0, maximumDrawableCount: drawableCap) else {
             return false
         }
-        guard let ticket = Self.drawableFlights.tryBegin(
-            id: id,
-            maximumDrawableCount: drawableCap
-        ) else {
+        guard let ticket = Self.drawableFlights.tryBegin(id: id, maximumDrawableCount: drawableCap) else {
             holdCheckout = true
-            let pipeline = self
-            let layer = MetalHandle(metal)
-            let borrowed = checkout
-            let vp = viewport
-            let count = vertexCount
-            let vertexPool = pool
-            let redraw = MetalDrawableRedraw(
-                epoch: Self.drawableFlights.epoch(of: id),
-                recycle: {
-                    if let borrowed, let vertexPool {
-                        vertexPool.recycle(borrowed.id)
-                    }
-                },
-                redraw: {
-                    _ = pipeline.encodeTriangles(
-                        to: layer.value,
-                        viewport: vp,
-                        checkout: borrowed,
-                        vertexCount: count,
-                        pool: vertexPool,
-                        onCommitted: onCommitted
-                    )
-                }
+            let redraw = makePendingRedraw(
+                for: MetalHandle(metal),
+                id: id,
+                viewport: viewport,
+                checkout: checkout,
+                vertexCount: vertexCount,
+                pool: pool,
+                onCommitted: onCommitted
             )
             if let immediate = Self.drawableFlights.setPending(id: id, redraw: redraw) {
                 immediate.redraw()
@@ -259,6 +237,49 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             }
         }
         encoder.endEncoding()
+        attachPresentedHandler(to: drawable, id: id, ticket: ticket, drawableCap: drawableCap)
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+        committedFlight = true
+        onCommitted?()
+        return true
+    }
+
+    private func makePendingRedraw(
+        for layer: MetalHandle<CAMetalLayer>,
+        id: ObjectIdentifier,
+        viewport: SIMD2<Float>?,
+        checkout: MetalVertexPool.Checkout?,
+        vertexCount: Int,
+        pool: MetalVertexPool?,
+        onCommitted: (@Sendable () -> Void)?
+    ) -> MetalDrawableRedraw {
+        MetalDrawableRedraw(
+            epoch: Self.drawableFlights.epoch(of: id),
+            recycle: {
+                if let checkout, let pool {
+                    pool.recycle(checkout.id)
+                }
+            },
+            redraw: {
+                _ = encodeTriangles(
+                    to: layer.value,
+                    viewport: viewport,
+                    checkout: checkout,
+                    vertexCount: vertexCount,
+                    pool: pool,
+                    onCommitted: onCommitted
+                )
+            }
+        )
+    }
+
+    private func attachPresentedHandler(
+        to drawable: CAMetalDrawable,
+        id: ObjectIdentifier,
+        ticket: UInt64,
+        drawableCap: Int
+    ) {
         drawable.addPresentedHandler { _ in
             guard let pending = Self.drawableFlights.end(
                 id: id,
@@ -274,11 +295,6 @@ nonisolated struct MetalAlphaPipeline: Sendable {
                 pending.redraw()
             }
         }
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
-        committedFlight = true
-        onCommitted?()
-        return true
     }
 
     static func resetDrawableFlights(for layerIDs: [ObjectIdentifier]) {

@@ -12,108 +12,130 @@
 #include "QuantapRTLog.h"
 #include "QuantapAtomic.h"
 
-static void classifyProbeSlot(QuantapTapPath* path, const ProbeSlot* slot, const uint8_t* dst, QuantapTapProbeView* view) {
+static void classifyProbeFloatSlot(
+    QuantapTapPath* path,
+    const ProbeSlot* slot,
+    const uint8_t* dst,
+    QuantapTapProbeView* view,
+    QuantapGridVerdict& verdict) QUANTAP_RT {
+    const int frames = slot->frames;
+    const int channels = slot->channels > 0 ? slot->channels : 1;
+    if (slot->planar) {
+        const int planes = view->numberBuffers < channels ? view->numberBuffers : channels;
+        float peakL = 0;
+        float peakR = 0;
+        QuantapGridVerdict combined{};
+        combined.kind = quantapGridSilence;
+        combined.tapBitDepth = 24;
+        if (frames >= 16) {
+            for (int b = 0; b < planes; b++) {
+                if (view->bytes[b] <= 0) continue;
+                const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[b]);
+                const int count = view->bytes[b] / (int)sizeof(float);
+                const int n = count < frames ? count : frames;
+                const float planePeak = probeMaxMag(ptr, 1, n);
+                if (b == 0)
+                    peakL = planePeak;
+                else if (b == 1)
+                    peakR = planePeak;
+                QuantapGridVerdict part{};
+                probeOneFloat(path, ptr, n, 1, planePeak, &part);
+                foldProbeLSB(path, &part, view);
+                quantap_grid_merge(&combined, &part);
+            }
+            verdict = combined;
+        } else if (planes > 0 && view->bytes[0] > 0) {
+            const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[0]);
+            peakL = probeMaxMag(ptr, 1, frames);
+            if (planes > 1 && view->bytes[1] > 0) {
+                peakR = probeMaxMag(reinterpret_cast<const float*>(dst + view->offset[1]), 1, frames);
+            }
+        }
+        // Grid vote sees raw CATap; VU peaks are grid k/scale.
+        const int peakBits = verdict.tapBitDepth <= 16 ? 16 : 24;
+        verdict.peakL = gridSnapMag(peakL, peakBits);
+        verdict.peakR = gridSnapMag(channels > 1 ? peakR : peakL, peakBits);
+        verdict.frames = frames;
+    } else if (view->bytes[0] > 0) {
+        const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[0]);
+        const float peakL = probeMaxMag(ptr, channels, frames);
+        const float peakR = channels > 1 ? probeMaxMag(ptr + 1, channels, frames) : peakL;
+        if (frames >= 16) {
+            const int n = frames * channels;
+            const float known = peakL > peakR ? peakL : peakR;
+            probeOneFloat(path, ptr, n, 1, known, &verdict);
+            foldProbeLSB(path, &verdict, view);
+        }
+        const int peakBits = verdict.tapBitDepth <= 16 ? 16 : 24;
+        verdict.peakL = gridSnapMag(peakL, peakBits);
+        verdict.peakR = gridSnapMag(peakR, peakBits);
+        verdict.frames = frames;
+    }
+    if (frames >= 16) {
+        const int window = quantap_grid_thresholds().windowFrames;
+        if (verdict.kind == quantapGridSilence) {
+            verdict.silentWindow = quantap_silence_fold(&path->silenceAcc, 1, verdict.samples, window);
+        } else if (verdict.kind == quantapGridTooQuiet || verdict.kind == quantapGridOn || verdict.kind == quantapGridOff) {
+            verdict.silentWindow = quantap_silence_fold(&path->silenceAcc, 0, 0, window);
+        }
+    }
+}
+
+static void classifyProbeIntegerSlot(
+    const ProbeSlot* slot,
+    const uint8_t* dst,
+    const QuantapTapProbeView* view,
+    QuantapGridVerdict& verdict) QUANTAP_RT {
+    const int frames = slot->frames;
+    const int channels = slot->channels > 0 ? slot->channels : 1;
+    const int container = slot->containerBytes > 0 ? slot->containerBytes : 1;
+    const uint8_t* base = dst + view->offset[0];
+    const int probes = frames < 32 ? frames : 32;
+    float peakL = 0;
+    float peakR = 0;
+    for (int probe = 0; probe < probes; probe++) {
+        int frameIndex = frames - 1;
+        if (probes > 1) frameIndex = (probe * frames) / probes;
+        if (frameIndex >= frames) frameIndex = frames - 1;
+        if (slot->planar) {
+            const uint8_t* left = base + frameIndex * container;
+            const uint8_t* right = left;
+            if (channels > 1 && view->numberBuffers > 1 && view->bytes[1] > 0) {
+                right = dst + view->offset[1] + frameIndex * container;
+            }
+            considerWord(loadPCMWord(left, container, slot->bits, slot->alignedHigh), &peakL);
+            considerWord(loadPCMWord(right, container, slot->bits, slot->alignedHigh), &peakR);
+        } else {
+            const uint8_t* frame = base + frameIndex * container * channels;
+            considerWord(loadPCMWord(frame, container, slot->bits, slot->alignedHigh), &peakL);
+            const int32_t wr = channels > 1
+                                   ? loadPCMWord(frame + container, container, slot->bits, slot->alignedHigh)
+                                   : loadPCMWord(frame, container, slot->bits, slot->alignedHigh);
+            considerWord(wr, &peakR);
+        }
+    }
+    verdict.peakL = peakL;
+    verdict.peakR = channels > 1 ? peakR : peakL;
+    verdict.frames = frames;
+    if (frames >= 16) {
+        verdict.kind = quantapGridInteger;
+        verdict.containerBits = slot->bits >= 24 ? 24 : 16;
+    }
+}
+
+static void classifyProbeSlot(
+    QuantapTapPath* path,
+    const ProbeSlot* slot,
+    const uint8_t* dst,
+    QuantapTapProbeView* view) QUANTAP_RT {
     QuantapGridVerdict verdict{};
     verdict.kind = quantapGridEmpty;
     verdict.tapBitDepth = 24;
     verdict.frames = slot->frames;
-    const int frames = slot->frames;
-    const int channels = slot->channels > 0 ? slot->channels : 1;
-    if (slot->isFloat && slot->containerBytes >= 4 && frames > 0 && view->numberBuffers > 0) {
-        if (slot->planar) {
-            const int planes = view->numberBuffers < channels ? view->numberBuffers : channels;
-            float peakL = 0;
-            float peakR = 0;
-            QuantapGridVerdict combined{};
-            combined.kind = quantapGridSilence;
-            combined.tapBitDepth = 24;
-            if (frames >= 16) {
-                for (int b = 0; b < planes; b++) {
-                    if (view->bytes[b] <= 0) continue;
-                    const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[b]);
-                    const int count = view->bytes[b] / (int)sizeof(float);
-                    const int n = count < frames ? count : frames;
-                    float planePeak = probeMaxMag(ptr, 1, n);
-                    if (b == 0)
-                        peakL = planePeak;
-                    else if (b == 1)
-                        peakR = planePeak;
-                    QuantapGridVerdict part{};
-                    probeOneFloat(path, ptr, n, 1, planePeak, &part);
-                    foldProbeLSB(path, &part, view);
-                    quantap_grid_merge(&combined, &part);
-                }
-                verdict = combined;
-            } else if (planes > 0 && view->bytes[0] > 0) {
-                const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[0]);
-                peakL = probeMaxMag(ptr, 1, frames);
-                if (planes > 1 && view->bytes[1] > 0) {
-                    peakR = probeMaxMag(reinterpret_cast<const float*>(dst + view->offset[1]), 1, frames);
-                }
-            }
-            // Grid vote sees raw CATap; VU peaks are grid k/scale.
-            const int peakBits = verdict.tapBitDepth <= 16 ? 16 : 24;
-            verdict.peakL = gridSnapMag(peakL, peakBits);
-            verdict.peakR = gridSnapMag(channels > 1 ? peakR : peakL, peakBits);
-            verdict.frames = frames;
-        } else if (view->bytes[0] > 0) {
-            const auto* ptr = reinterpret_cast<const float*>(dst + view->offset[0]);
-            float peakL = probeMaxMag(ptr, channels, frames);
-            float peakR = channels > 1 ? probeMaxMag(ptr + 1, channels, frames) : peakL;
-            if (frames >= 16) {
-                const int n = frames * channels;
-                float known = peakL > peakR ? peakL : peakR;
-                probeOneFloat(path, ptr, n, 1, known, &verdict);
-                foldProbeLSB(path, &verdict, view);
-            }
-            const int peakBits = verdict.tapBitDepth <= 16 ? 16 : 24;
-            verdict.peakL = gridSnapMag(peakL, peakBits);
-            verdict.peakR = gridSnapMag(peakR, peakBits);
-            verdict.frames = frames;
-        }
-        if (frames >= 16) {
-            const int window = quantap_grid_thresholds().windowFrames;
-            if (verdict.kind == quantapGridSilence) {
-                verdict.silentWindow = quantap_silence_fold(&path->silenceAcc, 1, verdict.samples, window);
-            } else if (verdict.kind == quantapGridTooQuiet || verdict.kind == quantapGridOn || verdict.kind == quantapGridOff) {
-                verdict.silentWindow = quantap_silence_fold(&path->silenceAcc, 0, 0, window);
-            }
-        }
-    } else if (!slot->isFloat && frames > 0 && view->numberBuffers > 0 && view->bytes[0] > 0) {
-        const int container = slot->containerBytes > 0 ? slot->containerBytes : 1;
-        const uint8_t* base = dst + view->offset[0];
-        const int probes = frames < 32 ? frames : 32;
-        float peakL = 0;
-        float peakR = 0;
-        for (int probe = 0; probe < probes; probe++) {
-            int frameIndex = frames - 1;
-            if (probes > 1) frameIndex = (probe * frames) / probes;
-            if (frameIndex >= frames) frameIndex = frames - 1;
-            if (slot->planar) {
-                const uint8_t* left = base + frameIndex * container;
-                const uint8_t* right = left;
-                if (channels > 1 && view->numberBuffers > 1 && view->bytes[1] > 0) {
-                    right = dst + view->offset[1] + frameIndex * container;
-                }
-                int32_t wl = loadPCMWord(left, container, slot->bits, slot->alignedHigh);
-                int32_t wr = loadPCMWord(right, container, slot->bits, slot->alignedHigh);
-                considerWord(wl, &peakL);
-                considerWord(wr, &peakR);
-            } else {
-                const uint8_t* frame = base + frameIndex * container * channels;
-                int32_t wl = loadPCMWord(frame, container, slot->bits, slot->alignedHigh);
-                int32_t wr = channels > 1 ? loadPCMWord(frame + container, container, slot->bits, slot->alignedHigh) : wl;
-                considerWord(wl, &peakL);
-                considerWord(wr, &peakR);
-            }
-        }
-        verdict.peakL = peakL;
-        verdict.peakR = channels > 1 ? peakR : peakL;
-        verdict.frames = frames;
-        if (frames >= 16) {
-            verdict.kind = quantapGridInteger;
-            verdict.containerBits = slot->bits >= 24 ? 24 : 16;
-        }
+    if (slot->isFloat && slot->containerBytes >= 4 && slot->frames > 0 && view->numberBuffers > 0) {
+        classifyProbeFloatSlot(path, slot, dst, view, verdict);
+    } else if (!slot->isFloat && slot->frames > 0 && view->numberBuffers > 0 && view->bytes[0] > 0) {
+        classifyProbeIntegerSlot(slot, dst, view, verdict);
     }
     view->verdict = verdict;
 }

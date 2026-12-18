@@ -100,6 +100,8 @@ final class SessionDSPModel {
     @ObservationIgnored var dspCompareDelayVisualCached: DSPCompareDelayVisualSpec?
     @ObservationIgnored var matchedConfigKey: (settings: DSPSettings, configs: [DSPUserConfig])?
     @ObservationIgnored var matchedConfigCached: DSPUserConfig?
+    @ObservationIgnored var matchedToneConfigKey: (curve: DSPToneCurve, configs: [DSPToneUserConfig])?
+    @ObservationIgnored var matchedToneConfigCached: DSPToneUserConfig?
     @ObservationIgnored var lastPushedLoudnessCode: UInt64 = 0
 
     func sectionBody(block: DSPEnableBlock?, diagnosticHold: Bool) -> DSPSectionBody {

@@ -68,13 +68,6 @@ QuantapGridHuntDecision leaveLockOffIOProc(LeaveLockFixture& l, double hz) {
     return quantap_grid_hunt_on_window(l.hunt, l.sensors);
 }
 
-void assertHeldAfterWalk(QuantapGridHunt* hunt, double hz, uint64_t startNs, uint64_t& now, uint64_t& seq) {
-    const auto d = walkEndToHeld(hunt, hz, startNs, now, seq);
-    QUANTAP_NATIVE_EXPECT_EQ(d.action, quantapGridHuntActionStep);
-    QUANTAP_NATIVE_EXPECT(d.nextHz < 1.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_state(hunt), quantapGridHuntStateHeld);
-}
-
 QuantapGridHuntDecision leaveLockCleanIOProc(LeaveLockFixture& l, double hz) {
     l.seq += 1;
     l.now += (uint64_t)((double)kPin / hz * 1e9);

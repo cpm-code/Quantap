@@ -223,7 +223,15 @@ void testSourceIoprocRowPaint() {
     quantap_source_ioproc_row_paint(4, 2, 21, 0, kPCMRate44100, 1, buf, sizeof(buf));
     QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "4/2/21 \xC2\xB7 cadence lost") == 0);
     quantap_source_ioproc_row_paint(0, 0, 21, 44095.0, kPCMRate44100, 0, buf, sizeof(buf));
-    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "0/0/21 \xC2\xB7 cadence 0.0% off") == 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "0/0/21 \xC2\xB7 cadence  0.0% off") == 0);
+    char plusBuf[64];
+    char minusBuf[64];
+    quantap_source_ioproc_row_paint(0, 0, 21, 44144.1, kPCMRate44100, 0, plusBuf, sizeof(plusBuf));
+    quantap_source_ioproc_row_paint(0, 0, 21, 44055.9, kPCMRate44100, 0, minusBuf, sizeof(minusBuf));
+    QUANTAP_NATIVE_EXPECT(std::strcmp(plusBuf, "0/0/21 \xC2\xB7 cadence +0.1% off") == 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(minusBuf, "0/0/21 \xC2\xB7 cadence -0.1% off") == 0);
+    QUANTAP_NATIVE_EXPECT_EQ(std::strlen(buf), std::strlen(plusBuf));
+    QUANTAP_NATIVE_EXPECT_EQ(std::strlen(buf), std::strlen(minusBuf));
     quantap_source_ioproc_row_paint(4, 2, 21, kPCMRate48000, kPCMRate44100, 0, buf, sizeof(buf));
     QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "4/2/21 \xC2\xB7 cadence +8.8% off") == 0);
     quantap_source_ioproc_row_paint(4, 2, 21, kPCMRate48000, kPCMRate96000, 0, buf, sizeof(buf));

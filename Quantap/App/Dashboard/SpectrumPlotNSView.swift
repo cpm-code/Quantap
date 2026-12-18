@@ -298,7 +298,7 @@ final class SpectrumPlotNSView: NSView {
             dragStartX = nil
             dragStartHz = nil
             dragCurrentX = nil
-            needsDisplay = true
+            cursorOverlay.setDragSelection(startX: nil, currentX: nil, plot: plotRect)
             return
         }
         let local = convert(event.locationInWindow, from: nil)
@@ -306,6 +306,7 @@ final class SpectrumPlotNSView: NSView {
         dragStartX = local.x
         dragStartHz = hzAt(x: local.x)
         dragCurrentX = local.x
+        cursorOverlay.setDragSelection(startX: local.x, currentX: local.x, plot: plotRect)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -313,7 +314,7 @@ final class SpectrumPlotNSView: NSView {
         let local = convert(event.locationInWindow, from: nil)
         if dragStartHz != nil {
             dragCurrentX = local.x
-            needsDisplay = true
+            cursorOverlay.setDragSelection(startX: dragStartX, currentX: local.x, plot: plotRect)
         }
     }
 
@@ -322,7 +323,7 @@ final class SpectrumPlotNSView: NSView {
             dragStartX = nil
             dragStartHz = nil
             dragCurrentX = nil
-            needsDisplay = true
+            cursorOverlay.setDragSelection(startX: nil, currentX: nil, plot: plotRect)
         }
         guard let startHz = dragStartHz, let startX = dragStartX else { return }
         let local = convert(event.locationInWindow, from: nil)

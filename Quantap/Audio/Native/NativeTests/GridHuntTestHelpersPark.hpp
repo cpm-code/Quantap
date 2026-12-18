@@ -62,4 +62,11 @@ inline QuantapGridHuntDecision walkEndToHeld(
     return d;
 }
 
+inline void assertHeldAfterWalk(QuantapGridHunt* hunt, double hz, uint64_t startNs, uint64_t& now, uint64_t& seq) {
+    const auto d = walkEndToHeld(hunt, hz, startNs, now, seq);
+    QUANTAP_NATIVE_EXPECT_EQ(d.action, quantapGridHuntActionStep);
+    QUANTAP_NATIVE_EXPECT(d.nextHz < 1.0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_state(hunt), quantapGridHuntStateHeld);
+}
+
 } // namespace quantap::grid_hunt_test

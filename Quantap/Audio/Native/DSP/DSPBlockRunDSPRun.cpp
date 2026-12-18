@@ -725,3 +725,52 @@ void quantap_tone_magnitude_peak(
     if (outHz != nullptr) *outHz = bestHz;
     if (outDb != nullptr) *outDb = bestDb;
 }
+
+int quantap_dsp_run_take_chrome(
+    QuantapDSPRun* run, QuantapDSPChrome* chrome,
+    double* outL, double* outR, int outCap,
+    float* tone, int toneCap, float* hold, int holdCap,
+    float* dry, int dryCap,
+    uint8_t* packed, int packedCap) {
+    if (run == nullptr || chrome == nullptr) return 0;
+    const uint32_t r = run->chromeRead.load(std::memory_order_relaxed);
+    const uint32_t w = run->chromeWrite.load(std::memory_order_acquire);
+    if (r == w) return 0;
+    ChromeSlot& s = run->slots[r % (uint32_t)QuantapDSPRun::kChromeSlots];
+    int n = s.view.outFrames;
+    int toneN = s.view.toneFrames * 2;
+    int holdN = s.view.holdFrames * 2;
+    int dryN = s.view.dryFrames * 2;
+    int bytes = n * (s.view.outputBits >= 32 ? 8 : 6);
+    if ((outL == nullptr && n > 0) || n > outCap || toneN > toneCap || holdN > holdCap || (dry != nullptr && dryN > dryCap) || bytes > packedCap) {
+        run->chromeRead.store(r + 1, std::memory_order_release);
+        return 0;
+    }
+    if (n > 0 && outL && outR) {
+        std::memcpy(outL, s.outL.data(), (size_t)n * sizeof(double));
+        std::memcpy(outR, s.outR.data(), (size_t)n * sizeof(double));
+    }
+    if (toneN > 0 && tone) std::memcpy(tone, s.tone.data(), (size_t)toneN * sizeof(float));
+    if (holdN > 0 && hold) std::memcpy(hold, s.hold.data(), (size_t)holdN * sizeof(float));
+    if (dryN > 0 && dry) std::memcpy(dry, s.dry.data(), (size_t)dryN * sizeof(float));
+    if (bytes > 0 && packed) std::memcpy(packed, s.packed.data(), (size_t)bytes);
+    *chrome = s.view;
+    chrome->outL = outL;
+    chrome->outR = outR;
+    chrome->tone = tone;
+    chrome->hold = hold;
+    chrome->dry = dry;
+    if (dry == nullptr) chrome->dryFrames = 0;
+    chrome->packed = packed;
+    run->chromeRead.store(r + 1, std::memory_order_release);
+    return 1;
+}
+
+int quantap_dsp_run_peek_chrome(QuantapDSPRun* run, QuantapDSPChrome* chrome) {
+    if (run == nullptr || chrome == nullptr) return 0;
+    return dspChromeSlotPeek(run->chromeRead, run->chromeWrite, run->slots, chrome);
+}
+
+void quantap_dsp_run_pop_chrome(QuantapDSPRun* run) {
+    if (run != nullptr) dspChromeSlotPop(run->chromeRead, run->chromeWrite);
+}

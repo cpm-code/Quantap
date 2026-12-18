@@ -334,12 +334,103 @@ int halArm(Slot* slot) {
     return 0;
 }
 
+void halPrepareDSPEgress(
+    Slot* slot,
+    double park,
+    double* outRate,
+    int* outClientIsFloat,
+    int* outContainerBytes,
+    int* outBits,
+    int* outBytesPerFrame,
+    int* outAlignedHigh) {
+    const double rate = halEgressRate(slot);
+    const int endpointBits = quantap_sourcesink_park_endpoint_bits(
+        slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
+    const DSPWidths widths = dspWidths(slot);
+    const int bytesPerFrame = widths.ringBpf;
+    const int endpointCont = quantap_dac_endpoint_container_bytes(endpointBits);
+    const int containerBytes = quantap_source_to_sink_deadline_client_container_bytes(
+        slot->hal.auClientContainerBytes, endpointCont);
+    const int liveEmit = quantap_dsp_live_emit_bits(0, widths.emitBits);
+    const int bits = quantap_source_to_sink_deadline_grid_bits(slot->hal.auClientBits, liveEmit);
+    const int alignedHigh = slot->hal.auClientContainerBytes > 0
+                                ? quantap_source_to_sink_deadline_client_aligned_high(
+                                      slot->hal.auClientAlignedHigh, containerBytes, bits)
+                                : quantap_source_to_sink_deadline_grid_aligned_high(bytesPerFrame, widths.emitBits);
+    auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
+    const int mult = appliedMultiplier(slot);
+    const int blockFrames = wantedDSPKernelSnap(slot).blockFrames;
+    const int egressCeiling =
+        quantap_sourcesink_dsp_egress_ring_ceiling_bytes(mult, bytesPerFrame, blockFrames, park);
+    quantap_dsp_run_set_transport(run, bytesPerFrame, egressCeiling);
+    quantap_dsp_run_set_bits(run, liveEmit);
+    // Kept opening fill is already in the FIR; scrub floor would stall its group delay.
+    const int dspLead = slotKeepsOpeningFill(slot) != 0 ? 0 : quantap_dsp_run_ingress_preroll_frames(park);
+    quantap_dsp_run_set_egress_lead(run, dspLead);
+    const int dacLead = quantap_dac_play_block_lead_frames(blockFrames, mult);
+    const long long leadBytes = dacLead > 0 ? (long long)dacLead * bytesPerFrame : 0;
+    const int playable = leadBytes > 0 && (long long)egressCeiling > leadBytes
+                             ? (int)((long long)egressCeiling - leadBytes)
+                             : 0;
+    quantap_dac_deadline_set_egress_lead(
+        static_cast<QuantapDACDeadline*>(slot->hal.deadline), dacLead, playable);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
+                            "play prepare dsp rate=%.0f bpf=%d float=0 cont=%d client=%d grid=%d ah=%d music=%d "
+                            "dspLead=%d dacLead=%d emit=%d rMax=%d",
+                            rate, bytesPerFrame, endpointCont, containerBytes, bits, alignedHigh,
+                            widths.musicBits, dspLead, dacLead, liveEmit, widths.rendererMax);
+    *outRate = rate;
+    *outClientIsFloat = 0;
+    *outContainerBytes = containerBytes;
+    *outBits = bits;
+    *outBytesPerFrame = bytesPerFrame;
+    *outAlignedHigh = alignedHigh;
+}
+
+void halPrepareParkEgress(
+    Slot* slot,
+    double rate,
+    int* outClientIsFloat,
+    int* outContainerBytes,
+    int* outBits,
+    int* outBytesPerFrame,
+    int* outAlignedHigh) {
+    const int musicBits = slot->facts.confirmBits >= 16 ? slot->facts.confirmBits : 24;
+    const int endpointBits = quantap_sourcesink_park_endpoint_bits(
+        slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
+    const int rendererMax = quantap_sourcesink_dsp_renderer_ceiling_bits(endpointBits, 1);
+    const int dspOut = quantap_dsp_output_following(rendererMax);
+    const int emitBits = quantap_packed_content_depth(musicBits, 0, 0, rendererMax, dspOut);
+    const int bytesPerFrame = quantap_sourcesink_park_play_ring_bytes_per_frame(musicBits, endpointBits);
+    int clientIsFloat = 1;
+    int bits = emitBits;
+    int containerBytes = quantap_sourcesink_park_ring_container_bytes(musicBits, endpointBits);
+    int alignedHigh = quantap_source_to_sink_deadline_grid_aligned_high(bytesPerFrame, emitBits);
+    if (slot->hal.auClientContainerBytes > 0) {
+        clientIsFloat = slot->hal.auClientIsFloat;
+        containerBytes = quantap_source_to_sink_deadline_client_container_bytes(
+            slot->hal.auClientContainerBytes, containerBytes);
+        bits = quantap_source_to_sink_deadline_grid_bits(slot->hal.auClientBits, bits);
+        alignedHigh = quantap_source_to_sink_deadline_client_aligned_high(
+            slot->hal.auClientAlignedHigh, containerBytes, bits);
+    }
+    quantap_dac_deadline_set_egress_lead(
+        static_cast<QuantapDACDeadline*>(slot->hal.deadline),
+        quantap_sourcesink_park_dac_egress_lead_frames(slot->hal.dspMixLTeardown),
+        0);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                            "play prepare park rate=%.0f bpf=%d float=%d bits=%d music=%d emit=%d",
+                            rate, bytesPerFrame, clientIsFloat, bits, musicBits, emitBits);
+    *outClientIsFloat = clientIsFloat;
+    *outContainerBytes = containerBytes;
+    *outBits = bits;
+    *outBytesPerFrame = bytesPerFrame;
+    *outAlignedHigh = alignedHigh;
+}
+
 void halPrepare(Slot* slot) {
     halPublish(slot);
-    if (slot->hal.deadline == nullptr) {
-        return;
-    }
-    if (quantap_sourcesink_endpoint_bits_ready(slot->settings.endpointBits) == 0) {
+    if (slot->hal.deadline == nullptr || quantap_sourcesink_endpoint_bits_ready(slot->settings.endpointBits) == 0) {
         return;
     }
     const int dsp = slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr ? 1 : 0;
@@ -352,97 +443,11 @@ void halPrepare(Slot* slot) {
     double rate = park;
     auto* playRing = static_cast<QuantapPCMRing*>(slot->hal.egressRing);
     const int dspEgress = quantap_source_to_sink_dsp_deadline_packed_egress(
-        dsp,
-        slot->hal.dspRun != nullptr ? 1 : 0,
-        slot->hal.egressRing != nullptr ? 1 : 0);
+        dsp, slot->hal.dspRun != nullptr ? 1 : 0, slot->hal.egressRing != nullptr ? 1 : 0);
     if (dspEgress != 0) {
-        rate = halEgressRate(slot);
-        clientIsFloat = 0;
-        const int outBits = quantap_sourcesink_park_endpoint_bits(
-            slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
-        const DSPWidths widths = dspWidths(slot);
-        const int musicBits = widths.musicBits;
-        const int rendererMax = widths.rendererMax;
-        const int emitBits = widths.emitBits;
-        bytesPerFrame = widths.ringBpf;
-        const int endpointCont = quantap_dac_endpoint_container_bytes(outBits);
-        containerBytes = quantap_source_to_sink_deadline_client_container_bytes(
-            slot->hal.auClientContainerBytes, endpointCont);
-        const int liveEmit = quantap_dsp_live_emit_bits(0, emitBits);
-        bits = quantap_source_to_sink_deadline_grid_bits(slot->hal.auClientBits, liveEmit);
-        alignedHigh = slot->hal.auClientContainerBytes > 0
-                          ? quantap_source_to_sink_deadline_client_aligned_high(
-                                slot->hal.auClientAlignedHigh, containerBytes, bits)
-                          : quantap_source_to_sink_deadline_grid_aligned_high(bytesPerFrame, emitBits);
-        // Tap hop-2 → hal.ingressRing; DSPRun writes Mix×L into hal.egressRing.
-        playRing = static_cast<QuantapPCMRing*>(slot->hal.egressRing);
-        auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
-        const int mult = appliedMultiplier(slot);
-        const int blockFrames = wantedDSPKernelSnap(slot).blockFrames;
-        const int egressCeiling =
-            quantap_sourcesink_dsp_egress_ring_ceiling_bytes(mult, bytesPerFrame, blockFrames, park);
-        quantap_dsp_run_set_transport(run, bytesPerFrame, egressCeiling);
-        quantap_dsp_run_set_bits(run, quantap_dsp_live_emit_bits(0, emitBits));
-        // Kept opening fill is already in the FIR; scrub floor would stall its group delay.
-        const int dspLead = slotKeepsOpeningFill(slot) != 0 ? 0 : quantap_dsp_run_ingress_preroll_frames(park);
-        quantap_dsp_run_set_egress_lead(run, dspLead);
-        const int dacLead = quantap_dac_play_block_lead_frames(blockFrames, mult);
-        const long long leadBytes = dacLead > 0 ? (long long)dacLead * bytesPerFrame : 0;
-        const int playable = leadBytes > 0 && (long long)egressCeiling > leadBytes
-                                 ? (int)((long long)egressCeiling - leadBytes)
-                                 : 0;
-        quantap_dac_deadline_set_egress_lead(
-            static_cast<QuantapDACDeadline*>(slot->hal.deadline), dacLead, playable);
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
-                                "play prepare dsp rate=%.0f bpf=%d float=%d cont=%d client=%d grid=%d ah=%d music=%d "
-                                "dspLead=%d dacLead=%d emit=%d rMax=%d",
-                                rate,
-                                bytesPerFrame,
-                                clientIsFloat,
-                                endpointCont,
-                                containerBytes,
-                                bits,
-                                alignedHigh,
-                                musicBits,
-                                dspLead,
-                                dacLead,
-                                quantap_dsp_live_emit_bits(0, emitBits),
-                                rendererMax);
+        halPrepareDSPEgress(slot, park, &rate, &clientIsFloat, &containerBytes, &bits, &bytesPerFrame, &alignedHigh);
     } else {
-        const int musicBits =
-            slot->facts.confirmBits >= 16 ? slot->facts.confirmBits : 24;
-        const int endpointBits = quantap_sourcesink_park_endpoint_bits(
-            slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
-        const int rendererMax = quantap_sourcesink_dsp_renderer_ceiling_bits(endpointBits, 1);
-        const int dspOut = quantap_dsp_output_following(rendererMax);
-        const int emitBits =
-            quantap_packed_content_depth(musicBits, 0, 0, rendererMax, dspOut);
-        bytesPerFrame = quantap_sourcesink_park_play_ring_bytes_per_frame(musicBits, endpointBits);
-        bits = emitBits;
-        containerBytes = quantap_sourcesink_park_ring_container_bytes(musicBits, endpointBits);
-        alignedHigh =
-            quantap_source_to_sink_deadline_grid_aligned_high(bytesPerFrame, emitBits);
-        if (slot->hal.auClientContainerBytes > 0) {
-            clientIsFloat = slot->hal.auClientIsFloat;
-            containerBytes = quantap_source_to_sink_deadline_client_container_bytes(
-                slot->hal.auClientContainerBytes, containerBytes);
-            bits = quantap_source_to_sink_deadline_grid_bits(slot->hal.auClientBits, bits);
-            alignedHigh = quantap_source_to_sink_deadline_client_aligned_high(
-                slot->hal.auClientAlignedHigh, containerBytes, bits);
-        }
-        playRing = static_cast<QuantapPCMRing*>(slot->hal.egressRing);
-        quantap_dac_deadline_set_egress_lead(
-            static_cast<QuantapDACDeadline*>(slot->hal.deadline),
-            quantap_sourcesink_park_dac_egress_lead_frames(slot->hal.dspMixLTeardown),
-            0);
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "play prepare park rate=%.0f bpf=%d float=%d bits=%d music=%d emit=%d",
-                                rate,
-                                bytesPerFrame,
-                                clientIsFloat,
-                                bits,
-                                musicBits,
-                                emitBits);
+        halPrepareParkEgress(slot, rate, &clientIsFloat, &containerBytes, &bits, &bytesPerFrame, &alignedHigh);
     }
     quantap_dac_deadline_set_transport(
         static_cast<QuantapDACDeadline*>(slot->hal.deadline),
@@ -579,6 +584,69 @@ void* halEnsureRing(void* existing) {
     return quantap_pcm_ring_storage_create(kRingBytes);
 }
 
+int resolveTapLoopbackUID(AudioObjectID mixDevice, char (&mixDumpUID)[256]) {
+    mixDumpUID[0] = '\0';
+    if (mixDevice == 0) {
+        return 0;
+    }
+    char name[128]{};
+    char uid[256]{};
+    quantap_mix_hal_copy_device_name(mixDevice, name, sizeof(name));
+    const int32_t uidStatus = quantap::hal::copyCFString(
+        mixDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
+    if (uidStatus == noErr && uid[0] != 0 && quantap_hal_name_is_loopback_driver(name, uid) != 0) {
+        copyCStr(mixDumpUID, uid);
+        return 1;
+    }
+    return 0;
+}
+
+int createAndBindTap(Slot* slot, AudioObjectID process, const char* tapUUID, const char* aggregateUUID, const char* mixDumpUID, int hasLoopback) {
+    QuantapTapLifeSnap snap{};
+    const int permitBind = quantap_allow_once_permits(
+        quantapAllowOpBindTapToLoopbackStream,
+        quantapAllowMomentIdleInstall,
+        snap);
+    QuantapTapInstallDescriptionInput descIn{};
+    descIn.process = process;
+    descIn.mixDumpDeviceUID = mixDumpUID;
+    descIn.tapUUIDUtf8 = tapUUID;
+    descIn.displayName = "Quantap Music";
+    descIn.hasLoopbackUID = hasLoopback;
+    descIn.permitBindStream0 = permitBind;
+    descIn.muteMixdownWhenNoStream0 = 1;
+    QuantapTapInstallDescriptionFacts facts{};
+    quantap_tap_install_description_facts(&descIn, &facts);
+    void* description = quantap_tap_install_create_description(&descIn);
+    if (description == nullptr) return 1;
+    CFDictionaryRef aggregate = quantap_tap_install_create_aggregate_dict(tapUUID, aggregateUUID);
+    if (aggregate == nullptr) {
+        quantap_tap_install_release_description(description);
+        return 1;
+    }
+    QuantapTapInstallCreateResult created{};
+    quantap_tap_install_create(description, aggregate, &created);
+    slot->hal.description = description;
+    slot->hal.aggregateDict = (void*)aggregate;
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
+                            "create-tap status=%d tapID=%u mixBind=%d mute=%d mixDev=%u mixUid=%s musicIO=%d",
+                            (int)created.tapStatus, (unsigned)created.tap, facts.stream0, facts.muteBehavior,
+                            (unsigned)slot->hal.mixDevice, mixDumpUID, halProbeMusicIsRunningOutput(slot));
+    if (created.tapStatus != noErr || created.tap == kAudioObjectUnknown) return 1;
+    slot->hal.tap = created.tap;
+    QuantapPhysicalASBD tapFmt{};
+    if (quantap_tap_get_format(slot->hal.tap, &tapFmt) == noErr) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
+                                "tap-format %.0f Hz float=%d bits=%u mixdown=%d",
+                                tapFmt.sampleRate, (tapFmt.formatFlags & kAudioFormatFlagIsFloat) != 0 ? 1 : 0,
+                                (unsigned)tapFmt.bitsPerChannel, facts.isMixdown);
+    }
+    if (created.aggregateStatus == noErr && created.aggregate != kAudioObjectUnknown) {
+        slot->hal.aggregate = created.aggregate;
+    }
+    return 0;
+}
+
 int halInstall(Slot* slot) {
     if (slot->hal.tap != 0 && slot->hal.aggregate != 0) {
         return 0;
@@ -603,78 +671,10 @@ int halInstall(Slot* slot) {
     char aggregateUUID[64];
     quantap_tap_install_store_tap_uuid(tapUUID, sizeof(tapUUID), 0);
     quantap_tap_install_store_aggregate_uid(aggregateUUID, sizeof(aggregateUUID), 0);
-    // Bind stream-0 only when mixDevice is a loopback driver.
     char mixDumpUID[256];
-    mixDumpUID[0] = '\0';
-    int hasLoopback = 0;
-    if (slot->hal.mixDevice != 0) {
-        char name[128];
-        char uid[256];
-        name[0] = 0;
-        uid[0] = 0;
-        quantap_mix_hal_copy_device_name(slot->hal.mixDevice, name, sizeof(name));
-        const int32_t uidStatus = quantap::hal::copyCFString(
-            slot->hal.mixDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
-        if (uidStatus == noErr && uid[0] != 0 && quantap_hal_name_is_loopback_driver(name, uid) != 0) {
-            copyCStr(mixDumpUID, uid);
-            hasLoopback = 1;
-        }
-    }
-    QuantapTapLifeSnap snap{};
-    const int permitBind = quantap_allow_once_permits(
-        quantapAllowOpBindTapToLoopbackStream,
-        quantapAllowMomentIdleInstall,
-        snap);
-    QuantapTapInstallDescriptionInput descIn{};
-    descIn.process = process;
-    descIn.mixDumpDeviceUID = mixDumpUID;
-    descIn.tapUUIDUtf8 = tapUUID;
-    descIn.displayName = "Quantap Music";
-    descIn.hasLoopbackUID = hasLoopback;
-    descIn.permitBindStream0 = permitBind;
-    descIn.muteMixdownWhenNoStream0 = 1;
-    QuantapTapInstallDescriptionFacts facts{};
-    quantap_tap_install_description_facts(&descIn, &facts);
-    void* description = quantap_tap_install_create_description(&descIn);
-    if (description == nullptr) {
+    const int hasLoopback = resolveTapLoopbackUID(slot->hal.mixDevice, mixDumpUID);
+    if (createAndBindTap(slot, process, tapUUID, aggregateUUID, mixDumpUID, hasLoopback) != 0) {
         return 1;
-    }
-    CFDictionaryRef aggregate =
-        quantap_tap_install_create_aggregate_dict(tapUUID, aggregateUUID);
-    if (aggregate == nullptr) {
-        quantap_tap_install_release_description(description);
-        return 1;
-    }
-    QuantapTapInstallCreateResult created{};
-    quantap_tap_install_create(description, aggregate, &created);
-    slot->hal.description = description;
-    slot->hal.aggregateDict = (void*)aggregate;
-    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
-                            "create-tap status=%d tapID=%u mixBind=%d mute=%d mixDev=%u mixUid=%s musicIO=%d",
-                            (int)created.tapStatus,
-                            (unsigned)created.tap,
-                            facts.stream0,
-                            facts.muteBehavior,
-                            (unsigned)slot->hal.mixDevice,
-                            mixDumpUID,
-                            halProbeMusicIsRunningOutput(slot));
-    if (created.tapStatus != noErr || created.tap == kAudioObjectUnknown) {
-        return 1;
-    }
-    slot->hal.tap = created.tap;
-    {
-        QuantapPhysicalASBD tapFmt{};
-        if (quantap_tap_get_format(slot->hal.tap, &tapFmt) == noErr) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
-                                    "tap-format %.0f Hz float=%d bits=%u mixdown=%d",
-                                    tapFmt.sampleRate,
-                                    (tapFmt.formatFlags & kAudioFormatFlagIsFloat) != 0 ? 1 : 0,
-                                    (unsigned)tapFmt.bitsPerChannel,
-                                    facts.isMixdown);
-        }
-    }
-    if (created.aggregateStatus == noErr && created.aggregate != kAudioObjectUnknown) {
-        slot->hal.aggregate = created.aggregate;
     }
     {
         auto* path = quantap_tap_path_create();

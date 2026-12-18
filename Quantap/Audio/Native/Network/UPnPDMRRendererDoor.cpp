@@ -53,6 +53,54 @@ int currentURI(QuantapDMRState* r, const std::string& xml, const char* lan, std:
     return 1;
 }
 
+void handleAVTransportSetURI(
+    QuantapDMRState* r, int action, const std::string& xml, const char* lan, QuantapHTTPTcpConnection* conn) {
+    std::string uri;
+    const int got = currentURI(r, xml, lan, &uri);
+    if (got == -1) {
+        sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+        return;
+    }
+    if (got == -2) {
+        sendFaultKind(conn, quantapUPnPErrorResourceNotFound);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        r->hasURI = got == 1;
+        r->uri = uri;
+        r->state = quantapDMRStateStopped;
+        r->publishedState.store(quantapDMRStateStopped, std::memory_order_release);
+    }
+    quantap_dmr::stopPull(r);
+    sendSOAP(conn, kAVT, action, "");
+}
+
+void handleAVTransportPlay(
+    QuantapDMRRenderer* renderer, QuantapDMRState* r, int action, const char* lan, QuantapHTTPTcpConnection* conn) {
+    std::string uri;
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        if (r->hasURI) uri = r->uri;
+    }
+    if (uri.empty()) {
+        sendFaultKind(conn, quantapUPnPErrorTransitionNotAvailable);
+        return;
+    }
+    const int armed = quantap_dmr::startPull(renderer->state, uri, lan) == 0 ? 1 : 0;
+    const int next = quantap_dmr_play_state(armed);
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        r->state = next;
+        r->publishedState.store(next, std::memory_order_release);
+    }
+    if (armed == 0) {
+        sendFaultKind(conn, quantapUPnPErrorActionFailed);
+        return;
+    }
+    sendSOAP(conn, kAVT, action, "");
+}
+
 void handleAVTransport(
     QuantapDMRRenderer* renderer, int action, const std::string& xml, const char* lan, QuantapHTTPTcpConnection* conn) {
     QuantapDMRState* r = renderer->state.get();
@@ -62,56 +110,12 @@ void handleAVTransport(
         return;
     }
     switch (action) {
-    case quantapSOAPActionSetAVTransportURI: {
-        std::string uri;
-        const int got = currentURI(r, xml, lan, &uri);
-        if (got == -1) {
-            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
-            return;
-        }
-        if (got == -2) {
-            sendFaultKind(conn, quantapUPnPErrorResourceNotFound);
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> guard(r->lock);
-            r->hasURI = got == 1;
-            r->uri = uri;
-            r->state = quantapDMRStateStopped;
-            r->publishedState.store(quantapDMRStateStopped, std::memory_order_release);
-        }
-        quantap_dmr::stopPull(r);
-        sendSOAP(conn, kAVT, action, "");
+    case quantapSOAPActionSetAVTransportURI:
+        handleAVTransportSetURI(r, action, xml, lan, conn);
         return;
-    }
-    case quantapSOAPActionPlay: {
-        std::string uri;
-        {
-            std::lock_guard<std::mutex> guard(r->lock);
-            if (!r->hasURI) {
-                uri.clear();
-            } else {
-                uri = r->uri;
-            }
-        }
-        if (uri.empty()) {
-            sendFaultKind(conn, quantapUPnPErrorTransitionNotAvailable);
-            return;
-        }
-        const int armed = quantap_dmr::startPull(renderer->state, uri, lan) == 0 ? 1 : 0;
-        const int next = quantap_dmr_play_state(armed);
-        {
-            std::lock_guard<std::mutex> guard(r->lock);
-            r->state = next;
-            r->publishedState.store(next, std::memory_order_release);
-        }
-        if (armed == 0) {
-            sendFaultKind(conn, quantapUPnPErrorActionFailed);
-            return;
-        }
-        sendSOAP(conn, kAVT, action, "");
+    case quantapSOAPActionPlay:
+        handleAVTransportPlay(renderer, r, action, lan, conn);
         return;
-    }
     case quantapSOAPActionPause: {
         {
             std::lock_guard<std::mutex> guard(r->lock);

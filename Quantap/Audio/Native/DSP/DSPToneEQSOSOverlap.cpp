@@ -31,7 +31,7 @@ quantapOverlap::Feeder<SOSJob> feeder;
 } // namespace
 
 void quantap_dsp_tone_eq_sos_prepare(void) {
-    feeder.prepare(&runJob, "Quantap.PEQ");
+    feeder.prepare(&runJob);
 }
 
 void quantap_dsp_tone_eq_process_sos_overlap(

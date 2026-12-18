@@ -73,42 +73,42 @@ struct DSPAdvancedGoldenTests {
         }
     }
 
-    @Test func dSPComboCopyFollowsLiveKnobs() {
-        func snap(
-            enabled: Bool = true,
-            multiplierMode: DSPMultiplierMode = .times4,
-            multiplier: Int = 4,
-            taps: Int = 1_048_576,
-            phase: DSPPhase = .minimum,
-            passband: DSPPassband = .brickWall,
-            allowImaging: Bool = false,
-            prototype: DSPPrototype = .hann,
-            phaseMath: DSPPhaseMath = .soxLerp,
-            hybridSplit: DSPHybridSplit = .complementary,
-            convolve: DSPConvolve = .polyphase,
-            soloDelta: Bool = false,
-            delaySeconds: Double = 0.002,
-            delayRemainingSeconds: Double = 0
-        ) -> DSPComboSnapshot {
-            DSPComboSnapshot(
-                enabled: enabled,
-                multiplierMode: multiplierMode,
-                multiplier: multiplier,
-                taps: taps,
-                phase: phase,
-                passband: passband,
-                allowImaging: allowImaging,
-                prototype: prototype,
-                phaseMath: phaseMath,
-                hybridSplit: hybridSplit,
-                convolve: convolve,
-                soloDelta: soloDelta,
-                outputRateLabel: "176.4 kHz",
-                delaySeconds: delaySeconds,
-                delayRemainingSeconds: delayRemainingSeconds
-            )
-        }
+    func snap(
+        enabled: Bool = true,
+        multiplierMode: DSPMultiplierMode = .times4,
+        multiplier: Int = 4,
+        taps: Int = 1_048_576,
+        phase: DSPPhase = .minimum,
+        passband: DSPPassband = .brickWall,
+        allowImaging: Bool = false,
+        prototype: DSPPrototype = .hann,
+        phaseMath: DSPPhaseMath = .soxLerp,
+        hybridSplit: DSPHybridSplit = .complementary,
+        convolve: DSPConvolve = .polyphase,
+        soloDelta: Bool = false,
+        delaySeconds: Double = 0.002,
+        delayRemainingSeconds: Double = 0
+    ) -> DSPComboSnapshot {
+        DSPComboSnapshot(
+            enabled: enabled,
+            multiplierMode: multiplierMode,
+            multiplier: multiplier,
+            taps: taps,
+            phase: phase,
+            passband: passband,
+            allowImaging: allowImaging,
+            prototype: prototype,
+            phaseMath: phaseMath,
+            hybridSplit: hybridSplit,
+            convolve: convolve,
+            soloDelta: soloDelta,
+            outputRateLabel: "176.4 kHz",
+            delaySeconds: delaySeconds,
+            delayRemainingSeconds: delayRemainingSeconds
+        )
+    }
 
+    @Test func dSPComboCopyFollowsLiveKnobs() {
         let off = DSPComboCopy.make(snap(enabled: false))
         #expect(off.headline.contains("Bypass"), "\(off.joined)")
         #expect(off.joined.contains("packed bits"), "\(off.joined)")

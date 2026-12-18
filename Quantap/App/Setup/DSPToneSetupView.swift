@@ -23,7 +23,49 @@ struct DSPToneSetupView: View {
     var body: some View {
         let live = session.dsp.isUpsamplingEnabled
         let liveSpectrumActive = showLiveSpectrum && live && toneExpanded && session.analyser.spectrumEnable.runsFFT
-        return DashboardNestedSection.panel(
+        return tonePanel(live: live, liveSpectrumActive: liveSpectrumActive)
+            .onAppear {
+                session.analyser.setToneLiveSpectrumShown(liveSpectrumActive)
+            }
+            .onChange(of: liveSpectrumActive) { _, active in
+                session.analyser.setToneLiveSpectrumShown(active)
+            }
+            .onDisappear {
+                session.analyser.setToneLiveSpectrumShown(false)
+            }
+            .presetSaveAlerts(
+                title: "Save PEQ preset",
+                message: "Saves the PEQ curve, not the interpolator. Shipped names are reserved.",
+                gateKey: "peqPresetName",
+                maxCount: DSPToneUserConfig.maxCount,
+                isPresented: $showSave,
+                name: $saveName,
+                saveFailed: $saveFailed,
+                onSave: { session.saveDSPToneUserConfig(named: $0) }
+            )
+            .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
+            .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
+            .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
+            .sheet(item: $opraStore) { store in
+                OPRABrowserView(
+                    store: store,
+                    sampleRate: session.dsp.toneSampleRate,
+                    nyquist: session.dsp.toneNyquist,
+                    onApply: { config in
+                        session.applyOPRAToneConfig(config)
+                        selectedBand = session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0
+                    },
+                    onRevert: { steps in
+                        for _ in 0..<steps {
+                            session.undoTone()
+                        }
+                    }
+                )
+            }
+    }
+
+    private func tonePanel(live: Bool, liveSpectrumActive: Bool) -> some View {
+        DashboardNestedSection.panel(
             .tone,
             systemImage: DashboardSymbol.tone,
             spacing: 12,
@@ -53,6 +95,7 @@ struct DSPToneSetupView: View {
                 }
                 profileChip
                 plotControlsRow(live: live)
+                let matchedTone = session.dsp.matchedDSPToneUserConfig
                 DSPToneMagnitudeSketch(
                     curve: session.dsp.dspTone,
                     sampleRate: session.dsp.toneSampleRate,
@@ -61,9 +104,7 @@ struct DSPToneSetupView: View {
                     abBypass: (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
                         || session.dspAB.dspToneABBypass,
                     ghostCurve: session.dsp.lastOPRAGhostCurve
-                        ?? (session.dsp.matchedDSPToneUserConfig?.sourceKind == "opra"
-                            ? session.dsp.matchedDSPToneUserConfig?.curve
-                            : nil),
+                        ?? (matchedTone?.sourceKind == "opra" ? matchedTone?.curve : nil),
                     spectrumStore: session.spectrumStore,
                     showLiveSpectrum: liveSpectrumActive,
                     liveSpectrumOpacity: liveSpectrumOpacity,
@@ -91,34 +132,6 @@ struct DSPToneSetupView: View {
             .disabled(!live)
             .animation(nil, value: live)
             .animation(nil, value: session.dsp.dspTone.on)
-        }
-        .onAppear {
-            session.analyser.setToneLiveSpectrumShown(liveSpectrumActive)
-        }
-        .onChange(of: liveSpectrumActive) { _, active in
-            session.analyser.setToneLiveSpectrumShown(active)
-        }
-        .onDisappear {
-            session.analyser.setToneLiveSpectrumShown(false)
-        }
-        .presetSaveAlerts(
-            title: "Save PEQ preset",
-            message: "Saves the PEQ curve, not the interpolator. Shipped names are reserved.",
-            gateKey: "peqPresetName",
-            maxCount: DSPToneUserConfig.maxCount,
-            isPresented: $showSave,
-            name: $saveName,
-            saveFailed: $saveFailed,
-            onSave: { session.saveDSPToneUserConfig(named: $0) }
-        )
-        .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
-        .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
-        .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
-        .sheet(item: $opraStore) { store in
-            OPRABrowserView(store: store) { config in
-                session.applyOPRAToneConfig(config)
-                selectedBand = session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0
-            }
         }
     }
 
@@ -149,22 +162,30 @@ struct DSPToneSetupView: View {
             .buttonStyle(.bordered)
             .disabled(!session.dsp.isUpsamplingEnabled)
             .infoHover(flattenHelp, title: "Flatten")
-            Button(session.dsp.toneSoloBandIndex == selectedBand ? "Solo ✓" : "Solo") {
-                if session.dsp.toneSoloBandIndex == selectedBand {
+            let activeSolo = session.dsp.toneSoloBandIndex
+            let soloLabel = if let activeSolo {
+                activeSolo == selectedBand ? "Solo ✓" : "Solo B\(activeSolo + 1) ✓"
+            } else {
+                "Solo"
+            }
+            Button(soloLabel) {
+                if activeSolo != nil {
                     session.setToneSoloBand(nil)
                 } else {
                     session.setToneSoloBand(selectedBand)
                 }
             }
             .buttonStyle(.bordered)
+            .tint(activeSolo != nil ? .orange : nil)
             .disabled(!session.dsp.isUpsamplingEnabled || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
-                || !session.dsp.dspTone.bands.indices.contains(selectedBand))
+                || (activeSolo == nil && !session.dsp.dspTone.bands.indices.contains(selectedBand)))
             .infoHover("Hear only the selected band (linked stereo, Source-rate). Other bands mute.", title: "Solo")
         }
     }
 
     private func plotControlsRow(live: Bool) -> some View {
-        HStack(alignment: .center, spacing: 8) {
+        let typing = TextEntryFocus.shared.isTyping
+        return HStack(alignment: .center, spacing: 8) {
             Button {
                 session.undoTone()
             } label: {
@@ -173,7 +194,8 @@ struct DSPToneSetupView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canUndo)
-            .infoHover("Undo the last PEQ change (up to 20 steps).", title: "Undo")
+            .keyboardShortcut(typing ? nil : KeyboardShortcut("z", modifiers: [.command]))
+            .infoHover("Undo the last PEQ change (⌘Z, up to 20 steps).", title: "Undo")
             .accessibilityLabel("Undo")
             Button {
                 session.redoTone()
@@ -183,7 +205,8 @@ struct DSPToneSetupView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canRedo)
-            .infoHover("Redo the last undone PEQ change.", title: "Redo")
+            .keyboardShortcut(typing ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
+            .infoHover("Redo the last undone PEQ change (⇧⌘Z).", title: "Redo")
             .accessibilityLabel("Redo")
             Button(showLiveSpectrum ? "Live ✓" : "Live") {
                 showLiveSpectrum.toggle()
@@ -423,7 +446,7 @@ private struct TonePeakCaptionView: View {
     var body: some View {
         if let peak = session.dsp.tonePeakCaption.nilIfEmpty {
             Text(peak)
-                .font(.caption2)
+                .font(.caption2.monospacedDigit())
                 .foregroundStyle(session.telemetry.dspTonePeak >= 0.99 ? Color.orange : Color.secondary)
         }
     }

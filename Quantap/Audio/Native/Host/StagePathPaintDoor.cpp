@@ -275,7 +275,7 @@ int32_t quantap_source_ioproc_row_paint(
         const double pct = std::clamp((measuredHz - expectedHz) / expectedHz * 100.0, -999.9, 999.9);
         const double tenths = std::round(pct * 10.0) / 10.0;
         if (std::fabs(tenths) < 0.05) {
-            std::snprintf(buf, std::size_t(cap), "%d/%d/%d \xC2\xB7 cadence 0.0%% off", x, y, n);
+            std::snprintf(buf, std::size_t(cap), "%d/%d/%d \xC2\xB7 cadence  0.0%% off", x, y, n);
         } else {
             std::snprintf(buf, std::size_t(cap), "%d/%d/%d \xC2\xB7 cadence %+.1f%% off", x, y, n, tenths);
         }

@@ -8,6 +8,22 @@ import UniformTypeIdentifiers
 extension StreamSession {
     func seedPreviewLayout(_ layout: PreviewLayout) {
         let music = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
+        seedPreviewDevicesAndFormat(music: music)
+        switch layout {
+        case .streaming:
+            seedPreviewStreamingState(music: music)
+            seedPreviewMetersAndSpectrum()
+            log(.info, "Canvas preview — no HAL")
+            log(.format, "Grid hunt lock 24-bit 44.1 kHz")
+            log(.stream, "Streaming Music Source 24-bit 44.1 kHz via BlackHole 2ch. Local DAC plays DAC.")
+            captureModel.formatRaceSummary = "Race #4 · notify +0ms · source +210ms · confirm +840ms\n44100Hz 24-bit · Hi-Res Lossless preview"
+        case .idle:
+            seedPreviewIdleState()
+        }
+        refreshSignalPathChrome()
+    }
+
+    private func seedPreviewDevicesAndFormat(music: StreamFormat) {
         let loop = HALAudioDevice(
             previewID: 1,
             name: "BlackHole 2ch",
@@ -43,12 +59,7 @@ extension StreamSession {
         volume.hardwareVolumeAvailable = true
         volume.hardwareVolumeKind = .usbDAC
         volume.outputVolumeMode = .software
-        volume.hardwareExtras = HALDeviceExtras(
-            hasVolume: true,
-            hasMute: true,
-            hasStereoPan: true,
-            clockSourceCount: 1
-        )
+        volume.hardwareExtras = HALDeviceExtras(hasVolume: true, hasMute: true, hasStereoPan: true, clockSourceCount: 1)
         volume.hardwareVolumeRange = -64...0
         volume.hardwareVolumeDecibels = 0
         devices.musicMixDeviceName = loop.name
@@ -59,11 +70,7 @@ extension StreamSession {
         format = music
         tapIOFormat = music
         lan.dlnaFormat = music
-        output.rendererCaps = RendererCapabilities(
-            rates: dac.availableRates,
-            bitDepths: [16, 24],
-            channels: 2
-        )
+        output.rendererCaps = RendererCapabilities(rates: dac.availableRates, bitDepths: [16, 24], channels: 2)
         output.pipeCeiling = PipeCeiling.publish(
             remote: .unknown,
             dac: output.rendererCaps,
@@ -78,161 +85,146 @@ extension StreamSession {
         // Keep DSP off in preview so capability clamping does not spawn an async PipeMode transition.
         dsp.isUpsamplingEnabled = false
         pipeMode = .mixReady
-        devices.availableRatesLabel = dac.availableRates
-            .map { StreamFormat.rateLabel(for: $0) }
-            .joined(separator: ", ")
+        devices.availableRatesLabel = dac.availableRates.map { StreamFormat.rateLabel(for: $0) }.joined(separator: ", ")
         lan.renderers = [.localDAC, .localRenderer]
         lan.selectedRenderer = .localDAC
         lan.outputMode = .localDAC
         lan.streamURL = URL(string: "http://127.0.0.1:49200/pcm")
         lan.dmrURI = lan.streamURL?.absoluteString ?? ""
         devices.captureKind = .processTap
+    }
 
-        switch layout {
-        case .streaming:
-            self.music.musicRateOrigin = .hunt
-            self.music.track = NowPlayingTrack(
-                name: "Hi-Res Lossless preview",
-                artist: "Apple Music",
-                sampleRate: StreamFormat.cdRate,
-                bitRate: 2_300,
-                kind: "Apple Lossless audio file",
-                persistentID: "preview-track",
-                isPlaying: true
+    private func seedPreviewStreamingState(music: StreamFormat) {
+        self.music.musicRateOrigin = .hunt
+        self.music.track = NowPlayingTrack(
+            name: "Hi-Res Lossless preview",
+            artist: "Apple Music",
+            sampleRate: StreamFormat.cdRate,
+            bitRate: 2_300,
+            kind: "Apple Lossless audio file",
+            persistentID: "preview-track",
+            isPlaying: true
+        )
+        self.music.musicTrackTitle = "Apple Music — Hi-Res Lossless preview"
+        self.music.musicPlaying = true
+        isStreaming = true
+        phase = .playing
+        captureModel.captureState = .running(music)
+        reclockPhase = .ready
+        captureModel.isTapAllowed = true
+        captureModel.tapDescription = "Source"
+        captureModel.tapLooksInteger = false
+        captureModel.tapPayloadKind = .int24
+        telemetry.tapGridConfirm = AudioFormatAnalyzer.confirmWindows
+        telemetry.tapGridConfirm16 = 0
+        telemetry.tapGridConfirm24 = AudioFormatAnalyzer.confirmWindows
+        telemetry.tapSlidingGridOn = true
+        telemetry.tapNoData = false
+        telemetry.tapIoprocBudget = 4
+        telemetry.tapCadenceMeasuredHz = StreamFormat.cdRate
+        telemetry.tapCadenceExpectedHz = StreamFormat.cdRate
+        telemetry.tapSampleDump = """
+        24-bit · bit-direct · window · LSB 00 0.3% (22/8191) · mat 0 · 24 mean 0.0139 · 16 mean 0.2359
+        #  fr ch  float32            i24      hex       err      lsb
+        0     0 0   0.25000000   2097152  200000   0.00000000  00
+        1     0 1  -0.12500000  -1048576  F00000   0.00000000  00
+        """
+        devices.tapSampleRate = StreamFormat.cdRate
+        devices.loopbackSampleRate = StreamFormat.cdRate
+        devices.deviceSampleRate = StreamFormat.cdRate
+        output.rendererReady = true
+        output.serverReady = true
+        output.rendererConnected = true
+        devices.dacExclusive = true
+        devices.localDACLive = true
+        devices.dacHALClientKind = .float32
+        devices.dacPhysicalWidth = .int32
+        devices.dacPhysicalSampleRate = StreamFormat.cdRate
+        lan.dmrState = .playing
+        lan.dlnaStatus = .playing
+        telemetry.httpClientCount = 0
+        telemetry.httpTxRate = 0
+        telemetry.httpRxRate = 0
+        telemetry.httpTxActive = false
+        telemetry.httpRxActive = false
+        telemetry.pipelineLatencyMs = 42
+        telemetry.bufferSeconds = 0.18
+        telemetry.bufferFill = 0.03
+        captureModel.status = "Local DAC exclusive. Streaming 24-bit 44.1 kHz."
+    }
+
+    private func seedPreviewMetersAndSpectrum() {
+        meterStore.publish(
+            VUMeterFrame(
+                tap: VUMeterLane(l: 0.46, r: 0.41, holdL: 0.72, holdR: 0.58),
+                dsp: VUMeterLane(l: 0.44, r: 0.40, holdL: 0.68, holdR: 0.55),
+                httpTx: VUMeterLane(l: 0.40, r: 0.37, holdL: 0.61, holdR: 0.52),
+                httpRx: VUMeterLane(l: 0.39, r: 0.36, holdL: 0.58, holdR: 0.50),
+                dac: VUMeterLane(l: 0.34, r: 0.32, holdL: 0.54, holdR: 0.48),
+                fill: 0.03, seconds: 0.18, holding: false
             )
-            self.music.musicTrackTitle = "Apple Music — Hi-Res Lossless preview"
-            self.music.musicPlaying = true
-            isStreaming = true
-            phase = .playing
-            captureModel.captureState = .running(music)
-            reclockPhase = .ready
-            captureModel.isTapAllowed = true
-            captureModel.tapDescription = "Source"
-            captureModel.tapLooksInteger = false
-            captureModel.tapPayloadKind = .int24
-            telemetry.tapGridConfirm = AudioFormatAnalyzer.confirmWindows
-            telemetry.tapGridConfirm16 = 0
-            telemetry.tapGridConfirm24 = AudioFormatAnalyzer.confirmWindows
-            telemetry.tapSlidingGridOn = true
-            telemetry.tapNoData = false
-            telemetry.tapIoprocBudget = 4
-            telemetry.tapCadenceMeasuredHz = StreamFormat.cdRate
-            telemetry.tapCadenceExpectedHz = StreamFormat.cdRate
-            telemetry.tapSampleDump = """
-            24-bit · bit-direct · window · LSB 00 0.3% (22/8191) · mat 0 · 24 mean 0.0139 · 16 mean 0.2359
-            #  fr ch  float32            i24      hex       err      lsb
-            0     0 0   0.25000000   2097152  200000   0.00000000  00
-            1     0 1  -0.12500000  -1048576  F00000   0.00000000  00
-            """
-            devices.tapSampleRate = StreamFormat.cdRate
-            devices.loopbackSampleRate = StreamFormat.cdRate
-            devices.deviceSampleRate = StreamFormat.cdRate
-            output.rendererReady = true
-            output.serverReady = true
-            output.rendererConnected = true
-            devices.dacExclusive = true
-            devices.localDACLive = true
-            devices.dacHALClientKind = .float32
-            devices.dacPhysicalWidth = .int32
-            devices.dacPhysicalSampleRate = StreamFormat.cdRate
-            lan.dmrState = .playing
-            lan.dlnaStatus = .playing
-            telemetry.httpClientCount = 0
-            telemetry.httpTxRate = 0
-            telemetry.httpRxRate = 0
-            telemetry.httpTxActive = false
-            telemetry.httpRxActive = false
-            telemetry.pipelineLatencyMs = 42
-            telemetry.bufferSeconds = 0.18
-            telemetry.bufferFill = 0.03
-            captureModel.status = "Local DAC exclusive. Streaming 24-bit 44.1 kHz."
-            meterStore.publish(
-                VUMeterFrame(
-                    tap: VUMeterLane(l: 0.46, r: 0.41, holdL: 0.72, holdR: 0.58),
-                    dsp: VUMeterLane(l: 0.44, r: 0.40, holdL: 0.68, holdR: 0.55),
-                    httpTx: VUMeterLane(l: 0.40, r: 0.37, holdL: 0.61, holdR: 0.52),
-                    httpRx: VUMeterLane(l: 0.39, r: 0.36, holdL: 0.58, holdR: 0.50),
-                    dac: VUMeterLane(l: 0.34, r: 0.32, holdL: 0.54, holdR: 0.48),
-                    fill: 0.03, seconds: 0.18, holding: false
-                )
+        )
+        let binCount = 1_025
+        let fftN = 2_048
+        let db = SpectrumPaintMath.paintFlatMagnitudeDb(
+            magnitude: [Double](repeating: 1, count: binCount),
+            sampleRate: StreamFormat.cdRate,
+            fftSize: fftN,
+            slopeDbPerOctave: SpectrumSlope.pink.dbPerOctave
+        )
+        spectrumStore.publish(
+            SpectrumFrame(
+                tap: SpectrumLane(db: db, dbSecondary: db.map { $0 + 6 }, sampleRate: StreamFormat.cdRate, fftSize: fftN),
+                dsp: .silent,
+                underlay: .silent,
+                delta: .silent,
+                bypassHold: .silent,
+                tone: .silent,
+                soloDelta: .silent,
+                shaped: .silent,
+                shapedPipe: .silent,
+                meters: SpectrumMeters(rmsDb: -18.4, truePeakDb: -5.8, lufsIntegrated: -18.0, crestDb: 12.2, clipCount: 0, truePeakClipCount: 0),
+                hold: false,
+                dspLive: false,
+                dspPipeSampleRate: 0,
+                abLive: false,
+                holdLive: false,
+                deltaKind: .off,
+                deltaTitle: "",
+                combKind: .none,
+                lastStage: .off,
+                hopSeq: 0,
+                sourceOutBits: 24,
+                recordingFloorDb: SpectrumRecordingFloor.levelDb(bins: db, gridBits: 24) ?? -.infinity
             )
-            let binCount = 1_025
-            let fftN = 2_048
-            let magnitude = [Double](repeating: 1, count: binCount)
-            let db = SpectrumPaintMath.paintFlatMagnitudeDb(
-                magnitude: magnitude,
-                sampleRate: StreamFormat.cdRate,
-                fftSize: fftN,
-                slopeDbPerOctave: SpectrumSlope.pink.dbPerOctave
-            )
-            let sec = db.map { $0 + 6 }
-            spectrumStore.publish(
-                SpectrumFrame(
-                    tap: SpectrumLane(db: db, dbSecondary: sec, sampleRate: StreamFormat.cdRate, fftSize: fftN),
-                    dsp: .silent,
-                    underlay: .silent,
-                    delta: .silent,
-                    bypassHold: .silent,
-                    tone: .silent,
-                    soloDelta: .silent,
-                    shaped: .silent,
-                    shapedPipe: .silent,
-                    meters: SpectrumMeters(
-                        rmsDb: -18.4,
-                        truePeakDb: -5.8,
-                        lufsIntegrated: -18.0,
-                        crestDb: 12.2,
-                        clipCount: 0,
-                        truePeakClipCount: 0
-                    ),
-                    hold: false,
-                    dspLive: false,
-                    dspPipeSampleRate: 0,
-                    abLive: false,
-                    holdLive: false,
-                    deltaKind: .off,
-                    deltaTitle: "",
-                    combKind: .none,
-                    lastStage: .off,
-                    hopSeq: 0,
-                    sourceOutBits: 24,
-                    recordingFloorDb: SpectrumRecordingFloor.levelDb(
-                        bins: db,
-                        gridBits: 24
-                    ) ?? -.infinity
-                )
-            )
-            log(.info, "Canvas preview — no HAL")
-            log(.format, "Grid hunt lock 24-bit 44.1 kHz")
-            log(.stream, "Streaming Music Source 24-bit 44.1 kHz via BlackHole 2ch. Local DAC plays DAC.")
-            captureModel.formatRaceSummary = "Race #4 · notify +0ms · source +210ms · confirm +840ms\n44100Hz 24-bit · Hi-Res Lossless preview"
-        case .idle:
-            self.music.musicRateOrigin = .remembered
-            self.music.track = nil
-            self.music.musicPlaying = false
-            isStreaming = false
-            phase = .monitoring
-            captureModel.captureState = .idle
-            reclockPhase = .matching
-            captureModel.isTapAllowed = true
-            captureModel.tapDescription = "Waiting for Music"
-            captureModel.tapLooksInteger = false
-            captureModel.tapPayloadKind = .unknown
-            devices.tapSampleRate = 0
-            devices.loopbackSampleRate = StreamFormat.cdRate
-            devices.deviceSampleRate = 0
-            output.rendererReady = true
-            output.serverReady = true
-            output.rendererConnected = true
-            devices.dacExclusive = true
-            devices.localDACLive = false
-            lan.dmrState = .stopped
-            lan.dlnaStatus = .selected
-            telemetry.httpClientCount = 0
-            captureModel.status = "Local DAC connected · exclusive. Start opens ingest."
-            log(.info, "Canvas preview — idle, no HAL")
-        }
-        refreshSignalPathChrome()
+        )
+    }
+
+    private func seedPreviewIdleState() {
+        music.musicRateOrigin = .remembered
+        music.track = nil
+        music.musicPlaying = false
+        isStreaming = false
+        phase = .monitoring
+        captureModel.captureState = .idle
+        reclockPhase = .matching
+        captureModel.isTapAllowed = true
+        captureModel.tapDescription = "Waiting for Music"
+        captureModel.tapLooksInteger = false
+        captureModel.tapPayloadKind = .unknown
+        devices.tapSampleRate = 0
+        devices.loopbackSampleRate = StreamFormat.cdRate
+        devices.deviceSampleRate = 0
+        output.rendererReady = true
+        output.serverReady = true
+        output.rendererConnected = true
+        devices.dacExclusive = true
+        devices.localDACLive = false
+        lan.dmrState = .stopped
+        lan.dlnaStatus = .selected
+        telemetry.httpClientCount = 0
+        captureModel.status = "Local DAC connected · exclusive. Start opens ingest."
+        log(.info, "Canvas preview — idle, no HAL")
     }
 }
 
@@ -248,6 +240,17 @@ extension StreamSession {
         telemetry.applySourceSlidingTelemetry(chrome)
         if chrome.paintSlidingOnly != 0 { return chrome }
         meterPump.store.syncSourceToSinkDeadline()
+        paintSourceTapAndFormats(chrome: chrome, anyWindowVisible: anyWindowVisible)
+        let phase = paintSourceGridAndStore(chrome: chrome)
+        let adoptsMultiplier = quantap_dsp_chrome_adopts_multiplier(Int32(chrome.multiplier), chrome.dspLive) != 0
+        paintSourceTelemetryAndCaptureState(chrome: chrome, phase: phase, adoptsMultiplier: adoptsMultiplier)
+        return chrome
+    }
+
+    private func paintSourceTapAndFormats(
+        chrome: QuantapSourceToSinkSourceChrome,
+        anyWindowVisible: Bool?
+    ) {
         if chrome.tapInstalled != 0 {
             setIfChanged(\.captureModel.isTapAllowed, !usesLoopback)
             setIfChanged(\.captureModel.tapTCCClientMinted, chrome.ioArmed != 0)
@@ -275,6 +278,9 @@ extension StreamSession {
         if chrome.rate >= StreamFormat.minRate {
             setIfChanged(\.gridHuntCandidateHz, chrome.rate)
         }
+    }
+
+    private func paintSourceGridAndStore(chrome: QuantapSourceToSinkSourceChrome) -> GridSessionPhase {
         let confirm = Int(chrome.confirmWindows)
         setIfChanged(\.telemetry.tapGridConfirm, confirm)
         setIfChanged(\.telemetry.tapGridConfirm16, chrome.payloadKind == 16 ? confirm : 0)
@@ -318,10 +324,18 @@ extension StreamSession {
                 TrackRateStore.shared.rememberAsyncIfChanged(identity, rateHz: chrome.lockedHz)
             }
         }
+        return phase
+    }
+
+    private func paintSourceTelemetryAndCaptureState(
+        chrome: QuantapSourceToSinkSourceChrome,
+        phase: GridSessionPhase,
+        adoptsMultiplier: Bool
+    ) {
         if chrome.egressHz >= StreamFormat.minRate {
             setIfChanged(\.devices.dacPhysicalSampleRate, chrome.egressHz)
         }
-        if quantap_dsp_chrome_adopts_multiplier(Int32(chrome.multiplier), chrome.dspLive) != 0 {
+        if adoptsMultiplier {
             if dsp.upsampleMultiplierMode.isAuto {
                 setIfChanged(\.dsp.upsampleMultiplier, Int(chrome.multiplier))
             } else if let factor = dsp.upsampleMultiplierMode.factor,
@@ -355,6 +369,5 @@ extension StreamSession {
         } else if chrome.tapInstalled == 0 {
             setIfChanged(\.captureModel.captureState, .idle)
         }
-        return chrome
     }
 }

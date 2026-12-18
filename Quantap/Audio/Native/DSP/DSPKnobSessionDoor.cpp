@@ -144,6 +144,53 @@ int32_t quantap_dsp_knob_log_line(
     return quantap_dsp_knob_log_format(kind, taps, flagOn, label, buf, cap);
 }
 
+namespace {
+
+void applyKnobSoloGuide(
+    QuantapDSPKnobSampleWork* work,
+    const QuantapDSPKnobLiveSnap& live,
+    QuantapDSPKnobLiveSnap& next) {
+    work->wantOn = work->stage.hasWantOn != 0 && work->stage.wantOn != 0 ? 1 : 0;
+    if (work->wantOn != 0) {
+        enablingSoloDelta(&live, &next);
+        work->stage.hasPhase = 1;
+        work->stage.phase = next.phase;
+        work->stage.hasConvolve = 1;
+        work->stage.convolve = next.convolve;
+        work->stage.hasSolo = 1;
+        work->stage.solo = next.solo;
+        work->nextPhase = next.phase;
+        work->nextConvolve = next.convolve;
+        work->nextSolo = next.solo;
+        work->phaseChanged =
+            next.phase != live.phase || next.convolve != live.convolve ? 1 : 0;
+    } else {
+        applySoloDelta(0, &live, &next);
+        work->nextPhase = live.phase;
+        work->nextConvolve = live.convolve;
+        work->nextSolo = next.solo;
+        work->phaseChanged = 0;
+    }
+}
+
+void finalizeKnobSamplePolicyFlags(QuantapDSPKnobSampleWork* work, int32_t kind) {
+    const int32_t preview = work->isPreview != 0 ? 1 : 0;
+    const int isFilter = kind == quantapDSPKnobKindFilterLength ? 1 : 0;
+    const int isSolo = kind == quantapDSPKnobKindSoloDelta ? 1 : 0;
+    const int isSplit = kind == quantapDSPKnobKindHybridSplit ? 1 : 0;
+    work->writesPrefsEarly = (isFilter == 0 && preview == 0) ? 1 : 0;
+    work->publishesDelay = (isSolo == 0 && isSplit == 0) ? 1 : 0;
+    work->syncsAB = isSolo == 0 ? 1 : 0;
+    work->writesPrefsLate = (work->syncsAB != 0 && preview == 0 && isFilter != 0) ? 1 : 0;
+    (void)quantap_dsp_knob_log_line(
+        kind, work, work->logLine, static_cast<int32_t>(sizeof(work->logLine)));
+    if (work->syncsAB != 0 && preview == 0) {
+        quantap::sourcesink::logSourceToSinkSettingsCaptureSkip("knob-reconfig", kind);
+    }
+}
+
+} // namespace
+
 void quantap_dsp_knob_sample_policy_fill(QuantapDSPKnobSampleWork* work) {
     if (work == nullptr) {
         return;
@@ -230,27 +277,7 @@ void quantap_dsp_knob_sample_policy_fill(QuantapDSPKnobSampleWork* work) {
         break;
     }
     case quantapDSPKnobKindSoloGuide:
-        work->wantOn = work->stage.hasWantOn != 0 && work->stage.wantOn != 0 ? 1 : 0;
-        if (work->wantOn != 0) {
-            enablingSoloDelta(&live, &next);
-            work->stage.hasPhase = 1;
-            work->stage.phase = next.phase;
-            work->stage.hasConvolve = 1;
-            work->stage.convolve = next.convolve;
-            work->stage.hasSolo = 1;
-            work->stage.solo = next.solo;
-            work->nextPhase = next.phase;
-            work->nextConvolve = next.convolve;
-            work->nextSolo = next.solo;
-            work->phaseChanged =
-                next.phase != live.phase || next.convolve != live.convolve ? 1 : 0;
-        } else {
-            applySoloDelta(0, &live, &next);
-            work->nextPhase = live.phase;
-            work->nextConvolve = live.convolve;
-            work->nextSolo = next.solo;
-            work->phaseChanged = 0;
-        }
+        applyKnobSoloGuide(work, live, next);
         return;
     default:
         return;
@@ -258,19 +285,7 @@ void quantap_dsp_knob_sample_policy_fill(QuantapDSPKnobSampleWork* work) {
     if (work->applies == 0 || work->changed == 0) {
         return;
     }
-    const int32_t preview = work->isPreview != 0 ? 1 : 0;
-    const int isFilter = kind == quantapDSPKnobKindFilterLength ? 1 : 0;
-    const int isSolo = kind == quantapDSPKnobKindSoloDelta ? 1 : 0;
-    const int isSplit = kind == quantapDSPKnobKindHybridSplit ? 1 : 0;
-    work->writesPrefsEarly = (isFilter == 0 && preview == 0) ? 1 : 0;
-    work->publishesDelay = (isSolo == 0 && isSplit == 0) ? 1 : 0;
-    work->syncsAB = isSolo == 0 ? 1 : 0;
-    work->writesPrefsLate = (work->syncsAB != 0 && preview == 0 && isFilter != 0) ? 1 : 0;
-    (void)quantap_dsp_knob_log_line(
-        kind, work, work->logLine, static_cast<int32_t>(sizeof(work->logLine)));
-    if (work->syncsAB != 0 && preview == 0) {
-        quantap::sourcesink::logSourceToSinkSettingsCaptureSkip("knob-reconfig", kind);
-    }
+    finalizeKnobSamplePolicyFlags(work, kind);
 }
 
 extern "C" void quantap_dsp_user_config_decide(

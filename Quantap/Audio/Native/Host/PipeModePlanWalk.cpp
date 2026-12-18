@@ -284,48 +284,25 @@ void quantap_pipe_mode_plan_exec_duties(
     session->dspPipeGeneration = state.generation;
 }
 
-void quantap_pipe_mode_plan_hop_duties(
+namespace {
+
+void applyHopModeDuties(
+    uint32_t duties,
     const QuantapPipeModeHopEffect* effect,
     QuantapPipeModeHostWork* work,
+    PlanState& state,
     QuantapPipeModePlanResult* result) {
-    const uint32_t duties = effect->duties;
-    PlanState state{};
-    state.enabled = work->currentEnabled;
-    state.mult = work->currentMultiplier > 0 ? work->currentMultiplier : 1;
-    state.generation = work->generation;
-    if (hasDuty(duties, quantapPipeModeHopDutyClearAutoOff) != 0) {
-        result->clearAutoOff = 1;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyClearHold) != 0) {
-        result->refreshHoldChrome = 1;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutySetSessionEnabled) != 0) {
-        rememberEnabled(&state, result, effect->wantOn);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyBumpOnGen) != 0) {
-        bumpGeneration(&state, result, &state.onJob);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyClearUserChoseOff) != 0) {
-        result->userChoseOff = 2;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyAllowOversampled) != 0) {
-        armOn(work, result);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutySetUserChoseOff) != 0) {
-        result->userChoseOff = 1;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyClearDSPAB) != 0) {
-        result->clearDSPAB = 1;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutySetMultiplierOne) != 0) {
-        setMultiplierOne(&state, result);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyBumpOffGen) != 0) {
-        bumpGeneration(&state, result, &state.offJob);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyArmOffGate) != 0) {
-        armOff(work, &state, result);
-    }
+    if (hasDuty(duties, quantapPipeModeHopDutyClearAutoOff) != 0) result->clearAutoOff = 1;
+    if (hasDuty(duties, quantapPipeModeHopDutyClearHold) != 0) result->refreshHoldChrome = 1;
+    if (hasDuty(duties, quantapPipeModeHopDutySetSessionEnabled) != 0) rememberEnabled(&state, result, effect->wantOn);
+    if (hasDuty(duties, quantapPipeModeHopDutyBumpOnGen) != 0) bumpGeneration(&state, result, &state.onJob);
+    if (hasDuty(duties, quantapPipeModeHopDutyClearUserChoseOff) != 0) result->userChoseOff = 2;
+    if (hasDuty(duties, quantapPipeModeHopDutyAllowOversampled) != 0) armOn(work, result);
+    if (hasDuty(duties, quantapPipeModeHopDutySetUserChoseOff) != 0) result->userChoseOff = 1;
+    if (hasDuty(duties, quantapPipeModeHopDutyClearDSPAB) != 0) result->clearDSPAB = 1;
+    if (hasDuty(duties, quantapPipeModeHopDutySetMultiplierOne) != 0) setMultiplierOne(&state, result);
+    if (hasDuty(duties, quantapPipeModeHopDutyBumpOffGen) != 0) bumpGeneration(&state, result, &state.offJob);
+    if (hasDuty(duties, quantapPipeModeHopDutyArmOffGate) != 0) armOff(work, &state, result);
     if (hasDuty(duties, quantapPipeModeHopDutyWriteLocalDACPrefs) != 0) {
         result->persistEnabledValid = 1;
         result->persistEnabled = effect->wantOn;
@@ -337,33 +314,27 @@ void quantap_pipe_mode_plan_hop_duties(
     if (hasDuty(duties, quantapPipeModeHopDutyLogBlock) != 0) {
         copyCStrSigned(result->blockLog, static_cast<int>(sizeof(result->blockLog)), effect->blockLog);
     }
-    if (hasDuty(duties, quantapPipeModeHopDutyComputeMultiplier) != 0) {
-        runMultiplier(work, &state, result, 1);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyRefreshTapEgressLead) != 0) {
-        applyLead(work, state.enabled);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyAdoptLastStage) != 0) {
-        adoptDither(&state, result);
-    }
+}
+
+void applyHopSessionOutputDuties(
+    uint32_t duties,
+    const QuantapPipeModeHopEffect* effect,
+    QuantapPipeModeHostWork* work,
+    PlanState& state,
+    QuantapPipeModePlanResult* result) {
+    if (hasDuty(duties, quantapPipeModeHopDutyComputeMultiplier) != 0) runMultiplier(work, &state, result, 1);
+    if (hasDuty(duties, quantapPipeModeHopDutyRefreshTapEgressLead) != 0) applyLead(work, state.enabled);
+    if (hasDuty(duties, quantapPipeModeHopDutyAdoptLastStage) != 0) adoptDither(&state, result);
     if (hasDuty(duties, quantapPipeModeHopDutyLogEnabled) != 0) {
         copyCStrSigned(result->enabledLog, static_cast<int>(sizeof(result->enabledLog)), effect->enabledLog);
     }
-    if (hasDuty(duties, quantapPipeModeHopDutyPublishDelayVisual) != 0) {
-        result->publishDelay = 1;
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyPushSettings) != 0) {
-        pushSettings(work, result, state.enabled);
-    }
-    if (hasDuty(duties, quantapPipeModeHopDutyApplyChain) != 0) {
-        applyChain(work, &state, result);
-    }
+    if (hasDuty(duties, quantapPipeModeHopDutyPublishDelayVisual) != 0) result->publishDelay = 1;
+    if (hasDuty(duties, quantapPipeModeHopDutyPushSettings) != 0) pushSettings(work, result, state.enabled);
+    if (hasDuty(duties, quantapPipeModeHopDutyApplyChain) != 0) applyChain(work, &state, result);
     if (hasDuty(duties, quantapPipeModeHopDutyApplyVolume) != 0) {
         recordVolume(work, result, effect->deferClient == 0 ? 1 : 0, 0);
     }
-    if (hasDuty(duties, quantapPipeModeHopDutyApplyBuffer) != 0) {
-        recordBuffer(work, result, state.enabled);
-    }
+    if (hasDuty(duties, quantapPipeModeHopDutyApplyBuffer) != 0) recordBuffer(work, result, state.enabled);
     if (hasDuty(duties, quantapPipeModeHopDutySetPipeMode) != 0) {
         result->pipeModeValid = 1;
         result->pipeMode = effect->pipeMode;
@@ -381,6 +352,21 @@ void quantap_pipe_mode_plan_hop_duties(
         result->spawnDeferShrink = effect->deferShrink;
         result->spawnWillRebuild = effect->willRebuild;
     }
+}
+
+} // namespace
+
+void quantap_pipe_mode_plan_hop_duties(
+    const QuantapPipeModeHopEffect* effect,
+    QuantapPipeModeHostWork* work,
+    QuantapPipeModePlanResult* result) {
+    const uint32_t duties = effect->duties;
+    PlanState state{};
+    state.enabled = work->currentEnabled;
+    state.mult = work->currentMultiplier > 0 ? work->currentMultiplier : 1;
+    state.generation = work->generation;
+    applyHopModeDuties(duties, effect, work, state, result);
+    applyHopSessionOutputDuties(duties, effect, work, state, result);
     work->currentEnabled = state.enabled;
     work->currentMultiplier = state.mult;
     work->generation = state.generation;

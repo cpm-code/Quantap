@@ -3,6 +3,7 @@ import SwiftUI
 struct DSPABOutlineBox: View {
     var session: StreamSession
     @State private var abxTrialCount = 10
+    @State private var confirmEarlyFinish = false
 
     var body: some View {
         let armed = session.dspAB.abArmed
@@ -46,6 +47,14 @@ struct DSPABOutlineBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(DSPABCopy.outlineTitle)
+        .alert("Finish Blind Test Early?", isPresented: $confirmEarlyFinish) {
+            Button("Keep Listening", role: .cancel) {}
+            Button("Reveal Score", role: .destructive) {
+                session.revealDSPABX()
+            }
+        } message: {
+            Text("Only \(session.dspAB.abx.trials.count) of \(session.dspAB.abx.totalTrials) trials are complete.")
+        }
     }
 
     private func rowLabel(_ title: String) -> some View {
@@ -60,8 +69,9 @@ struct DSPABOutlineBox: View {
         let targets: [DSPABListenTarget] = session.dspAB.abMode == .abx && session.dspAB.abx.isRunning
             ? [.a, .b, .x]
             : [.a, .b]
+        let typing = TextEntryFocus.shared.isTyping
         HStack(spacing: 10) {
-            Picker("Listening", selection: Binding(
+            Picker("Listen", selection: Binding(
                 get: { session.dspAB.abListen },
                 set: { session.setDSPABListen($0) }
             )) {
@@ -73,7 +83,20 @@ struct DSPABOutlineBox: View {
             .labelsHidden()
             .fixedSize()
             .disabled(!armed)
-            .infoHover("Switch live listening between System A and System B (or X during blind ABX).", title: "Listen")
+            .infoHover("Switch live listening between System A and System B (or X during blind ABX). Shortcuts: A, B, X.", title: "Listen")
+            .background {
+                Group {
+                    Button("") { session.setDSPABListen(.a) }
+                        .keyboardShortcut(BareKeyEquivalent.shortcut("a", enabled: armed, typing: typing))
+                    Button("") { session.setDSPABListen(.b) }
+                        .keyboardShortcut(BareKeyEquivalent.shortcut("b", enabled: armed, typing: typing))
+                    Button("") { session.setDSPABListen(.x) }
+                        .keyboardShortcut(BareKeyEquivalent.shortcut("x", enabled: armed && blind, typing: typing))
+                }
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            }
 
             if !armed {
                 Text("Arm A|B to run System B in parallel.")
@@ -83,6 +106,12 @@ struct DSPABOutlineBox: View {
                 Text("Trial \(session.dspAB.abx.trials.count + 1) / \(session.dspAB.abx.totalTrials)")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.primary)
+                ProgressView(
+                    value: Double(session.dspAB.abx.trials.count),
+                    total: Double(max(session.dspAB.abx.totalTrials, 1))
+                )
+                .progressViewStyle(.linear)
+                .frame(width: 72)
             } else if session.dspAB.dspABSecondInterpolatorLive, !session.dspAB.dspABCompareReady {
                 Text("Priming B…")
                     .font(.caption2)
@@ -100,17 +129,27 @@ struct DSPABOutlineBox: View {
     private func abxControlsRow(armed: Bool) -> some View {
         let abx = session.dspAB.abx
         if abx.isRunning {
+            let typing = TextEntryFocus.shared.isTyping
             HStack(spacing: 8) {
-                Button("X is A") { session.voteDSPABX(guessIsB: false) }
+                Button("X is A (1)") { session.voteDSPABX(guessIsB: false) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                Button("X is B") { session.voteDSPABX(guessIsB: true) }
+                    .keyboardShortcut(BareKeyEquivalent.shortcut("1", typing: typing))
+                Button("X is B (2)") { session.voteDSPABX(guessIsB: true) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .keyboardShortcut(BareKeyEquivalent.shortcut("2", typing: typing))
                 Spacer(minLength: 8)
-                Button("Finish") { session.revealDSPABX() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                Button("Finish") {
+                    if abx.trials.count < abx.totalTrials {
+                        confirmEarlyFinish = true
+                    } else {
+                        session.revealDSPABX()
+                    }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .controlSize(.small)
             }
         } else if abx.isRevealed {
             HStack(spacing: 10) {
@@ -189,7 +228,7 @@ struct DSPABOutlineBox: View {
             prefix: "Filter",
             bypassTitle: "Bypass (Hold)",
             slot: session.dspAB.dspABInterpSlot,
-            factory: DSPUserConfig.factory,
+            factory: DSPUserConfig.factory.filter { $0.upsampleMultiplierMode != .times1 },
             user: session.dsp.dspUserConfigs,
             selectedID: session.dspAB.dspABInterpPresetID
         )
@@ -269,11 +308,15 @@ struct DSPABOutlineBox: View {
 
     private func bGainTrimControls() -> some View {
         let gain = session.dspAB.abCompareGainDb
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Button("Auto") { session.autoLevelMatchDSPAB() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .infoHover("Matches System B loudness to System A.", title: "Auto B Trim")
+            Button("−1.0") { session.setDSPABCompareGainDb(gain - 1.0) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .infoHover("Lower System B level by 1.0 dB.", title: "B Trim −1.0 dB")
             Button("−0.1") { session.setDSPABCompareGainDb(gain - 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -285,6 +328,10 @@ struct DSPABOutlineBox: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .infoHover("Raise System B level by 0.1 dB.", title: "B Trim +0.1 dB")
+            Button("+1.0") { session.setDSPABCompareGainDb(gain + 1.0) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .infoHover("Raise System B level by 1.0 dB.", title: "B Trim +1.0 dB")
             if abs(gain) >= 0.05 {
                 Button("Reset") { session.setDSPABCompareGainDb(0.0) }
                     .buttonStyle(.borderless)
@@ -301,12 +348,13 @@ struct DSPABOutlineBox: View {
         selectedID: UUID?
     ) -> some View {
         let blocked: String? = if bank == .interpolator {
-            if case .block(let code, _, _) = session.dspABCompareVerdict(.dsp(config.id)),
-               code == quantapDSPABBlockPresetDifferentL {
-                session.dspABCompareBlockReason(.dsp(config.id))
-            } else {
-                nil
-            }
+            {
+                let verdict = session.dspABCompareVerdict(.dsp(config.id))
+                if case .block(let code, _, _) = verdict, code == quantapDSPABBlockPresetDifferentL {
+                    return verdict.message
+                }
+                return nil
+            }()
         } else {
             nil
         }

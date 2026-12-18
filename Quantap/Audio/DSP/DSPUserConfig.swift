@@ -131,6 +131,7 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
         shipped(3, name: "Linear-phase", phase: .linear),
         shipped(4, name: "90% min-phase", phase: .minimum, passband: .relaxed),
         shipped(5, name: "Gaussian", phase: .gaussian),
+        shipped(7, name: "Bypass", upsampleMultiplierMode: .times1, phase: .minimum),
     ]
 
     static var defaultPreset: DSPUserConfig {
@@ -148,6 +149,7 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
     private static func shipped(
         _ index: UInt8,
         name: String,
+        upsampleMultiplierMode: DSPMultiplierMode = .auto,
         phase: DSPPhase,
         passband: DSPPassband = .brickWall,
         prototype: DSPPrototype = .hann,
@@ -160,7 +162,7 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
             id: UUID(uuidString: hex)!,
             name: name,
             isUpsamplingEnabled: true,
-            upsampleMultiplierMode: .auto,
+            upsampleMultiplierMode: upsampleMultiplierMode,
             taps: DSPSincKernel.TapLength.default,
             phase: phase,
             passband: passband,

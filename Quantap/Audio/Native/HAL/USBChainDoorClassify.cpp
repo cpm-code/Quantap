@@ -350,6 +350,155 @@ int isAncestorPort(io_registry_entry_t entry, const io_registry_entry_t* ancesto
     return 0;
 }
 
+int collectUSBChainAncestors(
+    io_service_t engine,
+    io_registry_entry_t* ancestors,
+    int cap,
+    io_registry_entry_t* outDACDev,
+    io_registry_entry_t* outUSBRoot) {
+    int ancestorCount = 0;
+    ancestors[ancestorCount++] = engine;
+    io_registry_entry_t cursor = engine;
+    while (ancestorCount < cap) {
+        io_registry_entry_t parent = 0;
+        if (IORegistryEntryGetParentEntry(cursor, kIOServicePlane, &parent) != KERN_SUCCESS) {
+            break;
+        }
+        if (!appendAncestor(ancestors, &ancestorCount, cap, parent)) {
+            break;
+        }
+        cursor = parent;
+    }
+
+    io_registry_entry_t dacDev = 0;
+    io_registry_entry_t usbRoot = 0;
+    for (int i = 0; i < ancestorCount; ++i) {
+        const io_registry_entry_t entry = ancestors[i];
+        if (!isUSBNode(entry)) {
+            continue;
+        }
+        char cls[128];
+        ioClassOf(entry, cls, sizeof(cls));
+        if (!dacDev && (IOObjectConformsTo(entry, "IOUSBHostDevice") || IOObjectConformsTo(entry, "IOUSBDevice"))) {
+            dacDev = entry;
+        }
+        if (quantap_usb_chain_is_bus(cls)) {
+            usbRoot = entry;
+            break;
+        }
+        usbRoot = entry;
+    }
+    *outDACDev = dacDev;
+    *outUSBRoot = usbRoot;
+    return ancestorCount;
+}
+
+int collectUSBSubtree(
+    io_registry_entry_t usbRoot,
+    const io_registry_entry_t* ancestors,
+    int ancestorCount,
+    io_registry_entry_t* raw,
+    int cap) {
+    int rawCount = 0;
+    raw[rawCount++] = usbRoot;
+    io_iterator_t tree = 0;
+    if (IORegistryEntryCreateIterator(usbRoot, kIOServicePlane, kIORegistryIterateRecursively, &tree) == KERN_SUCCESS) {
+        io_registry_entry_t child = 0;
+        while ((child = IOIteratorNext(tree))) {
+            if ((!isUSBNode(child) && !isAncestorPort(child, ancestors, ancestorCount)) || rawCount >= cap) {
+                IOObjectRelease(child);
+                continue;
+            }
+            raw[rawCount++] = child;
+        }
+        IOObjectRelease(tree);
+    }
+    return rawCount;
+}
+
+int findUSBParentIndex(
+    io_registry_entry_t entry,
+    int selfIndex,
+    const io_registry_entry_t* raw,
+    int rawCount) {
+    io_registry_entry_t walk = 0;
+    if (IORegistryEntryGetParentEntry(entry, kIOServicePlane, &walk) != KERN_SUCCESS) {
+        return 0;
+    }
+    int parentIndex = 0;
+    int hops = 0;
+    while (walk && hops < 48) {
+        int found = -1;
+        for (int p = 0; p < rawCount; ++p) {
+            if (p != selfIndex && IOObjectIsEqualTo(walk, raw[p])) {
+                found = p;
+                break;
+            }
+        }
+        if (found >= 0) {
+            parentIndex = found;
+            break;
+        }
+        io_registry_entry_t next = 0;
+        if (IORegistryEntryGetParentEntry(walk, kIOServicePlane, &next) != KERN_SUCCESS) {
+            IOObjectRelease(walk);
+            walk = 0;
+            break;
+        }
+        IOObjectRelease(walk);
+        walk = next;
+        ++hops;
+    }
+    if (walk) {
+        IOObjectRelease(walk);
+    }
+    return parentIndex;
+}
+
+int populateUSBChainFakeNodes(
+    const io_registry_entry_t* raw,
+    int rawCount,
+    io_registry_entry_t dacDev,
+    QuantapUSBChainFakeNode* fake,
+    char names[][quantapUSBChainNameCap]) {
+    int dacIndex = -1;
+    const uint32_t dacLocation = dacDev ? ioPropU32(dacDev, CFSTR("locationID")) : 0;
+    for (int i = 0; i < rawCount; ++i) {
+        char cls[128];
+        ioClassOf(raw[i], cls, sizeof(cls));
+        const int deviceClass = static_cast<int>(ioPropU32(raw[i], CFSTR("bDeviceClass")));
+        const uint32_t vendor = ioPropU32(raw[i], CFSTR("idVendor"));
+        const uint32_t location = ioPropU32(raw[i], CFSTR("locationID"));
+        fillProductName(raw[i], cls, names[i], quantapUSBChainNameCap);
+        const int isBus = quantap_usb_chain_is_bus(cls);
+        const int isPort = isBus ? 0 : quantap_usb_chain_is_port(cls);
+        const int isHub = (isBus || isPort) ? 0 : quantap_usb_chain_is_hub(cls, deviceClass);
+        const int builtIn = quantap_usb_chain_is_built_in(hasBuiltInProperty(raw[i]), cls, names[i], vendor);
+        fake[i].name = names[i];
+        fake[i].parentIndex = (i == 0) ? -1 : findUSBParentIndex(raw[i], i, raw, rawCount);
+        fake[i].isBus = isBus;
+        fake[i].isHub = isHub;
+        fake[i].builtIn = builtIn;
+        fake[i].locationID = location;
+        fake[i].isPort = isPort;
+        if (dacIndex < 0 && dacLocation != 0 && quantap_usb_chain_same_device(location, dacLocation) && !isBus && !isHub && !isPort) {
+            dacIndex = i;
+        }
+        if (dacDev && dacIndex < 0 && IOObjectIsEqualTo(raw[i], dacDev)) {
+            dacIndex = i;
+        }
+    }
+    if (dacIndex < 0) {
+        for (int i = 0; i < rawCount; ++i) {
+            if (!fake[i].isBus && !fake[i].isHub && !fake[i].isPort) {
+                return i;
+            }
+        }
+        return rawCount > 0 ? 0 : -1;
+    }
+    return dacIndex;
+}
+
 } // namespace
 
 int quantap_usb_chain_walk_registry(
@@ -379,38 +528,9 @@ int quantap_usb_chain_walk_registry(
     }
 
     io_registry_entry_t ancestors[48];
-    int ancestorCount = 0;
-    ancestors[ancestorCount++] = engine;
-    io_registry_entry_t cursor = engine;
-    while (ancestorCount < 48) {
-        io_registry_entry_t parent = 0;
-        if (IORegistryEntryGetParentEntry(cursor, kIOServicePlane, &parent) != KERN_SUCCESS) {
-            break;
-        }
-        if (!appendAncestor(ancestors, &ancestorCount, 48, parent)) {
-            break;
-        }
-        cursor = parent;
-    }
-
     io_registry_entry_t dacDev = 0;
     io_registry_entry_t usbRoot = 0;
-    for (int i = 0; i < ancestorCount; ++i) {
-        const io_registry_entry_t entry = ancestors[i];
-        if (!isUSBNode(entry)) {
-            continue;
-        }
-        char cls[128];
-        ioClassOf(entry, cls, sizeof(cls));
-        if (!dacDev && (IOObjectConformsTo(entry, "IOUSBHostDevice") || IOObjectConformsTo(entry, "IOUSBDevice"))) {
-            dacDev = entry;
-        }
-        if (quantap_usb_chain_is_bus(cls)) {
-            usbRoot = entry;
-            break;
-        }
-        usbRoot = entry;
-    }
+    const int ancestorCount = collectUSBChainAncestors(engine, ancestors, 48, &dacDev, &usbRoot);
     if (!usbRoot) {
         for (int i = 1; i < ancestorCount; ++i) {
             IOObjectRelease(ancestors[i]);
@@ -421,98 +541,11 @@ int quantap_usb_chain_walk_registry(
 
     QuantapUSBChainFakeNode fake[quantapUSBChainNodeCap];
     io_registry_entry_t raw[quantapUSBChainNodeCap];
-    int rawCount = 0;
-    raw[rawCount++] = usbRoot;
+    const int rawCount = collectUSBSubtree(usbRoot, ancestors, ancestorCount, raw, quantapUSBChainNodeCap);
 
-    io_iterator_t tree = 0;
-    if (IORegistryEntryCreateIterator(usbRoot, kIOServicePlane, kIORegistryIterateRecursively, &tree) == KERN_SUCCESS) {
-        io_registry_entry_t child = 0;
-        while ((child = IOIteratorNext(tree))) {
-            if (!isUSBNode(child) && !isAncestorPort(child, ancestors, ancestorCount)) {
-                IOObjectRelease(child);
-                continue;
-            }
-            if (rawCount >= quantapUSBChainNodeCap) {
-                IOObjectRelease(child);
-                continue;
-            }
-            raw[rawCount++] = child;
-        }
-        IOObjectRelease(tree);
-    }
-
-    int dacIndex = -1;
-    const uint32_t dacLocation = dacDev ? ioPropU32(dacDev, CFSTR("locationID")) : 0;
     char names[quantapUSBChainNodeCap][quantapUSBChainNameCap];
     std::memset(names, 0, sizeof(names));
-    for (int i = 0; i < rawCount; ++i) {
-        char cls[128];
-        ioClassOf(raw[i], cls, sizeof(cls));
-        const int deviceClass = static_cast<int>(ioPropU32(raw[i], CFSTR("bDeviceClass")));
-        const uint32_t vendor = ioPropU32(raw[i], CFSTR("idVendor"));
-        const uint32_t location = ioPropU32(raw[i], CFSTR("locationID"));
-        fillProductName(raw[i], cls, names[i], quantapUSBChainNameCap);
-        const int isBus = quantap_usb_chain_is_bus(cls);
-        const int isPort = isBus ? 0 : quantap_usb_chain_is_port(cls);
-        const int isHub = (isBus || isPort) ? 0 : quantap_usb_chain_is_hub(cls, deviceClass);
-        const int builtIn = quantap_usb_chain_is_built_in(hasBuiltInProperty(raw[i]), cls, names[i], vendor);
-        int parentIndex = (i == 0) ? -1 : 0;
-        if (i > 0) {
-            io_registry_entry_t walk = 0;
-            if (IORegistryEntryGetParentEntry(raw[i], kIOServicePlane, &walk) == KERN_SUCCESS) {
-                int hops = 0;
-                while (walk && hops < 48) {
-                    int found = -1;
-                    for (int p = 0; p < rawCount; ++p) {
-                        if (p != i && IOObjectIsEqualTo(walk, raw[p])) {
-                            found = p;
-                            break;
-                        }
-                    }
-                    if (found >= 0) {
-                        parentIndex = found;
-                        break;
-                    }
-                    io_registry_entry_t next = 0;
-                    if (IORegistryEntryGetParentEntry(walk, kIOServicePlane, &next) != KERN_SUCCESS) {
-                        IOObjectRelease(walk);
-                        walk = 0;
-                        break;
-                    }
-                    IOObjectRelease(walk);
-                    walk = next;
-                    ++hops;
-                }
-                if (walk) {
-                    IOObjectRelease(walk);
-                }
-            }
-        }
-        fake[i].name = names[i];
-        fake[i].parentIndex = parentIndex;
-        fake[i].isBus = isBus;
-        fake[i].isHub = isHub;
-        fake[i].builtIn = builtIn;
-        fake[i].locationID = location;
-        fake[i].isPort = isPort;
-        if (dacIndex < 0 && dacLocation != 0 && quantap_usb_chain_same_device(location, dacLocation) && !isBus && !isHub && !isPort) {
-            dacIndex = i;
-        }
-        if (dacDev && dacIndex < 0 && IOObjectIsEqualTo(raw[i], dacDev)) {
-            dacIndex = i;
-        }
-    }
-    if (dacIndex < 0) {
-        for (int i = 0; i < rawCount; ++i) {
-            if (!fake[i].isBus && !fake[i].isHub && !fake[i].isPort) {
-                dacIndex = i;
-                break;
-            }
-        }
-    }
-    if (dacIndex < 0) {
-        dacIndex = rawCount > 0 ? 0 : -1;
-    }
+    const int dacIndex = populateUSBChainFakeNodes(raw, rawCount, dacDev, fake, names);
 
     int written = 0;
     const int ok = (dacIndex >= 0)

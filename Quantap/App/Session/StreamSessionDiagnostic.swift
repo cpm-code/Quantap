@@ -117,41 +117,8 @@ extension StreamSession {
         duration: TimeInterval = EngineDiagnosticModeController.duration,
         makeSource: (Double) throws -> SyntheticTapClip
     ) async {
-        if isPreview {
-            log(.info, "Bit tests skipped in preview")
-            return
-        }
-        if diagnostics.bitExactDiagnosticActive {
-            await endBitExactDiagnostic(rebuildPipe: true, reason: "restart")
-        }
-        if let block = BitExactPlayGate.block(bitExactPlayFacts) {
-            let reason = BitExactPlayGate.reason(block)
-            diagnostics.bitExactDiagnosticLastResult = reason
-            log(.error, reason)
-            return
-        }
-        switch TapLifecycle.action(for: .bitExactDiagnostic, snapshot: tapLifecycleSnapshot()) {
-        case .waitSheet:
-            log(.error, "Bit tests wait for the Allow sheet")
-            return
-        case .create, .recoverIO, .destroy:
-            log(.error, "Bit tests will not mint or Destroy the Music tap")
-            return
-        case .ingestOnly, .reclockInPlace, .none:
-            break
-        }
-
-        let snapshot = EngineDiagnosticSnapshot(
-            dspEnabled: dsp.isUpsamplingEnabled,
-            dspABBypass: dspAB.dspABBypass,
-            toneABBypass: dspAB.dspToneABBypass,
-            toneShaping: dsp.dspTone.isShaping,
-            outputVolume: volume.outputVolume,
-            allowAboveSafety: false,
-            outputMuted: volume.outputMuted,
-            always24BitPipe: dsp.always24BitPipe,
-            always32BitPipe: dsp.always32BitPipe
-        )
+        guard await canBeginBitExactDiagnostic() else { return }
+        let snapshot = makeDiagnosticSnapshot()
         diagnostics.bitExactDiagnosticGeneration &+= 1
         let gen = diagnostics.bitExactDiagnosticGeneration
         let lock = EngineDiagnosticModeController.lock(from: snapshot, duration: duration)
@@ -165,22 +132,7 @@ extension StreamSession {
         parkAlways24ForDiagnostic(snapshot)
         parkAlways32ForDiagnostic(snapshot)
 
-        if EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot) {
-            await rebuildPackedPipeNow(
-                reason: "Bit tests diagnostic",
-                rebuildKernel: EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot)
-            )
-            guard diagnostics.bitExactDiagnosticGeneration == gen,
-                  diagnostics.bitExactDiagnosticActive else { return }
-        }
-        if let target = targetPipe,
-           !LocalDACClock.rateMatches(format.sampleRate, target.sampleRate)
-           || format.bitDepth != target.bitDepth
-           || format.channels != target.channels {
-            await rebuildDownstreamDepth(target, reason: "Bit tests WAV pipe")
-            guard diagnostics.bitExactDiagnosticGeneration == gen,
-                  diagnostics.bitExactDiagnosticActive else { return }
-        }
+        guard await prepareDiagnosticPipe(snapshot: snapshot, targetPipe: targetPipe, gen: gen) else { return }
         if let depth = sourceKind.syntheticDepth, let stereo = sourceKind.syntheticStereo {
             diagnostics.bitExactDiagnosticSource = .synthetic(
                 depth: depth,
@@ -188,7 +140,6 @@ extension StreamSession {
                 stereo: stereo
             )
         }
-
         let rate = LocalDACClock.liveRate(
             format.sampleRate,
             or: LocalDACClock.liveRate(music.lastMusicFormat.sampleRate, or: StreamFormat.cdRate)
@@ -205,10 +156,77 @@ extension StreamSession {
             log(.error, "Bit tests failed to start: \(error.localizedDescription)")
             return
         }
+        scheduleBitExactTimeout(label: label, duration: lock.duration)
+    }
 
-        diagnostics.bitExactDiagnosticEndsAt = Date().addingTimeInterval(lock.duration)
-        log(.stream, "Bit tests — \(label) for \(Int(lock.duration))s. \(bitExactPathSnapshot.diagnosticDACChain()). DSP/PEQ off. \(bitExactPathSnapshot.quantapVerdictSummary()).")
-        let ns = UInt64(lock.duration * 1_000_000_000)
+    private func canBeginBitExactDiagnostic() async -> Bool {
+        if isPreview {
+            log(.info, "Bit tests skipped in preview")
+            return false
+        }
+        if diagnostics.bitExactDiagnosticActive {
+            await endBitExactDiagnostic(rebuildPipe: true, reason: "restart")
+        }
+        if let block = BitExactPlayGate.block(bitExactPlayFacts) {
+            let reason = BitExactPlayGate.reason(block)
+            diagnostics.bitExactDiagnosticLastResult = reason
+            log(.error, reason)
+            return false
+        }
+        switch TapLifecycle.action(for: .bitExactDiagnostic, snapshot: tapLifecycleSnapshot()) {
+        case .waitSheet:
+            log(.error, "Bit tests wait for the Allow sheet")
+            return false
+        case .create, .recoverIO, .destroy:
+            log(.error, "Bit tests will not mint or Destroy the Music tap")
+            return false
+        case .ingestOnly, .reclockInPlace, .none:
+            return true
+        }
+    }
+
+    private func makeDiagnosticSnapshot() -> EngineDiagnosticSnapshot {
+        EngineDiagnosticSnapshot(
+            dspEnabled: dsp.isUpsamplingEnabled,
+            dspABBypass: dspAB.dspABBypass,
+            toneABBypass: dspAB.dspToneABBypass,
+            toneShaping: dsp.dspTone.isShaping,
+            outputVolume: volume.outputVolume,
+            allowAboveSafety: false,
+            outputMuted: volume.outputMuted,
+            always24BitPipe: dsp.always24BitPipe,
+            always32BitPipe: dsp.always32BitPipe
+        )
+    }
+
+    private func prepareDiagnosticPipe(
+        snapshot: EngineDiagnosticSnapshot,
+        targetPipe: StreamFormat?,
+        gen: UInt64
+    ) async -> Bool {
+        if EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot) {
+            await rebuildPackedPipeNow(
+                reason: "Bit tests diagnostic",
+                rebuildKernel: EngineDiagnosticModeController.needsDSPKernelRebuild(from: snapshot)
+            )
+            guard diagnostics.bitExactDiagnosticGeneration == gen,
+                  diagnostics.bitExactDiagnosticActive else { return false }
+        }
+        if let target = targetPipe,
+           !LocalDACClock.rateMatches(format.sampleRate, target.sampleRate)
+           || format.bitDepth != target.bitDepth
+           || format.channels != target.channels {
+            await rebuildDownstreamDepth(target, reason: "Bit tests WAV pipe")
+            guard diagnostics.bitExactDiagnosticGeneration == gen,
+                  diagnostics.bitExactDiagnosticActive else { return false }
+        }
+        return true
+    }
+
+    private func scheduleBitExactTimeout(label: String, duration: TimeInterval) {
+        diagnostics.bitExactDiagnosticEndsAt = Date().addingTimeInterval(duration)
+        log(.stream, "Bit tests — \(label) for \(Int(duration))s. \(bitExactPathSnapshot.diagnosticDACChain()). DSP/PEQ off. \(bitExactPathSnapshot.quantapVerdictSummary()).")
+        let ns = UInt64(duration * 1_000_000_000)
         let task = Task { @MainActor [weak self] in
             // Bit-test length: the deadline is the event.
             _ = await CancelledWait.sleep(nanoseconds: ns)

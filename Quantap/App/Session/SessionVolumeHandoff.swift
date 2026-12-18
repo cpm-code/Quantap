@@ -236,14 +236,7 @@ extension SessionVolumeController {
 
 extension SessionVolumeController {
     func postVolumeModeSwitch(_ req: inout QuantapDACVolumeRequest) {
-        req.balance = Int32(session.volume.outputBalance)
-        req.hasPan = session.volume.hardwareExtras.hasStereoPan ? 1 : 0
-        req.rangeLoDb = volumeDecibelRange.lowerBound
-        req.rangeHiDb = volumeDecibelRange.upperBound
-        req.stages = Int32(session.volume.volumeAttenuatorStages)
-        req.matchPipeBitDepth = session.matchDACPipeBitDepth ? 1 : 0
-        req.deviceBitDepth = Int32(session.liveDACPhysicalBits)
-        req.clientIsInteger = session.output.sourceToSinkClientIsInteger ? 1 : 0
+        populateCommonVolumeFields(&req)
         guard let loop = session.output.sourceToSinkControlLoop() else { return }
         _ = SourceToSinkControlDoor.bind(loop)
         _ = quantap_control_dac_volume_mode_switch(loop, &req, session.hostPipeCommitCtx())

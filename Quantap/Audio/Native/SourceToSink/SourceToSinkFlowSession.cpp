@@ -105,79 +105,69 @@ void noteDeviceChangeStop(Slot* slot) {
     }
 }
 
+namespace {
+
+void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) {
+    const int bitsChanged = slot->settings.endpointBits != payload.endpointBits;
+    // Output device changed mid-play: stop and resume once new path is healthy.
+    const bool steady = slot->job == Job::kMonitor || slot->job == Job::kArmed;
+    if (slot->playing != 0 && steady && slot->pendingMonitor == 0 && payload.outputDevice != 0 &&
+        payload.outputDevice != slot->settings.outputDevice && slot->hal.unitDevice != payload.outputDevice) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play device-change from=%u to=%u stop=resume-when-ready",
+                                (unsigned)slot->hal.unitDevice,
+                                (unsigned)payload.outputDevice);
+        markDeviceChangeResumeIfPlaying(slot);
+        slot->settings = payload;
+        applyStagedDSPSettings(slot);
+        postStop(slot);
+        return;
+    }
+    const int prevMult = appliedMultiplier(slot);
+    slot->settings = payload;
+    applyStagedDSPSettings(slot);
+    const int multChanged = prevMult != appliedMultiplier(slot);
+    const bool needMonitor =
+        slot->control != nullptr &&
+        !slot->control->isVirtual() &&
+        slot->control->loop.mode() == quantap::control::ControlLoop::Mode::kThreaded &&
+        slot->busy.load(std::memory_order_acquire) == 0 &&
+        slot->job != Job::kMonitor && slot->job != Job::kStart && slot->job != Job::kStop &&
+        (slot->hal.tap == 0 || slot->hal.ioArmed == 0);
+    if (!needMonitor && slot->pendingMonitor == 0) {
+        const int mayFeeder = quantap_source_to_sink_may_configure_dsp_feeder(
+            slot->playing, slot->facts.lockedHz);
+        const int needs = halDSPNeedsConfigure(slot);
+        const int rebuild =
+            mayFeeder != 0 && (bitsChanged != 0 || multChanged != 0 || needs != 0) ? 1 : 0;
+        const int skipWhy = rebuild != 0 ? 0 : (mayFeeder == 0 ? 1 : (bitsChanged == 0 && multChanged == 0 && needs == 0 ? 2 : 3));
+        logSourceToSinkSettings(
+            "session-settings", slot, payload.multiplier, appliedMultiplier(slot),
+            multChanged, bitsChanged, rebuild, skipWhy, slot->dspKernelStaged, needs, mayFeeder);
+        if (rebuild != 0) {
+            halConfigureDSP(slot);
+        } else {
+            halApplyLiveRunCommands(slot);
+        }
+        return;
+    }
+    slot->pendingMonitor = 0;
+    slot->job = Job::kMonitor;
+    slot->sub = 0;
+    slot->playing = 0;
+    slot->cancel.store(0, std::memory_order_release);
+    (void)postStepEntryOrRollBack(slot, slot->control);
+}
+
+} // namespace
+
 void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionPayload& payload) {
     Slot* slot = findLoop(loop);
     if (slot == nullptr) {
         return;
     }
     if (payload.op == quantapControlSessionSettings) {
-        const int bitsChanged = slot->settings.endpointBits != payload.endpointBits;
-        // Output device changed mid-play: stop and resume once new path is healthy.
-        const bool steady = slot->job == Job::kMonitor || slot->job == Job::kArmed;
-        if (slot->playing != 0 && steady && slot->pendingMonitor == 0 && payload.outputDevice != 0 &&
-            payload.outputDevice != slot->settings.outputDevice && slot->hal.unitDevice != payload.outputDevice) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                    "play device-change from=%u to=%u stop=resume-when-ready",
-                                    (unsigned)slot->hal.unitDevice,
-                                    (unsigned)payload.outputDevice);
-            markDeviceChangeResumeIfPlaying(slot);
-            slot->settings = payload;
-            applyStagedDSPSettings(slot);
-            postStop(slot);
-            return;
-        }
-        const int prevMult = appliedMultiplier(slot);
-        slot->settings = payload;
-        applyStagedDSPSettings(slot);
-        const int multChanged = prevMult != appliedMultiplier(slot);
-        const bool needMonitor =
-            slot->control != nullptr &&
-            !slot->control->isVirtual() &&
-            slot->control->loop.mode() == quantap::control::ControlLoop::Mode::kThreaded &&
-            slot->busy.load(std::memory_order_acquire) == 0 &&
-            slot->job != Job::kMonitor && slot->job != Job::kStart && slot->job != Job::kStop &&
-            (slot->hal.tap == 0 || slot->hal.ioArmed == 0);
-        if (!needMonitor && slot->pendingMonitor == 0) {
-            const int mayFeeder = quantap_source_to_sink_may_configure_dsp_feeder(
-                slot->playing, slot->facts.lockedHz);
-            const int needs = halDSPNeedsConfigure(slot);
-            const int rebuild =
-                mayFeeder != 0 && (bitsChanged != 0 || multChanged != 0 || needs != 0) ? 1 : 0;
-            int skipWhy = 0;
-            if (rebuild == 0) {
-                if (mayFeeder == 0) {
-                    skipWhy = 1;
-                } else if (bitsChanged == 0 && multChanged == 0 && needs == 0) {
-                    skipWhy = 2;
-                } else {
-                    skipWhy = 3;
-                }
-            }
-            logSourceToSinkSettings(
-                "session-settings",
-                slot,
-                payload.multiplier,
-                appliedMultiplier(slot),
-                multChanged,
-                bitsChanged,
-                rebuild,
-                skipWhy,
-                slot->dspKernelStaged,
-                needs,
-                mayFeeder);
-            if (rebuild != 0) {
-                halConfigureDSP(slot);
-            } else {
-                halApplyLiveRunCommands(slot);
-            }
-            return;
-        }
-        slot->pendingMonitor = 0;
-        slot->job = Job::kMonitor;
-        slot->sub = 0;
-        slot->playing = 0;
-        slot->cancel.store(0, std::memory_order_release);
-        (void)postStepEntryOrRollBack(slot, slot->control);
+        onSessionSettings(slot, payload);
         return;
     }
     if (payload.op == quantapControlSessionStop) {

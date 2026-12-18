@@ -91,7 +91,7 @@ struct DSPLoopHealth: Equatable, Sendable {
 
     var rateBudgetText: String {
         guard showsLoad else { return "" }
-        let hz = tapHz >= 1_000 ? String(format: "%.1f kHz", tapHz / 1_000) : "— Hz"
+        let hz = tapHz >= 1_000 ? StreamFormat.rateLabel(for: tapHz) : "—"
         return "\(hz) · \(healthMillisecondsLabel(budgetMs))"
     }
 

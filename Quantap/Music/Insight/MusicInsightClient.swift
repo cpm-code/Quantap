@@ -24,29 +24,56 @@ enum MusicInsightClient {
             guard !Task.isCancelled else { return .failed }
             return await fetch(request)
         }
-        async let itunesHTTP = checkedFetch(URLRequest(url: itunesURL))
-        async let trackHTTP = checkedFetch(URLRequest(url: trackURL))
-        async let artistHTTP = checkedFetch(URLRequest(url: artistURL))
         async let grokipediaTask = grokipediaExtract(query: query, userAgent: userAgent, fetch: checkedFetch)
-        let brainRequest = MusicInsightEndpoint.musicBrainzRequest(query, userAgent: userAgent)
-        async let brainHTTP: MusicInsightHTTP = {
-            guard let brainRequest else { return .failed }
-            return await checkedFetch(brainRequest)
-        }()
-        let itunesBody = await itunesHTTP
-        let trackBody = await trackHTTP
-        let artistBody = await artistHTTP
-        let brainBody = await brainHTTP
+        guard let primary = await fetchPrimaryBodies(
+            query: query,
+            itunesURL: itunesURL,
+            trackURL: trackURL,
+            artistURL: artistURL,
+            userAgent: userAgent,
+            checkedFetch: checkedFetch
+        ) else {
+            return .transport(artist: query.artist, title: query.title)
+        }
+        let song = ITunesSearchParse.match(ITunesSearchParse.songs(from: primary.itunes.ok ?? Data()), query: query)
+        let audioTrack = AudioDBParse.track(from: primary.track.ok ?? Data())
+        let audioArtist = AudioDBParse.artist(from: primary.artist.ok ?? Data())
+        let recording = MusicBrainzParse.hit(from: primary.brain.ok ?? Data(), query: query)
         if Task.isCancelled {
             return .transport(artist: query.artist, title: query.title)
         }
-        let song = ITunesSearchParse.match(ITunesSearchParse.songs(from: itunesBody.ok ?? Data()), query: query)
-        let audioTrack = AudioDBParse.track(from: trackBody.ok ?? Data())
-        let audioArtist = AudioDBParse.artist(from: artistBody.ok ?? Data())
-        let recording = MusicBrainzParse.hit(from: brainBody.ok ?? Data(), query: query)
-        if Task.isCancelled {
+        let merged = await fetchSecondaryAndMerge(
+            query: query,
+            country: country,
+            userAgent: userAgent,
+            song: song,
+            audioTrack: audioTrack,
+            audioArtist: audioArtist,
+            recording: recording,
+            grokipedia: grokipediaTask,
+            checkedFetch: checkedFetch
+        )
+        guard let merged else {
             return .transport(artist: query.artist, title: query.title)
         }
+        if case .unavailable = merged,
+           !MusicInsightLoadDoor.cachesCompletedMiss([primary.itunes, primary.track, primary.artist]) {
+            return .transport(artist: query.artist, title: query.title)
+        }
+        return merged
+    }
+
+    private static func fetchSecondaryAndMerge(
+        query: MusicInsightQuery.Request,
+        country: String,
+        userAgent: String,
+        song: ITunesSong?,
+        audioTrack: AudioDBTrack?,
+        audioArtist: AudioDBArtist?,
+        recording: MusicBrainzHit?,
+        grokipedia: String,
+        checkedFetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> MusicInsightLoad? {
         let itunesCover = song.flatMap { MusicInsightArtwork.itunesDisplayURL($0.artwork) }
         let albumName = MusicInsightMerge.firstText(query.album, song?.album, recording?.album, audioTrack?.album)
         async let audioAlbumTask: AudioDBAlbum? = {
@@ -100,26 +127,19 @@ enum MusicInsightClient {
         let audioAlbum = await audioAlbumTask
         let archivePack = await archivePackTask
         let wikiAlbum = await wikiAlbumTask
-        let grokipedia = await grokipediaTask
         let editorial = await editorialTask
         let appleCredits = await songCreditsTask
         let deezer = await deezerTask
         if Task.isCancelled {
-            return .transport(artist: query.artist, title: query.title)
+            return nil
         }
-        // Credits: Apple only when iTunes song is album-same (match already gates);
-        // MB only when recording notes identity is solid. Empty beats wrong-cut merge.
-        let applePairs: [(MusicInsightCreditKind, String)] =
-            MusicInsightLoadDoor.useAppleCredits(hasItunesSong: song != nil)
-                ? MusicInsightCreditMerge.pairs(from: appleCredits)
-                : []
-        let brainzPairs: [(MusicInsightCreditKind, String)] =
-            MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: recording?.notesIdentitySolid == true)
-                ? MusicInsightCreditMerge.pairs(from: relations.credits)
-                : []
-        let creditLines = MusicInsightCreditMerge.lines(apple: applePairs, brainz: brainzPairs)
-        let wikiImages = wikiTrack.images + wikiAlbum.images
-        let merged = MusicInsightMerge.insight(
+        let creditLines = Self.buildCreditLines(
+            song: song,
+            appleCredits: appleCredits,
+            recording: recording,
+            relationCredits: relations.credits
+        )
+        return MusicInsightMerge.insight(
             query: query,
             itunes: song,
             track: audioTrack,
@@ -131,15 +151,49 @@ enum MusicInsightClient {
             background: wikiTrack.extract,
             grokipedia: grokipedia,
             albumBackground: wikiAlbum.extract,
-            wikipediaImages: wikiImages,
+            wikipediaImages: wikiTrack.images + wikiAlbum.images,
             editorial: editorial,
             creditLines: creditLines,
             deezerImages: deezer
         )
-        if case .unavailable = merged,
-           !MusicInsightLoadDoor.cachesCompletedMiss([itunesBody, trackBody, artistBody]) {
-            return .transport(artist: query.artist, title: query.title)
-        }
-        return merged
+    }
+
+    private static func buildCreditLines(
+        song: ITunesSong?,
+        appleCredits: [MusicInsightCreditLine],
+        recording: MusicBrainzHit?,
+        relationCredits: [MusicInsightCreditLine]
+    ) -> [MusicInsightCreditLine] {
+        // Credits: Apple only when iTunes song is album-same (match already gates);
+        // MB only when recording notes identity is solid. Empty beats wrong-cut merge.
+        let applePairs: [(MusicInsightCreditKind, String)] =
+            MusicInsightLoadDoor.useAppleCredits(hasItunesSong: song != nil)
+                ? MusicInsightCreditMerge.pairs(from: appleCredits)
+                : []
+        let brainzPairs: [(MusicInsightCreditKind, String)] =
+            MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: recording?.notesIdentitySolid == true)
+                ? MusicInsightCreditMerge.pairs(from: relationCredits)
+                : []
+        return MusicInsightCreditMerge.lines(apple: applePairs, brainz: brainzPairs)
+    }
+
+    private static func fetchPrimaryBodies(
+        query: MusicInsightQuery.Request,
+        itunesURL: URL,
+        trackURL: URL,
+        artistURL: URL,
+        userAgent: String,
+        checkedFetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> (itunes: MusicInsightHTTP, track: MusicInsightHTTP, artist: MusicInsightHTTP, brain: MusicInsightHTTP)? {
+        async let itunesHTTP = checkedFetch(URLRequest(url: itunesURL))
+        async let trackHTTP = checkedFetch(URLRequest(url: trackURL))
+        async let artistHTTP = checkedFetch(URLRequest(url: artistURL))
+        let brainRequest = MusicInsightEndpoint.musicBrainzRequest(query, userAgent: userAgent)
+        async let brainHTTP: MusicInsightHTTP = {
+            guard let brainRequest else { return .failed }
+            return await checkedFetch(brainRequest)
+        }()
+        let result = await (itunes: itunesHTTP, track: trackHTTP, artist: artistHTTP, brain: brainHTTP)
+        return Task.isCancelled ? nil : result
     }
 }

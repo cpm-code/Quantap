@@ -93,9 +93,10 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 *Dolby Atmos / Spatial Audio is not supported.*
 
 ### How Apple Music streams behave
+- **Stream warm-up vs. local files:** Local and downloaded lossless files lock almost immediately. When starting a new Apple Music stream, adaptive streaming (HLS) can occasionally take ~10–15 seconds to step up from its initial buffer to clean Lossless — Quantap automatically cycles and locks as soon as it settles, and subsequent tracks typically lock quickly.
 - **Bandwidth drops:** If your connection or Mac can't sustain Hi-Res bandwidth, Music may drop to Lossy or standard 44.1 / 48 kHz lossless. Quantap will never pass lossy audio off as lossless — it keeps hunting until a clean lossless stream arrives.
 - **Track starts & gapless transitions:** Music can emit brief non-exact PCM at track starts (filtered out) or across gapless handoffs (passed smoothly for a split second so playback never stutters).
-- **Animated album artwork:** Keeping Music in the foreground on an animated album page can occasionally glitch macOS audio feeds. Using the Mini Player, keeping Music in the background, or enabling **Reduce Motion** (**System Settings → Accessibility → Motion**) keeps the feed clean.
+- **Animated album artwork:** Keeping Music in the foreground on an animated album page can occasionally glitch macOS audio feeds. Using the Mini Player or keeping Music in the background keeps the feed clean.
 
 ---
 

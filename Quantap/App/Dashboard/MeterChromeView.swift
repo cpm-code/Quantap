@@ -27,7 +27,7 @@ final class MeterChromeView: NSView {
         drawScale(in: scaleRect)
         drawZoomChoices()
         drawText(
-            LevelMeterPresetChoice.preset.caption,
+            "\(LevelMeterPresetChoice.preset.caption) ▾",
             in: scaleCaptionRect,
             size: compact ? 9 : 10,
             weight: .semibold,
@@ -79,6 +79,14 @@ final class MeterChromeView: NSView {
         return CGRect(x: barLeft + barWidth + spacing, y: scaleY, width: valueWidth, height: 14)
     }
 
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for span in LevelMeterZoomSpan.choices {
+            addCursorRect(zoomButtonRect(span), cursor: .pointingHand)
+        }
+        addCursorRect(scaleCaptionRect, cursor: .pointingHand)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         for span in LevelMeterZoomSpan.choices where zoomButtonRect(span).contains(point) {
@@ -117,10 +125,15 @@ final class MeterChromeView: NSView {
 
     private func drawZoomChoices() {
         for span in LevelMeterZoomSpan.choices {
+            let rect = zoomButtonRect(span)
             let active = LevelMeterZoom.span == span
+            if active {
+                NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+                NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3).fill()
+            }
             drawText(
                 span.label,
-                in: zoomButtonRect(span),
+                in: rect,
                 size: 9,
                 weight: .semibold,
                 color: active ? .controlAccentColor : .labelColor,

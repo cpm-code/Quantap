@@ -40,68 +40,102 @@ constexpr uint64_t kUnityPendingTimeoutNs = 100ull * kNsPerMs;
 constexpr uint64_t kHALRetryBackoffNs = 10ull * kNsPerMs;
 constexpr int32_t kMaxHALRetries = 5;
 
+void DACControl::clearHandoffState() {
+    mHandoff.kind = HandoffKind::kNone;
+    mHandoff.step = 0;
+    mHandoff.chipPending = 0;
+    mHandoff.unityPending = 0;
+    mHandoff.mDueNs = 0;
+    mHandoff.fadeDeadlineNs = 0;
+    mHandoff.unityDeadlineNs = 0;
+    mHandoff.mHALRetryCount = 0;
+}
+
+void DACControl::failOrBackoffHandoff() {
+    mHandoff.mHALRetryCount += 1;
+    if (mHandoff.mHALRetryCount >= kMaxHALRetries) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentDAC,
+            "dac-control handoff aborted after HAL write errors");
+        completeTicket(mHandoff.waitTicket);
+        clearHandoffState();
+        publishSnapshot();
+        return;
+    }
+    mHandoff.mDueNs = mClock.nowNs() + kHALRetryBackoffNs;
+}
+
+void DACControl::serviceHandoffUnityPending(uint64_t now) {
+    const auto& req = mHandoff.req;
+    if (!renderedAcknowledged()) {
+        if (mHandoff.unityDeadlineNs == 0) {
+            mHandoff.unityDeadlineNs = now + kUnityPendingTimeoutNs;
+        }
+        if (now >= mHandoff.unityDeadlineNs) {
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral,
+                quantapLogComponentDAC,
+                "dac-control unity handoff timeout");
+            completeTicket(mHandoff.waitTicket);
+            clearHandoffState();
+            publishSnapshot();
+            return;
+        }
+        mHandoff.mDueNs = now + kRenderAckPollNs;
+        return;
+    }
+    if (mHandoff.mHALRetryCount != 0 && mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
+        return;
+    }
+    if (mVolume.setUnity() != 0) {
+        failOrBackoffHandoff();
+        return;
+    }
+    mAnalogParkedAtUnity = 1;
+    clearHandoffState();
+    if (req.hasPan != 0) {
+        mVolume.setPan(req.balance);
+    }
+    publishSnapshot();
+}
+
+void DACControl::finishHandoffSteps() {
+    const auto& req = mHandoff.req;
+    if (mHandoff.kind == HandoffKind::kToSoftware) {
+        const float heard =
+            quantap_volume_slider_is_silent(req.scalar, req.muted) != 0 ? 0.f : req.pcmGain;
+        fadeGain(heard, kHandoffStepSeconds, mHandoff.waitTicket);
+        mHandoff.unityPending = 1;
+        return;
+    }
+    const int safe =
+        mVolume.safeToReleasePCM(req.scalar, req.rangeLoDb, req.rangeHiDb) ? 1 : 0;
+    if (quantap_volume_slider_is_silent(req.scalar, req.muted) != 0) {
+        snapGain(0.f, mHandoff.waitTicket);
+    } else if (safe) {
+        releasePCMToUnity(quantap_dac_volume_bit_perfect_pcm_gain(), mHandoff.waitTicket);
+    } else {
+        mPCMReleaseAttempts = 1;
+        mPCMReleaseDueNs =
+            mClock.nowNs() + static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
+        completeTicket(mHandoff.waitTicket);
+    }
+    mHandoff.kind = HandoffKind::kNone;
+    if (req.hasPan != 0) {
+        mVolume.setPan(req.balance);
+    }
+}
+
 void DACControl::serviceHandoff() {
     if (mHandoff.kind == HandoffKind::kNone || mActiveTicket != 0) {
         return;
     }
     const uint64_t now = mClock.nowNs();
-    const auto clearHandoff = [&]() {
-        mHandoff.kind = HandoffKind::kNone;
-        mHandoff.step = 0;
-        mHandoff.chipPending = 0;
-        mHandoff.unityPending = 0;
-        mHandoff.mDueNs = 0;
-        mHandoff.fadeDeadlineNs = 0;
-        mHandoff.unityDeadlineNs = 0;
-        mHandoff.mHALRetryCount = 0;
-    };
-    const auto failOrBackoff = [&]() {
-        mHandoff.mHALRetryCount += 1;
-        if (mHandoff.mHALRetryCount >= kMaxHALRetries) {
-            quantap_rt_log_notef_at(
-                quantapLogAmountGeneral,
-                quantapLogComponentDAC,
-                "dac-control handoff aborted after HAL write errors");
-            completeTicket(mHandoff.waitTicket);
-            clearHandoff();
-            publishSnapshot();
-            return;
-        }
-        mHandoff.mDueNs = mClock.nowNs() + kHALRetryBackoffNs;
-    };
     const auto& req = mHandoff.req;
     // PCM fade lands before chip rises so software handoff never runs louder than target.
     if (mHandoff.unityPending != 0) {
-        if (!renderedAcknowledged()) {
-            if (mHandoff.unityDeadlineNs == 0) {
-                mHandoff.unityDeadlineNs = now + kUnityPendingTimeoutNs;
-            }
-            if (now >= mHandoff.unityDeadlineNs) {
-                quantap_rt_log_notef_at(
-                    quantapLogAmountGeneral,
-                    quantapLogComponentDAC,
-                    "dac-control unity handoff timeout");
-                completeTicket(mHandoff.waitTicket);
-                clearHandoff();
-                publishSnapshot();
-                return;
-            }
-            mHandoff.mDueNs = now + kRenderAckPollNs;
-            return;
-        }
-        if (mHandoff.mHALRetryCount != 0 && mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
-            return;
-        }
-        if (mVolume.setUnity() != 0) {
-            failOrBackoff();
-            return;
-        }
-        mAnalogParkedAtUnity = 1;
-        clearHandoff();
-        if (req.hasPan != 0) {
-            mVolume.setPan(req.balance);
-        }
-        publishSnapshot();
+        serviceHandoffUnityPending(now);
         return;
     }
     if (mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
@@ -115,7 +149,7 @@ void DACControl::serviceHandoff() {
                 req.rangeLoDb,
                 req.rangeHiDb,
                 &db) != 0) {
-            failOrBackoff();
+            failOrBackoffHandoff();
             return;
         }
         mHandoff.mHALRetryCount = 0;
@@ -128,30 +162,7 @@ void DACControl::serviceHandoff() {
         handoffTargetDb(req, mHandoff.kind == HandoffKind::kToSoftware);
     const float startDb = mHandoff.chipDbValid ? mHandoff.chipDbReadback : targetDb;
     if (mHandoff.step >= mHandoff.stepCount) {
-        if (mHandoff.kind == HandoffKind::kToSoftware) {
-            const float heard =
-                quantap_volume_slider_is_silent(req.scalar, req.muted) != 0 ? 0.f : req.pcmGain;
-            fadeGain(heard, kHandoffStepSeconds, mHandoff.waitTicket);
-            mHandoff.unityPending = 1;
-            return;
-        } else {
-            const int safe =
-                mVolume.safeToReleasePCM(req.scalar, req.rangeLoDb, req.rangeHiDb) ? 1 : 0;
-            if (quantap_volume_slider_is_silent(req.scalar, req.muted) != 0) {
-                snapGain(0.f, mHandoff.waitTicket);
-            } else if (safe) {
-                releasePCMToUnity(quantap_dac_volume_bit_perfect_pcm_gain(), mHandoff.waitTicket);
-            } else {
-                mPCMReleaseAttempts = 1;
-                mPCMReleaseDueNs =
-                    mClock.nowNs() + static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
-                completeTicket(mHandoff.waitTicket);
-            }
-        }
-        mHandoff.kind = HandoffKind::kNone;
-        if (req.hasPan != 0) {
-            mVolume.setPan(req.balance);
-        }
+        finishHandoffSteps();
         return;
     }
     const float db = stepDb(startDb, targetDb, mHandoff.step, mHandoff.stepCount);
@@ -163,7 +174,7 @@ void DACControl::serviceHandoff() {
                 req.rangeLoDb,
                 req.rangeHiDb,
                 &written) != 0) {
-            failOrBackoff();
+            failOrBackoffHandoff();
             return;
         }
         mHandoff.mHALRetryCount = 0;

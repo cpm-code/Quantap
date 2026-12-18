@@ -213,6 +213,7 @@ final class SpectrumCursorOverlay: NSView {
     private var fMax: Double = 20_000
     private var plot = CGRect.zero
     private var label = ""
+    private var dragRange: (startX: CGFloat, currentX: CGFloat)?
 
     override var isOpaque: Bool {
         false
@@ -235,6 +236,16 @@ final class SpectrumCursorOverlay: NSView {
         needsDisplay = true
     }
 
+    func setDragSelection(startX: CGFloat?, currentX: CGFloat?, plot: CGRect) {
+        self.plot = plot
+        if let startX, let currentX {
+            dragRange = (startX, currentX)
+        } else {
+            dragRange = nil
+        }
+        needsDisplay = true
+    }
+
     func clear() {
         hz = 0
         label = ""
@@ -242,6 +253,19 @@ final class SpectrumCursorOverlay: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let drag = dragRange, plot.width > 1 {
+            let lo = max(plot.minX, min(drag.startX, drag.currentX))
+            let hi = min(plot.maxX, max(drag.startX, drag.currentX))
+            if hi - lo > 4 {
+                let rect = CGRect(x: lo, y: plot.minY, width: hi - lo, height: plot.height)
+                NSColor.systemYellow.withAlphaComponent(0.18).setFill()
+                NSBezierPath(rect: rect).fill()
+                NSColor.systemYellow.withAlphaComponent(0.6).setStroke()
+                let stroke = NSBezierPath(rect: rect)
+                stroke.lineWidth = 1
+                stroke.stroke()
+            }
+        }
         guard hz > fMin, hz < fMax, plot.width > 1 else { return }
         let x = plot.minX + CGFloat(SpectrumAxis.t(hz: hz, fMin: fMin, fMax: fMax)) * plot.width
         NSColor.labelColor.withAlphaComponent(0.35).setStroke()

@@ -184,13 +184,7 @@ int quantap_dac_volume_bump_hold_delay_frames(
 uint64_t quantap_dac_volume_bump_align_delay_ns(
     int alignToFIR, int holdDelay, int ioBufferFrames, double sampleRateHz) {
     const int frames = quantap_dac_volume_bump_align_frames(alignToFIR, holdDelay, ioBufferFrames);
-    if (frames <= 0 || !(sampleRateHz > 0.0) || !std::isfinite(sampleRateHz)) {
-        return 0;
-    }
-    const double ns = static_cast<double>(frames) / sampleRateHz * 1e9;
-    if (!std::isfinite(ns) || ns <= 0.0) return 0;
-    if (ns >= static_cast<double>(UINT64_MAX)) return UINT64_MAX;
-    return static_cast<uint64_t>(std::llround(ns));
+    return quantap_dac_volume_bump_ring_delay_ns(frames, sampleRateHz);
 }
 
 uint64_t quantap_dac_volume_bump_ring_delay_ns(int availFrames, double sampleRateHz) {

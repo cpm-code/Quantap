@@ -155,7 +155,6 @@ void quantap_grid_hunt_prove_locked_off_recover_clean(
     hunt->sourceDwellFrames = 0;
     hunt->ioHold00 = 0;
     hunt->ioLogScrubUnits = -1;
-    hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
 }
 
 int quantap_grid_hunt_prove_locked_off_scrub_credit(

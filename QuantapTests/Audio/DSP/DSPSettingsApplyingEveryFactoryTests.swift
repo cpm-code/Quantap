@@ -17,6 +17,18 @@ extension DSPSettingsTests {
             #expect(next.isUpsamplingEnabled)
         }
 
+        if let bypass = DSPUserConfig.factory.first(where: { $0.name == "Bypass" }) {
+            var bypassWithOtherKnobs = live.applying(preset: bypass)
+            bypassWithOtherKnobs.dspPhase = .linear
+            bypassWithOtherKnobs.upsampleFilterLength = DSPSincKernel.TapLength.k64
+            #expect(bypassWithOtherKnobs.matchesPreset(bypass))
+            bypassWithOtherKnobs.isUpsamplingEnabled = false
+            #expect(!(bypassWithOtherKnobs.matchesPreset(bypass)))
+            bypassWithOtherKnobs.isUpsamplingEnabled = true
+            bypassWithOtherKnobs.upsampleMultiplierMode = .auto
+            #expect(!(bypassWithOtherKnobs.matchesPreset(bypass)))
+        }
+
         let night = DSPUserConfig.make(taps: DSPSincKernel.TapLength.k16)
         let matched = DSPSettings.default.applying(preset: night)
         #expect(matched.matchesPreset(night))

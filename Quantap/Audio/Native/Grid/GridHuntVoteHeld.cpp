@@ -354,6 +354,149 @@ void quantap_grid_hunt_requeue_apply(QuantapGridHunt* hunt, QuantapGridHuntDecis
     hunt->requeuedApply = decision;
 }
 
+namespace {
+
+QuantapGridHuntDecision publishHeldWait(
+    QuantapGridHunt* hunt,
+    QuantapGridHuntDecision& d,
+    uint64_t nowNs) {
+    d.action = quantapGridHuntActionWait;
+    d.aliveWindows = hunt->aliveWindows;
+    publishLast(hunt, d, nowNs);
+    return d;
+}
+
+void advanceHuntingOffGraceFrames(
+    QuantapGridHunt* hunt,
+    const QuantapGridHuntSensors& sensors,
+    int frames,
+    int cadenceFrames,
+    int cadenceJustOpened) {
+    if (!hunt->huntingOffGraceArmed || cadenceJustOpened) return;
+    int add = 0;
+    if (frames > 0) {
+        add = frames;
+    } else if (cadenceFrames > 0 && sensors.cadenceSeq != hunt->lastLiveAfterCadenceSeq) {
+        hunt->lastLiveAfterCadenceSeq = sensors.cadenceSeq;
+        add = cadenceFrames;
+    }
+    if (add <= 0) return;
+    if (hunt->liveAfterCadenceFrames > INT_MAX - add) {
+        hunt->liveAfterCadenceFrames = INT_MAX;
+    } else {
+        hunt->liveAfterCadenceFrames += add;
+    }
+}
+
+void commitSourceLeaveStep(
+    QuantapGridHunt* hunt,
+    const QuantapGridHuntSensors& sensors,
+    QuantapGridHuntDecision& d,
+    double candidate,
+    uint64_t seenSeq) {
+    // Source committed leave-lock: hard-gate DAC, drop keep/scrub watch, then Step.
+    if (hunt->keepWatch.load(std::memory_order_acquire) != 0) {
+        quantap_grid_hunt_keep_clear(hunt);
+    }
+    if (hunt->scrubWatch.load(std::memory_order_acquire) != 0) {
+        quantap_grid_hunt_scrub_clear(hunt);
+    }
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    // Don't stick srcBlock on leave-lock (would wait for clean pre-roll and block gridOff Step).
+    hunt->srcBlock = 0;
+    d.cutFrames = hunt->sourceOffRunFrames;
+    hunt->sourceOffRunFrames = 0;
+    applyHuntStep(hunt, &d, candidate, seenSeq);
+    // Drop lock identity after Step so open cannot reopen old lock before park arm.
+    hunt->lockedHz = 0;
+    hunt->lockedBits = 0;
+    storeAudioLockedHz(0);
+    d.why = quantapGridHuntWhyGridOff;
+    publishApply(hunt, d, sensors.nowNs);
+}
+
+void chargeOffBudgetIOProcs(QuantapGridHunt* hunt, int frames, int q) {
+    if (frames <= 0 || q <= 0) return;
+    int procs = frames / q;
+    if (procs < 1) procs = 1;
+    if (hunt->budgetIoprocUsed > 1000000000 - procs)
+        hunt->budgetIoprocUsed = 1000000000;
+    else
+        hunt->budgetIoprocUsed += procs;
+}
+
+void recordOffSampleRun(
+    QuantapGridHunt* hunt,
+    const QuantapGridHuntSensors& sensors,
+    int frames) {
+    if (frames <= 0) return;
+    const int opening = hunt->badSamples == 0;
+    if (hunt->badSamples > INT_MAX - frames)
+        hunt->badSamples = INT_MAX;
+    else
+        hunt->badSamples += frames;
+    int tail = frames;
+    if (opening && sensors.ioprocFirstOff >= 0 && sensors.ioprocFirstOff < frames) {
+        tail = frames - sensors.ioprocFirstOff;
+    }
+    if (opening) {
+        hunt->cutFrames = tail;
+    } else if (hunt->cutFrames > INT_MAX - frames) {
+        hunt->cutFrames = INT_MAX;
+    } else {
+        hunt->cutFrames += frames;
+    }
+}
+
+QuantapGridHuntDecision decideUnlockedPlayOrStep(
+    QuantapGridHunt* hunt,
+    const QuantapGridHuntSensors& sensors,
+    QuantapGridHuntDecision& d,
+    double candidate,
+    uint64_t seenSeq,
+    int bitsNow,
+    int packAtCandidate,
+    int ioprocVotesStep,
+    bool* outDecided) {
+    *outDecided = false;
+    int bits = bitsNow;
+    if (bits != 16 && bits != 24 && (sensors.depthFoldedBits == 16 || sensors.depthFoldedBits == 24)) {
+        bits = sensors.depthFoldedBits;
+    }
+    const int kind = quantap_grid_ioproc_decide(
+        hunt, bits, packAtCandidate, ioprocVotesStep, sensors.tapPeak);
+    if (kind == 2) {
+        applyHuntStep(hunt, &d, candidate, seenSeq);
+        d.why = quantapGridHuntWhyGridOff;
+        publishApply(hunt, d, sensors.nowNs);
+        *outDecided = true;
+        return d;
+    }
+    if (kind == 1) {
+        d.action = quantapGridHuntActionPlay;
+        d.why = quantapGridHuntWhyNone;
+        d.apply = 1;
+        d.bits = bits;
+        d.mayPlay = 1;
+        hunt->lockedBits = bits;
+        storeAudioLockedBits(bits);
+        storeAudioLockedChannels(sensors.packChannels);
+        hunt->state = quantapGridHuntStateHunting;
+        hunt->dedupedSameRateRepark = 0;
+        hunt->srcBlock = 0;
+        hunt->goodSamples = 0;
+        hunt->earlyProveWindows = 0;
+        hunt->lastEarlyProveSeq = 0;
+        publishApply(hunt, d, sensors.nowNs);
+        *outDecided = true;
+        return d;
+    }
+    return d;
+}
+
+} // namespace
+
 QuantapGridHuntDecision huntVoteAfterCadence(
     QuantapGridHunt* hunt,
     const QuantapGridHuntSensors& sensors,
@@ -366,236 +509,88 @@ QuantapGridHuntDecision huntVoteAfterCadence(
     const uint64_t seenSeq = hunt->lastCadenceSeq;
     const int preroll = quantap_hunt_preroll_samples(candidate);
     const int bitPerfectNow = huntOn(bitsNow == 16 || bitsNow == 24);
-
     const int depthFrames = quantap_grid_depth_window_frames(candidate);
-    const int cadenceFrames = depthFrames;
-    // Start counting Off-grace frames strictly after Cadence-open window.
     const int framesBeforeGrace = hunt->liveAfterCadenceFrames;
-    if (hunt->huntingOffGraceArmed && !cadenceJustOpened) {
-        int add = 0;
-        if (frames > 0) {
-            add = frames;
-        } else if (
-            cadenceFrames > 0 && sensors.cadenceSeq != hunt->lastLiveAfterCadenceSeq) {
-            hunt->lastLiveAfterCadenceSeq = sensors.cadenceSeq;
-            add = cadenceFrames;
-        }
-        if (add > 0) {
-            if (hunt->liveAfterCadenceFrames > INT_MAX - add) {
-                hunt->liveAfterCadenceFrames = INT_MAX;
-            } else {
-                hunt->liveAfterCadenceFrames += add;
-            }
-        }
-    }
+    advanceHuntingOffGraceFrames(hunt, sensors, frames, depthFrames, cadenceJustOpened);
+
     const int lockedHere = alreadyLockedAtCandidate(hunt, candidate);
-    // Locked same-rate soft Off uses allowance path; dense hard or mismatch uses Source-depth leave.
-    const int sourceLeaveCommit = noteLockedSourceOff(
-        hunt, sensors, lockedHere, sawIoproc, frames, depthFrames);
-    // Hunting Off->Step waits lock-confirm depths so hop residue doesn't Step past a true rate.
-    const int graceDepths = quantap_grid_hunt_lock_confirm_needed(
-        candidate);
-    const int graceNeedFrames = (depthFrames > 0 && graceDepths > 0)
-                                    ? depthFrames * graceDepths
-                                    : depthFrames;
-    const int huntingOffGrace = huntOn(
-        !lockedHere && hunt->huntingOffGraceArmed && (graceNeedFrames <= 0 || framesBeforeGrace < graceNeedFrames));
-
-    // Require pack match for Play, not Off->Step.
-    const int packAtCandidate = quantap_grid_hunt_pack_at_candidate(
-        sensors.packHz,
-        candidate);
-
-    const int ioprocVotesStep = huntOffGrid(sensors);
-    const int q = quantapTapIOProcFrames;
-    if (sourceLeaveCommit) {
-        // Source committed leave-lock: hard-gate DAC, drop keep/scrub watch, then Step.
-        if (hunt->keepWatch.load(std::memory_order_acquire) != 0) {
-            quantap_grid_hunt_keep_clear(hunt);
-        }
-        if (hunt->scrubWatch.load(std::memory_order_acquire) != 0) {
-            quantap_grid_hunt_scrub_clear(hunt);
-        }
-        storeAudioHuntUnproven(1);
-        storeAudioHuntEgressOpened(0);
-        // Don't stick srcBlock on leave-lock (would wait for clean pre-roll and block gridOff Step).
-        hunt->srcBlock = 0;
-        d.cutFrames = hunt->sourceOffRunFrames;
-        hunt->sourceOffRunFrames = 0;
-        applyHuntStep(hunt, &d, candidate, seenSeq);
-        // Drop lock identity after Step so open cannot reopen old lock before park arm.
-        hunt->lockedHz = 0;
-        hunt->lockedBits = 0;
-        storeAudioLockedHz(0);
-        d.why = quantapGridHuntWhyGridOff;
-        publishApply(hunt, d, sensors.nowNs);
+    if (noteLockedSourceOff(hunt, sensors, lockedHere, sawIoproc, frames, depthFrames)) {
+        commitSourceLeaveStep(hunt, sensors, d, candidate, seenSeq);
         return d;
     }
+
+    const int graceDepths = quantap_grid_hunt_lock_confirm_needed(candidate);
+    const int graceNeedFrames = (depthFrames > 0 && graceDepths > 0) ? depthFrames * graceDepths : depthFrames;
+    const int huntingOffGrace = huntOn(
+        !lockedHere && hunt->huntingOffGraceArmed && (graceNeedFrames <= 0 || framesBeforeGrace < graceNeedFrames));
+    const int packAtCandidate = quantap_grid_hunt_pack_at_candidate(sensors.packHz, candidate);
+    const int ioprocVotesStep = huntOffGrid(sensors);
+    const int q = quantapTapIOProcFrames;
+
     if (ioprocVotesStep && sawIoproc && huntingOffGrace) {
-        // First-arm hop residue: don't Step/burn prove; still count diagnostic IOProcs.
-        if (frames > 0 && q > 0) {
-            int procs = frames / q;
-            if (procs < 1) procs = 1;
-            if (hunt->budgetIoprocUsed > 1000000000 - procs)
-                hunt->budgetIoprocUsed = 1000000000;
-            else
-                hunt->budgetIoprocUsed += procs;
-        }
+        chargeOffBudgetIOProcs(hunt, frames, q);
         hunt->badSamples = 0;
         hunt->cutFrames = 0;
     } else if (ioprocVotesStep && sawIoproc) {
-        // Off rejects: restart dyadic-check count.
         hunt->earlyProveWindows = 0;
         hunt->lastEarlyProveSeq = sensors.cadenceSeq;
-        if (frames > 0 && q > 0) {
-            int procs = frames / q;
-            if (procs < 1) procs = 1;
-            if (hunt->budgetIoprocUsed > 1000000000 - procs)
-                hunt->budgetIoprocUsed = 1000000000;
-            else
-                hunt->budgetIoprocUsed += procs;
-        }
+        chargeOffBudgetIOProcs(hunt, frames, q);
         hunt->goodSamples = 0;
-        if (frames > 0) {
-            const int opening = hunt->badSamples == 0;
-            if (hunt->badSamples > INT_MAX - frames)
-                hunt->badSamples = INT_MAX;
-            else
-                hunt->badSamples += frames;
-            int tail = frames;
-            if (opening && sensors.ioprocFirstOff >= 0 && sensors.ioprocFirstOff < frames) {
-                tail = frames - sensors.ioprocFirstOff;
-            }
-            if (opening) {
-                // Locked: gate/Step only on Source commit above.
-                hunt->cutFrames = tail;
-            } else if (hunt->cutFrames > INT_MAX - frames) {
-                hunt->cutFrames = INT_MAX;
-            } else {
-                hunt->cutFrames += frames;
-            }
-        }
+        recordOffSampleRun(hunt, sensors, frames);
         if (lockedHere) {
             d.why = quantap_grid_hunt_skip_why(
                 sensors.measuredHz, sensors.silent, candidate,
                 sensors.absorb, sensors.musicIO, ioprocVotesStep);
-            d.action = quantapGridHuntActionWait;
-            d.aliveWindows = hunt->aliveWindows;
-            publishLast(hunt, d, sensors.nowNs);
-            return d;
+            return publishHeldWait(hunt, d, sensors.nowNs);
         }
     }
+
     if (!ioprocVotesStep && hunt->badSamples != 0) {
-        if (sawIoproc) {
-            hunt->badSamples = 0;
-            hunt->cutFrames = 0;
-            // Scrub false-Off reopens while egressOpened; sticky pauseHold stays gated until wipe+open_egress.
-            if (lockedHere && hunt->lockedHz >= huntPCMMin() &&
-                gAudioHuntEgressOpened.load(std::memory_order_relaxed) != 0) {
-                storeAudioHuntUnproven(0);
-            }
-        } else {
-            d.action = quantapGridHuntActionWait;
-            d.aliveWindows = hunt->aliveWindows;
-            publishLast(hunt, d, sensors.nowNs);
-            return d;
-        }
-    } else if (ioprocVotesStep) {
-        if (lockedHere) {
-            d.why = quantap_grid_hunt_skip_why(
-                sensors.measuredHz, sensors.silent, candidate,
-                sensors.absorb, sensors.musicIO, ioprocVotesStep);
-            d.action = quantapGridHuntActionWait;
-            d.aliveWindows = hunt->aliveWindows;
-            publishLast(hunt, d, sensors.nowNs);
-            return d;
-        }
-    }
-    if (hunt->srcBlock) {
         if (!sawIoproc) {
-            d.action = quantapGridHuntActionWait;
-            d.aliveWindows = hunt->aliveWindows;
-            publishLast(hunt, d, sensors.nowNs);
-            return d;
+            return publishHeldWait(hunt, d, sensors.nowNs);
         }
-        if (hunt->goodSamples < preroll) {
-            d.action = quantapGridHuntActionWait;
-            d.aliveWindows = hunt->aliveWindows;
-            publishLast(hunt, d, sensors.nowNs);
-            return d;
+        hunt->badSamples = 0;
+        hunt->cutFrames = 0;
+        // Scrub false-Off reopens while egressOpened; sticky pauseHold stays gated until wipe+open_egress.
+        if (lockedHere && hunt->lockedHz >= huntPCMMin() &&
+            gAudioHuntEgressOpened.load(std::memory_order_relaxed) != 0) {
+            storeAudioHuntUnproven(0);
         }
+    } else if (ioprocVotesStep && lockedHere) {
+        d.why = quantap_grid_hunt_skip_why(
+            sensors.measuredHz, sensors.silent, candidate,
+            sensors.absorb, sensors.musicIO, ioprocVotesStep);
+        return publishHeldWait(hunt, d, sensors.nowNs);
+    }
+
+    if (hunt->srcBlock && (!sawIoproc || hunt->goodSamples < preroll)) {
+        return publishHeldWait(hunt, d, sensors.nowNs);
     }
 
     // Pack is pre-DSP Mix-side pipe; require pack==candidate for Play without resetting Cadence on lag.
     if (!alreadyLockedAtCandidate(hunt, candidate)) {
-        int bits = bitsNow;
-        if (bits != 16 && bits != 24 && (sensors.depthFoldedBits == 16 || sensors.depthFoldedBits == 24)) {
-            bits = sensors.depthFoldedBits;
-        }
-        const int kind = quantap_grid_ioproc_decide(
-            hunt,
-            bits,
-            packAtCandidate,
-            ioprocVotesStep,
-            sensors.tapPeak);
-        if (kind == 2) {
-            applyHuntStep(hunt, &d, candidate, seenSeq);
-            d.why = quantapGridHuntWhyGridOff;
-            publishApply(hunt, d, sensors.nowNs);
-            return d;
-        }
-        if (kind == 1) {
-            d.action = quantapGridHuntActionPlay;
-            d.why = quantapGridHuntWhyNone;
-            d.apply = 1;
-            d.bits = bits;
-            d.mayPlay = 1;
-            hunt->lockedBits = bits;
-            storeAudioLockedBits(bits);
-            storeAudioLockedChannels(sensors.packChannels);
-            hunt->state = quantapGridHuntStateHunting;
-            hunt->dedupedSameRateRepark = 0;
-            hunt->srcBlock = 0;
-            hunt->goodSamples = 0;
-            hunt->earlyProveWindows = 0;
-            hunt->lastEarlyProveSeq = 0;
-            publishApply(hunt, d, sensors.nowNs);
-            return d;
-        }
+        bool decided = false;
+        QuantapGridHuntDecision out = decideUnlockedPlayOrStep(
+            hunt, sensors, d, candidate, seenSeq, bitsNow, packAtCandidate, ioprocVotesStep, &decided);
+        if (decided) return out;
     }
 
     d.why = quantap_grid_hunt_skip_why(
-        sensors.measuredHz,
-        sensors.silent,
-        candidate,
-        sensors.absorb,
-        sensors.musicIO,
-        ioprocVotesStep);
-
+        sensors.measuredHz, sensors.silent, candidate,
+        sensors.absorb, sensors.musicIO, ioprocVotesStep);
     d.bits = bitsNow;
-    const int bitPerfect = bitPerfectNow;
 
     if (alreadyLockedAtCandidate(hunt, candidate)) {
         d.mayPlay = huntOn(
             quantap_grid_hunt_may_play(
-                candidate,
-                sensors.measuredHz,
-                sensors.lost,
-                sensors.slidingOn,
-                sensors.silent,
-                sensors.absorb,
-                sensors.depthFoldedBits) &&
-            bitPerfect);
+                candidate, sensors.measuredHz, sensors.lost, sensors.slidingOn,
+                sensors.silent, sensors.absorb, sensors.depthFoldedBits) &&
+            bitPerfectNow);
         d.action = quantapGridHuntActionWait;
         publishLast(hunt, d, sensors.nowNs);
         return d;
     }
 
-    const int playable = huntOn(bitPerfect && !ioprocVotesStep);
-    d.mayPlay = playable;
-
-    d.action = quantapGridHuntActionWait;
-    d.aliveWindows = hunt->aliveWindows;
-    publishLast(hunt, d, sensors.nowNs);
-    return d;
+    d.mayPlay = huntOn(bitPerfectNow && !ioprocVotesStep);
+    return publishHeldWait(hunt, d, sensors.nowNs);
 }

@@ -20,11 +20,7 @@
 namespace sub_0 {
 namespace {
 
-uint32_t bitsOf(float x) {
-    uint32_t u = 0;
-    std::memcpy(&u, &x, sizeof(u));
-    return u;
-}
+using quantap::native_test::bitsOf;
 
 double clampGain(float g) {
     return std::isfinite(g) ? std::max(static_cast<double>(g), 0.0) : 0.0;

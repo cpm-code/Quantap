@@ -155,6 +155,11 @@ void testWantedKernelSnapAndRebuildKeepAtOneX() {
     const auto snap = quantap::sourcesink::wantedDSPKernelSnap(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(snap.multiplier, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::appliedMultiplier(&slot), 1);
+
+    slot.settings.multiplier = 1;
+    slot.settings.dacMaxRateHz = kPCMIntRate768000;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::appliedMultiplier(&slot), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::wantedDSPKernelSnap(&slot).multiplier, 1);
 }
 
 void testOneXEgressIsLockedRate() {

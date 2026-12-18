@@ -101,6 +101,62 @@ class HPSSDSP {
         count -= 1;
     }
 
+    static inline void sortedReplace(double* sorted, int count, double oldVal, double newVal) {
+        if (count <= 0) {
+            return;
+        }
+        if (oldVal == oldVal && newVal == newVal && sorted[count - 1] == sorted[count - 1]) {
+            const uint64_t oldBits = __builtin_bit_cast(uint64_t, oldVal);
+            int lo = 0;
+            int hi = count;
+            while (lo < hi) {
+                const int mid = (lo + hi) >> 1;
+                if (sorted[mid] < oldVal) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            int oldIdx = lo;
+            while (oldIdx < count - 1 && __builtin_bit_cast(uint64_t, sorted[oldIdx]) != oldBits) {
+                oldIdx += 1;
+            }
+            if (oldIdx >= count || __builtin_bit_cast(uint64_t, sorted[oldIdx]) != oldBits) {
+                oldIdx = 0;
+                while (oldIdx < count - 1 && __builtin_bit_cast(uint64_t, sorted[oldIdx]) != oldBits) {
+                    oldIdx += 1;
+                }
+            }
+            int insLo = 0;
+            int insHi = count;
+            while (insLo < insHi) {
+                const int mid = (insLo + insHi) >> 1;
+                if (newVal < sorted[mid]) {
+                    insHi = mid;
+                } else {
+                    insLo = mid + 1;
+                }
+            }
+            const int dst = insLo > oldIdx ? insLo - 1 : insLo;
+            if (dst > oldIdx) {
+                std::memmove(
+                    sorted + oldIdx,
+                    sorted + oldIdx + 1,
+                    static_cast<size_t>(dst - oldIdx) * sizeof(double));
+            } else if (dst < oldIdx) {
+                std::memmove(
+                    sorted + dst + 1,
+                    sorted + dst,
+                    static_cast<size_t>(oldIdx - dst) * sizeof(double));
+            }
+            sorted[dst] = newVal;
+            return;
+        }
+        int c = count;
+        sortedRemove(sorted, c, oldVal);
+        sortedInsert(sorted, c, newVal);
+    }
+
     static inline double medianSorted(const double* sorted, int count) {
         if (count <= 0) {
             return 0.0;

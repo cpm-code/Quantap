@@ -33,7 +33,7 @@ quantapOverlap::Feeder<HPSSJob> feeder;
 } // namespace
 
 void quantap_hpss_overlap_prepare(void) {
-    feeder.prepare(&runJob, "Quantap.HPSS");
+    feeder.prepare(&runJob);
 }
 
 int quantap_hpss_fill_mix_post(

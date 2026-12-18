@@ -48,25 +48,25 @@ inline void writePair(int32_t left, int32_t right, int bytes, uint8_t*& p) {
     p += 2 * bytes;
 }
 
-template <int OutBytes>
-inline void packStridedFloatFixed(
+template <typename Sample, int OutBytes>
+inline void packStridedFixed(
     uint32_t* state,
     double* prevL,
     double* prevR,
-    const float* left,
+    const Sample* left,
     int leftStride,
-    const float* right,
+    const Sample* right,
     int rightStride,
     int frames,
-    QuantapSRCGrid grid,
+    const QuantapSRCGrid& grid,
     bool shiftLeft8,
     uint8_t* out) {
     const float64x2_t vScale = vdupq_n_f64(grid.scale);
     const float64x2_t vMin = vdupq_n_f64(grid.minValue);
     const float64x2_t vMax = vdupq_n_f64(grid.maxValue);
     uint8_t* p = out;
-    const float* lp = left;
-    const float* rp = right;
+    const Sample* lp = left;
+    const Sample* rp = right;
     int i = 0;
     for (; i + 2 <= frames; i += 2) {
         double dL0 = 0, dR0 = 0, dL1 = 0, dR1 = 0;
@@ -108,13 +108,14 @@ inline void packStridedFloatFixed(
     }
 }
 
-inline void packStridedFloat(
+template <typename Sample>
+inline void packStrided(
     uint32_t* state,
     double* prevL,
     double* prevR,
-    const float* left,
+    const Sample* left,
     int leftStride,
-    const float* right,
+    const Sample* right,
     int rightStride,
     int frames,
     const QuantapSRCGrid& grid,
@@ -128,15 +129,31 @@ inline void packStridedFloat(
     }
     switch (outBytes) {
     case 2:
-        packStridedFloatFixed<2>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 2>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     case 3:
-        packStridedFloatFixed<3>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 3>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     default:
-        packStridedFloatFixed<4>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 4>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     }
+}
+
+inline void packStridedFloat(
+    uint32_t* state,
+    double* prevL,
+    double* prevR,
+    const float* left,
+    int leftStride,
+    const float* right,
+    int rightStride,
+    int frames,
+    const QuantapSRCGrid& grid,
+    int outBytes,
+    bool shiftLeft8,
+    uint8_t* out) {
+    packStrided<float>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, outBytes, shiftLeft8, out);
 }
 
 inline void packInterleavedDouble(
@@ -145,52 +162,10 @@ inline void packInterleavedDouble(
     double* prevR,
     const double* interleaved,
     int frames,
-    QuantapSRCGrid grid,
+    const QuantapSRCGrid& grid,
     uint8_t* out) {
-    if (state == nullptr || prevL == nullptr || prevR == nullptr || interleaved == nullptr ||
-        out == nullptr || frames <= 0 || grid.bytes < 2) {
-        return;
-    }
-    const float64x2_t vScale = vdupq_n_f64(grid.scale);
-    const float64x2_t vMin = vdupq_n_f64(grid.minValue);
-    const float64x2_t vMax = vdupq_n_f64(grid.maxValue);
-    uint8_t* p = out;
-    const double* s = interleaved;
-    int i = 0;
-    for (; i + 2 <= frames; i += 2) {
-        double dL0 = 0, dR0 = 0, dL1 = 0, dR1 = 0;
-        drawStereo(*state, *prevL, *prevR, dL0, dR0);
-        drawStereo(*state, *prevL, *prevR, dL1, dR1);
-        const int32x2_t wL = packPair(
-            vsetq_lane_f64(finiteOrZero(s[2]), vdupq_n_f64(finiteOrZero(s[0])), 1),
-            vsetq_lane_f64(dL1, vdupq_n_f64(dL0), 1),
-            vScale,
-            vMin,
-            vMax,
-            false);
-        const int32x2_t wR = packPair(
-            vsetq_lane_f64(finiteOrZero(s[3]), vdupq_n_f64(finiteOrZero(s[1])), 1),
-            vsetq_lane_f64(dR1, vdupq_n_f64(dR0), 1),
-            vScale,
-            vMin,
-            vMax,
-            false);
-        writePair(vget_lane_s32(wL, 0), vget_lane_s32(wR, 0), grid.bytes, p);
-        writePair(vget_lane_s32(wL, 1), vget_lane_s32(wR, 1), grid.bytes, p);
-        s += 4;
-    }
-    if (i < frames) {
-        double dL = 0, dR = 0;
-        drawStereo(*state, *prevL, *prevR, dL, dR);
-        const int32x2_t w = packPair(
-            vsetq_lane_f64(finiteOrZero(s[1]), vdupq_n_f64(finiteOrZero(s[0])), 1),
-            vsetq_lane_f64(dR, vdupq_n_f64(dL), 1),
-            vScale,
-            vMin,
-            vMax,
-            false);
-        writePair(vget_lane_s32(w, 0), vget_lane_s32(w, 1), grid.bytes, p);
-    }
+    if (interleaved == nullptr) return;
+    packStrided<double>(state, prevL, prevR, interleaved, 2, interleaved + 1, 2, frames, grid, grid.bytes, false, out);
 }
 
 } // namespace quantap::dither_pack

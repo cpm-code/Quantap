@@ -177,14 +177,16 @@ struct DSPTapFillView: View {
 }
 
 struct ScrubWitnessDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     var body: some View {
         Circle()
             .fill(Color.orange)
             .frame(width: 5, height: 5)
-            .opacity(dim ? 0.2 : 1)
+            .opacity(reduceMotion ? 1 : (dim ? 0.2 : 1))
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
             }
             .infoHover("This IOProc saw an off-unit-dyadic sample.", title: "Off-unit-dyadic")
@@ -220,7 +222,7 @@ extension StageCard {
     var rateBlock: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(format?.rateLabel ?? "— kHz")
+                Text(format?.rateLabel ?? "—")
                     .font(.system(size: StageCardMetrics.hopHeroSize, weight: .semibold, design: .rounded))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)

@@ -62,3 +62,14 @@ void packStereo24In32(
     uint8_t* dest,
     float* peakL,
     float* peakR);
+
+/// 16-bit quantize left-justified in 24-bit or 32-bit; C++ only, not exported to the Swift C ABI.
+void packStereo16(
+    QuantapDSPQuantizerState* state,
+    const double* left,
+    const double* right,
+    int frames,
+    bool pack32,
+    uint8_t* dest,
+    float* peakL,
+    float* peakR);

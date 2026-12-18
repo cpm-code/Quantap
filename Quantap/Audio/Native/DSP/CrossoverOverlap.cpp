@@ -29,7 +29,7 @@ quantapOverlap::Feeder<XOJob> feeder;
 } // namespace
 
 void quantap_crossover_overlap_prepare(void) {
-    feeder.prepare(&runJob, "Quantap.Xo");
+    feeder.prepare(&runJob);
 }
 
 void quantap_crossover_split_pair(

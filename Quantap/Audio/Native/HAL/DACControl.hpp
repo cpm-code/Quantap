@@ -79,6 +79,10 @@ class DACControl {
     void setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket);
     void startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticket);
     void abortHandoffAtBoundary();
+    void clearHandoffState();
+    void failOrBackoffHandoff();
+    void serviceHandoffUnityPending(uint64_t now);
+    void finishHandoffSteps();
     void serviceHandoff();
     void servicePCMRelease();
     void holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int deferUnity);

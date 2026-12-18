@@ -95,7 +95,11 @@ struct DiagnosticsPanel: View {
             Button {
                 copyDiagnosticsSummary()
             } label: {
-                Label(summaryCopied ? "Copied" : "Copy Summary", systemImage: summaryCopied ? "checkmark" : "doc.on.doc")
+                Label {
+                    ReservedWidthText(summaryCopied ? "Copied" : "Copy Summary", reserving: ["Copy Summary", "Copied"])
+                } icon: {
+                    Image(systemName: summaryCopied ? "checkmark" : "doc.on.doc")
+                }
             }
             .controlSize(.small)
             .buttonStyle(.bordered)

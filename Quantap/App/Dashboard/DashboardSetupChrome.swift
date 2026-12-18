@@ -339,23 +339,45 @@ enum BitPerfectChecklist {
         outputName: String,
         outputMatchesLoopback: Bool
     ) -> Summary {
-        var items: [Item] = []
+        let items = musicPlaybackItems(from: snapshot)
+            + routeItems(
+                loopbackName: loopbackName,
+                outputName: outputName,
+                outputMatchesLoopback: outputMatchesLoopback
+            )
+        return summarize(items: items)
+    }
 
-        let losslessItem: Item = {
-            if snapshot?.losslessEnabled == false {
-                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Off", status: .warn, hint: "Turn on Lossless in Music → Settings → Playback.")
-            }
-            if snapshot?.streamQuality == .highQuality {
-                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "High Quality AAC", status: .warn, hint: "Set Streaming quality to Lossless or Hi-Res Lossless.")
-            }
-            if snapshot?.losslessEnabled == true {
-                let q = snapshot?.streamQuality == .hiResLossless ? "Hi-Res Lossless" : "Lossless"
-                return Item(id: "lossless", group: .music, title: "Lossless audio", detail: q, status: .pass, hint: nil)
-            }
-            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Lossless is on.")
-        }()
-        items.append(losslessItem)
+    private static func losslessItem(from snapshot: MusicPlaybackSnapshot?) -> Item {
+        if snapshot?.losslessEnabled == false {
+            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Off", status: .warn, hint: "Turn on Lossless in Music → Settings → Playback.")
+        }
+        if snapshot?.streamQuality == .highQuality {
+            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "High Quality AAC", status: .warn, hint: "Set Streaming quality to Lossless or Hi-Res Lossless.")
+        }
+        if snapshot?.losslessEnabled == true {
+            let q = snapshot?.streamQuality == .hiResLossless ? "Hi-Res Lossless" : "Lossless"
+            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: q, status: .pass, hint: nil)
+        }
+        return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Lossless is on.")
+    }
 
+    private static func offFlagItem(
+        id: String,
+        title: String,
+        flag: Bool?,
+        warnHint: String,
+        unverifiedHint: String
+    ) -> Item {
+        if let flag {
+            return flag
+                ? Item(id: id, group: .music, title: title, detail: "On", status: .warn, hint: warnHint)
+                : Item(id: id, group: .music, title: title, detail: "Off", status: .pass, hint: nil)
+        }
+        return Item(id: id, group: .music, title: title, detail: "Unknown", status: .unverified, hint: unverifiedHint)
+    }
+
+    private static func musicPlaybackItems(from snapshot: MusicPlaybackSnapshot?) -> [Item] {
         let atmosItem = switch snapshot?.atmos {
         case .off:
             Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Off", status: .pass, hint: nil)
@@ -364,39 +386,6 @@ enum BitPerfectChecklist {
         case nil:
             Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Dolby Atmos is Off.")
         }
-        items.append(atmosItem)
-
-        func offFlagItem(id: String, title: String, flag: Bool?, warnHint: String, unverifiedHint: String) -> Item {
-            if let flag {
-                return flag
-                    ? Item(id: id, group: .music, title: title, detail: "On", status: .warn, hint: warnHint)
-                    : Item(id: id, group: .music, title: title, detail: "Off", status: .pass, hint: nil)
-            }
-            return Item(id: id, group: .music, title: title, detail: "Unknown", status: .unverified, hint: unverifiedHint)
-        }
-
-        items.append(offFlagItem(
-            id: "soundCheck",
-            title: "Sound Check",
-            flag: snapshot?.soundCheck,
-            warnHint: "Turn off Sound Check in Music → Settings → Playback.",
-            unverifiedHint: "Open Music → Settings → Playback to confirm Sound Check is Off."
-        ))
-        items.append(offFlagItem(
-            id: "soundEnhancer",
-            title: "Sound Enhancer",
-            flag: snapshot?.soundEnhancer,
-            warnHint: "Turn off Sound Enhancer in Music → Settings → Playback.",
-            unverifiedHint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off."
-        ))
-        items.append(offFlagItem(
-            id: "transitions",
-            title: "Song Transitions",
-            flag: snapshot?.transitions,
-            warnHint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.",
-            unverifiedHint: "Open Music → Settings → Playback to confirm Song Transitions are Off."
-        ))
-
         let eqItem = switch snapshot?.eqEnabled {
         case false:
             Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Off", status: .pass, hint: nil)
@@ -405,8 +394,6 @@ enum BitPerfectChecklist {
         case nil:
             Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm EQ is off in Music → Window → Equalizer.")
         }
-        items.append(eqItem)
-
         let volumeItem = switch snapshot?.soundVolume {
         case 100:
             Item(id: "volume", group: .music, title: "Apple Music volume", detail: "100%", status: .pass, hint: nil)
@@ -415,27 +402,56 @@ enum BitPerfectChecklist {
         case nil:
             Item(id: "volume", group: .music, title: "Apple Music volume", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm Apple Music's slider is at 100%.")
         }
-        items.append(volumeItem)
+        return [
+            losslessItem(from: snapshot),
+            atmosItem,
+            offFlagItem(
+                id: "soundCheck",
+                title: "Sound Check",
+                flag: snapshot?.soundCheck,
+                warnHint: "Turn off Sound Check in Music → Settings → Playback.",
+                unverifiedHint: "Open Music → Settings → Playback to confirm Sound Check is Off."
+            ),
+            offFlagItem(
+                id: "soundEnhancer",
+                title: "Sound Enhancer",
+                flag: snapshot?.soundEnhancer,
+                warnHint: "Turn off Sound Enhancer in Music → Settings → Playback.",
+                unverifiedHint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off."
+            ),
+            offFlagItem(
+                id: "transitions",
+                title: "Song Transitions",
+                flag: snapshot?.transitions,
+                warnHint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.",
+                unverifiedHint: "Open Music → Settings → Playback to confirm Song Transitions are Off."
+            ),
+            eqItem,
+            volumeItem,
+        ]
+    }
 
+    private static func routeItems(
+        loopbackName: String,
+        outputName: String,
+        outputMatchesLoopback: Bool
+    ) -> [Item] {
         let hasLoopback = !loopbackName.isEmpty && loopbackName != "—"
-        items.append(
-            hasLoopback
-                ? Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopbackName, status: .pass, hint: nil)
-                : Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
-        )
-
+        let loopbackItem = hasLoopback
+            ? Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopbackName, status: .pass, hint: nil)
+            : Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
         let hasOutput = !outputName.isEmpty && outputName != "—"
-        let outputItem: Item = {
-            if outputMatchesLoopback {
-                return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "Same as loopback", status: .warn, hint: "Pick your USB DAC or DLNA renderer instead of the loopback device.")
-            }
-            if hasOutput {
-                return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: outputName, status: .pass, hint: nil)
-            }
-            return Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "None", status: .warn, hint: "Select your USB DAC or DLNA renderer.")
-        }()
-        items.append(outputItem)
+        let outputItem = if outputMatchesLoopback {
+            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "Same as loopback", status: .warn, hint: "Pick your USB DAC or DLNA renderer instead of the loopback device.")
+        } else if hasOutput {
+            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: outputName, status: .pass, hint: nil)
+        } else {
+            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "None", status: .warn, hint: "Select your USB DAC or DLNA renderer.")
+        }
+        return [loopbackItem, outputItem]
+    }
 
+    private static func summarize(items: [Item]) -> Summary {
         let warnCount = items.filter { $0.status == .warn }.count
         let unverifiedCount = items.filter { $0.status == .unverified }.count
         if warnCount > 0 {

@@ -514,11 +514,7 @@ int32_t nativeSample(int i, int bps) {
     return (int32_t)v;
 }
 
-uint32_t bitsOf(float x) {
-    uint32_t u = 0;
-    std::memcpy(&u, &x, 4);
-    return u;
-}
+using quantap::native_test::bitsOf;
 
 void checkRepack(int channels, int inBps, int outBps, int outBits, int frames, int stridePad, int isFloat, int wantPeaks) {
     const int ch = std::max(channels, 1);

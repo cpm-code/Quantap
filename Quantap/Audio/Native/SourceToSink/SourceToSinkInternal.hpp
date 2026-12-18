@@ -223,7 +223,7 @@ struct Slot {
     std::atomic<int32_t> pubPlaying{0};
     std::atomic<int32_t> huntWaitAudio{0};
     int32_t huntSweeps = 0;
-    uint32_t musicControlsSeq = 0;
+    std::atomic<uint32_t> musicControlsSeq{0};
     void* spectrumArmedPath = nullptr;
     uint32_t* spectrumArmedWord = nullptr;
     int32_t spectrumLogged = 0;
@@ -264,6 +264,7 @@ inline int slotKeepsOpeningFill(const Slot* slot) {
 }
 
 void slotTrimKeptFillDSPLead(Slot* slot);
+void halTeardownDACOutput(Slot* slot, bool detachTimingHealth);
 
 inline void slotArmOpeningFillAt(Slot* slot, double hz) {
     if (slot == nullptr || hz < quantap_pcm_min_rate()) {

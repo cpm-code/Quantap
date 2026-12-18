@@ -56,6 +56,9 @@ void testCadenceAllowsBandAndLost() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_pack_cadence_allows(176400.0, 176400.0, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_pack_cadence_allows(0.0, 176400.0, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_pack_cadence_allows(176400.0, 176400.0, 0), 1);
+    const double nanHz = std::numeric_limits<double>::quiet_NaN();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_pack_cadence_allows(0.0, nanHz, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_pack_cadence_allows(nanHz, nanHz, 0), 0);
 }
 
 void testGaplessKeepIgnoresLost() {

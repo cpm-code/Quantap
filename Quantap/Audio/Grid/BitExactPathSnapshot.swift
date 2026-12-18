@@ -157,6 +157,28 @@ struct BitExactPathSnapshot: Equatable, Sendable {
         out.verdictWarning = verdict.warning
 
         var hops: [BitExactDiagnosticHop] = []
+        let sourceIdleTapWidth = appendSourceAndConvertHops(&hops)
+        appendTapAndHandoffHops(&hops, sourceIdleTapWidth: sourceIdleTapWidth)
+        appendDSPAndOutputHops(&hops)
+        hops.append(BitExactDiagnosticHop(
+            id: "verdict",
+            caption: "Quantap",
+            width: verdict.width,
+            detail: verdict.detail,
+            warning: verdict.warning
+        ))
+
+        out.hops = hops
+        out.hasWarning = musicPlaying || hops.contains(where: \.warning)
+        out.text = hops.map { hop in
+            let capPad = hop.caption.padding(toLength: 10, withPad: " ", startingAt: 0)
+            let widthPad = hop.width.padding(toLength: 12, withPad: " ", startingAt: 0)
+            return "\(capPad) \(widthPad) \(hop.detail)"
+        }.joined(separator: "\n")
+        return out
+    }
+
+    private func appendSourceAndConvertHops(_ hops: inout [BitExactDiagnosticHop]) -> String {
         let sourceIdleTapWidth: String
         if let depth = source.syntheticDepth, let stereo = source.syntheticStereo {
             let w = HopWidth.native(Int(depth.rawValue)).label
@@ -191,7 +213,6 @@ struct BitExactPathSnapshot: Equatable, Sendable {
                 warning: false
             ))
         }
-
         hops.append(BitExactDiagnosticHop(
             id: "convert",
             caption: "Convert",
@@ -199,31 +220,22 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             detail: "CoreAudio integer→float Source In · Music IOProc skipped",
             warning: false
         ))
+        return sourceIdleTapWidth
+    }
 
+    private func appendTapAndHandoffHops(_ hops: inout [BitExactDiagnosticHop], sourceIdleTapWidth: String) {
         let gridVoteTitle = CaptureChrome.GridVoteHop.hopTitle
-        if active {
-            hops.append(BitExactDiagnosticHop(
-                id: "tap-out",
-                caption: gridVoteTitle,
-                width: tapOutWidth.label,
-                detail: "\(tapQuality) · grid vote",
-                warning: false
-            ))
-        } else {
-            hops.append(BitExactDiagnosticHop(
-                id: "tap-out",
-                caption: gridVoteTitle,
-                width: sourceIdleTapWidth,
-                detail: "will vote the test pattern · Source card is still Music until Play",
-                warning: false
-            ))
-        }
-
-        let handoffIs16in24 = handoffWidth == .int16in24
-        let leaked = active && always24 && handoffIs16in24
+        hops.append(BitExactDiagnosticHop(
+            id: "tap-out",
+            caption: gridVoteTitle,
+            width: active ? tapOutWidth.label : sourceIdleTapWidth,
+            detail: active ? "\(tapQuality) · grid vote" : "will vote the test pattern · Source card is still Music until Play",
+            warning: false
+        ))
+        let leaked = active && always24 && handoffWidth == .int16in24
         let handoffDetail = if always24Parked {
             "Always-24 parked for this test · Source words native"
-        } else if !active && always24 {
+        } else if !active, always24 {
             "Play will park Always-24 (16-in-int24 fails 16-bit ADI-2)"
         } else if leaked {
             "Always-24 · 16 sitting in int24 · 16-bit ADI-2 Bit Test will fail"
@@ -239,25 +251,16 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             detail: handoffDetail,
             warning: leaked
         ))
+    }
 
-        if dspOn {
-            hops.append(BitExactDiagnosticHop(
-                id: "dsp",
-                caption: "DSP",
-                width: HopWidth.float64.label,
-                detail: "on — not bit-perfect Source (FIR / PEQ / dither)",
-                warning: true
-            ))
-        } else {
-            hops.append(BitExactDiagnosticHop(
-                id: "dsp",
-                caption: "DSP",
-                width: "—",
-                detail: "off · Source words, no FIR / PEQ / dither",
-                warning: false
-            ))
-        }
-
+    private func appendDSPAndOutputHops(_ hops: inout [BitExactDiagnosticHop]) {
+        hops.append(BitExactDiagnosticHop(
+            id: "dsp",
+            caption: "DSP",
+            width: dspOn ? HopWidth.float64.label : "—",
+            detail: dspOn ? "on — not bit-perfect Source (FIR / PEQ / dither)" : "off · Source words, no FIR / PEQ / dither",
+            warning: dspOn
+        ))
         let packedWidthText = "\(packedWidth.label) \(packedRateLabel)"
         hops.append(BitExactDiagnosticHop(
             id: "packed",
@@ -266,7 +269,6 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             detail: "ring fanout to DAC / HTTP",
             warning: false
         ))
-
         if showsHTTP {
             hops.append(BitExactDiagnosticHop(
                 id: "http",
@@ -276,7 +278,6 @@ struct BitExactPathSnapshot: Equatable, Sendable {
                 warning: false
             ))
         }
-
         if showsDAC {
             hops.append(BitExactDiagnosticHop(
                 id: "dac-packed",
@@ -292,20 +293,8 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             } else {
                 ("float32 client · ADI-2 Bit Test will not pass", true)
             }
-            hops.append(BitExactDiagnosticHop(
-                id: "auhal",
-                caption: "AUHAL",
-                width: auhalWidth.label,
-                detail: auhalDetail,
-                warning: auhalWarn
-            ))
-            hops.append(BitExactDiagnosticHop(
-                id: "device",
-                caption: "Device",
-                width: deviceWidth.label,
-                detail: deviceDetailText(),
-                warning: false
-            ))
+            hops.append(BitExactDiagnosticHop(id: "auhal", caption: "AUHAL", width: auhalWidth.label, detail: auhalDetail, warning: auhalWarn))
+            hops.append(BitExactDiagnosticHop(id: "device", caption: "Device", width: deviceWidth.label, detail: deviceDetailText(), warning: false))
         } else {
             hops.append(BitExactDiagnosticHop(
                 id: "dac",
@@ -315,23 +304,6 @@ struct BitExactPathSnapshot: Equatable, Sendable {
                 warning: false
             ))
         }
-
-        hops.append(BitExactDiagnosticHop(
-            id: "verdict",
-            caption: "Quantap",
-            width: verdict.width,
-            detail: verdict.detail,
-            warning: verdict.warning
-        ))
-
-        out.hops = hops
-        out.hasWarning = musicPlaying || hops.contains(where: \.warning)
-        out.text = hops.map { hop in
-            let capPad = hop.caption.padding(toLength: 10, withPad: " ", startingAt: 0)
-            let widthPad = hop.width.padding(toLength: 12, withPad: " ", startingAt: 0)
-            return "\(capPad) \(widthPad) \(hop.detail)"
-        }.joined(separator: "\n")
-        return out
     }
 
     func diagnosticHeader() -> String {

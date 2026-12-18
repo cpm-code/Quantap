@@ -87,10 +87,19 @@ final class InfoHoverPanel: NSPanel {
 
     func place(from view: NSView) {
         guard let window = view.window else { return }
+        level = NSWindow.Level(rawValue: max(NSWindow.Level.floating.rawValue, window.level.rawValue + 1))
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            chrome.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        }
         let viewRect = window.convertToScreen(view.convert(view.bounds, to: nil))
         let size = frame.size
         let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? viewRect
-        var origin = NSPoint(x: viewRect.minX, y: viewRect.minY - size.height - 6)
+        let anchorX: CGFloat = if viewRect.width > size.width {
+            min(max(NSEvent.mouseLocation.x - size.width * 0.25, viewRect.minX), viewRect.maxX - size.width)
+        } else {
+            viewRect.minX
+        }
+        var origin = NSPoint(x: anchorX, y: viewRect.minY - size.height - 6)
         if origin.y < screen.minY {
             origin.y = viewRect.maxY + 6
         }

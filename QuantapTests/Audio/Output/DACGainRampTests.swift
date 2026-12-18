@@ -5,7 +5,7 @@ import Testing
 struct DACGainRampTests {
     @Test func floatFillClampsNonFiniteEndsBeforeTheGainLine() {
         let word: Int16 = 16_384
-        let packed = packI16([word, word])
+        let packed = AudioTestHelpers.packI16([word, word])
         withInterleavedFloatABL(frames: 1, channels: 2) { abl, out in
             let silent = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(
@@ -26,7 +26,7 @@ struct DACGainRampTests {
             }
             #expect(out[0].bitPattern == 0, "a negative end clamps to silence")
         }
-        let rampPacked = packI16([Int16](repeating: word, count: 8))
+        let rampPacked = AudioTestHelpers.packI16([Int16](repeating: word, count: 8))
         withInterleavedFloatABL(frames: 4, channels: 2) { abl, out in
             _ = rampPacked.withUnsafeBufferPointer { src in
                 probeFillFloat(
@@ -52,10 +52,10 @@ struct DACGainRampTests {
     @Test func rampedIntegerFillWalksTheLineAndKeepsPreGainPeaks() {
         let frames = 64
         let word: Int32 = 0x40_0000 // 0.5 FS int24
-        let packed = packI24([Int32](repeating: word, count: frames * 2))
+        let packed = AudioTestHelpers.packI24([Int32](repeating: word, count: frames * 2))
         let layout = DACIntegerLayout(planar: false, containerBytes: 3, bits: 24, alignedHigh: false, channels: 2)
         var dither = HPTPDFDither()
-        withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fill(
                     abl: abl,
@@ -88,10 +88,10 @@ struct DACGainRampTests {
 
     @Test func rampedFillOnA16BitPipeIntoInt32UsesTheDeviceGrid() {
         let frames = 32
-        let packed = packI16([Int16](repeating: 16_384, count: frames * 2))
+        let packed = AudioTestHelpers.packI16([Int16](repeating: 16_384, count: frames * 2))
         let layout = DACIntegerLayout(planar: true, containerBytes: 4, bits: 32, payloadBits: 32, alignedHigh: false, channels: 2)
         var dither = HPTPDFDither()
-        withPlanarABL(frames: frames, containerBytes: 4) { abl, left, right in
+        AudioTestHelpers.withPlanarABL(frames: frames, containerBytes: 4) { abl, left, right in
             _ = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fill(
                     abl: abl,
@@ -107,8 +107,8 @@ struct DACGainRampTests {
             }
             for i in 0..<frames {
                 let want = 16_384.0 * 65_536 * quantap_dac_gain_at(0.5, 0.25, Int32(frames), Int32(i))
-                #expect(abs(Double(readI32LE(left.advanced(by: i * 4))) - want) <= 1.5, "L \(i)")
-                #expect(abs(Double(readI32LE(right.advanced(by: i * 4))) - want) <= 1.5, "R \(i)")
+                #expect(abs(Double(AudioTestHelpers.readI32LE(left.advanced(by: i * 4))) - want) <= 1.5, "L \(i)")
+                #expect(abs(Double(AudioTestHelpers.readI32LE(right.advanced(by: i * 4))) - want) <= 1.5, "R \(i)")
             }
         }
     }
@@ -116,19 +116,19 @@ struct DACGainRampTests {
     @Test func flatRampIsTheSameBytesAsTheGainOnlyOverload() {
         let frames = 24
         let samples = (0..<(frames * 2)).map { Int32(($0 * 104_729) % 0x7F_FFFF) - 0x3F_FFFF }
-        let packed = packI24(samples)
+        let packed = AudioTestHelpers.packI24(samples)
         let layout = DACIntegerLayout(planar: false, containerBytes: 4, bits: 24, alignedHigh: true, channels: 2)
         var a = [UInt8]()
         var b = [UInt8]()
         var ditherA = HPTPDFDither(seed: 77)
         var ditherB = HPTPDFDither(seed: 77)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fill(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, layout: layout, gain: 0.7, dither: &ditherA)
             }
             a = Array(UnsafeBufferPointer(start: dest, count: frames * 8))
         }
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fill(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, layout: layout, gain: 0.7, gainEnd: 0.7, dither: &ditherB)
             }
@@ -140,10 +140,10 @@ struct DACGainRampTests {
 
     @Test func bothEndsZeroIsSilenceWithPipePeaksAndOneEndAboveZeroIsNot() {
         let frames = 8
-        let packed = packI24([Int32](repeating: 0x20_0000, count: frames * 2))
+        let packed = AudioTestHelpers.packI24([Int32](repeating: 0x20_0000, count: frames * 2))
         let layout = DACIntegerLayout(planar: false, containerBytes: 3, bits: 24, alignedHigh: false, channels: 2)
         var dither = HPTPDFDither()
-        withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fill(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, layout: layout, gain: 0, gainEnd: 0, dither: &dither)
             }
@@ -151,7 +151,7 @@ struct DACGainRampTests {
             #expect(abs((peaks.peakL) - 0.25) <= 1e-6)
             #expect(dither == HPTPDFDither(), "silence draws no dither")
         }
-        withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
             _ = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fill(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, layout: layout, gain: 0, gainEnd: 1, dither: &dither)
             }
@@ -163,13 +163,13 @@ struct DACGainRampTests {
     @Test func consecutiveSlicesJoinWithoutAStep() {
         let frames = 16
         let word: Int32 = 0x7F_0000
-        let packed = packI24([Int32](repeating: word, count: frames * 2))
+        let packed = AudioTestHelpers.packI24([Int32](repeating: word, count: frames * 2))
         let layout = DACIntegerLayout(planar: false, containerBytes: 3, bits: 24, alignedHigh: false, channels: 2)
         var dither = HPTPDFDither()
         var out = [Int32]()
         // A 1 → 0 fade split over two slices: 1 → 0.5, then 0.5 → 0.
         for (from, to) in [(Float(1), Float(0.5)), (Float(0.5), Float(0))] {
-            withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
+            AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
                 _ = packed.withUnsafeBufferPointer { src in
                     DACIntegerFill.fill(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: frames, pipeBytesPerSample: 3, layout: layout, gain: from, gainEnd: to, dither: &dither)
                 }
@@ -187,12 +187,12 @@ struct DACGainRampTests {
     @Test func floatJustUnderOneStaysTheIntegerPlace() {
         let frames = 4
         let word: Int16 = 16_000
-        let packed = packI16([Int16](repeating: word, count: frames * 2))
+        let packed = AudioTestHelpers.packI16([Int16](repeating: word, count: frames * 2))
         let layout = DACIntegerLayout(planar: false, containerBytes: 2, bits: 16, alignedHigh: false, channels: 2)
         func rendered(gain: Float, gainEnd: Float) -> [UInt8] {
             var bytes = [UInt8]()
             var dither = HPTPDFDither()
-            withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
+            AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
                 _ = packed.withUnsafeBufferPointer { src in
                     DACIntegerFill.fill(
                         abl: abl,
@@ -219,15 +219,15 @@ struct DACGainRampTests {
     }
 
     @Test func floatFillIsOneRoundingOfTheExactProduct() {
-        #expect(leftFloat(packI16([16_384, 0]), bps: 0, gain: 1) == 0.5, "clamped to 16-bit")
-        #expect(leftFloat(packI16([16_384, 0]), bps: 2, gain: 1) == 0.5)
-        #expect(leftFloat(packI32([1_073_741_824, 0]), bps: 4, gain: 1) == 0.5)
-        #expect(leftFloat(packI32([1_073_741_824, 0]), bps: 9, gain: 1) == 0.5, "clamped to 32-bit")
+        #expect(leftFloat(AudioTestHelpers.packI16([16_384, 0]), bps: 0, gain: 1) == 0.5, "clamped to 16-bit")
+        #expect(leftFloat(AudioTestHelpers.packI16([16_384, 0]), bps: 2, gain: 1) == 0.5)
+        #expect(leftFloat(AudioTestHelpers.packI32([1_073_741_824, 0]), bps: 4, gain: 1) == 0.5)
+        #expect(leftFloat(AudioTestHelpers.packI32([1_073_741_824, 0]), bps: 9, gain: 1) == 0.5, "clamped to 32-bit")
 
         let gF: Float = 0.70710677
         let g = Double(gF)
         for w: Int32 in [1, -1, 0x12_3456, 0x7F_FFFF, -0x80_0000, 5_000_001] {
-            let packed = packI24([w, 0])
+            let packed = AudioTestHelpers.packI24([w, 0])
             #expect(leftFloat(packed, bps: 3, gain: gF) == Float(Double(w) * g / 8_388_608), "\(w)")
             #expect(leftFloat(packed, bps: 3, gain: 1) == Float(Double(w) / 8_388_608), "unity unpack is exact")
         }
@@ -239,7 +239,7 @@ struct DACGainRampTests {
             words.append(w)
             words.append(0)
         }
-        let packed = packI32(words)
+        let packed = AudioTestHelpers.packI32(words)
         var differs = 0
         withInterleavedFloatABL(frames: 10_000, channels: 2) { abl, out in
             _ = packed.withUnsafeBufferPointer { src in
@@ -278,7 +278,7 @@ struct DACGainRampTests {
         let frames = 8
         let got = 6
         let words: [Int32] = [0x40_0000, -0x40_0000, 0x10_0000, -0x20_0000, 0x7F_FFFF, -0x80_0000, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-        let packed = packI24(words)
+        let packed = AudioTestHelpers.packI24(words)
         withPlanarFloatABL(frames: frames) { abl, left, right in
             let peaks = packed.withUnsafeBufferPointer { src in
                 probeFillFloat(abl: abl, packed: src.baseAddress!, frames: frames, gotFrames: got, pipeBytesPerSample: 3, channels: 2, gain: 1, gainEnd: 0.5)
@@ -299,7 +299,7 @@ struct DACGainRampTests {
 
     @Test func floatPlanarFillSilencesBuffersPastTheStereoPair() {
         let frames = 2
-        let packed = packI16([Int16](repeating: 100, count: frames * 2))
+        let packed = AudioTestHelpers.packI16([Int16](repeating: 100, count: frames * 2))
         let planes = (0..<3).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: frames) }
         defer { planes.forEach { $0.deallocate() } }
         planes.forEach { $0.initialize(repeating: Float(bitPattern: 0xFFFF_FFFF), count: frames) }

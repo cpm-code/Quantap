@@ -244,6 +244,9 @@ void testAutoLFromDACMax() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(16, kPCMRate96000, kPCMIntRate768000, 1), 8);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(4, kPCMRate96000, kPCMIntRate768000, 1), 4);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(16, kPCMRate96000, 0, 1), 16);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(1, kPCMRate44100, kPCMIntRate768000, 1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(1, kPCMRate96000, kPCMIntRate768000, 1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_resolve_multiplier(1, kPCMRate44100, 0, 1), 1);
 }
 
 void testAppliedLFollowsHuntPark() {

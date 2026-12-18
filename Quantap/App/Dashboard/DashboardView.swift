@@ -98,14 +98,27 @@ private final class FlippedClipView: NSClipView {
 private struct DashboardPanelStack: View {
     var session: StreamSession
     var chrome: DashboardChromeState
+    @State private var dropTarget: DashboardPanelID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(chrome.panelOrder, id: \.self) { id in
                 panel(id)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: QuantapChrome.Radius.panel, style: .continuous)
+                            .stroke(Color.accentColor, lineWidth: dropTarget == id ? 2 : 0)
+                            .allowsHitTesting(false)
+                    )
                     .dropDestination(for: String.self) { items, _ in
+                        dropTarget = nil
                         chrome.drop(sourceRaw: items.first, onto: id)
                         return true
+                    } isTargeted: { targeted in
+                        if targeted {
+                            dropTarget = id
+                        } else if dropTarget == id {
+                            dropTarget = nil
+                        }
                     }
             }
         }
@@ -162,7 +175,7 @@ struct DashboardHeader: View {
                         .labelStyle(.iconOnly)
                 }
                 .controlSize(DashboardChrome.headerControlSize)
-                .infoHover("Refresh speakers, DACs, and loopback devices.", title: "Refresh devices")
+                .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
                 .accessibilityLabel("Refresh audio devices")
             }
         }
@@ -274,9 +287,9 @@ private struct SetupHeaderButton: View {
     private func setupButtonHover(firstRunBadge: Bool) -> String {
         if firstRunBadge {
             return FirstRunChecklist.summaryLine(session.firstRunFacts)
-                ?? "Open Setup — First Listen still open."
+                ?? "Open Setup (⌘,) — First Listen still open."
         }
-        return "Open Setup — settings overview and live values."
+        return "Open Setup (⌘,) — settings overview and live values."
     }
 }
 
@@ -299,7 +312,6 @@ private struct ListenHeaderButton: View {
                 Image(systemName: session.isStreaming ? DashboardSymbol.stop : DashboardSymbol.start)
             }
         }
-        .keyboardShortcut(.return)
         .buttonStyle(.borderedProminent)
         .controlSize(DashboardChrome.headerControlSize)
         .tint(session.isStreaming ? .red : .accentColor)
@@ -309,10 +321,10 @@ private struct ListenHeaderButton: View {
         .infoHover(
             session.isStreaming
                 ? (LiveChainBoringChecklist.listenHover(session.liveChainBoringFacts, streaming: true)
-                    ?? "Stop ingest. Music monitoring stays up.")
+                    ?? "Stop Listen (⌘↩). Music monitoring stays up.")
                 : FirstRunChecklist.listenHover(session.firstRunFacts, streaming: false)
                 ?? (session.output.canStartTap
-                    ? "Start ingest to the armed output."
+                    ? "Start Listen to the armed output (⌘↩)."
                     : "Waiting for a Local DAC or renderer."),
             title: ListenButtonTitle.title(streaming: session.isStreaming)
         )

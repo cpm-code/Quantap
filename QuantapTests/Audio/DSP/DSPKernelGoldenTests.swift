@@ -23,7 +23,7 @@ struct DSPKernelGoldenTests {
         #expect(DSPUserConfig.maxCount == 40)
         #expect(DSPUserConfig.sanitizeName("  Night  ") == "Night")
         #expect(DSPUserConfig.sanitizeName("") == "")
-        #expect(DSPUserConfig.factory.count == 6)
+        #expect(DSPUserConfig.factory.count == 7)
     }
 
     @Test func factoryMatchesNamedBuildersForEveryPhase() {

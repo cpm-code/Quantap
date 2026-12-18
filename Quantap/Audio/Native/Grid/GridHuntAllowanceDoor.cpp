@@ -27,7 +27,7 @@ void quantap_grid_hunt_arm_post_lock_restart_grace(QuantapGridHunt* hunt, double
         hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
         return;
     }
-    const long long frames = static_cast<long long>(quantap_grid_hunt_allowance_scrub_frames(hz)) * 6;
+    const long long frames = static_cast<long long>(quantap_grid_hunt_allowance_scrub_frames(hz)) * 12;
     const int capped = frames > INT_MAX ? INT_MAX : static_cast<int>(frames);
     hunt->postLockRestartGraceFrames.store(capped > 0 ? capped : 0, std::memory_order_relaxed);
 }
@@ -170,6 +170,15 @@ static int callbackCredit(int frames) {
     return frames;
 }
 
+static int consumePostLockRestartGrace(QuantapGridHunt* hunt, int rawFrames) {
+    const int grace = hunt->postLockRestartGraceFrames.load(std::memory_order_relaxed);
+    if (grace <= 0) return 0;
+    const int used = callbackCredit(rawFrames);
+    const int remain = grace > used ? grace - used : 0;
+    hunt->postLockRestartGraceFrames.store(remain, std::memory_order_relaxed);
+    return 1;
+}
+
 int quantap_grid_ioproc_locked_off(
     QuantapGridHunt* hunt, const QuantapGridHuntSensors& sensors,
     int lockedHere, int sawIoproc, int snappedFrames, int depthFrames) {
@@ -204,6 +213,7 @@ int quantap_grid_ioproc_locked_off(
     hunt->lastSourceOffIoprocSeq = sourceOff ? io : 0;
     if (!sourceOff) {
         quantap_grid_hunt_prove_locked_off_recover_clean(hunt, hunt->candidateHz);
+        (void)consumePostLockRestartGrace(hunt, frames);
         return 0;
     }
     // Same-rate soft Off (incl. 24-bit scrub splice) stays on allowance path; dense hard or pack mismatch leaves.
@@ -225,11 +235,7 @@ int quantap_grid_ioproc_locked_off(
         hunt->sourceOffRunFrames = 0;
         hunt->ioHold00 = 0;
         const int raw = sensors.ioprocFrames > 0 ? sensors.ioprocFrames : snappedFrames;
-        const int grace = hunt->postLockRestartGraceFrames.load(std::memory_order_relaxed);
-        if (grace > 0) {
-            const int used = callbackCredit(raw);
-            const int remain = grace > used ? grace - used : 0;
-            hunt->postLockRestartGraceFrames.store(remain, std::memory_order_relaxed);
+        if (consumePostLockRestartGrace(hunt, raw) != 0) {
             hunt->sourceDwellFrames = 0;
             return 0;
         }
@@ -310,6 +316,74 @@ static const char* actionName(int action) {
     }
 }
 
+namespace {
+
+void logDecisionStep(const QuantapGridHuntDecision& d, const char* why) {
+    const double playerPos = quantap_music_player_position();
+    if (std::isfinite(playerPos) && playerPos >= 0.0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                                "grid-hunt step reject=%d Hz why=%s cad=%d parkTo=%dms alive=%d/%d pos=%.3f",
+                                quantap_round_hz(d.candidateHz), why, quantap_round_hz(d.cadenceHz),
+                                d.parkToMs, d.aliveWindows, d.stepWindowBudget, playerPos);
+    } else {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                                "grid-hunt step reject=%d Hz why=%s cad=%d parkTo=%dms alive=%d/%d pos=-",
+                                quantap_round_hz(d.candidateHz), why, quantap_round_hz(d.cadenceHz),
+                                d.parkToMs, d.aliveWindows, d.stepWindowBudget);
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                            "grid-hunt park-to %d Hz outcome=step why=%s elapsed=%dms alive=%d/%d armSeq=%llu",
+                            quantap_round_hz(d.candidateHz),
+                            why,
+                            d.parkToMs,
+                            d.aliveWindows,
+                            d.stepWindowBudget,
+                            (unsigned long long)d.armCadenceSeq);
+    if (d.shouldReject) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentHunt,
+            "grid-hunt reject %d Hz why=%s cad=%d peak=%.4g mean=%.4f messy=%.2f hard=%d bad=%d/%d lost=%d silent=%d mod=%d absorb=%d parkTo=%dms",
+            quantap_round_hz(d.candidateHz),
+            why,
+            quantap_round_hz(d.cadenceHz),
+            (double)d.tapPeak,
+            (double)d.meanBest,
+            (double)d.messyRate,
+            d.hardResidual,
+            d.ioprocBadCount,
+            d.ioprocFrames,
+            d.lost,
+            d.silent,
+            d.modified24,
+            d.absorb,
+            d.parkToMs);
+    }
+}
+
+void logDecisionSkipPlay(const QuantapGridHuntDecision& d, const char* why) {
+    if (quantap_grid_hunt_rate_mask_bit(d.candidateHz) < 0) {
+        return;
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                            "grid-hunt skip-play %d Hz reason=%s cad=%d lost=%d silent=%d peak=%.4g c16=%d c24=%d mod=%d absorb=%d pack=%d tapNative=%d parkTo=%dms",
+                            quantap_round_hz(d.candidateHz),
+                            why,
+                            quantap_round_hz(d.cadenceHz),
+                            d.lost,
+                            d.silent,
+                            (double)d.tapPeak,
+                            d.confirm16,
+                            d.confirm24,
+                            d.modified24,
+                            d.absorb,
+                            quantap_round_hz(d.packHz),
+                            quantap_round_hz(d.tapHz),
+                            d.parkToMs);
+}
+
+} // namespace
+
 void logDecision(
     QuantapGridHunt* h,
     const QuantapGridHuntDecision& d,
@@ -371,66 +445,10 @@ void logDecision(
                                 d.stepWindowBudget,
                                 (unsigned long long)d.armCadenceSeq);
     } else if (d.action == quantapGridHuntActionStep) {
-        const double playerPos = quantap_music_player_position();
-        if (std::isfinite(playerPos) && playerPos >= 0.0) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                    "grid-hunt step reject=%d Hz why=%s cad=%d parkTo=%dms alive=%d/%d pos=%.3f",
-                                    quantap_round_hz(d.candidateHz), why, quantap_round_hz(d.cadenceHz),
-                                    d.parkToMs, d.aliveWindows, d.stepWindowBudget, playerPos);
-        } else {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                    "grid-hunt step reject=%d Hz why=%s cad=%d parkTo=%dms alive=%d/%d pos=-",
-                                    quantap_round_hz(d.candidateHz), why, quantap_round_hz(d.cadenceHz),
-                                    d.parkToMs, d.aliveWindows, d.stepWindowBudget);
-        }
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                "grid-hunt park-to %d Hz outcome=step why=%s elapsed=%dms alive=%d/%d armSeq=%llu",
-                                quantap_round_hz(d.candidateHz),
-                                why,
-                                d.parkToMs,
-                                d.aliveWindows,
-                                d.stepWindowBudget,
-                                (unsigned long long)d.armCadenceSeq);
-        if (d.shouldReject) {
-            quantap_rt_log_notef_at(
-                quantapLogAmountGeneral,
-                quantapLogComponentHunt,
-                "grid-hunt reject %d Hz why=%s cad=%d peak=%.4g mean=%.4f messy=%.2f hard=%d bad=%d/%d lost=%d silent=%d mod=%d absorb=%d parkTo=%dms",
-                quantap_round_hz(d.candidateHz),
-                why,
-                quantap_round_hz(d.cadenceHz),
-                (double)d.tapPeak,
-                (double)d.meanBest,
-                (double)d.messyRate,
-                d.hardResidual,
-                d.ioprocBadCount,
-                d.ioprocFrames,
-                d.lost,
-                d.silent,
-                d.modified24,
-                d.absorb,
-                d.parkToMs);
-        }
+        logDecisionStep(d, why);
     } else if (
-        !d.mayPlay && (d.state == quantapGridHuntStateHunting || d.state == quantapGridHuntStateHeld) && d.action != quantapGridHuntActionNone) {
-        // skip-play while hunting a walk candidate
-        int bit = quantap_grid_hunt_rate_mask_bit(d.candidateHz);
-        if (bit >= 0) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
-                                    "grid-hunt skip-play %d Hz reason=%s cad=%d lost=%d silent=%d peak=%.4g c16=%d c24=%d mod=%d absorb=%d pack=%d tapNative=%d parkTo=%dms",
-                                    quantap_round_hz(d.candidateHz),
-                                    why,
-                                    quantap_round_hz(d.cadenceHz),
-                                    d.lost,
-                                    d.silent,
-                                    (double)d.tapPeak,
-                                    d.confirm16,
-                                    d.confirm24,
-                                    d.modified24,
-                                    d.absorb,
-                                    quantap_round_hz(d.packHz),
-                                    quantap_round_hz(d.tapHz),
-                                    d.parkToMs);
-        }
+        !d.mayPlay && (d.state == quantapGridHuntStateHunting || d.state == quantapGridHuntStateHeld) &&
+        d.action != quantapGridHuntActionNone) {
+        logDecisionSkipPlay(d, why);
     }
 }

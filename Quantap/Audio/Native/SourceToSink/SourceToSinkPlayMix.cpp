@@ -431,6 +431,62 @@ int quantap_sourcesink_play_log_may_emit(int poll) {
 namespace quantap {
 namespace sourcesink {
 
+namespace {
+
+void halDrainHuntPlayPrepare(Slot* slot) {
+    if (quantap_sourcesink_hunt_may_configure_dsp(
+            slot->job == Job::kStart ? 1 : 0,
+            (slot->settings.dspOn != 0 && halDSPNeedsConfigure(slot) != 0) ? 1 : 0) != 0) {
+        halConfigureDSP(slot);
+        return;
+    }
+    if (slot->playing != 0 && slot->job != Job::kStart && slot->hal.unit != nullptr) {
+        const double egress = halEgressRate(slot);
+        const double current = slot->hal.physicalHz >= quantap_pcm_min_rate()
+                                   ? slot->hal.physicalHz
+                                   : slot->hal.clientHz;
+        halPrepare(slot);
+        if (quantap_sourcesink_live_rate_handoff_should_set_nominal(current, egress) != 0 ||
+            slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+            halBeginLiveRateHandoff(slot);
+        }
+        return;
+    }
+    halPrepare(slot);
+}
+
+void halDrainHuntPlayDeadline(
+    Slot* slot,
+    const QuantapGridHuntPlayApplyResult& play,
+    int* outAccepting,
+    const char** outAcceptWhy) {
+    if (slot->hal.deadline == nullptr) {
+        return;
+    }
+    auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+    if (slot->liveRateHandoff != 0 || slot->job == Job::kStart) {
+        quantap_dac_deadline_set_egress_accepting(deadline, 0);
+        *outAcceptWhy = slot->liveRateHandoff != 0 ? "handoff" : "start-wait-listen";
+    } else if (slot->playing != 0) {
+        if (play.runPostLockRestart != 0 &&
+            slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+            halRestartTrackFromZeroAfterHunt(slot);
+            halBeginLiveRateHandoff(slot);
+            *outAcceptWhy = "handoff";
+        } else {
+            // Hunt Play verdict (bit-level grid votes) is the unmute proof.
+            halReopenEgress(slot);
+            *outAccepting = 1;
+            *outAcceptWhy = "listen";
+        }
+    } else {
+        quantap_dac_deadline_set_egress_accepting(deadline, 0);
+        *outAcceptWhy = "pre-start-mute";
+    }
+}
+
+} // namespace
+
 void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDecision& decision) {
     slot->huntWaitAudio.store(0);
     slot->silentNudgeCount = 0;
@@ -488,8 +544,8 @@ void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDe
         }
     }
     // Honor cause set at step-to; a cleared cause means restart already happened.
+    slot->parkHz = hz;
     if (sameLock == 0 || quantap_hal_rate_matches(slot->parkHz, hz) == 0) {
-        slot->parkHz = hz;
         halMix(slot, quantapMixPathGridHunt);
         if (play.setProvenRate != 0) {
             quantap_grid_hunt_apply_set_proven_rate(hunt, hz);
@@ -497,55 +553,14 @@ void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDe
         if (play.keepOpenPlay != 0) {
             quantap_grid_hunt_apply_open_egress(hunt);
         }
-    } else {
-        slot->parkHz = hz;
     }
     // Keep DAC bring-up on StartRenderer/ListenStart rather than auto-starting DAC on hunt lock.
     int accepting = 0;
     const char* acceptWhy = "no-dac";
     if (sameLock == 0) {
-        if (quantap_sourcesink_hunt_may_configure_dsp(
-                slot->job == Job::kStart ? 1 : 0,
-                (slot->settings.dspOn != 0 && halDSPNeedsConfigure(slot) != 0) ? 1 : 0) != 0) {
-            halConfigureDSP(slot);
-        } else if (slot->playing != 0 && slot->job != Job::kStart && slot->hal.unit != nullptr) {
-            const double egress = halEgressRate(slot);
-            const double current = slot->hal.physicalHz >= quantap_pcm_min_rate()
-                                       ? slot->hal.physicalHz
-                                       : slot->hal.clientHz;
-            if (quantap_sourcesink_live_rate_handoff_should_set_nominal(current, egress) != 0 ||
-                slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
-                halPrepare(slot);
-                halBeginLiveRateHandoff(slot);
-            } else {
-                halPrepare(slot);
-            }
-        } else {
-            halPrepare(slot);
-        }
+        halDrainHuntPlayPrepare(slot);
     }
-    if (slot->hal.deadline != nullptr) {
-        auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
-        if (slot->liveRateHandoff != 0 || slot->job == Job::kStart) {
-            quantap_dac_deadline_set_egress_accepting(deadline, 0);
-            acceptWhy = slot->liveRateHandoff != 0 ? "handoff" : "start-wait-listen";
-        } else if (slot->playing != 0) {
-            if (play.runPostLockRestart != 0 &&
-                slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
-                halRestartTrackFromZeroAfterHunt(slot);
-                halBeginLiveRateHandoff(slot);
-                acceptWhy = "handoff";
-            } else {
-                // Hunt Play verdict (bit-level grid votes) is the unmute proof.
-                halReopenEgress(slot);
-                accepting = 1;
-                acceptWhy = "listen";
-            }
-        } else {
-            quantap_dac_deadline_set_egress_accepting(deadline, 0);
-            acceptWhy = "pre-start-mute";
-        }
-    }
+    halDrainHuntPlayDeadline(slot, play, &accepting, &acceptWhy);
     int ingest = slot->playing != 0 || slot->facts.lockedHz >= quantap_pcm_min_rate() ? 1 : 0;
     if (slot->hal.dspRun != nullptr) {
         QuantapDSPRunPipelineDiag diag{};

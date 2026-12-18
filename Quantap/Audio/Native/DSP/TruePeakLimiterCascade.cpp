@@ -34,6 +34,112 @@ bool runSerial(const TruePeakLimiter* self) {
 #endif
 }
 
+double dequePushMin(
+    int64_t* times,
+    double* values,
+    int& head,
+    int& count,
+    int cap,
+    int nWin,
+    int64_t t,
+    double req) noexcept {
+    while (count > 0 && times[head] < t - nWin) {
+        head = head + 1 < cap ? head + 1 : 0;
+        --count;
+    }
+    while (count > 0) {
+        int back = head + count - 1;
+        back = back >= cap ? back - cap : back;
+        if (values[back] < req) {
+            break;
+        }
+        --count;
+    }
+    // Window full: drop oldest before push so count never exceeds cap.
+    if (count >= cap) {
+        head = head + 1 < cap ? head + 1 : 0;
+        --count;
+    }
+    int slot = head + count;
+    slot = slot >= cap ? slot - cap : slot;
+    times[slot] = t;
+    values[slot] = req;
+    ++count;
+    return values[head];
+}
+
+double applyBoxSmooth(
+    double* const ring[],
+    int* idx,
+    double* sum,
+    double* lap,
+    int box,
+    double inv,
+    double x) noexcept {
+    for (int j = 0; j < 3; ++j) {
+        double* r = ring[j];
+        sum[j] += x - r[idx[j]];
+        r[idx[j]] = x;
+        lap[j] += x;
+        if (++idx[j] >= box) {
+            idx[j] = 0;
+            sum[j] = lap[j];
+            lap[j] = 0.0;
+        }
+        x = sum[j] * inv;
+    }
+    return x;
+}
+
+double computeStereoPeakOS(
+    const double* left,
+    const double* right,
+    double* peak,
+    int nOS) noexcept {
+    float64x2_t vmax0 = vdupq_n_f64(0.0);
+    float64x2_t vmax1 = vdupq_n_f64(0.0);
+    int i = 0;
+    for (; i + 4 <= nOS; i += 4) {
+        const float64x2_t p0 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i)), vabsq_f64(vld1q_f64(right + i)));
+        vst1q_f64(peak + i, p0);
+        vmax0 = vmaxq_f64(vmax0, p0);
+        const float64x2_t p1 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i + 2)), vabsq_f64(vld1q_f64(right + i + 2)));
+        vst1q_f64(peak + i + 2, p1);
+        vmax1 = vmaxq_f64(vmax1, p1);
+    }
+    double tpMax = vmaxvq_f64(vmaxq_f64(vmax0, vmax1));
+    for (; i < nOS; ++i) {
+        const double p = std::max(std::abs(left[i]), std::abs(right[i]));
+        peak[i] = p;
+        if (p > tpMax) tpMax = p;
+    }
+    return tpMax;
+}
+
+void applyLimitedGainsOS(
+    const double* oldL,
+    const double* oldR,
+    const double* gain,
+    double* left,
+    double* right,
+    int nOS,
+    double brick) noexcept {
+    const double lo = -brick;
+    const float64x2_t vLo = vdupq_n_f64(lo);
+    const float64x2_t vHi = vdupq_n_f64(brick);
+    int i = 0;
+    for (; i + 2 <= nOS; i += 2) {
+        const float64x2_t g = vld1q_f64(gain + i);
+        vst1q_f64(left + i, vminq_f64(vHi, vmaxq_f64(vLo, vmulq_f64(vld1q_f64(oldL + i), g))));
+        vst1q_f64(right + i, vminq_f64(vHi, vmaxq_f64(vLo, vmulq_f64(vld1q_f64(oldR + i), g))));
+    }
+    for (; i < nOS; ++i) {
+        const double g = gain[i];
+        left[i] = std::min(brick, std::max(lo, oldL[i] * g));
+        right[i] = std::min(brick, std::max(lo, oldR[i] * g));
+    }
+}
+
 } // namespace
 
 void TruePeakLimiter::runRightCascade(
@@ -46,7 +152,7 @@ void TruePeakLimiter::runRightCascade(
 }
 
 void TruePeakLimiter::ensureCascadeWorker() {
-    feeder.prepare(&runCascadeJob, "Quantap.Limit");
+    feeder.prepare(&runCascadeJob);
 }
 
 #if QUANTAP_TEST_HOOKS
@@ -146,20 +252,13 @@ double TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
         ring[j] = mBoxRing[j].data();
         idx[j] = mBoxIndex[j];
         sum[j] = mBoxSum[j];
-        if (!boxesOK) {
-            break;
-        }
+        if (!boxesOK) break;
         if (idx[j] < 0 || idx[j] >= box) {
             idx[j] = 0;
-            double exact = 0.0;
-            for (int k = 0; k < box; ++k) {
-                exact += ring[j][k];
-            }
-            sum[j] = exact;
+            sum[j] = 0.0;
+            for (int k = 0; k < box; ++k) sum[j] += ring[j][k];
         }
-        for (int k = 0; k < idx[j]; ++k) {
-            lap[j] += ring[j][k];
-        }
+        for (int k = 0; k < idx[j]; ++k) lap[j] += ring[j][k];
     }
     const double inv = boxesOK ? 1.0 / static_cast<double>(box) : 0.0;
     const double fd = mFastDecay;
@@ -178,70 +277,23 @@ double TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
         const double req = tp > brick ? brick / std::max(tp, kMinPeak) : 1.0;
 
         double x = req <= 1.0 ? req : 1.0;
-        if (dequeOK) {
-            while (count > 0 && times[head] < t - nWin) {
-                head = head + 1 < cap ? head + 1 : 0;
-                --count;
-            }
-            while (count > 0) {
-                int back = head + count - 1;
-                back = back >= cap ? back - cap : back;
-                if (values[back] < req) {
-                    break;
-                }
-                --count;
-            }
-            // Window full: drop oldest before push so count never exceeds cap.
-            if (count >= cap) {
-                head = head + 1 < cap ? head + 1 : 0;
-                --count;
-            }
-            int slot = head + count;
-            slot = slot >= cap ? slot - cap : slot;
-            times[slot] = t;
-            values[slot] = req;
-            ++count;
-            x = values[head];
-        }
-        if (!std::isfinite(x)) {
+        if (dequeOK) x = dequePushMin(times, values, head, count, cap, nWin, t, req);
+        if (!std::isfinite(x))
             x = 1.0;
-        } else if (boxesOK) {
-            for (int j = 0; j < kBoxes; ++j) {
-                double* r = ring[j];
-                sum[j] += x - r[idx[j]];
-                r[idx[j]] = x;
-                lap[j] += x;
-                if (++idx[j] >= box) {
-                    idx[j] = 0;
-                    sum[j] = lap[j];
-                    lap[j] = 0.0;
-                }
-                x = sum[j] * inv;
-            }
-        }
+        else if (boxesOK)
+            x = applyBoxSmooth(ring, idx, sum, lap, box, inv, x);
         const double target = std::min(1.0, x);
-
         if (target < g) {
             g = target;
         } else if (g != target) {
-            // Program-dependent release; at rest (g == target), skip exp with identical bits.
             const double live = std::max(tp, fp);
-            double mix = 0.0;
-            if (live > quiet) {
-                mix = std::min(1.0, sp / (fp + kMinPeak));
-            }
+            const double mix = live > quiet ? std::min(1.0, sp / (fp + kMinPeak)) : 0.0;
             g = target + (g - target) * releaseCoeffFor(mix);
         }
-        if (!std::isfinite(g) || g > 1.0 - kGainEps) {
-            g = 1.0;
-        }
-        if (g < 0.0) {
-            g = 0.0;
-        }
+        if (!std::isfinite(g) || g > 1.0 - kGainEps) g = 1.0;
+        if (g < 0.0) g = 0.0;
         if (req >= 1.0 && g == 1.0 && (count == 0 || (dequeOK && values[head] >= 1.0))) {
-            if (unity < (int64_t{1} << 60)) {
-                ++unity;
-            }
+            if (unity < (int64_t{1} << 60)) ++unity;
         } else {
             unity = 0;
         }
@@ -423,32 +475,7 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     double* oldR = mDelayedR.data();
 
     // Inputs are finite; fused NEON pass computes peak[i] = max(|L[i]|, |R[i]|) and tpMax.
-    double tpMax = 0.0;
-    {
-        float64x2_t vmax0 = vdupq_n_f64(0.0);
-        float64x2_t vmax1 = vdupq_n_f64(0.0);
-        int i = 0;
-        for (; i + 4 <= nOS; i += 4) {
-            const float64x2_t l0 = vabsq_f64(vld1q_f64(left + i));
-            const float64x2_t r0 = vabsq_f64(vld1q_f64(right + i));
-            const float64x2_t p0 = vmaxq_f64(l0, r0);
-            vst1q_f64(peak + i, p0);
-            vmax0 = vmaxq_f64(vmax0, p0);
-
-            const float64x2_t l1 = vabsq_f64(vld1q_f64(left + i + 2));
-            const float64x2_t r1 = vabsq_f64(vld1q_f64(right + i + 2));
-            const float64x2_t p1 = vmaxq_f64(l1, r1);
-            vst1q_f64(peak + i + 2, p1);
-            vmax1 = vmaxq_f64(vmax1, p1);
-        }
-        vmax0 = vmaxq_f64(vmax0, vmax1);
-        tpMax = vmaxvq_f64(vmax0);
-        for (; i < nOS; ++i) {
-            const double p = std::max(std::abs(left[i]), std::abs(right[i]));
-            peak[i] = p;
-            if (p > tpMax) tpMax = p;
-        }
-    }
+    const double tpMax = computeStereoPeakOS(left, right, peak, nOS);
 
     // Slot w holds sample from t - n; gain is smoothed sliding min over [t - n, t].
     int write = mWrite;
@@ -486,12 +513,10 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     if (tpMax <= brick && !slewingBrick && mG == 1.0 && dequeUnity && boxesSteady) {
         double fp = mFastPeak;
         double sp = mSlowPeak;
-        const double fd = mFastDecay;
-        const double sd = mSlowDecay;
         for (int i = 0; i < nOS; ++i) {
             const double tp = peak[i];
-            fp = std::max(tp, fp * fd);
-            sp = std::max(tp, sp * sd);
+            fp = std::max(tp, fp * mFastDecay);
+            sp = std::max(tp, sp * mSlowDecay);
         }
         mFastPeak = fp;
         mSlowPeak = sp;
@@ -502,14 +527,10 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
         mDequeValue[0] = 1.0;
         for (int j = 0; j < kBoxes; ++j) {
             int idx = mBoxIndex[j];
-            if (idx < 0 || idx >= box) {
-                idx = 0;
-            }
+            if (idx < 0 || idx >= box) idx = 0;
             mBoxIndex[j] = (idx + (nOS % box)) % box;
         }
-        if (mUnitySamples < (1LL << 60)) {
-            mUnitySamples += nOS;
-        }
+        if (mUnitySamples < (1LL << 60)) mUnitySamples += nOS;
         minG = std::min(minG, 1.0);
         const double lo = -brick;
         vDSP_vclipD(oldL, 1, &lo, &brick, left, 1, n);
@@ -522,24 +543,7 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     const double blockMin = envelopeGains(gain, nOS, brick);
     minG = std::min(minG, blockMin);
 
-    const double lo = -brick;
-    {
-        const float64x2_t vLo = vdupq_n_f64(lo);
-        const float64x2_t vHi = vdupq_n_f64(brick);
-        int i = 0;
-        for (; i + 2 <= nOS; i += 2) {
-            const float64x2_t g = vld1q_f64(gain + i);
-            const float64x2_t l = vminq_f64(vHi, vmaxq_f64(vLo, vmulq_f64(vld1q_f64(oldL + i), g)));
-            const float64x2_t r = vminq_f64(vHi, vmaxq_f64(vLo, vmulq_f64(vld1q_f64(oldR + i), g)));
-            vst1q_f64(left + i, l);
-            vst1q_f64(right + i, r);
-        }
-        for (; i < nOS; ++i) {
-            const double g = gain[i];
-            left[i] = std::min(brick, std::max(lo, oldL[i] * g));
-            right[i] = std::min(brick, std::max(lo, oldR[i] * g));
-        }
-    }
+    applyLimitedGainsOS(oldL, oldR, gain, left, right, nOS, brick);
     return tpMax;
 }
 

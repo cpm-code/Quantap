@@ -138,33 +138,7 @@ void dspBlockPackPlanar(
         quantap_dsp_quantizer_state_set_dither(q, quantapDitherModeTruncate);
     }
     if (b->outputBits <= 16 && q != nullptr) {
-        const bool pack32 = b->containerBits >= 32;
-        const int stride = pack32 ? 8 : 6;
-        uint8_t* dst = packed;
-        for (int i = 0; i < b->outFrames; ++i) {
-            const double l = outL[i];
-            const double r = outR[i];
-            pL = std::max(pL, (float)std::abs(l));
-            pR = std::max(pR, (float)std::abs(r));
-            const int16_t sL = quantap_dsp_quantizer_state_quantize16(q, l, 0);
-            const int16_t sR = quantap_dsp_quantizer_state_quantize16(q, r, 1);
-            if (pack32) {
-                const int32_t wL = static_cast<int32_t>(sL) << 16;
-                const int32_t wR = static_cast<int32_t>(sR) << 16;
-                std::memcpy(dst, &wL, 4);
-                std::memcpy(dst + 4, &wR, 4);
-            } else {
-                const int32_t wL = static_cast<int32_t>(sL) << 8;
-                const int32_t wR = static_cast<int32_t>(sR) << 8;
-                dst[0] = (uint8_t)(wL & 0xFF);
-                dst[1] = (uint8_t)((wL >> 8) & 0xFF);
-                dst[2] = (uint8_t)((wL >> 16) & 0xFF);
-                dst[3] = (uint8_t)(wR & 0xFF);
-                dst[4] = (uint8_t)((wR >> 8) & 0xFF);
-                dst[5] = (uint8_t)((wR >> 16) & 0xFF);
-            }
-            dst += stride;
-        }
+        packStereo16(q, outL, outR, b->outFrames, b->containerBits >= 32, packed, &pL, &pR);
     } else if (b->outputBits >= 32) {
         quantap_dsp_quantizer_state_pack_stereo32(q, outL, outR, b->outFrames, packed, &pL, &pR);
     } else if (b->containerBits >= 32) {
@@ -181,6 +155,49 @@ void dspBlockPackPlanar(
 
 void dspBlockPack(QuantapDSPBlock* b, uint8_t* packed, float* peakL, float* peakR) {
     dspBlockPackPlanar(b, b->outL.data(), b->outR.data(), packed, peakL, peakR);
+}
+
+static void blendOneXMix(QuantapDSPBlock* b, int frames, int dirty) {
+    int startIdx = 0;
+    if (b->oneXWarm > 0) {
+        const int warmCount = std::min(b->oneXWarm, frames);
+        memcpy(b->outL.data(), b->oneXScratchL.data(), (size_t)warmCount * sizeof(double));
+        memcpy(b->outR.data(), b->oneXScratchR.data(), (size_t)warmCount * sizeof(double));
+        b->oneXWarm -= warmCount;
+        startIdx = warmCount;
+        if (b->oneXWarm == 0 && dirty && b->oneXMix < 1 &&
+            (b->oneXFadeLen == 0 || b->oneXFadeTo != 1)) {
+            startFade(b, 1, kEngageSeconds);
+        }
+    }
+    if (startIdx >= frames) return;
+    if (b->oneXFadeLen <= 0 && (b->oneXHold == 0 || b->oneXHold > frames - startIdx)) {
+        if (b->oneXHold > frames - startIdx) b->oneXHold -= (frames - startIdx);
+        const double w = b->oneXMix;
+        const int rem = frames - startIdx;
+        if (w == 0.0) {
+            memcpy(b->outL.data() + startIdx, b->oneXScratchL.data() + startIdx, (size_t)rem * sizeof(double));
+            memcpy(b->outR.data() + startIdx, b->oneXScratchR.data() + startIdx, (size_t)rem * sizeof(double));
+        } else if (w != 1.0) {
+            quantap::mix::lerp(
+                b->outL.data() + startIdx, b->oneXScratchL.data() + startIdx, b->outL.data() + startIdx, w, rem);
+            quantap::mix::lerp(
+                b->outR.data() + startIdx, b->oneXScratchR.data() + startIdx, b->outR.data() + startIdx, w, rem);
+        }
+        return;
+    }
+    double w[64];
+    int i = startIdx;
+    while (i < frames) {
+        const int n = std::min(64, frames - i);
+        for (int k = 0; k < n; ++k) {
+            stepMix(b);
+            w[k] = b->oneXMix;
+        }
+        quantap::mix::lerp(b->outL.data() + i, b->oneXScratchL.data() + i, b->outL.data() + i, w, n);
+        quantap::mix::lerp(b->outR.data() + i, b->oneXScratchR.data() + i, b->outR.data() + i, w, n);
+        i += n;
+    }
 }
 
 void dspOneXLimitAndPack(
@@ -239,49 +256,7 @@ void dspOneXLimitAndPack(
             memcpy(b->outL.data(), b->oneXScratchL.data(), (size_t)frames * sizeof(double));
             memcpy(b->outR.data(), b->oneXScratchR.data(), (size_t)frames * sizeof(double));
         } else {
-            int startIdx = 0;
-            if (b->oneXWarm > 0) {
-                const int warmCount = std::min(b->oneXWarm, frames);
-                memcpy(b->outL.data(), b->oneXScratchL.data(), (size_t)warmCount * sizeof(double));
-                memcpy(b->outR.data(), b->oneXScratchR.data(), (size_t)warmCount * sizeof(double));
-                b->oneXWarm -= warmCount;
-                startIdx = warmCount;
-                if (b->oneXWarm == 0 && dirty && b->oneXMix < 1 &&
-                    (b->oneXFadeLen == 0 || b->oneXFadeTo != 1)) {
-                    startFade(b, 1, kEngageSeconds);
-                }
-            }
-            if (startIdx < frames) {
-                if (b->oneXFadeLen <= 0 && (b->oneXHold == 0 || b->oneXHold > frames - startIdx)) {
-                    if (b->oneXHold > frames - startIdx) b->oneXHold -= (frames - startIdx);
-                    const double w = b->oneXMix;
-                    const int rem = frames - startIdx;
-                    if (w == 0.0) {
-                        memcpy(b->outL.data() + startIdx, b->oneXScratchL.data() + startIdx, (size_t)rem * sizeof(double));
-                        memcpy(b->outR.data() + startIdx, b->oneXScratchR.data() + startIdx, (size_t)rem * sizeof(double));
-                    } else if (w != 1.0) {
-                        quantap::mix::lerp(
-                            b->outL.data() + startIdx, b->oneXScratchL.data() + startIdx, b->outL.data() + startIdx, w, rem);
-                        quantap::mix::lerp(
-                            b->outR.data() + startIdx, b->oneXScratchR.data() + startIdx, b->outR.data() + startIdx, w, rem);
-                    }
-                } else {
-                    double w[64];
-                    int i = startIdx;
-                    while (i < frames) {
-                        const int n = std::min(64, frames - i);
-                        for (int k = 0; k < n; ++k) {
-                            stepMix(b);
-                            w[k] = b->oneXMix;
-                        }
-                        quantap::mix::lerp(
-                            b->outL.data() + i, b->oneXScratchL.data() + i, b->outL.data() + i, w, n);
-                        quantap::mix::lerp(
-                            b->outR.data() + i, b->oneXScratchR.data() + i, b->outR.data() + i, w, n);
-                        i += n;
-                    }
-                }
-            }
+            blendOneXMix(b, frames, dirty);
         }
     }
     const uint64_t limitNs = nanos ? (quantap_now_ns() - t0) : 0;
@@ -415,16 +390,23 @@ float quantap_hybrid_render(
     }
     h->delayL.process(h->minOutL.data(), h->alignedL.data(), outN);
     h->delayR.process(h->minOutR.data(), h->alignedR.data(), outN);
-    double peak = std::max(
-        quantap_delta_peak_of(h->linL.data(), h->alignedL.data(), outN, soloDelta ? outL : h->scratch.data()),
-        quantap_delta_peak_of(h->linR.data(), h->alignedR.data(), outN, soloDelta ? outR : h->scratch.data()));
-    if (soloDelta) return (float)peak;
+    if (soloDelta) {
+        const double peak = std::max(
+            quantap_delta_peak_of(h->linL.data(), h->alignedL.data(), outN, outL),
+            quantap_delta_peak_of(h->linR.data(), h->alignedR.data(), outN, outR));
+        return (float)peak;
+    }
+    double peak = 0;
     if (!h->transient) {
-        vDSP_vaddD(h->linL.data(), 1, h->alignedL.data(), 1, outL, 1, (vDSP_Length)outN);
-        vDSP_vaddD(h->linR.data(), 1, h->alignedR.data(), 1, outR, 1, (vDSP_Length)outN);
+        peak = std::max(
+            quantap_add_and_delta_peak(h->linL.data(), h->alignedL.data(), outN, outL),
+            quantap_add_and_delta_peak(h->linR.data(), h->alignedR.data(), outN, outR));
     } else {
-        quantap_mix_per_sample(h->linL.data(), h->alignedL.data(), h->mixDelayed.data(), outN, outL);
-        quantap_mix_per_sample(h->linR.data(), h->alignedR.data(), h->mixDelayed.data(), outN, outR);
+        peak = std::max(
+            quantap_mix_per_sample_and_delta_peak(
+                h->linL.data(), h->alignedL.data(), h->mixDelayed.data(), outN, outL),
+            quantap_mix_per_sample_and_delta_peak(
+                h->linR.data(), h->alignedR.data(), h->mixDelayed.data(), outN, outR));
     }
     return (float)peak;
 }

@@ -240,14 +240,15 @@ final class SSDPBrowser: @unchecked Sendable {
     }
 
     func search(reset: Bool = false) {
-        queue.async {
-            self.startBonjourProbeLocked()
-            self.retrySearchWhenLocalNetworkReady = true
+        queue.async { [weak self] in
+            guard let self else { return }
+            startBonjourProbeLocked()
+            retrySearchWhenLocalNetworkReady = true
             if reset {
-                self.renderersLock.withLock { $0 = [] }
-                DispatchQueue.main.async { self.onUpdate?([]) }
+                renderersLock.withLock { $0 = [] }
+                DispatchQueue.main.async { [weak self] in self?.onUpdate?([]) }
             }
-            self.startSearchLocked()
+            startSearchLocked()
         }
     }
 

@@ -396,15 +396,4 @@ extension DSPLiveGoldenTests {
             }
         }
     }
-
-    func rmsDiff(_ a: [Double], _ b: [Double], _ range: Range<Int>) -> Double {
-        var acc = 0.0
-        var n = 0
-        for i in range {
-            let d = a[i] - b[i]
-            acc += d * d
-            n += 1
-        }
-        return n == 0 ? 0 : sqrt(acc / Double(n))
-    }
 }

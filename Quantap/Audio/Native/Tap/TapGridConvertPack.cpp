@@ -18,6 +18,122 @@
 #include <limits.h>
 #include "QuantapPCMWord.hpp"
 #include "QuantapDitherPack.hpp"
+#include "QuantapStereoInt24.hpp"
+
+namespace {
+
+template <bool Planar, bool Lat16, int Bytes>
+void packExactFloatStereoNeon(
+    const float* left,
+    const float* right,
+    int frames,
+    int16_t* i16L,
+    int16_t* i16R,
+    uint8_t* out) QUANTAP_RT {
+    constexpr float kScale = Lat16 ? 32768.0f : 8388608.0f;
+    constexpr float kMin = Lat16 ? -32768.0f : -8388608.0f;
+    constexpr float kMax = Lat16 ? 32767.0f : 8388607.0f;
+    const float32x4_t vScale = vdupq_n_f32(kScale);
+    const float32x4_t vMin = vdupq_n_f32(kMin);
+    const float32x4_t vMax = vdupq_n_f32(kMax);
+    uint8_t* dst = out;
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        float32x4_t fl;
+        float32x4_t fr;
+        if constexpr (Planar) {
+            fl = vld1q_f32(left + i);
+            fr = vld1q_f32(right + i);
+        } else {
+            const float32x4x2_t z = vld2q_f32(left + i * 2);
+            fl = z.val[0];
+            fr = z.val[1];
+        }
+        const int32x4_t ql = vcvtnq_s32_f32(vminq_f32(vMax, vmaxq_f32(vMin, vmulq_f32(fl, vScale))));
+        const int32x4_t qr = vcvtnq_s32_f32(vminq_f32(vMax, vmaxq_f32(vMin, vmulq_f32(fr, vScale))));
+        if constexpr (Lat16) {
+            const int16x4_t q16l = vqmovn_s32(ql);
+            const int16x4_t q16r = vqmovn_s32(qr);
+            vst1_s16(i16L + i, q16l);
+            vst1_s16(i16R + i, q16r);
+            if constexpr (Bytes == 2) {
+                const int16x4x2_t z16{{q16l, q16r}};
+                vst2_s16(reinterpret_cast<int16_t*>(dst), z16);
+                dst += 16;
+                continue;
+            }
+        }
+        if constexpr (Bytes == 3) {
+            const int32x4_t sl = Lat16 ? vshlq_n_s32(ql, 8) : ql;
+            const int32x4_t sr = Lat16 ? vshlq_n_s32(qr, 8) : qr;
+            storeStereoInt24x4(dst, vreinterpretq_u32_s32(sl), vreinterpretq_u32_s32(sr));
+            dst += 24;
+        } else {
+            constexpr int kShift = Lat16 ? 16 : 8;
+            const int32x4x2_t z32{{vshlq_n_s32(ql, kShift), vshlq_n_s32(qr, kShift)}};
+            vst2q_s32(reinterpret_cast<int32_t*>(dst), z32);
+            dst += 32;
+        }
+    }
+    for (; i < frames; ++i) {
+        const float sl = Planar ? left[i] : left[i * 2];
+        const float sr = Planar ? right[i] : left[i * 2 + 1];
+        const int32_t il = static_cast<int32_t>(std::llrint(std::max(kMin, std::min(kMax, sl * kScale))));
+        const int32_t ir = static_cast<int32_t>(std::llrint(std::max(kMin, std::min(kMax, sr * kScale))));
+        if constexpr (Lat16) {
+            i16L[i] = static_cast<int16_t>(il);
+            i16R[i] = static_cast<int16_t>(ir);
+        }
+        constexpr int kShift = Bytes == 2 ? 0 : (Lat16 ? (Bytes == 3 ? 8 : 16) : (Bytes == 3 ? 0 : 8));
+        quantap::pcm::storeBytes(dst, il << kShift, Bytes);
+        quantap::pcm::storeBytes(dst + Bytes, ir << kShift, Bytes);
+        dst += 2 * Bytes;
+    }
+}
+
+template <bool Lat16>
+bool tryPackExactFloatStereo(
+    const float* left,
+    int leftStride,
+    const float* right,
+    int rightStride,
+    int frames,
+    int bytes,
+    int16_t* i16L,
+    int16_t* i16R,
+    uint8_t* out) QUANTAP_RT {
+    const bool planar = leftStride == 1 && rightStride == 1;
+    const bool interleaved = leftStride == 2 && rightStride == 2 && right == left + 1;
+    if (!planar && !interleaved) return false;
+    if (planar) {
+        if constexpr (Lat16) {
+            if (bytes <= 2) {
+                packExactFloatStereoNeon<true, true, 2>(left, right, frames, i16L, i16R, out);
+                return true;
+            }
+        }
+        if (bytes == 3) {
+            packExactFloatStereoNeon<true, Lat16, 3>(left, right, frames, i16L, i16R, out);
+            return true;
+        }
+        packExactFloatStereoNeon<true, Lat16, 4>(left, right, frames, i16L, i16R, out);
+        return true;
+    }
+    if constexpr (Lat16) {
+        if (bytes <= 2) {
+            packExactFloatStereoNeon<false, true, 2>(left, right, frames, i16L, i16R, out);
+            return true;
+        }
+    }
+    if (bytes == 3) {
+        packExactFloatStereoNeon<false, Lat16, 3>(left, right, frames, i16L, i16R, out);
+        return true;
+    }
+    packExactFloatStereoNeon<false, Lat16, 4>(left, right, frames, i16L, i16R, out);
+    return true;
+}
+
+} // namespace
 
 void packFloatCore(
     PathDither* dither,
@@ -61,6 +177,9 @@ void packFloatCore(
         return;
     }
     if (block == kLat16) {
+        if (!mono && tryPackExactFloatStereo<true>(left, leftStride, right, rightStride, frames, bytes, i16L, i16R, out)) {
+            return;
+        }
         quantap_tap_convert_int16(left, leftStride, frames, scratch, i16L);
         const int16_t* rPtr = i16L;
         if (!mono) {
@@ -73,6 +192,9 @@ void packFloatCore(
             pack16in24(i16L, rPtr, frames, out);
         else
             pack16in32(i16L, rPtr, frames, out);
+        return;
+    }
+    if (!mono && tryPackExactFloatStereo<false>(left, leftStride, right, rightStride, frames, bytes, nullptr, nullptr, out)) {
         return;
     }
     quantap_tap_convert_int24(left, leftStride, frames, scratch, i32L);

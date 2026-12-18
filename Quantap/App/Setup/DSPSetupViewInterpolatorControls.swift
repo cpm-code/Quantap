@@ -4,30 +4,43 @@ import SwiftUI
 extension DSPSetupView {
     func interpolatorControls(live: DSPSetupLive) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            controlGroup("Oversampling") {
-                controlGrid {
-                    oversamplingLPicker
-                    pickerColumn(title: "Filter length (taps)") {
-                        Picker("", selection: .mainActor(
-                            get: { session.dsp.upsampleFilterLength },
-                            set: { session.dsp.setUpsampleFilterLength($0) }
-                        )) {
-                            ForEach(DSPSincKernel.TapLength.allowed, id: \.self) { length in
-                                Text(DSPSincKernel.TapLength.pickerLabel(length)).tag(length)
-                            }
+            oversamplingControlGroup(live: live)
+            if live.showFilter {
+                filterCutoffControlGroup(live: live)
+            }
+            if live.split || live.showStructure {
+                structureControlGroup(live: live)
+            }
+            if live.phaseMath {
+                phaseMathControlGroup
+            }
+        }
+    }
+
+    private func oversamplingControlGroup(live: DSPSetupLive) -> some View {
+        controlGroup("Oversampling") {
+            controlGrid {
+                oversamplingLPicker
+                pickerColumn(title: "Filter length (taps)") {
+                    Picker("", selection: .mainActor(
+                        get: { session.dsp.upsampleFilterLength },
+                        set: { session.dsp.setUpsampleFilterLength($0) }
+                    )) {
+                        ForEach(DSPSincKernel.TapLength.allowed, id: \.self) { length in
+                            Text(DSPSincKernel.TapLength.pickerLabel(length)).tag(length)
                         }
                     }
-                    if live.kernel {
-                        pickerColumn(title: "Timing (kernel)", caption: session.dsp.dspPhase.hearingCaption) {
-                            Picker("", selection: .mainActor(
-                                get: { session.dsp.dspPhase },
-                                set: { session.dsp.setDSPPhase($0) }
-                            )) {
-                                ForEach(DSPPhaseMenuSection.allCases, id: \.self) { section in
-                                    Section(section.hearingLabel) {
-                                        ForEach(DSPPhase.cases(in: section), id: \.self) { phase in
-                                            Text(phase.hearingPickerLabel).tag(phase)
-                                        }
+                }
+                if live.kernel {
+                    pickerColumn(title: "Timing (kernel)", caption: session.dsp.dspPhase.hearingCaption) {
+                        Picker("", selection: .mainActor(
+                            get: { session.dsp.dspPhase },
+                            set: { session.dsp.setDSPPhase($0) }
+                        )) {
+                            ForEach(DSPPhaseMenuSection.allCases, id: \.self) { section in
+                                Section(section.hearingLabel) {
+                                    ForEach(DSPPhase.cases(in: section), id: \.self) { phase in
+                                        Text(phase.hearingPickerLabel).tag(phase)
                                     }
                                 }
                             }
@@ -35,85 +48,85 @@ extension DSPSetupView {
                     }
                 }
             }
+        }
+    }
 
-            if live.showFilter {
-                controlGroup("Cutoff (passband)") {
-                    controlGrid {
-                        if live.passband {
-                            enumPickerColumn(
-                                title: "How high it goes (passband)",
-                                cases: DSPPassband.allCases,
-                                get: { session.dsp.dspPassband },
-                                set: { session.dsp.setDSPPassband($0) },
-                                label: \.hearingPickerLabel
-                            )
-                            .infoHover(session.dsp.dspPassband.whatItIs, title: "Passband")
-                            controlColumn(title: "Leftover copies (imaging)") {
-                                Toggle(isOn: .mainActor(
-                                    get: { session.dsp.dspAllowImaging },
-                                    set: { session.dsp.setDSPAllowImaging($0) }
-                                )) {
-                                    Text("Allow")
-                                }
-                                .toggleStyle(.checkbox)
-                                .controlSize(.regular)
-                                .infoHover("Lets a little of the first image through so the filter can be less steep.", title: "Imaging")
-                            }
+    private func filterCutoffControlGroup(live: DSPSetupLive) -> some View {
+        controlGroup("Cutoff (passband)") {
+            controlGrid {
+                if live.passband {
+                    enumPickerColumn(
+                        title: "How high it goes (passband)",
+                        cases: DSPPassband.allCases,
+                        get: { session.dsp.dspPassband },
+                        set: { session.dsp.setDSPPassband($0) },
+                        label: \.hearingPickerLabel
+                    )
+                    .infoHover(session.dsp.dspPassband.whatItIs, title: "Passband")
+                    controlColumn(title: "Leftover copies (imaging)") {
+                        Toggle(isOn: .mainActor(
+                            get: { session.dsp.dspAllowImaging },
+                            set: { session.dsp.setDSPAllowImaging($0) }
+                        )) {
+                            Text("Allow")
                         }
-                        if live.prototype {
-                            enumPickerColumn(
-                                title: "Window (prototype)",
-                                cases: DSPPrototype.allCases,
-                                get: { session.dsp.dspPrototype },
-                                set: { session.dsp.setDSPPrototype($0) },
-                                label: \.hearingPickerLabel
-                            )
-                            .infoHover(session.dsp.dspPrototype.whatItIs, title: "Window")
-                        }
+                        .toggleStyle(.checkbox)
+                        .controlSize(.regular)
+                        .infoHover("Lets a little of the first image through so the filter can be less steep.", title: "Imaging")
                     }
+                }
+                if live.prototype {
+                    enumPickerColumn(
+                        title: "Window (prototype)",
+                        cases: DSPPrototype.allCases,
+                        get: { session.dsp.dspPrototype },
+                        set: { session.dsp.setDSPPrototype($0) },
+                        label: \.hearingPickerLabel
+                    )
+                    .infoHover(session.dsp.dspPrototype.whatItIs, title: "Window")
                 }
             }
+        }
+    }
 
-            if live.split || live.showStructure {
-                controlGroup(live.split ? "Two paths (hybrid)" : "How it’s built (structure)") {
-                    controlGrid {
-                        if live.split {
-                            enumPickerColumn(
-                                title: "Split (hybrid)",
-                                cases: DSPHybridSplit.allCases,
-                                get: { session.dsp.dspHybridSplit },
-                                set: { session.dsp.setDSPHybridSplit($0) },
-                                label: \.hearingPickerLabel
-                            )
-                            .infoHover(session.dsp.dspHybridSplit.whatItIs, title: "Split")
-                        }
-                        if live.showStructure {
-                            enumPickerColumn(
-                                title: live.split ? "How it’s built (structure)" : "Engine (structure)",
-                                cases: live.convolves,
-                                get: { session.dsp.dspConvolve },
-                                set: { session.dsp.setDSPConvolve($0) },
-                                label: \.hearingPickerLabel
-                            )
-                            .infoHover("How the interpolator is built. Choices follow Timing.", title: "Structure")
-                        }
-                    }
+    private func structureControlGroup(live: DSPSetupLive) -> some View {
+        controlGroup(live.split ? "Two paths (hybrid)" : "How it’s built (structure)") {
+            controlGrid {
+                if live.split {
+                    enumPickerColumn(
+                        title: "Split (hybrid)",
+                        cases: DSPHybridSplit.allCases,
+                        get: { session.dsp.dspHybridSplit },
+                        set: { session.dsp.setDSPHybridSplit($0) },
+                        label: \.hearingPickerLabel
+                    )
+                    .infoHover(session.dsp.dspHybridSplit.whatItIs, title: "Split")
+                }
+                if live.showStructure {
+                    enumPickerColumn(
+                        title: live.split ? "How it’s built (structure)" : "Engine (structure)",
+                        cases: live.convolves,
+                        get: { session.dsp.dspConvolve },
+                        set: { session.dsp.setDSPConvolve($0) },
+                        label: \.hearingPickerLabel
+                    )
+                    .infoHover("How the interpolator is built. Choices follow Timing.", title: "Structure")
                 }
             }
+        }
+    }
 
-            if live.phaseMath {
-                controlGroup("In-between (phase math)") {
-                    controlGrid {
-                        enumPickerColumn(
-                            title: "Phase math",
-                            cases: DSPPhaseMath.allCases,
-                            get: { session.dsp.dspPhaseMath },
-                            set: { session.dsp.setDSPPhaseMath($0) },
-                            label: \.hearingPickerLabel
-                        )
-                        .infoHover(session.dsp.dspPhaseMath.whatItIs, title: "Phase math")
-                    }
-                }
+    private var phaseMathControlGroup: some View {
+        controlGroup("In-between (phase math)") {
+            controlGrid {
+                enumPickerColumn(
+                    title: "Phase math",
+                    cases: DSPPhaseMath.allCases,
+                    get: { session.dsp.dspPhaseMath },
+                    set: { session.dsp.setDSPPhaseMath($0) },
+                    label: \.hearingPickerLabel
+                )
+                .infoHover(session.dsp.dspPhaseMath.whatItIs, title: "Phase math")
             }
         }
     }

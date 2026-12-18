@@ -9,13 +9,6 @@ namespace sub_0 {
 namespace {
 using namespace quantap::grid_hunt_test;
 
-void assertHeldAfterWalk(QuantapGridHunt* hunt, double hz, uint64_t startNs, uint64_t& now, uint64_t& seq) {
-    const auto d = walkEndToHeld(hunt, hz, startNs, now, seq);
-    QUANTAP_NATIVE_EXPECT_EQ(d.action, quantapGridHuntActionStep);
-    QUANTAP_NATIVE_EXPECT(d.nextHz < 1.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_state(hunt), quantapGridHuntStateHeld);
-}
-
 constexpr double kFieldHz = 176400.0;
 constexpr uint64_t kStartNs = 1000000000000ull;
 void testBeltHeldPartialSilentLostSparseNoParkCompleteDirtyWindowParks() {

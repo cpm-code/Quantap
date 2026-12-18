@@ -123,6 +123,17 @@ final class SessionDSPABModel {
     var dspABPipeCompare = false
     var dspABPipeHold = false
 
+    func resetABState() {
+        abArmed = false
+        abMode = .ab
+        abListen = .a
+        abx.reset()
+        dspABInterpSlot = .live
+        dspABPEQSlot = .live
+        abCompareCrossfeedCode = -1
+        abCompareGainDb = 0.0
+    }
+
     var abxBlindActive: Bool {
         abArmed && abMode == .abx && abx.isRunning && !abx.isRevealed
     }

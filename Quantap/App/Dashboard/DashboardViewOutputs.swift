@@ -153,8 +153,8 @@ struct OutputsPanel: View {
                     let selected = lan.selectedRenderer?.id == renderer.id
                     let detail = RemoteRendererRowDetail.line(
                         selected: selected,
-                        capsSummary: session.dsp.remoteCapsSummary,
-                        profileSummary: lan.rendererProfileSummary(for: renderer)
+                        capsSummary: selected ? session.dsp.remoteCapsSummary : "",
+                        profileSummary: selected ? nil : lan.rendererProfileSummary(for: renderer)
                     )
                     Button {
                         lan.selectRenderer(renderer)
@@ -191,6 +191,7 @@ struct OutputsPanel: View {
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(selected ? Color.accentColor.opacity(0.16) : Color.clear)
                         )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? [.isSelected] : [])

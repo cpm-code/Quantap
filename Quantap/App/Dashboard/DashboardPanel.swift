@@ -208,7 +208,22 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
             .foregroundStyle(.tertiary)
             .frame(width: 14, height: DashboardHeaderLayout.headerMinHeight)
             .contentShape(Rectangle())
-            .draggable(id.rawValue)
+            .draggable(id.rawValue) {
+                HStack(spacing: 6) {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.caption.weight(.semibold))
+                    }
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .windowBackgroundColor))
+                )
+            }
             .infoHover(
                 "Drag to move this card. Control-click for Move up / Move down.",
                 title: "Reorder"
@@ -293,23 +308,16 @@ struct ReorderAccessibilityActions: ViewModifier {
     var reorder: DashboardPanelReorder?
 
     func body(content: Content) -> some View {
-        Self.decorated(AnyView(content), id: id, reorder: reorder)
-    }
-
-    private static func decorated(
-        _ base: AnyView,
-        id: DashboardPanelID,
-        reorder: DashboardPanelReorder?
-    ) -> AnyView {
-        guard let reorder else { return base }
-        var view = base
-        for move in reorder.availableMoves(id) {
-            view = AnyView(
-                view.accessibilityAction(named: Text(move.title)) {
-                    reorder.move(id, move)
+        if let reorder {
+            content.accessibilityActions {
+                ForEach(reorder.availableMoves(id), id: \.rawValue) { move in
+                    Button(move.title) {
+                        reorder.move(id, move)
+                    }
                 }
-            )
+            }
+        } else {
+            content
         }
-        return view
     }
 }

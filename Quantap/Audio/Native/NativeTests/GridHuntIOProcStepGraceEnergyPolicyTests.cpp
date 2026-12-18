@@ -310,13 +310,18 @@ void testPostLockRestartGraceHoldsFadeInAndClearsOnClean() {
     quantap_grid_hunt_arm_post_lock_restart_grace(hunt, hz);
     const int scrub = quantap_grid_hunt_allowance_scrub_units(hz);
     QUANTAP_NATIVE_EXPECT_EQ(scrub, 4);
-    // ~425 ms fade-in (~20 callbacks at 96k/2048) stays locked under 6 * scrub grace.
+    // Clean callbacks before Music's delayed seek splice decay the 12 * scrub shield without wiping it.
     for (int n = 0; n < scrub * 5; ++n) {
-        const auto d = feedOff(hunt, hz, hz, seq, now, 0.0002f);
+        (void)feedWindow(hunt, hz, seq, now, false, kPin, 24);
+    }
+    for (int n = 0; n < scrub; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
         QUANTAP_NATIVE_EXPECT(d.action != quantapGridHuntActionStep);
     }
-    // Clean callback clears grace immediately; subsequent sustained off-grid leaves at scrub.
-    (void)feedWindow(hunt, hz, seq, now, false, kPin, 24);
+    // Exhausting the remaining 12 * scrub shield restores normal scrub allowance.
+    for (int n = 0; n < scrub * 7; ++n) {
+        (void)feedWindow(hunt, hz, seq, now, false, kPin, 24);
+    }
     int leftAt = 0;
     for (int n = 1; n <= scrub + 2; ++n) {
         const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
@@ -346,17 +351,17 @@ void testPostLockRestartGraceStillLeavesOnSustainedOrHard() {
 
     quantap_grid_hunt_arm_post_lock_restart_grace(hunt, hz);
     const int scrub = quantap_grid_hunt_allowance_scrub_units(hz);
-    // Sustained soft off-grid exhausts 6 * scrub grace + scrub allowance.
+    // Sustained soft off-grid exhausts 12 * scrub grace + scrub allowance.
     int leftAt = 0;
-    for (int n = 1; n <= scrub * 7 + 16; ++n) {
+    for (int n = 1; n <= scrub * 13 + 16; ++n) {
         const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
         if (d.action == quantapGridHuntActionStep) {
             leftAt = n;
             break;
         }
     }
-    QUANTAP_NATIVE_EXPECT(leftAt > scrub * 6);
-    QUANTAP_NATIVE_EXPECT(leftAt <= scrub * 7 + 16);
+    QUANTAP_NATIVE_EXPECT(leftAt > scrub * 12);
+    QUANTAP_NATIVE_EXPECT(leftAt <= scrub * 13 + 16);
 
     // Pack mismatch bypasses the 4 * scrub grace and leaves within normal depthFrames.
     quantap_grid_hunt_set_proven_rate(hunt, hz);

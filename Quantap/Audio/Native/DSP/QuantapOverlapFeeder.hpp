@@ -135,52 +135,7 @@ inline SharedFan* ensureSharedFan() {
 }
 
 template <typename Job>
-struct Fan {
-    pthread_t thread{};
-    alignas(kQuantapCacheLineBytes) std::atomic<int> live{0};
-    std::atomic<int> stop{0};
-    std::atomic<int> claimed{0};
-    std::atomic<int> posted{0};
-    alignas(kQuantapCacheLineBytes) QuantapWake go;
-    QuantapWake done;
-    Job job{};
-    void (*run)(const Job&) = nullptr;
-    const char* name = "";
-};
-
-template <typename Job>
-void* worker(void* arg) {
-    auto* fan = static_cast<Fan<Job>*>(arg);
-    int appliedPri = -1;
-    int appliedFtz = -1;
-    quantap_prefer_path_worker_refresh(&appliedPri);
-    QuantapWorkgroupMember wg;
-    wg.refresh();
-    pthread_setname_np(fan->name);
-    while (fan->stop.load(std::memory_order_acquire) == 0) {
-        fan->go.wait();
-        if (fan->stop.load(std::memory_order_acquire) != 0) return nullptr;
-        quantap_prefer_path_worker_refresh(&appliedPri);
-        wg.refresh();
-        if (fan->posted.exchange(0, std::memory_order_acq_rel) == 0) continue;
-        const Job job = fan->job;
-        const int ftz = job.ftz != 0 ? 1 : 0;
-        if (ftz != appliedFtz) {
-            appliedFtz = ftz;
-            if (ftz != 0)
-                quantap_prefer_ftz_daz();
-            else
-                quantap_clear_ftz_daz();
-        }
-        fan->run(job);
-        fan->done.signal();
-    }
-    return nullptr;
-}
-
-template <typename Job, bool Shared = true>
 struct Feeder {
-    std::atomic<Fan<Job>*> held{nullptr};
     std::atomic<SharedFan*> shared{nullptr};
     std::atomic<void (*)(const Job&)> runFn{nullptr};
 #if QUANTAP_TEST_HOOKS
@@ -196,77 +151,42 @@ struct Feeder {
 #endif
     }
 
-    void prepare(void (*run)(const Job&), const char* threadName) {
-        if constexpr (Shared) {
-            static_assert(sizeof(Job) <= kSharedPayloadBytes);
-            static_assert(std::is_trivially_copyable_v<Job>);
-            (void)threadName;
-            runFn.store(run, std::memory_order_release);
-            if (shared.load(std::memory_order_acquire) != nullptr) return;
-            if (SharedFan* fan = ensureSharedFan()) {
-                shared.store(fan, std::memory_order_release);
-            }
-            return;
+    void prepare(void (*run)(const Job&)) {
+        static_assert(sizeof(Job) <= kSharedPayloadBytes);
+        static_assert(std::is_trivially_copyable_v<Job>);
+        runFn.store(run, std::memory_order_release);
+        if (shared.load(std::memory_order_acquire) != nullptr) return;
+        if (SharedFan* fan = ensureSharedFan()) {
+            shared.store(fan, std::memory_order_release);
         }
-        if (held.load(std::memory_order_acquire) != nullptr) return;
-        auto owned = std::unique_ptr<Fan<Job>, Destroy>(new (std::nothrow) Fan<Job>());
-        if (owned == nullptr) return;
-        owned->run = run;
-        owned->name = threadName != nullptr ? threadName : "";
-        if (!owned->go.open() || !owned->done.open()) return;
-        Fan<Job>* expected = nullptr;
-        if (!held.compare_exchange_strong(
-                expected, owned.get(), std::memory_order_release, std::memory_order_acquire)) {
-            return;
-        }
-        Fan<Job>* fan = owned.release();
-        if (pthread_create(&fan->thread, nullptr, &worker<Job>, fan) == 0)
-            fan->live.store(1, std::memory_order_release);
     }
 
     bool post(const Job& job) {
-        if constexpr (Shared) {
-            SharedFan* fan = shared.load(std::memory_order_acquire);
-            void (*fn)(const Job&) = runFn.load(std::memory_order_acquire);
-            if (fan == nullptr || fn == nullptr || fan->live.load(std::memory_order_acquire) == 0) {
-                return false;
-            }
-            int expected = 0;
-            if (!fan->claimed.compare_exchange_strong(
-                    expected, 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
-                return false;
-            }
-            struct Thunk {
-                Job job;
-                void (*fn)(const Job&);
-                static void call(const void* raw) {
-                    Thunk t{};
-                    std::memcpy(&t, raw, sizeof(Thunk));
-                    t.fn(t.job);
-                }
-            };
-            static_assert(sizeof(Thunk) <= kSharedPayloadBytes);
-            Thunk thunk{job, fn};
-            thunk.job.ftz = quantap_ftz_daz_enabled();
-            std::memcpy(fan->payload, &thunk, sizeof(Thunk));
-            fan->run = &Thunk::call;
-            fan->ftz = thunk.job.ftz;
-            fan->posted.store(1, std::memory_order_release);
-            fan->go.signal();
-#if QUANTAP_TEST_HOOKS
-            posts.fetch_add(1, std::memory_order_relaxed);
-#endif
-            return true;
+        SharedFan* fan = shared.load(std::memory_order_acquire);
+        void (*fn)(const Job&) = runFn.load(std::memory_order_acquire);
+        if (fan == nullptr || fn == nullptr || fan->live.load(std::memory_order_acquire) == 0) {
+            return false;
         }
-        Fan<Job>* fan = held.load(std::memory_order_acquire);
-        if (fan == nullptr || fan->live.load(std::memory_order_acquire) == 0) return false;
         int expected = 0;
         if (!fan->claimed.compare_exchange_strong(
                 expected, 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
             return false;
         }
-        fan->job = job;
-        fan->job.ftz = quantap_ftz_daz_enabled();
+        struct Thunk {
+            Job job;
+            void (*fn)(const Job&);
+            static void call(const void* raw) {
+                Thunk t{};
+                std::memcpy(&t, raw, sizeof(Thunk));
+                t.fn(t.job);
+            }
+        };
+        static_assert(sizeof(Thunk) <= kSharedPayloadBytes);
+        Thunk thunk{job, fn};
+        thunk.job.ftz = quantap_ftz_daz_enabled();
+        std::memcpy(fan->payload, &thunk, sizeof(Thunk));
+        fan->run = &Thunk::call;
+        fan->ftz = thunk.job.ftz;
         fan->posted.store(1, std::memory_order_release);
         fan->go.signal();
 #if QUANTAP_TEST_HOOKS
@@ -276,15 +196,7 @@ struct Feeder {
     }
 
     void wait() {
-        if constexpr (Shared) {
-            SharedFan* fan = shared.load(std::memory_order_acquire);
-            if (fan == nullptr) return;
-            fan->done.wait();
-            fan->posted.store(0, std::memory_order_release);
-            fan->claimed.store(0, std::memory_order_release);
-            return;
-        }
-        Fan<Job>* fan = held.load(std::memory_order_acquire);
+        SharedFan* fan = shared.load(std::memory_order_acquire);
         if (fan == nullptr) return;
         fan->done.wait();
         fan->posted.store(0, std::memory_order_release);
@@ -306,26 +218,13 @@ struct Feeder {
     void setSerial(int on) { serial.store(on != 0 ? 1 : 0, std::memory_order_release); }
 
     int workerLive() const {
-        if constexpr (Shared) {
-            SharedFan* fan = shared.load(std::memory_order_acquire);
-            if (fan == nullptr) return 0;
-            return fan->live.load(std::memory_order_acquire) != 0 ? 1 : 0;
-        }
-        Fan<Job>* fan = held.load(std::memory_order_acquire);
+        SharedFan* fan = shared.load(std::memory_order_acquire);
         if (fan == nullptr) return 0;
         return fan->live.load(std::memory_order_acquire) != 0 ? 1 : 0;
     }
 
     int postCount() const { return posts.load(std::memory_order_relaxed); }
 #endif
-
-    struct Destroy {
-        void operator()(Fan<Job>* fan) const {
-            fan->go.close();
-            fan->done.close();
-            auto owned = std::unique_ptr<Fan<Job>>(fan);
-        }
-    };
 };
 
 } // namespace quantapOverlap

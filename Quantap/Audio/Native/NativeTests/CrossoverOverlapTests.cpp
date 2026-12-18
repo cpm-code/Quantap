@@ -106,10 +106,10 @@ void testSharedFanHeterogeneousMultiplexing() {
         double* output = nullptr;
         static void run(const JobB& j) { *j.output = j.input * 0.5 - 2.0; }
     };
-    quantapOverlap::Feeder<JobA, true> feederA;
-    quantapOverlap::Feeder<JobB, true> feederB;
-    feederA.prepare(&JobA::run, "TestA");
-    feederB.prepare(&JobB::run, "TestB");
+    quantapOverlap::Feeder<JobA> feederA;
+    quantapOverlap::Feeder<JobB> feederB;
+    feederA.prepare(&JobA::run);
+    feederB.prepare(&JobB::run);
     QUANTAP_NATIVE_EXPECT(feederA.workerLive() && feederB.workerLive());
     for (int i = 1; i <= 8; ++i) {
         int outA = 0;

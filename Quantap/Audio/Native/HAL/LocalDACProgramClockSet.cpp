@@ -94,9 +94,37 @@ QuantapPhysicalASBD picked(uint32_t stream, double rate, int depth, int* has) {
     return current;
 }
 
-} // namespace
+struct ResolvedClockTarget {
+    double mTarget = 0;
+    int mDepth = 0;
+    bool mHasTarget = false;
+    bool mHasDepth = false;
+};
 
-int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits) {
+double resolveTargetRate(uint32_t device, double rate) {
+    double rates[48];
+    const int rateCount = copyNominalRates(device, rates, 48);
+    return quantap_usb_resolved_nominal_rate(rate, rates, rateCount);
+}
+
+int resolveTargetDepth(uint32_t device, double target, int bitDepth, int matchPipe, int hasWant, int wantBits) {
+    QuantapRangedPhysicalFormat formats[256];
+    const int formatCount = copyDeviceFormats(device, formats, 256);
+    int depths[8];
+    const int depthCount = quantap_usb_physical_integer_bit_depths(formats, formatCount, target, depths, 8);
+    const int maxDepth = maxAdvertised(depths, depthCount);
+    return quantap_usb_physical_bit_depth(
+        bitDepth, maxDepth, matchPipe, depthCount > 0 ? depths : nullptr, depthCount, hasWant, wantBits);
+}
+
+int clockAlreadyImpl(
+    uint32_t device,
+    double rate,
+    int bitDepth,
+    int matchPipe,
+    int hasWant,
+    int wantBits,
+    ResolvedClockTarget* outResolved) {
     if (device == 0 || !(rate >= quantap_pcm_min_rate())) return 0;
     QuantapPhysicalASBD physical{};
     const int hasPhysical = readFirstPhysical(device, &physical);
@@ -107,17 +135,17 @@ int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int 
     if (cheapHit(device, rate, bitDepth, matchPipe, hasWant, wantBits, hasNominal, nominal, hasBits, bits)) {
         return 1;
     }
-    double rates[48];
-    const int rateCount = copyNominalRates(device, rates, 48);
-    const double target = quantap_usb_resolved_nominal_rate(rate, rates, rateCount);
+    const double target = resolveTargetRate(device, rate);
+    if (outResolved != nullptr) {
+        outResolved->mTarget = target;
+        outResolved->mHasTarget = true;
+    }
     if (quantap_usb_nominal_clock_matches(hasNominal, nominal, target) == 0) return 0;
-    QuantapRangedPhysicalFormat formats[256];
-    const int formatCount = copyDeviceFormats(device, formats, 256);
-    int depths[8];
-    const int depthCount = quantap_usb_physical_integer_bit_depths(formats, formatCount, target, depths, 8);
-    const int maxDepth = maxAdvertised(depths, depthCount);
-    const int depth = quantap_usb_physical_bit_depth(
-        bitDepth, maxDepth, matchPipe, depthCount > 0 ? depths : nullptr, depthCount, hasWant, wantBits);
+    const int depth = resolveTargetDepth(device, target, bitDepth, matchPipe, hasWant, wantBits);
+    if (outResolved != nullptr) {
+        outResolved->mDepth = depth;
+        outResolved->mHasDepth = true;
+    }
     if (hasBits && quantap_usb_integer_pcm_width(bits) != quantap_usb_integer_pcm_width(depth)) return 0;
     uint32_t streams[8];
     const int streamsN = copyOutputStreams(device, streams, 8);
@@ -133,10 +161,17 @@ int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int 
     return 1;
 }
 
+} // namespace
+
+int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits) {
+    return clockAlreadyImpl(device, rate, bitDepth, matchPipe, hasWant, wantBits, nullptr);
+}
+
 int setOutputSampleRate(
     uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits, int mixDump) {
     if (device == 0 || !(rate >= quantap_pcm_min_rate())) return 0;
-    if (clockAlready(device, rate, bitDepth, matchPipe, hasWant, wantBits)) {
+    ResolvedClockTarget resolved{};
+    if (clockAlreadyImpl(device, rate, bitDepth, matchPipe, hasWant, wantBits, &resolved)) {
         // The clock is already the rate sent to the DAC. The IO period still follows that rate.
         if (mixDump == 0) {
             double nominal = 0;
@@ -145,16 +180,10 @@ int setOutputSampleRate(
         }
         return 1;
     }
-    double rates[48];
-    const int rateCount = copyNominalRates(device, rates, 48);
-    const double target = quantap_usb_resolved_nominal_rate(rate, rates, rateCount);
-    QuantapRangedPhysicalFormat formats[256];
-    const int formatCount = copyDeviceFormats(device, formats, 256);
-    int depths[8];
-    const int depthCount = quantap_usb_physical_integer_bit_depths(formats, formatCount, target, depths, 8);
-    const int maxDepth = maxAdvertised(depths, depthCount);
-    const int depth = quantap_usb_physical_bit_depth(
-        bitDepth, maxDepth, matchPipe, depthCount > 0 ? depths : nullptr, depthCount, hasWant, wantBits);
+    const double target = resolved.mHasTarget ? resolved.mTarget : resolveTargetRate(device, rate);
+    const int depth = resolved.mHasDepth
+                          ? resolved.mDepth
+                          : resolveTargetDepth(device, target, bitDepth, matchPipe, hasWant, wantBits);
     if (mixDump) {
         logMix(2, "mix-clock skip mix-dump Set");
         return 1;

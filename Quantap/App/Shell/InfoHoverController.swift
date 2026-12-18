@@ -123,13 +123,17 @@ final class InfoHoverController {
             NSApplication.didResignActiveNotification,
             NSWindow.didResignKeyNotification,
             NSWindow.willBeginSheetNotification,
+            NSWindow.didMoveNotification,
+            NSMenu.didBeginTrackingNotification,
         ] {
             let obs = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.dismiss() }
             }
             teardownBag.addObserver(obs, center: nc)
         }
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+        let monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]
+        ) { [weak self] event in
             MainActor.assumeIsolated { self?.dismiss() }
             return event
         }

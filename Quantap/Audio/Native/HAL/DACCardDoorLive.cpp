@@ -590,11 +590,12 @@ void quantap_dac_card_format(
         writeRate(actual, 32, actualHz);
         writeRate(nominal, 32, nominalHz);
         const double ppm = quantap_dac_card_drift_ppm(nominalHz, actualHz);
+        const double displayPpm = std::fabs(ppm) < 0.05 ? 0.0 : ppm;
         if (std::strcmp(actual, nominal) == 0) {
-            std::snprintf(out->drift, sizeof(out->drift), "%+.1f ppm · %s", ppm, nominal);
+            std::snprintf(out->drift, sizeof(out->drift), "%+5.1f ppm · %s", displayPpm, nominal);
         } else {
             std::snprintf(
-                out->drift, sizeof(out->drift), "%+.1f ppm · %s / %s", ppm, actual, nominal);
+                out->drift, sizeof(out->drift), "%+5.1f ppm · %s / %s", displayPpm, actual, nominal);
         }
     }
 

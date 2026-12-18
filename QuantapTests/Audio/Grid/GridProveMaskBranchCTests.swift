@@ -107,11 +107,11 @@ extension GridProveMaskTests {
     }
 
     @Test func softCrossTrackRingsWipeLeavesDACHoldAlone() {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.dsp.isUpsamplingEnabled = true
         session.mixLocalDACHoldCause = .none
-        #expect(seedPackRing(session) > 0)
+        #expect(GridHardLeaveHarness.seedPackRing(session) > 0)
         session.wipePlayPath()
         #expect(session.buffer.availableBytes == 0, "rings-only flush still clears pack")
         #expect(session.mixLocalDACHoldCause == .none, "soft rings wipe must not snap Local DAC hold")

@@ -23,14 +23,7 @@ struct DSPToneConvolution: Equatable, Codable, Hashable, Sendable {
     }
 
     private var rateLabel: String {
-        let r = fileSampleRate
-        if abs(r - StreamFormat.cdRate) < 1 { return "44.1 k" }
-        if abs(r - StreamFormat.dvdRate) < 1 { return "48 k" }
-        if abs(r - StreamFormat.cdTimes2) < 1 { return "88.2 k" }
-        if abs(r - StreamFormat.dvdTimes2) < 1 { return "96 k" }
-        if abs(r - StreamFormat.cdTimes4) < 1 { return "176.4 k" }
-        if abs(r - StreamFormat.dvdTimes4) < 1 { return "192 k" }
-        return String(format: "%.1f k", r / 1_000)
+        StreamFormat.rateLabel(for: fileSampleRate)
     }
 
     func chipSubtitle(sourceRate: Double) -> String {

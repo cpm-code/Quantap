@@ -85,7 +85,7 @@ struct DSPConvolutionIRTests {
             tapCountAtFileRate: 8
         )
         #expect(meta.chipSubtitle(sourceRate: StreamFormat.dvdRate) == "AutoEq")
-        #expect(meta.chipSubtitle(sourceRate: 96_000) == "AutoEq · resampled from 48 k")
+        #expect(meta.chipSubtitle(sourceRate: 96_000) == "AutoEq · resampled from 48 kHz")
     }
 
     @Test func soloingIgnoresConvolution() {

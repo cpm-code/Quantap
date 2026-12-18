@@ -4,11 +4,11 @@ import Testing
 @MainActor
 extension GridProveMaskTests {
     @Test func softKeepNotifyDoesNotHardLeaveLock() throws {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.dsp.isUpsamplingEnabled = true
         session.telemetry.tapSilent = false
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
         session.music.musicAlbumName = "Album"
         session.gridHunt.useTrackSampleRateHistory = false
@@ -21,11 +21,11 @@ extension GridProveMaskTests {
     }
 
     @Test func sameRateSoftKeepSkipsCrossTrackFDLCut() throws {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.dsp.isUpsamplingEnabled = true
         session.telemetry.tapSilent = false
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
         session.music.musicAlbumName = "Album"
         session.gridHunt.useTrackSampleRateHistory = false
@@ -40,12 +40,12 @@ extension GridProveMaskTests {
     }
 
     @Test func wipeDSPHopSkipsHandingOffWipe() {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.dsp.isUpsamplingEnabled = true
         session.gridHuntState = .handingOff
         session.telemetry.tapSilent = false
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         #expect(seeded > 0)
         #expect(quantap_audio_hunt_egress_gated() != 0)
         #expect(session.buffer.availableBytes == seeded, "handingOff must not DSP-hop wipe mid post-lock")

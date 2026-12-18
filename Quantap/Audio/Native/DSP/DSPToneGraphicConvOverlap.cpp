@@ -29,7 +29,7 @@ quantapOverlap::Feeder<ConvJob> feeder;
 } // namespace
 
 void quantap_dsp_tone_eq_graphic_prepare(void) {
-    feeder.prepare(&runJob, "Quantap.GConv");
+    feeder.prepare(&runJob);
 }
 
 void quantap_dsp_tone_eq_process_graphic_overlap(

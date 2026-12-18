@@ -287,8 +287,6 @@ void notePreRollRecovery(QuantapTapPath* path, const QuantapTapPathPlan& plan, d
 
 int gaplessKeepMatches(double packHz);
 
-void interleavePlanarStereo(const float* left, const float* right, float* dst, int frames);
-
 int32_t loadPCMWord(const uint8_t* p, int container, int bits, int alignedHigh);
 
 void considerWord(int32_t w, float* peak);

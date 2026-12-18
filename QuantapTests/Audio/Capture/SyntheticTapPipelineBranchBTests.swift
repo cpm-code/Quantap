@@ -187,7 +187,7 @@ extension SyntheticTapPipelineTests {
         #expect(packed == [UInt8](sourcePacked))
 
         let layout = DACIntegerLayout.make()
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout)
             }
@@ -202,14 +202,14 @@ extension SyntheticTapPipelineTests {
     @Test func bitExactWAVFileLoads16And24Rejects32AndFloat() throws {
         var pcm16Gen = SyntheticTestPatternGenerator(depth: .int16)
         let pcm16 = pcm16Gen.nextPackedFrames(8)
-        let wav16 = try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16))
+        let wav16 = try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16))
         #expect(wav16.format.bitDepth == 16)
         #expect(wav16.pcm == pcm16)
         #expect(abs((wav16.durationSeconds) - (8.0 / StreamFormat.cdRate)) <= 1e-9)
 
         var pcm24Gen = SyntheticTestPatternGenerator(depth: .int24)
         let pcm24 = pcm24Gen.nextPackedFrames(4)
-        let wav24 = try BitExactWAVFile.load(data: makeWAV(rate: 96_000, depth: 24, pcm: pcm24))
+        let wav24 = try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: 96_000, depth: 24, pcm: pcm24))
         #expect(wav24.format.bitDepth == 24)
         #expect(abs((wav24.format.sampleRate) - 96_000) <= 0.1)
         #expect(wav24.pcm == pcm24)
@@ -218,7 +218,7 @@ extension SyntheticTapPipelineTests {
         var pcm32Gen = SyntheticTestPatternGenerator(depth: .int32)
         let pcm32 = pcm32Gen.nextPackedFrames(4)
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))
         }) {
             guard case BitExactWAVFile.LoadError.unsupportedDepth(32) = err else {
                 Issue.record("expected unsupportedDepth(32), got \(err)")
@@ -234,7 +234,7 @@ extension SyntheticTapPipelineTests {
             }
         }
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: floatPCM, audioFormat: 3))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: floatPCM, audioFormat: 3))
         }) {
             guard case BitExactWAVFile.LoadError.notIntegerPCM = err else {
                 Issue.record("expected notIntegerPCM, got \(err)")
@@ -243,7 +243,7 @@ extension SyntheticTapPipelineTests {
         }
 
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, channels: 1))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, channels: 1))
         }) {
             guard case BitExactWAVFile.LoadError.notStereo(1) = err else {
                 Issue.record("expected notStereo, got \(err)")
@@ -259,7 +259,7 @@ extension SyntheticTapPipelineTests {
         let packed24 = packed24Gen.nextPackedFrames(8)
         let high = pad24To32(packed24, highAligned: true)
         let wavHigh = try BitExactWAVFile.load(
-            data: makeWAV(
+            data: AudioTestHelpers.makeWAV(
                 rate: StreamFormat.cdRateHz,
                 depth: 32,
                 pcm: high,
@@ -273,7 +273,7 @@ extension SyntheticTapPipelineTests {
 
         let low = pad24To32(packed24, highAligned: false)
         let wavLow = try BitExactWAVFile.load(
-            data: makeWAV(
+            data: AudioTestHelpers.makeWAV(
                 rate: StreamFormat.dvdRateHz,
                 depth: 32,
                 pcm: low,
@@ -289,7 +289,7 @@ extension SyntheticTapPipelineTests {
         var packed16Gen = SyntheticTestPatternGenerator(depth: .int16)
         let packed16 = packed16Gen.nextPackedFrames(4)
         let wavExt16 = try BitExactWAVFile.load(
-            data: makeWAV(
+            data: AudioTestHelpers.makeWAV(
                 rate: StreamFormat.cdRateHz,
                 depth: 16,
                 pcm: packed16,
@@ -307,7 +307,7 @@ extension SyntheticTapPipelineTests {
         let pcm32 = pcm32Gen.nextPackedFrames(4)
         if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
-                data: makeWAV(
+                data: AudioTestHelpers.makeWAV(
                     rate: StreamFormat.cdRateHz,
                     depth: 32,
                     pcm: pcm32,
@@ -332,7 +332,7 @@ extension SyntheticTapPipelineTests {
         }
         if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
-                data: makeWAV(
+                data: AudioTestHelpers.makeWAV(
                     rate: StreamFormat.cdRateHz,
                     depth: 32,
                     pcm: floatPCM,
@@ -351,7 +351,7 @@ extension SyntheticTapPipelineTests {
     }
 
     @Test func bitExactPathListsEveryDACHopAndSkipsMusic() {
-        let snap = bitExactPathSnap()
+        let snap = AudioTestHelpers.bitExactPathSnap()
         let ids = snap.diagnosticHops().map(\.id)
         #expect(ids == ["source", "convert", "tap-out", "handoff", "dsp", "packed", "dac-packed", "auhal", "device", "verdict"])
         let text = snap.diagnosticText()
@@ -375,11 +375,11 @@ extension SyntheticTapPipelineTests {
     }
 
     @Test func bitExactPathParksAlways24AndWarnsFloatAUHAL() {
-        let parked = bitExactPathSnap(handoff: .int16, packed: .int16, always24: false, always24Parked: true)
+        let parked = AudioTestHelpers.bitExactPathSnap(handoff: .int16, packed: .int16, always24: false, always24Parked: true)
         #expect(!(parked.diagnosticHasWarning()))
         #expect(parked.diagnosticText().contains("Always-24 parked for this test"), "\(parked.diagnosticText())")
 
-        let willPark = bitExactPathSnap(
+        let willPark = AudioTestHelpers.bitExactPathSnap(
             handoff: .int16in24,
             packed: .int16in24,
             always24: true,
@@ -390,25 +390,25 @@ extension SyntheticTapPipelineTests {
         #expect(!(willPark.diagnosticHasWarning()), "\(willPark.diagnosticText())")
         #expect(willPark.diagnosticText().contains("Play will park Always-24"), "\(willPark.diagnosticText())")
 
-        let leaked = bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
+        let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
         #expect(leaked.diagnosticHasWarning())
         #expect(leaked.diagnosticText().contains("16-bit ADI-2 Bit Test will fail"), "\(leaked.diagnosticText())")
 
-        let declined = bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
+        let declined = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
         #expect(declined.diagnosticHasWarning())
         #expect(declined.diagnosticDACChain().contains("integer declined"), "\(declined.diagnosticDACChain())")
         #expect(declined.quantapVerdictSummary().contains("AUHAL integer declined"), "\(declined.quantapVerdictSummary())")
     }
 
     @Test func bitExactPathHTTPOnlyAndWAVSource() {
-        let http = bitExactPathSnap(showsHTTP: true, httpSending: true, showsDAC: false)
+        let http = AudioTestHelpers.bitExactPathSnap(showsHTTP: true, httpSending: true, showsDAC: false)
         let ids = http.diagnosticHops().map(\.id)
         #expect(ids.contains("http"))
         #expect(ids.contains("verdict"))
         #expect(!(ids.contains("dac-packed")))
         #expect(http.diagnosticDACChain().contains("DAC hop not in path"))
 
-        let wav = bitExactPathSnap(
+        let wav = AudioTestHelpers.bitExactPathSnap(
             source: .wav(name: "bittest24.wav", formatLabel: "24-bit 96 kHz", width: .int24),
             packedRate: "96 kHz"
         )
@@ -419,12 +419,12 @@ extension SyntheticTapPipelineTests {
         #expect(wav.diagnosticHeader().contains("FiiO KA3"), "\(wav.diagnosticHeader())")
         #expect(wav.diagnosticHeader().contains("Stop when locked"), "\(wav.diagnosticHeader())")
 
-        let idle = bitExactPathSnap(remaining: nil, active: false, ingestOn: false)
+        let idle = AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false, ingestOn: false)
         #expect(idle.diagnosticHeader().contains("Start ingest"), "\(idle.diagnosticHeader())")
         #expect(idle.diagnosticHeader().contains("Pause Music"), "\(idle.diagnosticHeader())")
         #expect(idle.diagnosticHeader().contains("amp or headphones"), "\(idle.diagnosticHeader())")
 
-        let playing = bitExactPathSnap(remaining: nil, active: false, musicPlaying: true)
+        let playing = AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false, musicPlaying: true)
         #expect(playing.diagnosticHasWarning())
         #expect(playing.diagnosticHeader().contains("Music is playing"), "\(playing.diagnosticHeader())")
         #expect(playing.diagnosticHeader().contains("jumps onto the DAC"), "\(playing.diagnosticHeader())")
@@ -432,16 +432,16 @@ extension SyntheticTapPipelineTests {
         #expect(BitExactMusicBanner.mayBegin(ingestOn: true, musicPlaying: false))
         #expect(BitExactMusicBanner.banner(active: false, ingestOn: true, musicPlaying: true)?.text == BitExactMusicBanner.pauseBeforePlay)
 
-        let during = bitExactPathSnap()
+        let during = AudioTestHelpers.bitExactPathSnap()
         #expect(during.diagnosticHeader().contains("do not start Music"), "\(during.diagnosticHeader())")
         #expect(BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: false)?.text == BitExactMusicBanner.doNotStart)
 
-        let jumped = bitExactPathSnap(musicPlaying: true)
+        let jumped = AudioTestHelpers.bitExactPathSnap(musicPlaying: true)
         #expect(jumped.diagnosticHasWarning())
         #expect(jumped.diagnosticHeader().contains("MUSIC IS PLAYING"), "\(jumped.diagnosticHeader())")
         #expect(BitExactMusicBanner.banner(active: true, ingestOn: true, musicPlaying: true)?.text == BitExactMusicBanner.pauseBeforeStop)
 
-        let decorrelated = bitExactPathSnap(source: .synthetic(depth: .int16, rateLabel: "44.1 kHz", stereo: .decorrelated))
+        let decorrelated = AudioTestHelpers.bitExactPathSnap(source: .synthetic(depth: .int16, rateLabel: "44.1 kHz", stereo: .decorrelated))
         #expect(decorrelated.diagnosticText().contains("L!=R"))
     }
 

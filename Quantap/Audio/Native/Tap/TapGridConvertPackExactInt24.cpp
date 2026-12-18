@@ -12,6 +12,31 @@
 #include <cstdint>
 #include <cstring>
 
+struct ExactSourceBases {
+    int mSrcCh = 1;
+    bool mPlanar = false;
+    const uint8_t* mBaseL = nullptr;
+    const uint8_t* mBaseR = nullptr;
+};
+
+static bool resolveExactSourceBases(
+    const QuantapTapSourceFormat& f,
+    const void* left,
+    const void* right,
+    const void* interleaved,
+    ExactSourceBases& out) {
+    out.mPlanar = f.isNonInterleaved != 0;
+    out.mSrcCh = std::max(f.channels, 1);
+    if (out.mPlanar) {
+        out.mBaseL = static_cast<const uint8_t*>(left != nullptr ? left : interleaved);
+        out.mBaseR = right != nullptr ? static_cast<const uint8_t*>(right) : out.mBaseL;
+    } else {
+        out.mBaseL = static_cast<const uint8_t*>(interleaved != nullptr ? interleaved : left);
+        out.mBaseR = out.mBaseL;
+    }
+    return out.mBaseL != nullptr;
+}
+
 bool tryPackInt24Exact(
     const QuantapTapSourceFormat& f,
     const void* left,
@@ -31,19 +56,13 @@ bool tryPackInt24Exact(
     if (cont != 3 && cont != 4) return false;
     if (cont == 4 && f.bitsPerChannel != 24) return false;
 
-    bool planar = f.isNonInterleaved != 0;
     bool high = f.alignedHigh != 0;
-    int srcCh = std::max(f.channels, 1);
-    const uint8_t* baseL = nullptr;
-    const uint8_t* baseR = nullptr;
-    if (planar) {
-        baseL = (const uint8_t*)(left != nullptr ? left : interleaved);
-        baseR = (const uint8_t*)(right != nullptr ? right : baseL);
-    } else {
-        baseL = (const uint8_t*)(interleaved != nullptr ? interleaved : left);
-        baseR = baseL;
-    }
-    if (baseL == nullptr) return false;
+    ExactSourceBases src{};
+    if (!resolveExactSourceBases(f, left, right, interleaved, src)) return false;
+    const bool planar = src.mPlanar;
+    const int srcCh = src.mSrcCh;
+    const uint8_t* baseL = src.mBaseL;
+    const uint8_t* baseR = src.mBaseR;
 
     float peakL = 0;
     float peakR = 0;
@@ -415,36 +434,22 @@ static inline float peakOfInt32(int32_t v) {
     return (float)((v < 0 ? -(double)v : (double)v) / quantap::pcm::kInt32FullScale);
 }
 
-static void peaksInt16Interleaved(const int16_t* src, int frames, float* peakL, float* peakR) {
+template <bool Planar>
+static void peaksInt16(const int16_t* a, const int16_t* b, int frames, float* peakL, float* peakR) {
     int32x4_t accL = vdupq_n_s32(0);
     int32x4_t accR = vdupq_n_s32(0);
     int i = 0;
     for (; i + 8 <= frames; i += 8) {
-        int16x8x2_t z = vld2q_s16(src + i * 2);
-        int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[0])));
-        int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
-        int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
-        int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-        accL = vmaxq_s32(accL, vmaxq_s32(a0, a1));
-        accR = vmaxq_s32(accR, vmaxq_s32(b0, b1));
-    }
-    float pL = std::max(*peakL, (float)vmaxvq_s32(accL) * (quantap::pcm::kInt16UnitF));
-    float pR = std::max(*peakR, (float)vmaxvq_s32(accR) * (quantap::pcm::kInt16UnitF));
-    for (; i < frames; i++) {
-        pL = std::max(pL, peakOfInt16(src[i * 2]));
-        pR = std::max(pR, peakOfInt16(src[i * 2 + 1]));
-    }
-    *peakL = pL;
-    *peakR = pR;
-}
-
-static void peaksInt16Planar(const int16_t* L, const int16_t* R, int frames, float* peakL, float* peakR) {
-    int32x4_t accL = vdupq_n_s32(0);
-    int32x4_t accR = vdupq_n_s32(0);
-    int i = 0;
-    for (; i + 8 <= frames; i += 8) {
-        int16x8_t l = vld1q_s16(L + i);
-        int16x8_t r = vld1q_s16(R + i);
+        int16x8_t l;
+        int16x8_t r;
+        if constexpr (Planar) {
+            l = vld1q_s16(a + i);
+            r = vld1q_s16(b + i);
+        } else {
+            const int16x8x2_t z = vld2q_s16(a + i * 2);
+            l = z.val[0];
+            r = z.val[1];
+        }
         int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(l)));
         int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(l)));
         int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(r)));
@@ -455,14 +460,20 @@ static void peaksInt16Planar(const int16_t* L, const int16_t* R, int frames, flo
     float pL = std::max(*peakL, (float)vmaxvq_s32(accL) * (quantap::pcm::kInt16UnitF));
     float pR = std::max(*peakR, (float)vmaxvq_s32(accR) * (quantap::pcm::kInt16UnitF));
     for (; i < frames; i++) {
-        pL = std::max(pL, peakOfInt16(L[i]));
-        pR = std::max(pR, peakOfInt16(R[i]));
+        if constexpr (Planar) {
+            pL = std::max(pL, peakOfInt16(a[i]));
+            pR = std::max(pR, peakOfInt16(b[i]));
+        } else {
+            pL = std::max(pL, peakOfInt16(a[i * 2]));
+            pR = std::max(pR, peakOfInt16(a[i * 2 + 1]));
+        }
     }
     *peakL = pL;
     *peakR = pR;
 }
 
-static void peaksInt32Planar(const int32_t* L, const int32_t* R, int frames, float* peakL, float* peakR) {
+template <bool Planar>
+static void peaksInt32(const int32_t* a, const int32_t* b, int frames, float* peakL, float* peakR) {
     int32x4_t accL = vdupq_n_s32(0);
     int32x4_t accR = vdupq_n_s32(0);
     uint32x4_t minMaskL = vdupq_n_u32(0);
@@ -470,8 +481,16 @@ static void peaksInt32Planar(const int32_t* L, const int32_t* R, int frames, flo
     const int32x4_t vMin = vdupq_n_s32(INT32_MIN);
     int i = 0;
     for (; i + 4 <= frames; i += 4) {
-        int32x4_t lv = vld1q_s32(L + i);
-        int32x4_t rv = vld1q_s32(R + i);
+        int32x4_t lv;
+        int32x4_t rv;
+        if constexpr (Planar) {
+            lv = vld1q_s32(a + i);
+            rv = vld1q_s32(b + i);
+        } else {
+            const int32x4x2_t z = vld2q_s32(a + i * 2);
+            lv = z.val[0];
+            rv = z.val[1];
+        }
         accL = vmaxq_s32(accL, vqabsq_s32(lv));
         accR = vmaxq_s32(accR, vqabsq_s32(rv));
         minMaskL = vorrq_u32(minMaskL, vceqq_s32(lv, vMin));
@@ -482,34 +501,13 @@ static void peaksInt32Planar(const int32_t* L, const int32_t* R, int frames, flo
     float pL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
     float pR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
     for (; i < frames; i++) {
-        pL = std::max(pL, peakOfInt32(L[i]));
-        pR = std::max(pR, peakOfInt32(R[i]));
-    }
-    *peakL = pL;
-    *peakR = pR;
-}
-
-static void peaksInt32Interleaved(const int32_t* src, int frames, float* peakL, float* peakR) {
-    int32x4_t accL = vdupq_n_s32(0);
-    int32x4_t accR = vdupq_n_s32(0);
-    uint32x4_t minMaskL = vdupq_n_u32(0);
-    uint32x4_t minMaskR = vdupq_n_u32(0);
-    const int32x4_t vMin = vdupq_n_s32(INT32_MIN);
-    int i = 0;
-    for (; i + 4 <= frames; i += 4) {
-        int32x4x2_t z = vld2q_s32(src + i * 2);
-        accL = vmaxq_s32(accL, vqabsq_s32(z.val[0]));
-        accR = vmaxq_s32(accR, vqabsq_s32(z.val[1]));
-        minMaskL = vorrq_u32(minMaskL, vceqq_s32(z.val[0], vMin));
-        minMaskR = vorrq_u32(minMaskR, vceqq_s32(z.val[1], vMin));
-    }
-    uint32_t mL = vmaxvq_u32(minMaskL) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accL);
-    uint32_t mR = vmaxvq_u32(minMaskR) != 0 ? quantap::pcm::kInt32FullScaleU : (uint32_t)vmaxvq_s32(accR);
-    float pL = std::max(*peakL, (float)((double)mL / quantap::pcm::kInt32FullScale));
-    float pR = std::max(*peakR, (float)((double)mR / quantap::pcm::kInt32FullScale));
-    for (; i < frames; i++) {
-        pL = std::max(pL, peakOfInt32(src[i * 2]));
-        pR = std::max(pR, peakOfInt32(src[i * 2 + 1]));
+        if constexpr (Planar) {
+            pL = std::max(pL, peakOfInt32(a[i]));
+            pR = std::max(pR, peakOfInt32(b[i]));
+        } else {
+            pL = std::max(pL, peakOfInt32(a[i * 2]));
+            pR = std::max(pR, peakOfInt32(a[i * 2 + 1]));
+        }
     }
     *peakL = pL;
     *peakR = pR;
@@ -566,6 +564,104 @@ static void widenInterleavedInt16To24(const int16_t* src, int frames, uint8_t* o
     }
 }
 
+void packInt16ExactRT(
+    const ExactSourceBases& src,
+    int frames,
+    int outBPS,
+    uint8_t* out,
+    float& peakL,
+    float& peakR) QUANTAP_RT {
+    if (src.mPlanar || src.mSrcCh == 1) {
+        const auto* L = reinterpret_cast<const int16_t*>(src.mBaseL);
+        const int16_t* R = (src.mSrcCh == 1) ? L : reinterpret_cast<const int16_t*>(src.mBaseR);
+        peaksInt16<true>(L, R, frames, &peakL, &peakR);
+        if (outBPS == 2)
+            zipInt16(L, R, frames, out);
+        else if (outBPS == 3)
+            pack16in24(L, R, frames, out);
+        else
+            pack16in32(L, R, frames, out);
+        return;
+    }
+    if (src.mSrcCh == 2) {
+        const auto* s = reinterpret_cast<const int16_t*>(src.mBaseL);
+        peaksInt16<false>(s, nullptr, frames, &peakL, &peakR);
+        if (outBPS == 2)
+            std::memcpy(out, s, (size_t)frames * 4u);
+        else if (outBPS == 3)
+            widenInterleavedInt16To24(s, frames, out);
+        else
+            widenInterleavedInt16To32(s, frames, out);
+        return;
+    }
+    const auto* s = reinterpret_cast<const int16_t*>(src.mBaseL);
+    const size_t stride = static_cast<size_t>(src.mSrcCh);
+    for (int i = 0; i < frames; ++i) {
+        const int16_t l = s[static_cast<size_t>(i) * stride];
+        const int16_t r = s[static_cast<size_t>(i) * stride + 1];
+        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<int>(l))) / 32768.f);
+        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<int>(r))) / 32768.f);
+        uint8_t* d = out + static_cast<size_t>(i) * static_cast<size_t>(outBPS) * 2u;
+        if (outBPS == 2) {
+            const int16_t pair[2] = {l, r};
+            std::memcpy(d, pair, 4);
+        } else if (outBPS == 3) {
+            const uint32_t wl = static_cast<uint32_t>(static_cast<int32_t>(l) << 8);
+            const uint32_t wr = static_cast<uint32_t>(static_cast<int32_t>(r) << 8);
+            std::memcpy(d, &wl, 3);
+            std::memcpy(d + 3, &wr, 3);
+        } else {
+            const int32_t pair[2] = {
+                static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(l)) << 16),
+                static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(r)) << 16)};
+            std::memcpy(d, pair, 8);
+        }
+    }
+}
+
+void packInt32ExactRT(
+    const ExactSourceBases& src,
+    int frames,
+    uint8_t* out,
+    float& peakL,
+    float& peakR) QUANTAP_RT {
+    if (src.mPlanar || src.mSrcCh == 1) {
+        const auto* L = reinterpret_cast<const int32_t*>(src.mBaseL);
+        const int32_t* R = (src.mSrcCh == 1) ? L : reinterpret_cast<const int32_t*>(src.mBaseR);
+        auto* dst = reinterpret_cast<int32_t*>(out);
+        int i = 0;
+        for (; i + 4 <= frames; i += 4) {
+            uint32x4x2_t z;
+            z.val[0] = vreinterpretq_u32_s32(vld1q_s32(L + i));
+            z.val[1] = vreinterpretq_u32_s32(vld1q_s32(R + i));
+            vst2q_u32(reinterpret_cast<uint32_t*>(dst + i * 2), z);
+        }
+        for (; i < frames; i++) {
+            dst[i * 2] = L[i];
+            dst[i * 2 + 1] = R[i];
+        }
+        peaksInt32<true>(L, R, frames, &peakL, &peakR);
+        return;
+    }
+    if (src.mSrcCh == 2) {
+        const auto* s = reinterpret_cast<const int32_t*>(src.mBaseL);
+        std::memcpy(out, s, (size_t)frames * 8u);
+        peaksInt32<false>(s, nullptr, frames, &peakL, &peakR);
+        return;
+    }
+    const auto* s = reinterpret_cast<const int32_t*>(src.mBaseL);
+    auto* dst = reinterpret_cast<int32_t*>(out);
+    const size_t stride = static_cast<size_t>(src.mSrcCh);
+    for (int i = 0; i < frames; ++i) {
+        const int32_t l = s[static_cast<size_t>(i) * stride];
+        const int32_t r = s[static_cast<size_t>(i) * stride + 1];
+        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<double>(l)) / 2147483648.0));
+        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<double>(r)) / 2147483648.0));
+        dst[i * 2] = l;
+        dst[i * 2 + 1] = r;
+    }
+}
+
 /// Exact int16/int32 TAP → pipe (int24 → tryPackInt24Exact). No dither.
 bool tryPackIntegerExact(
     const QuantapTapSourceFormat& f,
@@ -580,7 +676,7 @@ bool tryPackIntegerExact(
     peaksOut->peakL = 0;
     peaksOut->peakR = 0;
     if (f.isFloat != 0 || outChannels != 2 || frames <= 0 || out == nullptr) return false;
-    int srcBits = tapSourceBits(&f);
+    const int srcBits = tapSourceBits(&f);
     if (srcBits == 24) {
         return tryPackInt24Exact(
             f, left, right, interleaved, frames, outBPS, outChannels, out, peaksOut);
@@ -589,106 +685,15 @@ bool tryPackIntegerExact(
     if (srcBits == 32 && outBPS != 4) return false;
     if (srcBits == 16 && (f.containerBytes != 2 || outBPS < 2 || outBPS > 4)) return false;
 
-    bool planar = f.isNonInterleaved != 0;
-    int srcCh = std::max(f.channels, 1);
-    const uint8_t* baseL = nullptr;
-    const uint8_t* baseR = nullptr;
-    if (planar) {
-        baseL = (const uint8_t*)(left != nullptr ? left : interleaved);
-        baseR = (const uint8_t*)(right != nullptr ? right : baseL);
-    } else {
-        baseL = (const uint8_t*)(interleaved != nullptr ? interleaved : left);
-        baseR = baseL;
-    }
-    if (baseL == nullptr) return false;
-
+    ExactSourceBases src{};
+    if (!resolveExactSourceBases(f, left, right, interleaved, src)) return false;
     float peakL = 0;
     float peakR = 0;
-
     if (srcBits == 16) {
-        if (planar || srcCh == 1) {
-            const auto* L = reinterpret_cast<const int16_t*>(baseL);
-            const int16_t* R = (srcCh == 1) ? L : reinterpret_cast<const int16_t*>(baseR);
-            peaksInt16Planar(L, R, frames, &peakL, &peakR);
-            if (outBPS == 2)
-                zipInt16(L, R, frames, out);
-            else if (outBPS == 3)
-                pack16in24(L, R, frames, out);
-            else
-                pack16in32(L, R, frames, out);
-        } else if (srcCh == 2) {
-            const auto* src = reinterpret_cast<const int16_t*>(baseL);
-            peaksInt16Interleaved(src, frames, &peakL, &peakR);
-            if (outBPS == 2)
-                std::memcpy(out, src, (size_t)frames * 4u);
-            else if (outBPS == 3)
-                widenInterleavedInt16To24(src, frames, out);
-            else
-                widenInterleavedInt16To32(src, frames, out);
-        } else {
-            const auto* src = reinterpret_cast<const int16_t*>(baseL);
-            const size_t stride = static_cast<size_t>(srcCh);
-            for (int i = 0; i < frames; ++i) {
-                const int16_t l = src[static_cast<size_t>(i) * stride];
-                const int16_t r = src[static_cast<size_t>(i) * stride + 1];
-                peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<int>(l))) / 32768.f);
-                peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<int>(r))) / 32768.f);
-                uint8_t* d = out + static_cast<size_t>(i) * static_cast<size_t>(outBPS) * 2u;
-                if (outBPS == 2) {
-                    const int16_t pair[2] = {l, r};
-                    std::memcpy(d, pair, 4);
-                } else if (outBPS == 3) {
-                    const uint32_t wl = static_cast<uint32_t>(static_cast<int32_t>(l) << 8);
-                    const uint32_t wr = static_cast<uint32_t>(static_cast<int32_t>(r) << 8);
-                    std::memcpy(d, &wl, 3);
-                    std::memcpy(d + 3, &wr, 3);
-                } else {
-                    const int32_t pair[2] = {
-                        static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(l)) << 16),
-                        static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(r)) << 16)};
-                    std::memcpy(d, pair, 8);
-                }
-            }
-        }
+        packInt16ExactRT(src, frames, outBPS, out, peakL, peakR);
     } else {
-        // int32 → 32 only.
-        if (planar || srcCh == 1) {
-            const auto* L = reinterpret_cast<const int32_t*>(baseL);
-            const int32_t* R = (srcCh == 1) ? L : reinterpret_cast<const int32_t*>(baseR);
-            auto* dst = reinterpret_cast<int32_t*>(out);
-            int i = 0;
-            for (; i + 4 <= frames; i += 4) {
-                int32x4_t lv = vld1q_s32(L + i);
-                int32x4_t rv = vld1q_s32(R + i);
-                uint32x4x2_t z;
-                z.val[0] = vreinterpretq_u32_s32(lv);
-                z.val[1] = vreinterpretq_u32_s32(rv);
-                vst2q_u32(reinterpret_cast<uint32_t*>(dst + i * 2), z);
-            }
-            for (; i < frames; i++) {
-                dst[i * 2] = L[i];
-                dst[i * 2 + 1] = R[i];
-            }
-            peaksInt32Planar(L, R, frames, &peakL, &peakR);
-        } else if (srcCh == 2) {
-            const auto* src = reinterpret_cast<const int32_t*>(baseL);
-            std::memcpy(out, src, (size_t)frames * 8u);
-            peaksInt32Interleaved(src, frames, &peakL, &peakR);
-        } else {
-            const auto* src = reinterpret_cast<const int32_t*>(baseL);
-            auto* dst = reinterpret_cast<int32_t*>(out);
-            const size_t stride = static_cast<size_t>(srcCh);
-            for (int i = 0; i < frames; ++i) {
-                const int32_t l = src[static_cast<size_t>(i) * stride];
-                const int32_t r = src[static_cast<size_t>(i) * stride + 1];
-                peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<double>(l)) / 2147483648.0));
-                peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<double>(r)) / 2147483648.0));
-                dst[i * 2] = l;
-                dst[i * 2 + 1] = r;
-            }
-        }
+        packInt32ExactRT(src, frames, out, peakL, peakR);
     }
-
     peaksOut->peakL = peakL;
     peaksOut->peakR = peakR;
     return true;

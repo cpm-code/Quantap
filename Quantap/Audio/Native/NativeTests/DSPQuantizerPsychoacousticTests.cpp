@@ -110,9 +110,60 @@ void testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped() {
     }
 }
 
+void testPackStereo16MatchesScalarAllModesAndContainers() {
+    constexpr int kFrames = 11;
+    std::vector<double> left(kFrames, 0.0);
+    std::vector<double> right(kFrames, 0.0);
+    for (int i = 0; i < kFrames; ++i) {
+        left[static_cast<size_t>(i)] = 0.4 * std::sin(0.37 * i + 0.1);
+        right[static_cast<size_t>(i)] = -0.35 * std::cos(0.29 * i + 0.2);
+    }
+    const QuantapDitherMode kModes[] = {
+        quantapDitherModeTruncate,
+        quantapDitherModeRPDF,
+        quantapDitherModeTPDF,
+        quantapDitherModeHPTPDF,
+        quantapDitherModeHPTPDFShaped,
+        quantapDitherModePsychoacoustic,
+    };
+    for (const QuantapDitherMode mode : kModes) {
+        for (const bool pack32 : {false, true}) {
+            QuantapDSPQuantizerState* qVec = quantap_dsp_quantizer_create(0x5EEDA11Du);
+            QuantapDSPQuantizerState* qRef = quantap_dsp_quantizer_create(0x5EEDA11Du);
+            quantap_dsp_quantizer_state_set_dither(qVec, mode);
+            quantap_dsp_quantizer_state_set_format(qVec, 16, 48000.0);
+            quantap_dsp_quantizer_state_set_dither(qRef, mode);
+            quantap_dsp_quantizer_state_set_format(qRef, 16, 48000.0);
+
+            const size_t stride = pack32 ? 8u : 6u;
+            std::vector<uint8_t> vecOut(static_cast<size_t>(kFrames) * stride, 0);
+            std::vector<uint8_t> refOut(static_cast<size_t>(kFrames) * stride, 0);
+            float pL = 0, pR = 0;
+            packStereo16(qVec, left.data(), right.data(), kFrames, pack32, vecOut.data(), &pL, &pR);
+
+            for (int i = 0; i < kFrames; ++i) {
+                const int16_t sL = quantap_dsp_quantizer_state_quantize16(qRef, left[static_cast<size_t>(i)], 0);
+                const int16_t sR = quantap_dsp_quantizer_state_quantize16(qRef, right[static_cast<size_t>(i)], 1);
+                uint8_t* dst = refOut.data() + static_cast<size_t>(i) * stride;
+                if (pack32) {
+                    quantap::pcm::storeBytes(dst, static_cast<int32_t>(sL) << 16, 4);
+                    quantap::pcm::storeBytes(dst + 4, static_cast<int32_t>(sR) << 16, 4);
+                } else {
+                    quantap::pcm::storeBytes(dst, static_cast<int32_t>(sL) << 8, 3);
+                    quantap::pcm::storeBytes(dst + 3, static_cast<int32_t>(sR) << 8, 3);
+                }
+            }
+            QUANTAP_NATIVE_EXPECT(std::memcmp(vecOut.data(), refOut.data(), vecOut.size()) == 0);
+            quantap_dsp_quantizer_state_destroy(qVec);
+            quantap_dsp_quantizer_state_destroy(qRef);
+        }
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DSPQuantizerPsychoacousticTests) {
     testPsychoacoustic16Bit4410048000IsFiniteAndQuietInBand();
     testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped();
+    testPackStereo16MatchesScalarAllModesAndContainers();
 }

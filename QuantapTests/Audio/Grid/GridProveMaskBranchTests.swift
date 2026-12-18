@@ -23,12 +23,12 @@ extension GridProveMaskTests {
     /// soft keep leaves the join ring; C++ Control opens egress later.
     @MainActor
     @Test func softKeepReopensGatedEgressWithoutCuttingTheRing() throws {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         let hunt = try #require(quantap_grid_hunt_create())
         #expect(quantap_audio_hunt_egress_gated() != 0, "proven and not yet open")
         session.telemetry.tapSilent = true
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         #expect(seeded > 0, "pack ring accepted the join bytes")
 
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
@@ -55,11 +55,11 @@ extension GridProveMaskTests {
     /// softFeed. DSP-hop wipe there was pause + stump of A, then B.
     @MainActor
     @Test func lockedPauseGateDoesNotDSPHopWipeBeforeSoftFeed() {
-        guard let session = gatedPlayingSession(lockedHz: 192_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.dsp.isUpsamplingEnabled = true
         session.telemetry.tapSilent = true
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         #expect(seeded > 0)
         #expect(session.buffer.availableBytes == seeded, "pause/silence before softFeed must not FDL-cut the join ring")
         #expect(!(session.gridDSPEgressGateFlushed), "pause/silence skips the DSP hop wipe latch")
@@ -68,11 +68,11 @@ extension GridProveMaskTests {
 
     @MainActor
     @Test func softKeepDuringHandoffDoesNotOpenEgress() throws {
-        guard let session = gatedPlayingSession(lockedHz: 96_000) else { return }
-        defer { releaseHuntSession(session) }
+        guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
+        defer { GridHardLeaveHarness.release(session) }
         session.gridHuntState = .handingOff
         session.telemetry.tapSilent = true
-        let seeded = seedPackRing(session)
+        let seeded = GridHardLeaveHarness.seedPackRing(session)
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
         session.music.musicAlbumName = "Album"
         session.gridHunt.useTrackSampleRateHistory = false
@@ -94,20 +94,5 @@ extension GridProveMaskTests {
         session.gridProveGaplessPreFence = true
         session.gridProveKind = Int32(quantapGridProveKindKeep)
         session.gridHunt.trackIdentity = next
-    }
-
-    @MainActor
-    func gatedPlayingSession(lockedHz: Double) -> StreamSession? {
-        GridHardLeaveHarness.playingLocked(lockedHz: lockedHz)
-    }
-
-    @MainActor
-    func seedPackRing(_ session: StreamSession) -> Int {
-        GridHardLeaveHarness.seedPackRing(session)
-    }
-
-    @MainActor
-    func releaseHuntSession(_ session: StreamSession) {
-        GridHardLeaveHarness.release(session)
     }
 }

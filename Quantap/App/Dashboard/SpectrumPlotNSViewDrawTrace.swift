@@ -246,7 +246,6 @@ extension SpectrumPlotNSView {
             }
             drawLabels(plot: plot, fMin: fMin, fMax: fMax, floorDb: SpectrumDelta.floorDb, ceilDb: SpectrumDelta.ceilingDb)
             bitFloorOverlay.clear()
-            drawDragSelect(plot: plot)
             return
         }
 
@@ -264,7 +263,6 @@ extension SpectrumPlotNSView {
         }
         drawLabels(plot: plot, fMin: fMin, fMax: fMax, floorDb: floorDb, ceilDb: ceilDb)
         refreshBitFloorOverlay(gridBits: gridBits)
-        drawDragSelect(plot: plot)
     }
 
     func refreshBitFloorOverlay(gridBits: Int) {
@@ -325,20 +323,6 @@ extension SpectrumPlotNSView {
         @unknown default:
             NSColor.clear
         }
-    }
-
-    func drawDragSelect(plot: CGRect) {
-        guard let startX = dragStartX, let currentX = dragCurrentX else { return }
-        let lo = min(startX, currentX)
-        let hi = max(startX, currentX)
-        guard hi - lo > 4 else { return }
-        let rect = CGRect(x: lo, y: plot.minY, width: hi - lo, height: plot.height)
-        NSColor.systemYellow.withAlphaComponent(0.18).setFill()
-        NSBezierPath(rect: rect).fill()
-        NSColor.systemYellow.withAlphaComponent(0.6).setStroke()
-        let stroke = NSBezierPath(rect: rect)
-        stroke.lineWidth = 1
-        stroke.stroke()
     }
 
     func drawGrid(

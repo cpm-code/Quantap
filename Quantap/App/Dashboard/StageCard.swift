@@ -343,7 +343,8 @@ extension StageCard {
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .opacity(metersOn ? (cardHovered ? 0.45 : 0) : 0.32)
-                        .frame(width: 12, height: 12)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
                         .overlay(alignment: .topTrailing) {
                             if !metersOn { meterDotBadge }
                         }

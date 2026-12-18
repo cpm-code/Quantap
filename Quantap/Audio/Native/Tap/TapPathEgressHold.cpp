@@ -1,5 +1,6 @@
 #include "AudioDeadline.h"
 #include "TapPathInternal.hpp"
+#include "TapPackRatePolicy.hpp"
 #include "AudioDeadlineShared.h"
 #include "PCMRateConverter.h"
 #include "LockFreePCMRingBuffer.hpp"
@@ -56,10 +57,9 @@ int egressHoldAllowsWrite(
 }
 
 int gaplessKeepMatches(double packHz) {
-    if (!(packHz >= kPCMMinRate)) return 0;
     const double locked = quantap_audio_locked_hz();
-    if (!(locked >= kPCMMinRate)) return 0;
-    return quantap_hal_rate_matches(packHz, locked);
+    return quantap::tap_pack::mayGaplessKeep(
+        packHz, locked, kPCMMinRate, quantap_hal_rate_matches(packHz, locked) != 0);
 }
 
 extern "C" void quantap_tap_path_arm_egress_on_first_sample(QuantapTapPath* path) {
@@ -327,24 +327,6 @@ extern "C" void quantap_tap_path_set_hunt_tap_native_hz(QuantapTapPath* path, do
     double hz = 0;
     if (std::isfinite(tapHz) && tapHz >= kPCMMinRate) hz = tapHz;
     path->huntTapNativeHz.store(hz, std::memory_order_relaxed);
-}
-
-void interleavePlanarStereo(const float* left, const float* right, float* dst, int frames) {
-    int i = 0;
-    const int n4 = frames & ~3;
-    while (i < n4) {
-        float32x4_t L = vld1q_f32(left + i);
-        float32x4_t R = vld1q_f32(right + i);
-        float32x4x2_t zip;
-        zip.val[0] = L;
-        zip.val[1] = R;
-        vst2q_f32(dst + i * 2, zip);
-        i += 4;
-    }
-    for (; i < frames; i++) {
-        dst[i * 2] = left[i];
-        dst[i * 2 + 1] = right[i];
-    }
 }
 
 extern "C" int32_t quantap_tap_path_set_input_source(QuantapTapPath* path, int32_t synthetic) {

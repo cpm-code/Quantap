@@ -142,13 +142,13 @@ final class MusicCardArtModel {
 
     var coverURL: URL?
     private(set) var followKey = ""
-    private let teardownBag = DeinitTeardownBag()
-    private var albumKey = ""
-    private var inFlightKey = ""
-    private var missedKey = ""
+    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored private var albumKey = ""
+    @ObservationIgnored private var inFlightKey = ""
+    @ObservationIgnored private var missedKey = ""
     private static let coverCacheCap = 64
-    private var coverCache: [String: URL] = [:]
-    private var coverCacheOrder: [String] = []
+    @ObservationIgnored private var coverCache: [String: URL] = [:]
+    @ObservationIgnored private var coverCacheOrder: [String] = []
 
     func resetTransientKeys() {
         inFlightKey = ""

@@ -212,22 +212,35 @@ extension SessionAnalyserModel {
         session.metersBusy = true
         defer {
             session.metersBusy = false
-            session.chromeHealthMonitor.recordChromeTick(nanoseconds: DSPLoopClock.ns() - chromeStart)
-            let nextChrome = session.chromeHealthMonitor.snapshot()
-            if !nextChrome.sameShownCost(as: session.telemetry.chromeHealth) {
-                session.telemetry.chromeHealth = nextChrome
-            }
-            let nextSpectrum = session.meterPump.spectrumHealth.snapshot()
-            if !nextSpectrum.sameShownCost(as: session.telemetry.spectrumHealth) {
-                session.telemetry.spectrumHealth = nextSpectrum
-            }
-            let nextMeters = MeterPresentHealthMonitor.shared.snapshot()
-            if !nextMeters.sameShownCost(as: session.telemetry.meterPresentHealth) {
-                session.telemetry.meterPresentHealth = nextMeters
-            }
+            publishChromeHealthSnapshots(chromeStart: chromeStart)
         }
         session.syncCaptureUI(paintSource: false, dacChrome: dacChrome)
         let httpSnap = session.http.chromeSnapshot(lanHost: session.lan.cachedLANIPv4)
+        syncDACAndNetworkChrome(dacChrome: dacChrome, httpSnap: httpSnap)
+        syncTelemetryAndLatencyChrome(dacChrome: dacChrome, sourceChrome: sourceChrome, httpSnap: httpSnap)
+        session.refreshSignalPathChrome(dacChrome: dacChrome)
+    }
+
+    private func publishChromeHealthSnapshots(chromeStart: UInt64) {
+        session.chromeHealthMonitor.recordChromeTick(nanoseconds: DSPLoopClock.ns() - chromeStart)
+        let nextChrome = session.chromeHealthMonitor.snapshot()
+        if !nextChrome.sameShownCost(as: session.telemetry.chromeHealth) {
+            session.telemetry.chromeHealth = nextChrome
+        }
+        let nextSpectrum = session.meterPump.spectrumHealth.snapshot()
+        if !nextSpectrum.sameShownCost(as: session.telemetry.spectrumHealth) {
+            session.telemetry.spectrumHealth = nextSpectrum
+        }
+        let nextMeters = MeterPresentHealthMonitor.shared.snapshot()
+        if !nextMeters.sameShownCost(as: session.telemetry.meterPresentHealth) {
+            session.telemetry.meterPresentHealth = nextMeters
+        }
+    }
+
+    private func syncDACAndNetworkChrome(
+        dacChrome: QuantapSourceToSinkDACChrome,
+        httpSnap: (loopback: URL?, lan: URL?, description: URL?, connectedClients: Int, bytesSent: Int, format: StreamFormat)
+    ) {
         session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? httpSnap.lan : httpSnap.loopback)
         session.setIfChanged(\.telemetry.httpClientCount, httpSnap.connectedClients)
         session.setIfChanged(\.lan.dmrState, session.localRenderer.hopState)
@@ -262,6 +275,13 @@ extension SessionAnalyserModel {
         } else if let actual = session.tapIOFormat {
             session.setIfChanged(\.inputFormat, actual)
         }
+    }
+
+    private func syncTelemetryAndLatencyChrome(
+        dacChrome: QuantapSourceToSinkDACChrome,
+        sourceChrome: QuantapSourceToSinkSourceChrome?,
+        httpSnap: (loopback: URL?, lan: URL?, description: URL?, connectedClients: Int, bytesSent: Int, format: StreamFormat)
+    ) {
         let snap = session.meterStore.snapshot()
         let musicPlaying: Bool = if session.isMusicSource {
             // Music posts playerInfo only on transitions, so fall back to TAP Music IO if launched mid-track.
@@ -319,7 +339,6 @@ extension SessionAnalyserModel {
             SessionChromeCadence.rounded(snap.seconds * 1_000 + halMs, places: 0)
         }
         session.setIfChanged(\.telemetry.pipelineLatencyMs, latencyMs)
-        session.refreshSignalPathChrome(dacChrome: dacChrome)
     }
 
     func dspDelayPaintMultiplier(live: Int? = nil) -> Int {

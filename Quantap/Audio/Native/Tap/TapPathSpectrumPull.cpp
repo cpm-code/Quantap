@@ -12,6 +12,7 @@
 #include "QuantapAtomic.h"
 #include "QuantapNow.h"
 #include "QuantapTestHooks.h"
+#include "QuantapPCMGather.hpp"
 #include "MixPlaybackDoor.h"
 
 extern "C" void quantap_dsp_run_kick_ingress(void* ring);
@@ -80,7 +81,7 @@ static void feedTapSpectrum(
             if (channels > 1 && abl->mNumberBuffers > 1 && abl->mBuffers[1].mData != nullptr) {
                 right = (const float*)abl->mBuffers[1].mData;
             }
-            interleavePlanarStereo(left, right, path->spectrumPCM.get(), frames);
+            quantap::pcm::interleavePlanarStereo(left, right, frames, path->spectrumPCM.get());
             spectrumRingWriteInterleaved(path, path->spectrumPCM.get(), frames);
         } else {
             if (abl->mBuffers[0].mData == nullptr) return;
@@ -105,7 +106,7 @@ static void feedTapSpectrum(
         if (!alreadyWidened) {
             if (!widenTapIntegerABLToPlanarFloatNeon(abl, *plan, frames, dstL, dstR)) return;
         }
-        interleavePlanarStereo(dstL, dstR, path->spectrumPCM.get(), frames);
+        quantap::pcm::interleavePlanarStereo(dstL, dstR, frames, path->spectrumPCM.get());
         spectrumRingWriteInterleaved(path, path->spectrumPCM.get(), frames);
     } else {
         return;
@@ -146,6 +147,149 @@ struct StageClock {
 /// Ok, or the stale-generation skip when a ring refused the write.
 int admittedSkip(bool admitted) QUANTAP_RT { return admitted ? quantapTapWriteOk : quantapTapWriteSkipStaleGen; }
 
+bool isRawCopyEligible(
+    const QuantapTapPathPlan& plan,
+    const AudioBufferList* abl,
+    int outBPS,
+    int outCh) QUANTAP_RT {
+    return !plan.isFloat && !plan.planar && plan.containerBytes == outBPS &&
+           plan.channels == outCh &&
+           (plan.containerBytes != 4 || plan.bits >= 32 || plan.alignedHigh) &&
+           abl->mBuffers[0].mData != nullptr;
+}
+
+bool checkPrerollOffCut(QuantapTapPath* path, int cutBefore, int* frames) QUANTAP_RT {
+    const int off = path->slidingGrid != nullptr && quantap_sliding_grid_ioproc_votes_step(path->slidingGrid) != 0;
+    const int prerollOpen = quantap_grid_hunt_pre_roll_open(path->gridHunt) != 0;
+    const int softRide = quantap_grid_hunt_soft_riding(
+        path->gridHunt, path->huntSoftFeed.load(std::memory_order_relaxed));
+    int cutNamed = quantap_grid_hunt_cut_frames(path->gridHunt) > cutBefore;
+    if (!cutNamed && off && path->gridHunt != nullptr) {
+        const QuantapGridHuntDecision last = quantap_grid_hunt_last_decision(path->gridHunt);
+        if (last.cutFrames > cutBefore) cutNamed = 1;
+    }
+    if (off && !cutNamed && prerollOpen && !softRide) {
+        const int firstOff = quantap_sliding_grid_ioproc_first_off(path->slidingGrid);
+        if (firstOff <= 0 || firstOff >= *frames) {
+            return false;
+        }
+        *frames = firstOff;
+    }
+    return true;
+}
+
+void writeHop2DSP(
+    QuantapTapPath* path,
+    const AudioBufferList* abl,
+    const QuantapTapPathPlan& plan,
+    int frames,
+    TapIOHealthEmit& ioHealth) QUANTAP_RT {
+    if (plan.isFloat && plan.containerBytes >= 4) {
+        if (abl->mBuffers[0].mData == nullptr) {
+            markIngestDiscontinuity(plan);
+            ioHealth.writeSkip = quantapTapWriteSkipNoData;
+            return;
+        }
+        const auto [left, right, leftStride, rightStride] = resolveFloatChannels(abl, plan);
+        {
+            StageClock stereo(&ioHealth.stereoNs);
+            packFloat(path, left, leftStride, right, rightStride, frames, 4, path->packed.get());
+        }
+        {
+            StageClock ringClock(&ioHealth.writeNs);
+            ioHealth.writeSkip = admittedSkip(ringWrite((LockFreePCMRingBuffer*)plan.ingressRing, path->packed.get(),
+                                                        frames * 8, std::max(plan.dspBytesPerFrame, 8), plan.dspCeiling, plan.gen));
+            if (ioHealth.writeSkip == quantapTapWriteOk) quantap_dsp_run_kick_ingress(plan.ingressRing);
+        }
+        return;
+    }
+    float pl = 0, pr = 0;
+    if (!plan.isFloat) {
+        bool packed = false;
+        {
+            StageClock convert(&ioHealth.convertNs);
+            packed = packIntegerIngress(abl, &plan, frames, path->packed.get(), &pl, &pr);
+        }
+        if (packed) {
+            StageClock ringClock(&ioHealth.writeNs);
+            ioHealth.writeSkip = admittedSkip(ringWrite((LockFreePCMRingBuffer*)plan.ingressRing, path->packed.get(),
+                                                        frames * 8, std::max(plan.dspBytesPerFrame, 8), plan.dspCeiling, plan.gen));
+            if (ioHealth.writeSkip == quantapTapWriteOk) quantap_dsp_run_kick_ingress(plan.ingressRing);
+        } else {
+            markIngestDiscontinuity(plan);
+            ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 0, 0, 1);
+        }
+    } else {
+        markIngestDiscontinuity(plan);
+        ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 0, 0, 1);
+    }
+}
+
+void writeHop1Split(
+    QuantapTapPath* path,
+    const AudioBufferList* abl,
+    const QuantapTapPathPlan& plan,
+    int frames,
+    TapIOHealthEmit& ioHealth) QUANTAP_RT {
+    auto* ingressRing = (LockFreePCMRingBuffer*)plan.ingressRing;
+    auto* egressRing = (LockFreePCMRingBuffer*)plan.egressRing;
+    const int outBPS = std::max(plan.outBytesPerSample, 2);
+    const int outCh = std::max(plan.outChannels, 2);
+    const int bpf = std::max(plan.packedBytesPerFrame, outBPS * outCh);
+    const int ingressBpf = std::max(plan.dspBytesPerFrame, bpf);
+    const bool aliased = ingressRing == egressRing;
+    if (isRawCopyEligible(plan, abl, outBPS, outCh)) {
+        const void* src = abl->mBuffers[0].mData;
+        const int nbytes = frames * outCh * outBPS;
+        StageClock ringClock(&ioHealth.writeNs);
+        bool ok = ringWrite(ingressRing, src, nbytes, aliased ? bpf : ingressBpf,
+                            aliased ? plan.packedCeiling : plan.dspCeiling, plan.gen);
+        if (!aliased) ok = ringWrite(egressRing, src, nbytes, bpf, plan.packedCeiling, plan.gen) && ok;
+        ioHealth.writeSkip = admittedSkip(ok);
+        return;
+    }
+    {
+        StageClock packClock(plan.isFloat ? &ioHealth.stereoNs : &ioHealth.convertNs);
+        ioHealth.writeSkip = quantapTapWriteSkipPackFail;
+        if (!packTapWords(path, abl, plan, frames, outBPS, outCh)) return;
+    }
+    const int nbytes = frames * outCh * outBPS;
+    {
+        StageClock ringClock(&ioHealth.writeNs);
+        bool ok = ringWrite(ingressRing, path->packed.get(), nbytes, aliased ? bpf : ingressBpf,
+                            aliased ? plan.packedCeiling : plan.dspCeiling, plan.gen);
+        if (!aliased) ok = ringWrite(egressRing, path->packed.get(), nbytes, bpf, plan.packedCeiling, plan.gen) && ok;
+        ioHealth.writeSkip = admittedSkip(ok);
+    }
+}
+
+void writeDirectEgress(
+    QuantapTapPath* path,
+    const AudioBufferList* abl,
+    const QuantapTapPathPlan& plan,
+    int frames,
+    TapIOHealthEmit& ioHealth) QUANTAP_RT {
+    auto* egressRing = (LockFreePCMRingBuffer*)plan.egressRing;
+    const int outBPS = std::max(plan.outBytesPerSample, 2);
+    const int outCh = std::max(plan.outChannels, 2);
+    if (isRawCopyEligible(plan, abl, outBPS, outCh)) {
+        StageClock ringClock(&ioHealth.writeNs);
+        ioHealth.writeSkip = admittedSkip(ringWrite(egressRing, abl->mBuffers[0].mData, frames * outCh * outBPS,
+                                                    plan.packedBytesPerFrame, plan.packedCeiling, plan.gen));
+        return;
+    }
+    {
+        StageClock packClock(plan.isFloat ? &ioHealth.stereoNs : &ioHealth.convertNs);
+        ioHealth.writeSkip = quantapTapWriteSkipPackFail;
+        if (!packTapWords(path, abl, plan, frames, outBPS, outCh)) return;
+    }
+    {
+        StageClock ringClock(&ioHealth.writeNs);
+        ioHealth.writeSkip = admittedSkip(ringWrite(egressRing, path->packed.get(), frames * outCh * outBPS,
+                                                    plan.packedBytesPerFrame, plan.packedCeiling, plan.gen));
+    }
+}
+
 } // namespace
 
 extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBufferList* abl, int spectrum) QUANTAP_RT {
@@ -170,10 +314,9 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     }
     const uint64_t bufStart = quantap_now_ns();
     TapIOHealthEmit ioHealth{path, &plan, frames, bufStart, 0, true};
-    uint64_t hostNs = bufStart;
-    uint64_t cadenceWord = plan.cadenceWord != nullptr
-                               ? __atomic_load_n(plan.cadenceWord, __ATOMIC_ACQUIRE)
-                               : 0;
+    const uint64_t cadenceWord = plan.cadenceWord != nullptr
+                                     ? __atomic_load_n(plan.cadenceWord, __ATOMIC_ACQUIRE)
+                                     : 0;
     double measuredHz = 0.0;
     int cadenceLost = 0;
     decodeCadenceWord(cadenceWord, &measuredHz, &cadenceLost);
@@ -183,10 +326,10 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     noteZeroRun(path, vuL, vuR, frames);
     const int cutBefore = quantap_grid_hunt_cut_frames(path->gridHunt);
     const uint64_t gridStart = quantap_now_ns();
-    const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, hostNs);
-    noteOpenHuntIOProc(path, plan, frames, measuredHz, cadenceLost, hostNs);
+    const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, bufStart);
+    noteOpenHuntIOProc(path, plan, frames, measuredHz, cadenceLost, bufStart);
     ioHealth.gridNs = quantap_now_ns() - gridStart;
-    noteCadence(path, plan, frames, hostNs);
+    noteCadence(path, plan, frames, bufStart);
     if (path->gridHunt != nullptr) {
         quantap_grid_hunt_keep_sync_modified(path->gridHunt, path->huntModified24.load(std::memory_order_relaxed));
     }
@@ -199,124 +342,37 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     }
     copyProbe(path, abl, plan);
     if (spectrum && !plan.muteMusicSpectrum) feedTapSpectrum(path, abl, &plan, frames, widenedToGridScratch);
-    int egressOpen = egressHoldAllowsWrite(path, abl, &plan, frames);
+    const int egressOpen = egressHoldAllowsWrite(path, abl, &plan, frames);
     if (!plan.ingestOn || !egressOpen) {
-        ioHealth.writeSkip = quantap_tap_write_skip_reason(
-            plan.ingestOn, egressOpen, 0, 0, 0, 0);
+        ioHealth.writeSkip = quantap_tap_write_skip_reason(plan.ingestOn, egressOpen, 0, 0, 0, 0);
         return;
     }
     // While locked pre-roll is open, refuse/truncate unnamed Off IOProcs so ingest and wipe own the same tail.
-    const int off = path->slidingGrid != nullptr && quantap_sliding_grid_ioproc_votes_step(path->slidingGrid) != 0;
-    const int prerollOpen = quantap_grid_hunt_pre_roll_open(path->gridHunt) != 0;
-    const int softRide = quantap_grid_hunt_soft_riding(
-        path->gridHunt, path->huntSoftFeed.load(std::memory_order_relaxed));
-    int cutNamed = quantap_grid_hunt_cut_frames(path->gridHunt) > cutBefore;
-    if (!cutNamed && off && path->gridHunt != nullptr) {
-        const QuantapGridHuntDecision last =
-            quantap_grid_hunt_last_decision(path->gridHunt);
-        if (last.cutFrames > cutBefore) cutNamed = 1;
-    }
-    if (off && !cutNamed && prerollOpen && !softRide) {
-        const int firstOff = quantap_sliding_grid_ioproc_first_off(path->slidingGrid);
-        if (firstOff <= 0 || firstOff >= frames) {
-            ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 1, 0, 0, 0);
-            return;
-        }
-        frames = firstOff;
+    if (!checkPrerollOffCut(path, cutBefore, &frames)) {
+        ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 1, 0, 0, 0);
+        return;
     }
     double inRate = inputRate(plan.mixRate, plan.tapRate, plan.ioStartArmed);
     if (inRate < kPCMMinRate) inRate = plan.outRate;
-    uint64_t cadence = 0;
-    if (plan.cadenceWord != nullptr) cadence = __atomic_load_n(plan.cadenceWord, __ATOMIC_ACQUIRE);
-    double measured = 0.0;
-    int lost = 0;
-    decodeCadenceWord(cadence, &measured, &lost);
     if (plan.musicClock) {
-        double packHz = huntPackHz(plan);
-        if (!gaplessKeepMatches(packHz) && !cadenceAllows(measured, packHz, lost)) {
+        const double packHz = huntPackHz(plan);
+        if (!gaplessKeepMatches(packHz) && !cadenceAllows(measuredHz, packHz, cadenceLost)) {
             ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 1, 0, 0);
             return;
         }
     }
     const int hop = plan.processHop != 0 ? plan.processHop : (plan.dspOn ? 2 : 0);
-    if (plan.musicClock && (hop == 0 || hop == 1) && quantap_hal_rate_matches(inRate, plan.outRate) == 0 && inRate >= kPCMMinRate && plan.outRate >= kPCMMinRate) {
+    if (plan.musicClock && (hop == 0 || hop == 1) && quantap_hal_rate_matches(inRate, plan.outRate) == 0 &&
+        inRate >= kPCMMinRate && plan.outRate >= kPCMMinRate) {
         markIngestDiscontinuity(plan);
         ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 0, 1, 0);
         return;
     }
     if ((hop == 1 || hop == 2) && plan.ingressRing != nullptr && path->packed != nullptr) {
         if (hop == 2) {
-            if (plan.isFloat && plan.containerBytes >= 4) {
-                if (abl->mBuffers[0].mData == nullptr) {
-                    markIngestDiscontinuity(plan);
-                    ioHealth.writeSkip = quantapTapWriteSkipNoData;
-                    return;
-                }
-                const auto [left, right, leftStride, rightStride] = resolveFloatChannels(abl, plan);
-                {
-                    StageClock stereo(&ioHealth.stereoNs);
-                    packFloat(path, left, leftStride, right, rightStride, frames, 4, path->packed.get());
-                }
-                {
-                    StageClock ringClock(&ioHealth.writeNs);
-                    ioHealth.writeSkip = admittedSkip(ringWrite((LockFreePCMRingBuffer*)plan.ingressRing, path->packed.get(),
-                                                                frames * 8, std::max(plan.dspBytesPerFrame, 8), plan.dspCeiling, plan.gen));
-                    if (ioHealth.writeSkip == quantapTapWriteOk) quantap_dsp_run_kick_ingress(plan.ingressRing);
-                }
-                return;
-            }
-            float pl = 0, pr = 0;
-            if (!plan.isFloat) {
-                bool packed = false;
-                {
-                    StageClock convert(&ioHealth.convertNs);
-                    packed = packIntegerIngress(abl, &plan, frames, path->packed.get(), &pl, &pr);
-                }
-                if (packed) {
-                    StageClock ringClock(&ioHealth.writeNs);
-                    ioHealth.writeSkip = admittedSkip(ringWrite((LockFreePCMRingBuffer*)plan.ingressRing, path->packed.get(),
-                                                                frames * 8, std::max(plan.dspBytesPerFrame, 8), plan.dspCeiling, plan.gen));
-                    if (ioHealth.writeSkip == quantapTapWriteOk) quantap_dsp_run_kick_ingress(plan.ingressRing);
-                } else {
-                    markIngestDiscontinuity(plan);
-                    ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 0, 0, 1);
-                }
-            } else {
-                markIngestDiscontinuity(plan);
-                ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 0, 0, 0, 1);
-            }
-            return;
-        }
-        auto* ingressRing = (LockFreePCMRingBuffer*)plan.ingressRing;
-        auto* egressRing = (LockFreePCMRingBuffer*)plan.egressRing;
-        int outBPS = std::max(plan.outBytesPerSample, 2);
-        int outCh = std::max(plan.outChannels, 2);
-        int bpf = std::max(plan.packedBytesPerFrame, outBPS * outCh);
-        int ingressBpf = std::max(plan.dspBytesPerFrame, bpf);
-        const bool aliased = ingressRing == egressRing;
-        bool rawCopy = !plan.isFloat && !plan.planar && plan.containerBytes == outBPS && plan.channels == outCh && (plan.containerBytes != 4 || plan.bits >= 32 || plan.alignedHigh) && abl->mBuffers[0].mData != nullptr;
-        if (rawCopy) {
-            const void* src = abl->mBuffers[0].mData;
-            int nbytes = frames * outCh * outBPS;
-            StageClock ringClock(&ioHealth.writeNs);
-            bool ok = ringWrite(ingressRing, src, nbytes, aliased ? bpf : ingressBpf,
-                                aliased ? plan.packedCeiling : plan.dspCeiling, plan.gen);
-            if (!aliased) ok = ringWrite(egressRing, src, nbytes, bpf, plan.packedCeiling, plan.gen) && ok;
-            ioHealth.writeSkip = admittedSkip(ok);
-            return;
-        }
-        {
-            StageClock packClock(plan.isFloat ? &ioHealth.stereoNs : &ioHealth.convertNs);
-            ioHealth.writeSkip = quantapTapWriteSkipPackFail;
-            if (!packTapWords(path, abl, plan, frames, outBPS, outCh)) return;
-        }
-        int nbytes = frames * outCh * outBPS;
-        {
-            StageClock ringClock(&ioHealth.writeNs);
-            bool ok = ringWrite(ingressRing, path->packed.get(), nbytes, aliased ? bpf : ingressBpf,
-                                aliased ? plan.packedCeiling : plan.dspCeiling, plan.gen);
-            if (!aliased) ok = ringWrite(egressRing, path->packed.get(), nbytes, bpf, plan.packedCeiling, plan.gen) && ok;
-            ioHealth.writeSkip = admittedSkip(ok);
+            writeHop2DSP(path, abl, plan, frames, ioHealth);
+        } else {
+            writeHop1Split(path, abl, plan, frames, ioHealth);
         }
         return;
     }
@@ -333,26 +389,7 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
         }
         return;
     }
-    auto* egressRing = (LockFreePCMRingBuffer*)plan.egressRing;
-    int outBPS = std::max(plan.outBytesPerSample, 2);
-    int outCh = std::max(plan.outChannels, 2);
-    bool rawCopy = !plan.isFloat && !plan.planar && plan.containerBytes == outBPS && plan.channels == outCh && (plan.containerBytes != 4 || plan.bits >= 32 || plan.alignedHigh) && abl->mBuffers[0].mData != nullptr;
-    if (rawCopy) {
-        StageClock ringClock(&ioHealth.writeNs);
-        ioHealth.writeSkip = admittedSkip(ringWrite(egressRing, abl->mBuffers[0].mData, frames * outCh * outBPS,
-                                                    plan.packedBytesPerFrame, plan.packedCeiling, plan.gen));
-        return;
-    }
-    {
-        StageClock packClock(plan.isFloat ? &ioHealth.stereoNs : &ioHealth.convertNs);
-        ioHealth.writeSkip = quantapTapWriteSkipPackFail;
-        if (!packTapWords(path, abl, plan, frames, outBPS, outCh)) return;
-    }
-    {
-        StageClock ringClock(&ioHealth.writeNs);
-        ioHealth.writeSkip = admittedSkip(ringWrite(egressRing, path->packed.get(), frames * outCh * outBPS,
-                                                    plan.packedBytesPerFrame, plan.packedCeiling, plan.gen));
-    }
+    writeDirectEgress(path, abl, plan, frames, ioHealth);
 }
 
 extern "C" void quantapTapPathConsume(void* ctx, const AudioBufferList* abl) {

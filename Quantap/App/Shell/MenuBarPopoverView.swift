@@ -47,6 +47,7 @@ struct MenuBarPopoverView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(session.isStreaming ? .red : .accentColor)
                 .disabled(!session.isStreaming && !out.canStartTap)
+                .infoHover(session.isStreaming ? "Stop Listen (⌘↩)" : "Start Listen (⌘↩)")
 
                 Button {
                     vol.triggerPanicMute()

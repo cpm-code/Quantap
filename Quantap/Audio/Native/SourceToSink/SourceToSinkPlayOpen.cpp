@@ -3,6 +3,7 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "AudioHALProperty.hpp"
+#include "AudioTimingAcc.hpp"
 #include "DACAUHALDoor.h"
 #include "LocalDACProgramInternal.hpp"
 #include "DACDeadline.h"
@@ -52,124 +53,108 @@ uint32_t halReadLiveDACMaxHz(uint32_t device) {
 
 } // namespace
 
-int halOpenDAC(Slot* slot) {
-    if (slot->settings.outputDevice != 0) {
-        slot->hal.output = slot->settings.outputDevice;
+static void halReuseMatchingDSP(Slot* slot) {
+    if (halDSPNeedsConfigure(slot) != 0) {
+        halConfigureDSP(slot);
+        return;
     }
-    slot->hal.liveDACMaxHz = halReadLiveDACMaxHz(slot->hal.output);
-    if (slot->hal.unit != nullptr) {
-        // Monitor Play often opened AUHAL on Mix when picker never reached
-        // Control — retarget before Listen so keep is audible on Local DAC.
-        if (slot->hal.output != 0 && slot->hal.unitDevice != 0 &&
-            slot->hal.unitDevice != slot->hal.output) {
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                    "play dac retarget from=%u to=%u",
-                                    (unsigned)slot->hal.unitDevice,
-                                    (unsigned)slot->hal.output);
-            (void)halFailOpenDAC(slot);
-        } else {
-            // Gate mute and wipe leftover rings before (re)starting AUHAL or changing clock.
-            quantap_dac_deadline_set_egress_accepting(
-                static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
-            halCloseFeed(slot, "open", true);
-            if (slot->control != nullptr && slot->hal.deadline != nullptr) {
-                quantap_control_dac_bind(
-                    slot->control,
-                    static_cast<QuantapDACDeadline*>(slot->hal.deadline),
-                    slot->hal.output);
-            }
-            if (slot->hal.exclusive == 0) {
-                slot->hal.exclusive = dacprog::hogOutput(slot->hal.output);
-            }
-            // Only set clock when not already at locked Mix×L rate to avoid same-rate click.
-            const double keepEgress = quantap_sourcesink_open_client_hz(
-                0,
-                quantap_sourcesink_locked_egress_hz(
-                    slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : slot->parkHz,
-                    slot->settings.dspOn,
-                    appliedMultiplier(slot)));
-            double liveNominal = 0;
-            const bool useLiveHAL =
+    if (slot->settings.dspOn == 0 || slot->hal.dspRun == nullptr) {
+        return;
+    }
+    auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
+    quantap_dsp_run_set_egress_lead(run, quantap_dsp_run_ingress_preroll_frames(slot->parkHz));
+    halApplyLiveRunCommands(slot);
+    halPublishDSPMixRate(slot);
+    halPublish(slot);
+    halPrepare(slot);
+    quantap_dsp_run_set_ingest(
+        run, quantap_sourcesink_dsp_feed_ingest_on(slot->playing, slot->job == Job::kStart ? 1 : 0));
+    quantap_rt_log_notef_at(
+        quantapLogAmountGeneral,
+        quantapLogComponentDSP,
+        "play dsp-reuse park=%.0f L=%d emit=%d bpf=%d",
+        slot->parkHz,
+        slot->hal.dspMultiplier,
+        slot->hal.dspEmitBits,
+        slot->hal.dspRingBpf);
+}
+
+static int halOpenDACKeepExistingUnit(Slot* slot) {
+    quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+    halCloseFeed(slot, "open", true);
+    if (slot->control != nullptr && slot->hal.deadline != nullptr) {
+        quantap_control_dac_bind(slot->control, static_cast<QuantapDACDeadline*>(slot->hal.deadline), slot->hal.output);
+    }
+    if (slot->hal.exclusive == 0) {
+        slot->hal.exclusive = dacprog::hogOutput(slot->hal.output);
+    }
+    const double keepEgress = quantap_sourcesink_open_client_hz(
+        0,
+        quantap_sourcesink_locked_egress_hz(
+            slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : slot->parkHz,
+            slot->settings.dspOn,
+            appliedMultiplier(slot)));
+    double liveNominal = 0;
+    const bool useLiveHAL =
 #if QUANTAP_TEST_HOOKS
-                testIsNativeRunner() == 0;
+        testIsNativeRunner() == 0;
 #else
-                true;
+        true;
 #endif
-            const double keepCurrent = (useLiveHAL &&
-                                        dacprog::readNominal(slot->hal.output, &liveNominal) != 0 &&
-                                        pcmRateLive(liveNominal))
-                                           ? liveNominal
-                                           : (slot->hal.physicalHz >= quantap_pcm_min_rate()
-                                                  ? slot->hal.physicalHz
-                                                  : slot->hal.clientHz);
-            if (slot->hal.unitUninitialized != 0 ||
-                quantap_sourcesink_live_rate_handoff_should_set_nominal(keepCurrent, keepEgress) != 0) {
-                auto* keepUnit = static_cast<AudioUnit>(slot->hal.unit);
-                if (slot->hal.unitRunning != 0) {
-                    quantap_dac_auhal_stop(keepUnit);
-                    slot->hal.unitRunning = 0;
-                    quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
-                }
-                quantap_dac_auhal_uninitialize(keepUnit);
-                slot->hal.unitUninitialized = 1;
-                int programmed = slot->rateWaits > 0 ? 1 : 0;
-                int keepLag = integerClientRateStillLags(slot, keepEgress);
-                if (keepLag > 0 && programmed == 0) {
-                    halSetOutputClock(slot, keepEgress);
-                    programmed = 1;
-                    keepLag = integerClientRateStillLags(slot, keepEgress);
-                }
-                if (keepLag < 0) {
-                    slot->rateWaits = 0;
-                    return halFailOpenDAC(slot);
-                }
-                if (keepLag > 0) {
-                    return 2;
-                }
-                if (programmed == 0) {
-                    halSetOutputClock(slot, keepEgress);
-                }
-                if (halBringUpAU(slot, keepUnit, keepEgress, 1) != 0) {
-                    return halFailOpenDAC(slot);
-                }
-            } else if (slot->hal.unitRunning == 0) {
-                auto* keepDeadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
-                quantap_dac_deadline_bind_timing(keepDeadline, slot->hal.output, halEgressRate(slot));
-                if (quantap_dac_auhal_start(static_cast<AudioUnit>(slot->hal.unit)) != noErr) {
-                    quantap_dac_deadline_unbind_timing(keepDeadline);
-                    return halFailOpenDAC(slot);
-                }
-                slot->hal.unitRunning = 1;
-            }
-            if (slot->settings.dspOn != 0 || halDSPNeedsConfigure(slot) != 0) {
-                halConfigureDSP(slot);
-            }
-            quantap_dac_deadline_set_egress_accepting(
-                static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
-            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                    "play dac keep unit=%u out=%u running=%d exclusive=%d",
-                                    (unsigned)slot->hal.unitDevice,
-                                    (unsigned)slot->hal.output,
-                                    (int)slot->hal.unitRunning,
-                                    (int)slot->hal.exclusive);
-            return 0;
+    const double keepCurrent =
+        (useLiveHAL && dacprog::readNominal(slot->hal.output, &liveNominal) != 0 && pcmRateLive(liveNominal))
+            ? liveNominal
+            : (slot->hal.physicalHz >= quantap_pcm_min_rate() ? slot->hal.physicalHz : slot->hal.clientHz);
+    if (slot->hal.unitUninitialized != 0 ||
+        quantap_sourcesink_live_rate_handoff_should_set_nominal(keepCurrent, keepEgress) != 0) {
+        auto* keepUnit = static_cast<AudioUnit>(slot->hal.unit);
+        if (slot->hal.unitRunning != 0) {
+            quantap_dac_auhal_stop(keepUnit);
+            slot->hal.unitRunning = 0;
+            quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
         }
+        quantap_dac_auhal_uninitialize(keepUnit);
+        slot->hal.unitUninitialized = 1;
+        int programmed = slot->rateWaits > 0 ? 1 : 0;
+        int keepLag = integerClientRateStillLags(slot, keepEgress);
+        if (keepLag > 0 && programmed == 0) {
+            halSetOutputClock(slot, keepEgress);
+            programmed = 1;
+            keepLag = integerClientRateStillLags(slot, keepEgress);
+        }
+        if (keepLag < 0) {
+            slot->rateWaits = 0;
+            return halFailOpenDAC(slot);
+        }
+        if (keepLag > 0) {
+            return 2;
+        }
+        if (programmed == 0) {
+            halSetOutputClock(slot, keepEgress);
+        }
+        if (halBringUpAU(slot, keepUnit, keepEgress, 1) != 0) {
+            return halFailOpenDAC(slot);
+        }
+    } else if (slot->hal.unitRunning == 0) {
+        auto* keepDeadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+        quantap_dac_deadline_bind_timing(keepDeadline, slot->hal.output, halEgressRate(slot));
+        if (quantap_dac_auhal_start(static_cast<AudioUnit>(slot->hal.unit)) != noErr) {
+            quantap_dac_deadline_unbind_timing(keepDeadline);
+            return halFailOpenDAC(slot);
+        }
+        slot->hal.unitRunning = 1;
     }
-    if (slot->hal.output == 0 || slot->hal.egressRing == nullptr) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "play dac open fail out=%u ring=%d",
-                                (unsigned)slot->hal.output,
-                                slot->hal.egressRing != nullptr ? 1 : 0);
-        return 1;
-    }
-    if (slot->hal.mixDevice != 0 && slot->hal.output == slot->hal.mixDevice) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "play dac open refuse mix-dump out=%u (need picker Local DAC)",
-                                (unsigned)slot->hal.output);
-        return 1;
-    }
+    halReuseMatchingDSP(slot);
+    quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                            "play dac keep unit=%u out=%u running=%d exclusive=%d",
+                            (unsigned)slot->hal.unitDevice, (unsigned)slot->hal.output,
+                            (int)slot->hal.unitRunning, (int)slot->hal.exclusive);
+    return 0;
+}
+
+static int halOpenDACFreshUnit(Slot* slot) {
     slot->hal.exclusive = dacprog::hogOutput(slot->hal.output);
-    // Configure DSP first so DAC is programmed once at Mix×L, not music rate then Mix×L.
     if (halDSPNeedsConfigure(slot) != 0) {
         halConfigureDSP(slot);
     }
@@ -194,10 +179,8 @@ int halOpenDAC(Slot* slot) {
         return halFailOpenDAC(slot);
     }
     slot->hal.unit = unit;
-    if (quantap_dac_auhal_enable_output_io(unit) != noErr) {
-        return halFailOpenDAC(slot);
-    }
-    if (quantap_dac_auhal_set_current_device(unit, slot->hal.output) != noErr) {
+    if (quantap_dac_auhal_enable_output_io(unit) != noErr ||
+        quantap_dac_auhal_set_current_device(unit, slot->hal.output) != noErr) {
         return halFailOpenDAC(slot);
     }
     QuantapDACDeadline* createdDeadline = quantap_dac_deadline_create();
@@ -208,34 +191,88 @@ int halOpenDAC(Slot* slot) {
         std::lock_guard<std::mutex> lock(gTapPathMu);
         slot->hal.deadline = createdDeadline;
     }
-    // Always wipe: monitor ingest can fill egress with no DAC reader.
     halCloseFeed(slot, "open", true);
     if (quantap_dac_auhal_register_render_callback(
-            unit, quantapLocalDACRenderCallback(), slot->hal.deadline) != noErr) {
-        return halFailOpenDAC(slot);
-    }
-    if (halBringUpAU(slot, unit, egress, 1) != 0) {
+            unit, quantapLocalDACRenderCallback(), slot->hal.deadline) != noErr ||
+        halBringUpAU(slot, unit, egress, 1) != 0) {
         return halFailOpenDAC(slot);
     }
     slot->hal.unitDevice = slot->hal.output;
     if (slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr) {
         quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 0);
     }
-    quantap_dac_deadline_set_egress_accepting(
-        static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+    quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
     quantap_dac_deadline_reset_preroll(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
     if (slot->control != nullptr && slot->hal.deadline != nullptr) {
-        quantap_control_dac_bind(
-            slot->control,
-            static_cast<QuantapDACDeadline*>(slot->hal.deadline),
-            slot->hal.output);
+        quantap_control_dac_bind(slot->control, static_cast<QuantapDACDeadline*>(slot->hal.deadline), slot->hal.output);
     }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                             "play dac open out=%u mix=%u rate=%.0f",
-                            (unsigned)slot->hal.output,
-                            (unsigned)slot->hal.mixDevice,
-                            halEgressRate(slot));
+                            (unsigned)slot->hal.output, (unsigned)slot->hal.mixDevice, halEgressRate(slot));
     return 0;
+}
+
+int halOpenDAC(Slot* slot) {
+    if (slot->settings.outputDevice != 0) {
+        slot->hal.output = slot->settings.outputDevice;
+    }
+    slot->hal.liveDACMaxHz = halReadLiveDACMaxHz(slot->hal.output);
+    if (slot->hal.unit != nullptr) {
+        if (slot->hal.output != 0 && slot->hal.unitDevice != 0 && slot->hal.unitDevice != slot->hal.output) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                    "play dac retarget from=%u to=%u",
+                                    (unsigned)slot->hal.unitDevice, (unsigned)slot->hal.output);
+            (void)halFailOpenDAC(slot);
+        } else {
+            return halOpenDACKeepExistingUnit(slot);
+        }
+    }
+    if (slot->hal.output == 0 || slot->hal.egressRing == nullptr) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play dac open fail out=%u ring=%d",
+                                (unsigned)slot->hal.output, slot->hal.egressRing != nullptr ? 1 : 0);
+        return 1;
+    }
+    if (slot->hal.mixDevice != 0 && slot->hal.output == slot->hal.mixDevice) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play dac open refuse mix-dump out=%u (need picker Local DAC)",
+                                (unsigned)slot->hal.output);
+        return 1;
+    }
+    return halOpenDACFreshUnit(slot);
+}
+
+int initializeAUWithOptionalFloatFallback(
+    Slot* slot,
+    AudioUnit unit,
+    double egress,
+    int packedEgress,
+    const QuantapDACInputClientResult& applied,
+    int isFloat) {
+    if (packedEgress == 0 && applied.triedInteger != 0 && isFloat == 0) {
+        AudioStreamBasicDescription fallback{};
+        fallback.mSampleRate = egress;
+        fallback.mFormatID = kAudioFormatLinearPCM;
+        fallback.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved;
+        fallback.mFramesPerPacket = 1;
+        fallback.mChannelsPerFrame = 2;
+        fallback.mBitsPerChannel = 32;
+        fallback.mBytesPerFrame = 4;
+        fallback.mBytesPerPacket = 4;
+        QuantapDACInitFallback initOut{};
+        quantap_dac_auhal_initialize_with_float_fallback(
+            unit, applied.client, applied.triedInteger, 1, 0, &fallback, &initOut);
+        if (initOut.status != noErr) {
+            return 1;
+        }
+        if ((initOut.client.mFormatFlags & kAudioFormatFlagIsFloat) != 0) {
+            halNoteAUClient(slot, initOut.client);
+            slot->hal.integerDeclined = 1;
+            halPrepare(slot);
+        }
+        return 0;
+    }
+    return quantap_dac_auhal_initialize(unit) == noErr ? 0 : 1;
 }
 
 int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
@@ -272,11 +309,7 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
         hasPhysical != 0 ? quantap::dacprog::asbdFromPod(physical) : AudioStreamBasicDescription{};
     QuantapDACInputClientResult applied{};
     quantap_dac_auhal_apply_input_client(
-        unit,
-        egress,
-        wantInteger,
-        hasPhysical != 0 ? &physicalASBD : nullptr,
-        &applied);
+        unit, egress, wantInteger, hasPhysical != 0 ? &physicalASBD : nullptr, &applied);
     if (applied.status != noErr) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play au-client-fail status=%d", (int)applied.status);
         return 1;
@@ -284,11 +317,8 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
     const int isFloat = (applied.client.mFormatFlags & kAudioFormatFlagIsFloat) != 0 ? 1 : 0;
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                             "play au-client rate=%.0f wantInt=%d gotFloat=%d bpf=%u bits=%u triedInt=%d",
-                            applied.client.mSampleRate,
-                            wantInteger,
-                            isFloat,
-                            (unsigned)applied.client.mBytesPerFrame,
-                            (unsigned)applied.client.mBitsPerChannel,
+                            applied.client.mSampleRate, wantInteger, isFloat,
+                            (unsigned)applied.client.mBytesPerFrame, (unsigned)applied.client.mBitsPerChannel,
                             applied.triedInteger);
     // Mix×L packed egress is integer only; never play int words as float.
     const char* why = wantInteger != 0 ? integerClientBlock(egress, 0, 1, isFloat) : nullptr;
@@ -306,28 +336,7 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
     halPrepare(slot);
     (void)quantap_dac_auhal_set_max_frames_per_slice(
         unit, static_cast<UInt32>(quantapTapMaxIOFrames));
-    if (packedEgress == 0 && applied.triedInteger != 0 && isFloat == 0) {
-        AudioStreamBasicDescription fallback{};
-        fallback.mSampleRate = egress;
-        fallback.mFormatID = kAudioFormatLinearPCM;
-        fallback.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved;
-        fallback.mFramesPerPacket = 1;
-        fallback.mChannelsPerFrame = 2;
-        fallback.mBitsPerChannel = 32;
-        fallback.mBytesPerFrame = 4;
-        fallback.mBytesPerPacket = 4;
-        QuantapDACInitFallback initOut{};
-        quantap_dac_auhal_initialize_with_float_fallback(
-            unit, applied.client, applied.triedInteger, 1, 0, &fallback, &initOut);
-        if (initOut.status != noErr) {
-            return 1;
-        }
-        if ((initOut.client.mFormatFlags & kAudioFormatFlagIsFloat) != 0) {
-            halNoteAUClient(slot, initOut.client);
-            slot->hal.integerDeclined = 1;
-            halPrepare(slot);
-        }
-    } else if (quantap_dac_auhal_initialize(unit) != noErr) {
+    if (initializeAUWithOptionalFloatFallback(slot, unit, egress, packedEgress, applied, isFloat) != 0) {
         return 1;
     }
     slot->hal.unitUninitialized = 0;
@@ -362,7 +371,7 @@ int halFailIntegerClient(Slot* slot, double rate, double physicalHz, const char*
     return 1;
 }
 
-int halFailOpenDAC(Slot* slot) {
+void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
     const uint32_t prevUnitDevice = slot->hal.unitDevice;
     if (slot->hal.unit != nullptr) {
         auto* unit = static_cast<AudioUnit>(slot->hal.unit);
@@ -386,19 +395,26 @@ int halFailOpenDAC(Slot* slot) {
         dacprog::unhogOutput(slot->hal.output);
     }
     slot->hal.exclusive = 0;
+    if (detachTimingHealth) {
+        quantap_timing_health_detach_all();
+    }
+    quantap_control_dac_bind(slot->control, nullptr, 0);
+    QuantapDACDeadline* dead = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        dead = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+        slot->hal.deadline = nullptr;
+    }
+    if (dead != nullptr) {
+        quantap_dac_deadline_destroy(dead);
+    }
+}
+
+int halFailOpenDAC(Slot* slot) {
+    halTeardownDACOutput(slot, false);
     slot->hal.integerDeclined = 0;
     slot->hal.integerDeclineStatus = 0;
     slot->hal.integerDeclineRateHz = 0;
-    quantap_control_dac_bind(slot->control, nullptr, 0);
-    QuantapDACDeadline* failedDeadline = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(gTapPathMu);
-        failedDeadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
-        slot->hal.deadline = nullptr;
-    }
-    if (failedDeadline != nullptr) {
-        quantap_dac_deadline_destroy(failedDeadline);
-    }
     return 1;
 }
 

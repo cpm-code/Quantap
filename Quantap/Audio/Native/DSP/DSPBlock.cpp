@@ -425,11 +425,14 @@ float quantap_bandwidth_render(
         wideL = m->alignedL.data();
         wideR = m->alignedR.data();
     }
-    double peak = std::max(
-        quantap_delta_peak_of(brickL, wideL, outN, soloDelta ? outL : m->scratch.data()),
-        quantap_delta_peak_of(brickR, wideR, outN, soloDelta ? outR : m->scratch.data()));
-    if (soloDelta) return (float)peak;
-    quantap_mix_per_sample(brickL, wideL, m->mixDelayed.data(), outN, outL);
-    quantap_mix_per_sample(brickR, wideR, m->mixDelayed.data(), outN, outR);
+    if (soloDelta) {
+        const double peak = std::max(
+            quantap_delta_peak_of(brickL, wideL, outN, outL),
+            quantap_delta_peak_of(brickR, wideR, outN, outR));
+        return (float)peak;
+    }
+    const double peak = std::max(
+        quantap_mix_per_sample_and_delta_peak(brickL, wideL, m->mixDelayed.data(), outN, outL),
+        quantap_mix_per_sample_and_delta_peak(brickR, wideR, m->mixDelayed.data(), outN, outR));
     return (float)peak;
 }

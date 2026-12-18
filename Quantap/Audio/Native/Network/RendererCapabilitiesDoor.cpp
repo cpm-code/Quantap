@@ -280,30 +280,12 @@ int quantap_renderer_usb_grid(
     return 1;
 }
 
-void quantap_renderer_caps_label_paint(
+void paintCapsHopTokens(
     const QuantapRendererCapsLabelFacts* facts,
-    QuantapRendererCapsLabelPaint* out) {
-    if (out == nullptr) {
-        return;
-    }
-    *out = QuantapRendererCapsLabelPaint{};
-    if (facts == nullptr) {
-        return;
-    }
-    joinDepths(
-        facts->bitDepths, facts->depthCount, "16/24", out->hopDepthToken, int(sizeof(out->hopDepthToken)));
-    double lo = 0;
-    double hi = 0;
-    int haveRange = 0;
-    if (facts->rates != nullptr && facts->rateCount > 0) {
-        lo = facts->rates[0];
-        hi = facts->rates[0];
-        for (int32_t i = 1; i < facts->rateCount; ++i) {
-            if (facts->rates[i] < lo) lo = facts->rates[i];
-            if (facts->rates[i] > hi) hi = facts->rates[i];
-        }
-        haveRange = 1;
-    }
+    QuantapRendererCapsLabelPaint* out,
+    double lo,
+    double hi,
+    int haveRange) {
     out->hasHopRateToken = 0;
     if (facts->userCeiling != 0 && haveRange != 0 && hi > 0) {
         char buf[64];
@@ -330,61 +312,93 @@ void quantap_renderer_caps_label_paint(
     } else {
         (void)formatInto(out->hopCapsLabel, "{} · {}", out->hopDepthToken, out->hopRateToken);
     }
-    {
-        char depthLine[96];
-        joinDepths(
-            facts->bitDepths,
-            facts->depthCount,
-            facts->isUnknown != 0 ? "PCM" : "16/24-bit",
-            depthLine,
-            int(sizeof(depthLine)));
-        const int32_t* depths = facts->bitDepths;
-        if (facts->userCeiling != 0 && haveRange != 0) {
-            const char* bits = hasDepth(depths, facts->depthCount, 32) != 0   ? "16/24/32-bit"
-                               : hasDepth(depths, facts->depthCount, 24) != 0 ? "16/24-bit"
-                                                                              : "16-bit";
-            char hiBuf[64];
-            rateLabel(hi, hiBuf, int(sizeof(hiBuf)));
-            (void)formatInto(out->detailLabel, "{} · user max {}", bits, hiBuf);
-        } else if (facts->rateCount <= 0 || facts->rates == nullptr) {
-            if (facts->pcmRateOpen != 0) {
-                (void)formatInto(out->detailLabel, "{} · WAV/LPCM any PCM rate", depthLine);
-            } else if (facts->isUnknown != 0) {
-                copyCStr(out->detailLabel, sizeof(out->detailLabel), "rates not advertised");
-            } else {
-                (void)formatInto(out->detailLabel, "{} · rates not advertised", depthLine);
-            }
+}
+
+void paintCapsDetailAndSummary(
+    const QuantapRendererCapsLabelFacts* facts,
+    QuantapRendererCapsLabelPaint* out,
+    double lo,
+    double hi,
+    int haveRange) {
+    char depthLine[96];
+    joinDepths(
+        facts->bitDepths,
+        facts->depthCount,
+        facts->isUnknown != 0 ? "PCM" : "16/24-bit",
+        depthLine,
+        int(sizeof(depthLine)));
+    const int32_t* depths = facts->bitDepths;
+    if (facts->userCeiling != 0 && haveRange != 0) {
+        const char* bits = hasDepth(depths, facts->depthCount, 32) != 0   ? "16/24/32-bit"
+                           : hasDepth(depths, facts->depthCount, 24) != 0 ? "16/24-bit"
+                                                                          : "16-bit";
+        char hiBuf[64];
+        rateLabel(hi, hiBuf, int(sizeof(hiBuf)));
+        (void)formatInto(out->detailLabel, "{} · user max {}", bits, hiBuf);
+    } else if (facts->rateCount <= 0 || facts->rates == nullptr) {
+        if (facts->pcmRateOpen != 0) {
+            (void)formatInto(out->detailLabel, "{} · WAV/LPCM any PCM rate", depthLine);
+        } else if (facts->isUnknown != 0) {
+            copyCStr(out->detailLabel, sizeof(out->detailLabel), "rates not advertised");
         } else {
-            char ratesBuf[256] = {};
-            appendRates(facts->rates, facts->rateCount, " / ", false, ratesBuf, sizeof(ratesBuf));
-            if (facts->pcmRateOpen != 0) {
-                (void)formatInto(out->detailLabel, "{} · WAV any PCM rate (DLNA LPCM lists {})", depthLine, ratesBuf);
-            } else {
-                (void)formatInto(out->detailLabel, "{} · {}", depthLine, ratesBuf);
-            }
+            (void)formatInto(out->detailLabel, "{} · rates not advertised", depthLine);
         }
-        if (facts->userCeiling != 0 || facts->pcmRateOpen != 0) {
-            copyCStr(out->summary, sizeof(out->summary), out->detailLabel);
-        } else if (haveRange != 0 && lo > 0) {
-            char loBuf[64], hiBuf[64];
-            rateLabel(lo, loBuf, int(sizeof(loBuf)));
-            rateLabel(hi, hiBuf, int(sizeof(hiBuf)));
-            if (quantap_hal_rate_matches(lo, hi) != 0) {
-                (void)formatInto(out->summary, "{} · {}", depthLine, loBuf);
-            } else {
-                (void)formatInto(out->summary, "{} · {}–{}", depthLine, loBuf, hiBuf);
-            }
+    } else {
+        char ratesBuf[256] = {};
+        appendRates(facts->rates, facts->rateCount, " / ", false, ratesBuf, sizeof(ratesBuf));
+        if (facts->pcmRateOpen != 0) {
+            (void)formatInto(out->detailLabel, "{} · WAV any PCM rate (DLNA LPCM lists {})", depthLine, ratesBuf);
         } else {
-            (void)formatInto(out->summary, "{} · rates not advertised", depthLine);
+            (void)formatInto(out->detailLabel, "{} · {}", depthLine, ratesBuf);
         }
     }
+    if (facts->userCeiling != 0 || facts->pcmRateOpen != 0) {
+        copyCStr(out->summary, sizeof(out->summary), out->detailLabel);
+    } else if (haveRange != 0 && lo > 0) {
+        char loBuf[64], hiBuf[64];
+        rateLabel(lo, loBuf, int(sizeof(loBuf)));
+        rateLabel(hi, hiBuf, int(sizeof(hiBuf)));
+        if (quantap_hal_rate_matches(lo, hi) != 0) {
+            (void)formatInto(out->summary, "{} · {}", depthLine, loBuf);
+        } else {
+            (void)formatInto(out->summary, "{} · {}–{}", depthLine, loBuf, hiBuf);
+        }
+    } else {
+        (void)formatInto(out->summary, "{} · rates not advertised", depthLine);
+    }
+}
+
+void quantap_renderer_caps_label_paint(
+    const QuantapRendererCapsLabelFacts* facts,
+    QuantapRendererCapsLabelPaint* out) {
+    if (out == nullptr) return;
+    *out = QuantapRendererCapsLabelPaint{};
+    if (facts == nullptr) return;
+    joinDepths(
+        facts->bitDepths, facts->depthCount, "16/24", out->hopDepthToken, int(sizeof(out->hopDepthToken)));
+    double lo = 0;
+    double hi = 0;
+    int haveRange = 0;
+    if (facts->rates != nullptr && facts->rateCount > 0) {
+        lo = facts->rates[0];
+        hi = facts->rates[0];
+        for (int32_t i = 1; i < facts->rateCount; ++i) {
+            if (facts->rates[i] < lo) lo = facts->rates[i];
+            if (facts->rates[i] > hi) hi = facts->rates[i];
+        }
+        haveRange = 1;
+    }
+    paintCapsHopTokens(facts, out, lo, hi, haveRange);
+    paintCapsDetailAndSummary(facts, out, lo, hi, haveRange);
     if (facts->isUnknown != 0) {
         out->accepts24 = 1;
     } else if (facts->noSharedModes != 0) {
         out->accepts24 = 0;
     } else if (facts->modeCount > 0) {
         out->accepts24 = 0;
-        for (int32_t i = 0; i < facts->modeCount && out->accepts24 == 0; ++i) out->accepts24 = facts->modeDepths[i] >= 24;
+        for (int32_t i = 0; i < facts->modeCount && out->accepts24 == 0; ++i) {
+            out->accepts24 = facts->modeDepths[i] >= 24;
+        }
     } else if (facts->depthCount <= 0) {
         out->accepts24 = 1;
     } else {

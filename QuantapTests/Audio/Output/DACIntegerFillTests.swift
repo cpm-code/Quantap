@@ -76,14 +76,14 @@ struct DACIntegerFillTests {
     @Test func packed16To24In32LeftJustifiesSixteenIntoHighWord() {
         let frames = 2
         let samples: [Int16] = [32_767, -32_768, 1, -1]
-        let packed = packI16(samples)
+        let packed = AudioTestHelpers.packI16(samples)
         let layout = DACIntegerLayout.make(bits: 24)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 2, layout: layout)
             }
             for i in 0..<samples.count {
-                let word = readI32LE(dest.advanced(by: i * 4))
+                let word = AudioTestHelpers.readI32LE(dest.advanced(by: i * 4))
                 #expect(word == Int32(samples[i]) << 16, "16-in-24-in-32 \(i)")
             }
         }
@@ -92,9 +92,9 @@ struct DACIntegerFillTests {
     @Test func interleavedInt16MemcpyIsBitPerfect() {
         let frames = 4
         let samples: [Int16] = [0, 1, -1, 32_767, -32_768, 123, -400, 7]
-        let packed = packI16(samples)
+        let packed = AudioTestHelpers.packI16(samples)
         let layout = DACIntegerLayout.make(container: 2, bits: 16, alignedHigh: false)
-        withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 2) { abl, dest in
             let peaks = packed.withUnsafeBufferPointer { src in
                 DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 2, layout: layout)
             }
@@ -108,9 +108,9 @@ struct DACIntegerFillTests {
     @Test func packed24MemcpyIsBitPerfect() {
         let frames = 3
         let samples: [Int32] = [0x12_3456, -1, 0x7F_FFFF, -0x80_0000, 1, 0]
-        let packed = packI24(samples)
+        let packed = AudioTestHelpers.packI24(samples)
         let layout = DACIntegerLayout.make(container: 3, bits: 24, alignedHigh: false)
-        withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 3) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 3, layout: layout)
             }
@@ -127,16 +127,16 @@ struct DACIntegerFillTests {
             1, -1,
             0, 0x00_0100,
         ]
-        let packed = packI24(samples)
+        let packed = AudioTestHelpers.packI24(samples)
         let layout = DACIntegerLayout.make(bits: 24)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 3, layout: layout)
             }
             for i in 0..<samples.count {
                 let got = DACIntegerFill.readClient(dest, index: i, layout: layout)
                 #expect(got == samples[i], "sample \(i)")
-                let word = readI32LE(dest.advanced(by: i * 4))
+                let word = AudioTestHelpers.readI32LE(dest.advanced(by: i * 4))
                 #expect(word == samples[i] << 8, "left-justified \(i)")
             }
         }
@@ -145,10 +145,10 @@ struct DACIntegerFillTests {
     @Test func packed32MemcpyIsBitPerfectAndDoesNotShift() {
         let frames = 2
         let samples: [Int32] = [0x1234_5678, -0x0100_0001, 1, Int32.min]
-        let packed = packI32(samples)
+        let packed = AudioTestHelpers.packI32(samples)
         let layout = DACIntegerLayout.make()
         #expect(layout.clientLabel == "int32")
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout)
             }
@@ -156,7 +156,7 @@ struct DACIntegerFillTests {
             #expect(out == packed)
             for i in 0..<samples.count {
                 #expect(DACIntegerFill.readClient(dest, index: i, layout: layout) == samples[i])
-                #expect(readI32LE(dest.advanced(by: i * 4)) == samples[i], "must not << 8")
+                #expect(AudioTestHelpers.readI32LE(dest.advanced(by: i * 4)) == samples[i], "must not << 8")
             }
         }
     }
@@ -164,42 +164,42 @@ struct DACIntegerFillTests {
     @Test func nonUnityInt32GainDoesNotWrapOrLeftJustify() {
         let frames = 1
         let samples: [Int32] = [1_000_000_000, -1_000_000_000]
-        let packed = packI32(samples)
+        let packed = AudioTestHelpers.packI32(samples)
         let layout = DACIntegerLayout.make()
         // HP-TPDF at the int32 LSB plus one rounding: within ±1.5 LSB of the
         // exact product, never a wrap, never a << 8.
         let tenPercent: Float = 0.1
         let want = Double(samples[0]) * Double(tenPercent)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout, gain: tenPercent)
             }
             #expect(abs(Double(DACIntegerFill.readClient(dest, index: 0, layout: layout)) - want) <= 1.5)
             #expect(abs(Double(DACIntegerFill.readClient(dest, index: 1, layout: layout)) - -want) <= 1.5)
-            #expect(abs(Double(readI32LE(dest)) - want) <= 1.5)
-            #expect(Int64(readI32LE(dest)) != Int64(samples[0]) << 8)
+            #expect(abs(Double(AudioTestHelpers.readI32LE(dest)) - want) <= 1.5)
+            #expect(Int64(AudioTestHelpers.readI32LE(dest)) != Int64(samples[0]) << 8)
             #expect(abs(want) < Double(abs(samples[0])))
         }
         let minus20dB = HALDeviceVolume.linearGain(decibels: -20)
         #expect(abs(minus20dB - 0.1) <= 0.0001)
         let want20 = Double(samples[0]) * Double(minus20dB)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 4, layout: layout, gain: minus20dB)
             }
             #expect(abs(Double(DACIntegerFill.readClient(dest, index: 0, layout: layout)) - want20) <= 1.5)
-            #expect(abs(Double(readI32LE(dest)) - want20) <= 1.5)
-            #expect(Int64(readI32LE(dest)) != Int64(want20.rounded()) << 8)
-            #expect(abs(readI32LE(dest)) < abs(samples[0]))
+            #expect(abs(Double(AudioTestHelpers.readI32LE(dest)) - want20) <= 1.5)
+            #expect(Int64(AudioTestHelpers.readI32LE(dest)) != Int64(want20.rounded()) << 8)
+            #expect(abs(AudioTestHelpers.readI32LE(dest)) < abs(samples[0]))
         }
     }
 
     @Test func planar24In32LeftJustifiesTapWords() {
         let frames = 2
         let samples: [Int32] = [0x00_0100, -0x00_0200, 0x7F_FFFF, -1]
-        let packed = packI24(samples)
+        let packed = AudioTestHelpers.packI24(samples)
         let layout = DACIntegerLayout.make(planar: true, bits: 24)
-        withPlanarABL(frames: frames, containerBytes: 4) { abl, left, right in
+        AudioTestHelpers.withPlanarABL(frames: frames, containerBytes: 4) { abl, left, right in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 3, layout: layout)
             }
@@ -207,24 +207,24 @@ struct DACIntegerFillTests {
             #expect(DACIntegerFill.readClient(right, index: 0, layout: layout) == samples[1])
             #expect(DACIntegerFill.readClient(left, index: 1, layout: layout) == samples[2])
             #expect(DACIntegerFill.readClient(right, index: 1, layout: layout) == samples[3])
-            #expect(readI32LE(left) == samples[0] << 8)
-            #expect(readI32LE(right) == samples[1] << 8)
+            #expect(AudioTestHelpers.readI32LE(left) == samples[0] << 8)
+            #expect(AudioTestHelpers.readI32LE(right) == samples[1] << 8)
         }
     }
 
     @Test func nonUnityGainIsNotBitPerfect() {
         let frames = 1
         let samples: [Int32] = [1_000_000, -1_000_000]
-        let packed = packI24(samples)
+        let packed = AudioTestHelpers.packI24(samples)
         let layout = DACIntegerLayout.make(bits: 24)
-        withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
+        AudioTestHelpers.withInterleavedABL(frames: frames, containerBytes: 4) { abl, dest in
             packed.withUnsafeBufferPointer { src in
                 _ = DACIntegerFill.fillShort(abl, src.baseAddress!, frames: frames, pipeBPS: 3, layout: layout, gain: 0.5)
             }
             #expect(abs(Double(DACIntegerFill.readClient(dest, index: 0, layout: layout)) - 500_000) <= 1.5)
             #expect(abs(Double(DACIntegerFill.readClient(dest, index: 1, layout: layout)) - -500_000) <= 1.5)
             #expect(DACIntegerFill.readClient(dest, index: 0, layout: layout) != samples[0])
-            #expect(readI32LE(dest) & 0xFF == 0, "24-in-int32 keeps the pad byte clear")
+            #expect(AudioTestHelpers.readI32LE(dest) & 0xFF == 0, "24-in-int32 keeps the pad byte clear")
         }
     }
 

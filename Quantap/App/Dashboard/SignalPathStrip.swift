@@ -81,7 +81,7 @@ private func signalPathToneForeground(_ tone: Int32) -> Color {
     switch tone {
     case Int32(quantapSignalPathToneGreen): .green
     case Int32(quantapSignalPathToneBlue): .blue
-    case Int32(quantapSignalPathToneAmber): Color(red: 0.95, green: 0.72, blue: 0.20)
+    case Int32(quantapSignalPathToneAmber): .orange
     case Int32(quantapSignalPathToneRed): .red
     default: .secondary
     }

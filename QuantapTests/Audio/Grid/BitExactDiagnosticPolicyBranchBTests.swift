@@ -75,7 +75,7 @@ extension BitExactDiagnosticPolicyTests {
         var pcm16Gen = SyntheticTestPatternGenerator(depth: .int16)
         let pcm16 = pcm16Gen.nextPackedFrames(4)
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, fmtSize: 8))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, fmtSize: 8))
         }) {
             guard case BitExactWAVFile.LoadError.notWAV = err else {
                 Issue.record("tiny fmt must be notWAV, got \(err)")
@@ -84,7 +84,7 @@ extension BitExactDiagnosticPolicyTests {
         }
         if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
-                data: makeWAV(
+                data: AudioTestHelpers.makeWAV(
                     rate: StreamFormat.cdRateHz,
                     depth: 16,
                     pcm: pcm16,
@@ -102,7 +102,7 @@ extension BitExactDiagnosticPolicyTests {
         }
         if let err = #expect(throws: (any Error).self, performing: {
             try BitExactWAVFile.load(
-                data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, audioFormat: 6)
+                data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, audioFormat: 6)
             )
         }) {
             guard case BitExactWAVFile.LoadError.notIntegerPCM = err else {
@@ -111,7 +111,7 @@ extension BitExactDiagnosticPolicyTests {
             }
         }
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: Data()))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: Data()))
         }) {
             guard case BitExactWAVFile.LoadError.empty = err else {
                 Issue.record("empty data chunk must be empty, got \(err)")
@@ -119,7 +119,7 @@ extension BitExactDiagnosticPolicyTests {
             }
         }
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: Data([0x00])))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: Data([0x00])))
         }) {
             guard case BitExactWAVFile.LoadError.empty = err else {
                 Issue.record("unaligned leftover must be empty, got \(err)")
@@ -137,7 +137,7 @@ extension BitExactDiagnosticPolicyTests {
         var pcm32Gen = SyntheticTestPatternGenerator(depth: .int32)
         let pcm32 = pcm32Gen.nextPackedFrames(2)
         if let err = #expect(throws: (any Error).self, performing: {
-            try BitExactWAVFile.load(data: makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))
+            try BitExactWAVFile.load(data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 32, pcm: pcm32))
         }) {
             guard case BitExactWAVFile.LoadError.unsupportedDepth(32) = err else {
                 Issue.record("32-bit must be unsupportedDepth(32), got \(err)")
@@ -146,13 +146,13 @@ extension BitExactDiagnosticPolicyTests {
         }
 
         let loaded = try BitExactWAVFile.load(
-            data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, extraOddList: true)
+            data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: pcm16, extraOddList: true)
         )
         #expect(loaded.pcm == pcm16)
 
         let extraByte = pcm16 + Data([0x99])
         let trimmed = try BitExactWAVFile.load(
-            data: makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: extraByte)
+            data: AudioTestHelpers.makeWAV(rate: StreamFormat.cdRateHz, depth: 16, pcm: extraByte)
         )
         #expect(trimmed.pcm == pcm16)
 
@@ -282,28 +282,28 @@ extension BitExactDiagnosticPolicyTests {
     }
 
     @Test func headerCoversIdleActiveWAVAndMusic() {
-        #expect(snap(remaining: nil, active: false, ingestOn: false).diagnosticHeader().contains("Start ingest, then Play"))
-        let idlePlaying = snap(remaining: nil, active: false, musicPlaying: true)
+        #expect(AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false, ingestOn: false).diagnosticHeader().contains("Start ingest, then Play"))
+        let idlePlaying = AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false, musicPlaying: true)
         let idlePlayingHeader = idlePlaying.diagnosticHeader()
         #expect(idlePlayingHeader.contains(BitExactMusicBanner.pauseBeforePlay))
         #expect(idlePlayingHeader.contains(BitExactListenSafety.short))
         #expect(idlePlaying.diagnosticHasWarning())
 
-        let ready = snap(remaining: nil, active: false)
+        let ready = AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false)
         #expect(ready.diagnosticHeader().contains(BitExactListenSafety.short))
         #expect(ready.diagnosticHeader().contains("Pause Music"))
 
-        let during = snap()
+        let during = AudioTestHelpers.bitExactPathSnap()
         #expect(during.diagnosticHeader().contains("Look at Quantap verdict"))
         #expect(!(during.diagnosticHeader().contains("not ADI-2")))
         #expect(during.diagnosticHeader().contains("4 s cap"))
         #expect(during.diagnosticHeader().contains("do not start Music"))
 
-        let jumped = snap(musicPlaying: true)
+        let jumped = AudioTestHelpers.bitExactPathSnap(musicPlaying: true)
         #expect(jumped.diagnosticHeader().contains("MUSIC IS PLAYING"))
         #expect(jumped.diagnosticHasWarning())
 
-        let wav = snap(
+        let wav = AudioTestHelpers.bitExactPathSnap(
             source: .wav(name: "rme.wav", formatLabel: "24-bit 96 kHz", width: .int24),
             packedRate: "96 kHz",
             remaining: nil
@@ -314,117 +314,117 @@ extension BitExactDiagnosticPolicyTests {
         #expect(wavHeader.contains("FiiO KA3"), "\(wavHeader)")
         #expect(wavHeader.contains("Stop anytime"), "\(wavHeader)")
 
-        let nameless = snap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "—")
+        let nameless = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "—")
         #expect(nameless.diagnosticHeader().contains("the DAC"))
-        let blank = snap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "   ")
+        let blank = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "   ")
         #expect(blank.diagnosticHeader().contains("the DAC"))
-        let empty = snap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "")
+        let empty = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "x.wav", formatLabel: "16-bit", width: .int16), deviceName: "")
         #expect(empty.diagnosticHeader().contains("the DAC"))
     }
 
     @Test func dACChainIntegerDeclinedFloatUSBAndHTTP() {
-        let integer = snap().diagnosticDACChain()
+        let integer = AudioTestHelpers.bitExactPathSnap().diagnosticDACChain()
         #expect(integer.contains("DAC Packed int24 44.1 kHz"))
         #expect(integer.contains("AUHAL int24 memcpy gain 1"))
         #expect(integer.contains("Device int24 USB Feature Unit 0 dBFS"))
 
-        let software = snap(usbVolume: false).diagnosticDACChain()
+        let software = AudioTestHelpers.bitExactPathSnap(usbVolume: false).diagnosticDACChain()
         #expect(software.contains("Device int24 software PCM 1"), "\(software)")
 
         let declined =
-            snap(auhal: .float32, integerClient: false, integerDeclined: true)
+            AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
                 .diagnosticDACChain()
         #expect(declined.contains("integer declined"), "\(declined)")
 
         let floatClient =
-            snap(auhal: .float32, integerClient: false, integerDeclined: false)
+            AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: false)
                 .diagnosticDACChain()
         #expect(floatClient.contains("AUHAL float32"), "\(floatClient)")
         #expect(!(floatClient.contains("memcpy")), "\(floatClient)")
         #expect(!(floatClient.contains("declined")), "\(floatClient)")
 
-        #expect(snap(showsHTTP: true, showsDAC: false).diagnosticDACChain() == "HTTP→ int24 44.1 kHz · DAC hop not in path")
-        #expect(snap(showsDAC: false).diagnosticDACChain() == "No DAC / HTTP hop armed — Start ingest first")
+        #expect(AudioTestHelpers.bitExactPathSnap(showsHTTP: true, showsDAC: false).diagnosticDACChain() == "HTTP→ int24 44.1 kHz · DAC hop not in path")
+        #expect(AudioTestHelpers.bitExactPathSnap(showsDAC: false).diagnosticDACChain() == "No DAC / HTTP hop armed — Start ingest first")
     }
 
     @Test func hopsCoverDSPHTTPIdleTapOutAndAlways24() {
-        #expect(snap().diagnosticHops().map(\.id) == ["source", "convert", "tap-out", "handoff", "dsp", "packed", "dac-packed", "auhal", "device", "verdict"])
-        #expect(snap() == snap())
+        #expect(AudioTestHelpers.bitExactPathSnap().diagnosticHops().map(\.id) == ["source", "convert", "tap-out", "handoff", "dsp", "packed", "dac-packed", "auhal", "device", "verdict"])
+        #expect(AudioTestHelpers.bitExactPathSnap() == AudioTestHelpers.bitExactPathSnap())
 
-        let both = snap(showsHTTP: true, httpSending: true)
+        let both = AudioTestHelpers.bitExactPathSnap(showsHTTP: true, httpSending: true)
         #expect(both.diagnosticHops().map(\.id) == [
             "source", "convert", "tap-out", "handoff", "dsp", "packed",
             "http", "dac-packed", "auhal", "device", "verdict",
         ])
         #expect(hop(both, "http").detail.contains("same packed PCM"))
 
-        let httpIdle = snap(showsHTTP: true, httpSending: false, showsDAC: false)
+        let httpIdle = AudioTestHelpers.bitExactPathSnap(showsHTTP: true, httpSending: false, showsDAC: false)
         #expect(hop(httpIdle, "http").detail.contains("idle — not sending"))
         #expect(hop(httpIdle, "dac").width == "—")
         #expect(hop(httpIdle, "dac").detail.contains("HTTP only"))
 
-        let noPath = snap(showsDAC: false)
+        let noPath = AudioTestHelpers.bitExactPathSnap(showsDAC: false)
         #expect(hop(noPath, "dac").detail == "not in path")
 
-        let dspOn = snap(dspOn: true)
+        let dspOn = AudioTestHelpers.bitExactPathSnap(dspOn: true)
         #expect(hop(dspOn, "dsp").warning)
         #expect(hop(dspOn, "dsp").width == HopWidth.float64.label)
         #expect(hop(dspOn, "dsp").detail.contains("not bit-perfect Source"))
         #expect(dspOn.diagnosticHasWarning())
-        #expect(hop(snap(), "dsp").width == "—")
-        #expect(hop(snap(), "dsp").detail.contains("off · Source words"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "dsp").width == "—")
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "dsp").detail.contains("off · Source words"))
 
-        #expect(hop(snap(), "tap-out").detail.contains("grid vote"))
-        #expect(!(hop(snap(), "tap-out").detail.contains("not ADI-2")))
-        #expect(hop(snap(), "tap-out").caption == CaptureChrome.GridVoteHop.hopTitle, "Diagnostics grid-vote hop caption is Source Out")
-        #expect(hop(snap(), "tap-out").caption != CaptureChrome.GridVoteHop.gridAlias, "TAP Out must not compete as Diagnostics hop caption")
-        let idle = snap(remaining: nil, active: false)
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "tap-out").detail.contains("grid vote"))
+        #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "tap-out").detail.contains("not ADI-2")))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "tap-out").caption == CaptureChrome.GridVoteHop.hopTitle, "Diagnostics grid-vote hop caption is Source Out")
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "tap-out").caption != CaptureChrome.GridVoteHop.gridAlias, "TAP Out must not compete as Diagnostics hop caption")
+        let idle = AudioTestHelpers.bitExactPathSnap(remaining: nil, active: false)
         #expect(hop(idle, "tap-out").detail.contains("still Music until Play"))
         #expect(hop(idle, "tap-out").caption == CaptureChrome.GridVoteHop.hopTitle)
         #expect(hop(idle, "tap-out").width == HopWidth.int24.label)
 
-        let idle16 = snap(source: .wav(name: "a.wav", formatLabel: "16-bit", width: .int16), remaining: nil, active: false)
+        let idle16 = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "a.wav", formatLabel: "16-bit", width: .int16), remaining: nil, active: false)
         #expect(hop(idle16, "tap-out").width == HopWidth.int16.label)
-        let idle16in32 = snap(source: .wav(name: "a.wav", formatLabel: "16-in-32", width: .int16in32), remaining: nil, active: false)
+        let idle16in32 = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "a.wav", formatLabel: "16-in-32", width: .int16in32), remaining: nil, active: false)
         #expect(hop(idle16in32, "tap-out").width == HopWidth.int16.label)
-        let idleFloatWidth = snap(source: .wav(name: "a.wav", formatLabel: "float", width: .float32), remaining: nil, active: false)
+        let idleFloatWidth = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "a.wav", formatLabel: "float", width: .float32), remaining: nil, active: false)
         #expect(hop(idleFloatWidth, "tap-out").width == HopWidth.int24.label)
 
-        #expect(hop(snap(always24Parked: true), "handoff").detail.contains("Always-24 parked"))
-        #expect(hop(snap(always24: true, remaining: nil, active: false), "handoff").detail.contains("Play will park Always-24"))
-        let leaked = snap(handoff: .int16in24, packed: .int16in24, always24: true)
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24Parked: true), "handoff").detail.contains("Always-24 parked"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24: true, remaining: nil, active: false), "handoff").detail.contains("Play will park Always-24"))
+        let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
         #expect(hop(leaked, "handoff").warning)
         #expect(hop(leaked, "handoff").detail.contains("16 sitting in int24"))
-        #expect(hop(snap(always24: true), "handoff").detail.contains("Always-24 on · Source words in int24"))
-        #expect(hop(snap(), "handoff").detail.contains("Source words to the packed ring"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24: true), "handoff").detail.contains("Always-24 on · Source words in int24"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "handoff").detail.contains("Source words to the packed ring"))
 
-        #expect(hop(snap(), "source").detail.contains("L=R"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "source").detail.contains("L=R"))
         #expect(hop(
-            snap(source: .synthetic(depth: .int16, rateLabel: "44.1 kHz", stereo: .decorrelated)),
+            AudioTestHelpers.bitExactPathSnap(source: .synthetic(depth: .int16, rateLabel: "44.1 kHz", stereo: .decorrelated)),
             "source"
         ).detail.contains("L!=R"))
-        let wav = snap(source: .wav(name: "bittest24.wav", formatLabel: "24-bit", width: .int24))
+        let wav = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "bittest24.wav", formatLabel: "24-bit", width: .int24))
         #expect(hop(wav, "source").detail.contains("bittest24.wav"))
         #expect(hop(wav, "source").detail.contains("loops until Stop"))
         #expect(wav.source.loopsUntilStop)
-        #expect(!(snap().source.loopsUntilStop))
+        #expect(!(AudioTestHelpers.bitExactPathSnap().source.loopsUntilStop))
 
-        #expect(hop(snap(), "convert").detail.contains("Music IOProc skipped"))
-        #expect(hop(snap(), "convert").detail.contains("float Source In"))
-        #expect(!(hop(snap(), "convert").detail.contains("CATap")))
-        #expect(hop(snap(), "convert").width == HopWidth.float32.label)
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "convert").detail.contains("Music IOProc skipped"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "convert").detail.contains("float Source In"))
+        #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "convert").detail.contains("CATap")))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "convert").width == HopWidth.float32.label)
 
-        let declined = snap(auhal: .float32, integerClient: false, integerDeclined: true)
+        let declined = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
         #expect(hop(declined, "auhal").warning)
         #expect(hop(declined, "auhal").detail.contains("integer declined"))
-        let floatClient = snap(auhal: .float32, integerClient: false, integerDeclined: false)
+        let floatClient = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: false)
         #expect(hop(floatClient, "auhal").warning)
         #expect(hop(floatClient, "auhal").detail.contains("float32 client"))
-        #expect(!(hop(snap(), "auhal").warning))
-        #expect(hop(snap(), "auhal").detail.contains("memcpy gain 1"))
-        #expect(hop(snap(), "device").detail.contains("USB Feature Unit 0 dBFS"))
-        #expect(hop(snap(), "device").detail.contains("FiiO KA3"))
-        let softwareNameless = hop(snap(usbVolume: false, deviceName: "—"), "device").detail
+        #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "auhal").warning))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "auhal").detail.contains("memcpy gain 1"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "device").detail.contains("USB Feature Unit 0 dBFS"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "device").detail.contains("FiiO KA3"))
+        let softwareNameless = hop(AudioTestHelpers.bitExactPathSnap(usbVolume: false, deviceName: "—"), "device").detail
         #expect(softwareNameless.contains("software PCM 1 memcpy"), "\(softwareNameless)")
         #expect(softwareNameless.contains("chip held 0 dBFS analog"), "\(softwareNameless)")
         #expect(!(softwareNameless.contains("FiiO")), "\(softwareNameless)")
@@ -437,45 +437,45 @@ extension BitExactDiagnosticPolicyTests {
         let w = "int16".padding(toLength: 12, withPad: " ", startingAt: 0)
         #expect(hop.line == "\(cap) \(w) hello")
         #expect(!(hop.warning))
-        #expect(snap().diagnosticText().split(separator: "\n").count == snap().diagnosticHops().count)
+        #expect(AudioTestHelpers.bitExactPathSnap().diagnosticText().split(separator: "\n").count == AudioTestHelpers.bitExactPathSnap().diagnosticHops().count)
     }
 
     @Test func quantapVerdictEveryBranch() {
-        #expect(snap().quantapVerdictSummary().contains("packed integer to AUHAL"))
-        #expect(hop(snap(), "verdict").width == "packed int")
-        #expect(!(hop(snap(), "verdict").warning))
+        #expect(AudioTestHelpers.bitExactPathSnap().quantapVerdictSummary().contains("packed integer to AUHAL"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "verdict").width == "packed int")
+        #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "verdict").warning))
 
-        let parked = snap(always24Parked: true)
+        let parked = AudioTestHelpers.bitExactPathSnap(always24Parked: true)
         #expect(parked.quantapVerdictSummary().contains("packed integer"))
         #expect(hop(parked, "verdict").detail.contains("Always-24 parked"))
 
-        let willPark = snap(always24: true, remaining: nil, active: false)
+        let willPark = AudioTestHelpers.bitExactPathSnap(always24: true, remaining: nil, active: false)
         #expect(hop(willPark, "verdict").detail.contains("Play parks Always-24"))
 
-        let dsp = snap(dspOn: true)
+        let dsp = AudioTestHelpers.bitExactPathSnap(dspOn: true)
         #expect(dsp.quantapVerdictSummary().contains("DSP on"))
         #expect(hop(dsp, "verdict").width == "blocked")
         #expect(hop(dsp, "verdict").warning)
 
-        let leaked = snap(handoff: .int16in24, packed: .int16in24, always24: true)
+        let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
         #expect(leaked.quantapVerdictSummary().contains("Always-24 16-in-int24"))
         #expect(hop(leaked, "verdict").width == "blocked")
 
-        let dspWins = snap(handoff: .int16in24, packed: .int16in24, dspOn: true, always24: true)
+        let dspWins = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, dspOn: true, always24: true)
         #expect(dspWins.quantapVerdictSummary().contains("DSP on"))
 
-        let declined = snap(integerClient: false, integerDeclined: true)
+        let declined = AudioTestHelpers.bitExactPathSnap(integerClient: false, integerDeclined: true)
         #expect(declined.quantapVerdictSummary().contains("AUHAL integer declined"))
         #expect(hop(declined, "verdict").warning)
 
-        let floatClient = snap(integerClient: false, integerDeclined: false)
+        let floatClient = AudioTestHelpers.bitExactPathSnap(integerClient: false, integerDeclined: false)
         #expect(floatClient.quantapVerdictSummary().contains("AUHAL float32 client"))
 
-        let idle = snap(showsDAC: false)
+        let idle = AudioTestHelpers.bitExactPathSnap(showsDAC: false)
         #expect(idle.quantapVerdictSummary().contains("Start ingest first"))
         #expect(hop(idle, "verdict").width == "idle")
 
-        let http = snap(showsHTTP: true, showsDAC: false, integerClient: false)
+        let http = AudioTestHelpers.bitExactPathSnap(showsHTTP: true, showsDAC: false, integerClient: false)
         #expect(http.quantapVerdictSummary().contains("packed PCM on HTTP"))
         #expect(hop(http, "verdict").width == HopWidth.int24.label)
         #expect(!(hop(http, "verdict").warning))
@@ -488,7 +488,7 @@ extension BitExactDiagnosticPolicyTests {
         #expect(SyntheticBitDepth.int24.bytesPerSample == 3)
         #expect(SyntheticBitDepth.int32.bytesPerSample == 4)
         let a = BitExactDiagnosticSourceKind.synthetic(depth: .int24, rateLabel: "44.1 kHz", stereo: .identical)
-        #expect(a == snap().source)
+        #expect(a == AudioTestHelpers.bitExactPathSnap().source)
         #expect(a != BitExactDiagnosticSourceKind.wav(name: "x", formatLabel: "24", width: .int24))
     }
 }

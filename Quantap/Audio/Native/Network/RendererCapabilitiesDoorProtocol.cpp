@@ -97,6 +97,75 @@ int quantap_renderer_sink_protocol_info(
     return static_cast<int>(acc.size());
 }
 
+namespace {
+
+void appendUniqueDepth(std::vector<int>& depths, int depth) {
+    for (int d : depths) {
+        if (d == depth) return;
+    }
+    depths.push_back(depth);
+}
+
+void parseSinkProtocolToken(
+    std::string_view token,
+    std::vector<double>& rates,
+    std::vector<int>& depths,
+    std::vector<Mode>& modes,
+    int& channels,
+    int& pcmRateOpen) {
+    const std::string entry = lower(token);
+    std::vector<int> tokenDepths;
+    if (contains(entry, "audio/l32")) tokenDepths.push_back(32);
+    if (contains(entry, "audio/l24")) tokenDepths.push_back(24);
+    if (contains(entry, "audio/l16")) tokenDepths.push_back(16);
+    const int isWAV =
+        contains(entry, "audio/wav") || contains(entry, "audio/x-wav") || contains(entry, "audio/wave");
+    if (isWAV && tokenDepths.empty()) {
+        tokenDepths.push_back(16);
+        tokenDepths.push_back(24);
+    }
+
+    const double rate = numericRate(entry);
+    if (rate >= minRate()) {
+        const double sanitized = quantap_sanitized_rate(rate, rate);
+        bool haveR = false;
+        for (double r : rates) {
+            if (rateMatch(r, sanitized)) {
+                haveR = true;
+                break;
+            }
+        }
+        if (!haveR) rates.push_back(sanitized);
+        for (int depth : tokenDepths) {
+            appendUniqueDepth(depths, depth);
+            const Mode cand{sanitized, depth, 2};
+            bool haveM = false;
+            for (const Mode& m : modes) {
+                if (modeMatch(m.rate, m.depth, m.channels, 0, cand.rate, cand.depth, cand.channels, 0)) {
+                    haveM = true;
+                    break;
+                }
+            }
+            if (!haveM) modes.push_back(cand);
+        }
+    } else {
+        for (int depth : tokenDepths) {
+            appendUniqueDepth(depths, depth);
+        }
+        if (isWAV || contains(entry, "audio/l16") || contains(entry, "audio/l24") ||
+            contains(entry, "audio/l32")) {
+            pcmRateOpen = 1;
+        }
+    }
+    const double ch = paramDouble(entry, "channels");
+    if (ch >= 1.0) {
+        const int ci = static_cast<int>(std::llround(ch));
+        if (ci > channels) channels = ci;
+    }
+}
+
+} // namespace
+
 int quantap_renderer_parse_sink_protocol_info(
     const char* raw,
     double* outRates,
@@ -134,73 +203,8 @@ int quantap_renderer_parse_sink_protocol_info(
                                        : std::string_view(sink).substr(pos, comma - pos);
         pos = comma == std::string::npos ? sink.size() : comma + 1;
         token = trim(token, isAsciiWs);
-        if (token.empty()) continue;
-        const std::string entry = lower(token);
-
-        std::vector<int> tokenDepths;
-        const int isL32 = contains(entry, "audio/l32");
-        const int isL24 = contains(entry, "audio/l24");
-        const int isL16 = contains(entry, "audio/l16");
-        if (isL32) tokenDepths.push_back(32);
-        if (isL24) tokenDepths.push_back(24);
-        if (isL16) tokenDepths.push_back(16);
-        const int isWAV =
-            contains(entry, "audio/wav") || contains(entry, "audio/x-wav") || contains(entry, "audio/wave");
-        if (isWAV && tokenDepths.empty()) {
-            tokenDepths.push_back(16);
-            tokenDepths.push_back(24);
-        }
-
-        const double rate = numericRate(entry);
-        if (rate >= minRate()) {
-            const double sanitized = quantap_sanitized_rate(rate, rate);
-            bool haveR = false;
-            for (double r : rates) {
-                if (rateMatch(r, sanitized)) {
-                    haveR = true;
-                    break;
-                }
-            }
-            if (!haveR) rates.push_back(sanitized);
-            for (int depth : tokenDepths) {
-                bool haveD = false;
-                for (int d : depths) {
-                    if (d == depth) {
-                        haveD = true;
-                        break;
-                    }
-                }
-                if (!haveD) depths.push_back(depth);
-                const Mode cand{sanitized, depth, 2};
-                bool haveM = false;
-                for (const Mode& m : modes) {
-                    if (modeMatch(m.rate, m.depth, m.channels, 0, cand.rate, cand.depth, cand.channels, 0)) {
-                        haveM = true;
-                        break;
-                    }
-                }
-                if (!haveM) modes.push_back(cand);
-            }
-        } else {
-            for (int depth : tokenDepths) {
-                bool haveD = false;
-                for (int d : depths) {
-                    if (d == depth) {
-                        haveD = true;
-                        break;
-                    }
-                }
-                if (!haveD) depths.push_back(depth);
-            }
-            if (isWAV || contains(entry, "audio/l16") || contains(entry, "audio/l24") ||
-                contains(entry, "audio/l32")) {
-                pcmRateOpen = 1;
-            }
-        }
-        const double ch = paramDouble(entry, "channels");
-        if (ch >= 1.0) {
-            const int ci = static_cast<int>(std::llround(ch));
-            if (ci > channels) channels = ci;
+        if (!token.empty()) {
+            parseSinkProtocolToken(token, rates, depths, modes, channels, pcmRateOpen);
         }
     }
 
