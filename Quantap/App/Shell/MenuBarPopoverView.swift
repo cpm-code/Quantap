@@ -25,6 +25,9 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            if session.showsRemoteRendererVolume {
+                RemoteRendererVolumeView(session: session, menuBar: true)
+            }
             if session.showsDAC {
                 LocalDACVolumeView(session: session, menuBar: true)
             }
@@ -49,14 +52,15 @@ struct MenuBarPopoverView: View {
                 .disabled(!session.isStreaming && !out.canStartTap)
                 .infoHover(session.isStreaming ? "Stop Listen (⌘↩)" : "Start Listen (⌘↩)")
 
+                let panicMuted = (session.showsDAC && vol.outputMuted) || (session.showsRemoteRendererVolume && vol.remoteRendererMuted)
                 Button {
                     vol.triggerPanicMute()
                 } label: {
-                    Image(systemName: vol.outputMuted ? "speaker.slash.fill" : "speaker.slash")
+                    Image(systemName: panicMuted ? "speaker.slash.fill" : "speaker.slash")
                 }
                 .buttonStyle(.bordered)
-                .tint(vol.outputMuted ? .red : .secondary)
-                .disabled(!session.showsDAC)
+                .tint(panicMuted ? .red : .secondary)
+                .disabled(!session.showsVolumeControls)
                 .infoHover("Panic Mute (⌘.)")
                 .accessibilityLabel("Panic Mute")
             }
@@ -86,7 +90,7 @@ struct MenuBarPopoverView: View {
             .orange
         } else if hops.contains(where: { $0.tone == Int32(quantapSignalPathToneBlue) }) {
             .blue
-        } else if hops.allSatisfy(\.isGood) && !hops.isEmpty {
+        } else if hops.allSatisfy(\.isGood), !hops.isEmpty {
             .green
         } else {
             .secondary

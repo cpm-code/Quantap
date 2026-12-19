@@ -16,6 +16,7 @@
 #include "TapPathInternal.hpp"
 #include <algorithm>
 #include "TapPackTestHelpers.hpp"
+#include "PCMFanoutRT.h"
 
 namespace sub_0 {
 namespace {
@@ -47,6 +48,35 @@ void oracleStrided(
         quantap::pcm::storeBytes(p, wl, bytes);
         quantap::pcm::storeBytes(p + bytes, wr, bytes);
         p += 2 * bytes;
+    }
+    const bool blockExact = block == quantapGridInt16 || (block == quantapGridInt24 && bytes >= 3);
+    if (!blockExact) {
+        p = out;
+        for (int i = 0; i < frames; ++i) {
+            const float samples[2] = {left[i * leftStride], right[i * rightStride]};
+            for (int ch = 0; ch < 2; ++ch) {
+                if (!std::isfinite(samples[ch])) continue;
+                const double x = (double)samples[ch];
+                const int lattice = quantap_grid_of_source_float(samples[ch]);
+                if (lattice == quantapGridInt16) {
+                    int32_t word = (int32_t)(x * quantap::pcm::kInt16FullScale);
+                    if (word > 32767) word = 32767;
+                    if (word < -32768) word = -32768;
+                    if (bytes == 3)
+                        word <<= 8;
+                    else if (bytes >= 4)
+                        word <<= 16;
+                    quantap::pcm::storeBytes(p + ch * bytes, word, bytes);
+                } else if (lattice == quantapGridInt24 && bytes >= 3) {
+                    int32_t word = (int32_t)(x * quantap::pcm::kInt24FullScale);
+                    if (word > 8388607) word = 8388607;
+                    if (word < -8388608) word = -8388608;
+                    if (bytes >= 4) word <<= 8;
+                    quantap::pcm::storeBytes(p + ch * bytes, word, bytes);
+                }
+            }
+            p += 2 * bytes;
+        }
     }
     *stateOut = state;
     *prevLOut = prevL;
@@ -187,6 +217,64 @@ void testSrcPackMatchesOracle() {
     }
 }
 
+void testRemoveFadeKeepsExactSamplesAndDitheredFade() {
+    constexpr int frames = 48;
+    std::vector<float> left(frames);
+    std::vector<float> right(frames);
+    for (int i = 0; i < frames; ++i) {
+        const int v = 1200 + i * 13;
+        left[(size_t)i] = (float)v / 32768.0f;
+        right[(size_t)i] = (float)(-v) / 32768.0f;
+    }
+    left[40] = 1500.25f / 32768.0f;
+    right[40] = -1500.25f / 32768.0f;
+    // A 24-bit exact sample that is not on the 16-bit grid.
+    left[41] = (float)((12345 << 8) + 37) / 8388608.0f;
+    right[41] = -(float)((12345 << 8) + 37) / 8388608.0f;
+    // Non-finite samples must not be overwritten with 0.0.
+    left[42] = INFINITY;
+    right[42] = -INFINITY;
+
+    auto pack = [&](int remove, std::vector<uint8_t>& got) {
+        quantap_pcm_splice_fade_remove_set(remove);
+        got.assign((size_t)frames * 6, 0);
+        std::vector<float> scratch(frames + 4, 0);
+        std::vector<int16_t> i16L(frames + 4, 0), i16R(frames + 4, 0);
+        std::vector<int32_t> i32L(frames + 4, 0), i32R(frames + 4, 0);
+        uint32_t state = 0x12345678u;
+        double prevL = 0, prevR = 0;
+        quantap_tap_pack_float(
+            left.data(), 1, right.data(), 1, frames, 3,
+            scratch.data(), i16L.data(), i16R.data(), i32L.data(), i32R.data(),
+            &state, &prevL, &prevR, got.data());
+    };
+
+    std::vector<uint8_t> fadeKept, fadeRemoved;
+    pack(0, fadeKept);
+    pack(1, fadeRemoved);
+    for (const auto& got : {fadeKept, fadeRemoved}) {
+        for (int i = 0; i < frames; ++i) {
+            if (i == 40 || i == 41 || i == 42) continue;
+            const int v = 1200 + i * 13;
+            QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadNative(got.data() + i * 6, 3), v << 8);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadNative(got.data() + i * 6 + 3, 3), (-v) << 8);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadNative(got.data() + 41 * 6, 3), (12345 << 8) + 37);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadNative(got.data() + 41 * 6 + 3, 3), -((12345 << 8) + 37));
+    }
+    std::vector<uint8_t> dithered(fadeKept.size(), 0);
+    uint32_t state = 0x12345678u;
+    double prevL = 0, prevR = 0;
+    oracleStrided(
+        state, prevL, prevR, left.data(), 1, right.data(), 1, frames, 3,
+        dithered.data(), &state, &prevL, &prevR);
+    QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(fadeKept.data() + 40 * 6, dithered.data() + 40 * 6, 6), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(fadeRemoved.data() + 40 * 6, dithered.data() + 40 * 6, 6), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(fadeKept.data() + 42 * 6, dithered.data() + 42 * 6, 6), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(std::memcmp(fadeRemoved.data() + 42 * 6, dithered.data() + 42 * 6, 6), 0);
+    quantap_pcm_splice_fade_remove_set(0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT(TapGridDitherPackPolicyTests) {
@@ -194,6 +282,7 @@ QUANTAP_NATIVE_BELT(TapGridDitherPackPolicyTests) {
     testNonFiniteAndClip();
     testNarrowExact24To16();
     testSrcPackMatchesOracle();
+    testRemoveFadeKeepsExactSamplesAndDitheredFade();
     return 0;
 }
 

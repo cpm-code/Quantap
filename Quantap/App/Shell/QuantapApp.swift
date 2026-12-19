@@ -71,7 +71,7 @@ private struct ListenCommands: Commands {
         CommandMenu("Listen") {
             let typing = TextEntryFocus.shared.isTyping
             let volumeWindow = VolumeArrowKeyFocus.shared.window
-            let volumeArrows = VolumeArrowKeyGate.binds(showsDAC: session.showsDAC, window: volumeWindow)
+            let volumeArrows = VolumeArrowKeyGate.binds(showsDAC: session.showsVolumeControls, window: volumeWindow)
             Button(session.isStreaming ? "Stop Listen" : "Start Listen") {
                 Task {
                     if session.isStreaming {
@@ -87,7 +87,7 @@ private struct ListenCommands: Commands {
                 session.volume.triggerPanicMute()
             }
             .keyboardShortcut(".", modifiers: [.command])
-            .disabled(!session.showsDAC)
+            .disabled(!session.showsVolumeControls)
             Button("Refresh Audio Devices") {
                 session.devices.refreshAudioDevices()
             }
@@ -111,7 +111,7 @@ private struct ListenCommands: Commands {
             .keyboardShortcut(
                 BareKeyEquivalent.shortcut(.downArrow, enabled: volumeArrows, typing: typing)
             )
-            .disabled(!session.showsDAC)
+            .disabled(!session.showsVolumeControls)
             Button("Louder") {
                 session.volume.nudgeOutputVolume(1)
             }
@@ -119,11 +119,13 @@ private struct ListenCommands: Commands {
                 BareKeyEquivalent.shortcut(.upArrow, enabled: volumeArrows, typing: typing)
             )
             .disabled(
-                !session.showsDAC
-                    || VolumeNudgeCap.louderBlocked(
-                        scalar: session.volume.outputVolume,
-                        safetyPercent: session.volume.outputVolumeSafetyPercent
-                    )
+                !session.showsVolumeControls
+                    || (session.showsDAC
+                        ? VolumeNudgeCap.louderBlocked(
+                            scalar: session.volume.outputVolume,
+                            safetyPercent: session.volume.outputVolumeSafetyPercent
+                        )
+                        : session.volume.remoteRendererVolumePercent >= 100)
             )
         }
     }

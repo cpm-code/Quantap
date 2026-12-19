@@ -88,6 +88,7 @@ enum HostPipeSwiftDispatch {
             default:
                 break
             }
+            session.publishHostPipeOffMainFacts()
         }
     }
 
@@ -107,6 +108,7 @@ enum HostPipeSwiftDispatch {
             default:
                 break
             }
+            session.publishHostPipeOffMainFacts()
         }
     }
 }

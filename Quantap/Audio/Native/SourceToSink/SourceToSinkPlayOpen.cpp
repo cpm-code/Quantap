@@ -388,6 +388,7 @@ void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
     }
     slot->hal.unitRunning = 0;
     slot->hal.unitDevice = 0;
+    slot->preparedMusicBits.store(0, std::memory_order_release);
     if (prevUnitDevice != 0) {
         dacprog::unhogOutput(prevUnitDevice);
     }

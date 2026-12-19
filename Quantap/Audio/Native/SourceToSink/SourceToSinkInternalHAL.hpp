@@ -47,6 +47,8 @@ int halHuntRunApplyWake(Slot* slot);
 double halHuntResweepHz(const QuantapGridHuntDecision& decision);
 void halHuntWaitAudioKick(Slot* slot);
 void halPublishSourceFacts(Slot* slot);
+void halPromoteSameRateDepthIfNeeded(Slot* slot);
+void halQueueSameRateDepthPromote(Slot* slot);
 int32_t musicPID();
 int halInstall(Slot* slot);
 int halArm(Slot* slot);

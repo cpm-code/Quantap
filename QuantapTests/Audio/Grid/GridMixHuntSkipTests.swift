@@ -359,7 +359,7 @@ extension GridMixHuntTests {
             var sensors = QuantapGridHuntSensors.fixture(measuredHz: row.cadence, packHz: row.pack, tapHz: row.tap, musicIO: 1, absorb: 1, slidingOn: row.slidingOff ? 0 : 1, slidingOff: row.slidingOff ? 1 : 0, dspOn: row.dspOn ? 1 : 0, confirm16: Int32(row.confirm16), confirm24: Int32(row.confirm24), modified24: row.modified ? 1 : 0)
             if row.action == play {
                 quantapFillCleanLock(&sensors, hz: row.candidate)
-            } else if row.action == step && row.slidingOff && row.settleFirst {
+            } else if row.action == step, row.slidingOff, row.settleFirst {
                 quantapFillOffPin(&sensors)
             }
             sensors.cadenceSeq = seq

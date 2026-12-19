@@ -75,6 +75,7 @@ extension StageStatusView {
                     gridOffMusicLive: chrome.huntCadence.gridOffMusicLive,
                     scrubProving: chrome.scrubProving
                 ),
+                lossyIntroDot: session.lossyIntroWitnessActive,
                 color: chrome.qualityTone.color,
                 help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: chrome.qualityHelp(handoff24: session.showsHandoff24Badge))
             ),

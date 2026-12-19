@@ -604,7 +604,9 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
                         : renderSteadyReadRT(*this, t, place, packed, claimGuard, frames, bpf, want, openLead, avail, outNs, gainStart, gainEnd);
     const int gotFrames = bpf > 0 ? got / bpf : 0;
     if (gotFrames > 0 && gateFadeIn && !t.usbPassthrough) {
-        if (beginGateFadeIn(2 * quantap::pcm::spliceRampFrames(t.sampleRate))) {
+        if (quantap::pcm::spliceFadeRemoved()) {
+            gateFadeIn = false;
+        } else if (beginGateFadeIn(2 * quantap::pcm::spliceRampFrames(t.sampleRate))) {
             spliceResume = false;
             spliced = false;
             gainStart = outputGain;
@@ -653,7 +655,8 @@ OSStatus QuantapDACDeadline::gateOut(
         spliceLast[0] = spliceLast[1] = 0;
         return silentOut(abl, frames, t, reason);
     }
-    quantap::pcm::spliceDecay(scratch.get(), frames, f, spliceLast, 2 * quantap::pcm::spliceRampFrames(t.sampleRate));
+    const int decayRamp = quantap::pcm::spliceFadeRemoved() ? 0 : 2 * quantap::pcm::spliceRampFrames(t.sampleRate);
+    quantap::pcm::spliceDecay(scratch.get(), frames, f, spliceLast, decayRamp);
     spliceLast[0] = spliceLast[1] = 0;
     spliceResume = true;
     gateFadeIn = true;
@@ -671,7 +674,7 @@ int QuantapDACDeadline::spliceRead(
     const int ramp = quantap::pcm::spliceRampFrames(t.sampleRate);
     if (gotFrames > 0) {
         // Gain fade-in from 0 already hides the edge.
-        if ((spliced || spliceResume) && !gateFadeIn) {
+        if ((spliced || spliceResume) && !gateFadeIn && !quantap::pcm::spliceFadeRemoved()) {
             quantap::pcm::spliceDeclickHead(packed, gotFrames, f, spliceLast, ramp);
         }
         quantap::pcm::spliceCaptureLast(packed, gotFrames, f, spliceLast);
@@ -681,7 +684,7 @@ int QuantapDACDeadline::spliceRead(
     spliceResume = true;
     if (spliceLast[0] == 0.0 && spliceLast[1] == 0.0) return gotFrames;
     uint8_t* tail = packed + (size_t)gotFrames * (size_t)(2 * f.bytes);
-    quantap::pcm::spliceDecay(tail, frames - gotFrames, f, spliceLast, ramp);
+    quantap::pcm::spliceDecay(tail, frames - gotFrames, f, spliceLast, quantap::pcm::spliceFadeRemoved() ? 0 : ramp);
     spliceLast[0] = spliceLast[1] = 0;
     return frames;
 }

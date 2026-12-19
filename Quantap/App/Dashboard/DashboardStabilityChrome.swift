@@ -43,7 +43,7 @@ enum TapLifecycleStartChrome {
 
     static func isWaitingForOutput(_ status: String) -> Bool {
         let text = status.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text == "Waiting for MediaServer or DAC…" || text == "Waiting for an output sink"
+        return text == "Waiting for Media Renderer or DAC…" || text == "Waiting for an output sink"
     }
 
     static func statusAfterMintProgress(

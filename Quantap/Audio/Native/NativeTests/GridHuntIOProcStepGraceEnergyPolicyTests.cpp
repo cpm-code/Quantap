@@ -1,6 +1,7 @@
 #include "GridHuntTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
 #include "GridHuntAllowanceDoor.h"
+#include "GridHuntInternal.hpp"
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
 #include "LiveMeterPaintDoor.h"
@@ -379,6 +380,59 @@ void testPostLockRestartGraceStillLeavesOnSustainedOrHard() {
     QUANTAP_NATIVE_EXPECT(mismatchLeftAt > 0 && mismatchLeftAt <= scrub * 2);
 }
 
+void testPostLockRestartGraceSecondsHoldsIntroAndResetsOnNewTrack() {
+    resetHarness();
+    constexpr double hz = 192000.0;
+    GridHuntScope hunt;
+    if (!hunt) {
+        return;
+    }
+    const uint64_t startNs = 94500000000ull;
+    armHunting(hunt, hz, startNs);
+    uint64_t seq = settleEmptyCadence(hunt, hz, startNs, 1);
+    uint64_t now = startNs;
+    auto locked = feedWindow(hunt, hz, seq, now, false, (cleanNeed(hz) + 1) * kPin, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(locked.action, quantapGridHuntActionPlay);
+    quantap_grid_hunt_take_apply(hunt);
+    quantap_grid_hunt_set_proven_rate(hunt, hz);
+
+    quantap_grid_hunt_arm_post_lock_restart_grace_seconds(hunt, hz, 18.0);
+    // Over 15 s of soft off-grid at 192 kHz (15 * 192000 / 2048 = 1406 callbacks) stays locked.
+    for (int n = 1; n <= 1410; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
+        QUANTAP_NATIVE_EXPECT(d.action != quantapGridHuntActionStep);
+    }
+
+    // New track clears grace so soft off-grid leaves within the normal scrub allowance.
+    quantap_grid_hunt_arm_post_lock_restart_grace(hunt, 0.0);
+    const int scrub = quantap_grid_hunt_allowance_scrub_units(hz);
+    int leftAt = 0;
+    for (int n = 1; n <= scrub + 4; ++n) {
+        const auto d = feedOff(hunt, hz, hz, seq, now, 0.25f);
+        if (d.action == quantapGridHuntActionStep) {
+            leftAt = n;
+            break;
+        }
+    }
+    QUANTAP_NATIVE_EXPECT(leftAt > 0 && leftAt <= scrub + 4);
+
+    // Clamp excessive durations to 25 s.
+    quantap_grid_hunt_arm_post_lock_restart_grace_seconds(hunt, hz, 120.0);
+    QUANTAP_NATIVE_EXPECT(hunt->postLockRestartGraceFrames.load(std::memory_order_relaxed) <= static_cast<int>(25.0 * hz));
+
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_allow_lossy_intro_get(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_lossy_intro_active(), 0);
+    quantap_grid_hunt_set_proven_rate(hunt, hz);
+    quantap_grid_hunt_allow_lossy_intro_set(1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_allow_lossy_intro_get(), 1);
+    quantap_grid_hunt_arm_post_lock_restart_grace_seconds(hunt, hz, 5.0);
+    (void)feedOff(hunt, hz, hz, seq, now, 0.25f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_lossy_intro_active(), 1);
+    quantap_grid_hunt_allow_lossy_intro_set(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_allow_lossy_intro_get(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_lossy_intro_active(), 0);
+}
+
 } // namespace
 
 int runGridHuntIOProcStepGraceEnergyPolicyTests() {
@@ -395,5 +449,6 @@ int runGridHuntIOProcStepGraceEnergyPolicyTests() {
     testLockedSrcResidueWithEnergyStillWalks();
     testPostLockRestartGraceHoldsFadeInAndClearsOnClean();
     testPostLockRestartGraceStillLeavesOnSustainedOrHard();
+    testPostLockRestartGraceSecondsHoldsIntroAndResetsOnNewTrack();
     return quantap::native_test::failureCount() - start;
 }

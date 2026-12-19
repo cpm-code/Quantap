@@ -35,9 +35,9 @@ struct TapPayloadRow {
 
 constexpr auto kPayload = std::to_array<TapPayloadRow>({
     {quantapTapPayloadInt16, "INT16", "INT16", "bit-perfect", 16, 1, 16},
-    {quantapTapPayloadInt24, "INT24", "INT24", "bit-direct", 24, 0, 24},
-    {quantapTapPayloadFloat24, nullptr, "INT24", "bit-direct", 24, 0, 24},
-    {quantapTapPayloadModified24, "MOD24", "MOD24", "bit-direct", -1, 0, 24},
+    {quantapTapPayloadInt24, "INT24", "INT24", "bit-perfect", 24, 0, 24},
+    {quantapTapPayloadFloat24, nullptr, "INT24", "bit-perfect", 24, 0, 24},
+    {quantapTapPayloadModified24, "MOD24", "MOD24", "bit-perfect", -1, 0, 24},
 });
 
 constexpr int32_t huntCadenceHop(const QuantapTapHopChromeFacts& f) {

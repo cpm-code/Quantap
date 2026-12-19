@@ -6,14 +6,11 @@
 #include <stdint.h>
 #include <time.h>
 
-#ifndef __has_feature
-#define QUANTAP_HAS_FEATURE(x) 0
-#else
-#define QUANTAP_HAS_FEATURE(x) __has_feature(x)
-#endif
-#if QUANTAP_HAS_FEATURE(thread_sanitizer)
+#if defined(__clang__) && defined(__has_feature) && !defined(__CPPCHECK__)
+#if __has_feature(thread_sanitizer)
 #include <sanitizer/tsan_interface.h>
 #define QUANTAP_TSAN_ENABLED 1
+#endif
 #endif
 #ifndef QUANTAP_TSAN_ENABLED
 #define QUANTAP_TSAN_ENABLED 0

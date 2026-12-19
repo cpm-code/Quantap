@@ -95,8 +95,7 @@ private extension StreamSession {
             isStreaming: enginePlaying ? 1 : 0,
             sessionDSPOn: dsp.isUpsamplingEnabled ? 1 : 0,
             upsampling: dsp.isUpsamplingEnabled ? 1 : 0,
-            deferColdStartUSB:
-            Int(session.op) == quantapPipeCommitHostSample && shouldDeferColdStartDACUSB() ? 1 : 0,
+            deferColdStartUSB: Int(session.op) == quantapPipeCommitHostSample && shouldDeferColdStartDACUSB() ? 1 : 0,
             pipeMatchesOutput: analyser.outputPipeMatches(pipe) ? 1 : 0,
             dacLive: output.sourceToSinkLive ? 1 : 0,
             dacExclusive: output.sourceToSinkExclusive ? 1 : 0,

@@ -36,6 +36,7 @@ int quantap_upnp_device_parse_renderer(
     char* name,
     char* control,
     char* connectionManager,
+    char* renderingControl,
     char* udn,
     int cap);
 
@@ -51,6 +52,7 @@ int quantap_upnp_device_renderer(
     char* name,
     char* control,
     char* connectionManager,
+    char* renderingControl,
     char* udn,
     int cap);
 

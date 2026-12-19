@@ -632,6 +632,23 @@ void testPanReturnsTheHALStatus() {
     none.setDevice(1);
     none.refreshTargets();
     QUANTAP_NATIVE_EXPECT_EQ(none.setPan(0), static_cast<int32_t>(kAudioHardwareUnknownPropertyError));
+
+    FakeHALPort stale;
+    DeviceVolumeControl reloaded(stale);
+    reloaded.setDevice(1);
+    stale.mVolumeTargets.hasDevicePan = 1;
+    QUANTAP_NATIVE_EXPECT_EQ(reloaded.setPan(0), 0);
+}
+
+void testFailedMuteGetDoesNotReportSuccess() {
+    FakeHALPort hal;
+    bindMaster(hal);
+    DeviceVolumeControl volume(hal);
+    volume.setDevice(1);
+    float db = 99.f;
+    const int32_t status = volume.applyVolume(0.5, true, -60.f, 0.f, &db);
+    QUANTAP_NATIVE_EXPECT(status != 0);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(db, 99.f);
 }
 
 void testFailedTargetReadKeepsThePublishedList() {
@@ -718,6 +735,7 @@ QUANTAP_NATIVE_BELT_VOID(DeviceVolumeWriteStatusPolicyTests) {
     testSuccessfulSetPublishesTheWrittenDb();
     testFailedMuteDoesNotPublishTheRequestedDb();
     testPanReturnsTheHALStatus();
+    testFailedMuteGetDoesNotReportSuccess();
     testFailedTargetReadKeepsThePublishedList();
     testElementPastEightParksAtZeroAndReleasesPCM();
 }

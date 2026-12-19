@@ -40,6 +40,7 @@ final class UPnPDiscoveryTests {
         #expect(renderer?.profileKey == "udn:5f9ec1b3-ed59-1900-4530-000000000000")
         #expect(renderer?.controlURL?.absoluteString == "http://192.168.86.200:9000/AVTransport/ctrl")
         #expect(renderer?.connectionManagerURL?.absoluteString == "http://192.168.86.200:9000/ConnectionManager/ctrl")
+        #expect(renderer?.renderingControlURL?.absoluteString == "http://192.168.86.200:9000/RenderingControl/ctrl")
     }
 
     @Test func prefixedSinkProtocolInfoIsRead() {

@@ -112,6 +112,9 @@ void testHTTPStreamBodyTables() {
             quantapHTTPStreamBodyWAV, "http://127.0.0.1/stream.wav", "", "Title", "", tiny, 32),
         0);
     QUANTAP_NATIVE_EXPECT(tiny[0] == 0);
+    const int didlNeed = quantap_http_stream_body_didl_lite(
+        quantapHTTPStreamBodyWAV, "http://127.0.0.1/stream.wav", "", "Title", "", nullptr, 0);
+    QUANTAP_NATIVE_EXPECT(didlNeed > 0);
     std::string quotes(120, '"');
     char overflow[2048];
     quantap_http_stream_body_didl_lite(

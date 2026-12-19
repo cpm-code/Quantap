@@ -121,7 +121,7 @@ extension SessionOutputController {
             session.log(.stream, "Outputs ready — Music monitoring active, Start opens ingest")
         } else {
             session.lan.dlnaStatus = session.output.serverReady ? .serverOnly : .searching
-            session.captureModel.status = "Waiting for MediaServer or DAC…"
+            session.captureModel.status = "Waiting for Media Renderer or DAC…"
             session.log(.stream, "Not ready — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) dac=\(session.devices.selectedMonitorID != 0)")
         }
     }

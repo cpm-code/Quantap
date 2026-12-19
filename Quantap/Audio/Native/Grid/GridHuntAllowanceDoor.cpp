@@ -4,6 +4,12 @@
 #include "GridHuntProveTick.h"
 #include "QuantapRTLog.h"
 
+#include <atomic>
+#include <cmath>
+
+static std::atomic<int> gAllowLossyIntro{0};
+static std::atomic<int> gLossyIntroActive{0};
+
 extern "C" {
 
 int quantap_grid_hunt_allowance_scrub_units(double hz) {
@@ -21,15 +27,40 @@ void quantap_grid_hunt_prove_allowance(double hz, QuantapGridHuntProveAllowance*
     out->scrubFrames = quantap_grid_hunt_allowance_scrub_frames(hz);
 }
 
-void quantap_grid_hunt_arm_post_lock_restart_grace(QuantapGridHunt* hunt, double hz) {
+void quantap_grid_hunt_arm_post_lock_restart_grace_seconds(QuantapGridHunt* hunt, double hz, double seconds) {
     if (hunt == nullptr) return;
     if (!(hz > 0.0)) {
         hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
+        gLossyIntroActive.store(0, std::memory_order_relaxed);
         return;
     }
-    const long long frames = static_cast<long long>(quantap_grid_hunt_allowance_scrub_frames(hz)) * 12;
+    const long long baseline = static_cast<long long>(quantap_grid_hunt_allowance_scrub_frames(hz)) * 12;
+    double clamped = (std::isfinite(seconds) && seconds > 0.0) ? seconds : 0.0;
+    if (clamped > 25.0) clamped = 25.0;
+    const long long want = static_cast<long long>(std::llround(clamped * hz));
+    const long long frames = want > baseline ? want : baseline;
     const int capped = frames > INT_MAX ? INT_MAX : static_cast<int>(frames);
     hunt->postLockRestartGraceFrames.store(capped > 0 ? capped : 0, std::memory_order_relaxed);
+}
+
+void quantap_grid_hunt_arm_post_lock_restart_grace(QuantapGridHunt* hunt, double hz) {
+    quantap_grid_hunt_arm_post_lock_restart_grace_seconds(hunt, hz, 0.0);
+}
+
+void quantap_grid_hunt_allow_lossy_intro_set(int allow) {
+    const int on = allow != 0 ? 1 : 0;
+    gAllowLossyIntro.store(on, std::memory_order_relaxed);
+    if (on == 0) {
+        gLossyIntroActive.store(0, std::memory_order_relaxed);
+    }
+}
+
+int quantap_grid_hunt_allow_lossy_intro_get(void) {
+    return gAllowLossyIntro.load(std::memory_order_relaxed);
+}
+
+int quantap_grid_hunt_lossy_intro_active(void) {
+    return gLossyIntroActive.load(std::memory_order_relaxed);
 }
 
 int quantap_grid_hunt_allowance_scrub_frames(double hz) {
@@ -187,6 +218,7 @@ int quantap_grid_ioproc_locked_off(
             hunt->sourceOffRunFrames = 0;
             hunt->sourceDwellFrames = 0;
             hunt->postLockRestartGraceFrames.store(0, std::memory_order_relaxed);
+            gLossyIntroActive.store(0, std::memory_order_relaxed);
         }
         return 0;
     }
@@ -214,6 +246,7 @@ int quantap_grid_ioproc_locked_off(
     if (!sourceOff) {
         quantap_grid_hunt_prove_locked_off_recover_clean(hunt, hunt->candidateHz);
         (void)consumePostLockRestartGrace(hunt, frames);
+        gLossyIntroActive.store(0, std::memory_order_relaxed);
         return 0;
     }
     // Same-rate soft Off (incl. 24-bit scrub splice) stays on allowance path; dense hard or pack mismatch leaves.
@@ -237,8 +270,10 @@ int quantap_grid_ioproc_locked_off(
         const int raw = sensors.ioprocFrames > 0 ? sensors.ioprocFrames : snappedFrames;
         if (consumePostLockRestartGrace(hunt, raw) != 0) {
             hunt->sourceDwellFrames = 0;
+            gLossyIntroActive.store(gAllowLossyIntro.load(std::memory_order_relaxed) != 0 ? 1 : 0, std::memory_order_relaxed);
             return 0;
         }
+        gLossyIntroActive.store(0, std::memory_order_relaxed);
         if (!quantap_grid_hunt_prove_locked_off_scrub_credit(
                 hunt, hunt->candidateHz, callbackCredit(raw))) {
             return 0;

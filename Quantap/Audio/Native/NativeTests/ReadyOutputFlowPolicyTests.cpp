@@ -1,7 +1,9 @@
 #include "ReadyOutputSession.h"
 
 #include "GridSessionDoor.h"
+#include "HTTPWireDoor.h"
 #include "HostPipeCommitCallbacks.h"
+#include "UPnPDoor.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "NativeTestAssert.hpp"
 #include "PipeModeDoor.h"
@@ -240,6 +242,54 @@ void testPipelineHTTPRearmActionSkipsEachClosedGateAndPostsWhenOpen() {
         quantap_pipeline_http_rearm_action(1, 1, 0, 1, 0, 0), quantapPipelineHTTPRearmPost);
 }
 
+struct EnsureMediaProbe {
+    QuantapAVTransport* av = nullptr;
+};
+
+void ensureMediaSample(void* ctx, int32_t kind, void* out) {
+    if (kind != quantapHostSamplePipelineHTTP || ctx == nullptr || out == nullptr) return;
+    auto* facts = static_cast<QuantapPipelineHTTPFacts*>(out);
+    *facts = {};
+    facts->av = static_cast<EnsureMediaProbe*>(ctx)->av;
+    facts->matches = 1;
+}
+
+void testPipelineEnsureMediaPreservesLiveHTTPPipeNote() {
+    QuantapHostPipeCommitCallbacks cb = {};
+    cb.sample = ensureMediaSample;
+    cb.sessionHostBound = 1;
+    hostPipeCommitInstall(cb);
+
+    QuantapAVTransport* av = quantap_av_transport_create();
+    QUANTAP_NATIVE_EXPECT(av != nullptr);
+    quantap_av_transport_note(av, "http://127.0.0.1/avt", "http://127.0.0.1/stream.wav", kPCMRate44100, 32, 2, 1);
+    EnsureMediaProbe probe{av};
+
+    // Live 16-bit pipe note (4 bpf) must not be clobbered into (32-bit, 4 bpf).
+    quantap_http_packed_pipe_note(kPCMRate44100, 16, 2, 4);
+    quantap_pipeline_ensure_media(&probe);
+    double rate = 0;
+    int bits = 0, ch = 0, bpf = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_packed_pipe_load(&rate, &bits, &ch, &bpf), 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(rate, kPCMRate44100);
+    QUANTAP_NATIVE_EXPECT_EQ(bits, 16);
+    QUANTAP_NATIVE_EXPECT_EQ(ch, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(bpf, 4);
+
+    // When no pipe is noted yet, ensure_media seeds from AVTransport shape.
+    quantap_http_packed_pipe_note(0.0, 0, 0, 0);
+    quantap_pipeline_ensure_media(&probe);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_packed_pipe_load(&rate, &bits, &ch, &bpf), 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(rate, kPCMRate44100);
+    QUANTAP_NATIVE_EXPECT_EQ(bits, 32);
+    QUANTAP_NATIVE_EXPECT_EQ(ch, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(bpf, 8);
+
+    quantap_http_packed_pipe_note(0.0, 0, 0, 0);
+    quantap_av_transport_destroy(av);
+    uninstallProbe();
+}
+
 QUANTAP_NATIVE_BELT_VOID(ReadyOutputFlowPolicyTests) {
     testPipeReadyUSBGateNowFailsClosedWithoutStores();
     testPipeReadyUSBGateNowBoundHuntingClosesDespiteStreamingPath();
@@ -255,4 +305,5 @@ QUANTAP_NATIVE_BELT_VOID(ReadyOutputFlowPolicyTests) {
     testReadyOutputFlowReconfiguresDSPWhenUpsamplingWithoutManualPoke();
     testReadyOutputFlowBoundHuntPhaseWinsOverPublishedPlayingFacts();
     testPipelineHTTPRearmActionSkipsEachClosedGateAndPostsWhenOpen();
+    testPipelineEnsureMediaPreservesLiveHTTPPipeNote();
 }

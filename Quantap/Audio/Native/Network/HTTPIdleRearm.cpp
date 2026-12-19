@@ -279,6 +279,22 @@ int quantap_http_idle_rearm_local_dac_now(void) {
     return gMode == quantapOutputModeLocalDAC ? 1 : 0;
 }
 
+int quantap_http_idle_rearm_remote_renderer_now(void) {
+    quantap::support::UnfairLockGuard lock(gMu);
+    if (gOutputHave == 0) {
+        return 0;
+    }
+    return gMode == quantapOutputModeRemoteRenderer && gRemote != 0 ? 1 : 0;
+}
+
+int quantap_http_idle_rearm_remote_without_local_monitor_now(void) {
+    quantap::support::UnfairLockGuard lock(gMu);
+    if (gOutputHave == 0) {
+        return 0;
+    }
+    return gMode == quantapOutputModeRemoteRenderer && gRemote != 0 && gLANMonitor == 0 ? 1 : 0;
+}
+
 int quantap_http_idle_rearm_sink_idle_now(void) {
     int remote = 0;
     double rate = 0;

@@ -3,6 +3,7 @@
 /// Consumer-side splice smoothing: decays (last - first) linearly over ~1.5 ms; non-spliced audio is bit-exact.
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -14,6 +15,16 @@ namespace quantap::pcm {
 
 inline constexpr int kSpliceMaxChannels = 8;
 inline constexpr double kSpliceSeconds = 0.0015;
+
+inline std::atomic<int> gSpliceFadeRemoved{0};
+
+inline bool spliceFadeRemoved() QUANTAP_RT {
+    return gSpliceFadeRemoved.load(std::memory_order_relaxed) != 0;
+}
+
+inline void setSpliceFadeRemoved(int remove) {
+    gSpliceFadeRemoved.store(remove != 0 ? 1 : 0, std::memory_order_relaxed);
+}
 
 struct SpliceFormat {
     int channels = 2;

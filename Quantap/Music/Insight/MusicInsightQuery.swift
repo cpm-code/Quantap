@@ -185,7 +185,7 @@ enum MusicInsightTitleClean {
         "quadrophonic", "binaural", "immersive",
     ])
 
-    static let featuringWords = wordSet(["feat", "ft", "featuring"])
+    static let featuringWords = wordSet(["feat", "ft", "featuring", "with"])
 
     static func words(_ text: [UInt8]) -> [(start: Int, word: [UInt8])] {
         var out: [(start: Int, word: [UInt8])] = []

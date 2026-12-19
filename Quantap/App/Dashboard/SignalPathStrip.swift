@@ -24,7 +24,7 @@ struct SignalPathStrip: View {
     }
 
     private func arrowColor(from: QuantapSignalPathHopPaint, to: QuantapSignalPathHopPaint) -> Color {
-        if from.isGood && to.isGood {
+        if from.isGood, to.isGood {
             return Color.green.opacity(0.85)
         }
         if from.isDegraded || to.isDegraded {

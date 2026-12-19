@@ -6,6 +6,7 @@
 #include "DACControl.hpp"
 #include "DACDeadline.h"
 #include "GridHuntListen.h"
+#include "HTTPIdleRearm.h"
 #include "PCMRingDoor.h"
 #include "MixClockControl.h"
 #include "MixHALDoor.h"
@@ -190,6 +191,36 @@ void halListenGoLive(Slot* slot, QuantapDACDeadline* deadline, int action) {
                             inBytes, outBytes, inFr, outFr, egressBpf, ingestOn, (int)slot->playing);
 }
 
+void halListenGoLiveRemote(Slot* slot) {
+    if (slot->hal.hunt != nullptr) {
+        auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+        if (slot->facts.lockedHz >= quantap_pcm_min_rate()) {
+            quantap_grid_hunt_apply_set_proven_rate(hunt, slot->facts.lockedHz);
+        }
+        quantap_grid_hunt_apply_open_egress(hunt);
+    }
+    if (slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr) {
+        halPublishDSPMixRate(slot);
+        quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 1);
+    }
+    halPrepare(slot);
+    if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+        halRestartTrackFromZeroAfterHunt(slot);
+    }
+    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+        quantap_dac_deadline_set_egress_accepting(deadline, 1);
+    }
+    slot->powerHoldPolls = 0;
+    slot->listenEgressPolls = 0;
+    slot->listenHoldFaded = 0;
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
+                            "play go-live remote out=%u cad=%d meas=%.0f gated=%d",
+                            (unsigned)slot->hal.output,
+                            (int)slot->facts.cadenceMatches,
+                            slot->facts.measuredHz,
+                            quantap_audio_hunt_egress_gated());
+}
+
 } // namespace
 
 void halListen(Slot* slot, int retryPass) {
@@ -242,8 +273,24 @@ void halListen(Slot* slot, int retryPass) {
     const int action = quantap_listen_action(
         slot->facts.cadenceMatches, slot->facts.cadenceLost, slot->facts.measuredHz,
         slot->hal.unit != nullptr ? 1 : 0, slot->hal.deadline != nullptr ? 1 : 0, slot->playing != 0 ? 1 : 0);
+    if (quantap_http_idle_rearm_remote_renderer_now() != 0 &&
+        quantap_http_idle_rearm_remote_without_local_monitor_now() != 0 &&
+        (slot->hal.deadline != nullptr || slot->hal.unit != nullptr)) {
+        halTeardownDACOutput(slot, true);
+    }
     auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
     if (deadline == nullptr) {
+        if (quantap_http_idle_rearm_remote_renderer_now() != 0 && slot->playing != 0) {
+            if (action == quantapListenHoldMuted || action == quantapListenHoldMutedRetry) {
+                quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
+                                        "play listen hold remote cad=%d lost=%d meas=%.0f",
+                                        (int)slot->facts.cadenceMatches, (int)slot->facts.cadenceLost,
+                                        slot->facts.measuredHz);
+                return;
+            }
+            halListenGoLiveRemote(slot);
+            return;
+        }
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                                 "play listen hold no-deadline cad=%d lost=%d meas=%.0f unit=%d",
                                 (int)slot->facts.cadenceMatches, (int)slot->facts.cadenceLost,

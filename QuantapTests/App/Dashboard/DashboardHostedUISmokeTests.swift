@@ -12,6 +12,7 @@ struct DashboardHostedUISmokeTests {
         _ verify: (NSHostingView<V>) throws -> Void
     ) throws {
         let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
@@ -25,8 +26,10 @@ struct DashboardHostedUISmokeTests {
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        host.frame = NSRect(origin: .zero, size: size)
+        window.setContentSize(size)
         host.layoutSubtreeIfNeeded()
-        #expect(host.bounds.width > 0 && host.bounds.height > 0)
+        #expect(host.bounds.width == size.width && host.bounds.height == size.height)
         if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: rep)
         }
@@ -44,13 +47,15 @@ struct DashboardHostedUISmokeTests {
         let r0 = data[0]
         let g0 = data[1]
         let b0 = data[2]
-        let stepY = max(1, height / 32)
-        let stepX = max(1, width / 32)
-        for y in Swift.stride(from: 0, to: height, by: stepY) {
+        let a0 = bpp >= 4 ? data[3] : 255
+        for y in 0..<height {
             let row = y * rep.bytesPerRow
-            for x in Swift.stride(from: 0, to: width, by: stepX) {
+            for x in 0..<width {
                 let offset = row + x * bpp
                 if data[offset] != r0 || data[offset + 1] != g0 || data[offset + 2] != b0 {
+                    return true
+                }
+                if bpp >= 4, data[offset + 3] != a0 {
                     return true
                 }
             }

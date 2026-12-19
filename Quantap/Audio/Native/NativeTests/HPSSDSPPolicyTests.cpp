@@ -12,18 +12,6 @@
 #include <numbers>
 #include <vector>
 
-#include "DSPBlock.h"
-#include "DSPKnobPaintDoor.h"
-#include "HPSSDSP.h"
-#include "NativeTestAssert.hpp"
-
-#include <algorithm>
-#include <bit>
-#include <cmath>
-#include <cstdint>
-#include <numbers>
-#include <vector>
-
 namespace HPSSDSPPolicyTestsSupport {
 
 struct HPSSBlock {
@@ -186,7 +174,7 @@ void testHalfbandCascadeResetReplaysAndPassesDC() {
     quantap_cascade_destroy(chain);
 }
 
-void testNullPrimarySetupFailsOpenAndLeavesTheMix() {
+void testNullPrimarySetupFailsOpenAndPassesTheMix() {
     struct ClearFail {
         ~ClearFail() { quantap_hpss_fail_primary_setup_for_test(0); }
     } clear;
@@ -224,7 +212,7 @@ void testNullPrimarySetupFailsOpenAndLeavesTheMix() {
     ear.fillMix(input, 8, mix);
     ear.split(input, 8, harmonic, percussive, mix);
     for (int i = 0; i < 8; ++i) {
-        QUANTAP_NATIVE_EXPECT_DBL(mix[i], 0.25);
+        QUANTAP_NATIVE_EXPECT_DBL(mix[i], 0.4);
         QUANTAP_NATIVE_EXPECT_DBL(harmonic[i], 0.5);
         QUANTAP_NATIVE_EXPECT_DBL(percussive[i], 0.75);
     }
@@ -251,7 +239,7 @@ QUANTAP_NATIVE_BELT(HPSSDSPPolicyTests) {
     testImpulseLeansPercussiveAfterWarmup();
     testResetClearsOLA();
     testHalfbandCascadeResetReplaysAndPassesDC();
-    testNullPrimarySetupFailsOpenAndLeavesTheMix();
+    testNullPrimarySetupFailsOpenAndPassesTheMix();
     if (runHPSSDSPPolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;
 }

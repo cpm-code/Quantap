@@ -347,6 +347,7 @@ void halPrepareDSPEgress(
     const int endpointBits = quantap_sourcesink_park_endpoint_bits(
         slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
     const DSPWidths widths = dspWidths(slot);
+    slot->preparedMusicBits.store(widths.musicBits, std::memory_order_release);
     const int bytesPerFrame = widths.ringBpf;
     const int endpointCont = quantap_dac_endpoint_container_bytes(endpointBits);
     const int containerBytes = quantap_source_to_sink_deadline_client_container_bytes(
@@ -396,6 +397,7 @@ void halPrepareParkEgress(
     int* outBytesPerFrame,
     int* outAlignedHigh) {
     const int musicBits = slot->facts.confirmBits >= 16 ? slot->facts.confirmBits : 24;
+    slot->preparedMusicBits.store(musicBits, std::memory_order_release);
     const int endpointBits = quantap_sourcesink_park_endpoint_bits(
         slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
     const int rendererMax = quantap_sourcesink_dsp_renderer_ceiling_bits(endpointBits, 1);

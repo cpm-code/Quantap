@@ -69,6 +69,7 @@ extension StreamSession {
 
     func runHostPipeCommitFlow(_ body: @escaping () -> Void) async {
         registerHostPipeCommitCallbacksIfNeeded()
+        publishHostPipeOffMainFacts()
         let cancel = hostPipeCommitScratch.cancel
         cancel.reset()
         if Task.isCancelled {
@@ -148,6 +149,7 @@ private enum HostPipeCommitTrampolines {
     static let flowPop: @convention(c) (UnsafeMutableRawPointer) -> Void = { ctx in
         hostPipeOnMainSession(ctx) { session in
             session.hostPipeCommitScratch.popFlowFrame()
+            session.adoptPublishedDSPMultiplierMusic()
         }
     }
 }

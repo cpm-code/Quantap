@@ -92,6 +92,12 @@ uint32_t firstSafeOutput() {
 }
 
 void recoverMissingOutput(Slot* slot) {
+    if (quantap_http_idle_rearm_remote_renderer_now() != 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play unplug keep remote renderer playing=%d",
+                                slot->playing != 0 ? 1 : 0);
+        return;
+    }
     const uint32_t id = firstSafeOutput();
     if (id == 0 || quantap_hal_monitor_may_adopt_replacement(id, 0) == 0) return;
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play replug device=%u playing=%d", (unsigned)id, slot->playing != 0 ? 1 : 0);

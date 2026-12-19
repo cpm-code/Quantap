@@ -20,6 +20,10 @@ double quantap_http_idle_rearm_pcm_cushion_seconds(void);
 int quantap_http_idle_rearm_http_out_now(void);
 int quantap_http_idle_rearm_sink_idle_now(void);
 int quantap_http_idle_rearm_local_dac_now(void);
+/// 1 when a remote renderer is selected.
+int quantap_http_idle_rearm_remote_renderer_now(void);
+/// 1 when a remote renderer is selected and the local DAC monitor is off.
+int quantap_http_idle_rearm_remote_without_local_monitor_now(void);
 int quantap_http_idle_rearm_needs_now(void);
 /// Live slot first, else play-path binding.
 void quantap_http_idle_rearm_copy_gate(int32_t* _Null_unspecified phase, int32_t* _Null_unspecified streaming);

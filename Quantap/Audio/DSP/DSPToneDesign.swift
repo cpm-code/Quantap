@@ -103,9 +103,16 @@ enum DSPToneGraphicKernel {
             db.withUnsafeBufferPointer { d in
                 ir.withUnsafeMutableBufferPointer { o in
                     guard let base = o.baseAddress else { return }
-                    quantap_tone_graphic_make(h.baseAddress, d.baseAddress, Int32(nodes.count), sampleRate, base)
+                    if quantap_tone_graphic_make(h.baseAddress, d.baseAddress, Int32(nodes.count), sampleRate, base) == 0 {
+                        for i in o.indices {
+                            o[i] = 0
+                        }
+                    }
                 }
             }
+        }
+        if ir.allSatisfy({ $0 == 0 }) {
+            return []
         }
         return ir
     }

@@ -53,6 +53,8 @@ final class StreamSession {
     var tapIOFormat: StreamFormat?
     var tapIOBufferDoublePeriod = true
     var useAudioWorkgroup = true
+    var removeFade = true
+    var allowLossyIntro = false
     var isStreaming = false {
         didSet {
             reclock.setStreaming(isStreaming)

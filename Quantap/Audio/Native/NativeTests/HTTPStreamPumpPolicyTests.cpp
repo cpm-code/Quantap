@@ -237,6 +237,15 @@ void testIdleRearmFacts() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_http_out_now(), 0);
     quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_http_out_now(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_renderer_now(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_without_local_monitor_now(), 1);
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 1, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_renderer_now(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_without_local_monitor_now(), 0);
+    quantap_http_idle_rearm_note_output(quantapOutputModeLocalRenderer, 0, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_renderer_now(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_remote_without_local_monitor_now(), 0);
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
     quantap_http_idle_rearm_note_music(1000.0, 16, 2, 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_sink_idle_now(), 0);
     quantap_http_idle_rearm_note_music(kPCMRate44100, 16, 2, 0);

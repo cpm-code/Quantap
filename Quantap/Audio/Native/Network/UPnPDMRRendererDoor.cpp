@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 using namespace quantap_serve;
@@ -39,6 +40,20 @@ std::string escaped(const std::string& raw) {
     return quantap::textOps::escapeXML(std::string_view(raw));
 }
 
+std::string relTimeHMS(int64_t bytes, double rate, int bytesPerFrame) {
+    int64_t seconds = 0;
+    if (bytes > 0 && rate > 0.0 && bytesPerFrame > 0) {
+        seconds = static_cast<int64_t>(static_cast<double>(bytes) / (rate * static_cast<double>(bytesPerFrame)));
+    }
+    const int64_t hours = seconds / 3600;
+    const int64_t minutes = (seconds / 60) % 60;
+    const int64_t secs = seconds % 60;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%02lld:%02lld:%02lld", static_cast<long long>(hours),
+                  static_cast<long long>(minutes), static_cast<long long>(secs));
+    return buf;
+}
+
 /// `CurrentURI`: -1 missing; 0 empty (clear); 1 admitted into `uri`.
 int currentURI(QuantapDMRState* r, const std::string& xml, const char* lan, std::string* uri) {
     bool found = false;
@@ -54,7 +69,12 @@ int currentURI(QuantapDMRState* r, const std::string& xml, const char* lan, std:
 }
 
 void handleAVTransportSetURI(
-    QuantapDMRState* r, int action, const std::string& xml, const char* lan, QuantapHTTPTcpConnection* conn) {
+    QuantapDMRRenderer* renderer,
+    QuantapDMRState* r,
+    int action,
+    const std::string& xml,
+    const char* lan,
+    QuantapHTTPTcpConnection* conn) {
     std::string uri;
     const int got = currentURI(r, xml, lan, &uri);
     if (got == -1) {
@@ -65,14 +85,22 @@ void handleAVTransportSetURI(
         sendFaultKind(conn, quantapUPnPErrorResourceNotFound);
         return;
     }
+    int wasLive = 0;
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        wasLive = (r->state == quantapDMRStatePlaying || r->state == quantapDMRStatePausedPlayback || r->pull != nullptr)
+                      ? 1
+                      : 0;
+    }
+    quantap_dmr_renderer_halt(renderer);
     {
         std::lock_guard<std::mutex> guard(r->lock);
         r->hasURI = got == 1;
         r->uri = uri;
-        r->state = quantapDMRStateStopped;
-        r->publishedState.store(quantapDMRStateStopped, std::memory_order_release);
     }
-    quantap_dmr::stopPull(r);
+    if (wasLive != 0) {
+        quantap_dmr::emit(r, quantapDMREventStop, QuantapDMREvent{});
+    }
     sendSOAP(conn, kAVT, action, "");
 }
 
@@ -85,6 +113,23 @@ void handleAVTransportPlay(
     }
     if (uri.empty()) {
         sendFaultKind(conn, quantapUPnPErrorTransitionNotAvailable);
+        return;
+    }
+    int resumePaused = 0;
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        if (r->state == quantapDMRStatePausedPlayback && r->pull != nullptr) {
+            r->state = quantapDMRStatePlaying;
+            r->publishedState.store(quantapDMRStatePlaying, std::memory_order_release);
+            resumePaused = 1;
+        }
+    }
+    if (resumePaused != 0) {
+        QuantapDMREvent ev{};
+        ev.flag = 1;
+        quantap_dmr::emit(r, quantapDMREventEgress, ev);
+        quantap_dmr::resumePausedPull(r);
+        sendSOAP(conn, kAVT, action, "");
         return;
     }
     const int armed = quantap_dmr::startPull(renderer->state, uri, lan) == 0 ? 1 : 0;
@@ -111,7 +156,7 @@ void handleAVTransport(
     }
     switch (action) {
     case quantapSOAPActionSetAVTransportURI:
-        handleAVTransportSetURI(r, action, xml, lan, conn);
+        handleAVTransportSetURI(renderer, r, action, xml, lan, conn);
         return;
     case quantapSOAPActionPlay:
         handleAVTransportPlay(renderer, r, action, lan, conn);
@@ -131,6 +176,7 @@ void handleAVTransport(
         return;
     }
     case quantapSOAPActionStop: {
+        quantap_dmr_renderer_halt(renderer);
         sendSOAP(conn, kAVT, action, "");
         quantap_dmr::emit(r, quantapDMREventStop, QuantapDMREvent{});
         return;
@@ -146,22 +192,44 @@ void handleAVTransport(
     }
     case quantapSOAPActionGetPositionInfo: {
         std::string uri;
+        int64_t bytes = 0;
+        double rate = 0;
+        int bpf = 4;
+        {
+            std::lock_guard<std::mutex> guard(r->lock);
+            if (r->hasURI) uri = r->uri;
+            bytes = r->publishedBytes.load(std::memory_order_acquire);
+            rate = r->streamRate > 0.0 ? r->streamRate : r->hintRate.load(std::memory_order_relaxed);
+            bpf = r->bytesPerFrame;
+        }
+        const std::string rel = relTimeHMS(bytes, rate, bpf);
+        const std::string inner =
+            "<Track>1</Track><TrackDuration>00:00:00</TrackDuration><TrackMetaData></TrackMetaData><TrackURI>" +
+            escaped(uri) + "</TrackURI><RelTime>" + rel +
+            "</RelTime><AbsTime>NOT_IMPLEMENTED</AbsTime><RelCount>2147483647</"
+            "RelCount><AbsCount>2147483647</AbsCount>";
+        sendSOAP(conn, kAVT, action, inner.c_str());
+        return;
+    }
+    case quantapSOAPActionGetMediaInfo: {
+        std::string uri;
         {
             std::lock_guard<std::mutex> guard(r->lock);
             if (r->hasURI) uri = r->uri;
         }
         const std::string inner =
-            "<Track>1</Track><TrackDuration>00:00:00</TrackDuration><TrackMetaData></TrackMetaData><TrackURI>" +
-            escaped(uri) +
-            "</TrackURI><RelTime>00:00:00</RelTime><AbsTime>NOT_IMPLEMENTED</AbsTime><RelCount>2147483647</"
-            "RelCount><AbsCount>2147483647</AbsCount>";
+            "<NrTracks>1</NrTracks><MediaDuration>00:00:00</MediaDuration><CurrentURI>" + escaped(uri) +
+            "</CurrentURI><CurrentURIMetaData></CurrentURIMetaData><NextURI></NextURI><NextURIMetaData></"
+            "NextURIMetaData><PlayMedium>NETWORK</PlayMedium><RecordMedium>NOT_IMPLEMENTED</"
+            "RecordMedium><WriteStatus>NOT_IMPLEMENTED</WriteStatus>";
         sendSOAP(conn, kAVT, action, inner.c_str());
         return;
     }
+    case quantapSOAPActionSeek:
+        sendFaultKind(conn, quantapUPnPErrorTransitionNotAvailable);
+        return;
     case quantapSOAPActionGetDeviceCapabilities:
     case quantapSOAPActionGetTransportSettings:
-    case quantapSOAPActionGetMediaInfo:
-    case quantapSOAPActionSeek:
     case quantapSOAPActionNext:
     case quantapSOAPActionPrevious:
         sendSOAP(conn, kAVT, action, "");
@@ -171,23 +239,60 @@ void handleAVTransport(
     }
 }
 
-void handleRenderingControl(int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
+void handleRenderingControl(
+    QuantapDMRRenderer* renderer, int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
     const int arg = quantap_dmr_instance_id_error(xml.c_str(), static_cast<int>(xml.size()));
     if (arg != quantapDMRArgOk) {
         sendFaultKind(conn, arg);
         return;
     }
+    QuantapDMRState* r = renderer->state.get();
     switch (action) {
-    case quantapSOAPActionSetVolume:
-    case quantapSOAPActionSetMute:
+    case quantapSOAPActionSetVolume: {
+        bool found = false;
+        const std::string raw = quantap::upnp::xmlElementUnescapedTrimmed(xml, "DesiredVolume", &found);
+        if (!found || raw.empty()) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        char* end = nullptr;
+        const long value = std::strtol(raw.c_str(), &end, 10);
+        if (end == raw.c_str() || (end != nullptr && *end != '\0') || value < 0 || value > 100) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        r->volume.store(static_cast<int32_t>(value), std::memory_order_release);
         sendSOAP(conn, kRCS, action, "");
         return;
-    case quantapSOAPActionGetVolume:
-        sendSOAP(conn, kRCS, action, "<CurrentVolume>100</CurrentVolume>");
+    }
+    case quantapSOAPActionSetMute: {
+        bool found = false;
+        const std::string raw = quantap::upnp::xmlElementUnescapedTrimmed(xml, "DesiredMute", &found);
+        if (!found || raw.empty()) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        const int muted = (raw == "1" || raw == "true" || raw == "True" || raw == "TRUE") ? 1 : 0;
+        if (muted == 0 && raw != "0" && raw != "false" && raw != "False" && raw != "FALSE") {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        r->muted.store(muted, std::memory_order_release);
+        sendSOAP(conn, kRCS, action, "");
         return;
-    case quantapSOAPActionGetMute:
-        sendSOAP(conn, kRCS, action, "<CurrentMute>0</CurrentMute>");
+    }
+    case quantapSOAPActionGetVolume: {
+        char inner[48];
+        snprintf(inner, sizeof(inner), "<CurrentVolume>%d</CurrentVolume>", r->volume.load(std::memory_order_acquire));
+        sendSOAP(conn, kRCS, action, inner);
         return;
+    }
+    case quantapSOAPActionGetMute: {
+        char inner[40];
+        snprintf(inner, sizeof(inner), "<CurrentMute>%d</CurrentMute>", r->muted.load(std::memory_order_acquire));
+        sendSOAP(conn, kRCS, action, inner);
+        return;
+    }
     default:
         sendFaultFor(conn, action);
     }
@@ -348,7 +453,7 @@ void quantap_dmr_renderer_handle(
         return;
     case quantapUPnPHTTPRouteRenderingControlControl:
     case quantapUPnPHTTPRouteRenderingControlSCPD:
-        handleRenderingControl(action, xml, conn);
+        handleRenderingControl(renderer, action, xml, conn);
         return;
     case quantapUPnPHTTPRouteConnectionManagerControl:
     case quantapUPnPHTTPRouteConnectionManagerSCPD:

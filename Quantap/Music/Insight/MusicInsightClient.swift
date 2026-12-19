@@ -35,7 +35,7 @@ enum MusicInsightClient {
         ) else {
             return .transport(artist: query.artist, title: query.title)
         }
-        let song = ITunesSearchParse.match(ITunesSearchParse.songs(from: primary.itunes.ok ?? Data()), query: query)
+        let song = await itunesSong(query: query, country: country, primaryData: primary.itunes.ok, fetch: checkedFetch)
         let audioTrack = AudioDBParse.track(from: primary.track.ok ?? Data())
         let audioArtist = AudioDBParse.artist(from: primary.artist.ok ?? Data())
         let recording = MusicBrainzParse.hit(from: primary.brain.ok ?? Data(), query: query)

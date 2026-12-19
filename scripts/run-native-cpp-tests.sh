@@ -76,7 +76,7 @@ for _sub in "${NATIVE_SUBDIRS[@]}"; do
 done
 
 CXXFLAGS=(
-  -std="$CXX_STD" -O2 -fno-fast-math -Wall -Wextra -Werror -DDEBUG=1 -DQUANTAP_TEST_HOOKS=1 -MMD -MP
+  -std="$CXX_STD" -O2 -fno-fast-math -Wall -Wextra -Werror -DDEBUG=1 -DQUANTAP_TEST_HOOKS=1 -DQUANTAP_NATIVE_CPP_TEST=1 -MMD -MP
   -isysroot "$SDK"
   "${NATIVE_INC_FLAGS[@]}"
   -I"$NATIVE_TESTS"
@@ -173,7 +173,7 @@ done < <(
 )
 
 CFLAGS=(
-  -std=c11 -O0 -DNDEBUG -DQUANTAP_TEST_HOOKS=1
+  -std=c11 -O0 -DNDEBUG -DQUANTAP_TEST_HOOKS=1 -DQUANTAP_NATIVE_CPP_TEST=1
   -isysroot "$SDK"
   "${NATIVE_INC_FLAGS[@]}"
   -I"$NATIVE_TESTS"

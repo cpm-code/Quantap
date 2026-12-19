@@ -256,17 +256,33 @@ void quantap_hunt_pack_packed_pipe(
     capFormat(caps, &next, out);
 }
 
+static int remoteWireContentBits(
+    const QuantapHuntPackFormatFactsLive* facts,
+    const QuantapHuntPackFormat* music,
+    double rate) {
+    const int sourceBits = quantap_packed_native_bits(
+        std::min(24, music->bitDepth), facts->tapNativeBits);
+    const int rendererMax = std::min(32, maxDepthAt(&facts->endpoint, rate));
+    return quantap_packed_content_depth(
+        sourceBits,
+        facts->isUpsampling,
+        facts->always24,
+        rendererMax,
+        facts->liveDSPOutputBits);
+}
+
 static void computeRemoteHTTPIdle(
     const QuantapHuntPackFormatFactsLive* facts,
     const QuantapHuntPackFormat* music,
     QuantapHuntPackRemoteHTTPIdleFacts* out) {
     QuantapHuntPackFormat formatted{};
     quantap_hunt_pack_packed_pipe(facts, &facts->endpoint, music, &formatted);
+    const int wireBits = remoteWireContentBits(facts, music, formatted.sampleRate);
     out->usesRemoteHTTP = facts->usesRemoteHTTP;
     out->remoteCapsUnknown = facts->remote.isUnknown;
     out->acceptsPacked = quantap_renderer_accepts(
         formatted.sampleRate,
-        formatted.bitDepth,
+        wireBits,
         formatted.channels,
         formatted.isFloat,
         facts->remote.isUnknown,
@@ -317,6 +333,7 @@ void quantap_hunt_pack_remote_http_idle(
     }
     quantap_hunt_pack_format_facts_publish(facts);
     computeRemoteHTTPIdle(facts, music, out);
+    out->packed.bitDepth = remoteWireContentBits(facts, music, out->packed.sampleRate);
 }
 
 void quantap_hunt_pack_native_format_bind(

@@ -275,6 +275,22 @@ struct SetupView: View {
                     set: { session.setUseTrackSampleRateHistory($0) }
                 ))
                 .infoHover(SetupClearChrome.useHistoryHelp, title: SetupClearChrome.useHistoryTitle)
+                Toggle("Fade", isOn: Binding(
+                    get: { !session.removeFade },
+                    set: { session.setRemoveFade(!$0) }
+                ))
+                .infoHover(
+                    "Off leaves splice samples bit-exact unchanged. On applies a short splice ramp to avoid clicks when audio starts or jumps.",
+                    title: "Fade"
+                )
+                Toggle("Allow lossy intro", isOn: Binding(
+                    get: { session.allowLossyIntro },
+                    set: { session.setAllowLossyIntro($0) }
+                ))
+                .infoHover(
+                    "On plays through Apple Music's cached lossy opening segment after locking a cold stream (marked off-grid until lossless arrives). Off stays muted until bit-perfect audio starts.",
+                    title: "Allow lossy intro"
+                )
             }
         }
         .formStyle(.grouped)

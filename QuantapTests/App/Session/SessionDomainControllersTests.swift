@@ -541,4 +541,52 @@ extension SessionDomainControllersTests {
         )
         #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Living Room armed")
     }
+
+    @Test func armLocalTestRendererHoldsSetURIUnderHuntHold() async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer { session.http.stop() }
+        try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
+        #expect(session.http.port != 0)
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Local",
+            location: #require(URL(string: "http://127.0.0.1:9999/desc.xml")),
+            controlURL: URL(string: "http://127.0.0.1:9999/ctl"),
+            connectionManagerURL: nil,
+            kind: .localRenderer,
+            udn: "uuid:local"
+        )
+        session.gridHuntState = .hunting
+        session.output.rendererConnected = true
+
+        try await session.output.armLocalTestRenderer(play: false)
+
+        #expect(session.output.rendererConnected == session.output.sourceToSinkExclusive)
+        #expect(session.output.monitorLive == session.output.sourceToSinkExclusive)
+        #expect(session.lan.dlnaStatus == .selected)
+        #expect(session.lan.streamURL == session.http.loopbackStreamURL)
+    }
+
+    @Test func armLocalTestRendererPlayStopsWhenHALMisses() async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.http.stop()
+            session.localRenderer.cancelPull()
+        }
+        try session.localRenderer.start()
+        let device = try #require(await session.localRenderer.waitUntilListening())
+        try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
+        #expect(session.http.port != 0)
+        let pcmServer = session.http
+        session.localRenderer.streamPort = { pcmServer.port }
+        session.lan.selectedRenderer = device
+        session.lan.outputMode = .localRenderer
+        session.gridHuntState = .playing
+
+        try await session.output.armLocalTestRenderer(play: true)
+
+        #expect(!(session.output.sourceToSinkLive))
+        #expect(session.lan.dlnaStatus == .stopped)
+        #expect(session.localRenderer.hopState == .stopped)
+        #expect(!(session.output.monitorLive))
+    }
 }

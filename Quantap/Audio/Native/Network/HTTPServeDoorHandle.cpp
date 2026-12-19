@@ -191,10 +191,18 @@ void handleContentDirectory(
         liveDLNAMIME(server, mime, 128);
         const int didlNeed = quantap_http_stream_body_didl_lite(
             server->streamBody, url, mime, server->didlTitle, server->didlArtist, nullptr, 0);
-        std::string didl(static_cast<size_t>(std::max(didlNeed, 0)) + 1, '\0');
-        quantap_http_stream_body_didl_lite(
+        if (didlNeed <= 0) {
+            sendFaultFor(conn, action);
+            return;
+        }
+        std::string didl(static_cast<size_t>(didlNeed) + 1, '\0');
+        const int wrote = quantap_http_stream_body_didl_lite(
             server->streamBody, url, mime, server->didlTitle, server->didlArtist, didl.data(), static_cast<int>(didl.size()));
-        didl.resize(std::strlen(didl.c_str()));
+        if (wrote <= 0) {
+            sendFaultFor(conn, action);
+            return;
+        }
+        didl.resize(static_cast<size_t>(wrote));
         const std::string escaped = quantap::textOps::escapeXML(didl);
         std::string inner;
         inner.reserve(escaped.size() + 128);

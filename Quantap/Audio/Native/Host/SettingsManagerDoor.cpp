@@ -196,6 +196,8 @@ constexpr const char* kListening[] = {
     "httpWavUnknownLength",
     "tapIOBufferDoublePeriod",
     "useAudioWorkgroup",
+    "removeFade",
+    "allowLossyIntro",
     "tapPCMTraceEnabled",
     "tapPackTraceEnabled",
     "keepDigTracesWhileLive",

@@ -18,6 +18,7 @@
 #include "MixHALDoor.h"
 #include "LocalDACProgram.h"
 #include "GridHuntListen.h"
+#include "HTTPIdleRearm.h"
 #include "TapPath.h"
 #include "TapPathHandoff.h"
 #include "AudioTimingAcc.hpp"
@@ -460,7 +461,28 @@ void halDrainHuntPlayDeadline(
     const QuantapGridHuntPlayApplyResult& play,
     int* outAccepting,
     const char** outAcceptWhy) {
+    if (quantap_http_idle_rearm_remote_renderer_now() != 0 &&
+        quantap_http_idle_rearm_remote_without_local_monitor_now() != 0 &&
+        (slot->hal.deadline != nullptr || slot->hal.unit != nullptr)) {
+        halTeardownDACOutput(slot, true);
+    }
     if (slot->hal.deadline == nullptr) {
+        const int remoteAction = quantap_listen_action(
+            slot->facts.cadenceMatches, slot->facts.cadenceLost, slot->facts.measuredHz,
+            slot->hal.unit != nullptr ? 1 : 0, 0, slot->playing != 0 ? 1 : 0);
+        if (quantap_http_idle_rearm_remote_renderer_now() != 0 && slot->playing != 0 &&
+            slot->liveRateHandoff == 0 && slotMayOpenEgress(slot) != 0 &&
+            remoteAction != quantapListenHoldMuted && remoteAction != quantapListenHoldMutedRetry) {
+            auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+            if (hunt != nullptr) {
+                quantap_grid_hunt_apply_open_egress(hunt);
+            }
+            if (slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr) {
+                quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 1);
+            }
+            *outAccepting = 1;
+            *outAcceptWhy = "remote";
+        }
         return;
     }
     auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
@@ -559,6 +581,8 @@ void halDrainHuntPlay(Slot* slot, QuantapGridHunt* hunt, const QuantapGridHuntDe
     const char* acceptWhy = "no-dac";
     if (sameLock == 0) {
         halDrainHuntPlayPrepare(slot);
+    } else {
+        halPromoteSameRateDepthIfNeeded(slot);
     }
     halDrainHuntPlayDeadline(slot, play, &accepting, &acceptWhy);
     int ingest = slot->playing != 0 || slot->facts.lockedHz >= quantap_pcm_min_rate() ? 1 : 0;

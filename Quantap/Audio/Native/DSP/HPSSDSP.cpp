@@ -127,7 +127,13 @@ void HPSSDSP::run(
     double* percussive,
     double* mixOut) {
     const int nFrames = std::min(std::max(frames, 0), mMaxFrames);
-    if (nFrames <= 0 || mSetup == nullptr) {
+    if (nFrames <= 0) {
+        return;
+    }
+    if (mSetup == nullptr) {
+        if (mixOut != nullptr && input != nullptr) {
+            std::memcpy(mixOut, input, static_cast<size_t>(nFrames) * sizeof(double));
+        }
         return;
     }
     const bool reconstruct = harmonic != nullptr && percussive != nullptr;

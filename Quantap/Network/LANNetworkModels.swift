@@ -110,6 +110,7 @@ struct DLNARenderer: Identifiable, Equatable, Hashable, Sendable {
     var location: URL
     var controlURL: URL?
     var connectionManagerURL: URL?
+    var renderingControlURL: URL?
     var kind: Kind = .remoteRenderer
     var udn: String?
     var id: String {
@@ -188,18 +189,22 @@ final class SSDPBrowser: @unchecked Sendable {
 
     private func installRendererHandler() {
         let ctx = CBridgeTokenRegistry.rawContext(callbackToken)
-        quantap_ssdp_browser_set_on_renderer(handle, UPnPIdentity.rendererUUID, { name, location, control, cm, udn, ctx in
+        quantap_ssdp_browser_set_on_renderer(handle, UPnPIdentity.rendererUUID, { name, location, control, cm, rc, udn, ctx in
             guard let browser = CBridgeTokenRegistry.lookup(ctx, as: SSDPBrowser.self),
                   let url = URL(string: String(cString: location)),
                   let controlURL = URL(string: String(cString: control))
             else { return }
-            let label = String(cString: name), cmText = String(cString: cm), id = String(cString: udn)
+            let label = String(cString: name)
+            let cmText = String(cString: cm)
+            let rcText = String(cString: rc)
+            let id = String(cString: udn)
             browser.add(
                 DLNARenderer(
                     name: label.isEmpty ? url.host ?? "DLNA renderer" : label,
                     location: url,
                     controlURL: controlURL,
                     connectionManagerURL: cmText.isEmpty ? nil : URL(string: cmText),
+                    renderingControlURL: rcText.isEmpty ? nil : URL(string: rcText),
                     kind: .remoteRenderer,
                     udn: id.isEmpty ? nil : id
                 )

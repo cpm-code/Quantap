@@ -18,6 +18,7 @@
 #include "AudioDeadlinePolicy.h"
 #include "UnfairLock.hpp"
 #include <atomic>
+#include <pthread.h>
 
 namespace {
 
@@ -308,6 +309,10 @@ void quantap_host_sample(void* ctx, int32_t kind, void* facts) {
     if (quantap_host_pipe_sample_routed(kind) == 0) {
         return;
     }
+    if (cb.sessionHostBound != 0 && pthread_main_np() == 0 &&
+        quantap_host_pipe_sample_from_published(ctx, kind, facts) != 0) {
+        return;
+    }
     cb.sample(ctx, kind, facts);
 }
 
@@ -317,6 +322,9 @@ void quantap_host_perform(void* ctx, int32_t action) {
         return;
     }
     if (quantap_host_pipe_session_perform_routed(action) == 0) {
+        return;
+    }
+    if (cb.sessionHostBound != 0 && quantap_host_pipe_enqueue_perform_if_off_main(ctx, action) != 0) {
         return;
     }
     cb.perform(ctx, action);
@@ -356,6 +364,7 @@ void quantap_host_set_text(void* ctx, int32_t slot, const char* text) {
 }
 
 void quantap_host_flow_push(void* ctx) {
+    quantap_host_pipe_note_flow_push();
     const QuantapHostPipeCommitCallbacks cb = loadCallbacks();
     if (cb.flowPush != nullptr && ctx != nullptr) {
         cb.flowPush(ctx);
@@ -367,6 +376,8 @@ void quantap_host_flow_pop(void* ctx) {
     if (cb.flowPop != nullptr && ctx != nullptr) {
         cb.flowPop(ctx);
     }
+    quantap_host_pipe_note_flow_pop();
+    quantap_host_pipe_drain_pending_performs();
 }
 
 int32_t quantap_host_session_bound(const void* ctx) {

@@ -169,6 +169,53 @@ extension StreamSession {
         quantap_dsp_multiplier_flow(hostPipeCommitCtx())
     }
 
+    func publishDSPMultiplierOffMainFacts() {
+        let scratch = hostPipeCommitScratch.flow
+        let music = scratch.multiplierMusic
+        var enableIn = QuantapDSPMultiplierSampleEnableIn(
+            sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
+            blocked: dspEnableGateSample().blocked
+        )
+        let caps = analyser.endpointCaps()
+        let mode = dsp.upsampleMultiplierMode
+        let allowed = DSPLive.allowedMultipliers.map { Int32(clamping: $0) }
+        var sampleIn = QuantapDSPMultiplierApplySampleIn()
+        sampleIn.musicHz = music.sampleRate
+        sampleIn.modeTyped = 1
+        sampleIn.modeFactorOrZero = Int32(mode.factor ?? 0)
+        sampleIn.modeRaw = 0
+        sampleIn.currentMultiplier = Int32(clamping: dsp.upsampleMultiplier)
+        sampleIn.isPreview = isPreview ? 1 : 0
+        sampleIn.dspLoopIsLive = captureModel.signalPathDSPLiveAttached ? 1 : 0
+        sampleIn.isAuto = dsp.upsampleMultiplierMode.isAuto ? 1 : 0
+        sampleIn.maxRendererRate = Int32(caps.rates.max() ?? 0)
+        sampleIn.capsUnknown = caps.isUnknown ? 1 : 0
+        sampleIn.ratesEmpty = caps.rates.isEmpty ? 1 : 0
+        sampleIn.pcmRateOpen = caps.pcmRateOpen ? 1 : 0
+        sampleIn.noSharedModes = caps.noSharedModes ? 1 : 0
+        caps.formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+            allowed.withUnsafeBufferPointer { allowedBuf in
+                sampleIn.rates = ratesPtr
+                sampleIn.rateCount = rateCount
+                sampleIn.modeRates = modeRates
+                sampleIn.modeDepths = modeDepths
+                sampleIn.modeCount = modeCount
+                sampleIn.bitDepths = depths
+                sampleIn.depthCount = depthCount
+                sampleIn.allowed = allowedBuf.baseAddress
+                sampleIn.allowedCount = Int32(allowedBuf.count)
+                quantap_host_pipe_publish_multiplier(
+                    scratch.multiplierReconfigure,
+                    music.sampleRate,
+                    Int32(music.bitDepth),
+                    Int32(music.channels),
+                    &enableIn,
+                    &sampleIn
+                )
+            }
+        }
+    }
+
     func sampleDSPMultiplier(_ session: UnsafeMutablePointer<QuantapDSPMultiplierSession>) {
         let scratch = hostPipeCommitScratch.flow
         var requestHz = 0.0
@@ -182,6 +229,7 @@ extension StreamSession {
                 channels: Int(requestChannels)
             )
             scratch.multiplierReconfigure = requestReconfigure
+            publishDSPMultiplierOffMainFacts()
         }
         bindDSPMultiplierSamplePreamble(scratch.multiplierReconfigure, session)
         if session.pointee.op == 0 { return }
@@ -193,6 +241,21 @@ extension StreamSession {
             sessionOn: dsp.isUpsamplingEnabled ? 1 : 0, blocked: dspEnableGateSample().blocked
         )
         fillDSPMultiplierSamplePolicy(session.pointee.op, &enableIn, nil, session)
+    }
+
+    func adoptPublishedDSPMultiplierMusic() {
+        var hz = 0.0
+        var bits: Int32 = 0
+        var channels: Int32 = 0
+        var reconfigure: Int32 = 0
+        guard quantap_host_pipe_copy_multiplier_music(&hz, &bits, &channels, &reconfigure) != 0, hz >= StreamFormat.minRate, bits > 0, channels > 0 else { return }
+        let scratch = hostPipeCommitScratch.flow
+        scratch.multiplierMusic = StreamFormat(
+            sampleRate: hz,
+            bitDepth: Int(bits),
+            channels: Int(channels)
+        )
+        scratch.multiplierReconfigure = reconfigure
     }
 
     private func bindDSPMultiplierSamplePreamble(

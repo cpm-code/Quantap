@@ -39,7 +39,7 @@ std::vector<double> design(double fs) {
         db[i] = kNodes[i].db;
     }
     std::vector<double> ir((size_t)quantap_tone_graphic_tap_count_for_rate(fs), 0.0);
-    quantap_tone_graphic_make(hz, db, kNodeCount, fs, ir.data());
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_make(hz, db, kNodeCount, fs, ir.data()), 1);
     return ir;
 }
 
@@ -81,6 +81,7 @@ void testTapPolicy() {
     }
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count(), 2'048);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_max_tap_count(), 32'768);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_make(nullptr, nullptr, 0, 48'000.0, nullptr), 0);
 }
 
 // The FIR at each node must match the curve, and no rate may be worse than 44.1 kHz.

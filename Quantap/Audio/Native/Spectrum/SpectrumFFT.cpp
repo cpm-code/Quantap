@@ -66,6 +66,9 @@ void quantap_spectrum_fft_kernel_set_size(
                 static_cast<vDSP_Length>(std::max(kernel->log2n, 1)),
                 kFFTRadix2);
         }
+        if (kernel->setup == nullptr) {
+            return;
+        }
     }
     const int n = kernel->fftN;
     if (n <= 1) {

@@ -105,6 +105,10 @@ struct HALDeviceVolumeTests {
         #expect(HALDeviceVolume.serialAttenuatorStages(elements: [0, 1, 2]) == 1)
         #expect(HALDeviceVolume.serialAttenuatorStages(elements: [0]) == 1)
         #expect(HALDeviceVolume.serialAttenuatorStages(elements: [1, 2]) == 1)
+        #expect(HALDeviceVolume.stackedDecibels(master: -20, channel: -6) == -26)
+        #expect(HALDeviceVolume.stackedDecibels(master: -20, channel: nil) == -20)
+        #expect(HALDeviceVolume.stackedDecibels(master: nil, channel: -6) == -6)
+        #expect(HALDeviceVolume.stackedDecibels(master: nil, channel: nil) == nil)
     }
 
     @Test func decibelMapIsLinearThenSnapsToHalfDB() {

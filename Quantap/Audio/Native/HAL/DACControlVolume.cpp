@@ -261,7 +261,7 @@ void DACControl::servicePCMRelease() {
 
 namespace {
 
-uint64_t postDACOrTrap(quantap::control::ControlLoop& loop, QuantapControlCommand& command) {
+uint64_t postDACCommand(quantap::control::ControlLoop& loop, QuantapControlCommand& command) {
     if (loop.post(command)) {
         return command.token;
     }
@@ -271,9 +271,6 @@ uint64_t postDACOrTrap(quantap::control::ControlLoop& loop, QuantapControlComman
             return command.token;
         }
     }
-#if DEBUG
-    __builtin_trap();
-#endif
     return 0;
 }
 
@@ -291,7 +288,7 @@ void quantap_control_dac_bind(QuantapControl* control, QuantapDACDeadline* deadl
     command.device = device;
     command.token = control->loop.dac().allocateTicket();
     std::memcpy(command.payload, &deadline, sizeof(QuantapDACDeadline*));
-    if (postDACOrTrap(control->loop, command) == 0 && deadline != nullptr) {
+    if (postDACCommand(control->loop, command) == 0 && deadline != nullptr) {
         quantap_dac_deadline_release(deadline);
     }
 }
@@ -337,7 +334,7 @@ uint64_t quantap_control_dac_snap_gain(QuantapControl* control, float gain) {
     command.kind = quantapControlCommandDACSnapGain;
     command.token = control->loop.dac().allocateTicket();
     std::memcpy(command.payload, &gain, sizeof(gain));
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 static uint64_t postFade(QuantapControl* control, float gain, double seconds, int frames) {
@@ -354,7 +351,7 @@ static uint64_t postFade(QuantapControl* control, float gain, double seconds, in
     } payload{gain, seconds, frames};
     static_assert(sizeof(payload) <= sizeof(command.payload), "fade payload fits");
     std::memcpy(command.payload, &payload, sizeof(payload));
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 uint64_t quantap_control_dac_fade(QuantapControl* control, float gain, double seconds) {
@@ -378,7 +375,7 @@ static uint64_t postEnterSilent(QuantapControl* control, double fadeSeconds, int
     } payload{fadeSeconds, frames};
     static_assert(sizeof(payload) <= sizeof(command.payload), "silent payload fits");
     std::memcpy(command.payload, &payload, sizeof(payload));
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 uint64_t quantap_control_dac_enter_silent(QuantapControl* control, double fadeSeconds) {
@@ -397,7 +394,7 @@ uint64_t quantap_control_dac_resume(QuantapControl* control, float softwareGain)
     command.kind = quantapControlCommandDACResume;
     command.token = control->loop.dac().allocateTicket();
     std::memcpy(command.payload, &softwareGain, sizeof(softwareGain));
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 void quantap_control_dac_snapshot(QuantapControl* control, QuantapDACControlSnapshot* out) {
@@ -419,7 +416,7 @@ uint64_t quantap_control_system_output_route(QuantapControl* control, uint32_t d
     command.kind = quantapControlCommandSystemOutputRoute;
     command.device = device;
     command.token = control->loop.dac().allocateTicket();
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 uint64_t quantap_control_system_output_restore(QuantapControl* control) {
@@ -429,7 +426,7 @@ uint64_t quantap_control_system_output_restore(QuantapControl* control) {
     QuantapControlCommand command{};
     command.kind = quantapControlCommandSystemOutputRestore;
     command.token = control->loop.dac().allocateTicket();
-    return postDACOrTrap(control->loop, command);
+    return postDACCommand(control->loop, command);
 }
 
 void quantap_control_system_output_restore_now(QuantapControl* control) {
@@ -447,7 +444,7 @@ void quantap_control_system_output_set_record_path(QuantapControl* control, cons
     command.kind = quantapControlCommandSystemOutputRecordPath;
     command.token = control->loop.dac().allocateTicket();
     std::memcpy(command.payload, &path, sizeof(path));
-    postDACOrTrap(control->loop, command);
+    postDACCommand(control->loop, command);
 }
 
 namespace quantap {

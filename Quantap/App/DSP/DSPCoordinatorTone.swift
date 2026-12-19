@@ -554,6 +554,8 @@ extension StreamSession {
                     dacMaxHz = caps.rates.max() ?? 0
                 }
             }
+        } else if !usesLocalDAC, !output.rendererCaps.isUnknown, let maxHz = output.rendererCaps.rates.max() {
+            dacMaxHz = maxHz
         }
         payload.dacMaxRateHz = UInt32(max(0, dacMaxHz.rounded()))
         payload.dspOutputBits = Int32(dsp.dspOutputBits.rawValue)

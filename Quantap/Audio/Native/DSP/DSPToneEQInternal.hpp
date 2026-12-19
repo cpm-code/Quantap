@@ -5,7 +5,6 @@
 #include "AudioDeadlineShared.h"
 
 #include <algorithm>
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -108,4 +107,3 @@ SOS makeOrfanidisShelf(int kind, double f0, double q, double gainDb, double fs, 
 SOS shelfFromHighpass(int kind, double f0, double q, double gainLinear, double fs);
 double analogDispatch(double omega, void* ctx);
 int graphicTapsForRate(double sampleRate);
-void unitImpulse(double* ir, int taps);

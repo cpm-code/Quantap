@@ -106,6 +106,13 @@ extension SessionDeviceController {
 
     func handleMonitorUnplugged(replacement: AudioObjectID) async {
         session.log(.stream, "Local DAC disconnected — refreshed device list")
+        if session.usesRemoteHTTP {
+            _ = quantap_sourcesink_unplug_recovery_device()
+            session.output.monitorLive = false
+            session.syncCaptureUI()
+            session.log(.stream, "Local DAC disconnected — remote renderer continues")
+            return
+        }
         let adopted = quantap_sourcesink_unplug_recovery_device()
         if adopted != 0 {
             session.setIfChanged(\.devices.selectedMonitorID, adopted)

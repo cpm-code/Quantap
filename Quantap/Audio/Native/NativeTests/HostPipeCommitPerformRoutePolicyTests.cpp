@@ -209,6 +209,162 @@ void testHostPipePerformPipeModeExecLane() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_pipe_mode_exec_lane(0), -1);
 }
 
+void testPublishedMultiplierSampleKeepsTakenMusic() {
+    QuantapDSPMultiplierSampleEnableIn enable{};
+    enable.sessionOn = 1;
+    QuantapDSPMultiplierApplySampleIn apply{};
+    apply.musicHz = 44'100.0;
+    apply.modeTyped = 1;
+    apply.currentMultiplier = 1;
+    quantap_host_pipe_publish_multiplier(0, 44'100.0, 16, 2, &enable, &apply);
+    quantap_dsp_multiplier_apply(nullptr, 96'000.0, 24, 2, 0);
+    QuantapDSPMultiplierSession session{};
+    session.op = quantapDSPMultiplierHostSampleApply;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_from_published(nullptr, quantapHostSampleDSPMultiplier, &session), 1);
+    double hz = 0;
+    int32_t bits = 0;
+    int32_t channels = 0;
+    int32_t reconfigure = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_copy_multiplier_music(&hz, &bits, &channels, &reconfigure), 1);
+    QUANTAP_NATIVE_EXPECT(hz == 96'000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(bits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(channels, 2);
+    QuantapDSPMultiplierSession again{};
+    again.op = quantapDSPMultiplierHostSampleApply;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_from_published(nullptr, quantapHostSampleDSPMultiplier, &again), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_copy_multiplier_music(&hz, &bits, &channels, &reconfigure), 1);
+    QUANTAP_NATIVE_EXPECT(hz == 96'000.0);
+    quantap_host_pipe_publish_multiplier(0, 0, 0, 0, nullptr, nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_copy_multiplier_music(&hz, &bits, &channels, &reconfigure), 0);
+}
+
+void testPublishedHostSampleFillsRestoreFacts() {
+    QuantapRestoreFacts published{};
+    published.huntPhase = 3;
+    published.streaming = 1;
+    published.gain = 0.5f;
+    quantap_host_pipe_publish_restore(&published);
+    QuantapRestoreFacts copied{};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_from_published(nullptr, quantapHostSampleRestore, &copied), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.huntPhase, 3);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.streaming, 1);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(copied.gain, 0.5f);
+    quantap_host_pipe_publish_restore(nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_from_published(nullptr, quantapHostSampleRestore, &copied), 0);
+}
+
+void testPublishedHostSampleFillsPrepareMuteAndReady() {
+    QuantapHostPipePrepareMayFacts may{};
+    may.currentGeneration = 7;
+    may.sessionDSPOn = 1;
+    quantap_host_pipe_publish_prepare_may(&may);
+    QuantapDSPPrepareCommitSession prepare{};
+    prepare.kind = quantapDSPPrepareCommitKindOn;
+    prepare.jobGeneration = 7;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePrepareMay, &prepare), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(prepare.currentGeneration, (uint64_t)7);
+    QUANTAP_NATIVE_EXPECT_EQ(prepare.sessionOn, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(prepare.mayCommit, 1);
+    quantap_host_pipe_publish_prepare_may(nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePrepareMay, &prepare), 0);
+
+    QuantapHostPipePrepareAfterFacts after{};
+    after.sessionOn = 1;
+    after.isStreaming = 1;
+    after.gridPhase = 0;
+    after.onPipeMatches = 1;
+    after.onTargetHz = 96'000.0;
+    after.offTargetHz = 44'100.0;
+    after.minRate = 44'100.0;
+    quantap_host_pipe_publish_prepare_after(&after);
+    QuantapDSPPrepareCommitSession afterSession{};
+    afterSession.kind = quantapDSPPrepareCommitKindOn;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePrepareAfter, &afterSession), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(afterSession.sessionOn, 1);
+    quantap_host_pipe_publish_prepare_after(nullptr);
+
+    QuantapPipeMuteSwitchSession mute{};
+    mute.dacEngaged = 1;
+    mute.isStreaming = 1;
+    mute.digitallySilent = 0;
+    mute.fadeThenWipe = 1;
+    mute.fanout = reinterpret_cast<void*>(static_cast<uintptr_t>(0x11));
+    quantap_host_pipe_publish_mute_switch(&mute);
+    QuantapPipeMuteSwitchSession muteOut{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSampleMuteSwitch, &muteOut), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(muteOut.dacEngaged, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(muteOut.fadeThenWipe, 1);
+    QUANTAP_NATIVE_EXPECT(muteOut.fanout == mute.fanout);
+    quantap_host_pipe_publish_mute_switch(nullptr);
+
+    QuantapHostPipeReadyFormatFacts ready{};
+    ready.targetHz = 96'000.0;
+    ready.targetBits = 24;
+    ready.targetChannels = 2;
+    quantap_host_pipe_publish_ready_format(&ready);
+    QuantapPipeReadyHandoffSession handoff{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePipeReadyHandoff, &handoff), 1);
+    QUANTAP_NATIVE_EXPECT(handoff.targetHz == 96'000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(handoff.targetBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(handoff.targetChannels, 2);
+    quantap_host_pipe_publish_ready_format(nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePipeReadyHandoff, &handoff), 0);
+
+    QuantapDSPPrepareCommitSession tail{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePrepareTail, &tail), 1);
+
+    QuantapHostPipePipeCommitFacts commit{};
+    commit.onHz = 96'000.0;
+    commit.onBits = 24;
+    commit.onChannels = 2;
+    commit.nativeHz = 48'000.0;
+    commit.nativeBits = 24;
+    commit.nativeChannels = 2;
+    commit.formatHz = 96'000.0;
+    commit.formatBits = 24;
+    commit.formatChannels = 2;
+    commit.httpHz = 96'000.0;
+    commit.httpBits = 24;
+    commit.httpChannels = 2;
+    commit.mixHzForDSPOff = 48'000.0;
+    commit.physicalHz = 96'000.0;
+    commit.clientHz = 96'000.0;
+    commit.isStreaming = 1;
+    commit.sessionDSPOn = 1;
+    commit.upsampling = 1;
+    commit.dacLive = 1;
+    commit.currentGeneration = 9;
+    commit.packHz = 96'000.0;
+    commit.minRate = 44'100.0;
+    commit.upsampleMultiplier = 2;
+    commit.resolvedLiveL = 2;
+    commit.designMultiplier = 2;
+    quantap_host_pipe_publish_pipe_commit(&commit);
+    QuantapPipeCommitSession pipe{};
+    pipe.kind = quantapPipeCommitKindOn;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePipeCommit, &pipe), 1);
+    QUANTAP_NATIVE_EXPECT(pipe.mixHz == 96'000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(pipe.pipeBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(pipe.nativeBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(pipe.sampleSessionDSPOn, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(pipe.samplePipeMatchesOutput, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(pipe.sampleClockMatchesPlayRate, 1);
+    quantap_host_pipe_publish_pipe_commit(nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePipeCommit, &pipe), 0);
+}
+
 void testHostPerformRangesDoNotOverlap() {
     const int32_t probeIds[] = {101, 110, 190, 886, 899, 900, 906, 918, 922, 961};
     for (int32_t action : probeIds) {
@@ -232,5 +388,8 @@ QUANTAP_NATIVE_BELT_VOID(HostPipeCommitPerformRoutePolicyTests) {
     testHostPipeSampleExpectedKindForFamily();
     testHostPipeSampleVariantInFamily();
     testHostPipePerformPipeModeExecLane();
+    testPublishedMultiplierSampleKeepsTakenMusic();
+    testPublishedHostSampleFillsRestoreFacts();
+    testPublishedHostSampleFillsPrepareMuteAndReady();
     testHostPerformRangesDoNotOverlap();
 }

@@ -261,11 +261,12 @@ double quantap_tone_interp_db(
 int quantap_tone_graphic_tap_count_for_rate(double sampleRate);
 int quantap_tone_graphic_tap_count(void);
 int quantap_tone_graphic_max_tap_count(void);
-void quantap_tone_graphic_make(
+/// Writes the minimum-phase IR. Returns 1 on success. On FFT or non-finite failure, zeros `ir` and returns 0.
+int quantap_tone_graphic_make(
     const double* _Nullable hz,
     const double* _Nullable db,
     int nodes,
     double sampleRate,
-    double* _Nonnull ir);
+    double* _Nullable ir);
 
 QUANTAP_C_BRIDGE_END

@@ -44,7 +44,19 @@ enum MusicInsightEndpoint {
             + q("term", term, first: true)
             + q("entity", "song", first: false)
             + q("media", "music", first: false)
-            + q("limit", "8", first: false)
+            + q("limit", "25", first: false)
+            + q("country", countryCode(country), first: false)
+        return URL(string: url)
+    }
+
+    static func itunesAlbumSearch(_ query: MusicInsightQuery.Request, country: String) -> URL? {
+        guard !query.lookupAlbum.isEmpty else { return nil }
+        let term = "\(trimASCII(query.artist)) \(trimASCII(query.lookupTitle)) \(trimASCII(query.lookupAlbum))"
+        let url = "https://itunes.apple.com/search"
+            + q("term", term, first: true)
+            + q("entity", "song", first: false)
+            + q("media", "music", first: false)
+            + q("limit", "15", first: false)
             + q("country", countryCode(country), first: false)
         return URL(string: url)
     }

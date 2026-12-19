@@ -76,7 +76,7 @@ extension SessionOutputController {
         guard session.isStreaming else { return }
         if session.output.monitorLive { return }
         if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) { return }
-        if session.output.sourceToSinkDeadline() != nil {
+        if session.usesLocalDAC, session.output.sourceToSinkDeadline() != nil {
             session.output.monitorLive = true
             return
         }
@@ -87,15 +87,36 @@ extension SessionOutputController {
         session.output.setPlayBindInProgress(true)
         session.bindTask?.cancel()
         session.bindTask = Task { [weak self] in
-            await self?.bringLocalDACLive(reason: reason, generation: generation)
-            if let session = self?.session, session.bindGeneration == generation {
+            guard let self else { return }
+            if session.usesLocalDAC {
+                await bringLocalDACLive(reason: reason, generation: generation)
+            } else {
+                await bringRemoteRendererLive(generation: generation)
+            }
+            if session.bindGeneration == generation {
                 session.output.setPlayBindInProgress(false)
             }
         }
     }
 
+    private func bringRemoteRendererLive(generation: UInt64? = nil) async {
+        guard session.isStreaming, !session.usesLocalDAC, !Task.isCancelled else { return }
+        if let generation, session.bindGeneration != generation { return }
+        await session.output.commandRendererPlay()
+        guard session.isStreaming, !session.usesLocalDAC, !Task.isCancelled else { return }
+        if let generation, session.bindGeneration != generation { return }
+        if session.lan.dlnaStatus == .playing {
+            session.output.monitorLive = true
+            session.output.rendererConnected = true
+            session.bindCooldownUntil = nil
+            session.captureModel.status = sourceToSinkLiveStatus
+            return
+        }
+        session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+    }
+
     func bringLocalDACLive(reason: String, generation: UInt64? = nil) async {
-        guard session.isStreaming, !Task.isCancelled else { return }
+        guard session.isStreaming, session.usesLocalDAC, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
         if session.output.sourceToSinkDeadline() != nil {
             session.output.monitorLive = true
@@ -139,15 +160,18 @@ extension SessionOutputController {
     static let localDACFailedPrefix = "Local DAC failed on "
 
     var sourceToSinkLiveStatus: String {
+        let sinkName = session.usesLocalDAC
+            ? session.devices.monitorOutputName
+            : (session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName)
         if session.usesLoopback {
-            return "Streaming — Music → \(session.devices.loopbackDeviceName) → Local DAC \(session.devices.monitorOutputName)"
+            return "Streaming — Music → \(session.devices.loopbackDeviceName) → \(sinkName)"
         }
         if session.isMusicSource {
             return session.music.musicOutputMuted
-                ? "Streaming \(session.format.shortLabel) — Music muted → \(session.devices.monitorOutputName)"
-                : "Streaming \(session.format.shortLabel) → \(session.devices.monitorOutputName)"
+                ? "Streaming \(session.format.shortLabel) — Music muted → \(sinkName)"
+                : "Streaming \(session.format.shortLabel) → \(sinkName)"
         }
-        return "Streaming — \(session.captureSourceName) → Local DAC \(session.devices.monitorOutputName)"
+        return "Streaming — \(session.captureSourceName) → \(sinkName)"
     }
 
     var sourceToSinkWaitingStatus: String {

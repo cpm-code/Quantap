@@ -145,10 +145,8 @@ extension CaptureChromeTests {
         for kind in TapPayloadKind.allCases {
             let word = kind.cleanHopWord
             switch kind {
-            case .int16, .unknown, .float32:
+            case .int16, .unknown, .float32, .int24, .float24, .modified24:
                 #expect(word == "bit-perfect", "\(kind)")
-            case .int24, .float24, .modified24:
-                #expect(word == "bit-direct", "\(kind)")
             }
             var snap = CaptureChrome.default
             snap.streaming = true
@@ -287,9 +285,9 @@ extension CaptureChromeTests {
             Row(silent: false, on: true, off: false, build: false, floatPCM: false, handoff24: true, kind: .int16,
                 want: "Bit-perfect 16-bit. Always-24 widens at renderer egress."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: true, handoff24: false, kind: .int24,
-                want: "Float PCM Hi-Res · bit-direct on sliding grid."),
+                want: "Float PCM Hi-Res · bit-perfect on sliding grid."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: false, handoff24: false, kind: .int24,
-                want: "Bit-direct on-grid. Pack raw i24."),
+                want: "Bit-perfect on-grid. Pack raw i24."),
             Row(silent: false, on: false, off: false, build: true, floatPCM: false, handoff24: false, kind: .int24,
                 want: "Proving sliding grid for bit-perfect."),
             Row(silent: false, on: false, off: false, build: false, floatPCM: false, handoff24: false, kind: .int24,
@@ -312,9 +310,9 @@ extension CaptureChromeTests {
                 silent: false, slidingOn: true, slidingOff: false, slidingBuilding: false,
                 floatPCMUnitDyadic: false, payloadKind: kind, handoff24: false
             )
-            #expect(got == "Bit-direct on-grid. Pack raw i24.", "\(kind)")
+            #expect(got == "Bit-perfect on-grid. Pack raw i24.", "\(kind)")
         }
-        #expect(seen.count == 8, "silent + slidingOff + int16×2 + floatPCM + bit-direct + proving + noData")
+        #expect(seen.count == 8, "silent + slidingOff + int16×2 + floatPCM + bit-perfect + proving + noData")
         var snap = CaptureChrome.default
         snap.streaming = true
         snap.gridPhase = .playing

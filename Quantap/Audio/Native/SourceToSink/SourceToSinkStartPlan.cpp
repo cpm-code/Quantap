@@ -9,6 +9,7 @@
 #include "SourceToSinkClockTest.h"
 #include "SourceToSinkInternal.hpp"
 #include "GridHuntListen.h"
+#include "HTTPIdleRearm.h"
 #include "MusicAutomationDoor.h"
 #include "MusicPostLockDoor.h"
 #include "PCMRingDoor.h"
@@ -92,6 +93,20 @@ Yield startRenderer(Slot* slot) {
     }
     if (slot->opSub != 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play dac lock-ready hz=%.0f dspOn=%d", locked, (int)slot->settings.dspOn);
+    }
+    const uint32_t output = slot->settings.outputDevice != 0 ? slot->settings.outputDevice : slot->hal.output;
+    const int mixDump = slot->hal.mixDevice != 0 && output == slot->hal.mixDevice;
+    const int remote = quantap_http_idle_rearm_remote_renderer_now();
+    const int remoteNoMonitor = quantap_http_idle_rearm_remote_without_local_monitor_now();
+    if (remote != 0 && (remoteNoMonitor != 0 || output == 0 || mixDump != 0)) {
+        if (slot->hal.deadline != nullptr || slot->hal.unit != nullptr) {
+            halTeardownDACOutput(slot, true);
+        }
+        slot->rateWaits = 0;
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "play dac skip — remote renderer out=%u monitor=%d",
+                                (unsigned)output, remoteNoMonitor == 0 ? 1 : 0);
+        return Yield::kOpDone;
     }
     const int rateWait = outputRateNeedsWait(slot);
     if (rateWait < 0) {
@@ -543,6 +558,7 @@ void halDrainHunt(Slot* slot) {
     }
     QuantapGridHuntDecision decision = quantap_grid_hunt_take_apply(hunt);
     if (decision.apply == 0) {
+        halPromoteSameRateDepthIfNeeded(slot);
         (void)halPauseHoldReopen(slot);
         return;
     }
@@ -601,7 +617,8 @@ bool halPauseHoldMayReopen(const Slot* slot, const QuantapGridHuntDecision& last
     const bool steady = slot->job == Job::kArmed || slot->job == Job::kMonitor;
     // A pending wait reopens only the hunt gate (its go-live owns the DAC), so the unit need not run.
     const bool dacUp = slot->hal.unitRunning != 0 && slot->hal.deadline != nullptr;
-    return slot->playing != 0 && steady && (egressWaitPending(slot) || dacUp) && gated != 0 &&
+    const bool remoteUp = quantap_http_idle_rearm_remote_renderer_now() != 0;
+    return slot->playing != 0 && steady && (egressWaitPending(slot) || dacUp || remoteUp) && gated != 0 &&
            lock >= quantap_pcm_min_rate() && quantap_hal_rate_matches(audioLockedHz, lock) != 0 &&
            last.action == quantapGridHuntActionWait && last.mayPlay != 0 &&
            quantap_hal_rate_matches(last.candidateHz, lock) != 0;

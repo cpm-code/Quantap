@@ -135,6 +135,47 @@ bool tryPackExactFloatStereo(
 
 } // namespace
 
+static inline void restoreExactSample(float sample, int bytes, uint8_t* dst) QUANTAP_RT {
+    if (!(std::fabs(sample) <= 1.0f)) return;
+    const double x = static_cast<double>(sample);
+    const double s16 = x * quantap::pcm::kInt16FullScale;
+    if (s16 == std::trunc(s16)) {
+        int32_t word = static_cast<int32_t>(s16);
+        if (word > 32767) word = 32767;
+        if (word < -32768) word = -32768;
+        if (bytes == 3)
+            word <<= 8;
+        else if (bytes >= 4)
+            word <<= 16;
+        quantap::pcm::storeBytes(dst, word, bytes);
+        return;
+    }
+    if (bytes >= 3) {
+        const double s24 = x * quantap::pcm::kInt24FullScale;
+        if (s24 == std::trunc(s24)) {
+            int32_t word = static_cast<int32_t>(s24);
+            if (word > 8388607) word = 8388607;
+            if (word < -8388608) word = -8388608;
+            if (bytes >= 4) word <<= 8;
+            quantap::pcm::storeBytes(dst, word, bytes);
+        }
+    }
+}
+
+static void restoreExactSamples(
+    const float* left,
+    int leftStride,
+    const float* right,
+    int rightStride,
+    int frames,
+    int bytes,
+    uint8_t* out) QUANTAP_RT {
+    for (int i = 0; i < frames; i++) {
+        restoreExactSample(left[(ptrdiff_t)i * leftStride], bytes, out + (ptrdiff_t)i * 2 * bytes);
+        restoreExactSample(right[(ptrdiff_t)i * rightStride], bytes, out + ((ptrdiff_t)i * 2 + 1) * bytes);
+    }
+}
+
 void packFloatCore(
     PathDither* dither,
     float* scratch,
@@ -174,6 +215,7 @@ void packFloatCore(
             bytes,
             pack24ThenShift,
             out);
+        restoreExactSamples(left, leftStride, right, rightStride, frames, bytes, out);
         return;
     }
     if (block == kLat16) {

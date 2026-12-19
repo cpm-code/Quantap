@@ -47,6 +47,7 @@ extension UPnPDiscoveryTests {
 
     @Test func sOAPErrorDeviceDescriptionAndParseRendererHoles() throws {
         #expect(UPnPSOAP.SOAPError.http(500).errorDescription == "UPnP SOAP HTTP 500")
+        #expect(UPnPSOAP.SOAPError.unreadable.errorDescription == "UPnP SOAP reply was unreadable")
         #expect(UPnPIdentity.manufacturer == "Quantap")
         #expect(UPnPSOAPAction.tag("<InstanceID/>", "InstanceID") == "")
         #expect(UPnPSOAPAction.tag("<s:Body><u:></u:></s:Body>", prefix: "u:") == nil)
@@ -76,6 +77,7 @@ extension UPnPDiscoveryTests {
         )
         #expect(nameless?.name == "192.168.1.9")
         #expect(nameless?.connectionManagerURL == nil)
+        #expect(nameless?.renderingControlURL == nil)
         #expect(nameless?.controlURL?.path == "/AVTransport/ctrl")
 
         #expect(UPnPDevice.parseRenderer(
@@ -92,6 +94,54 @@ extension UPnPDiscoveryTests {
             """,
             location: location
         ) == nil, "AVTransport without controlURL is not a renderer")
+        let withRC = UPnPDevice.parseRenderer(
+            xml: """
+            <deviceType>MediaRenderer</deviceType>
+            <friendlyName>Box</friendlyName>
+            <service>
+              <serviceType>AVTransport</serviceType>
+              <controlURL>/AVTransport/ctrl</controlURL>
+            </service>
+            <service>
+              <serviceType>RenderingControl</serviceType>
+              <controlURL>/RenderingControl/ctrl</controlURL>
+            </service>
+            """,
+            location: location
+        )
+        #expect(withRC?.renderingControlURL?.absoluteString == "http://192.168.1.9:9000/RenderingControl/ctrl")
+        let foreignRC = UPnPDevice.parseRenderer(
+            xml: """
+            <deviceType>MediaRenderer</deviceType>
+            <friendlyName>Box</friendlyName>
+            <service>
+              <serviceType>AVTransport</serviceType>
+              <controlURL>/AVTransport/ctrl</controlURL>
+            </service>
+            <service>
+              <serviceType>RenderingControl</serviceType>
+              <controlURL>http://10.0.0.9/RenderingControl/ctrl</controlURL>
+            </service>
+            """,
+            location: location
+        )
+        #expect(foreignRC?.controlURL?.path == "/AVTransport/ctrl")
+        #expect(foreignRC?.renderingControlURL == nil, "RenderingControl on another host is ignored")
+        let rcWithoutURL = UPnPDevice.parseRenderer(
+            xml: """
+            <deviceType>MediaRenderer</deviceType>
+            <friendlyName>Box</friendlyName>
+            <service>
+              <serviceType>AVTransport</serviceType>
+              <controlURL>/AVTransport/ctrl</controlURL>
+            </service>
+            <service>
+              <serviceType>RenderingControl</serviceType>
+            </service>
+            """,
+            location: location
+        )
+        #expect(rcWithoutURL?.renderingControlURL == nil)
         #expect(UPnPDevice.parseRenderer(
             xml: """
             <deviceType>MediaRenderer</deviceType>
@@ -140,21 +190,25 @@ extension UPnPDiscoveryTests {
 /// Test-only reads of the renderer description C exports the SSDP browser door uses.
 enum UPnPDevice {
     static func parseRenderer(xml: String, location: URL) -> DLNARenderer? {
-        var name = [CChar](repeating: 0, count: 512), control = name, cm = name, udn = name
+        var name = [CChar](repeating: 0, count: 512), control = name, cm = name, rc = name, udn = name
         let ok = xml.withCString { x in
             location.absoluteString.withCString { loc in
                 UPnPIdentity.rendererUUID.withCString {
-                    quantap_upnp_device_renderer(x, Int32(xml.utf8.count), loc, $0, &name, &control, &cm, &udn, 512)
+                    quantap_upnp_device_renderer(x, Int32(xml.utf8.count), loc, $0, &name, &control, &cm, &rc, &udn, 512)
                 }
             }
         }
         guard ok != 0, let controlURL = URL(string: QuantapCString.decode(control)) else { return nil }
-        let label = QuantapCString.decode(name), cmText = QuantapCString.decode(cm), id = QuantapCString.decode(udn)
+        let label = QuantapCString.decode(name)
+        let cmText = QuantapCString.decode(cm)
+        let rcText = QuantapCString.decode(rc)
+        let id = QuantapCString.decode(udn)
         return DLNARenderer(
             name: label.isEmpty ? location.host ?? "DLNA renderer" : label,
             location: location,
             controlURL: controlURL,
             connectionManagerURL: cmText.isEmpty ? nil : URL(string: cmText),
+            renderingControlURL: rcText.isEmpty ? nil : URL(string: rcText),
             kind: .remoteRenderer,
             udn: id.isEmpty ? nil : id
         )

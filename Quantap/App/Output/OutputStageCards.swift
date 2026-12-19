@@ -51,7 +51,9 @@ extension StageStatusView {
                 StageCardRow("Caps", session.dsp.remoteCapsSummary),
                 StageCardRow("MIME", session.httpContentType),
                 StageCardRow("Path", session.output.httpSinkIdle ? session.output.httpSinkIdleReason : httpGetPath),
-            ],
+            ] + (session.showsRemoteRendererVolume
+                ? [StageCardRow("Volume", live: { session.volume.remoteRendererVolumeRow })]
+                : []),
             meterKind: .httpTx
         )
     }

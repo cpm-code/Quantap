@@ -92,6 +92,7 @@ typedef void (*QuantapSSDPRendererFn)(
     const char* _Nonnull location,
     const char* _Nonnull control,
     const char* _Nonnull connection_manager,
+    const char* _Nonnull rendering_control,
     const char* _Nonnull udn,
     void* _Nullable ctx);
 

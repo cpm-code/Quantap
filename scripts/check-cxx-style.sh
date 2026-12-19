@@ -149,6 +149,7 @@ if [[ "${QUANTAP_CXX_STYLE_NOCACHE:-0}" != "1" ]]; then
   CPPCHECK_STAMP="$({
     cppcheck --version 2>/dev/null
     printf '%s\n' "$CPPCHECK_ENABLE"
+    printf '%s\n' "-D__has_feature(x)=0"
     cat "$PWD/scripts/cppcheck-suppressions.txt"
   } | shasum -a 256 | awk '{print $1}')"
   if [[ ! -f "$CPPCHECK_BUILD_DIR/.stamp" ]] || [[ "$(cat "$CPPCHECK_BUILD_DIR/.stamp")" != "$CPPCHECK_STAMP" ]]; then
@@ -212,7 +213,7 @@ for f in prod_tus:
     args = objcxx.get(f.name, base)
     full_db.append((f, False, {"directory": root, "file": str(f), "arguments": args + ["-c", str(f)]}))
 for f in test_tus:
-    args = base + ["-I", str(tests_p), "-DQUANTAP_TEST_HOOKS=1"]
+    args = base + ["-I", str(tests_p), "-DQUANTAP_TEST_HOOKS=1", "-DQUANTAP_NATIVE_CPP_TEST=1"]
     full_db.append((f, True, {"directory": root, "file": str(f), "arguments": args + ["-c", str(f)]}))
 
 all_native_files = sorted(
@@ -410,10 +411,12 @@ else
   # -j starts one thread per core. --executor=thread keeps that on threads
   # (a single job ignores the executor). Skip ObjC++ TUs — cppcheck has no
   # objective-c++ mode (syntaxError on blocks / @autoreleasepool).
+  # cppcheck 2.23 treats __has_feature as defined and then cannot evaluate it.
   cppcheck --enable="$CPPCHECK_ENABLE" --error-exitcode=1 --inline-suppr \
     --suppressions-list=scripts/cppcheck-suppressions.txt \
     "${CPPCHECK_CACHE_ARGS[@]+"${CPPCHECK_CACHE_ARGS[@]}"}" \
     "${CPPCHECK_INC_ARGS[@]}" \
+    -D'__has_feature(x)=0' \
     --std=c++20 -q \
     -j "$CPPCHECK_JOBS" --executor=thread \
     "${CPPCHECK_EXCLUDE_ARGS[@]}" \

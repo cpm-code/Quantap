@@ -50,8 +50,8 @@ void quantap_pipeline_ensure_media(void* ctx) {
         if (quantap_http_packed_pipe_load(&heldRate, &heldBits, &heldChannels, &heldBpf) == 0 || heldBpf <= 0) {
             const int width = avBits > 8 ? avBits / 8 : 1;
             heldBpf = width * (avChannels > 0 ? avChannels : 2);
+            quantap_http_packed_pipe_note(avRate, avBits, avChannels, heldBpf);
         }
-        quantap_http_packed_pipe_note(avRate, avBits, avChannels, heldBpf);
     }
     (void)quantap_http_tcp_server_ensure(facts.httpServer, facts.matches == 0 ? 1 : 0);
 }

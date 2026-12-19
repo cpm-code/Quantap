@@ -22,6 +22,9 @@ struct OutputsPanel: View {
                 if lan.outputMode == .remoteRenderer {
                     remoteRenderersSection
                 }
+                if session.showsRemoteRendererVolume {
+                    RemoteRendererVolumeView(session: session)
+                }
                 if session.showsDAC {
                     localDACRow
                 }
@@ -41,38 +44,29 @@ struct OutputsPanel: View {
     }
 
     private var remoteRenderersSection: some View {
-        DashboardNestedSection.panel(.remoteRenderers, systemImage: DashboardSymbol.remoteRenderer, spacing: 8, defaultExpanded: false) {
+        DashboardNestedSection.panel(.remoteRenderers, systemImage: DashboardSymbol.remoteRenderer, spacing: 6, defaultExpanded: false) {
             networkSearchGroup
-            if lan.outputMode == .remoteRenderer {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    DashboardIcon(
-                        name: networkSearchSymbol,
-                        size: 12,
-                        color: session.isLANAdapterMissing ? Color.orange : Color.secondary
-                    )
-                    Text(lan.selectedLANAdapterName.isEmpty
-                        ? "Searching all attached networks."
-                        : session.isLANAdapterMissing
-                        ? "\(lan.selectedLANAdapterName) is unplugged."
-                        : "Searching \(session.lanAdapterPickerItems.first(where: { $0.name == lan.selectedLANAdapterName })?.pickerLabel ?? lan.selectedLANAdapterName).")
-                        .dashboardSecondaryCaption()
-                }
-                remoteRendererList
-                lanMonitorToggle
-            }
+            remoteRendererList
+            lanMonitorToggle
         }
     }
 
     private var networkSearchGroup: some View {
-        HStack(alignment: .center, spacing: 8) {
-            lanAdapterPicker
-            Button {
-                output.startMonitoring()
-            } label: {
-                Label("Find remote renderers", systemImage: DashboardSymbol.findRenderers)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                lanAdapterPicker
+                findRenderersButton
+                Spacer(minLength: 8)
+                networkSearchCaption
             }
-            .controlSize(DashboardChrome.headerControlSize)
-            .infoHover("Search for remote renderers on this network.", title: "Find remote renderers")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    lanAdapterPicker
+                    findRenderersButton
+                    Spacer(minLength: 0)
+                }
+                networkSearchCaption
+            }
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)
@@ -83,6 +77,26 @@ struct OutputsPanel: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Network and Find remote renderers")
+    }
+
+    private var findRenderersButton: some View {
+        Button {
+            output.startMonitoring()
+        } label: {
+            Label("Find remote renderers", systemImage: DashboardSymbol.findRenderers)
+        }
+        .controlSize(DashboardChrome.headerControlSize)
+        .infoHover("Search for remote renderers on this network.", title: "Find remote renderers")
+    }
+
+    private var networkSearchCaption: some View {
+        Text(RemoteRendererSearchCaption.line(
+            adapterName: lan.selectedLANAdapterName,
+            missing: session.isLANAdapterMissing,
+            pickerLabel: session.lanAdapterPickerItems.first(where: { $0.name == lan.selectedLANAdapterName })?.pickerLabel
+        ))
+        .dashboardSecondaryCaption(color: session.isLANAdapterMissing ? Color.orange : Color.secondary)
+        .accessibilityLabel("Network search status")
     }
 
     private var lanAdapterPicker: some View {
@@ -108,7 +122,7 @@ struct OutputsPanel: View {
                 }
             }
             .labelsHidden()
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: 280, alignment: .leading)
             .controlSize(DashboardChrome.headerControlSize)
         }
         .infoHover(StreamSession.lanAdapterPickerHelp, title: "Network")
@@ -140,14 +154,14 @@ struct OutputsPanel: View {
     private var remoteRendererList: some View {
         VStack(alignment: .leading, spacing: 2) {
             if session.remoteRenderers.isEmpty {
-                HStack(alignment: .top, spacing: 10) {
-                    DashboardIcon(name: DashboardSymbol.remoteRenderer, size: 18, color: Color.secondary.opacity(0.45))
+                HStack(alignment: .center, spacing: 8) {
+                    DashboardIcon(name: DashboardSymbol.remoteRenderer, size: 16, color: Color.secondary.opacity(0.45))
                     Text(session.isLANAdapterMissing
                         ? "\(lan.selectedLANAdapterName) is unplugged. Plug the USB dongle (or pick All attached networks), then Find remote renderers."
                         : "No remote renderer yet. Find remote renderers searches the selected network.")
                         .dashboardSecondaryCaption()
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 2)
             } else {
                 ForEach(session.remoteRenderers) { renderer in
                     let selected = lan.selectedRenderer?.id == renderer.id
@@ -156,37 +170,32 @@ struct OutputsPanel: View {
                         capsSummary: selected ? session.dsp.remoteCapsSummary : "",
                         profileSummary: selected ? nil : lan.rendererProfileSummary(for: renderer)
                     )
+                    let host = renderer.location.host ?? renderer.location.absoluteString
                     Button {
                         lan.selectRenderer(renderer)
                     } label: {
-                        HStack(alignment: .center, spacing: 10) {
+                        HStack(alignment: .center, spacing: 8) {
                             DashboardIcon(
                                 name: DashboardSymbol.remoteRenderer,
                                 size: 16,
                                 color: selected ? Color.accentColor : Color.secondary
                             )
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 1) {
                                 Text(renderer.name)
                                     .foregroundStyle(.primary)
-                                Text(renderer.location.host ?? renderer.location.absoluteString)
+                                Text(RemoteRendererRowDetail.subtitle(host: host, detail: detail))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(detail ?? " ")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .frame(minHeight: DashboardReserve.captionLineMinHeight, alignment: .leading)
-                                    .opacity(detail == nil ? 0 : 1)
-                                    .accessibilityHidden(detail == nil)
+                                    .lineLimit(2)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                             if selected {
                                 DashboardIcon(name: DashboardSymbol.selected, size: 14, color: Color.accentColor)
                             }
                             DashboardCapsuleBadge(text: "Remote", color: .teal, fillOpacity: 0.2)
                         }
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 4)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(selected ? Color.accentColor.opacity(0.16) : Color.clear)
@@ -195,6 +204,8 @@ struct OutputsPanel: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
+                    .accessibilityLabel(renderer.name)
+                    .accessibilityValue(RemoteRendererRowDetail.subtitle(host: host, detail: detail))
                     if selected {
                         remoteRendererProfile
                     }
@@ -204,36 +215,64 @@ struct OutputsPanel: View {
     }
 
     private var remoteRendererProfile: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Remote renderer profile", systemImage: DashboardSymbol.remoteRenderer)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Remote renderer profile")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .labelStyle(.titleAndIcon)
-            HStack(spacing: 12) {
-                Picker("Max PCM", selection: Binding(
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    remoteRendererPCMPickers
+                    remoteRendererDSPPicker
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    remoteRendererPCMPickers
+                    remoteRendererDSPPicker
+                }
+            }
+        }
+        .padding(.leading, 28)
+        .padding(.trailing, 8)
+        .padding(.bottom, 4)
+    }
+
+    private var remoteRendererPCMPickers: some View {
+        HStack(spacing: 12) {
+            QuantapLabeledMenuPicker(
+                title: "Max PCM",
+                selection: Binding(
                     get: { session.dsp.remoteRendererPCMRateMenuSelection },
                     set: { selection in lan.selectRemoteRendererPCMRateMenu(selection) }
-                )) {
-                    Text("Choose max rate").tag(RemoteRendererPCMRateMenuSelection.choose)
-                    ForEach(StreamFormat.usbPCMRates, id: \.self) { rate in
-                        let title = StreamFormat.rateLabel(for: rate)
-                        Text(title).tag(RemoteRendererPCMRateMenuSelection.hertz(Int(rate.rounded())))
-                    }
+                ),
+                help: "Ceiling for this renderer. Auto stays 1× until a max rate is set."
+            ) {
+                Text("Choose max rate").tag(RemoteRendererPCMRateMenuSelection.choose)
+                ForEach(StreamFormat.usbPCMRates, id: \.self) { rate in
+                    let title = StreamFormat.rateLabel(for: rate)
+                    Text(title).tag(RemoteRendererPCMRateMenuSelection.hertz(Int(rate.rounded())))
                 }
-                .pickerStyle(.menu)
-                .frame(maxWidth: 200, alignment: .leading)
-                Picker("Max bits", selection: Binding(
+            }
+            QuantapLabeledMenuPicker(
+                title: "Max bits",
+                selection: Binding(
                     get: { session.dsp.remoteRendererPCMDepthMenuSelection },
                     set: { selection in lan.selectRemoteRendererPCMDepthMenu(selection) }
-                )) {
-                    Text("Choose depth").tag(RemoteRendererPCMDepthMenuSelection.choose)
-                    ForEach(RemoteRendererPCMDepthMenuSelection.legalBits, id: \.self) { bits in
-                        Text("\(bits)-bit").tag(RemoteRendererPCMDepthMenuSelection.bits(bits))
-                    }
+                ),
+                help: "Ceiling depth for this renderer."
+            ) {
+                Text("Choose depth").tag(RemoteRendererPCMDepthMenuSelection.choose)
+                ForEach(RemoteRendererPCMDepthMenuSelection.legalBits, id: \.self) { bits in
+                    Text("\(bits)-bit").tag(RemoteRendererPCMDepthMenuSelection.bits(bits))
                 }
-                .pickerStyle(.menu)
-                .frame(maxWidth: 140, alignment: .leading)
             }
+        }
+        .controlSize(.small)
+    }
+
+    private var remoteRendererDSPPicker: some View {
+        HStack(spacing: 6) {
+            Text("DSP")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Picker("DSP", selection: Binding(
                 get: { session.dsp.remoteRendererDSPMenuSelection },
                 set: { selection in session.setRemoteRendererDSPMenu(selection) }
@@ -241,57 +280,73 @@ struct OutputsPanel: View {
                 Text("Off").tag(DSPRemoteRendererMenuSelection.off)
                 Text("Auto").tag(DSPRemoteRendererMenuSelection.mode(.auto))
                 Text("1×").tag(DSPRemoteRendererMenuSelection.mode(.times1))
-                ForEach(DSPLive.allowedMultipliers, id: \.self) { m in
-                    Text("\(m)×").tag(DSPRemoteRendererMenuSelection.mode(DSPMultiplierMode.clamped(m)))
+                ForEach(DSPLive.allowedMultipliers, id: \.self) { multiplier in
+                    Text("\(multiplier)×").tag(DSPRemoteRendererMenuSelection.mode(DSPMultiplierMode.clamped(multiplier)))
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
             .infoHover("Per renderer. 1× is passthrough; Auto upsamples up to max PCM. PEQ, Equal-Loudness, crossfeed and the limiter still run.", title: "DSP")
+            .accessibilityLabel("DSP")
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 6)
     }
 
     private var lanMonitorToggle: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Monitor on the Local DAC", isOn: .snapped(
-                get: { lan.lanMonitorEnabled },
-                set: { lan.setLANMonitorEnabled($0) }
-            ))
-            .toggleStyle(.checkbox)
-            .infoHover("Play the remote stream on the Local DAC too.", title: "Local monitor")
-        }
+        Toggle("Monitor on the Local DAC", isOn: .snapped(
+            get: { lan.lanMonitorEnabled },
+            set: { lan.setLANMonitorEnabled($0) }
+        ))
+        .toggleStyle(.checkbox)
+        .infoHover("Play the remote stream on the Local DAC too.", title: "Local monitor")
     }
 
     private var httpBodyPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Picker("HTTP body", selection: .snapped(
-                get: { lan.httpStreamBody },
-                set: { output.setHTTPStreamBody($0) }
-            )) {
-                ForEach(HTTPStreamBody.allCases) { body in
-                    Text(body.pickerLabel).tag(body)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    httpBodySegmentedPicker
+                    unknownLengthWAVToggle
+                    Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    httpBodySegmentedPicker
+                    unknownLengthWAVToggle
                 }
             }
-            .pickerStyle(.segmented)
-            .infoHover(HTTPStreamBody.pickerHelp, title: "HTTP body")
-            Toggle("Unknown-length WAV", isOn: .snapped(
-                get: { lan.httpWAVUnknownLength },
-                set: { output.setHTTPWAVUnknownLength($0) }
-            ))
-            .toggleStyle(.checkbox)
-            .disabled(!HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))
-            .infoHover(
-                HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody)
-                    ? "Unknown-length header. Use if the renderer stops mid-album at high rates."
-                    : "WAV only. Raw PCM has no header to mark.",
-                title: "Unknown-length WAV"
-            )
             Text(HTTPBodyFooter.caption(body: lan.httpStreamBody, unknownLength: lan.httpWAVUnknownLength))
                 .dashboardSecondaryCaption()
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: DashboardReserve.captionLineMinHeight, alignment: .leading)
         }
+    }
+
+    private var httpBodySegmentedPicker: some View {
+        Picker("HTTP body", selection: .snapped(
+            get: { lan.httpStreamBody },
+            set: { output.setHTTPStreamBody($0) }
+        )) {
+            ForEach(HTTPStreamBody.allCases) { body in
+                Text(body.pickerLabel).tag(body)
+            }
+        }
+        .pickerStyle(.segmented)
+        .infoHover(HTTPStreamBody.pickerHelp, title: "HTTP body")
+    }
+
+    private var unknownLengthWAVToggle: some View {
+        Toggle("Unknown-length WAV", isOn: .snapped(
+            get: { lan.httpWAVUnknownLength },
+            set: { output.setHTTPWAVUnknownLength($0) }
+        ))
+        .toggleStyle(.checkbox)
+        .disabled(!HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))
+        .infoHover(
+            HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody)
+                ? "Unknown-length header. Use if the renderer stops mid-album at high rates."
+                : "WAV only. Raw PCM has no header to mark.",
+            title: "Unknown-length WAV"
+        )
     }
 
     private var localDACRow: some View {

@@ -51,6 +51,10 @@ int quantap_sourcesink_test_play_from_zero_succeeded(void);
 double quantap_sourcesink_test_play_from_zero_position(void);
 typedef void (*QuantapSourceToSinkTestInterleave)(void* ctx, int point);
 void quantap_sourcesink_test_set_interleave(QuantapSourceToSinkTestInterleave fn, void* ctx);
+void quantap_sourcesink_test_power_notify_reset(void);
+void quantap_sourcesink_test_power_notify_force_fail(int fail);
+int quantap_sourcesink_test_power_notify_installed(void);
+int quantap_sourcesink_test_power_notify_attempts(void);
 
 #ifdef __cplusplus
 }

@@ -198,15 +198,48 @@ enum ITunesSearchParse {
         let qTitle = MusicInsightQuery.normalized(query.title)
         let qAlbum = MusicInsightQuery.normalized(query.album)
         guard !qArtist.isEmpty, !qTitle.isEmpty else { return nil }
-        var firstHit: ITunesSong?
+        var bestSong: ITunesSong?
+        var bestRank = 0
         for song in songs {
-            guard MusicInsightQuery.normalized(song.artist) == qArtist,
-                  MusicInsightQuery.normalized(song.title) == qTitle else { continue }
-            if firstHit == nil { firstHit = song }
-            if qAlbum.isEmpty { return firstHit }
-            if MusicInsightQuery.normalized(song.album) == qAlbum { return song }
+            guard MusicInsightQuery.normalized(song.title) == qTitle else { continue }
+            let rank = artistMatchRank(songArtist: song.artist, queryArtist: query.artist, qArtist: qArtist)
+            guard rank > 0 else { continue }
+            if !qAlbum.isEmpty, !albumMatches(songAlbum: song.album, qAlbum: qAlbum, qArtist: qArtist) {
+                continue
+            }
+            if rank > bestRank {
+                bestSong = song
+                bestRank = rank
+                if rank == 2 { return song }
+            }
         }
-        return qAlbum.isEmpty ? firstHit : nil
+        return bestSong
+    }
+
+    private static func artistTokens(_ raw: String) -> [String] {
+        let separated = raw
+            .replacingOccurrences(of: " and ", with: ",", options: .caseInsensitive)
+            .replacingOccurrences(of: "&", with: ",")
+        return separated
+            .split(separator: ",")
+            .map { MusicInsightQuery.normalized(String($0)) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func artistMatchRank(songArtist: String, queryArtist: String, qArtist: String) -> Int {
+        let sArtist = MusicInsightQuery.normalized(songArtist)
+        if sArtist == qArtist { return 2 }
+        if artistTokens(songArtist).contains(qArtist) || artistTokens(queryArtist).contains(sArtist) {
+            return 1
+        }
+        return 0
+    }
+
+    private static func albumMatches(songAlbum: String, qAlbum: String, qArtist: String) -> Bool {
+        let sAlbum = MusicInsightQuery.normalized(songAlbum)
+        if sAlbum == qAlbum { return true }
+        guard !qArtist.isEmpty else { return false }
+        return sAlbum == "\(qAlbum) \(qArtist)" || qAlbum == "\(sAlbum) \(qArtist)"
     }
 }
 

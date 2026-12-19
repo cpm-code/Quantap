@@ -96,7 +96,7 @@ struct DSPLoopHealth: Equatable, Sendable {
     }
 
     var statusText: String {
-        if !enabled && !running { return "DSP off" }
+        if !enabled, !running { return "DSP off" }
         if !running || blocks == 0 { return "DSP starting…" }
         return overloadLabel
     }

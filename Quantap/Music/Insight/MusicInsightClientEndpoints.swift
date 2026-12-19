@@ -93,6 +93,21 @@ extension MusicInsightClient {
         return (nil, [])
     }
 
+    static func itunesSong(
+        query: MusicInsightQuery.Request,
+        country: String,
+        primaryData: Data?,
+        fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> ITunesSong? {
+        guard let primaryData else { return nil }
+        if let hit = ITunesSearchParse.match(ITunesSearchParse.songs(from: primaryData), query: query) {
+            return hit
+        }
+        guard let albumURL = MusicInsightEndpoint.itunesAlbumSearch(query, country: country) else { return nil }
+        let albumHTTP = await fetch(URLRequest(url: albumURL))
+        return ITunesSearchParse.match(ITunesSearchParse.songs(from: albumHTTP.ok ?? Data()), query: query)
+    }
+
     static func cover(
         _ query: MusicInsightQuery.Request,
         country: String,
@@ -100,7 +115,7 @@ extension MusicInsightClient {
     ) async -> URL? {
         guard let url = MusicInsightEndpoint.itunesSearch(query, country: country) else { return nil }
         let body = await fetch(URLRequest(url: url))
-        let song = ITunesSearchParse.match(ITunesSearchParse.songs(from: body.ok ?? Data()), query: query)
+        let song = await itunesSong(query: query, country: country, primaryData: body.ok, fetch: fetch)
         return song.flatMap { MusicInsightArtwork.itunesDisplayURL($0.artwork) }
     }
 

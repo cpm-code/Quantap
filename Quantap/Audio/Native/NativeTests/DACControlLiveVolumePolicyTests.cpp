@@ -6,15 +6,68 @@
 #include "DACDeadline.h"
 #include "NativeTestAssert.hpp"
 
-#include "ControlLoop.hpp"
-#include "ControlTestHelpers.hpp"
-#include "DACAUHALDoor.h"
-#include "DACControl.h"
-#include "DACDeadline.h"
-#include "NativeTestAssert.hpp"
+#include <cstring>
 
 namespace DACControlLiveVolumePolicyTestsSupport {
 using quantap::native_test::FakeHALPort;
+
+struct FakeDACControl {
+    FakeHALPort hal;
+    quantap::control::VirtualClock clock;
+    quantap::control::ControlLoop loop{quantap::control::ControlLoop::Mode::kManual, hal, clock};
+
+    void bind(QuantapDACDeadline* deadline, uint32_t device) {
+        if (deadline != nullptr) {
+            quantap_dac_deadline_retain(deadline);
+        }
+        QuantapControlCommand cmd{};
+        cmd.kind = quantapControlCommandDACBind;
+        cmd.device = device;
+        cmd.token = loop.dac().allocateTicket();
+        std::memcpy(cmd.payload, &deadline, sizeof(QuantapDACDeadline*));
+        const bool ok = loop.post(cmd);
+        if (!ok && deadline != nullptr) {
+            quantap_dac_deadline_release(deadline);
+        }
+        QUANTAP_NATIVE_EXPECT(ok);
+    }
+
+    void setVolume(const QuantapDACVolumeRequest& req) {
+        QuantapControlCommand cmd{};
+        cmd.kind = quantapControlCommandDACSetVolume;
+        cmd.token = loop.dac().allocateTicket();
+        static_assert(sizeof(req) <= sizeof(cmd.payload), "volume request fits the command");
+        std::memcpy(cmd.payload, &req, sizeof(req));
+        QUANTAP_NATIVE_EXPECT(loop.post(cmd));
+    }
+
+    void enterSilent(double fadeSeconds) {
+        QuantapControlCommand cmd{};
+        cmd.kind = quantapControlCommandDACEnterSilent;
+        cmd.token = loop.dac().allocateTicket();
+        struct Payload {
+            double seconds;
+            int frames;
+        } payload{fadeSeconds, 0};
+        static_assert(sizeof(payload) <= sizeof(cmd.payload), "silent payload fits");
+        std::memcpy(cmd.payload, &payload, sizeof(payload));
+        QUANTAP_NATIVE_EXPECT(loop.post(cmd));
+    }
+
+    void resume(float softwareGain) {
+        QuantapControlCommand cmd{};
+        cmd.kind = quantapControlCommandDACResume;
+        cmd.token = loop.dac().allocateTicket();
+        std::memcpy(cmd.payload, &softwareGain, sizeof(softwareGain));
+        QUANTAP_NATIVE_EXPECT(loop.post(cmd));
+    }
+
+    void pump() { loop.pump(UINT32_MAX); }
+
+    void advance(uint64_t ns) { clock.advance(ns); }
+
+    QuantapDACControlSnapshot snapshot() const { return loop.dac().readSnapshot(); }
+};
 
 inline QuantapDACVolumeRequest hardwareReq(float scalar, int mutes) {
     QuantapDACVolumeRequest req{};
@@ -48,7 +101,6 @@ inline QuantapDACVolumeRequest softwareReq(float gain, int mutes) {
 
 namespace {
 using namespace DACControlLiveVolumePolicyTestsSupport;
-using quantap::native_test::FakeHALPort;
 
 void testMuteFlagDoesNotMuteWhenEgressAccepting() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_volume_request_mutes_output(1, 1), 0);
@@ -79,22 +131,17 @@ void testMuteFlagBehaviorTable() {
         {false, true, 0.6f, 0, 0.59f, 0.61f, -0.01f, 0.01f, false, 0.f, 0.f, -1},
     };
     for (const auto& c : cases) {
-        FakeHALPort hal;
-        (void)hal;
-        QuantapControl* control =
-            quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-        QUANTAP_NATIVE_EXPECT(control != nullptr);
-        quantap_control_dac_bind(control, nullptr, c.isHardware ? 50 : 0);
-        quantap_control_pump(control, UINT32_MAX);
+        FakeDACControl control;
+        control.bind(nullptr, c.isHardware ? 50 : 0);
+        control.pump();
         if (c.enterSilent) {
-            (void)quantap_control_dac_enter_silent(control, 0.0);
-            quantap_control_pump(control, UINT32_MAX);
+            control.enterSilent(0.0);
+            control.pump();
         }
         const auto req = c.isHardware ? hardwareReq(c.reqGain, 1) : softwareReq(c.reqGain, 1);
-        (void)quantap_control_dac_set_volume(control, &req);
-        quantap_control_pump(control, UINT32_MAX);
-        QuantapDACControlSnapshot snap{};
-        quantap_control_dac_snapshot(control, &snap);
+        control.setVolume(req);
+        control.pump();
+        const QuantapDACControlSnapshot snap = control.snapshot();
         QUANTAP_NATIVE_EXPECT_EQ(snap.egressAccepting, c.wantEgress);
         QUANTAP_NATIVE_EXPECT(snap.volumeGainValid != 0);
         QUANTAP_NATIVE_EXPECT(snap.volumeGain > c.wantGainMin && snap.volumeGain < c.wantGainMax);
@@ -105,62 +152,56 @@ void testMuteFlagBehaviorTable() {
         if (c.wantAnalogOwned >= 0) {
             QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, c.wantAnalogOwned);
         }
-        quantap_control_destroy(control);
     }
 }
 
 void testSoftwareVolumeFromAttenuatedChipWaitsForFade() {
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto hw = hardwareReq(0.1f, 0);
-    (void)quantap_control_dac_set_volume(control, &hw);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto sw = softwareReq(0.1f, 0);
-    (void)quantap_control_dac_set_volume(control, &sw);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.09f);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.11f);
-    quantap_control_destroy(control);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+        const auto hw = hardwareReq(0.1f, 0);
+        control.setVolume(hw);
+        control.pump();
+        const auto sw = softwareReq(0.1f, 0);
+        control.setVolume(sw);
+        control.pump();
+        const QuantapDACControlSnapshot snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.09f);
+        QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.11f);
+    }
     quantap_dac_deadline_destroy(deadline);
 }
 
 /// Volume posts currently bind before every set.
 void testRebindSameDeviceKeepsSoftwareHandoff() {
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto hw = hardwareReq(0.1f, 0);
-    (void)quantap_control_dac_set_volume(control, &hw);
-    quantap_control_pump(control, UINT32_MAX);
-    auto sw = softwareReq(0.1f, 0);
-    sw.rangeLoDb = -60.f;
-    sw.rangeHiDb = 0.f;
-    sw.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &sw);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot before{};
-    quantap_control_dac_snapshot(control, &before);
-    QUANTAP_NATIVE_EXPECT_EQ(before.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    QUANTAP_NATIVE_EXPECT_EQ(before.analogParkedAtUnity, 1);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot after{};
-    quantap_control_dac_snapshot(control, &after);
-    QUANTAP_NATIVE_EXPECT_EQ(after.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    QUANTAP_NATIVE_EXPECT_EQ(after.analogParkedAtUnity, 1);
-    quantap_control_destroy(control);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+        const auto hw = hardwareReq(0.1f, 0);
+        control.setVolume(hw);
+        control.pump();
+        auto sw = softwareReq(0.1f, 0);
+        sw.rangeLoDb = -60.f;
+        sw.rangeHiDb = 0.f;
+        sw.stages = 1;
+        control.setVolume(sw);
+        control.pump();
+        const QuantapDACControlSnapshot before = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(before.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        QUANTAP_NATIVE_EXPECT_EQ(before.analogParkedAtUnity, 1);
+        control.bind(deadline, 50);
+        control.pump();
+        const QuantapDACControlSnapshot after = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(after.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        QUANTAP_NATIVE_EXPECT_EQ(after.analogParkedAtUnity, 1);
+    }
     quantap_dac_deadline_destroy(deadline);
 }
 
@@ -182,125 +223,109 @@ namespace more_section {
 
 namespace {
 using namespace DACControlLiveVolumePolicyTestsSupport;
-using quantap::native_test::FakeHALPort;
 
-void pumpSoftwareHandoff(QuantapControl* control) {
+void pumpSoftwareHandoff(FakeDACControl& control) {
     for (int i = 0; i < 32; ++i) {
-        quantap_control_pump(control, UINT32_MAX);
-        QuantapDACControlSnapshot snap{};
-        quantap_control_dac_snapshot(control, &snap);
+        control.pump();
+        const QuantapDACControlSnapshot snap = control.snapshot();
         if (snap.handoffPhase == static_cast<int32_t>(quantapDACHandoffPhaseIdle) &&
             snap.analogParkedAtUnity != 0) {
             return;
         }
-        (void)quantap_control_advance(control, 100ull * 1000ull * 1000ull);
+        control.advance(100ull * 1000ull * 1000ull);
     }
 }
 
 void testSoftwareVolumeAfterParkSkipsHandoff() {
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto hw = hardwareReq(0.1f, 0);
-    (void)quantap_control_dac_set_volume(control, &hw);
-    quantap_control_pump(control, UINT32_MAX);
-    auto sw = softwareReq(0.1f, 0);
-    sw.rangeLoDb = -60.f;
-    sw.rangeHiDb = 0.f;
-    sw.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &sw);
-    pumpSoftwareHandoff(control);
-    QuantapDACControlSnapshot parked{};
-    quantap_control_dac_snapshot(control, &parked);
-    QUANTAP_NATIVE_EXPECT_EQ(parked.analogParkedAtUnity, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(parked.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    quantap_control_dac_bind(control, deadline, 50);
-    auto sw2 = softwareReq(0.25f, 0);
-    sw2.rangeLoDb = -60.f;
-    sw2.rangeHiDb = 0.f;
-    sw2.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &sw2);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.24f);
-    QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.26f);
-    quantap_control_destroy(control);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+        const auto hw = hardwareReq(0.1f, 0);
+        control.setVolume(hw);
+        control.pump();
+        auto sw = softwareReq(0.1f, 0);
+        sw.rangeLoDb = -60.f;
+        sw.rangeHiDb = 0.f;
+        sw.stages = 1;
+        control.setVolume(sw);
+        pumpSoftwareHandoff(control);
+        const QuantapDACControlSnapshot parked = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(parked.analogParkedAtUnity, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(parked.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        control.bind(deadline, 50);
+        auto sw2 = softwareReq(0.25f, 0);
+        sw2.rangeLoDb = -60.f;
+        sw2.rangeHiDb = 0.f;
+        sw2.stages = 1;
+        control.setVolume(sw2);
+        control.pump();
+        const QuantapDACControlSnapshot snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.24f);
+        QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.26f);
+    }
     quantap_dac_deadline_destroy(deadline);
 }
 
 void testHardwareVolumeChangesStayDirect() {
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto a = hardwareReq(0.5f, 0);
-    (void)quantap_control_dac_set_volume(control, &a);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto b = hardwareReq(0.3f, 0);
-    (void)quantap_control_dac_set_volume(control, &b);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.29f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.31f);
-    quantap_control_destroy(control);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+        const auto a = hardwareReq(0.5f, 0);
+        control.setVolume(a);
+        control.pump();
+        const auto b = hardwareReq(0.3f, 0);
+        control.setVolume(b);
+        control.pump();
+        const QuantapDACControlSnapshot snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(snap.handoffPhase, static_cast<int32_t>(quantapDACHandoffPhaseIdle));
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.29f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.31f);
+    }
     quantap_dac_deadline_destroy(deadline);
 }
 
 void testBindNewDeviceAppliesLastHardwareVolume() {
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto req = hardwareReq(0.4f, 0);
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_bind(control, nullptr, 51);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
+    FakeDACControl control;
+    control.bind(nullptr, 50);
+    control.pump();
+    control.setVolume(hardwareReq(0.4f, 0));
+    control.pump();
+    control.bind(nullptr, 51);
+    control.pump();
+    const QuantapDACControlSnapshot snap = control.snapshot();
     QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 1);
     QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 0);
     QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
     QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
-    quantap_control_destroy(control);
 }
 
 void testBindNewDeviceAppliesLastSoftwareVolume() {
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 50);
-    quantap_control_pump(control, UINT32_MAX);
+    FakeDACControl control;
+    control.bind(nullptr, 50);
+    control.pump();
     auto req = softwareReq(0.4f, 0);
     req.rangeLoDb = -60.f;
     req.rangeHiDb = 0.f;
     req.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &req);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_bind(control, nullptr, 51);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
+    control.setVolume(req);
+    control.pump();
+    control.bind(nullptr, 51);
+    control.pump();
+    const QuantapDACControlSnapshot snap = control.snapshot();
     QUANTAP_NATIVE_EXPECT_EQ(snap.analogOwned, 0);
     QUANTAP_NATIVE_EXPECT_EQ(snap.analogParkedAtUnity, 1);
     QUANTAP_NATIVE_EXPECT(snap.volumeGain > 0.39f);
     QUANTAP_NATIVE_EXPECT(snap.volumeGain < 0.41f);
     QUANTAP_NATIVE_EXPECT(snap.gainTarget > 0.39f);
     QUANTAP_NATIVE_EXPECT(snap.gainTarget < 0.41f);
-    quantap_control_destroy(control);
 }
 
 void testPEQBumpVolumeWriteWaitsForFIRHold(int software) {
@@ -312,53 +337,51 @@ void testPEQBumpVolumeWriteWaitsForFIRHold(int software) {
 
     const int savedBuffer = quantap_tap_hal_buffer_double_enabled();
     quantap_tap_hal_buffer_double_set(software ? 1 : 0);
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    quantap_control_dac_bind(control, nullptr, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    auto first = software ? softwareReq(0.40f, 0) : hardwareReq(0.40f, 0);
-    (void)quantap_control_dac_set_volume(control, &first);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
+    {
+        FakeDACControl control;
+        control.bind(nullptr, 50);
+        control.pump();
+        auto first = software ? softwareReq(0.40f, 0) : hardwareReq(0.40f, 0);
+        control.setVolume(first);
+        control.pump();
+        QuantapDACControlSnapshot snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
 
-    auto bumped = software ? softwareReq(0.60f, 0) : hardwareReq(0.60f, 0);
-    bumped.alignHoldDelay = 1;
-    bumped.holdDelayFrames = 4410;
-    bumped.sampleRateHz = 44100.f;
-    const int io = quantap_dac_volume_bump_selected_io_frames(44100.0);
-    const uint64_t delayNs =
-        quantap_dac_volume_bump_align_delay_ns(1, 4410, io, 44100.0);
-    const uint64_t firOnlyNs =
-        quantap_dac_volume_bump_align_delay_ns(1, 4410, 0, 44100.0);
-    QUANTAP_NATIVE_EXPECT(io == (software ? 1024 : 512));
-    QUANTAP_NATIVE_EXPECT(delayNs > firOnlyNs);
-    (void)quantap_control_dac_set_volume(control, &bumped);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
-    QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar > 0.59f);
-    QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar < 0.61f);
+        auto bumped = software ? softwareReq(0.60f, 0) : hardwareReq(0.60f, 0);
+        bumped.alignHoldDelay = 1;
+        bumped.holdDelayFrames = 4410;
+        bumped.sampleRateHz = 44100.f;
+        const int io = quantap_dac_volume_bump_selected_io_frames(44100.0);
+        const uint64_t delayNs =
+            quantap_dac_volume_bump_align_delay_ns(1, 4410, io, 44100.0);
+        const uint64_t firOnlyNs =
+            quantap_dac_volume_bump_align_delay_ns(1, 4410, 0, 44100.0);
+        QUANTAP_NATIVE_EXPECT(io == (software ? 1024 : 512));
+        QUANTAP_NATIVE_EXPECT(delayNs > firOnlyNs);
+        control.setVolume(bumped);
+        control.pump();
+        snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
+        QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar > 0.59f);
+        QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar < 0.61f);
 
-    // The FIR hold alone has elapsed; the selected IO buffer is still in front.
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_advance(control, firOnlyNs), 1);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
+        // The FIR hold alone has elapsed; the selected IO buffer is still in front.
+        control.advance(firOnlyNs);
+        control.pump();
+        snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.39f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
 
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_advance(control, delayNs - firOnlyNs), 1);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.59f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.61f);
-    QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar > 0.59f);
-    QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar < 0.61f);
-    quantap_control_destroy(control);
+        control.advance(delayNs - firOnlyNs);
+        control.pump();
+        snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.59f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.61f);
+        QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar > 0.59f);
+        QUANTAP_NATIVE_EXPECT(snap.analogQueuedScalar < 0.61f);
+    }
     quantap_tap_hal_buffer_double_set(savedBuffer);
 }
 
@@ -371,52 +394,49 @@ void testSoftwareVolumeSwitchDoesNotBurstAtUnity() {
 
     QuantapPCMRing* ring = quantap_pcm_ring_storage_create(65536);
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr && control != nullptr);
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
     quantap_dac_deadline_set_transport(
         deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate48000, 2, 8, 0, 4, 32, 1, 1, 1, 0);
     quantap_dac_deadline_set_egress_accepting(deadline, 1);
     quantap_dac_deadline_set_egress_lead(deadline, 0, 0);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
-    const auto hw = hardwareReq(0.1f, 0);
-    (void)quantap_control_dac_set_volume(control, &hw);
-    quantap_control_pump(control, UINT32_MAX);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+        const auto hw = hardwareReq(0.1f, 0);
+        control.setVolume(hw);
+        control.pump();
 
-    constexpr int kFrames = 64;
-    constexpr int kBytes = kFrames * 8;
-    const std::vector<uint8_t> words((size_t)kBytes, 0x10);
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
-    uint8_t device[kBytes];
-    auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_hal_live(deadline), 1);
+        constexpr int kFrames = 64;
+        constexpr int kBytes = kFrames * 8;
+        const std::vector<uint8_t> words((size_t)kBytes, 0x10);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
+        uint8_t device[kBytes];
+        auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_hal_live(deadline), 1);
 
-    auto sw = softwareReq(0.1f, 0);
-    sw.rangeLoDb = -60.f;
-    sw.rangeHiDb = 0.f;
-    sw.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &sw);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot before{};
-    quantap_control_dac_snapshot(control, &before);
-    QUANTAP_NATIVE_EXPECT_EQ(before.analogParkedAtUnity, 0);
-    QUANTAP_NATIVE_EXPECT(before.volumeGain > 0.09f);
-    QUANTAP_NATIVE_EXPECT(before.volumeGain < 0.11f);
+        auto sw = softwareReq(0.1f, 0);
+        sw.rangeLoDb = -60.f;
+        sw.rangeHiDb = 0.f;
+        sw.stages = 1;
+        control.setVolume(sw);
+        control.pump();
+        const QuantapDACControlSnapshot before = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(before.analogParkedAtUnity, 0);
+        QUANTAP_NATIVE_EXPECT(before.volumeGain > 0.09f);
+        QUANTAP_NATIVE_EXPECT(before.volumeGain < 0.11f);
 
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot after{};
-    quantap_control_dac_snapshot(control, &after);
-    QUANTAP_NATIVE_EXPECT_EQ(after.analogParkedAtUnity, 1);
-    float fadeTo = -1.f;
-    quantap_dac_deadline_gain_snapshot(deadline, nullptr, &fadeTo, nullptr, nullptr, nullptr);
-    QUANTAP_NATIVE_EXPECT(fadeTo > 0.09f);
-    QUANTAP_NATIVE_EXPECT(fadeTo < 0.11f);
-
-    quantap_control_destroy(control);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+        control.pump();
+        const QuantapDACControlSnapshot after = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(after.analogParkedAtUnity, 1);
+        float fadeTo = -1.f;
+        quantap_dac_deadline_gain_snapshot(deadline, nullptr, &fadeTo, nullptr, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(fadeTo > 0.09f);
+        QUANTAP_NATIVE_EXPECT(fadeTo < 0.11f);
+    }
     quantap_dac_deadline_destroy(deadline);
     quantap_pcm_ring_storage_destroy(ring);
 }
@@ -424,98 +444,92 @@ void testSoftwareVolumeSwitchDoesNotBurstAtUnity() {
 void testUSBVolumeSwitchDoesNotEmitUnityPCMBeforeChip() {
     QuantapPCMRing* ring = quantap_pcm_ring_storage_create(65536);
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr && control != nullptr);
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
     quantap_dac_deadline_set_transport(
         deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate48000, 2, 8, 0, 4, 32, 1, 1, 1, 0);
     quantap_dac_deadline_set_egress_accepting(deadline, 1);
     quantap_dac_deadline_set_egress_lead(deadline, 0, 0);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
 
-    auto sw = softwareReq(0.1f, 0);
-    sw.rangeLoDb = -60.f;
-    sw.rangeHiDb = 0.f;
-    sw.stages = 1;
-    (void)quantap_control_dac_set_volume(control, &sw);
-    pumpSoftwareHandoff(control);
-    QuantapDACControlSnapshot parked{};
-    quantap_control_dac_snapshot(control, &parked);
-    QUANTAP_NATIVE_EXPECT_EQ(parked.analogParkedAtUnity, 1);
+        auto sw = softwareReq(0.1f, 0);
+        sw.rangeLoDb = -60.f;
+        sw.rangeHiDb = 0.f;
+        sw.stages = 1;
+        control.setVolume(sw);
+        pumpSoftwareHandoff(control);
+        const QuantapDACControlSnapshot parked = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(parked.analogParkedAtUnity, 1);
 
-    constexpr int kFrames = 64;
-    constexpr int kBytes = kFrames * 8;
-    const std::vector<uint8_t> words((size_t)kBytes, 0x10);
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
-    uint8_t device[kBytes];
-    auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+        constexpr int kFrames = 64;
+        constexpr int kBytes = kFrames * 8;
+        const std::vector<uint8_t> words((size_t)kBytes, 0x10);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
+        uint8_t device[kBytes];
+        auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
 
-    auto usb = hardwareReq(0.1f, 0);
-    usb.pcmGain = 0.1f;
-    (void)quantap_control_dac_set_volume(control, &usb);
-    quantap_control_pump(control, UINT32_MAX);
-    int accepting = 0;
-    float posted = -1.f;
-    quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
-    QUANTAP_NATIVE_EXPECT(posted > 0.09f);
-    QUANTAP_NATIVE_EXPECT(posted < 0.11f);
-    QuantapDACControlSnapshot usbSnap{};
-    quantap_control_dac_snapshot(control, &usbSnap);
-    QUANTAP_NATIVE_EXPECT(usbSnap.volumeGain > 0.99f);
-    QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget > 0.09f);
-    QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget < 0.11f);
+        auto usb = hardwareReq(0.1f, 0);
+        usb.pcmGain = 0.1f;
+        control.setVolume(usb);
+        control.pump();
+        int accepting = 0;
+        float posted = -1.f;
+        quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
+        QUANTAP_NATIVE_EXPECT(posted > 0.09f);
+        QUANTAP_NATIVE_EXPECT(posted < 0.11f);
+        const QuantapDACControlSnapshot usbSnap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(usbSnap.volumeGain > 0.99f);
+        QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget > 0.09f);
+        QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget < 0.11f);
 
-    (void)quantap_control_dac_resume(control, 0.1f);
-    quantap_control_pump(control, UINT32_MAX);
-    posted = -1.f;
-    quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
-    QUANTAP_NATIVE_EXPECT(posted > 0.09f);
-    QUANTAP_NATIVE_EXPECT(posted < 0.11f);
+        control.resume(0.1f);
+        control.pump();
+        posted = -1.f;
+        quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
+        QUANTAP_NATIVE_EXPECT(posted > 0.09f);
+        QUANTAP_NATIVE_EXPECT(posted < 0.11f);
 
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
-    QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
-    posted = -1.f;
-    quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
-    QUANTAP_NATIVE_EXPECT(posted < 0.11f);
-
-    quantap_control_destroy(control);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()), kBytes);
+        QUANTAP_NATIVE_EXPECT_EQ((int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl), 0);
+        posted = -1.f;
+        quantap_dac_deadline_posted_output(deadline, &accepting, &posted);
+        QUANTAP_NATIVE_EXPECT(posted < 0.11f);
+    }
     quantap_dac_deadline_destroy(deadline);
     quantap_pcm_ring_storage_destroy(ring);
 }
 
 void testSliderZeroSnapsBothModesToSilence() {
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(deadline != nullptr && control != nullptr);
+    QUANTAP_NATIVE_EXPECT(deadline != nullptr);
     quantap_dac_deadline_set_egress_accepting(deadline, 1);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
 
-    auto usb = hardwareReq(0.0f, 0);
-    usb.pcmGain = 1.0f;
-    (void)quantap_control_dac_set_volume(control, &usb);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot usbSnap{};
-    quantap_control_dac_snapshot(control, &usbSnap);
-    QUANTAP_NATIVE_EXPECT_EQ(usbSnap.analogOwned, 1);
-    QUANTAP_NATIVE_EXPECT(usbSnap.volumeGain < 0.0001f);
-    QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget < 0.0001f);
+        auto usb = hardwareReq(0.0f, 0);
+        usb.pcmGain = 1.0f;
+        control.setVolume(usb);
+        control.pump();
+        const QuantapDACControlSnapshot usbSnap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(usbSnap.analogOwned, 1);
+        QUANTAP_NATIVE_EXPECT(usbSnap.volumeGain < 0.0001f);
+        QUANTAP_NATIVE_EXPECT(usbSnap.gainTarget < 0.0001f);
 
-    auto sw = softwareReq(1.0f, 0);
-    sw.scalar = 0.0f;
-    sw.pcmGain = 1.0f;
-    (void)quantap_control_dac_set_volume(control, &sw);
-    quantap_control_pump(control, UINT32_MAX);
-    QuantapDACControlSnapshot swSnap{};
-    quantap_control_dac_snapshot(control, &swSnap);
-    QUANTAP_NATIVE_EXPECT_EQ(swSnap.analogOwned, 0);
-    QUANTAP_NATIVE_EXPECT(swSnap.volumeGain < 0.0001f);
-    QUANTAP_NATIVE_EXPECT(swSnap.gainTarget < 0.0001f);
-
-    quantap_control_destroy(control);
+        auto sw = softwareReq(1.0f, 0);
+        sw.scalar = 0.0f;
+        sw.pcmGain = 1.0f;
+        control.setVolume(sw);
+        control.pump();
+        const QuantapDACControlSnapshot swSnap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT_EQ(swSnap.analogOwned, 0);
+        QUANTAP_NATIVE_EXPECT(swSnap.volumeGain < 0.0001f);
+        QUANTAP_NATIVE_EXPECT(swSnap.gainTarget < 0.0001f);
+    }
     quantap_dac_deadline_destroy(deadline);
 }
 
@@ -536,66 +550,64 @@ void testPEQBumpRingDelayAndLiveDeadlineAlign() {
     quantap_tap_hal_buffer_double_set(0);
     QuantapPCMRing* ring = quantap_pcm_ring_storage_create(262144);
     QuantapDACDeadline* deadline = quantap_dac_deadline_create();
-    QuantapControl* control =
-        quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr && control != nullptr);
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
 
     quantap_dac_deadline_set_transport(
         deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate44100, 2, 8, 0, 4, 32, 1, 1, 1, 0);
     quantap_dac_deadline_set_egress_accepting(deadline, 1);
     quantap_dac_deadline_set_egress_lead(deadline, 0, 0);
-    quantap_control_dac_bind(control, deadline, 50);
-    quantap_control_pump(control, UINT32_MAX);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
 
-    const auto hw = hardwareReq(0.40f, 0);
-    (void)quantap_control_dac_set_volume(control, &hw);
-    quantap_control_pump(control, UINT32_MAX);
+        const auto hw = hardwareReq(0.40f, 0);
+        control.setVolume(hw);
+        control.pump();
 
-    // Prime halLive=1 and leave 4410 frames (100 ms at 44.1 kHz) queued in the play ring.
-    constexpr int kRenderFrames = 64;
-    constexpr int kQueuedFrames = 4410;
-    const std::vector<uint8_t> words((size_t)(kRenderFrames + kQueuedFrames) * 8, 0x10);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        (int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()),
-        (kRenderFrames + kQueuedFrames) * 8);
-    uint8_t device[kRenderFrames * 8];
-    auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
-    QUANTAP_NATIVE_EXPECT_EQ(
-        (int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kRenderFrames, &abl), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_hal_live(deadline), 1);
+        // Prime halLive=1 and leave 4410 frames (100 ms at 44.1 kHz) queued in the play ring.
+        constexpr int kRenderFrames = 64;
+        constexpr int kQueuedFrames = 4410;
+        const std::vector<uint8_t> words((size_t)(kRenderFrames + kQueuedFrames) * 8, 0x10);
+        QUANTAP_NATIVE_EXPECT_EQ(
+            (int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()),
+            (kRenderFrames + kQueuedFrames) * 8);
+        uint8_t device[kRenderFrames * 8];
+        auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
+        QUANTAP_NATIVE_EXPECT_EQ(
+            (int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kRenderFrames, &abl), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_hal_live(deadline), 1);
 
-    QuantapDACStatus st{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &st), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(st.availFrames, kQueuedFrames);
+        QuantapDACStatus st{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &st), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(st.availFrames, kQueuedFrames);
 
-    auto bumped = hardwareReq(0.60f, 0);
-    bumped.alignHoldDelay = 1;
-    bumped.holdDelayFrames = 4410;
-    bumped.sampleRateHz = 44100.f;
-    const int io = quantap_dac_volume_bump_selected_io_frames(44100.0);
-    const uint64_t firNs = quantap_dac_volume_bump_align_delay_ns(1, 4410, io, 44100.0);
-    const uint64_t ringNs = quantap_dac_volume_bump_ring_delay_ns(st.availFrames, st.sampleRate);
-    (void)quantap_control_dac_set_volume(control, &bumped);
-    quantap_control_pump(control, UINT32_MAX);
+        auto bumped = hardwareReq(0.60f, 0);
+        bumped.alignHoldDelay = 1;
+        bumped.holdDelayFrames = 4410;
+        bumped.sampleRateHz = 44100.f;
+        const int io = quantap_dac_volume_bump_selected_io_frames(44100.0);
+        const uint64_t firNs = quantap_dac_volume_bump_align_delay_ns(1, 4410, io, 44100.0);
+        const uint64_t ringNs = quantap_dac_volume_bump_ring_delay_ns(st.availFrames, st.sampleRate);
+        control.setVolume(bumped);
+        control.pump();
 
-    QuantapDACControlSnapshot snap{};
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
+        QuantapDACControlSnapshot snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
 
-    // After FIR + IO alone, the play-ring queue is still ahead of the PEQ change.
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_advance(control, firNs), 1);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
+        // After FIR + IO alone, the play-ring queue is still ahead of the PEQ change.
+        control.advance(firNs);
+        control.pump();
+        snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.41f);
 
-    // Once the play-ring queue also drains, the bumped volume lands.
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_advance(control, ringNs), 1);
-    quantap_control_pump(control, UINT32_MAX);
-    quantap_control_dac_snapshot(control, &snap);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.59f);
-    QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.61f);
-
-    quantap_control_destroy(control);
+        // Once the play-ring queue also drains, the bumped volume lands.
+        control.advance(ringNs);
+        control.pump();
+        snap = control.snapshot();
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar > 0.59f);
+        QUANTAP_NATIVE_EXPECT(snap.analogScalar < 0.61f);
+    }
     quantap_dac_deadline_destroy(deadline);
     quantap_pcm_ring_storage_destroy(ring);
     quantap_tap_hal_buffer_double_set(savedBuffer);

@@ -160,6 +160,7 @@ _stages+=(
   "check-rt-contract python3 scripts/check-rt-contract.py"
   "check-integer-after-tap python3 scripts/check-integer-after-tap.py"
   "check-swift-style ./scripts/check-swift-style.sh"
+  "build-native-modules ./scripts/build-native-modules.sh"
 )
 
 XCTEST_ONLY=0
@@ -387,25 +388,29 @@ native_fail_fast_if_done() {
   fail_fast_exit
 }
 
-run_rtsan_stage() {
+require_homebrew_llvm() {
+  local stage="$1"
   local llvm_prefix=""
   llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
   if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
+    return 0
+  fi
+  STAGE_FAILED=1
+  STAGE_RESULTS+=("$stage: FAILED (Homebrew llvm not installed)")
+  echo "---- $stage: FAILED (Homebrew llvm not installed) ----" >&2
+  fail_fast_exit
+  return 1
+}
+
+run_rtsan_stage() {
+  if require_homebrew_llvm run-native-cpp-rtsan-tests; then
     run_stage run-native-cpp-rtsan-tests env QUANTAP_NATIVE_RTSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  else
-    STAGE_RESULTS+=("run-native-cpp-rtsan-tests: skipped (Homebrew llvm not installed)")
-    echo "---- run-native-cpp-rtsan-tests: skipped (Homebrew llvm not installed) ----"
   fi
 }
 
 run_fuzz_parsers_stage() {
-  local llvm_prefix=""
-  llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
-  if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
+  if require_homebrew_llvm fuzz-parsers-smoke; then
     run_stage fuzz-parsers-smoke ./scripts/fuzz-parsers.sh "${QUANTAP_FUZZ_SECONDS:-5}"
-  else
-    STAGE_RESULTS+=("fuzz-parsers-smoke: skipped (Homebrew llvm not installed)")
-    echo "---- fuzz-parsers-smoke: skipped (Homebrew llvm not installed) ----"
   fi
 }
 

@@ -162,6 +162,32 @@ extension StreamSession {
         HALIOPeriod.setAudioWorkgroup(on)
     }
 
+    func setRemoveFade(_ on: Bool) {
+        guard removeFade != on else { return }
+        removeFade = on
+        if !isPreview {
+            AppSettingsStore.defaults.set(on, forKey: StreamSession.removeFadeKey)
+        }
+        quantap_pcm_splice_fade_remove_set(on ? 1 : 0)
+    }
+
+    var lossyIntroWitnessActive: Bool {
+        quantap_grid_hunt_lossy_intro_active() != 0
+    }
+
+    func pushAllowLossyIntro() {
+        quantap_grid_hunt_allow_lossy_intro_set(allowLossyIntro ? 1 : 0)
+    }
+
+    func setAllowLossyIntro(_ on: Bool) {
+        guard allowLossyIntro != on else { return }
+        allowLossyIntro = on
+        if !isPreview {
+            AppSettingsStore.defaults.set(on, forKey: StreamSession.allowLossyIntroKey)
+        }
+        pushAllowLossyIntro()
+    }
+
     func setUseTrackSampleRateHistory(_ on: Bool) {
         guard gridHunt.useTrackSampleRateHistory != on else { return }
         gridHunt.useTrackSampleRateHistory = on
@@ -223,6 +249,10 @@ extension StreamSession {
         HALIOPeriod.setDoublePeriod(true)
         useAudioWorkgroup = true
         HALIOPeriod.setAudioWorkgroup(true)
+        removeFade = true
+        quantap_pcm_splice_fade_remove_set(1)
+        allowLossyIntro = false
+        pushAllowLossyIntro()
         applyDigTraceBudget()
         diagnostics.logAmount = .general
         QuantapLogAmount.apply(diagnostics.logAmount)

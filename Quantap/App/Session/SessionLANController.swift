@@ -14,11 +14,22 @@ final class SessionLANController {
 
     var renderers: [DLNARenderer] = []
     var selectedRenderer: DLNARenderer? {
-        didSet { noteHTTPIdleRearmOutput() }
+        didSet {
+            noteHTTPIdleRearmOutput()
+            if oldValue?.id != selectedRenderer?.id
+                || oldValue?.renderingControlURL != selectedRenderer?.renderingControlURL {
+                session?.volume.syncRemoteRendererVolumeFromSelection()
+            }
+        }
     }
 
     var outputMode: OutputMode = .localDAC {
-        didSet { noteHTTPIdleRearmOutput() }
+        didSet {
+            noteHTTPIdleRearmOutput()
+            if oldValue != outputMode {
+                session?.volume.syncRemoteRendererVolumeFromSelection()
+            }
+        }
     }
 
     var lanMonitorEnabled = true {

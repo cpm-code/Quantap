@@ -24,9 +24,9 @@ extension CaptureChromeTests {
 
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "") == rule)
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "   ") == rule)
-        let withQuality = CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "Bit-direct on-grid. Pack raw i24.")
+        let withQuality = CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "Bit-perfect on-grid. Pack raw i24.")
         #expect(withQuality.hasPrefix(rule), "\(withQuality)")
-        #expect(withQuality.contains("Bit-direct on-grid"), "\(withQuality)")
+        #expect(withQuality.contains("Bit-perfect on-grid"), "\(withQuality)")
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "  detail  ") == "\(rule) detail")
 
         let spectrum = CaptureChrome.GridVoteHop.spectrumSourceHopHelp

@@ -7,6 +7,7 @@
 #include "GridHuntTestHelpers.hpp"
 #include "PCMRingDoor.h"
 #include "PolicyTablesSourceToSink.h"
+#include "SourceToSinkClockTest.h"
 #include "SourceToSinkInternal.hpp"
 
 namespace sub_0 {
@@ -336,6 +337,24 @@ void testPowerNotifyKeepRequiresBothHalves() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_sleep_wake_clears_stop(1), 1);
 }
 
+void testPowerNotifyRetriesAfterRegisterFail() {
+    quantap_sourcesink_test_power_notify_reset();
+    quantap_sourcesink_test_power_notify_force_fail(1);
+    quantap_sourcesink_install_system_power_notify();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_installed(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_attempts(), 1);
+    quantap_sourcesink_install_system_power_notify();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_installed(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_attempts(), 2);
+    quantap_sourcesink_test_power_notify_force_fail(0);
+    quantap_sourcesink_install_system_power_notify();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_installed(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_attempts(), 3);
+    quantap_sourcesink_install_system_power_notify();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_power_notify_attempts(), 3);
+    quantap_sourcesink_test_power_notify_reset();
+}
+
 void testWakeClearsSleepStopOnlyAfterTheStopRuns() {
     QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
     quantap::sourcesink::Slot slot{};
@@ -392,6 +411,7 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkSleepWakePolicyTests) {
     testWakeStaysClosedUntilStartClearsTheStop();
     testFailedPostRollsTheJobBack();
     testPowerNotifyKeepRequiresBothHalves();
+    testPowerNotifyRetriesAfterRegisterFail();
     testWakeClearsSleepStopOnlyAfterTheStopRuns();
     testSleepStopRetriesWhenTheFirstPostMisses();
 }

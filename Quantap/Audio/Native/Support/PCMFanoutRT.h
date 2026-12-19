@@ -65,4 +65,8 @@ void quantap_fanout_begin_wipe_barrier(QuantapFanout* fan);
 void quantap_fanout_end_wipe_barrier(QuantapFanout* fan);
 void quantap_fanout_destroy(QuantapFanout* _Nullable fan);
 
+/// 1 removes the ~1.5 ms splice declick and decay. 0 keeps the current fade.
+void quantap_pcm_splice_fade_remove_set(int remove);
+int quantap_pcm_splice_fade_remove_get(void);
+
 QUANTAP_C_BRIDGE_END

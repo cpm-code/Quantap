@@ -220,6 +220,10 @@ extension SessionOutputController {
             try await armLocalTestRenderer(play: play)
         }
 
+        if session.usesRemoteHTTP {
+            session.lan.streamURL = session.http.lanStreamURL
+        }
+
         if session.usesRemoteHTTP, !httpSinkIdle, play {
             let task = Task { @MainActor [weak self] in
                 guard let self, let session, !Task.isCancelled else { return }
@@ -262,6 +266,7 @@ extension SessionOutputController {
         // Never SetURI+Play Mix*L chrome while the rate is unproven.
         if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
             QuantapLog.mixClock(.general, "local renderer SetURI hunt hold — no SetURI+Play", component: .http)
+            session.output.rendererConnected = session.output.sourceToSinkExclusive
             if !play {
                 session.lan.dlnaStatus = .selected
                 session.output.monitorLive = session.output.sourceToSinkExclusive
@@ -300,11 +305,22 @@ extension SessionOutputController {
         let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
         session.log(.stream, "Local renderer \(mode) \(session.devices.monitorOutputName) GET \(url.absoluteString)")
         guard session.output.sourceToSinkLive else {
-            session.lan.dlnaStatus = .failed("Local renderer could not take exclusive control of the output")
+            if LocalRendererPlay.publishesStopped(halLive: false) {
+                do {
+                    try await AVTransport.stop(controlURL: control)
+                } catch {
+                    session.log(.error, "AVTransport Stop after a HAL miss failed: \(error.localizedDescription)")
+                }
+            }
+            session.lan.dlnaStatus = .stopped
             session.output.monitorLive = false
             session.log(.error, "Renderer Play did not start HAL on \(session.devices.monitorOutputName)")
             return
         }
+        let loop = session.output.sourceToSinkControlLoop()
+        _ = SourceToSinkControlDoor.bind(loop)
+        _ = SourceToSinkControlDoor.resume(loop, Float(session.volume.localDACGain))
+        session.volume.applyOutputVolume()
         session.lan.dlnaStatus = .playing
         session.output.monitorLive = true
     }
@@ -331,6 +347,12 @@ extension SessionOutputController {
             return
         }
         guard let selected = session.lan.selectedRenderer else { return }
+        if selected.isRemoteRenderer {
+            if session.usesRemoteHTTP, !httpSinkIdle {
+                await playRemoteHTTP()
+            }
+            return
+        }
         if selected.isLocalRenderer {
             prepareLocalDACSink(format: session.format)
             if session.devices.selectedMonitorID == 0 {

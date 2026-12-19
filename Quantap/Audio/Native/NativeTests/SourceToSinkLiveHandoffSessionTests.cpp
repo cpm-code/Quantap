@@ -2,6 +2,14 @@
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "GridHuntInternal.hpp"
 #include "GridHuntListen.h"
+#include "HTTPIdleRearm.h"
+#include "HTTPWireDoor.h"
+#include "OutputPolicyDoor.h"
+#include "TrackRateNotify.h"
+
+extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
+    const QuantapSessionExecutionPlayBindings* path);
+extern "C" void quantap_source_to_sink_disarm_http_feed(void);
 
 namespace {
 
@@ -436,6 +444,193 @@ void testPauseHoldReopensViaHuntDrainAndHandoffStepWithoutMeterPoll() {
     disableHarness();
 }
 
+void testSameRateDepthPromoteRebuildsEgressFrom16To24() {
+    enableHarness();
+    Slot slot{};
+    initLockedSlot(slot, 1);
+    slot.facts.confirmBits = 16;
+    slot.facts.sourceBits = 16;
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+    slot.job = Job::kArmed;
+    slot.playing = 1;
+    slot.facts.gridPhase = quantapTrackRatePhasePlaying;
+    slot.facts.confirmBits = 16;
+    halPrepare(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.preparedMusicBits.load(std::memory_order_acquire), 16);
+
+    slot.facts.confirmBits = 24;
+    halPromoteSameRateDepthIfNeeded(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.preparedMusicBits.load(std::memory_order_acquire), 24);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.facts.sourceBits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.sourceDepthHeld24, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+
+    shutdownSlot(slot);
+    disableHarness();
+}
+
+void testArmHTTPFeedWipesRingAndUpdatesNoteOnStrideChange() {
+    enableHarness();
+    LiveSessionSlot liveSlot;
+    if (!liveSlot.claimLive()) {
+        disableHarness();
+        return;
+    }
+    Slot& slot = *liveSlot.slot;
+    initLockedSlot(slot, 0, kLock44);
+    slot.facts.confirmBits = 24;
+    slot.hal.dspRingBpf = 8;
+
+    QuantapPCMRing* packRing = quantap_pcm_ring_storage_create(4096);
+    QuantapPCMRing* httpRing = quantap_pcm_ring_storage_create(4096);
+    QuantapFanout* fan = quantap_fanout_create(packRing, httpRing);
+    QUANTAP_NATIVE_EXPECT(packRing != nullptr && httpRing != nullptr && fan != nullptr);
+
+    fillMarker(httpRing, kOldMark, 64);
+    QUANTAP_NATIVE_EXPECT_EQ(ringAvail(httpRing), 64u);
+    quantap_http_packed_pipe_note(kLock44, 16, 2, 4);
+
+    QuantapSessionExecutionPlayBindings bindings = productionBindings(slot, fan);
+    bindings.packRing = packRing;
+    bindings.httpRing = httpRing;
+    quantap_source_to_sink_arm_http_feed_from_path(&bindings);
+
+    double rate = 0;
+    int bits = 0, ch = 0, bpf = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_packed_pipe_load(&rate, &bits, &ch, &bpf), 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(rate, kLock44);
+    QUANTAP_NATIVE_EXPECT_EQ(bits, 24);
+    QUANTAP_NATIVE_EXPECT_EQ(ch, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(bpf, 8);
+    QUANTAP_NATIVE_EXPECT_EQ(ringAvail(httpRing), 0u);
+
+    quantap_source_to_sink_disarm_http_feed();
+    quantap_http_packed_pipe_note(0.0, 0, 0, 0);
+    quantap_fanout_destroy(fan);
+    quantap_pcm_ring_storage_destroy(httpRing);
+    quantap_pcm_ring_storage_destroy(packRing);
+    shutdownSlot(slot);
+    liveSlot.release();
+    disableHarness();
+}
+
+void testRemoteRendererListenWithoutDACOpensEgress() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
+    Slot slot{};
+    initLockedSlot(slot, 0, kLock44);
+    publishCadence(slot, kLock44);
+    slot.playing = 1;
+    slot.hal.deadline = nullptr;
+    slot.hal.unit = nullptr;
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    storeAudioLockedHz(slot.facts.lockedHz);
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+    halListen(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+    storeAudioHuntUnproven(0);
+    storeAudioLockedHz(0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(slot);
+    disableHarness();
+}
+
+void testRemoteRendererListenWithoutDACHoldsLostCadence() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
+    Slot slot{};
+    initLockedSlot(slot, 0, kLock44);
+    publishCadence(slot, 0, 1);
+    slot.playing = 1;
+    slot.hal.deadline = nullptr;
+    slot.hal.unit = nullptr;
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    storeAudioLockedHz(slot.facts.lockedHz);
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+    halListen(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+    storeAudioHuntUnproven(0);
+    storeAudioLockedHz(0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(slot);
+    disableHarness();
+}
+
+void testRemoteRendererWithoutMonitorTearsDownExistingLocalDAC() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
+    Slot slot{};
+    initLockedSlot(slot, 0, kLock44);
+    publishCadence(slot, kLock44);
+    slot.playing = 1;
+    slot.hal.deadline = quantap_dac_deadline_create();
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    storeAudioLockedHz(slot.facts.lockedHz);
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    QUANTAP_NATIVE_EXPECT(slot.hal.deadline != nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+    halListen(&slot);
+    QUANTAP_NATIVE_EXPECT(slot.hal.deadline == nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+    storeAudioHuntUnproven(0);
+    storeAudioLockedHz(0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(slot);
+    disableHarness();
+}
+
+void testRemoteRendererPauseHoldReopensWithoutDAC() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
+    Slot slot{};
+    initLockedSlot(slot, 0, kLock44);
+    slot.job = Job::kArmed;
+    slot.playing = 1;
+    slot.hal.deadline = nullptr;
+    slot.hal.unit = nullptr;
+    slot.hal.unitRunning = 0;
+    slot.liveRateHandoff = 0;
+    slot.listenEgressPolls = 0;
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    slot.hal.hunt = hunt;
+    storeAudioLockedHz(slot.facts.lockedHz);
+    storeAudioHuntUnproven(1);
+    storeAudioHuntEgressOpened(0);
+    QuantapGridHuntDecision resumed{};
+    resumed.action = quantapGridHuntActionWait;
+    resumed.mayPlay = 1;
+    resumed.candidateHz = kLock44;
+    hunt->last.write(resumed);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(halPauseHoldReopen(&slot), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 0);
+    storeAudioHuntUnproven(0);
+    storeAudioLockedHz(0);
+    slot.hal.hunt = nullptr;
+    quantap_grid_hunt_destroy(hunt);
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(slot);
+    disableHarness();
+}
+
 } // namespace
 
 int runSourceToSinkLiveHandoffSessionTestsMore() {
@@ -448,6 +643,12 @@ int runSourceToSinkLiveHandoffSessionTestsMore() {
     testPauseGateClosedDuringHandoffReopensAndGoesLive();
     testPauseGateClosedDuringListenWaitReopens();
     testPauseHoldReopensViaHuntDrainAndHandoffStepWithoutMeterPoll();
+    testSameRateDepthPromoteRebuildsEgressFrom16To24();
+    testArmHTTPFeedWipesRingAndUpdatesNoteOnStrideChange();
+    testRemoteRendererListenWithoutDACOpensEgress();
+    testRemoteRendererListenWithoutDACHoldsLostCadence();
+    testRemoteRendererWithoutMonitorTearsDownExistingLocalDAC();
+    testRemoteRendererPauseHoldReopensWithoutDAC();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkLiveHandoffSessionTestsMore

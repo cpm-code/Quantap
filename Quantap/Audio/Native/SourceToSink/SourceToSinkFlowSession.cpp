@@ -1,4 +1,5 @@
 #include "SourceToSinkInternal.hpp"
+#include "HTTPIdleRearm.h"
 #include "SourceToSinkSettingsLog.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "DACControl.h"
@@ -21,6 +22,7 @@
 #include <time.h>
 #include "AudioHALProperty.hpp"
 #include "ControlLoop.hpp"
+#include "PolicyTablesSourceToSink.h"
 #include "DACControl.hpp"
 #include "MixClockControl.h"
 #include "SourceToSinkClockTest.h"
@@ -111,8 +113,11 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
     const int bitsChanged = slot->settings.endpointBits != payload.endpointBits;
     // Output device changed mid-play: stop and resume once new path is healthy.
     const bool steady = slot->job == Job::kMonitor || slot->job == Job::kArmed;
+    const int remoteMixDump = quantap_http_idle_rearm_remote_renderer_now() != 0 &&
+                              slot->hal.mixDevice != 0 && payload.outputDevice == slot->hal.mixDevice;
     if (slot->playing != 0 && steady && slot->pendingMonitor == 0 && payload.outputDevice != 0 &&
-        payload.outputDevice != slot->settings.outputDevice && slot->hal.unitDevice != payload.outputDevice) {
+        payload.outputDevice != slot->settings.outputDevice && slot->hal.unitDevice != payload.outputDevice &&
+        remoteMixDump == 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                                 "play device-change from=%u to=%u stop=resume-when-ready",
                                 (unsigned)slot->hal.unitDevice,
@@ -178,6 +183,7 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
     if (payload.op != quantapControlSessionStart || slot->pendingKick == 0) {
         return;
     }
+    quantap_sourcesink_install_system_power_notify();
     if (slot->job == Job::kStart || slot->job == Job::kStop) {
         return;
     }

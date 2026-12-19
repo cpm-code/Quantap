@@ -49,12 +49,81 @@ void testDeviceParseRendererUnescapesEntities() {
     char name[128] = {};
     char control[128] = {};
     char cm[128] = {};
+    char rc[128] = {};
     char udn[128] = {};
     const int ok = quantap_upnp_device_parse_renderer(
-        xml, static_cast<int>(std::strlen(xml)), nullptr, name, control, cm, udn, 128);
+        xml, static_cast<int>(std::strlen(xml)), nullptr, name, control, cm, rc, udn, 128);
     QUANTAP_NATIVE_EXPECT_EQ(ok, 1);
     QUANTAP_NATIVE_EXPECT(std::strcmp(name, "Living & Room") == 0);
     QUANTAP_NATIVE_EXPECT(std::strcmp(control, "/ctrl?a=1&b=2") == 0);
+    QUANTAP_NATIVE_EXPECT(rc[0] == '\0');
+}
+
+void testDeviceParseRendererReadsRenderingControl() {
+    const char* xml =
+        "<root><device>"
+        "<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>"
+        "<friendlyName>Box</friendlyName>"
+        "<UDN>uuid:rc-box</UDN>"
+        "<serviceList>"
+        "<service>"
+        "<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>"
+        "<controlURL>/AVTransport/ctrl</controlURL>"
+        "</service>"
+        "<service>"
+        "<serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>"
+        "<controlURL>/RenderingControl/ctrl?x=1&amp;y=2</controlURL>"
+        "</service>"
+        "</serviceList>"
+        "</device></root>";
+    char name[128] = {};
+    char control[128] = {};
+    char cm[128] = {};
+    char rc[128] = {};
+    char udn[128] = {};
+    const int ok = quantap_upnp_device_parse_renderer(
+        xml, static_cast<int>(std::strlen(xml)), nullptr, name, control, cm, rc, udn, 128);
+    QUANTAP_NATIVE_EXPECT_EQ(ok, 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(control, "/AVTransport/ctrl") == 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(rc, "/RenderingControl/ctrl?x=1&y=2") == 0);
+
+    const char* location = "http://192.168.1.9:9000/desc.xml";
+    char resolved[128] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_upnp_device_renderer(
+            xml, static_cast<int>(std::strlen(xml)), location, nullptr, name, control, cm, resolved, udn, 128),
+        1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(resolved, "http://192.168.1.9:9000/RenderingControl/ctrl?x=1&y=2") == 0);
+
+    const char* foreign =
+        "<root><device>"
+        "<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>"
+        "<friendlyName>Box</friendlyName>"
+        "<serviceList>"
+        "<service>"
+        "<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>"
+        "<controlURL>/AVTransport/ctrl</controlURL>"
+        "</service>"
+        "<service>"
+        "<serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>"
+        "<controlURL>http://10.0.0.9/RenderingControl/ctrl</controlURL>"
+        "</service>"
+        "</serviceList>"
+        "</device></root>";
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_upnp_device_renderer(
+            foreign,
+            static_cast<int>(std::strlen(foreign)),
+            location,
+            nullptr,
+            name,
+            control,
+            cm,
+            resolved,
+            udn,
+            128),
+        1);
+    QUANTAP_NATIVE_EXPECT(resolved[0] == '\0');
 }
 
 void testSSDPBrowserStopPreservesReuse() {
@@ -117,6 +186,7 @@ int runUPnPDoorXMLPolicyTests() {
     testNumericReferencesDecodeToUTF8();
     testMalformedNumericReferencesStayLiteral();
     testDeviceParseRendererUnescapesEntities();
+    testDeviceParseRendererReadsRenderingControl();
     testSSDPBrowserStopPreservesReuse();
     testXMLEscapeElementAndTagPrefixBoundaries();
     return quantap::native_test::failureCount() - start;

@@ -189,11 +189,6 @@ int graphicTapsForRate(double sampleRate) {
     return taps;
 }
 
-void unitImpulse(double* ir, int taps) {
-    std::fill(ir, ir + taps, 0.0);
-    ir[0] = 1.0;
-}
-
 extern "C" double quantap_tone_from_db(double db) { return fromDb(db); }
 
 extern "C" int quantap_tone_sos_make(
@@ -304,9 +299,9 @@ extern "C" int quantap_tone_graphic_tap_count(void) { return kGraphicTaps; }
 extern "C" int quantap_tone_graphic_max_tap_count(void) { return kGraphicMaxTaps; }
 extern "C" int quantap_tone_graphic_tap_count_for_rate(double sampleRate) { return graphicTapsForRate(sampleRate); }
 
-extern "C" void quantap_tone_graphic_make(
+extern "C" int quantap_tone_graphic_make(
     const double* hz, const double* db, int nodes, double sampleRate, double* ir) {
-    if (ir == nullptr) return;
+    if (ir == nullptr) return 0;
     const int n = graphicTapsForRate(sampleRate);
     const int m = n * 4;
     const int half = m / 2;
@@ -326,8 +321,8 @@ extern "C" void quantap_tone_graphic_make(
     while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
     FFTSetupD setup = vDSP_create_fftsetupD(log2m, kFFTRadix2);
     if (setup == nullptr) {
-        unitImpulse(ir, n);
-        return;
+        std::fill(ir, ir + n, 0.0);
+        return 0;
     }
     DSPDoubleSplitComplex split{re.data(), im.data()};
     vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
@@ -350,10 +345,11 @@ extern "C" void quantap_tone_graphic_make(
     vDSP_vsmulD(re.data(), 1, &scale, ir, 1, static_cast<vDSP_Length>(n));
     for (int i = 0; i < n; ++i) {
         if (!std::isfinite(ir[i])) {
-            unitImpulse(ir, n);
-            return;
+            std::fill(ir, ir + n, 0.0);
+            return 0;
         }
     }
+    return 1;
 }
 
 namespace {

@@ -104,10 +104,10 @@ void quantap_capture_quality_tail_help(
             return;
         }
         if (floatPCMUnitDyadic != 0) {
-            paintCopy(buf, std::size_t(cap), "Float PCM Hi-Res · bit-direct on sliding grid.");
+            paintCopy(buf, std::size_t(cap), "Float PCM Hi-Res · bit-perfect on sliding grid.");
             return;
         }
-        paintCopy(buf, std::size_t(cap), "Bit-direct on-grid. Pack raw i24.");
+        paintCopy(buf, std::size_t(cap), "Bit-perfect on-grid. Pack raw i24.");
         return;
     }
     paintCopy(buf, std::size_t(cap), "Proving sliding grid for bit-perfect.");

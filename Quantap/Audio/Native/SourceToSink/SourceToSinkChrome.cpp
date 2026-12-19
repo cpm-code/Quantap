@@ -5,6 +5,8 @@
 #include "DSPBlock.h"
 #include "DSPBlockX.h"
 #include "GridHuntListen.h"
+#include "AudioDeadlinePolicy.h"
+#include "PCMFanoutRT.h"
 #include "PCMRingDoor.h"
 #include "QuantapRTLog.h"
 #include "SessionOrchestrationState.h"
@@ -293,9 +295,6 @@ std::atomic<LockFreePCMRingBuffer*> gSource{nullptr};
 std::atomic<LockFreePCMRingBuffer*> gRendererRing{nullptr};
 std::atomic<int> gArmedLog{0};
 quantap::support::UnfairLock gNotedMu;
-double gNotedRate = 0;
-int gNotedBits = 0;
-int gNotedChannels = 0;
 int gNotedBpf = 0;
 
 LockFreePCMRingBuffer* asRing(void* p) {
@@ -330,29 +329,25 @@ int egressFormat(const quantap::sourcesink::Slot* slot, double* rate, int* bits,
     return 1;
 }
 
-int noteIfChanged(double rate, int bits, int channels, int bpf) {
+int noteIfChanged(double rate, int bits, int channels, int bpf, int* bpfChanged) {
     double loadedRate = 0;
     int loadedBits = 0;
     int loadedCh = 0;
     int loadedBpf = 0;
     const int have = quantap_http_packed_pipe_load(&loadedRate, &loadedBits, &loadedCh, &loadedBpf);
+    int prevBpf = 0;
     {
         quantap::support::UnfairLockGuard lock(gNotedMu);
+        prevBpf = have != 0 ? loadedBpf : gNotedBpf;
         if (have != 0 && quantap_hal_rate_matches(loadedRate, rate) != 0 && loadedBits == bits &&
             loadedCh == channels && loadedBpf == bpf) {
+            gNotedBpf = bpf;
+            if (bpfChanged != nullptr) *bpfChanged = 0;
             return 0;
         }
-        if (quantap_hal_rate_matches(gNotedRate, rate) != 0 && gNotedBits == bits &&
-            gNotedChannels == channels && gNotedBpf == bpf) {
-            return 0;
-        }
-        gNotedRate = rate;
-        gNotedBits = bits;
-        gNotedChannels = channels;
         gNotedBpf = bpf;
     }
-    // Source→Sink may pack 24-bit in a 4-byte container (8 bpf), so advertise the real ring stride instead of the content-derived one.
-    quantap_http_packed_pipe_note(rate, bits, channels, bpf);
+    if (bpfChanged != nullptr) *bpfChanged = (prevBpf != 0 && prevBpf != bpf) ? 1 : 0;
     return 1;
 }
 
@@ -422,7 +417,25 @@ void armHTTPFeedFromPath(const QuantapSessionExecutionPlayBindings* path) {
     if (egressFormat(slot, &rate, &bits, &channels, &bpf) == 0) {
         return;
     }
-    const int noted = noteIfChanged(rate, bits, channels, bpf);
+    int bpfChanged = 0;
+    const int noted = noteIfChanged(rate, bits, channels, bpf, &bpfChanged);
+    if (noted != 0) {
+        if (bpfChanged != 0 && path->httpRing != nullptr) {
+            quantap_pcm_ring_storage_wipe(path->httpRing);
+        }
+        if (path->fanout != nullptr) {
+            quantap_fanout_set_format(
+                path->fanout,
+                bpf,
+                channels,
+                bits,
+                0,
+                quantap_fanout_max_chunk_frames(),
+                quantap_fanout_empty_poll_seconds(rate));
+        }
+        // Source→Sink may pack 24-bit in a 4-byte container (8 bpf); publish after wiping/reformatting so HTTP pump never reads stale bytes at the new stride.
+        quantap_http_packed_pipe_note(rate, bits, channels, bpf);
+    }
     if (noted != 0 || gArmedLog.load(std::memory_order_relaxed) == 0) {
         gArmedLog.store(1, std::memory_order_relaxed);
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHTTP,
@@ -449,9 +462,6 @@ extern "C" void quantap_source_to_sink_disarm_http_feed(void) {
     gSource.store(nullptr, std::memory_order_release);
     gArmedLog.store(0, std::memory_order_relaxed);
     quantap::support::UnfairLockGuard lock(gNotedMu);
-    gNotedRate = 0;
-    gNotedBits = 0;
-    gNotedChannels = 0;
     gNotedBpf = 0;
 }
 

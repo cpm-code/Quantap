@@ -332,7 +332,7 @@ extension CaptureChromeTests {
         snap.gridPhase = .playing
         snap.reclockPhase = .ready
         snap.tapAllowed = true
-        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.qualityLabel == "bit-perfect")
         #expect(snap.audioFormat?.bitDepth == 24)
         #expect(snap.nativeBits == 24)
         #expect(snap.identifiedWidth == .int24)
@@ -340,7 +340,7 @@ extension CaptureChromeTests {
         #expect(snap.status == "Ingest on")
         #expect(snap.statusTone(pipeBitPerfect: true) == .green)
         #expect(snap.match == .match)
-        #expect(snap.qualityHelp(handoff24: false) == "Bit-direct on-grid. Pack raw i24.")
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect on-grid. Pack raw i24.")
         #expect(snap.showsBitPerfect)
     }
 }

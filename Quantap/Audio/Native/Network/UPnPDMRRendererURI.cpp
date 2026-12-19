@@ -5,8 +5,6 @@
 #include "FixedText.hpp"
 #include "SerialQueueDispatch.hpp"
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
 #include "AudioDeadlineShared.h"
 #include "HTTPStreamMath.h"
 #include "HTTPStreamPaintDoor.h"
@@ -20,102 +18,6 @@ static int hexValue(char c) {
     if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
     return -1;
 }
-
-static std::string percentDecode(const std::string& raw) {
-    std::string out;
-    out.reserve(raw.size());
-    for (size_t i = 0; i < raw.size(); ++i) {
-        if (raw[i] == '%' && i + 2 < raw.size()) {
-            const int hi = hexValue(raw[i + 1]);
-            const int lo = hexValue(raw[i + 2]);
-            if (hi >= 0 && lo >= 0) {
-                out.push_back(static_cast<char>((hi << 4) | lo));
-                i += 2;
-                continue;
-            }
-        }
-        out.push_back(raw[i]);
-    }
-    return out;
-}
-
-// Whole-token decimal port; anything else (sign, junk, overflow) is 0, which the
-// endpoint check rejects.
-static long parsePort(const std::string& text) {
-    if (text.empty() || text.size() > 5) return 0;
-    long port = 0;
-    for (const char c : text) {
-        if (std::isdigit(static_cast<unsigned char>(c)) == 0) return 0;
-        port = port * 10 + (c - '0');
-    }
-    return port;
-}
-
-namespace quantap_dmr {
-
-bool splitURI(const std::string& uri, URIParts* out) {
-    const size_t sep = uri.find("://");
-    if (sep == std::string::npos || sep == 0) return false;
-    out->scheme = uri.substr(0, sep);
-    const size_t authStart = sep + 3;
-    size_t authEnd = uri.find_first_of("/?#", authStart);
-    if (authEnd == std::string::npos) authEnd = uri.size();
-    std::string auth = uri.substr(authStart, authEnd - authStart);
-    const size_t at = auth.rfind('@');
-    if (at != std::string::npos) auth = auth.substr(at + 1);
-    std::string hostPort = auth;
-    out->hasPort = 0;
-    out->port = 0;
-    if (!auth.empty() && auth[0] == '[') {
-        const size_t close = auth.find(']');
-        if (close == std::string::npos) return false;
-        out->host = auth.substr(1, close - 1);
-        hostPort = auth.substr(close + 1);
-        if (!hostPort.empty() && hostPort[0] == ':') {
-            out->hasPort = 1;
-            out->port = parsePort(hostPort.substr(1));
-        }
-    } else {
-        const size_t colon = auth.rfind(':');
-        out->host = colon == std::string::npos ? auth : auth.substr(0, colon);
-        if (colon != std::string::npos && colon + 1 < auth.size()) {
-            out->hasPort = 1;
-            out->port = parsePort(auth.substr(colon + 1));
-        }
-    }
-    size_t pathEnd = uri.find_first_of("?#", authEnd);
-    if (pathEnd == std::string::npos) pathEnd = uri.size();
-    const std::string rawPath = uri.substr(authEnd, pathEnd - authEnd);
-    out->path = percentDecode(rawPath);
-    out->encodedLower = quantap::textOps::lower(rawPath);
-    return true;
-}
-
-int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, URIParts* parts, std::string* path, int* port) {
-    if (!splitURI(uri, parts) || parts->host.empty()) return 1;
-    int outPort = 0;
-    const bool portOK =
-        quantap_dmr_stream_uri_endpoint_port(parts->hasPort, static_cast<int>(parts->port), &outPort) != 0 &&
-        outPort > 0 && outPort <= 65535;
-    if (quantap_dmr_stream_uri_allows(
-            parts->scheme.c_str(),
-            parts->host.c_str(),
-            portOK ? 1 : 0,
-            portOK ? outPort : 0,
-            lanIPv4,
-            streamPort(r)) == 0)
-        return 1;
-    std::vector<char> buf(std::max<size_t>(parts->path.size(), 16) + 16, '\0');
-    if (quantap_dmr_stream_uri_request_path(
-            parts->path.c_str(), parts->encodedLower.c_str(), buf.data(), static_cast<int>(buf.size())) == 0)
-        return 2;
-    *path = buf.data();
-    if (!portOK) return 3;
-    *port = outPort;
-    return 0;
-}
-
-} // namespace quantap_dmr
 
 extern "C" {
 
@@ -168,6 +70,7 @@ void quantap_dmr_renderer_halt(QuantapDMRRenderer* renderer) {
         s->carry.clear();
         s->bytesReceived = 0;
         s->publishedBytes.store(0, std::memory_order_release);
+        s->streamRate = s->hintRate.load(std::memory_order_relaxed);
     }
     quantap_dmr::stopPull(s);
 }
@@ -215,6 +118,10 @@ void quantap_dmr_renderer_set_format_hint(
     renderer->state->hintRate.store(rate, std::memory_order_relaxed);
     renderer->state->hintBits.store(bits, std::memory_order_relaxed);
     renderer->state->hintChannels.store(channels, std::memory_order_release);
+    std::lock_guard<std::mutex> guard(renderer->state->lock);
+    if (bits > 0) renderer->state->streamBits = bits;
+    if (channels > 0) renderer->state->streamChannels = channels;
+    if (rate > 0) renderer->state->streamRate = rate;
 }
 
 void quantap_dmr_renderer_format_hint(
@@ -267,6 +174,7 @@ struct PullJob {
 
 struct SendJob {
     std::shared_ptr<QuantapDMRState> state;
+    uint64_t token = 0;
     std::string request;
 };
 
@@ -278,6 +186,12 @@ bool live(const PullJob* job) {
     return job->token == job->state->generation;
 }
 
+void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len);
+int pullPaused(QuantapDMRState* r);
+void stashPausedJob(QuantapDMRState* r, std::unique_ptr<PullJob> job);
+void dropPausedPull(QuantapDMRState* r);
+void resumePausedPullLocked(QuantapDMRState* r);
+
 void appendCarryBytes(void* ctx, const void* bytes, int length) {
     if (length <= 0 || bytes == nullptr) return;
     auto* out = static_cast<std::vector<uint8_t>*>(ctx);
@@ -286,23 +200,7 @@ void appendCarryBytes(void* ctx, const void* bytes, int length) {
 }
 
 /// Frame-align into the play ring. A TCP read can end mid-frame; only the
-void swapBigEndianPCMInPlace(uint8_t* data, size_t len, int bps) {
-    if (data == nullptr || len == 0) return;
-    if (bps == 2) {
-        for (size_t off = 0; off + 1 < len; off += 2) {
-            std::swap(data[off], data[off + 1]);
-        }
-    } else if (bps == 3) {
-        for (size_t off = 0; off + 2 < len; off += 3) {
-            std::swap(data[off], data[off + 2]);
-        }
-    } else if (bps == 4) {
-        for (size_t off = 0; off + 3 < len; off += 4) {
-            std::swap(data[off], data[off + 3]);
-            std::swap(data[off + 1], data[off + 2]);
-        }
-    }
-}
+/// sub-frame tail is carried so the ring stride never shifts.
 
 int parseLPCMBigEndianBps(const std::string& head) {
     const std::string lower = quantap::textOps::lower(head);
@@ -316,7 +214,6 @@ int parseLPCMBigEndianBps(const std::string& head) {
     return 0;
 }
 
-/// sub-frame tail is carried so the ring stride never shifts.
 void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t generation) {
     uint8_t bridge[64];
     size_t bridgeLen = 0;
@@ -324,10 +221,17 @@ void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t 
     const uint8_t* emitPtr = nullptr;
     size_t emitLen = 0;
     int beBps = 0;
+    int bits = 16;
+    int channels = 2;
+    int bpfNow = 4;
     {
         std::lock_guard<std::mutex> guard(r->lock);
         if (generation != r->generation) return;
+        if (r->state != quantapDMRStatePlaying) return;
         beBps = r->lpcmBigEndianBps;
+        bits = r->streamBits;
+        channels = r->streamChannels;
+        bpfNow = r->bytesPerFrame;
         const size_t bpf = static_cast<size_t>(std::max(r->bytesPerFrame, 1));
         if (r->carry.empty()) {
             const size_t whole = (len / bpf) * bpf;
@@ -378,26 +282,25 @@ void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t 
             emitLen = aligned.size();
         }
     }
+    const int32_t volume = r->volume.load(std::memory_order_acquire);
+    const int32_t muted = r->muted.load(std::memory_order_acquire);
     if (bridgeLen > 0) {
-        if (beBps != 0) swapBigEndianPCMInPlace(bridge, bridgeLen, beBps);
+        std::vector<uint8_t> prepared;
+        const uint8_t* ready = bridge;
+        quantap_dmr::preparePCMEmit(
+            bridge, bridgeLen, beBps, bits, bpfNow, channels, volume, muted, &prepared, &ready);
         QuantapDMREvent ev{};
-        ev.bytes = bridge;
+        ev.bytes = ready;
         ev.len = static_cast<int32_t>(bridgeLen);
         quantap_dmr::emit(r, quantapDMREventWrite, ev);
     }
     if (emitLen > 0 && emitPtr != nullptr) {
-        std::vector<uint8_t> swapped;
-        if (beBps != 0) {
-            if (emitPtr == aligned.data()) {
-                swapBigEndianPCMInPlace(aligned.data(), emitLen, beBps);
-            } else {
-                swapped.assign(emitPtr, emitPtr + emitLen);
-                swapBigEndianPCMInPlace(swapped.data(), emitLen, beBps);
-                emitPtr = swapped.data();
-            }
-        }
+        std::vector<uint8_t> prepared;
+        const uint8_t* ready = emitPtr;
+        quantap_dmr::preparePCMEmit(
+            emitPtr, emitLen, beBps, bits, bpfNow, channels, volume, muted, &prepared, &ready);
         QuantapDMREvent ev{};
-        ev.bytes = emitPtr;
+        ev.bytes = ready;
         ev.len = static_cast<int32_t>(emitLen);
         quantap_dmr::emit(r, quantapDMREventWrite, ev);
     }
@@ -407,6 +310,11 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
     std::unique_lock<std::mutex> guard(r->lock);
     if (generation != r->generation) return;
     if (r->state != quantapDMRStatePlaying && r->state != quantapDMRStatePausedPlayback) return;
+    if (r->state == quantapDMRStatePausedPlayback && r->headerReady) {
+        guard.unlock();
+        holdPausedBody(r, data, len);
+        return;
+    }
     if (r->headerReady) {
         guard.unlock();
         writeAligned(r, data, len, generation);
@@ -416,7 +324,7 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
     if (r->header.size() > kMaxHeaderBytes) {
         guard.unlock();
         quantap_dmr::note(r, 1, "DMR WAV header too large");
-        quantap_dmr::stopPull(r);
+        quantap_dmr::failPull(r, nullptr);
         return;
     }
     int consumed = 0, hasFmt = 0, channels = 0, depth = 0;
@@ -429,11 +337,23 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
     r->header.clear();
     r->header.shrink_to_fit();
     r->carry.clear();
+    if (hasFmt != 0) {
+        if (depth > 0) r->streamBits = depth;
+        if (channels > 0) r->streamChannels = channels;
+        if (rate > 0) r->streamRate = static_cast<double>(rate);
+    } else {
+        r->streamBits = r->hintBits.load(std::memory_order_relaxed);
+        r->streamChannels = r->hintChannels.load(std::memory_order_acquire);
+        r->streamRate = r->hintRate.load(std::memory_order_relaxed);
+    }
+    if (r->lpcmBigEndianBps != 0) {
+        r->streamBits = r->lpcmBigEndianBps * 8;
+    }
     QuantapDMREvent ev{};
     ev.fromHint = hasFmt != 0 ? 0 : 1;
     ev.rate = static_cast<double>(rate);
-    ev.bits = depth;
-    ev.channels = channels;
+    ev.bits = hasFmt != 0 ? depth : r->streamBits;
+    ev.channels = hasFmt != 0 ? channels : r->streamChannels;
     guard.unlock();
     // A new WAV header always resets the play ring so bpf matches the stream.
     const int bpf = std::max(quantap_dmr::emit(r, quantapDMREventReset, ev), 1);
@@ -442,7 +362,18 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
         if (generation == r->generation) r->bytesPerFrame = bpf;
     }
     quantap_dmr::emit(r, quantapDMREventSink, ev);
-    if (!leftover.empty()) writeAligned(r, leftover.data(), leftover.size(), generation);
+    if (!leftover.empty()) {
+        int paused = 0;
+        {
+            std::lock_guard<std::mutex> pauseGuard(r->lock);
+            paused = r->state == quantapDMRStatePausedPlayback ? 1 : 0;
+        }
+        if (paused != 0) {
+            holdPausedBody(r, leftover.data(), leftover.size());
+        } else {
+            writeAligned(r, leftover.data(), leftover.size(), generation);
+        }
+    }
 }
 
 std::string firstLine(const std::string& head) {
@@ -553,13 +484,62 @@ bool ingestBody(PullJob* job, QuantapDMRState* r, const uint8_t* data, size_t le
     if (job->chunked) {
         if (!decodeChunkedAndIngest(job, r, data, len)) {
             quantap_dmr::note(r, 1, "DMR GET invalid chunk framing");
-            quantap_dmr::stopPull(r);
+            quantap_dmr::failPull(r, nullptr);
             return false;
         }
+    } else if (pullPaused(r) != 0) {
+        holdPausedBody(r, data, len);
     } else {
         ingest(r, data, len, job->token);
     }
     return true;
+}
+
+int pullPaused(QuantapDMRState* r) {
+    std::lock_guard<std::mutex> guard(r->lock);
+    return r->state == quantapDMRStatePausedPlayback ? 1 : 0;
+}
+
+void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len) {
+    if (r == nullptr || data == nullptr || len == 0) return;
+    std::lock_guard<std::mutex> guard(r->lock);
+    r->pauseHold.insert(r->pauseHold.end(), data, data + len);
+}
+
+void stashPausedJob(QuantapDMRState* r, std::unique_ptr<PullJob> job) {
+    std::lock_guard<std::mutex> guard(r->lock);
+    delete static_cast<PullJob*>(r->pausedPull);
+    r->pausedPull = job.release();
+}
+
+void dropPausedPull(QuantapDMRState* r) {
+    PullJob* paused = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        paused = static_cast<PullJob*>(r->pausedPull);
+        r->pausedPull = nullptr;
+        r->pauseHold.clear();
+    }
+    delete paused;
+}
+
+void resumePausedPullLocked(QuantapDMRState* r) {
+    std::unique_ptr<PullJob> job;
+    std::vector<uint8_t> held;
+    uint64_t generation = 0;
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        job.reset(static_cast<PullJob*>(r->pausedPull));
+        r->pausedPull = nullptr;
+        held.swap(r->pauseHold);
+        generation = r->generation;
+    }
+    if (!held.empty()) {
+        ingest(r, held.data(), held.size(), generation);
+    }
+    if (job != nullptr && live(job.get())) {
+        receiveNext(std::move(job));
+    }
 }
 
 void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error, void* ctx) {
@@ -568,7 +548,7 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
     QuantapDMRState* r = job->state.get();
     if (error != 0) {
         quantap_dmr::note(r, 1, "DMR GET read failed (errno " + std::to_string(error) + ")");
-        quantap_dmr::stopPull(r);
+        quantap_dmr::failPull(r, nullptr);
         return;
     }
     if (data != nullptr && len > 0) {
@@ -578,7 +558,7 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
             job->pending.insert(job->pending.end(), data, data + len);
             if (job->pending.size() > kMaxHeaderBytes) {
                 quantap_dmr::note(r, 1, "DMR GET headers too large");
-                quantap_dmr::stopPull(r);
+                quantap_dmr::failPull(r, nullptr);
                 return;
             }
             int32_t offset = 0;
@@ -588,13 +568,18 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
                 const std::string head(job->pending.begin(), job->pending.begin() + offset);
                 if (quantap_http_status_code_parse(head.c_str()) != 200) {
                     quantap_dmr::note(r, 1, "DMR GET " + firstLine(head));
-                    quantap_dmr::stopPull(r);
+                    quantap_dmr::failPull(r, nullptr);
                     return;
                 }
                 {
                     std::lock_guard<std::mutex> guard(r->lock);
                     if (job->token == r->generation) {
                         r->lpcmBigEndianBps = parseLPCMBigEndianBps(head);
+                        if (r->lpcmBigEndianBps != 0) {
+                            r->streamBits = r->lpcmBigEndianBps * 8;
+                            r->streamChannels = r->hintChannels.load(std::memory_order_acquire);
+                            r->streamRate = r->hintRate.load(std::memory_order_relaxed);
+                        }
                     }
                 }
                 job->chunked = hasChunkedTransferEncoding(head);
@@ -607,7 +592,11 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
         }
     }
     if (complete != 0) {
-        if (!job->headersDone) quantap_dmr::stopPull(r);
+        quantap_dmr::failPull(r, nullptr);
+        return;
+    }
+    if (pullPaused(r) != 0) {
+        stashPausedJob(r, std::move(job));
         return;
     }
     receiveNext(std::move(job));
@@ -615,10 +604,17 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
 
 void onSent(int32_t status, void* ctx) {
     auto send = std::unique_ptr<SendJob>(static_cast<SendJob*>(ctx));
-    if (!send) return;
-    if (status != 0 && send->state && send->state->alive.load(std::memory_order_acquire)) {
-        quantap_dmr::note(send->state.get(), 1, "DMR GET send failed (errno " + std::to_string(status) + ")");
+    if (!send || status == 0 || !send->state || !send->state->alive.load(std::memory_order_acquire)) {
+        return;
     }
+    {
+        std::lock_guard<std::mutex> guard(send->state->lock);
+        if (send->token != send->state->generation) {
+            return;
+        }
+    }
+    quantap_dmr::note(send->state.get(), 1, "DMR GET send failed (errno " + std::to_string(status) + ")");
+    quantap_dmr::failPull(send->state.get(), nullptr);
 }
 
 void onConnect(int32_t ready, void* ctx) {
@@ -627,6 +623,7 @@ void onConnect(int32_t ready, void* ctx) {
     QuantapDMRState* r = job->state.get();
     if (ready == 0 || job->conn == nullptr) {
         quantap_dmr::note(r, 1, "DMR GET failed: connect");
+        quantap_dmr::failPull(r, job->conn);
         return;
     }
     {
@@ -637,6 +634,7 @@ void onConnect(int32_t ready, void* ctx) {
     }
     auto send = std::make_unique<SendJob>();
     send->state = job->state;
+    send->token = job->token;
     send->request = "GET " + job->path + " HTTP/1.1\r\nHost: " + job->host + ":" + std::to_string(job->port) +
                     "\r\nConnection: close\r\nUser-Agent: Quantap-Test/0.1\r\n\r\n";
     const auto* reqBytes = reinterpret_cast<const uint8_t*>(send->request.data());
@@ -668,6 +666,7 @@ uint16_t streamPort(QuantapDMRState* r) {
 }
 
 void stopPull(QuantapDMRState* r) {
+    dropPausedPull(r);
     QuantapHTTPTcpConnection* conn = nullptr;
     {
         std::lock_guard<std::mutex> guard(r->lock);
@@ -677,6 +676,31 @@ void stopPull(QuantapDMRState* r) {
     if (conn == nullptr) return;
     quantap_http_tcp_connection_cancel(conn);
     quantap_http_tcp_connection_release(conn);
+}
+
+void failPull(QuantapDMRState* r, QuantapHTTPTcpConnection* conn) {
+    if (r == nullptr) return;
+    if (conn != nullptr) {
+        quantap_http_tcp_connection_cancel(conn);
+    }
+    stopPull(r);
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        r->state = quantapDMRStateStopped;
+        r->publishedState.store(quantapDMRStateStopped, std::memory_order_release);
+        r->headerReady = false;
+        r->header.clear();
+        r->carry.clear();
+        r->bytesReceived = 0;
+        r->publishedBytes.store(0, std::memory_order_release);
+        r->streamRate = r->hintRate.load(std::memory_order_relaxed);
+    }
+    emit(r, quantapDMREventStop, QuantapDMREvent{});
+}
+
+void resumePausedPull(QuantapDMRState* r) {
+    if (r == nullptr) return;
+    resumePausedPullLocked(r);
 }
 
 int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& uri, const char* lanIPv4) {
@@ -707,6 +731,7 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
         r->carry.clear();
         r->bytesReceived = 0;
         r->publishedBytes.store(0, std::memory_order_release);
+        r->streamRate = r->hintRate.load(std::memory_order_relaxed);
     }
     QuantapDMREvent ev{};
     ev.fromHint = 1;
@@ -730,6 +755,7 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
     if (connected == nullptr) {
         // onConnect does not run for a refused create.
         note(r, 1, "DMR GET failed: connect");
+        failPull(r, nullptr);
         return -1;
     }
     note(r, 0, "DMR Play — GET " + uri);

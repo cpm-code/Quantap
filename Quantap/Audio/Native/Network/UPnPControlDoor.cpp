@@ -136,11 +136,13 @@ int quantap_upnp_device_parse_renderer(
     char* name,
     char* control,
     char* connectionManager,
+    char* renderingControl,
     char* udn,
     int cap) {
     fill(name, cap, {});
     fill(control, cap, {});
     fill(connectionManager, cap, {});
+    fill(renderingControl, cap, {});
     fill(udn, cap, {});
     if (xml == nullptr || xmlLen <= 0) return 0;
     const std::string_view doc(xml, static_cast<size_t>(xmlLen));
@@ -152,6 +154,8 @@ int quantap_upnp_device_parse_renderer(
     fill(name, cap, element(doc, "friendlyName", nullptr));
     std::string cm;
     if (serviceControl(doc, "ConnectionManager", &cm)) fill(connectionManager, cap, cm);
+    std::string rc;
+    if (serviceControl(doc, "RenderingControl", &rc)) fill(renderingControl, cap, rc);
     fill(udn, cap, element(doc, "UDN", nullptr));
     return 1;
 }
@@ -187,16 +191,21 @@ int quantap_upnp_device_renderer(
     char* name,
     char* control,
     char* connectionManager,
+    char* renderingControl,
     char* udn,
     int cap) {
     if (cap <= 0) return 0;
     std::string rawControl(static_cast<size_t>(cap), '\0');
     std::string rawCM(static_cast<size_t>(cap), '\0');
-    if (quantap_upnp_device_parse_renderer(xml, xmlLen, ownUUID, name, rawControl.data(), rawCM.data(), udn, cap) == 0)
+    std::string rawRC(static_cast<size_t>(cap), '\0');
+    if (quantap_upnp_device_parse_renderer(
+            xml, xmlLen, ownUUID, name, rawControl.data(), rawCM.data(), rawRC.data(), udn, cap) == 0)
         return 0;
     if (quantap_upnp_device_resolve_url(rawControl.c_str(), location, control, cap) == 0) return 0;
     if (rawCM[0] == '\0' || quantap_upnp_device_resolve_url(rawCM.c_str(), location, connectionManager, cap) == 0)
         fill(connectionManager, cap, {});
+    if (rawRC[0] == '\0' || quantap_upnp_device_resolve_url(rawRC.c_str(), location, renderingControl, cap) == 0)
+        fill(renderingControl, cap, {});
     return 1;
 }
 

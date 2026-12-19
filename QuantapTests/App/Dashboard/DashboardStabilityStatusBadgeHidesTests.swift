@@ -22,7 +22,7 @@ extension DashboardStabilityTests {
             #expect(!(DashboardStatusBadge.isFailure(status)), "\(status)")
         }
         let waits = [
-            "Waiting for MediaServer or DAC…",
+            "Waiting for Media Renderer or DAC…",
             "Waiting for an output sink",
             TapLifecycleStartChrome.waitSheet,
             TapLifecycleStartChrome.tapMissingPreMint,
@@ -100,7 +100,7 @@ extension DashboardStabilityTests {
     }
 
     @Test func waitingForOutputClearsWhenCanStartBecomesTrue() {
-        for waitStatus in ["Waiting for MediaServer or DAC…", "Waiting for an output sink"] {
+        for waitStatus in ["Waiting for Media Renderer or DAC…", "Waiting for an output sink"] {
             #expect(TapLifecycleStartChrome.mintStatus(waitStatus, canStart: false, renderer: "Local DAC") == nil)
             let cleared = TapLifecycleStartChrome.mintStatus(waitStatus, canStart: true, renderer: "Local DAC")
             #expect(cleared == "Monitoring Music — Start streams to Local DAC")

@@ -27,8 +27,13 @@ struct QuantapDMRState {
     bool headerReady = false;
     std::vector<uint8_t> carry;
     std::vector<uint8_t> carryScratch;
+    std::vector<uint8_t> pauseHold;
+    void* pausedPull = nullptr;
     int bytesPerFrame = 4;
     int lpcmBigEndianBps = 0;
+    int streamBits = 16;
+    int streamChannels = 2;
+    double streamRate = kPCMMinRate;
     QuantapHTTPTcpConnection* pull = nullptr;
     uint64_t generation = 0;
     int64_t bytesReceived = 0;
@@ -38,6 +43,8 @@ struct QuantapDMRState {
     std::atomic<double> hintRate{kPCMMinRate};
     std::atomic<int32_t> hintBits{16};
     std::atomic<int32_t> hintChannels{2};
+    std::atomic<int32_t> volume{100};
+    std::atomic<int32_t> muted{0};
 
     QuantapDMRState() = default;
     QuantapDMRState(const QuantapDMRState&) = delete;
@@ -76,6 +83,22 @@ bool splitURI(const std::string& uri, URIParts* out);
 int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, URIParts* parts, std::string* path, int* port);
 
 void stopPull(QuantapDMRState* r);
+void failPull(QuantapDMRState* r, QuantapHTTPTcpConnection* conn);
+void resumePausedPull(QuantapDMRState* r);
 int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& uri, const char* lanIPv4);
+
+int pcmBytesPerSample(int bits, int bytesPerFrame, int channels);
+void applyVolume(uint8_t* data, size_t len, int bytesPerSample, int32_t volume, int32_t muted);
+void preparePCMEmit(
+    const uint8_t* src,
+    size_t len,
+    int bigEndianBps,
+    int bits,
+    int bytesPerFrame,
+    int channels,
+    int32_t volume,
+    int32_t muted,
+    std::vector<uint8_t>* owned,
+    const uint8_t** outPtr);
 
 } // namespace quantap_dmr

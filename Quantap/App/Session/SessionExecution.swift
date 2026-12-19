@@ -47,7 +47,195 @@ extension StreamSession {
         var published = bindings
         publishPostLockMode()
         quantap_play_path_publish_ready_facts(&published, &facts)
+        publishHostPipeOffMainFacts()
         return bindings
+    }
+
+    func publishHostPipeOffMainFacts() {
+        publishTapClockOffMainFacts()
+        publishPackedRebuildOffMainFacts()
+        publishPackedMixLiveOffMainFacts()
+        publishDownstreamOffMainFacts()
+        publishPipelineHTTPOffMainFacts()
+        publishRestoreOffMainFacts()
+        publishDSPMultiplierOffMainFacts()
+        output.publishHostPipeEgressFacts()
+        publishPrepareMayOffMainFacts()
+        publishPrepareAfterOffMainFacts()
+        publishMuteSwitchOffMainFacts()
+        publishReadyFormatOffMainFacts()
+        publishPipeCommitOffMainFacts()
+    }
+
+    func publishTapClockOffMainFacts() {
+        let tapClock = hostPipeCommitScratch.flow.tapClockTap
+        var tapIn = QuantapDSPTapClockAdoptSampleLiveIn(
+            op: 0,
+            cancelled: hostTaskCancelled() ? 1 : 0,
+            sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
+            inFlight: 0,
+            tapHz: tapClock.sampleRate,
+            musicBits: 0,
+            musicChannels: 0,
+            ringHz: devices.tapSampleRate,
+            liveMultiplier: Int32(dsp.upsampleMultiplier),
+            wantMultiplier: Int32(dsp.upsampleMultiplier)
+        )
+        quantap_host_pipe_publish_tap_clock(&tapIn)
+    }
+
+    func publishPackedRebuildOffMainFacts() {
+        let tapNative = analyser.nativeFormat(for: analyser.tapClockFormat())
+        hostPipeCommitScratch.rebuild.target = analyser.pipeFormat(for: analyser.tapClockFormat())
+        let reasonText = hostPipeCommitScratch.rebuild.reason
+        let labelText = hostPipeCommitScratch.rebuild.target.shortLabel
+        reasonText.withCString { reasonC in
+            labelText.withCString { labelC in
+                var bind = QuantapPackedPipeRebuildSampleBindIn(
+                    life: quantapSnap(tapLifecycleSnapshot()),
+                    usesLocalDAC: usesLocalDAC ? 1 : 0,
+                    isExclusive: output.sourceToSinkExclusive ? 1 : 0,
+                    isLive: output.sourceToSinkLive ? 1 : 0,
+                    monitorLive: output.monitorLive ? 1 : 0,
+                    huntPhase: gridHuntState.trackRatePhaseCode,
+                    streaming: enginePlaying ? 1 : 0,
+                    digitallySilent: output.sourceToSinkDigitallySilent ? 1 : 0,
+                    sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
+                    pipeMatches: analyser.outputPipeMatches(hostPipeCommitScratch.rebuild.target) ? 1 : 0,
+                    minRate: StreamFormat.minRate,
+                    targetRate: hostPipeCommitScratch.rebuild.target.sampleRate,
+                    targetBits: Int32(hostPipeCommitScratch.rebuild.target.bitDepth),
+                    targetChannels: Int32(hostPipeCommitScratch.rebuild.target.channels),
+                    tapRate: tapNative.sampleRate,
+                    tapBits: Int32(tapNative.bitDepth),
+                    tapChannels: Int32(tapNative.channels),
+                    reason: reasonC,
+                    targetShortLabel: labelC
+                )
+                quantap_host_pipe_publish_packed_rebuild(&bind)
+            }
+        }
+    }
+
+    func publishPackedMixLiveOffMainFacts() {
+        var mix = QuantapPackedPipeRebuildMixLiveSampleIn(
+            sourceToSinkLive: output.sourceToSinkLive ? 1 : 0,
+            clockMatches: sourceToSinkClockMatchesLockedRate(hostPipeCommitScratch.rebuild.target) ? 1 : 0,
+            clientMatches: sourceToSinkClientMatchesPlayRate(hostPipeCommitScratch.rebuild.target) ? 1 : 0,
+            ringMatches: sourceToSinkRingMatchesPlayFormat(hostPipeCommitScratch.rebuild.target) ? 1 : 0,
+            afterOffProgram: 0
+        )
+        quantap_host_pipe_publish_packed_mix_live(&mix)
+    }
+
+    func publishDownstreamOffMainFacts() {
+        var downstream = QuantapDownstreamPipeFacts()
+        fillDownstreamPipe(&downstream)
+        quantap_host_pipe_publish_downstream(&downstream)
+    }
+
+    func publishPipelineHTTPOffMainFacts() {
+        var http = QuantapPipelineHTTPFacts()
+        output.fillPipelineHTTP(&http)
+        quantap_host_pipe_publish_pipeline_http(&http)
+    }
+
+    func publishRestoreOffMainFacts() {
+        var restore = QuantapRestoreFacts(
+            huntPhase: TrackRateRace.sessionPhase(gridHuntState),
+            streaming: enginePlaying ? 1 : 0,
+            held: 0,
+            gain: Float(volume.localDACGain),
+            volume: volume.dacVolumeRequest(allowClientRestart: false)
+        )
+        quantap_host_pipe_publish_restore(&restore)
+    }
+
+    func publishPrepareMayOffMainFacts() {
+        var facts = QuantapHostPipePrepareMayFacts(
+            currentGeneration: dsp.dspPipeGeneration,
+            sessionDSPOn: dsp.isUpsamplingEnabled ? 1 : 0
+        )
+        quantap_host_pipe_publish_prepare_may(&facts)
+    }
+
+    func publishPrepareAfterOffMainFacts() {
+        let target = analyser.pipeFormat(for: analyser.tapClockFormat())
+        var facts = QuantapHostPipePrepareAfterFacts(
+            sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
+            isStreaming: enginePlaying ? 1 : 0,
+            gridPhase: policyCode(gridHuntState),
+            onPipeMatches: analyser.outputPipeMatches(target) ? 1 : 0,
+            onTargetHz: target.sampleRate,
+            offTargetHz: StreamFormat.fallback.sampleRate,
+            minRate: StreamFormat.minRate
+        )
+        quantap_host_pipe_publish_prepare_after(&facts)
+    }
+
+    func publishMuteSwitchOffMainFacts() {
+        var facts = QuantapPipeMuteSwitchSession()
+        samplePipeMuteSwitch(&facts)
+        quantap_host_pipe_publish_mute_switch(&facts)
+    }
+
+    func publishReadyFormatOffMainFacts() {
+        var facts = QuantapHostPipeReadyFormatFacts(
+            targetHz: format.sampleRate,
+            targetBits: Int32(format.bitDepth),
+            targetChannels: Int32(format.channels)
+        )
+        quantap_host_pipe_publish_ready_format(&facts)
+    }
+
+    func publishPipeCommitOffMainFacts() {
+        let onPipe = analyser.pipeFormat(for: analyser.tapClockFormat())
+        let native = analyser.nativeFormat(for: analyser.tapClockFormat())
+        let chrome = output.currentSourceToSinkDACChrome()
+        let caps = analyser.endpointCaps()
+        let unresolved = dspCapsUnresolved(caps)
+        let dlna = lan.dlnaFormat
+        var facts = QuantapHostPipePipeCommitFacts(
+            onHz: onPipe.sampleRate,
+            onBits: Int32(onPipe.bitDepth),
+            onChannels: Int32(onPipe.channels),
+            onIsFloat: onPipe.isFloat ? 1 : 0,
+            nativeHz: native.sampleRate,
+            nativeBits: Int32(native.bitDepth),
+            nativeChannels: Int32(native.channels),
+            formatHz: format.sampleRate,
+            formatBits: Int32(format.bitDepth),
+            formatChannels: Int32(format.channels),
+            formatIsFloat: format.isFloat ? 1 : 0,
+            httpHz: http.format.sampleRate,
+            httpBits: Int32(http.format.bitDepth),
+            httpChannels: Int32(http.format.channels),
+            httpIsFloat: http.format.isFloat ? 1 : 0,
+            hasDlna: dlna == nil ? 0 : 1,
+            dlnaHz: dlna?.sampleRate ?? 0,
+            dlnaBits: Int32(dlna?.bitDepth ?? 0),
+            dlnaChannels: Int32(dlna?.channels ?? 0),
+            dlnaIsFloat: (dlna?.isFloat ?? false) ? 1 : 0,
+            mixHzForDSPOff: mixHzForDSPOff(),
+            physicalHz: chrome.physicalHz,
+            clientHz: chrome.clientHz,
+            isStreaming: enginePlaying ? 1 : 0,
+            sessionDSPOn: dsp.isUpsamplingEnabled ? 1 : 0,
+            upsampling: dsp.isUpsamplingEnabled ? 1 : 0,
+            deferColdStartUSB: shouldDeferColdStartDACUSB() ? 1 : 0,
+            dacLive: output.sourceToSinkLive ? 1 : 0,
+            dacExclusive: output.sourceToSinkExclusive ? 1 : 0,
+            monitorLive: output.monitorLive ? 1 : 0,
+            currentGeneration: dsp.dspPipeGeneration,
+            packHz: buffer.format.sampleRate,
+            egressPlayHz: hostPipeCommitScratch.flow.egressPlayHz,
+            intendedFinalEgressHz: output.intendedFinalEgressHz(),
+            upsampleMultiplier: Int32(dsp.upsampleMultiplier),
+            resolvedLiveL: unresolved ? 0 : Int32(resolvedDSPLiveL()),
+            designMultiplier: Int32(dsp.upsampleMultiplierMode.designMultiplier),
+            minRate: StreamFormat.minRate
+        )
+        quantap_host_pipe_publish_pipe_commit(&facts)
     }
 }
 

@@ -182,6 +182,24 @@ struct MusicInsightTests {
         #expect(cover?.absoluteString == "https://example.com/1000x1000bb.jpg")
         let missed = await MusicInsightClient.cover(query, country: "US") { _ in .failed }
         #expect(missed == nil)
+
+        let albumQuery = MusicInsightQuery.Request(
+            artist: "Eurythmics",
+            title: "Sweet Dreams (Are Made of This)",
+            album: "Greatest Hits"
+        )
+        let fallbackCover = await MusicInsightClient.cover(albumQuery, country: "US") { request in
+            let urlString = request.url?.absoluteString ?? ""
+            if urlString.contains("Greatest") {
+                return MusicInsightHTTP(status: 200, body: Data(#"""
+                {"results":[{"artistName":"Eurythmics","trackName":"Sweet Dreams (Are Made of This)","collectionName":"Greatest Hits","artworkUrl100":"https://example.com/greatest/100x100bb.jpg"}]}
+                """#.utf8))
+            }
+            return MusicInsightHTTP(status: 200, body: Data(#"""
+            {"results":[{"artistName":"Eurythmics","trackName":"Sweet Dreams (Are Made of This)","collectionName":"Deluxe Edition","artworkUrl100":"https://example.com/deluxe/100x100bb.jpg"}]}
+            """#.utf8))
+        }
+        #expect(fallbackCover?.absoluteString == "https://example.com/greatest/1000x1000bb.jpg")
     }
 
     @Test func artworkURLsPreferTheAppleCatalogThenTheArchive() {

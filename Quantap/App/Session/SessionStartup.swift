@@ -123,6 +123,10 @@ extension StreamSession {
         HALIOPeriod.setDoublePeriod(tapIOBufferDoublePeriod)
         defaults.restore(&useAudioWorkgroup, forKey: StreamSession.useAudioWorkgroupKey)
         HALIOPeriod.setAudioWorkgroup(useAudioWorkgroup)
+        defaults.restore(&removeFade, forKey: StreamSession.removeFadeKey)
+        quantap_pcm_splice_fade_remove_set(removeFade ? 1 : 0)
+        defaults.restore(&allowLossyIntro, forKey: StreamSession.allowLossyIntroKey)
+        pushAllowLossyIntro()
         defaults.restore(&diagnostics.tapPCMTraceEnabled, forKey: StreamSession.tapPCMTraceKey)
         defaults.restore(&diagnostics.tapPackTraceEnabled, forKey: StreamSession.tapPackTraceKey)
         defaults.restore(&diagnostics.keepDigTracesWhileLive, forKey: StreamSession.keepDigTracesWhileLiveKey)
@@ -281,6 +285,8 @@ extension StreamSession {
     static let httpWAVUnknownLengthKey = "httpWavUnknownLength"
     static let tapIOBufferDoublePeriodKey = "tapIOBufferDoublePeriod"
     static let useAudioWorkgroupKey = "useAudioWorkgroup"
+    static let removeFadeKey = "removeFade"
+    static let allowLossyIntroKey = "allowLossyIntro"
     static let tapPCMTraceKey = "tapPCMTraceEnabled"
     static let tapPackTraceKey = "tapPackTraceEnabled"
     static let keepDigTracesWhileLiveKey = "keepDigTracesWhileLive"

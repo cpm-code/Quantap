@@ -325,7 +325,7 @@ void quantapRingDeclickRead(
     const int frames = n / bpf;
     if (frames <= 0) return;
     double* last = pcm->consumerLastFrame();
-    if (spliced) {
+    if (spliced && !quantap::pcm::spliceFadeRemoved()) {
         LockFreePCMRingBuffer::Format fmt;
         (void)pcm->tryLoadFormat(fmt);
         quantap::pcm::spliceDeclickHead(dest, frames, f, last, quantap::pcm::spliceRampFrames(fmt.sampleRate));
@@ -504,3 +504,11 @@ uint8_t* quantap_pcm_ring_sink_scratch_ensure(size_t need) {
 }
 
 } // extern "C"
+
+extern "C" void quantap_pcm_splice_fade_remove_set(int remove) {
+    quantap::pcm::setSpliceFadeRemoved(remove);
+}
+
+extern "C" int quantap_pcm_splice_fade_remove_get(void) {
+    return quantap::pcm::spliceFadeRemoved() ? 1 : 0;
+}

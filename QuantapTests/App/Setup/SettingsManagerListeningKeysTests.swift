@@ -25,6 +25,8 @@ struct SettingsManagerListeningKeysTests {
             (StreamSession.httpWAVUnknownLengthKey, "httpWavUnknownLength"),
             (StreamSession.tapIOBufferDoublePeriodKey, "tapIOBufferDoublePeriod"),
             (StreamSession.useAudioWorkgroupKey, "useAudioWorkgroup"),
+            (StreamSession.removeFadeKey, "removeFade"),
+            (StreamSession.allowLossyIntroKey, "allowLossyIntro"),
             (StreamSession.tapPCMTraceKey, "tapPCMTraceEnabled"),
             (StreamSession.tapPackTraceKey, "tapPackTraceEnabled"),
             (StreamSession.keepDigTracesWhileLiveKey, "keepDigTracesWhileLive"),

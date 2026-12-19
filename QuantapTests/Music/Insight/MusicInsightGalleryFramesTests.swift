@@ -76,6 +76,38 @@ extension MusicInsightTests {
         #expect(ITunesSearchParse.match([other] + songs, query: playingAlbum)?.album == "Trilogy")
         // Album known + only album-loose hits → nil (Credits / cover: empty beats wrong).
         #expect(ITunesSearchParse.match([other], query: playingAlbum) == nil)
+        // (with ...) duet tags match (feat. ...), multi-artist credits match, and artist-suffixed compilations match.
+        let psbQuery = MusicInsightQuery.Request(
+            artist: "Pet Shop Boys",
+            title: "What Have I Done to Deserve This? (feat. Dusty Springfield)",
+            album: "Actually"
+        )
+        let psbPrimary = ITunesSong(
+            artist: "Dusty Springfield & Pet Shop Boys",
+            title: "What Have I Done to Deserve This? (2001 Remaster)",
+            album: "Actually (2018 Remaster)",
+            genre: "", releaseDate: "", trackNumber: 1, trackCount: 1, artwork: ""
+        )
+        let psbWith = ITunesSong(
+            artist: "Pet Shop Boys",
+            title: "What Have I Done to Deserve This? (with Dusty Springfield)",
+            album: "Actually (2018 Remaster)",
+            genre: "", releaseDate: "", trackNumber: 1, trackCount: 1, artwork: ""
+        )
+        #expect(ITunesSearchParse.match([psbPrimary], query: psbQuery)?.artist == "Dusty Springfield & Pet Shop Boys")
+        #expect(ITunesSearchParse.match([psbPrimary, psbWith], query: psbQuery)?.artist == "Pet Shop Boys")
+        let eurythmicsQuery = MusicInsightQuery.Request(
+            artist: "Eurythmics",
+            title: "Sweet Dreams (Are Made of This)",
+            album: "Greatest Hits"
+        )
+        let eurythmicsHit = ITunesSong(
+            artist: "Eurythmics, Annie Lennox & Dave Stewart",
+            title: "Sweet Dreams (Are Made of This)",
+            album: "Greatest Hits - Eurythmics",
+            genre: "", releaseDate: "", trackNumber: 1, trackCount: 1, artwork: ""
+        )
+        #expect(ITunesSearchParse.match([eurythmicsHit], query: eurythmicsQuery)?.album == "Greatest Hits - Eurythmics")
         guard case .ready(let named) = MusicInsightMerge.make(query: MusicInsightQuery.Request(artist: query.artist, title: query.title, album: "Echoes of Silence (2011 Remaster)"), itunes: songs[0]) else {
             Issue.record("playing album wins")
             return

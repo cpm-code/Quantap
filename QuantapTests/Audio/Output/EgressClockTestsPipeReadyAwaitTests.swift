@@ -227,8 +227,7 @@ extension EgressClockTests {
     @Test func restorePlaybackAfterSwitchBlocksUnderPipeReadyDual() {
         EgressPipeReadyGate.assertMayRestorePlaybackStreamingDual(
             idleStreamingBlocks: true,
-            idleStreamingMessage:
-            "streaming idle Start must not post-switch unmute before park/Play",
+            idleStreamingMessage: "streaming idle Start must not post-switch unmute before park/Play",
             holdStreamingBlocks: true,
             holdMessage: { "\($0) streaming post-switch unmute blocked" },
             openStreamingAllows: true,

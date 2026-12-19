@@ -145,6 +145,23 @@ extension DashboardStabilityTests {
         #expect(RemoteRendererRowDetail.line(selected: false, capsSummary: "caps", profileSummary: "  ") == nil)
     }
 
+    @Test func remoteRendererRowSubtitleJoinsHostAndDetail() {
+        #expect(RemoteRendererRowDetail.subtitle(host: " 192.168.1.50 ", detail: " 24-bit up to 192 kHz ") == "192.168.1.50 · 24-bit up to 192 kHz")
+        #expect(RemoteRendererRowDetail.subtitle(host: "192.168.1.50", detail: nil) == "192.168.1.50")
+        #expect(RemoteRendererRowDetail.subtitle(host: "192.168.1.50", detail: "  ") == "192.168.1.50")
+        #expect(RemoteRendererRowDetail.subtitle(host: "  ", detail: "DSP 2× · 96 kHz") == "DSP 2× · 96 kHz")
+        #expect(RemoteRendererRowDetail.subtitle(host: "", detail: nil) == "")
+    }
+
+    @Test func remoteRendererSearchCaptionCoversAdapterStates() {
+        #expect(RemoteRendererSearchCaption.line(adapterName: "", missing: false, pickerLabel: "Wi-Fi") == "Searching all attached networks.")
+        #expect(RemoteRendererSearchCaption.line(adapterName: "  ", missing: true, pickerLabel: nil) == "Searching all attached networks.")
+        #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: true, pickerLabel: "Wi-Fi (en0 · 10.0.0.2)") == "en0 is unplugged.")
+        #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: " Wi-Fi (en0 · 10.0.0.2) ") == "Searching Wi-Fi (en0 · 10.0.0.2).")
+        #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: nil) == "Searching en0.")
+        #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: "  ") == "Searching en0.")
+    }
+
     @Test func volumeModePickerHelpPassesThroughWhenHardwareIsAvailable() {
         let help = "USB chip volume on KA3. PCM stays full-scale."
         #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: true, deviceName: "KA3", help: help) == help)

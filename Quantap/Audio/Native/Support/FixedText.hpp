@@ -173,14 +173,15 @@ inline int copyBytesNeed(const char* src, int len, char* out, int cap) {
 }
 
 /// Bounded copy; clears on overflow (DMR chrome / HTTP body doors).
+/// A null `out` or non-positive `cap` is a size probe and returns the source length.
 inline int copyCStrOrFail(char* out, int cap, const char* src) {
-    if (out == nullptr || cap <= 0) {
-        return 0;
-    }
     if (src == nullptr) {
         src = "";
     }
     const int n = static_cast<int>(std::strlen(src));
+    if (out == nullptr || cap <= 0) {
+        return n;
+    }
     if (n + 1 > cap) {
         out[0] = '\0';
         return 0;

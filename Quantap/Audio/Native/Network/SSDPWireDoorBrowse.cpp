@@ -71,16 +71,25 @@ static void browserDescriptionFetched(
         return;
     }
     constexpr int kCap = 512;
-    char name[kCap], control[kCap], cm[kCap], udn[kCap];
+    char name[kCap], control[kCap], cm[kCap], rc[kCap], udn[kCap];
     int accepted = 0;
     if (b->onRenderer != nullptr && body != nullptr) {
         const std::string xml(reinterpret_cast<const char*>(body), static_cast<size_t>(bodyLen));
         accepted = quantap_upnp_device_renderer(
-                       xml.c_str(), bodyLen, job->location.c_str(), b->ownUUID.c_str(), name, control, cm, udn, kCap) != 0
+                       xml.c_str(),
+                       bodyLen,
+                       job->location.c_str(),
+                       b->ownUUID.c_str(),
+                       name,
+                       control,
+                       cm,
+                       rc,
+                       udn,
+                       kCap) != 0
                        ? 1
                        : 0;
         if (quantap_ssdp_description_keeps_slot(accepted) != 0) {
-            b->onRenderer(name, job->location.c_str(), control, cm, udn, b->rendererCtx);
+            b->onRenderer(name, job->location.c_str(), control, cm, rc, udn, b->rendererCtx);
             return;
         }
     }

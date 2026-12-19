@@ -393,6 +393,18 @@ extension SessionOutputController {
         state.phase = 0
         return state
     }
+
+    func publishHostPipeEgressFacts() {
+        var sessionFacts = makeEgressSession(
+            want: session.format,
+            reason: .readyOutput,
+            staySilent: 0,
+            clockOnly: 0,
+            device: session.devices.selectedMonitorID,
+            offEpoch: 0
+        )
+        quantap_host_pipe_publish_egress(&sessionFacts)
+    }
 }
 
 extension SessionOutputController {

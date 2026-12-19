@@ -499,6 +499,11 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
     if (slot == nullptr) {
         return;
     }
+    slot->trackStartNs = quantap_now_ns();
+    slot->postLockPreSeekSec = 0.0;
+    if (slot->hal.hunt != nullptr) {
+        quantap_grid_hunt_arm_post_lock_restart_grace(static_cast<QuantapGridHunt*>(slot->hal.hunt), 0.0);
+    }
     int mayMixPark = quantap_sourcesink_music_play_kick_may_mix_park_at(
         slot->playing,
         slot->facts.lockedHz,

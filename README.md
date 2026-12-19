@@ -23,13 +23,13 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 - **No built-in exclusive USB mode or DSP:** Apple Music doesn't take exclusive control of a USB DAC, doesn't verify bit-exact delivery, and doesn't offer parametric EQ, headphone profiles, or integer-family upsampling.
 - **AirPlay resamples:** Casual network playback does not preserve native sample rates, and a DLNA renderer expects a clean live PCM/WAV stream at a rate it actually supports.
 
-**How Quantap differs from log-based sample-rate switchers:** Quantap captures Apple Music's PCM stream directly via a Core Audio process tap, automatically steers the clock to match each track's true sample rate, **mathematically proves** 16-bit bit-perfect or 24-bit bit-direct integrity on the live audio stream, and sends the result exclusively to your USB DAC and/or DLNA renderer — with an optional, latency-aligned DSP and metering pipeline in between.
+**How Quantap differs from log-based sample-rate switchers:** Quantap captures Apple Music's PCM stream directly via a Core Audio process tap, automatically steers the clock to match each track's true sample rate, **mathematically proves** 16-bit and 24-bit bit-perfect integrity on the live audio stream, and sends the result exclusively to your USB DAC and/or DLNA renderer — with an optional, latency-aligned DSP and metering pipeline in between.
 
 ---
 
 ## Key Features
 
-### Verified Bit-Perfect & Bit-Direct Playback
+### Verified Bit-Perfect Playback
 - **Automatic sample-rate grid hunting (`44.1–192 kHz`):** Walks `Mix → Cadence → Play` and locks only after proving 16-bit or 24-bit integrity on the live stream.
 - **Built-in Bit Tests:** Includes Quantap walking-bit / PRBS test patterns and RME ADI-2 bit-test WAV verification to confirm your DAC path end to end.
 - **Automatic Apple Music checklist:** Inspects Lossless, EQ, Sound Check, Sound Enhancer, Crossfade / AutoMix, Dolby Atmos, and Music's 100% volume state so nothing silently alters your signal.
@@ -87,8 +87,8 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 
 | Label | What it means |
 | --- | --- |
-| **Bit-perfect (16-bit)** | All 16 bits are recovered bit-for-bit. Core Audio rounding is automatically corrected so the output matches Music's PCM identically. |
-| **Bit-direct (24-bit)** | The upper 22 of 24 bits are recovered identically. The lowest two bits can vary by `±1–2 LSB₂₄` from Core Audio's float rounding on louder passages — roughly `±0.000004 dB` (`~−132.5 dBFS`), well below human hearing and DAC thermal noise. |
+| **Bit-perfect (16-bit)** | All 16 bits are recovered bit-for-bit (`65,536 / 65,536` codes). Core Audio rounding is automatically corrected so the output matches Music's PCM identically. |
+| **Bit-perfect (24-bit)** | All 24 bits are recovered bit-for-bit (`16,777,216 / 16,777,216` codes) on the live Core Audio stream with zero quantization error. |
 
 *Dolby Atmos / Spatial Audio is not supported.*
 

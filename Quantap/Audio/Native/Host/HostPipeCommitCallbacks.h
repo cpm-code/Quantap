@@ -86,6 +86,122 @@ void quantap_host_set_text(void* _Nullable ctx, int32_t slot, const char* _Nulla
 void quantap_host_flow_push(void* _Nullable ctx);
 void quantap_host_flow_pop(void* _Nullable ctx);
 
+struct QuantapDSPTapClockAdoptSampleLiveIn;
+struct QuantapPackedPipeRebuildSampleBindIn;
+struct QuantapPackedPipeRebuildMixLiveSampleIn;
+struct QuantapDownstreamPipeFacts;
+struct QuantapPipelineHTTPFacts;
+struct QuantapRestoreFacts;
+struct QuantapDSPMultiplierSampleEnableIn;
+struct QuantapDSPMultiplierApplySampleIn;
+struct QuantapEgressSession;
+struct QuantapPipeMuteSwitchSession;
+
+typedef struct QuantapHostPipePrepareMayFacts {
+    uint64_t currentGeneration; // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t sessionDSPOn;       // cppcheck-suppress uninitMemberVarNoCtor
+} QuantapHostPipePrepareMayFacts;
+
+typedef struct QuantapHostPipePrepareAfterFacts {
+    int32_t sessionOn;     // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t isStreaming;   // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t gridPhase;     // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t onPipeMatches; // cppcheck-suppress uninitMemberVarNoCtor
+    double onTargetHz;     // cppcheck-suppress uninitMemberVarNoCtor
+    double offTargetHz;    // cppcheck-suppress uninitMemberVarNoCtor
+    double minRate;        // cppcheck-suppress uninitMemberVarNoCtor
+} QuantapHostPipePrepareAfterFacts;
+
+typedef struct QuantapHostPipeReadyFormatFacts {
+    double targetHz;        // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t targetBits;     // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t targetChannels; // cppcheck-suppress uninitMemberVarNoCtor
+} QuantapHostPipeReadyFormatFacts;
+
+typedef struct QuantapHostPipePipeCommitFacts {
+    double onHz;                  // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t onBits;               // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t onChannels;           // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t onIsFloat;            // cppcheck-suppress uninitMemberVarNoCtor
+    double nativeHz;              // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t nativeBits;           // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t nativeChannels;       // cppcheck-suppress uninitMemberVarNoCtor
+    double formatHz;              // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t formatBits;           // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t formatChannels;       // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t formatIsFloat;        // cppcheck-suppress uninitMemberVarNoCtor
+    double httpHz;                // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t httpBits;             // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t httpChannels;         // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t httpIsFloat;          // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t hasDlna;              // cppcheck-suppress uninitMemberVarNoCtor
+    double dlnaHz;                // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t dlnaBits;             // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t dlnaChannels;         // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t dlnaIsFloat;          // cppcheck-suppress uninitMemberVarNoCtor
+    double mixHzForDSPOff;        // cppcheck-suppress uninitMemberVarNoCtor
+    double physicalHz;            // cppcheck-suppress uninitMemberVarNoCtor
+    double clientHz;              // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t isStreaming;          // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t sessionDSPOn;         // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t upsampling;           // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t deferColdStartUSB;    // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t dacLive;              // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t dacExclusive;         // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t monitorLive;          // cppcheck-suppress uninitMemberVarNoCtor
+    uint64_t currentGeneration;   // cppcheck-suppress uninitMemberVarNoCtor
+    double packHz;                // cppcheck-suppress uninitMemberVarNoCtor
+    double egressPlayHz;          // cppcheck-suppress uninitMemberVarNoCtor
+    double intendedFinalEgressHz; // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t upsampleMultiplier;   // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t resolvedLiveL;        // cppcheck-suppress uninitMemberVarNoCtor
+    int32_t designMultiplier;     // cppcheck-suppress uninitMemberVarNoCtor
+    double minRate;               // cppcheck-suppress uninitMemberVarNoCtor
+} QuantapHostPipePipeCommitFacts;
+
+void quantap_host_pipe_publish_tap_clock(
+    const struct QuantapDSPTapClockAdoptSampleLiveIn* _Nullable in);
+void quantap_host_pipe_publish_packed_rebuild(
+    const struct QuantapPackedPipeRebuildSampleBindIn* _Nullable in);
+void quantap_host_pipe_publish_packed_mix_live(
+    const struct QuantapPackedPipeRebuildMixLiveSampleIn* _Nullable in);
+void quantap_host_pipe_publish_downstream(
+    const struct QuantapDownstreamPipeFacts* _Nullable facts);
+void quantap_host_pipe_publish_pipeline_http(
+    const struct QuantapPipelineHTTPFacts* _Nullable facts);
+void quantap_host_pipe_publish_restore(const struct QuantapRestoreFacts* _Nullable facts);
+void quantap_host_pipe_publish_multiplier(
+    int32_t reconfigure,
+    double musicHz,
+    int32_t musicBits,
+    int32_t musicChannels,
+    const struct QuantapDSPMultiplierSampleEnableIn* _Nullable enableIn,
+    const struct QuantapDSPMultiplierApplySampleIn* _Nullable applyIn);
+void quantap_host_pipe_publish_egress(const struct QuantapEgressSession* _Nullable session);
+void quantap_host_pipe_publish_prepare_may(
+    const QuantapHostPipePrepareMayFacts* _Nullable facts);
+void quantap_host_pipe_publish_prepare_after(
+    const QuantapHostPipePrepareAfterFacts* _Nullable facts);
+void quantap_host_pipe_publish_mute_switch(
+    const struct QuantapPipeMuteSwitchSession* _Nullable facts);
+void quantap_host_pipe_publish_ready_format(
+    const QuantapHostPipeReadyFormatFacts* _Nullable facts);
+void quantap_host_pipe_publish_pipe_commit(
+    const QuantapHostPipePipeCommitFacts* _Nullable facts);
+/// 1 when published multiplier music was copied out.
+int quantap_host_pipe_copy_multiplier_music(
+    double* _Nullable hz,
+    int32_t* _Nullable bits,
+    int32_t* _Nullable channels,
+    int32_t* _Nullable reconfigure);
+/// 1 when `facts` was filled from the Main-published snapshot.
+int quantap_host_pipe_sample_from_published(
+    void* _Nullable ctx, int32_t kind, void* _Nullable facts);
+int quantap_host_pipe_enqueue_perform_if_off_main(void* _Nullable ctx, int32_t action);
+void quantap_host_pipe_note_flow_push(void);
+void quantap_host_pipe_note_flow_pop(void);
+void quantap_host_pipe_drain_pending_performs(void);
+
 /// Bound session (or test stand-in) for the Control-thread PipeMode step flow.
 void quantap_host_pipe_bind_ctx(void* _Nullable ctx);
 void* _Nullable quantap_host_pipe_bound_ctx(void);

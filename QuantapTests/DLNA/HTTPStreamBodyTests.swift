@@ -361,6 +361,56 @@ extension HTTPStreamBodyTests {
         #expect(didl.contains("&lt;3"))
         #expect(didl.contains("768000"))
     }
+
+    @Test func tinyHTTPServerPortReflectsNativeEnsure() {
+        let server = TinyHTTPServer(label: "com.quantap.test.native.ensure")
+        defer { server.stop() }
+        #expect(server.port == 0)
+        let started = quantap_http_tcp_server_ensure(server.serverRaw, 0)
+        #expect(started != 0)
+        #expect(server.port == started)
+        quantap_http_tcp_server_stop(server.serverRaw)
+        #expect(server.port == 0)
+    }
+
+    @Test func readHTTPPumpPreserves24BitSamplesWhenRingFormatIsStale16Bit() {
+        let ring = PCMRingBuffer()
+        ring.reset(to: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
+        ring.setMode(.live)
+        // The sink repack reads through thread-local scratch that the HTTP pump thread pre-sizes.
+        quantap_pcm_ring_sink_scratch_reserve(quantap_pcm_ring_sink_scratch_arm_bytes())
+        // Drain one silent read to clear the reset discontinuity ramp before checking bit-exact words.
+        let prime = [UInt8](repeating: 0, count: 8)
+        prime.withUnsafeBytes { raw in ring.write(bytes: raw.baseAddress!, length: raw.count) }
+        var discard = [UInt8](repeating: 0, count: 6)
+        _ = discard.withUnsafeMutableBytes { buf in
+            ring.readHTTPPump(into: buf.baseAddress!, maxLength: buf.count, contentBytesPerFrame: 6, ringBytesPerFrame: 8)
+        }
+        // Two 8-byte stereo frames: 24-bit left-justified in 32-bit LE words with non-zero low 8 bits.
+        let words: [UInt32] = [0x4CCC_C100, 0x1234_5600, 0x8000_0100, 0x7FFF_FF00]
+        var input = Data()
+        for w in words {
+            var le = w.littleEndian
+            withUnsafeBytes(of: &le) { input.append(contentsOf: $0) }
+        }
+        input.withUnsafeBytes { raw in
+            ring.write(bytes: raw.baseAddress!, length: raw.count)
+        }
+        var out = [UInt8](repeating: 0, count: 12)
+        let got = out.withUnsafeMutableBytes { buf in
+            ring.readHTTPPump(
+                into: buf.baseAddress!,
+                maxLength: buf.count,
+                contentBytesPerFrame: 6,
+                ringBytesPerFrame: 8
+            )
+        }
+        #expect(got == 12)
+        #expect(out == [
+            0xC1, 0xCC, 0x4C, 0x56, 0x34, 0x12,
+            0x01, 0x00, 0x80, 0xFF, 0xFF, 0x7F,
+        ])
+    }
 }
 
 enum WAVHeader {

@@ -569,6 +569,8 @@ void resetSlotLocked(Slot* slot) {
     slot->cancel.store(0, std::memory_order_release);
     slot->busy.store(0, std::memory_order_release);
     slot->hal = {};
+    slot->preparedMusicBits.store(0, std::memory_order_release);
+    slot->depthPromoteQueued.store(0, std::memory_order_release);
     slot->occupied = false;
     publishHuntLock(slot);
 }

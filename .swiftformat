@@ -1,6 +1,6 @@
 # Quantap SwiftFormat — strict gate (swiftformat --lint fails on drift).
 # wrapIfStatementBodies / wrapMultilineStatementBraces off so compact
-# single-line if/computed props stay under DEFAULT_CAP 400.
+# single-line if/computed props stay under DEFAULT_CAP 800.
 # Local format-in-place: swiftformat Quantap QuantapTests --config .swiftformat
 
 --swiftversion 5.10

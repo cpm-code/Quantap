@@ -57,6 +57,7 @@ extension SessionAnalyserModel {
     func startDisplayTimer() {
         if !session.isPreview {
             SessionExecutionControl.active.onMainNudge = { [weak self] in
+                self?.session?.publishHostPipeOffMainFacts()
                 self?.session?.paintSourceToSinkSourceChrome()
             }
         }

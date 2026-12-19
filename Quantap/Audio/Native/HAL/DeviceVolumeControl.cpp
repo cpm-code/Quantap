@@ -102,12 +102,18 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
             (unsigned)flag);
     }
     if (mTargets.muteCount == 0) {
+        int32_t lastGet = static_cast<int32_t>(kAudioHardwareUnknownPropertyError);
+        int sawMute = 0;
         for (uint32_t element : {static_cast<uint32_t>(kAudioObjectPropertyElementMain), 1u, 2u}) {
             uint32_t current = 0;
             const int32_t has =
                 mHAL.getU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, &current);
-            if (has != 0 ||
-                quantap_dac_volume_mute_needs_write(1, current, muted ? 1 : 0) == 0) {
+            if (has != 0) {
+                lastGet = has;
+                continue;
+            }
+            sawMute = 1;
+            if (quantap_dac_volume_mute_needs_write(1, current, muted ? 1 : 0) == 0) {
                 continue;
             }
             const int32_t wrote =
@@ -115,6 +121,9 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
             if (wrote != 0) {
                 return wrote;
             }
+        }
+        if (sawMute == 0) {
+            return lastGet;
         }
     }
     return 0;
@@ -205,6 +214,10 @@ int32_t DeviceVolumeControl::setUnity() { return applyVolume(1.0, false, -60.f, 
 int32_t DeviceVolumeControl::setPan(int32_t balance) {
     if (mDev == 0) {
         return static_cast<int32_t>(kAudioHardwareBadObjectError);
+    }
+    const int32_t loaded = loadTargets();
+    if (loaded != 0) {
+        return loaded;
     }
     const float scalar = quantap_dac_balance_pan_scalar(balance);
     if (mTargets.panObject != 0) {

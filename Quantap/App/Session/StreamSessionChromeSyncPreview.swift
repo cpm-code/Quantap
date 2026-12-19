@@ -124,7 +124,7 @@ extension StreamSession {
         telemetry.tapCadenceMeasuredHz = StreamFormat.cdRate
         telemetry.tapCadenceExpectedHz = StreamFormat.cdRate
         telemetry.tapSampleDump = """
-        24-bit · bit-direct · window · LSB 00 0.3% (22/8191) · mat 0 · 24 mean 0.0139 · 16 mean 0.2359
+        24-bit · bit-perfect · window · LSB 00 0.3% (22/8191) · mat 0 · 24 mean 0.0139 · 16 mean 0.2359
         #  fr ch  float32            i24      hex       err      lsb
         0     0 0   0.25000000   2097152  200000   0.00000000  00
         1     0 1  -0.12500000  -1048576  F00000   0.00000000  00

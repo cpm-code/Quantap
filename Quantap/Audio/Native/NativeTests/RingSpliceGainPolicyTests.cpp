@@ -239,10 +239,43 @@ void testRingSetCapacityConcurrentWithReadWrite() {
 
 } // namespace
 
+void testRemoveFadeLeavesSpliceUnchanged() {
+    quantap_pcm_splice_fade_remove_set(0);
+    auto run = [](int remove, std::vector<uint8_t>& got) {
+        quantap_pcm_splice_fade_remove_set(remove);
+        LockFreePCMRingBuffer ring(256 * 4);
+        LockFreePCMRingBuffer::Format fmt;
+        fmt.sampleRate = 44100;
+        fmt.bitDepth = 16;
+        fmt.channels = 2;
+        fmt.mIsFloat = 0;
+        ring.setFormat(fmt);
+        const std::vector<uint8_t> audio = constantFrames(80, 16000);
+        bool dropped = false;
+        (void)ring.writeDropOldest(audio.data(), audio.size(), 4, 0, &dropped);
+        ring.markDiscontinuity();
+        got.assign(audio.size(), 0);
+        const int n = quantap_pcm_ring_read(&ring, got.data(), (int)audio.size(), 4, 2, 16, 0, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT_EQ(n, (int)audio.size());
+    };
+    std::vector<uint8_t> faded;
+    std::vector<uint8_t> plain;
+    run(0, faded);
+    run(1, plain);
+    const std::vector<uint8_t> audio = constantFrames(80, 16000);
+    QUANTAP_NATIVE_EXPECT(std::memcmp(plain.data(), audio.data(), audio.size()) == 0);
+    QUANTAP_NATIVE_EXPECT(std::memcmp(faded.data(), audio.data(), audio.size()) != 0);
+    const int first = pcm::loadNative(faded.data(), 2);
+    QUANTAP_NATIVE_EXPECT(first > 0 && first < 16000);
+    quantap_pcm_splice_fade_remove_set(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_splice_fade_remove_get(), 0);
+}
+
 QUANTAP_NATIVE_BELT_VOID(RingSpliceGainPolicyTests) {
     testSinkRepackAllDepths();
     testSink24InFourBytesIsHighAligned();
     testOverflowSpliceIsSmoothAndOneShot();
+    testRemoveFadeLeavesSpliceUnchanged();
     testSpliceDecayTrajectory();
     testGainSnapMicroRamp();
     testGainRingCoalesces();

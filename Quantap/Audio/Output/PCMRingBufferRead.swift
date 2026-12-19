@@ -98,6 +98,8 @@ extension PCMRingBuffer {
         let fmt = format
         let bpf = max(contentBytesPerFrame, 1)
         let ringBpf = max(ringBytesPerFrame, 1)
+        let channels = max(fmt.channels, 1)
+        let outBits = max((bpf / channels) * 8, 16)
         var peakL: Float = 0
         var peakR: Float = 0
         let readBytes = Int(
@@ -107,8 +109,8 @@ extension PCMRingBuffer {
                     dest,
                     Int32(maxLength),
                     Int32(bpf),
-                    Int32(max(fmt.channels, 1)),
-                    Int32(fmt.bitDepth),
+                    Int32(channels),
+                    Int32(outBits),
                     fmt.isFloat ? 1 : 0,
                     &peakL,
                     &peakR
@@ -119,8 +121,8 @@ extension PCMRingBuffer {
                     Int32(maxLength),
                     Int32(ringBpf),
                     Int32(bpf),
-                    Int32(max(fmt.channels, 1)),
-                    Int32(fmt.bitDepth),
+                    Int32(channels),
+                    Int32(outBits),
                     fmt.isFloat ? 1 : 0,
                     &peakL,
                     &peakR

@@ -60,6 +60,7 @@ enum UPnPIdentity {
     static let serverName = "Quantap"
     static let rendererName = "Quantap Test"
     static let connectionManager = "urn:schemas-upnp-org:service:ConnectionManager:1"
+    static let renderingControl = "urn:schemas-upnp-org:service:RenderingControl:1"
 
     static let serverUUID = persisted("upnp.server.uuid")
     static let rendererUUID = persisted("upnp.renderer.uuid")
@@ -206,12 +207,15 @@ enum UPnPSOAP {
     enum SOAPError: LocalizedError {
         case http(Int)
         case transport(Int32)
+        case unreadable
         var errorDescription: String? {
             switch self {
             case .http(let code):
                 "UPnP SOAP HTTP \(code)"
             case .transport(let code):
                 "UPnP SOAP transport error \(code)"
+            case .unreadable:
+                "UPnP SOAP reply was unreadable"
             }
         }
     }

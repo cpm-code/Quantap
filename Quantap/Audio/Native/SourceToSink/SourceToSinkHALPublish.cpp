@@ -126,6 +126,7 @@ void halPublish(Slot* slot) {
         slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
     const int musicBits =
         slot->facts.confirmBits >= 16 ? slot->facts.confirmBits : 24;
+    slot->preparedMusicBits.store(musicBits, std::memory_order_release);
     int outBytes = 4;
     if (dsp != 0 && endpointBits < 32) {
         outBytes = endpointBits / 8;

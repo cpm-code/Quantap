@@ -8,6 +8,7 @@
 #include "DSPToneEQ.h"
 #include <cmath>
 #include "AudioDeadlinePolicy.h"
+#include "HuntPackFormat.h"
 #include <cstdio>
 #include <cstring>
 
@@ -539,6 +540,42 @@ void testPackedDepthAndHopCode() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_stream_cap_depth(33, nullptr, 0), 32);
 }
 
+void testRemoteHTTPIdleChecksWireContentBits() {
+    QuantapHuntPackFormatFactsLive facts{};
+    facts.usesRemoteHTTP = 1;
+    facts.remote.isUnknown = 0;
+    facts.remote.pcmRateOpen = 0;
+    facts.remote.rateCount = 4;
+    facts.remote.rates[0] = kPCMRate44100;
+    facts.remote.rates[1] = kPCMRate48000;
+    facts.remote.rates[2] = kPCMRate88200;
+    facts.remote.rates[3] = kPCMRate96000;
+    facts.remote.depthCount = 2;
+    facts.remote.depths[0] = 16;
+    facts.remote.depths[1] = 24;
+    facts.endpoint = facts.remote;
+
+    QuantapHuntPackFormat music16{kPCMRate44100, 16, 2, 0};
+    QuantapHuntPackRemoteHTTPIdleFacts out{};
+    quantap_hunt_pack_remote_http_idle(&facts, &music16, &out);
+    QUANTAP_NATIVE_EXPECT_EQ(out.acceptsPacked, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(out.packed.bitDepth, 16);
+
+    facts.isUpsampling = 1;
+    facts.upsampleMultiplier = 1;
+    facts.liveDSPOutputBits = 24;
+    QuantapHuntPackFormat music24{kPCMRate44100, 24, 2, 0};
+    quantap_hunt_pack_remote_http_idle(&facts, &music24, &out);
+    QUANTAP_NATIVE_EXPECT_EQ(out.acceptsPacked, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(out.packed.bitDepth, 24);
+
+    facts.endpoint.isUnknown = 1;
+    QuantapHuntPackFormat music192{kPCMRate192000, 24, 2, 0};
+    quantap_hunt_pack_remote_http_idle(&facts, &music192, &out);
+    QUANTAP_NATIVE_EXPECT_EQ(out.acceptsPacked, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(out.packed.bitDepth, 24);
+}
+
 void testDACWirePickerPolicy() {
     const int advertised[] = {16, 24, 32};
     int allowed[4];
@@ -627,6 +664,7 @@ QUANTAP_NATIVE_BELT_VOID(AudioDeadlineMicroPolicyTests) {
     testPCMRateGrid();
     testDSPOutputPickerPolicy();
     testPackedDepthAndHopCode();
+    testRemoteHTTPIdleChecksWireContentBits();
     testDACWirePickerPolicy();
     testStreamFormatMeasures();
     testPCMLiveRateOr();

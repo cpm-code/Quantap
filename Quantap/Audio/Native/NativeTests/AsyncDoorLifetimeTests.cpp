@@ -246,7 +246,7 @@ void onSSDPSearchCanary(const char*, void* raw) {
     if (raw != nullptr) static_cast<CanaryCallbackCtx*>(raw)->recordCall();
 }
 
-void onSSDPRendererCanary(const char*, const char*, const char*, const char*, const char*, void* raw) {
+void onSSDPRendererCanary(const char*, const char*, const char*, const char*, const char*, const char*, void* raw) {
     if (raw != nullptr) static_cast<CanaryCallbackCtx*>(raw)->recordCall();
 }
 

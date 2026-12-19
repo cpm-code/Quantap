@@ -345,6 +345,128 @@ struct LocalDACVolumeView: View {
     }
 }
 
+struct RemoteRendererVolumeView: View {
+    var session: StreamSession
+    var menuBar: Bool = false
+    @State private var isEditing = false
+    @State private var draft: Double = 100
+
+    var body: some View {
+        let shown = isEditing ? draft : Double(session.volume.remoteRendererVolumePercent)
+        VStack(alignment: .leading, spacing: menuBar ? 6 : 4) {
+            if !menuBar {
+                Text(session.volume.remoteRendererVolumeHelp)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .infoHover(session.volume.remoteRendererVolumeHelp, title: "Volume")
+            }
+            HStack(spacing: 8) {
+                muteButton(shown: shown)
+                nudgeButton(delta: -1, systemImage: "minus", disabled: shown <= 0, help: "Quieter")
+                Slider(
+                    value: Binding(
+                        get: { isEditing ? draft : Double(session.volume.remoteRendererVolumePercent) },
+                        set: { value in
+                            draft = value
+                            applyDraft(value)
+                        }
+                    ),
+                    in: 0...100
+                ) { editing in
+                    isEditing = editing
+                    if editing {
+                        draft = Double(session.volume.remoteRendererVolumePercent)
+                    }
+                    applyDraft(draft)
+                }
+                .infoHover(session.volume.remoteRendererVolumeHelp, title: "Volume")
+                nudgeButton(delta: 1, systemImage: "plus", disabled: shown >= 100, help: shown >= 100 ? "At 100%." : "Louder")
+                Text(volumeCaption(shown))
+                    .font(.caption.monospaced())
+                    .frame(width: menuBar ? 84 : 92, alignment: .trailing)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Remote renderer volume")
+            .accessibilityValue(Text(volumeCaption(shown)))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    if session.volume.remoteRendererVolumePercent < 100 {
+                        session.volume.nudgeRemoteRendererVolume(1)
+                    }
+                case .decrement:
+                    session.volume.nudgeRemoteRendererVolume(-1)
+                default:
+                    break
+                }
+            }
+        }
+        .onAppear { draft = Double(session.volume.remoteRendererVolumePercent) }
+        .onChange(of: session.volume.remoteRendererVolumePercent) { _, _ in
+            if !isEditing {
+                draft = Double(session.volume.remoteRendererVolumePercent)
+            }
+        }
+    }
+
+    private func muteButton(shown: Double) -> some View {
+        Button(action: session.volume.toggleRemoteRendererMute) {
+            let symbol = VolumeRowChrome.SpeakerSymbol.resolve(
+                muted: session.volume.remoteRendererMuted,
+                percent: shown
+            )
+            ZStack {
+                ForEach(VolumeRowChrome.SpeakerSymbol.allCases, id: \.self) { candidate in
+                    Image(systemName: candidate.systemName)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Image(systemName: symbol.systemName)
+            }
+            .frame(width: VolumeRowChrome.speakerIconWidth, height: VolumeRowChrome.speakerIconHeight)
+        }
+        .buttonStyle(.borderless)
+        .infoHover(
+            RemoteRendererVolumeChrome.muteHelp(
+                muted: session.volume.remoteRendererMuted,
+                rendererName: session.lan.selectedRenderer?.name ?? ""
+            )
+        )
+    }
+
+    private func nudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
+        Button {
+            session.volume.nudgeRemoteRendererVolume(delta)
+            draft = Double(session.volume.remoteRendererVolumePercent)
+        } label: {
+            Image(systemName: systemImage)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .disabled(disabled)
+        .infoHover(help)
+    }
+
+    private func applyDraft(_ value: Double) {
+        let next = min(100, max(0, value))
+        let current = Double(session.volume.remoteRendererVolumePercent)
+        let hitEndpoint = (next == 0 && current > 0) || (next == 100 && current < 100)
+        guard hitEndpoint || abs(next - current) > 0.01 else { return }
+        session.volume.setRemoteRendererVolume(Int(next.rounded()))
+    }
+
+    private func volumeCaption(_ shown: Double) -> String {
+        RemoteRendererVolumeChrome.rowCaption(
+            percent: Int(shown.rounded()),
+            muted: session.volume.remoteRendererMuted
+        )
+    }
+}
+
 struct SyncOffsetView: View {
     var session: StreamSession
     @State private var isEditing = false

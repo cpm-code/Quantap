@@ -305,7 +305,7 @@ extension CaptureChromeTests {
         snap.gridPhase = .playing
         snap.huntCadence = .inactive
         snap.holdCause = .none
-        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.qualityLabel == "bit-perfect")
         snap.holdCause = .startHog
         snap.gridPhase = .hunting
         snap.huntCadence = cadencePending
@@ -324,7 +324,7 @@ extension CaptureChromeTests {
         snap.huntCadence = .inactive
         #expect(snap.huntLabel == nil)
         #expect(snap.status == "Monitoring")
-        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.qualityLabel == "bit-perfect")
         #expect(snap.showsBitPerfect)
     }
 
@@ -338,9 +338,9 @@ extension CaptureChromeTests {
         snap.slidingOn = true
         snap.slidingOff = false
         snap.payloadKind = .int24
-        #expect(snap.qualityLabel == "bit-direct")
+        #expect(snap.qualityLabel == "bit-perfect")
         #expect(snap.showsBitPerfect)
-        #expect(snap.qualityHelp(handoff24: false) == "Bit-direct on-grid. Pack raw i24.")
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect on-grid. Pack raw i24.")
         snap.gridPhase = .playing
         #expect(snap.showsBitPerfect)
         #expect(TapHopChromeSnapshot(

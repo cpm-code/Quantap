@@ -1,5 +1,5 @@
 # Quantap C/C++ clang-format — strict gate (clang-format --dry-run -Werror).
-# Short if/function one-liners kept (RT Native house shape; DEFAULT_CAP 400).
+# Short if/function one-liners kept (RT Native house shape; DEFAULT_CAP 800).
 # Local format-in-place:
 #   clang-format -i Quantap/Audio/Native/*.{c,cpp,h,hpp}
 

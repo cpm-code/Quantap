@@ -176,6 +176,13 @@ void quantap_grid_hunt_credit_clean_ioproc(
 void quantap_grid_hunt_arm_post_lock_restart_grace(
     QuantapGridHunt* _Nullable hunt,
     double hz);
+void quantap_grid_hunt_arm_post_lock_restart_grace_seconds(
+    QuantapGridHunt* _Nullable hunt,
+    double hz,
+    double seconds);
+void quantap_grid_hunt_allow_lossy_intro_set(int allow);
+int quantap_grid_hunt_allow_lossy_intro_get(void);
+int quantap_grid_hunt_lossy_intro_active(void);
 
 int quantap_grid_hunt_apply_pending(const QuantapGridHunt* _Nullable hunt);
 int quantap_grid_hunt_state(const QuantapGridHunt* _Nullable hunt);

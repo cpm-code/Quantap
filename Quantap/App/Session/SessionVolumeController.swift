@@ -10,6 +10,9 @@ final class SessionVolumeController {
 
     var outputVolume: Double = HALDeviceVolume.defaultScalar
     var outputMuted = false
+    var remoteRendererVolumePercent = 100
+    var remoteRendererMuted = false
+    var remoteRendererVolumeLoaded = false
     var outputVolumeSafetyPercent = HALDeviceVolume.safetyPercent
     var unitVolumeDACBumpEnabled = UnitVolumeDACBump.defaultEnabled
     @ObservationIgnored var unitVolumeLevelDb: Double = 0
@@ -33,7 +36,7 @@ final class SessionVolumeController {
     @ObservationIgnored var unknownDACHardwareEnabled = false
     @ObservationIgnored var userChoseHardware = false
     @ObservationIgnored var skipNextAnalogRemap = false
-    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored let teardownBag = DeinitTeardownBag()
     @ObservationIgnored var lastAppliedExternalVolumeSeq: UInt64 = 0
 
     func restoreStartupSettings(defaults: UserDefaults = AppSettingsStore.defaults) {
@@ -211,6 +214,10 @@ extension SessionVolumeController {
 
     func nudgeOutputVolume(_ steps: Int) {
         guard steps != 0 else { return }
+        if !session.showsDAC {
+            nudgeRemoteRendererVolume(steps)
+            return
+        }
         let step = usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
         let next = VolumeNudgeCap.clampedNext(
             current: session.volume.outputVolume, steps: steps, range: volumeDecibelRange,
@@ -288,8 +295,11 @@ extension SessionVolumeController {
     }
 
     func triggerPanicMute() {
-        session.volume.outputMuted = true
-        applyOutputVolume()
+        if session.showsDAC {
+            session.volume.outputMuted = true
+            applyOutputVolume()
+        }
+        panicMuteRemoteRenderer()
         session.log(.stream, "Panic mute engaged")
     }
 

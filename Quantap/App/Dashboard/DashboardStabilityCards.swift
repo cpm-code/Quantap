@@ -179,6 +179,28 @@ enum RemoteRendererRowDetail {
               !profile.isEmpty else { return nil }
         return profile
     }
+
+    static func subtitle(host: String, detail: String?) -> String {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDetail = detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedHost.isEmpty { return trimmedDetail }
+        if trimmedDetail.isEmpty { return trimmedHost }
+        return "\(trimmedHost) · \(trimmedDetail)"
+    }
+}
+
+enum RemoteRendererSearchCaption {
+    static func line(adapterName: String, missing: Bool, pickerLabel: String?) -> String {
+        let name = adapterName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            return "Searching all attached networks."
+        }
+        if missing {
+            return "\(name) is unplugged."
+        }
+        let label = pickerLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "Searching \(label.isEmpty ? name : label)."
+    }
 }
 
 enum OutputVolumePathCaption {

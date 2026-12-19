@@ -156,6 +156,7 @@ void debugAssertReadyQuad() {
     }
     QuantapSourceToSinkDACChrome chrome{};
     if (quantap_source_to_sink_copy_dac_chrome(&chrome) == 0 ||
+        chrome.live == 0 ||
         quantap_pipe_mode_should_assert_ready_quad(chrome.physicalHz, chrome.clientHz) == 0) {
         return;
     }

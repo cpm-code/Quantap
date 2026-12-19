@@ -238,9 +238,12 @@ struct Slot {
     std::atomic<int32_t> sleepStopRan{0};
     std::atomic<int32_t> resumeAfterDeviceChange{0};
     std::atomic<int32_t> restartAfterUnplug{0};
+    std::atomic<int32_t> depthPromoteQueued{0};
+    std::atomic<int32_t> preparedMusicBits{0};
     std::atomic<uint32_t> unplugRecoveryDevice{0};
     double openingFillHz = 0;
-    uint64_t postLockRestartNs = 0, postLockSeekNs = 0;
+    double postLockPreSeekSec = 0.0;
+    uint64_t postLockRestartNs = 0, postLockSeekNs = 0, trackStartNs = 0;
     QuantapSilenceDoorState silence{};
     uintptr_t chromePathID = 0;
     uint64_t chromeLastCallbacks = 0;

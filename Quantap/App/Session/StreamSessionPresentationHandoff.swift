@@ -162,6 +162,17 @@ extension StreamSession {
         usesLocalDAC
     }
 
+    var showsRemoteRendererVolume: Bool {
+        RemoteRendererVolumeChrome.showsRow(
+            remoteSelected: lan.outputMode == .remoteRenderer && lan.selectedRenderer?.isRemoteRenderer == true,
+            renderingControlURL: lan.selectedRenderer?.renderingControlURL
+        )
+    }
+
+    var showsVolumeControls: Bool {
+        showsDAC || showsRemoteRendererVolume
+    }
+
     var httpTxRateLabel: String {
         SessionAnalyserModel.byteRateLabel(telemetry.httpTxRate)
     }

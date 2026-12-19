@@ -182,7 +182,7 @@ void quantap_tap_depth_paint(int32_t code, QuantapTapDepthPaint* out) {
         break;
     case quantapTapDepthPerfect24:
         copyCStr(out->confirmTokenBuf, sizeof(out->confirmTokenBuf), "int24");
-        copyCStr(out->windowNameBuf, sizeof(out->windowNameBuf), "24-bit bit-direct");
+        copyCStr(out->windowNameBuf, sizeof(out->windowNameBuf), "24-bit bit-perfect");
         out->isBitPerfect = 1;
         break;
     case quantapTapDepthModified24:
@@ -203,7 +203,7 @@ int32_t quantap_tap_depth_parse_confirm(const char* name) {
     if (std::strcmp(name, "int16") == 0 || std::strcmp(name, "16-bit bit-perfect") == 0) {
         return quantapTapDepthPerfect16;
     }
-    if (std::strcmp(name, "24-bit bit-direct") == 0 || std::strcmp(name, "24-bit bit-perfect") == 0 || std::strcmp(name, "int24") == 0) {
+    if (std::strcmp(name, "24-bit bit-perfect") == 0 || std::strcmp(name, "int24") == 0) {
         return quantapTapDepthPerfect24;
     }
     return quantapTapDepthPerfect24;

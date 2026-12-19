@@ -85,7 +85,6 @@ private typealias OpaquePointerHandle = UncheckedSendableBox<OpaquePointer?>
 final nonisolated class TinyHTTPServer: Sendable {
     private struct State: Sendable {
         var server = OpaquePointerHandle(nil)
-        var boundPort: UInt16 = 0
         var onRequest: (@Sendable (HTTPRequest, HTTPTCPConnection) -> Void)?
     }
 
@@ -96,11 +95,6 @@ final nonisolated class TinyHTTPServer: Sendable {
 
     var serverRaw: OpaquePointer? {
         state.withLock { $0.server }.value
-    }
-
-    var boundPort: UInt16 {
-        get { state.withLock { $0.boundPort } }
-        set { state.withLock { $0.boundPort = newValue } }
     }
 
     var onRequest: (@Sendable (HTTPRequest, HTTPTCPConnection) -> Void)? {
@@ -148,7 +142,7 @@ final nonisolated class TinyHTTPServer: Sendable {
     }
 
     var port: UInt16 {
-        boundPort
+        serverRaw.map { quantap_http_tcp_server_port($0) } ?? 0
     }
 
     func setBindAddress(_ ipv4: String?) -> Bool {
@@ -162,15 +156,11 @@ final nonisolated class TinyHTTPServer: Sendable {
         try sync { try startLocked() }
     }
 
-    private func readServerPortLocked() -> UInt16 {
-        serverRaw.map { quantap_http_tcp_server_port($0) } ?? 0
-    }
-
     func startLocked() throws {
         stopLocked()
-        _ = quantap_http_tcp_server_ensure(serverRaw, 0)
-        boundPort = readServerPortLocked()
-        guard boundPort != 0 else { throw URLError(.cannotConnectToHost) }
+        guard quantap_http_tcp_server_ensure(serverRaw, 0) != 0 else {
+            throw URLError(.cannotConnectToHost)
+        }
     }
 
     func waitUntilListening(timeout: TimeInterval = 2) async -> UInt16 {
@@ -189,7 +179,6 @@ final nonisolated class TinyHTTPServer: Sendable {
 
     func stopLocked() {
         if let serverRaw { quantap_http_tcp_server_stop(serverRaw) }
-        boundPort = 0
     }
 
     func deliverRequest(

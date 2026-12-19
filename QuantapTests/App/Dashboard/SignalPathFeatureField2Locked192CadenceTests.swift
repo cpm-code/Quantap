@@ -83,8 +83,7 @@ extension SignalPathFeatureTests {
         }
         assertUnreadEgress(hot)
         #expect(hot.hopsList[2].detailText == "bit-perfect"
-            || hot.hopsList[2].detailText == "24-bit lock"
-            || hot.hopsList[2].detailText == "bit-direct", "Source proven hop: \(hot.hopsList[2].detailText)")
+            || hot.hopsList[2].detailText == "24-bit lock", "Source proven hop: \(hot.hopsList[2].detailText)")
     }
 
     @Test func stoppedParkedKnownPathIsGreenNotUnknown() async throws {

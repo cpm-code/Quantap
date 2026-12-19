@@ -194,6 +194,24 @@ struct ScrubWitnessDot: View {
     }
 }
 
+struct LossyIntroWitnessDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.purple)
+            .frame(width: 5, height: 5)
+            .opacity(reduceMotion ? 1 : (dim ? 0.25 : 1))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
+            }
+            .infoHover("Riding Apple Music's cached lossy opening segment while holding lock until lossless arrives.", title: "Lossy intro")
+            .accessibilityLabel("Lossy intro riding lock")
+    }
+}
+
 struct HopLane: Equatable, Identifiable {
     var id: HopLaneID
     var caption: String?
@@ -202,6 +220,7 @@ struct HopLane: Equatable, Identifiable {
     var dialect: String?
     var signal: String?
     var scrubDot: Bool = false
+    var lossyIntroDot: Bool = false
     var color: Color?
     var help: String?
 
@@ -327,9 +346,16 @@ extension StageCard {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .overlay(alignment: .topTrailing) {
-                    if lane.scrubDot {
-                        ScrubWitnessDot()
-                            .offset(x: 5, y: 2)
+                    if lane.scrubDot || lane.lossyIntroDot {
+                        HStack(spacing: 2) {
+                            if lane.scrubDot {
+                                ScrubWitnessDot()
+                            }
+                            if lane.lossyIntroDot {
+                                LossyIntroWitnessDot()
+                            }
+                        }
+                        .offset(x: lane.scrubDot && lane.lossyIntroDot ? 9 : 5, y: 2)
                     }
                 }
             if let rate = lane.rate {

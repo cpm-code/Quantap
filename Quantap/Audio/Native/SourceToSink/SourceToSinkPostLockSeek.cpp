@@ -15,9 +15,6 @@
 #include "SourceToSinkInternal.hpp"
 #include "ControlLoop.hpp"
 #include "PolicyTablesSourceToSink.h"
-#include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/IOKitLib.h>
-#include <IOKit/IOMessage.h>
 #include "SourceToSinkStartInternal.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "KeepLeaveDoor.h"
@@ -98,34 +95,6 @@ void handoffClearPostLockClockArmed(Slot* slot) {
 } // namespace sourcesink
 } // namespace quantap
 
-#if !defined(QUANTAP_TEST_HOOKS)
-namespace quantap {
-namespace sourcesink {
-namespace power {
-
-io_connect_t gPowerRoot = 0;
-
-void systemPowerCallback(void*, io_service_t, natural_t messageType, void* argument) {
-    const intptr_t note = (intptr_t)argument;
-    if (messageType == kIOMessageCanSystemSleep) {
-        IOAllowPowerChange(gPowerRoot, note);
-        return;
-    }
-    if (messageType == kIOMessageSystemWillSleep) {
-        quantap_sourcesink_note_system_power(1);
-        IOAllowPowerChange(gPowerRoot, note);
-        return;
-    }
-    if (messageType == kIOMessageSystemHasPoweredOn) {
-        quantap_sourcesink_note_system_power(0);
-    }
-}
-
-} // namespace power
-} // namespace sourcesink
-} // namespace quantap
-#endif
-
 extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw);
 
 namespace quantap {
@@ -178,10 +147,6 @@ extern "C" int quantap_sourcesink_sleep_wake_clears_stop(int stopRan) {
     return stopRan != 0 ? 1 : 0;
 }
 
-extern "C" int quantap_sourcesink_power_notify_keep(int rootConnected, int portReady) {
-    return (rootConnected != 0 && portReady != 0) ? 1 : 0;
-}
-
 extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw) {
     auto* slot = static_cast<quantap::sourcesink::Slot*>(raw);
     if (slot == nullptr) {
@@ -203,41 +168,6 @@ extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw) {
         slot->sleepStop.store(0, std::memory_order_release);
     }
     return 0;
-}
-
-extern "C" void quantap_sourcesink_note_system_power(int asleep) {
-    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic, "play power asleep=%d", asleep != 0 ? 1 : 0);
-    quantap::sourcesink::noteSystemPower(quantap::sourcesink::live(), asleep);
-}
-
-extern "C" void quantap_sourcesink_install_system_power_notify(void) {
-#if !defined(QUANTAP_TEST_HOOKS)
-    static int installed = 0;
-    if (installed != 0) {
-        return;
-    }
-    IONotificationPortRef port = nullptr;
-    io_object_t notifier = 0;
-    using quantap::sourcesink::power::gPowerRoot;
-    using quantap::sourcesink::power::systemPowerCallback;
-    gPowerRoot = IORegisterForSystemPower(nullptr, &port, systemPowerCallback, &notifier);
-    if (quantap_sourcesink_power_notify_keep(gPowerRoot != 0 ? 1 : 0, port != nullptr ? 1 : 0) == 0) {
-        if (notifier != 0) {
-            IOObjectRelease(notifier);
-        }
-        if (port != nullptr) {
-            IONotificationPortDestroy(port);
-        }
-        if (gPowerRoot != 0) {
-            IOServiceClose(gPowerRoot);
-            gPowerRoot = 0;
-        }
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic, "play power register-fail");
-        return;
-    }
-    installed = 1;
-    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port), kCFRunLoopCommonModes);
-#endif
 }
 
 namespace quantap {
@@ -376,6 +306,74 @@ void halPublishSourceFacts(Slot* slot) {
     facts.musicRunningOutput = halProbeMusicIsRunningOutput(slot);
     quantap_tap_path_set_hunt_music_io(path, facts.musicRunningOutput);
     publishHuntLock(slot);
+    const int prepared = slot->preparedMusicBits.load(std::memory_order_acquire);
+    if (facts.gridPhase == quantapTrackRatePhasePlaying &&
+        prepared >= 16 &&
+        prepared < 24 &&
+        facts.confirmBits > prepared) {
+        halQueueSameRateDepthPromote(slot);
+    }
+}
+
+void halPromoteSameRateDepthIfNeeded(Slot* slot) {
+    if (slot == nullptr || (slot->hal.path == nullptr && slot->hal.deadline == nullptr) ||
+        slot->liveRateHandoff != 0 || slot->job == Job::kStart || slot->job == Job::kStop) {
+        return;
+    }
+    if (slot->facts.gridPhase != quantapTrackRatePhasePlaying) {
+        return;
+    }
+    const int prepared = slot->preparedMusicBits.load(std::memory_order_acquire);
+    if (prepared < 16 || prepared >= 24) {
+        return;
+    }
+    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    const int confirmBits = path != nullptr ? quantap_tap_path_sliding_confirm_bits(path) : 0;
+    const int nextBits = confirmBits >= 16 ? confirmBits : slot->facts.confirmBits;
+    if (nextBits <= prepared) {
+        return;
+    }
+    slot->facts.confirmBits = nextBits;
+    slot->sourceDepthHeld24 = quantap_source_depth_held24(
+        slot->playing, 0, slot->sourceDepthHeld24, nextBits);
+    const int shown = quantap_source_depth_for_play(
+        slot->playing, 0, slot->sourceDepthHeld24, nextBits);
+    if (shown >= 16) {
+        slot->facts.sourceBits = shown;
+    }
+    (void)halEgressNewGeneration(slot, "depth-promote");
+    if (slot->settings.dspOn != 0 && halDSPNeedsConfigure(slot) != 0) {
+        halConfigureDSP(slot);
+    } else {
+        halPrepare(slot);
+    }
+    if (slot->playing != 0 && slot->hal.deadline != nullptr && slotMayOpenEgress(slot) != 0) {
+        quantap_dac_deadline_set_egress_accepting(
+            static_cast<QuantapDACDeadline*>(slot->hal.deadline), 1);
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
+                            "play depth promote rate=%.0f %d->%d",
+                            slot->parkHz, prepared, nextBits);
+}
+
+void halQueueSameRateDepthPromote(Slot* slot) {
+    if (slot == nullptr || slot->control == nullptr) {
+        return;
+    }
+    int32_t idle = 0;
+    if (!slot->depthPromoteQueued.compare_exchange_strong(
+            idle, 1, std::memory_order_acq_rel)) {
+        return;
+    }
+    const auto entry = [](void* raw) -> int32_t {
+        auto* queued = static_cast<Slot*>(raw);
+        queued->depthPromoteQueued.store(0, std::memory_order_release);
+        halPromoteSameRateDepthIfNeeded(queued);
+        return 0;
+    };
+    if (queueOnControlLoop(slot, entry) == 0) {
+        slot->depthPromoteQueued.store(0, std::memory_order_release);
+    }
 }
 
 double halHuntResweepHz(const QuantapGridHuntDecision& decision) {

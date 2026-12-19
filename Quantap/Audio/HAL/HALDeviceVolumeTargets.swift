@@ -196,7 +196,7 @@ extension HALDeviceVolume {
                     object: control,
                     selector: kAudioBooleanControlPropertyValue,
                     scope: kAudioObjectPropertyScopeGlobal,
-                    element: kAudioObjectPropertyElementMain
+                    element: controlElement(control)
                 )
             )
         }
@@ -228,13 +228,23 @@ extension HALDeviceVolume {
         return nil
     }
 
+    static func stackedDecibels(master: Float?, channel: Float?) -> Float? {
+        if master == nil, channel == nil { return nil }
+        return (master ?? 0) + (channel ?? 0)
+    }
+
     static func loudestDecibels(_ targets: [VolumeTarget]) -> Float? {
-        var loudest: Float?
+        var master: Float?
+        var channel: Float?
         for target in targets {
             guard let value = getFloat(target.object, target.decibelSelector, scope: target.scope, element: target.element) else { continue }
-            loudest = loudest.map { max($0, value) } ?? value
+            if target.element == kAudioObjectPropertyElementMain {
+                master = value
+            } else {
+                channel = channel.map { max($0, value) } ?? value
+            }
         }
-        return loudest
+        return stackedDecibels(master: master, channel: channel)
     }
 
     static func quietestDecibels(_ targets: [VolumeTarget]) -> Float? {
