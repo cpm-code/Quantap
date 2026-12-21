@@ -181,7 +181,7 @@ void quantap_dsp_hop_live(
     paintCopy(out->inputRateBuf, sizeof(out->inputRateBuf), ingestRate);
     paintCopy(out->outputRateBuf, sizeof(out->outputRateBuf), playRate);
     paintCopy(out->inputHelpBuf, sizeof(out->inputHelpBuf), ingestHelp);
-    paintCopy(out->processHelpBuf, sizeof(out->processHelpBuf), "float64 interpolator — HPSS, PEQ, then quantize.");
+    paintCopy(out->processHelpBuf, sizeof(out->processHelpBuf), "64-bit floating-point DSP (PEQ, oversampling filter, and dithering).");
     (void)formatInto(out->outputHelpBuf, "Quantized {} at Source×L.", outLabel);
 }
 

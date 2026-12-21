@@ -34,6 +34,7 @@ struct QuantapSSDPBrowser {
     void* byeByeCtx = nullptr;
     std::string ownUUID;
     std::set<std::string> started;
+    std::set<std::string> rejectedLocations;
     std::map<std::string, std::string> udnLocation;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
 };
@@ -117,6 +118,9 @@ static void browserDescriptionFetched(
     if (b->generation != job->generation) return;
     const int bodyBytes = body == nullptr ? 0 : bodyLen;
     if (quantap_ssdp_description_fetch_keeps_claim(error, status, bodyBytes) == 0) {
+        if (b->rejectedLocations.size() < 256) {
+            b->rejectedLocations.insert(job->location);
+        }
         b->started.erase(job->location);
         return;
     }
@@ -145,6 +149,9 @@ static void browserDescriptionFetched(
             return;
         }
     }
+    if (b->rejectedLocations.size() < 256) {
+        b->rejectedLocations.insert(job->location);
+    }
     b->started.erase(job->location);
 }
 
@@ -163,6 +170,7 @@ void quantap_ssdp_copy_udn_or_usn(const char* udn, const char* usn, char* out, i
 }
 
 static void browserFetchDescription(QuantapSSDPBrowser* b, const char* location, const char* usn) {
+    if (b->rejectedLocations.count(location) != 0) return;
     const bool already = b->started.count(location) != 0;
     if (quantap_ssdp_should_fetch_description(already ? 1 : 0, static_cast<int>(b->started.size())) == 0) return;
     b->started.insert(location);
@@ -261,14 +269,27 @@ static int rewriteLocationHost(const char* loc, const char* sourceHost, char* ou
     return 1;
 }
 
+static bool ssdpTargetMayBeRenderer(const char* raw) {
+    if (raw == nullptr || raw[0] == 0) return true;
+    std::string lower(raw);
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return lower.find("mediarenderer") != std::string::npos ||
+           lower.find("avtransport") != std::string::npos ||
+           lower.find("renderingcontrol") != std::string::npos ||
+           lower == "upnp:rootdevice" ||
+           lower.rfind("uuid:", 0) == 0;
+}
+
 static void browserIngestLocked(
     QuantapSSDPBrowser* b, const uint8_t* data, int len, const char* sourceHost) {
     if (data == nullptr || len <= 0) return;
     if (quantap_ssdp_datagram_text_ok(len) == 0) return;
     std::string text(reinterpret_cast<const char*>(data), static_cast<size_t>(len));
     char nts[64] = {};
-    if (headerValue(text.c_str(), "nts", nts, 64) != 0 &&
-        quantap::textOps::asciiIeq(nts, "ssdp:byebye")) {
+    const int haveNTS = headerValue(text.c_str(), "nts", nts, 64);
+    if (haveNTS != 0 && quantap::textOps::asciiIeq(nts, "ssdp:byebye")) {
         char usn[512] = {};
         if (headerValue(text.c_str(), "usn", usn, 512) == 0 || usn[0] == 0) return;
         const std::string key = ssdpUDNKey(usn);
@@ -289,6 +310,7 @@ static void browserIngestLocked(
         for (auto it = b->udnLocation.begin(); it != b->udnLocation.end();) {
             if (ssdpUDNKey(it->first.c_str()) == key) {
                 b->started.erase(it->second);
+                b->rejectedLocations.erase(it->second);
                 it = b->udnLocation.erase(it);
             } else {
                 ++it;
@@ -296,6 +318,12 @@ static void browserIngestLocked(
         }
         if (b->onByeBye != nullptr) b->onByeBye(usn, b->byeByeCtx);
         return;
+    }
+    if (haveNTS != 0) {
+        char nt[256] = {};
+        if (headerValue(text.c_str(), "nt", nt, 256) != 0 && !ssdpTargetMayBeRenderer(nt)) {
+            return;
+        }
     }
     char loc[1024] = {};
     if (headerValue(text.c_str(), "location", loc, 1024) == 0 || loc[0] == 0) return;
@@ -374,6 +402,7 @@ static void browserSearchLocked(BrowserWork* work) {
     browserCloseNotifyLocked(b);
     b->generation += 1;
     b->started.clear();
+    b->rejectedLocations.clear();
     const uint64_t generation = b->generation;
     QuantapLANIPv4 nics[32];
     const int n = copyActiveNics(b->prefer.c_str(), nics, 32);
@@ -433,6 +462,7 @@ static void browserStopLocked(void* ctx) {
     auto* b = static_cast<QuantapSSDPBrowser*>(ctx);
     b->generation += 1;
     b->started.clear();
+    b->rejectedLocations.clear();
     b->udnLocation.clear();
     browserCloseLocked(b);
 }

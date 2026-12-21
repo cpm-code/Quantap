@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #include <cstring>
+#include <mutex>
 
 QuantapMusicAutomationScriptRun quantap_music_automation_run(
     const char* source,
@@ -18,6 +19,9 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
         ran.errorNumber = -1;
         return ran;
     }
+    // Apple's default OSA component is not thread-safe across concurrent NSAppleScript instances.
+    static std::mutex sOSAMu;
+    std::lock_guard<std::mutex> osaLock(sOSAMu);
     @autoreleasepool {
         NSString* src = [NSString stringWithUTF8String:source];
         if (src == nil) {
@@ -32,14 +36,11 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
         dispatch_once(&once, ^{
           sCache = [[NSMutableDictionary alloc] init];
         });
-        NSAppleScript* script = nil;
-        @synchronized(sCache) {
-            script = sCache[src];
-            if (script == nil) {
-                script = [[NSAppleScript alloc] initWithSource:src];
-                if (script != nil && sCache.count < 32) {
-                    sCache[src] = script;
-                }
+        NSAppleScript* script = sCache[src];
+        if (script == nil) {
+            script = [[NSAppleScript alloc] initWithSource:src];
+            if (script != nil && sCache.count < 32) {
+                sCache[src] = script;
             }
         }
         if (script == nil) {
@@ -47,10 +48,7 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
             return ran;
         }
         NSDictionary* error = nil;
-        NSAppleEventDescriptor* result = nil;
-        @synchronized(script) {
-            result = [script executeAndReturnError:&error];
-        }
+        NSAppleEventDescriptor* result = [script executeAndReturnError:&error];
         if (error != nil) {
             NSNumber* number = error[NSAppleScriptErrorNumber];
             ran.errorNumber = number != nil ? number.intValue : -1;

@@ -10,6 +10,9 @@ final class SessionOutputController {
     @ObservationIgnored private(set) lazy var chromeListenStopTask = LatestTask(bag: session.teardownBag, key: "chromeListenStop")
     @ObservationIgnored private(set) lazy var playRemoteHTTPTask = LatestTask(bag: session.teardownBag, key: "playRemoteHTTP")
     @ObservationIgnored private(set) lazy var armRendererURITask = LatestTask(bag: session.teardownBag, key: "armRendererURI")
+    @ObservationIgnored private(set) lazy var listenTransitionTask = LatestTask(bag: session.teardownBag, key: "listenTransition")
+
+    var isStartingStreaming = false
 
     var rendererCaps = RendererCapabilities.unknown
     var rendererCapsLabel = "—"

@@ -122,18 +122,33 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
     const bool steady = slot->job == Job::kMonitor || slot->job == Job::kArmed;
     const int remoteMixDump = quantap_http_idle_rearm_remote_renderer_now() != 0 &&
                               slot->hal.mixDevice != 0 && payload.outputDevice == slot->hal.mixDevice;
+    const bool needOpenLocalDAC =
+        slot->hal.unit == nullptr || slot->hal.deadline == nullptr;
     if (usesLocalDAC != 0 && slot->playing != 0 && steady && slot->pendingMonitor == 0 &&
-        payload.outputDevice != 0 && payload.outputDevice != slot->settings.outputDevice &&
-        slot->hal.unitDevice != payload.outputDevice && remoteMixDump == 0) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "play device-change from=%u to=%u stop=resume-when-ready",
-                                (unsigned)slot->hal.unitDevice,
-                                (unsigned)payload.outputDevice);
-        markDeviceChangeResumeIfPlaying(slot);
-        slot->settings = payload;
-        applyStagedDSPSettings(slot);
-        postStop(slot);
-        return;
+        payload.outputDevice != 0 && remoteMixDump == 0) {
+        if (payload.outputDevice != slot->settings.outputDevice &&
+            slot->hal.unitDevice != payload.outputDevice) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                    "play device-change from=%u to=%u stop=resume-when-ready",
+                                    (unsigned)slot->hal.unitDevice,
+                                    (unsigned)payload.outputDevice);
+            markDeviceChangeResumeIfPlaying(slot);
+            slot->settings = payload;
+            applyStagedDSPSettings(slot);
+            postStop(slot);
+            return;
+        }
+        if (needOpenLocalDAC) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                    "session-settings reopen Local DAC device=%u",
+                                    (unsigned)payload.outputDevice);
+            slot->settings = payload;
+            applyStagedDSPSettings(slot);
+            if (postStop(slot) != 0) {
+                slot->pendingKick = 1;
+            }
+            return;
+        }
     }
     const int prevMult = appliedMultiplier(slot);
     slot->settings = payload;

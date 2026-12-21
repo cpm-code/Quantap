@@ -43,7 +43,7 @@ extension SessionDSPModel {
     var remoteCapsSummary: String {
         guard session.usesRemoteHTTP else { return "—" }
         let advertised = session.lan.advertisedRemoteCaps.isUnknown
-            ? "GetProtocolInfo — rates not advertised"
+            ? "Renderer did not advertise supported rates"
             : session.lan.advertisedRemoteCaps.detailLabel
         if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
             return "\(ceiling.capabilities.detailLabel) · advertised \(advertised)"

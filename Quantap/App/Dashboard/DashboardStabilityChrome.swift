@@ -9,9 +9,9 @@ enum TapLifecycleStartChrome {
     }
 
     static let preMintNativeLog =
-        "Start so Quantap can mint System Audio Recording"
+        "Press Start so macOS can request System Audio Recording permission"
     static let postMintArmIO =
-        "Start so Quantap can arm Source IO"
+        "Press Start to begin audio capture"
     static let waitSheet =
         "Source not ready — allow Microphone / System Audio Recording"
     static let tapMissingPreMint =
@@ -208,7 +208,7 @@ enum DSPEndpointChrome {
             }
             return "Needs 24-bit at the source rate on \(name). Max \(maxRateLabel) cannot take that."
         }
-        return "Integer-L upsample to 24- or 32-bit. Off leaves packed bits."
+        return "Upsample by an integer multiple (2×, 4×, etc.) in 24- or 32-bit. Off passes audio through unchanged."
     }
 }
 
@@ -264,8 +264,8 @@ enum HTTPBodyFooter {
             return "Raw PCM has no header — length is not advertised."
         }
         return unknownLength
-            ? "Unknown-length header (0xFFFFFFFF) — try if the box stops at ~2 GiB."
-            : "Header advertises ~2 GiB (Signature Rendu SE default)."
+            ? "Advertises an unlimited WAV length — enable if your renderer stops playing after ~2 GiB."
+            : "Standard WAV header (~2 GiB limit) for maximum renderer compatibility."
     }
 }
 

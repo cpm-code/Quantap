@@ -158,7 +158,13 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
 
     /// A Stop that a Play will follow keeps exclusive and the HALOutput (`LocalDACStopPolicy`).
     func stop(reason _: LocalDACStopReason) async {
-        cancelPull()
+        stopNow(cancelExistingPull: true)
+    }
+
+    private func stopNow(cancelExistingPull: Bool) {
+        if cancelExistingPull {
+            cancelPull()
+        }
         _ = SourceToSinkDeadlineDoor.releaseRendererRing()
         _ = SourceToSinkControlDoor.bind(SessionExecutionControl.activeLoop.controlLoopRef)
         _ = SourceToSinkControlDoor.enterSilentFrames(SessionExecutionControl.activeLoop.controlLoopRef, MixHuntFade.outFrames)
@@ -223,7 +229,7 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
         case quantapDMREventEgress:
             setSourceToSinkEgressAccepting(e.flag != 0)
         case quantapDMREventStop:
-            Task { await self.stop(reason: .soapStop) }
+            stopNow(cancelExistingPull: false)
         case quantapDMREventError, quantapDMREventState:
             (kind == quantapDMREventError ? onError : onState)?(e.text.map { QuantapCString.decode($0) } ?? "")
         case quantapDMREventSinkProtocol:

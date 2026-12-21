@@ -24,7 +24,12 @@ final class AppSettingsStore {
     @ObservationIgnored private let defaults: UserDefaults
 
     var prefersGlassChrome: Bool {
-        didSet { defaults.set(prefersGlassChrome, forKey: Key.prefersGlassChrome) }
+        didSet {
+            defaults.set(prefersGlassChrome, forKey: Key.prefersGlassChrome)
+            if self === Self.shared {
+                MenuBarStatusController.shared.sync()
+            }
+        }
     }
 
     var showTestOutput: Bool {

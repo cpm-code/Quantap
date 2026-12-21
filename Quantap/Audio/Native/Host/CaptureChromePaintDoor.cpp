@@ -13,7 +13,7 @@ constexpr const char* kGridAlias = "TAP Out";
 void paintAliasRule(char* buf, int32_t cap) {
     if (buf == nullptr || cap <= 0) return;
     const char prefix[] =
-        " is the LSByte grid vote (int16/int24) after pack — not a second hop title.";
+        " shows the verified 16- or 24-bit integer audio leaving the capture stage.";
     char line[256];
     copyCStr(line, sizeof(line), kHopTitle);
     copyCStr(buf, std::size_t(cap), line);
@@ -39,13 +39,11 @@ const char* holdTapCard(int32_t code) {
 const char* holdQualityHelp(int32_t code) {
     switch (code) {
     case quantapCaptureHoldMixHuntWait:
-        return "Local DAC muted — waiting for Source clock to match the file. Mix Get is not "
-               "Source IO.";
+        return "Local DAC muted while matching the Source sample rate to the track.";
     case quantapCaptureHoldStartHog:
-        return "Local DAC muted — Source still settling after Start. Mix Get is not Source IO.";
+        return "Local DAC muted while the Source clock stabilizes after Start.";
     case quantapCaptureHoldWaitExpired:
-        return "Local DAC stayed muted — Source never matched this hop. Stop/Start ingest or skip "
-               "the track.";
+        return "Local DAC stayed muted because the Source rate never locked. Restart capture or skip to the next track.";
     case quantapCaptureHoldKeepProve:
         return "Local DAC muted — proving next track still matches the locked Source rate. Wrong "
                "rate never reaches the DAC.";
@@ -76,9 +74,9 @@ const char* holdPlayReason(int32_t code) {
     case quantapCaptureHoldMixHuntWait:
         return "Local DAC is holding until Source matches the file — wait, then Play.";
     case quantapCaptureHoldStartHog:
-        return "Local DAC is holding while Source Cadence after Start — wait, then Play.";
+        return "Local DAC is paused while the Source clock stabilizes after Start — wait a moment, then Play.";
     case quantapCaptureHoldWaitExpired:
-        return "Local DAC stayed muted — Source never matched. Stop/Start ingest or skip, then Play.";
+        return "Local DAC stayed muted because the Source rate never locked. Restart capture or skip, then Play.";
     case quantapCaptureHoldKeepProve:
         return "Local DAC is holding while proving the next track still matches — wait, then Play.";
     default:
@@ -95,7 +93,7 @@ const char* menuGridLabel(int32_t code) {
     case quantapCaptureMenuGridSilent:
         return "Grid silent";
     case quantapCaptureMenuGridOffUnitDyadic:
-        return "Grid off unit-dyadic";
+        return "Not bit-perfect";
     case quantapCaptureMenuGridBitPerfect:
         return "Grid bit-perfect";
     default:
@@ -187,11 +185,11 @@ void quantap_capture_rate_origin_badge(int32_t code, char* buf, int32_t cap) {
 
 void quantap_capture_rate_origin_help(int32_t code, char* buf, int32_t cap) {
     const char* text =
-        "Sample rate parked from the track-rate database, then grid-locked at that Hz.";
+        "Sample rate loaded from your track-rate history and verified bit-perfect.";
     if (code == quantapCaptureRateOriginDiscovered) {
-        text = "Sample rate discovered by grid hunt (cold park or the hunt order), then locked.";
+        text = "Sample rate detected automatically by probing supported rates and verified bit-perfect.";
     } else if (code == quantapCaptureRateOriginFile) {
-        text = "Sample rate taken from the Music file, then grid-locked at that Hz.";
+        text = "Sample rate taken from the Music file and verified bit-perfect.";
     }
     paintCopy(buf, std::size_t(cap), text);
 }
@@ -279,7 +277,7 @@ void quantap_capture_quality_music_paused(char* buf, int32_t cap) {
 }
 
 void quantap_capture_quality_sliding_off_help(char* buf, int32_t cap) {
-    paintCopy(buf, std::size_t(cap), "Off-grid in the sliding unit-dyadic window. Not a clean integer handoff.");
+    paintCopy(buf, std::size_t(cap), "Samples are not aligned to a clean 16- or 24-bit integer grid (likely resampled or volume-scaled).");
 }
 
 } // extern "C"

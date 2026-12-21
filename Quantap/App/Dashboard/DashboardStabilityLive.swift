@@ -73,19 +73,19 @@ enum LiveChainBoringChecklist {
     static func title(for step: LiveChainBoringStep) -> String {
         switch step {
         case .allowOnceHeld:
-            "Allow-once held (no second sheet)"
+            "Permissions active"
         case .ingestLive:
-            "Ingest live"
+            "Capture running"
         case .tapSignal:
             "Source has signal while Music plays"
         case .tapGrid:
-            "Source grid on grid"
+            "Source is bit-perfect"
         case .clockJoin:
-            "Source clock joins the file"
+            "Sample rate matches track"
         case .outputLive:
             "Output live (DAC or HTTP)"
         case .hopCalm:
-            "Rate hop calm"
+            "Rate switch settled"
         }
     }
 
@@ -151,7 +151,7 @@ enum LiveChainBoringChecklist {
         case (.tapSignal, .done):
             "Source is carrying audio."
         case (.tapGrid, .blocked):
-            "Grid reads modified (not bit-perfect). DSP on is the only intentional bit change; otherwise check Always-24 / Always-32 / pack depth."
+            "Audio is modified (not bit-perfect). If DSP is off, check bit-depth widening (Always 24/32) and Apple Music's playback settings."
         case (.tapGrid, .waiting):
             "Waiting for Source 16-bit or 24-bit depth confirmation from the sliding grid window."
         case (.tapGrid, .todo):
@@ -177,7 +177,7 @@ enum LiveChainBoringChecklist {
         case (.hopCalm, .waiting):
             "Matching or reclocking after a sample-rate hop."
         case (.hopCalm, .todo):
-            "Start ingest. A calm hop leaves Hold cleared and output ready."
+            "Press Start to begin. Once a sample-rate switch settles, output unmutes automatically."
         case (.hopCalm, .blocked):
             "Rate hunt timed out without Source cadence. Check that Music is playing and loopback is System Default."
         case (.hopCalm, .done):

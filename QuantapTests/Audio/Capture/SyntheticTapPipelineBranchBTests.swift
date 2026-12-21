@@ -362,22 +362,22 @@ extension SyntheticTapPipelineTests {
         #expect(text.contains("DAC Packed"), "\(text)")
         #expect(text.contains("memcpy"), "\(text)")
         #expect(text.contains("USB Feature Unit"), "\(text)")
-        #expect(text.contains("integer AUHAL memcpy"), "\(text)")
+        #expect(text.contains("direct integer (unity gain)"), "\(text)")
         #expect(!(text.contains("HTTP→")), "\(text)")
         let chain = snap.diagnosticDACChain()
         #expect(chain.contains("DAC Packed int24"), "\(chain)")
-        #expect(chain.contains("AUHAL int24 memcpy"), "\(chain)")
+        #expect(chain.contains("AUHAL int24 direct integer"), "\(chain)")
         #expect(chain.contains("Device int24 USB"), "\(chain)")
         #expect(snap.diagnosticHeader().contains("Look at Quantap verdict"), "\(snap.diagnosticHeader())")
         #expect(!(snap.diagnosticHeader().contains("not ADI-2")), "\(snap.diagnosticHeader())")
         #expect(!(snap.diagnosticHasWarning()))
-        #expect(snap.quantapVerdictSummary().contains("packed integer to AUHAL"), "\(snap.quantapVerdictSummary())")
+        #expect(snap.quantapVerdictSummary().contains("direct integer PCM (unity gain)"), "\(snap.quantapVerdictSummary())")
     }
 
     @Test func bitExactPathParksAlways24AndWarnsFloatAUHAL() {
         let parked = AudioTestHelpers.bitExactPathSnap(handoff: .int16, packed: .int16, always24: false, always24Parked: true)
         #expect(!(parked.diagnosticHasWarning()))
-        #expect(parked.diagnosticText().contains("Always-24 parked for this test"), "\(parked.diagnosticText())")
+        #expect(parked.diagnosticText().contains("Always-24 paused for this test"), "\(parked.diagnosticText())")
 
         let willPark = AudioTestHelpers.bitExactPathSnap(
             handoff: .int16in24,
@@ -388,16 +388,16 @@ extension SyntheticTapPipelineTests {
             active: false
         )
         #expect(!(willPark.diagnosticHasWarning()), "\(willPark.diagnosticText())")
-        #expect(willPark.diagnosticText().contains("Play will park Always-24"), "\(willPark.diagnosticText())")
+        #expect(willPark.diagnosticText().contains("Always-24 is paused during 16-bit tests"), "\(willPark.diagnosticText())")
 
         let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
         #expect(leaked.diagnosticHasWarning())
-        #expect(leaked.diagnosticText().contains("16-bit ADI-2 Bit Test will fail"), "\(leaked.diagnosticText())")
+        #expect(leaked.diagnosticText().contains("16-bit bit tests will fail"), "\(leaked.diagnosticText())")
 
         let declined = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
         #expect(declined.diagnosticHasWarning())
-        #expect(declined.diagnosticDACChain().contains("integer declined"), "\(declined.diagnosticDACChain())")
-        #expect(declined.quantapVerdictSummary().contains("AUHAL integer declined"), "\(declined.quantapVerdictSummary())")
+        #expect(declined.diagnosticDACChain().contains("integer unsupported"), "\(declined.diagnosticDACChain())")
+        #expect(declined.quantapVerdictSummary().contains("DAC integer unsupported"), "\(declined.quantapVerdictSummary())")
     }
 
     @Test func bitExactPathHTTPOnlyAndWAVSource() {

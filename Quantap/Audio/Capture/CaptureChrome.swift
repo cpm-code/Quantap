@@ -3,7 +3,7 @@ import Foundation
 enum SourceIoprocRow {
     static let label = "IOProc"
     static let help =
-        "Off-grid IOProc streak / pre-roll used / budget · measured IOProc cadence % off expected sample rate (±2% band)."
+        "Off-grid callbacks / pre-roll used / limit · measured clock drift from the expected sample rate (must stay within ±2%)."
 
     static func value(
         taken: Int,
@@ -270,7 +270,7 @@ enum CaptureError: LocalizedError {
         case .noMonitor:
             "No playback device. Pick speakers, the DAC, or another output under Local DAC."
         case .noExclusiveDump:
-            "Apple Music only needs a second output for everything else. Install a 2-channel loopback driver, or keep Mac speakers available so the DAC can be exclusive."
+            "“Apple Music only” mode needs a second output device for other Mac audio so your DAC can stay exclusive. Keep Mac speakers available or install a 2-channel loopback driver."
         case .sourceNotRunning(let name):
             "\(name) is not running — open it, then start the stream."
         case .microphoneDenied:

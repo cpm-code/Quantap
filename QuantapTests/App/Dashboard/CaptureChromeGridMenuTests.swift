@@ -15,18 +15,17 @@ extension CaptureChromeTests {
 
         let rule = CaptureChrome.GridVoteHop.aliasRule
         #expect(rule.contains(CaptureChrome.GridVoteHop.hopTitle), "\(rule)")
-        #expect(rule.contains("int16/int24"), "\(rule)")
-        #expect(rule.contains("after pack"), "\(rule)")
-        #expect(rule.contains("not a second hop title"), "\(rule)")
+        #expect(rule.contains("verified 16- or 24-bit"), "\(rule)")
+        #expect(!(rule.contains("not a second hop title")), "\(rule)")
         #expect(!(rule.contains(CaptureChrome.GridVoteHop.gridAlias)), "\(rule)")
         // aliasRule must not paint TAP Out at all.
         #expect(!(rule.hasPrefix(CaptureChrome.GridVoteHop.gridAlias)), "hop chrome must lead with Source Out, not TAP Out")
 
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "") == rule)
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "   ") == rule)
-        let withQuality = CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "Bit-perfect on-grid. Pack raw i24.")
+        let withQuality = CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "Bit-perfect 24-bit PCM.")
         #expect(withQuality.hasPrefix(rule), "\(withQuality)")
-        #expect(withQuality.contains("Bit-perfect on-grid"), "\(withQuality)")
+        #expect(withQuality.contains("Bit-perfect 24-bit PCM."), "\(withQuality)")
         #expect(CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: "  detail  ") == "\(rule) detail")
 
         let spectrum = CaptureChrome.GridVoteHop.spectrumSourceHopHelp
@@ -143,7 +142,7 @@ extension CaptureChromeTests {
         #expect(SpectrumOverlayTrace.bypassHold.pickerLabel == "Hold")
         #expect(SpectrumOverlayTrace.tone.pickerLabel == "PEQ")
         #expect(DSPEnableGate.oneXBanner().contains("upsampler is bypassed"))
-        #expect(CaptureChrome.GridVoteHop.aliasRule.contains("grid vote"), "\(CaptureChrome.GridVoteHop.aliasRule)")
+        #expect(CaptureChrome.GridVoteHop.aliasRule.contains("verified 16- or 24-bit"), "\(CaptureChrome.GridVoteHop.aliasRule)")
         // Historical alias token stays typed — never painted above.
         #expect(CaptureChrome.GridVoteHop.gridAlias == "TAP Out")
     }

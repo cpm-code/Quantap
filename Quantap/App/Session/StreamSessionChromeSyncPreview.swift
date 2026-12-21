@@ -289,6 +289,8 @@ extension StreamSession {
             setIfChanged(\.captureModel.tapPayloadKind, .int16)
         } else if chrome.payloadKind == 24 {
             setIfChanged(\.captureModel.tapPayloadKind, .int24)
+        } else {
+            setIfChanged(\.captureModel.tapPayloadKind, .unknown)
         }
         let phase: GridSessionPhase = switch Int(chrome.gridPhase) {
         case Int(quantapTrackRatePhaseHunting): .hunting

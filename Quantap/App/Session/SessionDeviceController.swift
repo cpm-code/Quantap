@@ -21,6 +21,8 @@ final class SessionDeviceController {
     var dacCardModeText = ""
     var dacCardDriftText = ""
     var dacCardBufferText = ""
+    var dacHasDriftText = false
+    var dacHasBufferText = false
     var dacCardSyncWarn = false
     var alertOutputName = "—"
     var systemOutputIsLoopback = false
@@ -214,7 +216,11 @@ final class SessionDeviceController {
                 guard let self, selectedMonitorID == deviceID else { return }
                 if dacCardModeText != mode { dacCardModeText = mode }
                 if dacCardDriftText != drift { dacCardDriftText = drift }
+                let hasDrift = !drift.isEmpty
+                if dacHasDriftText != hasDrift { dacHasDriftText = hasDrift }
                 if dacCardBufferText != buffer { dacCardBufferText = buffer }
+                let hasBuffer = !buffer.isEmpty
+                if dacHasBufferText != hasBuffer { dacHasBufferText = hasBuffer }
                 if dacCardSyncWarn != warn { dacCardSyncWarn = warn }
             }
         }
@@ -270,9 +276,13 @@ extension SessionDeviceController {
         session.devices.refreshDACCardStatus(isPreview: session.isPreview)
     }
 
-    var dacCardRows: [(String, String)] {
+    var dacCardUACRow: String {
         let hal = session.volume.dacHardwareRow == "—" ? "" : session.volume.dacHardwareRow
-        let uac = [session.devices.dacCardModeText, hal].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [session.devices.dacCardModeText, hal].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var dacCardRows: [(String, String)] {
+        let uac = dacCardUACRow
         return [("UAC", uac), ("Drift", session.devices.dacCardDriftText), ("Buf", session.devices.dacCardBufferText)].filter { !$0.1.isEmpty }
     }
 

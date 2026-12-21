@@ -176,6 +176,8 @@ void testFormatFacade() {
         quantap_packed_hop_native_bits(quantapTapPayloadInt16, 1, 1, 16), 24);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_packed_hop_native_bits(quantapTapPayloadUnknown, 0, 0, 24), 24);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_packed_hop_native_bits(quantapTapPayloadUnknown, 1, 0, 16), 16);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_width_native(16), quantapHopWidthInt16);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_width_native(24), quantapHopWidthInt24);

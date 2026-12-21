@@ -4,42 +4,20 @@ import Observation
 import QuartzCore
 import SwiftUI
 
-@MainActor
-@Observable
-final class DashboardChromeState {
-    private let settings: AppSettingsStore
-
-    var panelOrder: [DashboardPanelID] {
-        settings.panelOrder
-    }
-
-    init(settings: AppSettingsStore = .shared) {
-        self.settings = settings
-    }
-
-    func apply(_ id: DashboardPanelID, _ action: DashboardPanelMove) {
-        settings.applyPanelMove(id, action)
-    }
-
-    func drop(sourceRaw: String?, onto target: DashboardPanelID) {
-        settings.dropPanel(sourceRaw: sourceRaw, onto: target)
-    }
-
-    func reset() {
-        settings.resetPanelOrder()
-    }
-}
-
 struct DashboardView: View {
     var session: StreamSession
-    @State private var chrome = DashboardChromeState()
+    @Environment(\.appSettings) private var envSettings
+
+    private var settings: AppSettingsStore {
+        envSettings ?? .shared
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 DashboardHeader(session: session)
                 StageStatusView(session: session)
-                DashboardPanelStack(session: session, chrome: chrome)
+                DashboardPanelStack(session: session, settings: settings)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 20)
@@ -52,6 +30,11 @@ struct DashboardView: View {
         .onAppear {
             if !session.bringUpStarted {
                 session.output.startMonitoring()
+            }
+        }
+        .onChange(of: settings.showTestOutput) { _, next in
+            if !next, session.lan.outputMode == .localRenderer {
+                session.output.setOutputMode(.localDAC)
             }
         }
         .unknownDACUSBWarning(session: session)
@@ -97,12 +80,12 @@ private final class FlippedClipView: NSClipView {
 
 private struct DashboardPanelStack: View {
     var session: StreamSession
-    var chrome: DashboardChromeState
+    var settings: AppSettingsStore
     @State private var dropTarget: DashboardPanelID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(chrome.panelOrder, id: \.self) { id in
+            ForEach(settings.panelOrder, id: \.self) { id in
                 panel(id)
                     .overlay(
                         RoundedRectangle(cornerRadius: QuantapChrome.Radius.panel, style: .continuous)
@@ -111,7 +94,7 @@ private struct DashboardPanelStack: View {
                     )
                     .dropDestination(for: String.self) { items, _ in
                         dropTarget = nil
-                        chrome.drop(sourceRaw: items.first, onto: id)
+                        settings.dropPanel(sourceRaw: items.first, onto: id)
                         return true
                     } isTargeted: { targeted in
                         if targeted {
@@ -124,14 +107,14 @@ private struct DashboardPanelStack: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .environment(\.dashboardPanelReorder, DashboardPanelReorder(
-            canMove: { [order = chrome.panelOrder] id, action in
+            canMove: { [order = settings.panelOrder] id, action in
                 DashboardPanelOrder.canMove(order, id: id, action: action)
             },
             move: { id, action in
-                Task { @MainActor in chrome.apply(id, action) }
+                Task { @MainActor in settings.applyPanelMove(id, action) }
             },
             reset: {
-                Task { @MainActor in chrome.reset() }
+                Task { @MainActor in settings.resetPanelOrder() }
             }
         ))
     }
@@ -169,6 +152,27 @@ struct DashboardHeader: View {
                 ) {
                     statusBadge(note)
                 }
+                if let update = ReleaseUpdateChecker.shared.available {
+                    Button {
+                        NSWorkspace.shared.open(update.pageURL)
+                    } label: {
+                        DashboardCapsuleBadge(
+                            text: "Update \(update.version)",
+                            color: .blue,
+                            weight: .semibold,
+                            font: .caption,
+                            horizontalPadding: 9,
+                            verticalPadding: 4,
+                            fillOpacity: 0.18
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .infoHover(
+                        "Quantap \(update.version) is available on GitHub Releases. Click to open the release page.",
+                        title: "Update available"
+                    )
+                    .accessibilityLabel("Update \(update.version) available")
+                }
                 SetupHeaderButton(session: session, openWindow: openWindow)
                 ListenHeaderButton(session: session)
                 Button {
@@ -195,7 +199,10 @@ struct DashboardHeader: View {
             QuantapChromeFill(cornerRadius: QuantapChrome.Radius.panel)
         }
         .textSelection(.enabled)
-        .onAppear { session.latchFirstRunChecklistIfComplete() }
+        .onAppear {
+            session.latchFirstRunChecklistIfComplete()
+            ReleaseUpdateChecker.shared.checkIfNeeded(isPreview: session.isPreview)
+        }
         .onChange(of: session.isStreaming) { _, _ in
             session.latchFirstRunChecklistIfComplete()
         }
@@ -342,13 +349,7 @@ private struct ListenHeaderButton: View {
 
     var body: some View {
         Button {
-            Task {
-                if session.isStreaming {
-                    await session.output.stopStreaming()
-                } else {
-                    await session.output.startStreaming()
-                }
-            }
+            session.output.toggleStreaming()
         } label: {
             Label {
                 ReservedWidthText(ListenButtonTitle.title(streaming: session.isStreaming), reserving: ListenButtonTitle.all)
@@ -359,7 +360,7 @@ private struct ListenHeaderButton: View {
         .buttonStyle(.borderedProminent)
         .controlSize(DashboardChrome.headerControlSize)
         .tint(session.isStreaming ? .red : .accentColor)
-        .disabled(!session.isStreaming && !session.output.canStartTap)
+        .disabled(!session.isStreaming && !session.output.isStartingStreaming && !session.output.canStartTap)
         .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
         .accessibilityIdentifier("quantap.listenButton")
         .infoHover(

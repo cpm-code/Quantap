@@ -122,7 +122,7 @@ extension CaptureChromeTests {
 
     @Test func sourceIoprocRowShowsTakenOverBudgetAndCadencePercentOff() {
         #expect(SourceIoprocRow.label == "IOProc")
-        #expect(SourceIoprocRow.help == "Off-grid IOProc streak / pre-roll used / budget · measured IOProc cadence % off expected sample rate (±2% band).")
+        #expect(SourceIoprocRow.help == "Off-grid callbacks / pre-roll used / limit · measured clock drift from the expected sample rate (must stay within ±2%).")
         #expect(SourceIoprocRow.value(taken: 0, used: 0, budget: 0) == "0/0/0 · cadence —")
         #expect(SourceIoprocRow.value(taken: 4, used: 2, budget: 21) == "4/2/21 · cadence —")
         #expect(SourceIoprocRow.value(taken: 27, used: 5, budget: 5) == "27/5/5 · cadence —")
@@ -279,17 +279,17 @@ extension CaptureChromeTests {
             Row(silent: true, on: true, off: true, build: true, floatPCM: true, handoff24: true, kind: .int24,
                 want: "Digital silence — Source floats are 0."),
             Row(silent: false, on: false, off: true, build: false, floatPCM: false, handoff24: false, kind: .int24,
-                want: "Off-grid in the sliding unit-dyadic window. Not a clean integer handoff."),
+                want: "Samples are not aligned to a clean 16- or 24-bit integer grid (likely resampled or volume-scaled)."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: false, handoff24: false, kind: .int16,
-                want: "Bit-perfect 16-bit. Pack L16."),
+                want: "Bit-perfect 16-bit PCM."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: false, handoff24: true, kind: .int16,
-                want: "Bit-perfect 16-bit. Always-24 widens at renderer egress."),
+                want: "Bit-perfect 16-bit PCM, padded to 24-bit at output."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: true, handoff24: false, kind: .int24,
                 want: "Float PCM Hi-Res · bit-perfect on sliding grid."),
             Row(silent: false, on: true, off: false, build: false, floatPCM: false, handoff24: false, kind: .int24,
-                want: "Bit-perfect on-grid. Pack raw i24."),
+                want: "Bit-perfect 24-bit PCM."),
             Row(silent: false, on: false, off: false, build: true, floatPCM: false, handoff24: false, kind: .int24,
-                want: "Proving sliding grid for bit-perfect."),
+                want: "Verifying bit-perfect audio…"),
             Row(silent: false, on: false, off: false, build: false, floatPCM: false, handoff24: false, kind: .int24,
                 want: "No Source PCM callbacks arriving."),
         ]
@@ -310,7 +310,7 @@ extension CaptureChromeTests {
                 silent: false, slidingOn: true, slidingOff: false, slidingBuilding: false,
                 floatPCMUnitDyadic: false, payloadKind: kind, handoff24: false
             )
-            #expect(got == "Bit-perfect on-grid. Pack raw i24.", "\(kind)")
+            #expect(got == "Bit-perfect 24-bit PCM.", "\(kind)")
         }
         #expect(seen.count == 8, "silent + slidingOff + int16×2 + floatPCM + bit-perfect + proving + noData")
         var snap = CaptureChrome.default
@@ -319,11 +319,11 @@ extension CaptureChromeTests {
         snap.musicPlaying = true
         snap.payloadKind = .int16
         snap.slidingOn = true
-        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect 16-bit. Pack L16.")
-        #expect(snap.qualityHelp(handoff24: true) == "Bit-perfect 16-bit. Always-24 widens at renderer egress.")
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect 16-bit PCM.")
+        #expect(snap.qualityHelp(handoff24: true) == "Bit-perfect 16-bit PCM, padded to 24-bit at output.")
         snap.modified24 = true
         snap.slidingOff = true
-        #expect(snap.qualityHelp(handoff24: false).contains("sliding unit-dyadic window"), "slidingOff hop help, not sticky tapModified24")
+        #expect(snap.qualityHelp(handoff24: false).contains("not aligned to a clean 16- or 24-bit integer grid"), "slidingOff hop help, not sticky tapModified24")
     }
 
     @Test func qualityToneEveryPriority() {

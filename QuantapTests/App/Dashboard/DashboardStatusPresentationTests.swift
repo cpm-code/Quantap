@@ -127,7 +127,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a Local DAC or renderer.",
             sink: "KA3",
             outputArmedTitle: "Arm a Local DAC",
-            outputArmedHelp: "Pick a Local DAC so Start can open ingest.",
+            outputArmedHelp: "Pick a Local DAC so Start can begin streaming.",
             ingestTodo: "Start ingest when a Local DAC is armed.",
             outputLiveTitle: "Output live (Local DAC)",
             outputLiveTodo: "Arm a Local DAC, then Start.",
@@ -143,7 +143,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a Local DAC or renderer.",
             sink: "output",
             outputArmedTitle: "Arm a Local DAC",
-            outputArmedHelp: "Pick a Local DAC so Start can open ingest.",
+            outputArmedHelp: "Pick a Local DAC so Start can begin streaming.",
             ingestTodo: "Start ingest when a Local DAC is armed.",
             outputLiveTitle: "Output live (Local DAC)",
             outputLiveTodo: "Arm a Local DAC, then Start.",
@@ -159,7 +159,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a Local DAC or renderer.",
             sink: "Local renderer · KA3",
             outputArmedTitle: "Arm the Local renderer",
-            outputArmedHelp: "Arm the Local renderer so Start can open ingest.",
+            outputArmedHelp: "Arm the Local renderer so Start can begin streaming.",
             ingestTodo: "Start ingest when the Local renderer is armed.",
             outputLiveTitle: "Output live (Local renderer)",
             outputLiveTodo: "Arm the Local renderer, then Start.",
@@ -181,7 +181,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a remote renderer.",
             sink: "LSX",
             outputArmedTitle: "Pick a remote renderer",
-            outputArmedHelp: "Pick a remote renderer so Start can open ingest.",
+            outputArmedHelp: "Pick a remote renderer so Start can begin streaming.",
             ingestTodo: "Start ingest when a remote renderer is armed.",
             outputLiveTitle: "Output live (renderer)",
             outputLiveTodo: "Pick a remote renderer, then Start.",
@@ -203,7 +203,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a remote renderer.",
             sink: "Remote renderer",
             outputArmedTitle: "Pick a remote renderer",
-            outputArmedHelp: "Pick a remote renderer so Start can open ingest.",
+            outputArmedHelp: "Pick a remote renderer so Start can begin streaming.",
             ingestTodo: "Start ingest when a remote renderer is armed.",
             outputLiveTitle: "Output live (renderer)",
             outputLiveTodo: "Pick a remote renderer, then Start.",
@@ -225,7 +225,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a remote renderer.",
             sink: "Remote renderer",
             outputArmedTitle: "Pick a remote renderer",
-            outputArmedHelp: "Pick a remote renderer so Start can open ingest.",
+            outputArmedHelp: "Pick a remote renderer so Start can begin streaming.",
             ingestTodo: "Start ingest when a remote renderer is armed.",
             outputLiveTitle: "Output live (renderer)",
             outputLiveTodo: "Pick a remote renderer, then Start.",
@@ -246,7 +246,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a remote renderer and Local DAC monitor.",
             sink: "LSX · KA3",
             outputArmedTitle: "Pick a remote renderer and arm the Local DAC monitor",
-            outputArmedHelp: "Pick a remote renderer and arm the Local DAC monitor so Start can open ingest.",
+            outputArmedHelp: "Pick a remote renderer and arm the Local DAC monitor so Start can begin streaming.",
             ingestTodo: "Start ingest when a remote renderer and Local DAC monitor are armed.",
             outputLiveTitle: "Output live (renderer and Local DAC)",
             outputLiveTodo: "Pick a remote renderer and arm the Local DAC monitor, then Start.",
@@ -267,7 +267,7 @@ struct DashboardStatusPresentationTests {
             waiting: "Waiting for a remote renderer and Local DAC monitor.",
             sink: "Remote renderer · KA3",
             outputArmedTitle: "Pick a remote renderer and arm the Local DAC monitor",
-            outputArmedHelp: "Pick a remote renderer and arm the Local DAC monitor so Start can open ingest.",
+            outputArmedHelp: "Pick a remote renderer and arm the Local DAC monitor so Start can begin streaming.",
             ingestTodo: "Start ingest when a remote renderer and Local DAC monitor are armed.",
             outputLiveTitle: "Output live (renderer and Local DAC)",
             outputLiveTodo: "Pick a remote renderer and arm the Local DAC monitor, then Start.",
@@ -307,7 +307,7 @@ struct DashboardStatusPresentationTests {
         let micBlocked = FirstRunChecklist.help(for: .microphone, state: .blocked, facts: t.firstRun)
         let liveBlocked = LiveChainBoringChecklist.help(for: .allowOnceHeld, state: .blocked, facts: t.liveChain)
         if t.facts.usesLocalDAC {
-            #expect(micBlocked.contains("Local DAC AUHAL"), "\(t.label)")
+            #expect(micBlocked.contains("direct Local DAC output"), "\(t.label)")
             #expect(liveBlocked.contains("Local DAC output"), "\(t.label)")
         } else {
             #expect(!(micBlocked.contains("Local DAC")), "\(t.label): \(micBlocked)")
@@ -620,7 +620,7 @@ struct DashboardStatusPresentationTests {
         #expect(
             DSPEndpointChrome.toggleHelp(blocked: !c.dspAllowed, accepts24: c.dspAllowed, name: name, maxRateLabel: "48 kHz")
                 == (c.dspAllowed
-                    ? "Integer-L upsample to 24- or 32-bit. Off leaves packed bits."
+                    ? "Upsample by an integer multiple (2×, 4×, etc.) in 24- or 32-bit. Off passes audio through unchanged."
                     : "Needs 24-bit at the source rate. \(name) is 16-bit only."),
             "\(c.label)"
         )

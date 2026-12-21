@@ -1,0 +1,134 @@
+import AppKit
+import AudioToolbox
+import Foundation
+
+extension SessionOutputController {
+    func copySourceToSinkDeadline() -> OpaquePointer? {
+        SourceToSinkDeadlineDoor.copyDeadline()
+    }
+
+    func hasSourceToSinkDeadline() -> Bool {
+        SourceToSinkDeadlineDoor.hasDeadline()
+    }
+
+    func copySourceToSinkSourceChrome(_ chrome: inout QuantapSourceToSinkSourceChrome) -> Bool {
+        quantap_source_to_sink_copy_source_chrome(&chrome) != 0
+    }
+}
+
+extension SessionOutputController {
+    @discardableResult
+    func copySourceToSinkDACChrome(_ chrome: inout QuantapSourceToSinkDACChrome) -> Bool {
+        quantap_source_to_sink_copy_dac_chrome(&chrome) != 0
+    }
+
+    func currentSourceToSinkDACChrome() -> QuantapSourceToSinkDACChrome {
+        var chrome = QuantapSourceToSinkDACChrome()
+        _ = copySourceToSinkDACChrome(&chrome)
+        return chrome
+    }
+
+    func sourceToSinkControlLoop() -> OpaquePointer? {
+        SessionExecutionControl.activeLoop.controlLoopRef
+    }
+
+    func sourceToSinkClockIntentCtx() -> UnsafeMutableRawPointer {
+        session.hostPipeCommitCtx()
+    }
+
+    var sourceToSinkLive: Bool {
+        currentSourceToSinkDACChrome().live != 0
+    }
+
+    var sourceToSinkExclusive: Bool {
+        currentSourceToSinkDACChrome().exclusive != 0
+    }
+
+    var sourceToSinkDigitallySilent: Bool {
+        currentSourceToSinkDACChrome().digitallySilent != 0
+    }
+
+    var sourceToSinkHALBusy: Bool {
+        currentSourceToSinkDACChrome().halBusy != 0
+    }
+
+    var sourceToSinkMusicIO: Bool {
+        currentSourceToSinkDACChrome().musicIO != 0
+    }
+
+    var sourceToSinkEgressAccepting: Bool {
+        currentSourceToSinkDACChrome().egressAccepting != 0
+    }
+
+    var sourceToSinkPhysicalHz: Double {
+        currentSourceToSinkDACChrome().physicalHz
+    }
+
+    var sourceToSinkOutputDeviceID: AudioDeviceID {
+        AudioDeviceID(currentSourceToSinkDACChrome().outputDevice)
+    }
+
+    func halClientKind(from chrome: QuantapSourceToSinkDACChrome) -> DACHALClientKind {
+        if chrome.clientKind == Int32(quantapDACHALClientInteger) {
+            return .integer(
+                DACIntegerLayout(
+                    planar: false,
+                    containerBytes: Int(chrome.auClientContainerBytes),
+                    bits: Int(chrome.auClientBits),
+                    payloadBits: Int(chrome.auClientBits),
+                    alignedHigh: chrome.auClientAlignedHigh != 0,
+                    channels: 2
+                )
+            )
+        }
+        if chrome.clientKind == Int32(quantapDACHALClientFloat32Declined) {
+            return .float32Declined
+        }
+        if chrome.clientKind == Int32(quantapDACHALClientFloat32) {
+            return .float32
+        }
+        return .idle
+    }
+
+    func integerDeclineReason(from chrome: QuantapSourceToSinkDACChrome) -> String? {
+        guard chrome.integerDeclined != 0 else { return nil }
+        let hz = chrome.integerDeclineRateHz >= StreamFormat.minRate
+            ? StreamFormat.rateLabel(for: chrome.integerDeclineRateHz)
+            : "unknown rate"
+        return "integer AUHAL declined at \(hz)"
+    }
+
+    var sourceToSinkClientIsInteger: Bool {
+        currentSourceToSinkDACChrome().clientKind == Int32(quantapDACHALClientInteger)
+    }
+
+    func setSourceToSinkEgressAccepting(_ on: Bool) {
+        SourceToSinkDeadlineDoor.setEgressAccepting(on)
+    }
+
+    func setSourceToSinkEgressLead(frames: Int) {
+        SourceToSinkDeadlineDoor.setEgressLead(frames: frames)
+    }
+
+    func logSourceToSinkStatus() {
+        var status = QuantapDACStatus()
+        guard SourceToSinkDeadlineDoor.copyStatus(&status) else { return }
+        if let line = session.sourceToSinkStatusLog.next(status, streaming: session.enginePlaying) {
+            QuantapLog.mixClock(.general, line, component: .dac)
+        }
+    }
+
+    func sourceToSinkToneRate() -> (hz: Double, stale: Bool) {
+        var stale: Int32 = 0
+        let hz = quantap_source_to_sink_tone_rate(&stale)
+        return (hz, stale != 0)
+    }
+
+    func stageSourceToSinkTone(_ blob: UnsafePointer<QuantapToneBlob>, rate: Double) {
+        quantap_source_to_sink_stage_tone(blob, rate)
+    }
+
+    func stageSourceToSinkCompareTone(_ blob: UnsafePointer<QuantapToneBlob>?, rate: Double) {
+        quantap_source_to_sink_stage_compare_tone(blob, rate)
+    }
+}

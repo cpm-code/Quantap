@@ -380,14 +380,28 @@ void halTeardownDSP(Slot* slot, bool keepIngress) {
         quantap_dsp_run_destroy(run);
     }
     if (slot->hal.dspGraph != nullptr) {
+        QuantapDSPLiveGraph* deadGraph = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(gTapPathMu);
+            deadGraph = slot->hal.dspGraph;
+            slot->hal.dspGraph = nullptr;
+        }
         quantap_timing_set_dsp_graph(nullptr);
-        quantap_dsp_live_graph_destroy(slot->hal.dspGraph);
-        slot->hal.dspGraph = nullptr;
+        quantap_dsp_live_graph_destroy(deadGraph);
     }
     halDetachTone(slot->hal.dspTone);
-    if (!keepIngress && slot->hal.ingressRing != nullptr && slot->hal.ingressRing != slot->hal.egressRing) {
-        quantap_pcm_ring_storage_destroy(slot->hal.ingressRing);
-        slot->hal.ingressRing = nullptr;
+    if (!keepIngress) {
+        QuantapPCMRing* deadIngress = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(gTapPathMu);
+            if (slot->hal.ingressRing != nullptr && slot->hal.ingressRing != slot->hal.egressRing) {
+                deadIngress = slot->hal.ingressRing;
+                slot->hal.ingressRing = nullptr;
+            }
+        }
+        if (deadIngress != nullptr) {
+            quantap_pcm_ring_storage_destroy(deadIngress);
+        }
     }
     slot->hal.dspParkHz = 0;
     slot->hal.dspMultiplier = 0;

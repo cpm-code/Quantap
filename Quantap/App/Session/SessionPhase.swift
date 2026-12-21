@@ -237,8 +237,4 @@ enum HostWait {
     static func seconds(_ kind: Kind) -> TimeInterval {
         Double(nanoseconds(kind)) / 1_000_000_000.0
     }
-
-    static func seconds(nanoseconds: UInt64) -> TimeInterval {
-        Double(nanoseconds) / 1_000_000_000.0
-    }
 }

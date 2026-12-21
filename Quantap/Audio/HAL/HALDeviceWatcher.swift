@@ -2,7 +2,7 @@ import CoreAudio
 import Foundation
 import Synchronization
 
-final class HALDeviceWatcher: @unchecked Sendable {
+final class HALDeviceWatcher: Sendable {
     private struct State: @unchecked Sendable {
         var watch: OpaquePointer?
         var token: UInt = 0

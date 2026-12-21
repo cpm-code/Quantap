@@ -248,26 +248,26 @@ extension SessionLANController {
         applyProfileIntent: Bool = false,
         fadeOutLocalDAC: Bool = false
     ) {
-        session?.output.playRemoteHTTPTask.cancel()
-        session?.output.cancelBindTask()
-        let task = Task { @MainActor [weak self, weak session] in
+        guard let session else { return }
+        session.output.playRemoteHTTPTask.cancel()
+        session.output.cancelBindTask()
+        session.output.armRendererURITask.run { [weak self, weak session] token in
             guard let self, let session else { return }
             if fadeOutLocalDAC {
                 fadeOutAndReleaseLocalDACMonitor()
             }
             if let stopControlURL {
                 await stopRendererLogging(controlURL: stopControlURL)
-                guard !Task.isCancelled else { return }
+                guard session.output.armRendererURITask.isCurrent(token) else { return }
             }
             await session.output.handshakeRendererCaps()
-            guard !Task.isCancelled else { return }
+            guard session.output.armRendererURITask.isCurrent(token) else { return }
             if applyProfileIntent {
                 session.applyProfileDSPIntent()
             }
             session.applyRememberedMusicChain()
             await armRendererLogging()
         }
-        teardownBag.replaceTask(task, forKey: "rendererTransition")
     }
 
     func applyRemoteRendererEndpointChange() {

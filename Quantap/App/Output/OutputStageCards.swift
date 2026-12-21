@@ -178,11 +178,24 @@ extension StageStatusView {
                         + " Read back from the DAC\(session.devices.dacPhysicalAlignedHigh ? ", aligned high" : "")."
                 ),
             ],
-            liveRows: [
-                StageCardRow("Device", OutputSinkChrome.displayName(session.devices.monitorOutputName)),
-                StageCardRow("Caps", session.dsp.dacCapsSummary),
-                StageCardRow("Volume", live: { session.volume.dacVolumeRow }),
-            ] + session.devices.dacCardRows.map { StageCardRow($0.0, $0.1) },
+            liveRows: {
+                var rows: [StageCardRow] = [
+                    StageCardRow("Device", OutputSinkChrome.displayName(session.devices.monitorOutputName)),
+                    StageCardRow("Caps", session.dsp.dacCapsSummary),
+                    StageCardRow("Volume", live: { session.volume.dacVolumeRow }),
+                ]
+                let uac = session.devices.dacCardUACRow
+                if !uac.isEmpty {
+                    rows.append(StageCardRow("UAC", uac))
+                }
+                if session.devices.dacHasDriftText {
+                    rows.append(StageCardRow("Drift", live: { session.devices.dacCardDriftText }))
+                }
+                if session.devices.dacHasBufferText {
+                    rows.append(StageCardRow("Buf", live: { session.devices.dacCardBufferText }))
+                }
+                return rows
+            }(),
             rowHelps: [
                 "Caps": session.dsp.dacCapsHelp,
                 "Volume": VolumeRowChrome.rowHelp(base: volumeHelp, note: peq.note),

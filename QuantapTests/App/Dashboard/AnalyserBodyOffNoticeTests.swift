@@ -12,7 +12,7 @@ struct AnalyserBodyOffNoticeTests {
         #expect(notice.text == SpectrumCopy.offStateHelp)
         #expect(notice.symbol == SpectrumCopy.offStateSymbol)
         #expect(notice.text.hasPrefix("Analyser is off."))
-        #expect(notice.text.contains("120 Hz pump cadence"))
+        #expect(notice.text.contains("live spectrum and loudness meters"))
         #expect(!(notice.text.contains("120 Hz FFT")))
         #expect(!(notice.text.contains("TAP card")))
         #expect(notice.symbol == "power")

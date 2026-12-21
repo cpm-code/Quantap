@@ -181,7 +181,7 @@ enum MixHuntChrome {
         switch hopPaint(tap).helpCode {
         case 1: gridOffMusicLiveHelp
         case 2:
-            "Cadence at the hunt candidate (2% band). Bit-perfect IOProcs during Cadence credit the prove; after Cadence is tight, Play on 16|24 or Step when the prove windows finish without it."
+            "Checking whether the source clock matches this sample rate (within ±2%). Playback starts once bit-perfect 16- or 24-bit audio is confirmed, or moves on to the next rate."
         case 3: TapPCMTraceWaiting.paused.line()
         case 4: IOProcAllowance.provingMark()
         case 5: silencePaint(tap.silence, card: Int32(quantapSilenceCardSource))?.help

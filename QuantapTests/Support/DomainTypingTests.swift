@@ -187,7 +187,7 @@ struct DomainTypingTests {
                             #expect(typed == 16)
                             continue
                         }
-                        if confirmed {
+                        if confirmed, kind != .unknown {
                             #expect(typed == 24)
                         } else {
                             #expect(typed == (music >= 24 ? 24 : 16))
@@ -201,6 +201,7 @@ struct DomainTypingTests {
         #expect(PackedPipe.hopNativeBits(tapBadge: "INT24", tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
         #expect(PackedPipe.hopNativeBits(tapBadge: "MOD24", tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
         #expect(PackedPipe.hopNativeBits(tapBadge: "INT16", tapConfirmed: true, tapModified: true, musicBits: 16) == 24)
+        #expect(PackedPipe.hopNativeBits(kind: .unknown, tapConfirmed: true, tapModified: false, musicBits: 16) == 16)
     }
 
     /// SOAP tokens + whitespace/case outliers + non-finite HTTP-in.

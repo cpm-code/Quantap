@@ -65,7 +65,7 @@ enum VolumeRowChrome {
     }
 
     static func peqCapNote(pinsDecibels: Bool) -> String {
-        pinsDecibels ? "PEQ fills this cap. A higher percent will not raise the dB." : ""
+        pinsDecibels ? "PEQ headroom is active; raising the slider past this mark will not increase output level." : ""
     }
 
     static func markFraction(markPercent: Int?, capPercent: Int) -> Double? {
@@ -201,7 +201,7 @@ struct LocalDACVolumeView: View {
 
     private func volumeNudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
         VolumeNudgeButton(systemImage: systemImage, disabled: disabled, help: help) {
-            nudgeVolume(delta)
+            nudgeVolume(delta, coarse: NSEvent.modifierFlags.contains(.shift))
         }
     }
 
@@ -322,7 +322,7 @@ struct LocalDACVolumeView: View {
             session.volume.outputVolumeModeHelp,
             deviceName: session.devices.monitorOutputName
         )
-        return "\(modeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB."
+        return "\(modeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB (⇧ for 1 dB)."
     }
 
     private func applyDraft(_ value: Double) {
@@ -332,19 +332,19 @@ struct LocalDACVolumeView: View {
         session.volume.setOutputVolume(next / 100, snapToPercent: false)
     }
 
-    private func nudgeVolume(_ steps: Int) {
-        session.volume.nudgeOutputVolume(steps)
+    private func nudgeVolume(_ steps: Int, coarse: Bool = false) {
+        session.volume.nudgeOutputVolume(steps, coarse: coarse)
         draft = sliderPosition
     }
 
     private func nudgeHelp(down: Bool) -> String {
         let step = session.volume.usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
         let db = String(format: "%.1f", step)
-        if down { return "Quieter (↓ \(db) dB)" }
+        if down { return "Quieter (↓ \(db) dB · ⇧↓ 1 dB)" }
         if louderBlocked {
             return "At \(session.volume.outputVolumeSafetyPercent)%."
         }
-        return "Louder (↑ \(db) dB)"
+        return "Louder (↑ \(db) dB · ⇧↑ 1 dB)"
     }
 
     private func volumeCaption(_ shown: Double) -> String {

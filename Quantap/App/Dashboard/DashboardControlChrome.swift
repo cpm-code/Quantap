@@ -346,7 +346,7 @@ enum BitExactChrome {
 }
 
 enum LoopbackPickerChrome {
-    static let lockedHelp = "Mix dump is locked after Allow."
+    static let lockedHelp = "The loopback device is locked once System Audio Recording permission is active."
 
     static func enabled(usesLoopback: Bool, tapMinted: Bool, ioStartArmed: Bool) -> Bool {
         usesLoopback || MixDumpHAL.mayRememberLoopback(tapMinted: tapMinted, ioStartArmed: ioStartArmed)

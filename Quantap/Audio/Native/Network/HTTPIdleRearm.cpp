@@ -196,20 +196,41 @@ void quantap_http_idle_rearm_after_abort(void* ctx) {
 
 namespace {
 
-quantap::support::UnfairLock gMu;
-int gMode = quantapOutputModeLocalDAC;
-int gLANMonitor = 1;
-int gRemote = 0;
-int gOutputHave = 0;
-double gMusicRate = 0;
-int gMusicBits = 0;
-int gMusicChannels = 0;
-int gMusicFloat = 0;
-int gMusicHave = 0;
-int gBind = 0;
-quantap::support::UnfairLock gPackLock;
-void* gRing = nullptr;
-void* gMeter = nullptr;
+struct RearmFactsState {
+    quantap::support::UnfairLock mu;
+    int mode = quantapOutputModeLocalDAC;
+    int lanMonitor = 1;
+    int remote = 0;
+    int outputHave = 0;
+    double musicRate = 0;
+    int musicBits = 0;
+    int musicChannels = 0;
+    int musicFloat = 0;
+    int musicHave = 0;
+    int bind = 0;
+
+    void resetLocked() {
+        mode = quantapOutputModeLocalDAC;
+        lanMonitor = 1;
+        remote = 0;
+        outputHave = 0;
+        musicRate = 0;
+        musicBits = 0;
+        musicChannels = 0;
+        musicFloat = 0;
+        musicHave = 0;
+        bind = 0;
+    }
+};
+
+struct RearmPackState {
+    quantap::support::UnfairLock mu;
+    void* ring = nullptr;
+    void* meter = nullptr;
+};
+
+RearmFactsState gRearmFacts;
+RearmPackState gRearmPack;
 
 int httpOutFrom(int mode, int lan, int remote) {
     const QuantapOutputRouterPlan plan = quantap_output_policy_router(mode, lan, remote);
@@ -224,38 +245,38 @@ int httpOutFrom(int mode, int lan, int remote) {
 extern "C" {
 
 void quantap_http_idle_rearm_note_output(int outputMode, int lanMonitorEnabled, int remoteSelected) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    gMode = outputMode;
-    gLANMonitor = lanMonitorEnabled != 0 ? 1 : 0;
-    gRemote = remoteSelected != 0 ? 1 : 0;
-    gOutputHave = 1;
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    gRearmFacts.mode = outputMode;
+    gRearmFacts.lanMonitor = lanMonitorEnabled != 0 ? 1 : 0;
+    gRearmFacts.remote = remoteSelected != 0 ? 1 : 0;
+    gRearmFacts.outputHave = 1;
 }
 
 void quantap_http_idle_rearm_note_music(double sampleRate, int bits, int channels, int isFloat) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    gMusicRate = sampleRate;
-    gMusicBits = bits;
-    gMusicChannels = channels;
-    gMusicFloat = isFloat != 0 ? 1 : 0;
-    gMusicHave = 1;
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    gRearmFacts.musicRate = sampleRate;
+    gRearmFacts.musicBits = bits;
+    gRearmFacts.musicChannels = channels;
+    gRearmFacts.musicFloat = isFloat != 0 ? 1 : 0;
+    gRearmFacts.musicHave = 1;
 }
 
 void quantap_http_idle_rearm_note_bind(int inProgress) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    gBind = inProgress != 0 ? 1 : 0;
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    gRearmFacts.bind = inProgress != 0 ? 1 : 0;
 }
 
 void quantap_http_idle_rearm_bind_pack(void* ring, void* meter) {
-    quantap::support::UnfairLockGuard lock(gPackLock);
-    gRing = ring;
-    gMeter = meter;
+    quantap::support::UnfairLockGuard lock(gRearmPack.mu);
+    gRearmPack.ring = ring;
+    gRearmPack.meter = meter;
 }
 
 void quantap_http_idle_rearm_unbind_pack(void* ring) {
-    quantap::support::UnfairLockGuard lock(gPackLock);
-    if (gRing == ring) {
-        gRing = nullptr;
-        gMeter = nullptr;
+    quantap::support::UnfairLockGuard lock(gRearmPack.mu);
+    if (gRearmPack.ring == ring) {
+        gRearmPack.ring = nullptr;
+        gRearmPack.meter = nullptr;
     }
 }
 
@@ -264,46 +285,49 @@ double quantap_http_idle_rearm_pcm_cushion_seconds(void) {
 }
 
 int quantap_http_idle_rearm_http_out_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gOutputHave == 0) {
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    if (gRearmFacts.outputHave == 0) {
         return 0;
     }
-    return httpOutFrom(gMode, gLANMonitor, gRemote);
+    return httpOutFrom(gRearmFacts.mode, gRearmFacts.lanMonitor, gRearmFacts.remote);
 }
 
 int quantap_http_idle_rearm_local_dac_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gOutputHave == 0) {
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    if (gRearmFacts.outputHave == 0) {
         return 0;
     }
-    return gMode == quantapOutputModeLocalDAC ? 1 : 0;
+    return gRearmFacts.mode == quantapOutputModeLocalDAC ? 1 : 0;
 }
 
 int quantap_http_idle_rearm_uses_local_dac_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gOutputHave == 0) {
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    if (gRearmFacts.outputHave == 0) {
         return 1;
     }
-    return quantap_output_policy_router(gMode, gLANMonitor, gRemote).localMode ==
+    return quantap_output_policy_router(gRearmFacts.mode, gRearmFacts.lanMonitor, gRearmFacts.remote).localMode ==
                    quantapLocalMonitorLocalDAC
                ? 1
                : 0;
 }
 
 int quantap_http_idle_rearm_remote_renderer_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gOutputHave == 0) {
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    if (gRearmFacts.outputHave == 0) {
         return 0;
     }
-    return gMode == quantapOutputModeRemoteRenderer && gRemote != 0 ? 1 : 0;
+    return gRearmFacts.mode == quantapOutputModeRemoteRenderer && gRearmFacts.remote != 0 ? 1 : 0;
 }
 
 int quantap_http_idle_rearm_remote_without_local_monitor_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gOutputHave == 0) {
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    if (gRearmFacts.outputHave == 0) {
         return 0;
     }
-    return gMode == quantapOutputModeRemoteRenderer && gRemote != 0 && gLANMonitor == 0 ? 1 : 0;
+    return gRearmFacts.mode == quantapOutputModeRemoteRenderer && gRearmFacts.remote != 0 &&
+                   gRearmFacts.lanMonitor == 0
+               ? 1
+               : 0;
 }
 
 int quantap_http_idle_rearm_sink_idle_now(void) {
@@ -314,16 +338,20 @@ int quantap_http_idle_rearm_sink_idle_now(void) {
     int isFloat = 0;
     int haveMusic = 0;
     {
-        quantap::support::UnfairLockGuard lock(gMu);
-        if (gOutputHave == 0) {
+        quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+        if (gRearmFacts.outputHave == 0) {
             return 0;
         }
-        remote = httpOutFrom(gMode, gLANMonitor, gRemote) != 0 && quantap_output_policy_router(gMode, gLANMonitor, gRemote).remoteSelected != 0 ? 1 : 0;
-        haveMusic = gMusicHave;
-        rate = gMusicRate;
-        bits = gMusicBits;
-        channels = gMusicChannels;
-        isFloat = gMusicFloat;
+        remote = httpOutFrom(gRearmFacts.mode, gRearmFacts.lanMonitor, gRearmFacts.remote) != 0 &&
+                         quantap_output_policy_router(gRearmFacts.mode, gRearmFacts.lanMonitor, gRearmFacts.remote)
+                                 .remoteSelected != 0
+                     ? 1
+                     : 0;
+        haveMusic = gRearmFacts.musicHave;
+        rate = gRearmFacts.musicRate;
+        bits = gRearmFacts.musicBits;
+        channels = gRearmFacts.musicChannels;
+        isFloat = gRearmFacts.musicFloat;
     }
     if (remote == 0 || haveMusic == 0 || !(rate >= quantap_pcm_min_rate())) {
         return 0;
@@ -359,8 +387,8 @@ int quantap_http_idle_rearm_sink_idle_now(void) {
 }
 
 int quantap_http_idle_rearm_bind_now(void) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    return gBind;
+    quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+    return gRearmFacts.bind;
 }
 
 int quantap_http_idle_rearm_route_open(void) {
@@ -371,9 +399,9 @@ int quantap_http_idle_rearm_route_open(void) {
 }
 
 int quantap_http_idle_rearm_pcm_waiting_now(void) {
-    quantap::support::UnfairLockGuard lock(gPackLock);
-    auto* ring = static_cast<QuantapPCMRing*>(gRing);
-    auto* meter = static_cast<QuantapPCMRingMeter*>(gMeter);
+    quantap::support::UnfairLockGuard lock(gRearmPack.mu);
+    auto* ring = static_cast<QuantapPCMRing*>(gRearmPack.ring);
+    auto* meter = static_cast<QuantapPCMRingMeter*>(gRearmPack.meter);
     if (meter != nullptr) {
         float l = 0;
         float r = 0;
@@ -398,22 +426,13 @@ int quantap_http_idle_rearm_pcm_waiting_now(void) {
 
 void quantap_http_idle_rearm_reset_facts(void) {
     {
-        quantap::support::UnfairLockGuard lock(gMu);
-        gMode = quantapOutputModeLocalDAC;
-        gLANMonitor = 1;
-        gRemote = 0;
-        gOutputHave = 0;
-        gMusicRate = 0;
-        gMusicBits = 0;
-        gMusicChannels = 0;
-        gMusicFloat = 0;
-        gMusicHave = 0;
-        gBind = 0;
+        quantap::support::UnfairLockGuard lock(gRearmFacts.mu);
+        gRearmFacts.resetLocked();
     }
     {
-        quantap::support::UnfairLockGuard packLock(gPackLock);
-        gRing = nullptr;
-        gMeter = nullptr;
+        quantap::support::UnfairLockGuard packLock(gRearmPack.mu);
+        gRearmPack.ring = nullptr;
+        gRearmPack.meter = nullptr;
     }
 }
 

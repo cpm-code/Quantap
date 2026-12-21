@@ -60,12 +60,12 @@ extension DashboardStabilityTests {
         }
         #expect(LiveChainBoringChecklist.title == "Live chain")
         #expect(LiveChainBoringChecklist.title(for: .tapSignal) == "Source has signal while Music plays")
-        #expect(LiveChainBoringChecklist.title(for: .tapGrid) == "Source grid on grid")
-        #expect(LiveChainBoringChecklist.title(for: .clockJoin) == "Source clock joins the file")
+        #expect(LiveChainBoringChecklist.title(for: .tapGrid) == "Source is bit-perfect")
+        #expect(LiveChainBoringChecklist.title(for: .clockJoin) == "Sample rate matches track")
         for step in LiveChainBoringStep.allCases {
             let title = LiveChainBoringChecklist.title(for: step)
             #expect(!(title.contains("TAP container")), "\(step): \(title)")
-            if step == .tapGrid || step == .clockJoin || step == .tapSignal {
+            if step == .tapGrid || step == .tapSignal {
                 #expect(title.contains("Source"), "\(step): \(title)")
             }
         }
@@ -240,7 +240,7 @@ extension DashboardStabilityTests {
         let doneWhileOpen = LiveChainBoringStep.allCases.filter {
             LiveChainBoringChecklist.state(for: $0, facts: facts) == .done
         }.count
-        #expect(LiveChainBoringChecklist.summaryLine(facts) == "\(doneWhileOpen)/7 — next: Allow-once held (no second sheet)")
+        #expect(LiveChainBoringChecklist.summaryLine(facts) == "\(doneWhileOpen)/7 — next: Permissions active")
         #expect(doneWhileOpen > 0, "ingest + Local DAC path can already be green")
         #expect(LiveChainBoringChecklist.listenHover(facts, streaming: false) == nil)
         let hover = LiveChainBoringChecklist.listenHover(facts, streaming: true)

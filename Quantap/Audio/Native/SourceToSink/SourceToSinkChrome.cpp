@@ -118,9 +118,11 @@ void fillSourceDisplay(Slot* slot, QuantapSourceToSinkSourceChrome* out) {
     bool haveHunt = false;
     QuantapGridHuntDecision decision{};
     int32_t cadenceReady = 0;
+    uint64_t tapDrops = 0;
     {
         std::lock_guard<std::mutex> lock(gTapPathMu);
         path = retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(slot->hal.path);
+        tapDrops = quantap_tap_handoff_dropped(slot->hal.handoff);
         if (auto* hunt = slot->hal.hunt) {
             haveHunt = true;
             decision = quantap_grid_hunt_last_decision(hunt);
@@ -152,7 +154,7 @@ void fillSourceDisplay(Slot* slot, QuantapSourceToSinkSourceChrome* out) {
         out->stereoPackUs = io.stereoPackUs;
         out->writeUs = io.writeUs;
     }
-    out->tapDrops = quantap_tap_handoff_dropped(slot->hal.handoff);
+    out->tapDrops = tapDrops;
     const uint64_t word = __atomic_load_n(&slot->hal.cadenceWord, __ATOMIC_ACQUIRE);
     double measured = 0.0;
     int32_t wordLost = 0;
@@ -205,19 +207,41 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     }
     out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
     out->multiplier = quantap::sourcesink::appliedMultiplier(slot);
-    auto* run = slot->hal.dspRun;
-    if (run == nullptr) {
-        if (quantap::sourcesink::Slot* live = quantap::sourcesink::live()) {
-            if (live != slot) run = live->hal.dspRun;
+    quantap::sourcesink::RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    int32_t peakIndex = 0;
+    int32_t limiterTapFrames = 0;
+    bool haveInRing = false;
+    size_t inAvail = 0;
+    size_t inCapBytes = 0;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+        auto* rawRun = slot->hal.dspRun;
+        if (rawRun == nullptr) {
+            if (quantap::sourcesink::Slot* live = quantap::sourcesink::live()) {
+                if (live != slot) rawRun = live->hal.dspRun;
+            }
+        }
+        run = quantap::sourcesink::retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(rawRun);
+        if (run) {
+            const auto* liveGraph = slot->hal.dspGraph;
+            peakIndex = quantap_dsp_live_graph_peak_index(liveGraph);
+            limiterTapFrames = quantap_dsp_live_graph_look_ahead_tap_frames(liveGraph);
+            if (const auto* inRing = slot->hal.ingressRing) {
+                haveInRing = true;
+                inAvail = quantap_pcm_ring_storage_available(inRing);
+                const int ceilBytes = quantap_pcm_ring_storage_producer_ceiling(inRing);
+                inCapBytes =
+                    ceilBytes > 0 ? static_cast<size_t>(ceilBytes) : quantap_pcm_ring_storage_capacity(inRing);
+            }
         }
     }
-    out->dspLive = run != nullptr ? 1 : 0;
-    if (run == nullptr) {
+    out->dspLive = run ? 1 : 0;
+    if (!run) {
         return 1;
     }
     out->running = 1;
     QuantapDSPChrome display{};
-    quantap_dsp_run_copy_display(run, &display);
+    quantap_dsp_run_copy_display(run.get(), &display);
     out->tapFrames = display.tapFrames;
     out->compareFrames = display.compareFrames;
     out->tonePeak = display.tonePeak;
@@ -237,28 +261,22 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     out->packNs = display.packNs;
     out->totalNs = display.totalNs;
     QuantapDSPRunPipelineDiag diag{};
-    quantap_dsp_run_pipeline_diag(run, &diag);
+    quantap_dsp_run_pipeline_diag(run.get(), &diag);
     out->blocks = diag.blocks;
     out->ingressStarve = diag.ingressStarve;
     out->egressMiss = diag.egressMiss;
     out->resetDiscard = diag.resetDiscard;
     out->ingestOn = diag.ingestOn != 0 ? 1 : 0;
-    const auto* liveGraph = slot->hal.dspGraph;
-    out->peakIndex = quantap_dsp_live_graph_peak_index(liveGraph);
-    out->limiterTapFrames = quantap_dsp_live_graph_look_ahead_tap_frames(liveGraph);
+    out->peakIndex = peakIndex;
+    out->limiterTapFrames = limiterTapFrames;
     QuantapTimingPublished pub{};
     if (quantap_timing_try_read_bound(kTThDSP, &pub) && pub.live != 0) {
         out->overBudgetBlocks = pub.overBudget;
     }
-    if (const auto* inRing = slot->hal.ingressRing;
-        inRing != nullptr && out->tapRate > 0) {
+    if (haveInRing && out->tapRate > 0) {
         const double bytesPerSecond = out->tapRate * 8.0;
-        const size_t avail = quantap_pcm_ring_storage_available(inRing);
-        const int ceilBytes = quantap_pcm_ring_storage_producer_ceiling(inRing);
-        const size_t capBytes =
-            ceilBytes > 0 ? static_cast<size_t>(ceilBytes) : quantap_pcm_ring_storage_capacity(inRing);
-        out->inputSeconds = static_cast<double>(avail) / bytesPerSecond;
-        out->inputCapSeconds = static_cast<double>(capBytes) / bytesPerSecond;
+        out->inputSeconds = static_cast<double>(inAvail) / bytesPerSecond;
+        out->inputCapSeconds = static_cast<double>(inCapBytes) / bytesPerSecond;
     }
     static std::atomic<uint64_t> s_lastTap{0};
     static std::atomic<uint64_t> s_lastLogNs{0};

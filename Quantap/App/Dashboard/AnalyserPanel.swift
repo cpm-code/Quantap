@@ -6,16 +6,14 @@ import UniformTypeIdentifiers
 
 struct AnalyserPanel: View {
     var session: StreamSession
-    @Environment(\.analyserModel) private var envAnalyser
-    @Environment(\.dspModel) private var envDSP
     @AppStorage(DashboardPanelID.analyser.storageKey) private var analyserExpanded = false
 
     private var analyser: SessionAnalyserModel {
-        envAnalyser ?? session.analyser
+        session.analyser
     }
 
     private var dsp: SessionDSPModel {
-        envDSP ?? session.dsp
+        session.dsp
     }
 
     var body: some View {

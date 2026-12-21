@@ -48,19 +48,16 @@ struct AppSettingsStoreTests {
         }
     }
 
-    @Test func dashboardChromeStateSharesPanelOrderWithSettingsStore() throws {
+    @Test func settingsStorePanelMoveAndResetUpdatesOrder() throws {
         let defaults = makeDefaults()
         let store = AppSettingsStore(defaults: defaults)
-        let chrome = DashboardChromeState(settings: store)
-        #expect(chrome.panelOrder == store.panelOrder)
 
-        let first = try #require(chrome.panelOrder.first)
-        chrome.apply(first, .down)
-        #expect(chrome.panelOrder == store.panelOrder)
+        let first = try #require(store.panelOrder.first)
+        store.applyPanelMove(first, .down)
         #expect(store.panelOrder.first != first)
 
         store.resetUIState()
-        #expect(chrome.panelOrder == DashboardPanelOrder.defaultOrder)
+        #expect(store.panelOrder == DashboardPanelOrder.defaultOrder)
     }
 
     @Test func importJSONCorruptIsAtomicAndValidSanitizesOrder() throws {

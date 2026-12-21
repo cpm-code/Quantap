@@ -51,7 +51,7 @@ extension DSPToneSetupView {
             dspOn: session.dsp.isUpsamplingEnabled,
             diagnosticHold: session.diagnostics.bitExactDiagnosticActive
         ))
-        .infoHover("Shipped grids, your saves, and AutoEq / REW / Equalizer APO import. A name is a curve snapshot, not a quality ranking.", title: "Curves")
+        .infoHover("Built-in curves, your saved presets, and AutoEq / REW / Equalizer APO imports.", title: "Curves")
     }
 
     @MainActor
@@ -100,7 +100,7 @@ extension DSPToneSetupView {
         if session.dsp.dspTone.usesConvolution {
             return "Clears the imported IR and returns to the default PEQ grid."
         }
-        return "Zero gains and unused cuts. GraphicEQ restores the 10-band grid."
+        return "Resets all band gains to 0 dB (and switches Graphic EQ back to the 10-band parametric editor)."
     }
 
     func handleToneImportResult(_ result: SessionDSPModel.ToneImportOutcome, defaultBand: Int) {

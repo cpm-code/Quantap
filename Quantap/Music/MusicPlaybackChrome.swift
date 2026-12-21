@@ -200,7 +200,7 @@ enum MusicCardSettingsChrome: String, Equatable, Sendable, CaseIterable {
     static let okHelp =
         "Music → Settings → Playback looks clear for bit-perfect Source."
     static let unverifiedHelp =
-        "Music playback plist looks clear, but Apple Music volume (100%) and EQ (off) could not be read. Allow Automation for Music or verify Music volume is 100% and EQ is off."
+        "Apple Music's playback settings look bit-perfect, but Apple Music volume (100%) and EQ (off) could not be read. Allow Automation for Music or verify Music volume is 100% and EQ is off."
 
     static func help(conflicts: [MusicPlaybackConflict], controlsVerified: Bool = true) -> String {
         if !conflicts.isEmpty { return conflicts.map(\.logLine).joined(separator: "\n") }

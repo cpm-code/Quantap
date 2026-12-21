@@ -21,6 +21,9 @@
 #include <cstdint>
 #include "SourceToSinkPostLockPlayFromZeroTestSupport.hpp"
 #include "DACDeadline.h"
+#include "HTTPIdleRearm.h"
+#include "OutputPolicyDoor.h"
+#include "SourceToSinkControl.hpp"
 
 namespace sub_0 {
 namespace {
@@ -660,6 +663,35 @@ void testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume() {
     live.release();
 }
 
+void testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor() {
+    LiveSessionSlot live;
+    QUANTAP_NATIVE_EXPECT(live.claimLive());
+    if (live.slot == nullptr || live.control == nullptr) {
+        live.release();
+        return;
+    }
+    constexpr uint32_t kDAC = 117u;
+    live.slot->playing = 1;
+    live.slot->job = Job::kArmed;
+    live.slot->pendingMonitor = 0;
+    live.slot->settings.outputDevice = kDAC;
+    live.slot->hal.unit = nullptr;
+    live.slot->hal.deadline = nullptr;
+    live.slot->hal.unitDevice = 0;
+
+    quantap_http_idle_rearm_note_output(quantapOutputModeLocalDAC, 1, 0);
+    QuantapControlSessionPayload payload{};
+    payload.op = quantapControlSessionSettings;
+    payload.outputDevice = kDAC;
+    quantap::sourcesink::onSession(&live.control->loop, payload);
+
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->pendingKick, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(live.slot->job), static_cast<int>(Job::kStop));
+
+    quantap_http_idle_rearm_reset_facts();
+    live.release();
+}
+
 } // namespace listen_post_lock_restart_test
 
 QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
@@ -668,6 +700,7 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
     listen_post_lock_restart_test::testListenGoesLiveWhenNoRestartIsPending();
     listen_post_lock_restart_test::testListenStaysLiveForKeptFillWithoutSplice();
     listen_post_lock_restart_test::testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume();
+    listen_post_lock_restart_test::testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor();
 }
 
 } // namespace sub_3

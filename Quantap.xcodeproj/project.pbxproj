@@ -176,6 +176,8 @@
 		35557EF70D349E06FA4DCBDE /* CrossoverOverlap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 58CE7C4C34E44A3811F39E41 /* CrossoverOverlap.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
 		3602EF74585AF350A85CA6EF /* SpectrumPolicyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D05CE397D07490DF347BD4 /* SpectrumPolicyLens.swift */; };
 		360AC78968CE6D15399C9443 /* SessionOutputControllerRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1D3FF0ED9C2E7BCD4185BF /* SessionOutputControllerRenderer.swift */; };
+		535E163FFC800A2CE02647A5 /* SessionOutputControllerSourceToSink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 133364B1FC5F13BD9E87DF6C /* SessionOutputControllerSourceToSink.swift */; };
+		F06F4083C1F913FF3D75F5C4 /* SessionOutputControllerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15DBFD646A341584FD1CDD9 /* SessionOutputControllerTransport.swift */; };
 		361F8192DE1476D7E13EF023 /* DashboardStabilitySetupWindowSectionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD13E1D2916CAFEE5A15FCC /* DashboardStabilitySetupWindowSectionsTests.swift */; };
 		3624EB8DF0885763794357E0 /* DSPParametricEQGraphicFFTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31C513F46FC928E86109CD67 /* DSPParametricEQGraphicFFTests.swift */; };
 		36E23BAD83C121F98EF547BC /* SignalPathSnapshotEgressDetailDashTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65F5E17465BDB38DECA17208 /* SignalPathSnapshotEgressDetailDashTests.swift */; };
@@ -704,6 +706,8 @@
 		DE6E4FBD4002256B70E7BF09 /* DashboardChromeRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9143434E89F31A0DBD430D37 /* DashboardChromeRows.swift */; };
 		DF551CEF5A05CA78CC67B991 /* QuantapVersionDoor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B750B8FE04EDECABA988F114 /* QuantapVersionDoor.cpp */; };
 		DF6DDD02635987358476C5F5 /* SourceToSinkTestHooks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2FAA4E44110B6F26EF5D98F6 /* SourceToSinkTestHooks.cpp */; };
+		3056781978FFEE80F7D2E479 /* SourceToSinkPlayKick.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 098967E660AE7DE63D14B8B6 /* SourceToSinkPlayKick.cpp */; };
+		A332E29D7CCA6D7A66EF863A /* SourceToSinkTapInstall.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AE410C31075D202F9EE53716 /* SourceToSinkTapInstall.cpp */; };
 		DF7524E7EED1208DBCD737B6 /* MenuBarStatusImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4300FDE52448B0400D964A2E /* MenuBarStatusImage.swift */; };
 		DFF6BC2AC7AAC2CD741FCDD6 /* DSPABDoor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C50023DD8348D3AF0324BAC7 /* DSPABDoor.cpp */; };
 		E02E00354057C0FC1FDE53B2 /* StageCardFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A16F6163A578AC2CA4C30F /* StageCardFill.swift */; };
@@ -756,6 +760,7 @@
 		F2B6342D89C1DC8CFCE66076 /* SpectrumSharedBufferDoorPresent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CBE5BFEF0FA73B0D9BDB566A /* SpectrumSharedBufferDoorPresent.cpp */; };
 		F2F0B36EDC055F4384E69A9C /* SessionRemoteRendererController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B3B6D4D5564D2C828523AF2 /* SessionRemoteRendererController.swift */; };
 		F3279FFC6F63D1473C9902BD /* QuantapVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DFF574242D0A8E488514399 /* QuantapVersion.swift */; };
+		76318F25FE8E8F5E19538D8A /* ReleaseUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC5F677F29F84BC3DDC00ABC /* ReleaseUpdateChecker.swift */; };
 		F358E5D50F0F8FC6853B5F30 /* DomainTypingDSPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F58291FB99AE1B7266825B89 /* DomainTypingDSPTests.swift */; };
 		F38A76D6C70B6604B5C0E1E5 /* InfoHoverController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B858470AD8014BF296CA7AEC /* InfoHoverController.swift */; };
 		F3A942A663DC9CEC495E18D1 /* DSPABCompareCompareKindMutexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA4FB1A4866352CC02381FE9 /* DSPABCompareCompareKindMutexTests.swift */; };
@@ -996,6 +1001,8 @@
 		2F38022EDF0AFCA6CD91DEA4 /* AlbumBadgeHuntHint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumBadgeHuntHint.swift; sourceTree = "<group>"; };
 		2F635F5237F2E60F65DF3BFA /* DSPKnobPaintDoor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DSPKnobPaintDoor.cpp; sourceTree = "<group>"; };
 		2FAA4E44110B6F26EF5D98F6 /* SourceToSinkTestHooks.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SourceToSinkTestHooks.cpp; sourceTree = "<group>"; };
+		098967E660AE7DE63D14B8B6 /* SourceToSinkPlayKick.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SourceToSinkPlayKick.cpp; sourceTree = "<group>"; };
+		AE410C31075D202F9EE53716 /* SourceToSinkTapInstall.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SourceToSinkTapInstall.cpp; sourceTree = "<group>"; };
 		3168583A9B8F2D619238EE55 /* SpectrumTraceBuildTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumTraceBuildTests.swift; sourceTree = "<group>"; };
 		31A40A20C52030E10E54CBA9 /* DashboardControlChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardControlChrome.swift; sourceTree = "<group>"; };
 		31BEB74AB8B08053BD603018 /* StreamSessionPipeMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamSessionPipeMode.swift; sourceTree = "<group>"; };
@@ -1201,6 +1208,8 @@
 		6CEADFBC48587FDBD0E04208 /* AnalyserPanelLegendChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyserPanelLegendChip.swift; sourceTree = "<group>"; };
 		6D1B9893841604679BEDB36E /* SessionVolumeControllerPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionVolumeControllerPresentation.swift; sourceTree = "<group>"; };
 		6D1D3FF0ED9C2E7BCD4185BF /* SessionOutputControllerRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOutputControllerRenderer.swift; sourceTree = "<group>"; };
+		133364B1FC5F13BD9E87DF6C /* SessionOutputControllerSourceToSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOutputControllerSourceToSink.swift; sourceTree = "<group>"; };
+		B15DBFD646A341584FD1CDD9 /* SessionOutputControllerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOutputControllerTransport.swift; sourceTree = "<group>"; };
 		6D67E29801E075E3434E1AFF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6D81FEC9D7D8BCD8A4C3C230 /* ReclockGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReclockGateTests.swift; sourceTree = "<group>"; };
 		6DF0647DE16E0BA1F8C08D95 /* SpectrumStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumStore.swift; sourceTree = "<group>"; };
@@ -1304,6 +1313,7 @@
 		8DB65FDDA56659F280903E30 /* OPRACatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPRACatalog.swift; sourceTree = "<group>"; };
 		8DCC99BD0007C847B6826EE7 /* TruePeakLimiter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TruePeakLimiter.cpp; sourceTree = "<group>"; };
 		8DFF574242D0A8E488514399 /* QuantapVersion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantapVersion.swift; sourceTree = "<group>"; };
+		EC5F677F29F84BC3DDC00ABC /* ReleaseUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseUpdateChecker.swift; sourceTree = "<group>"; };
 		8E68E52697605D788A32A03F /* DSPToneGoldenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPToneGoldenTests.swift; sourceTree = "<group>"; };
 		8EB9E0D3BAD8A464E77E129C /* MixClockPlan.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = MixClockPlan.cpp; sourceTree = "<group>"; };
 		8F199CB0E4A84BA3ABCC1F92 /* DSPHybridRuntimeTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPHybridRuntimeTestSupport.swift; sourceTree = "<group>"; };
@@ -2293,6 +2303,7 @@
 				32B2BFB181F3795F04B31599 /* QuantapAppDelegate.swift */,
 				AA85906FDB5943EC8C08694E /* QuantapChrome.swift */,
 				8DFF574242D0A8E488514399 /* QuantapVersion.swift */,
+				EC5F677F29F84BC3DDC00ABC /* ReleaseUpdateChecker.swift */,
 			);
 			path = Shell;
 			sourceTree = "<group>";
@@ -2366,6 +2377,8 @@
 				68D3F1D5AD85D61C558C8833 /* SessionOutputController.swift */,
 				82E2050EB599A539F66ECAED /* SessionOutputControllerMonitor.swift */,
 				6D1D3FF0ED9C2E7BCD4185BF /* SessionOutputControllerRenderer.swift */,
+				133364B1FC5F13BD9E87DF6C /* SessionOutputControllerSourceToSink.swift */,
+				B15DBFD646A341584FD1CDD9 /* SessionOutputControllerTransport.swift */,
 				34DA9B035C0BA879292C543F /* SessionOutputControllerRings.swift */,
 				27D5C100D0AF6117D5F2A79E /* SessionPhase.swift */,
 				4B3B6D4D5564D2C828523AF2 /* SessionRemoteRendererController.swift */,
@@ -2583,6 +2596,8 @@
 				8184B6B6A8CAE17FA4B7B09D /* SourceToSinkPowerNotify.cpp */,
 				3A4757866ECF9F921262AD11 /* SourceToSinkStartPlan.cpp */,
 				2FAA4E44110B6F26EF5D98F6 /* SourceToSinkTestHooks.cpp */,
+				098967E660AE7DE63D14B8B6 /* SourceToSinkPlayKick.cpp */,
+				AE410C31075D202F9EE53716 /* SourceToSinkTapInstall.cpp */,
 			);
 			path = SourceToSink;
 			sourceTree = "<group>";
@@ -3663,6 +3678,7 @@
 				8F6ED567174DB84FD09A361A /* QuantapRTLog.cpp in Sources */,
 				25303210EFF0DD4A1C6A5BC6 /* QuantapStorage.swift in Sources */,
 				F3279FFC6F63D1473C9902BD /* QuantapVersion.swift in Sources */,
+				76318F25FE8E8F5E19538D8A /* ReleaseUpdateChecker.swift in Sources */,
 				DF551CEF5A05CA78CC67B991 /* QuantapVersionDoor.cpp in Sources */,
 				AC1A8901ACC4A7A7B7068F8A /* ReadyOutputFlow.cpp in Sources */,
 				B29CFC9781159C8452A821C7 /* ReclockGate.swift in Sources */,
@@ -3702,6 +3718,8 @@
 				E7D6D63594DEC9BBB4503972 /* SessionOutputController.swift in Sources */,
 				1973016539FD2ED55A466C99 /* SessionOutputControllerMonitor.swift in Sources */,
 				360AC78968CE6D15399C9443 /* SessionOutputControllerRenderer.swift in Sources */,
+				535E163FFC800A2CE02647A5 /* SessionOutputControllerSourceToSink.swift in Sources */,
+				F06F4083C1F913FF3D75F5C4 /* SessionOutputControllerTransport.swift in Sources */,
 				0523B2BCCA69D5FC56CC8097 /* SessionOutputControllerRings.swift in Sources */,
 				95DA611A66C3E458B009AAB8 /* SessionPhase.swift in Sources */,
 				F2F0B36EDC055F4384E69A9C /* SessionRemoteRendererController.swift in Sources */,
@@ -3734,6 +3752,8 @@
 				5CE4E4221AB261C7B645628C /* SourceToSinkPowerNotify.cpp in Sources */,
 				E5D1FC13D8DA428284BE7761 /* SourceToSinkStartPlan.cpp in Sources */,
 				DF6DDD02635987358476C5F5 /* SourceToSinkTestHooks.cpp in Sources */,
+				3056781978FFEE80F7D2E479 /* SourceToSinkPlayKick.cpp in Sources */,
+				A332E29D7CCA6D7A66EF863A /* SourceToSinkTapInstall.cpp in Sources */,
 				B974D5F6709952CC49F991E1 /* SpectrumBitFloorOverlaySync.swift in Sources */,
 				C0D0D3DE8B0A2AF868393767 /* SpectrumFFT.cpp in Sources */,
 				1505939BE0BB26954FB24732 /* SpectrumFFTBlend.cpp in Sources */,

@@ -270,13 +270,4 @@ extension StreamSession {
         get { huntEgressPendingOpenRead() }
         set { huntEgressPendingOpenWrite(newValue) }
     }
-
-    func softRideLeavePreferredHz() -> Double? {
-        TrackRateRace.softRideLeavePreferredHz(
-            parkSeedHz: gridHunt.parkSeedHz,
-            track: music.track,
-            historyEnabled: gridHunt.useTrackSampleRateHistory,
-            identity: gridHunt.trackIdentity
-        )
-    }
 }

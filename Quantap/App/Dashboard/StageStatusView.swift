@@ -2,16 +2,14 @@ import SwiftUI
 
 struct StageStatusView: View {
     var session: StreamSession
-    @Environment(\.hopCardModel) private var envHopCards
-    @Environment(\.musicController) private var envMusic
     @State private var rowWidth: CGFloat = 0
 
     private var hopCards: SessionHopCardModel {
-        envHopCards ?? session.hopCards
+        session.hopCards
     }
 
     private var music: SessionMusicController {
-        envMusic ?? session.music
+        session.music
     }
 
     var body: some View {
@@ -268,8 +266,8 @@ extension StageStatusView {
             accessory: hop.isOn
                 ? VStack(alignment: .leading, spacing: 6) {
                     StageCardLabeledRow(title: "Kernel") { DSPCardKernelFillLeaf(session: session) }
-                    if let lane = session.dspAB.dspABCompareFillLane {
-                        Text("Teal \(session.dspAB.dspABLiveName) · purple \(lane.name)")
+                    if session.dspAB.dspABSecondInterpolatorLive {
+                        Text("Teal \(session.dspAB.dspABLiveName) · purple \(session.dspAB.dspABCompareName)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

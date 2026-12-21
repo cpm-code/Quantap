@@ -183,19 +183,38 @@ static void logDACStatusTransitionAndHealth(
     s_lastRead = st.readFrames;
     s_lastHAL = st.halFrames;
     s_lastHealthNs = now;
+    quantap::sourcesink::RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
+    size_t inB = 0;
+    size_t outB = 0;
+    uint64_t tapDrops = 0;
+    uint64_t stale = 0;
+    uint64_t inW = 0;
+    uint64_t inC = 0;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+        run = quantap::sourcesink::retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(
+            slot->hal.dspRun);
+        path = quantap::sourcesink::retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(
+            slot->hal.path);
+        auto* egressR = slot->hal.egressRing;
+        auto* ingressR = slot->hal.ingressRing;
+        inB = ingressR != nullptr ? quantap_pcm_ring_storage_available(ingressR) : 0;
+        outB = egressR != nullptr ? quantap_pcm_ring_storage_available(egressR) : 0;
+        tapDrops = quantap_tap_handoff_dropped(slot->hal.handoff);
+        stale = quantap_pcm_ring_stale_refused(egressR) +
+                (ingressR != egressR ? quantap_pcm_ring_stale_refused(ingressR) : 0);
+        const QuantapPCMRing* dspIn = ingressR != egressR ? ingressR : nullptr;
+        inW = quantap_pcm_ring_total_written(dspIn);
+        inC = quantap_pcm_ring_total_consumed(dspIn);
+    }
     QuantapDSPRunPipelineDiag dsp{};
-    if (slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_pipeline_diag(slot->hal.dspRun, &dsp);
+    if (run) {
+        quantap_dsp_run_pipeline_diag(run.get(), &dsp);
     }
     const int egressBpf = dsp.packedBpf > 0 ? dsp.packedBpf : 8;
-    const size_t inB = slot->hal.ingressRing != nullptr
-                           ? quantap_pcm_ring_storage_available(slot->hal.ingressRing)
-                           : 0;
-    const size_t outB = slot->hal.egressRing != nullptr
-                            ? quantap_pcm_ring_storage_available(slot->hal.egressRing)
-                            : 0;
     static void* s_lastRun = nullptr;
-    if (std::exchange(s_lastRun, slot->hal.dspRun) != slot->hal.dspRun) s_lastDSP = {};
+    if (std::exchange(s_lastRun, run.get()) != run.get()) s_lastDSP = {};
     const uint64_t dBlk = dsp.blocks - s_lastDSP.blocks;
     const uint64_t dBy = dsp.egressBytes - s_lastDSP.egressBytes;
     const uint64_t dGate = dsp.egressGated - s_lastDSP.egressGated;
@@ -207,22 +226,16 @@ static void logDACStatusTransitionAndHealth(
     const uint64_t dReadB = (dsp.tapFrames - s_lastDSP.tapFrames) * 8u;
     s_lastDSP = dsp;
     QuantapTapPathIOHealth io{};
-    if (auto* path = slot->hal.path) {
-        quantap_tap_path_copy_io_health(path, &io);
+    if (path) {
+        quantap_tap_path_copy_io_health(path.get(), &io);
     }
     static uint64_t s_lastTapCb = 0;
     static uint64_t s_lastTapDrop = 0;
-    const uint64_t tapDrops = quantap_tap_handoff_dropped(slot->hal.handoff);
     static uint64_t s_lastStale = 0;
-    auto* egressR = slot->hal.egressRing;
-    auto* ingressR = slot->hal.ingressRing;
-    const uint64_t stale = quantap_pcm_ring_stale_refused(egressR) +
-                           (ingressR != egressR ? quantap_pcm_ring_stale_refused(ingressR) : 0);
     static uint64_t s_lastInW = 0;
     static uint64_t s_lastInC = 0;
-    const QuantapPCMRing* dspIn = ingressR != egressR ? ingressR : nullptr;
-    const unsigned long long dInW = counterDelta(quantap_pcm_ring_total_written(dspIn), s_lastInW);
-    const unsigned long long dInC = counterDelta(quantap_pcm_ring_total_consumed(dspIn), s_lastInC);
+    const unsigned long long dInW = counterDelta(inW, s_lastInW);
+    const unsigned long long dInC = counterDelta(inC, s_lastInC);
     const unsigned long long dInX = dInC > dReadB ? dInC - dReadB : 0;
     quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDAC,
                             QUANTAP_SOURCESINK_PLAY_HEALTH_FMT,

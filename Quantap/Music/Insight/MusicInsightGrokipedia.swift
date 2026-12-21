@@ -185,8 +185,14 @@ enum GrokipediaParse {
     }
 
     static func prose(_ raw: String) -> String {
-        var text = raw.replacing(#/!\[[^\]]*\]\([^)\n]*\)/#, with: "")
-        text = text.replacing(#/\[([^\]]*)\]\([^)\n]*\)/#) { $0.output.1 }
+        var text = raw.replacing(#/!\[[^\]]*\]\((?:\\.|[^()\n]|\([^()\n]*\))*\)/#, with: "")
+        // Grokipedia occasionally emits mangled image refs missing `[alt](`.
+        text = text.replacing(
+            #/(?:^|\s)![^\n]*?\.(?:jpe?g|png|webp|gif|svg|avif)\)/#.ignoresCase(),
+            with: ""
+        )
+        text = text.replacing(#/\[float-(?:left|right|center|none)\]/#.ignoresCase(), with: "")
+        text = text.replacing(#/\[([^\]]*)\]\((?:\\.|[^()\n]|\([^()\n]*\))*\)/#) { $0.output.1 }
         text = text.replacing(#/\[\^[^\]]*\]/#, with: "")
         text = text.replacingOccurrences(of: "**", with: "")
         text = text.replacingOccurrences(of: "__", with: "")

@@ -80,16 +80,10 @@ private struct ListenCommands: Commands {
                 window: volumeWindow
             )
             Button(session.isStreaming ? "Stop Listen" : "Start Listen") {
-                Task {
-                    if session.isStreaming {
-                        await session.output.stopStreaming()
-                    } else {
-                        await session.output.startStreaming()
-                    }
-                }
+                session.output.toggleStreaming()
             }
             .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!session.isStreaming && !session.output.canStartTap)
+            .disabled(!session.isStreaming && !session.output.isStartingStreaming && !session.output.canStartTap)
             Button(PanicMuteChrome.menuTitle(
                 showsDAC: session.showsDAC,
                 showsRemote: session.showsRemoteRendererVolume
@@ -141,6 +135,33 @@ private struct ListenCommands: Commands {
             }
             .keyboardShortcut(
                 BareKeyEquivalent.shortcut(.upArrow, enabled: volumeArrows, typing: typing)
+            )
+            .disabled(
+                !BitExactChrome.volumeNudgeEnabled(
+                    showsDAC: session.showsDAC,
+                    showsRemote: session.showsRemoteRendererVolume,
+                    remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                    diagnosticHold: diagnosticHold
+                )
+                    || session.volume.louderOutputNudgeBlocked
+            )
+            Button("Quieter 1 dB") {
+                session.volume.nudgeOutputVolume(-1, coarse: true)
+            }
+            .keyboardShortcut(
+                volumeArrows && !typing ? KeyboardShortcut(.downArrow, modifiers: [.shift]) : nil
+            )
+            .disabled(!BitExactChrome.volumeNudgeEnabled(
+                showsDAC: session.showsDAC,
+                showsRemote: session.showsRemoteRendererVolume,
+                remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                diagnosticHold: diagnosticHold
+            ))
+            Button("Louder 1 dB") {
+                session.volume.nudgeOutputVolume(1, coarse: true)
+            }
+            .keyboardShortcut(
+                volumeArrows && !typing ? KeyboardShortcut(.upArrow, modifiers: [.shift]) : nil
             )
             .disabled(
                 !BitExactChrome.volumeNudgeEnabled(

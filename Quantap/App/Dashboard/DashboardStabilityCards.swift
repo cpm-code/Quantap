@@ -217,37 +217,37 @@ enum OutputVolumePathCaption {
             switch kind {
             case .usbDAC:
                 if client.isInteger {
-                    return "Integer AUHAL · USB DAC chip"
+                    return "Integer mode · USB DAC volume"
                 }
                 if integerDeclined {
-                    return "Float AUHAL fallback · USB DAC chip"
+                    return "Float mode (integer unsupported) · USB DAC volume"
                 }
                 return "PCM bit-perfect · USB DAC chip"
             case .builtin:
                 return builtinOrDevice(
                     client: client,
                     integerDeclined: integerDeclined,
-                    integer: "Integer AUHAL · Mac speaker codec/amp",
-                    declined: "Float AUHAL · Mac speaker codec/amp — integer declined",
-                    float: "Float AUHAL · Mac speaker codec/amp"
+                    integer: "Integer mode · Mac speakers",
+                    declined: "Float mode (integer unsupported) · Mac speakers",
+                    float: "Float mode · Mac speakers"
                 )
             case .device:
                 return builtinOrDevice(
                     client: client,
                     integerDeclined: integerDeclined,
-                    integer: "Integer AUHAL · device HAL volume",
-                    declined: "Float AUHAL · device HAL volume — integer declined",
-                    float: "Float AUHAL · device HAL volume"
+                    integer: "Integer mode · device volume",
+                    declined: "Float mode (integer unsupported) · device volume",
+                    float: "Float mode · device volume"
                 )
             case .none:
                 return "Device volume"
             }
         }
         switch kind {
-        case .usbDAC: return "Quantap PCM gain · USB chip held at full scale"
-        case .builtin: return "Quantap PCM gain · built-in codec held at full scale"
-        case .device: return "Quantap PCM gain · HAL volume held at full scale"
-        case .none: return "Quantap PCM gain"
+        case .usbDAC: return "Software volume · USB DAC held at 100%"
+        case .builtin: return "Software volume · Mac speakers held at 100%"
+        case .device: return "Software volume · device held at 100%"
+        case .none: return "Software volume"
         }
     }
 

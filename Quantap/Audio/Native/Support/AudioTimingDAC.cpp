@@ -32,26 +32,30 @@ bool signpostEnabled() QUANTAP_RT {
 #endif
 }
 
-std::atomic<int> gFIRFrames{-1};
-std::atomic<int> gFIRMultiplier{1};
-std::atomic<int> gLimiterFrames{-1};
-std::atomic<int> gDeviceFrames{-1};
-std::atomic<int> gDeviceSafetyFrames{0};
-std::atomic<double> gGraphHz{0};
-std::atomic<double> gDeviceHz{0};
-std::atomic<uint64_t> gTapOverloads{0};
-std::atomic<uint64_t> gDACOverloads{0};
-std::atomic<uint64_t> gRenderUnderruns{0};
-std::atomic<uint64_t> gAbnormalStops{0};
-quantap::support::QuiescedGlobal<const QuantapTapHandoff> gBoundHandoff;
-std::atomic<uint64_t> gTapDropsBaseline{0};
+struct AudioTimingDACState {
+    std::atomic<int> firFrames{-1};
+    std::atomic<int> firMultiplier{1};
+    std::atomic<int> limiterFrames{-1};
+    std::atomic<int> deviceFrames{-1};
+    std::atomic<int> deviceSafetyFrames{0};
+    std::atomic<double> graphHz{0};
+    std::atomic<double> deviceHz{0};
+    std::atomic<uint64_t> tapOverloads{0};
+    std::atomic<uint64_t> dacOverloads{0};
+    std::atomic<uint64_t> renderUnderruns{0};
+    std::atomic<uint64_t> abnormalStops{0};
+    quantap::support::QuiescedGlobal<const QuantapTapHandoff> boundHandoff;
+    std::atomic<uint64_t> tapDropsBaseline{0};
+};
+
+AudioTimingDACState gTiming;
 
 uint64_t currentTapDrops(void) {
     uint64_t raw = 0;
-    gBoundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
+    gTiming.boundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
         raw = quantap_tap_handoff_dropped(h);
     });
-    const uint64_t base = gTapDropsBaseline.load(std::memory_order_relaxed);
+    const uint64_t base = gTiming.tapDropsBaseline.load(std::memory_order_relaxed);
     return raw >= base ? raw - base : raw;
 }
 
@@ -133,63 +137,63 @@ void QuantapTimingAcc::reset() QUANTAP_RT {
 }
 
 void quantap_timing_reset_side(void) {
-    gFIRFrames.store(-1, std::memory_order_relaxed);
-    gFIRMultiplier.store(1, std::memory_order_relaxed);
-    gLimiterFrames.store(-1, std::memory_order_relaxed);
-    gDeviceFrames.store(-1, std::memory_order_relaxed);
-    gDeviceSafetyFrames.store(0, std::memory_order_relaxed);
-    gGraphHz.store(0, std::memory_order_relaxed);
-    gDeviceHz.store(0, std::memory_order_relaxed);
-    gTapOverloads.store(0, std::memory_order_relaxed);
-    gDACOverloads.store(0, std::memory_order_relaxed);
-    gRenderUnderruns.store(0, std::memory_order_relaxed);
-    gAbnormalStops.store(0, std::memory_order_relaxed);
-    gBoundHandoff.clearAndWait();
-    gTapDropsBaseline.store(0, std::memory_order_relaxed);
+    gTiming.firFrames.store(-1, std::memory_order_relaxed);
+    gTiming.firMultiplier.store(1, std::memory_order_relaxed);
+    gTiming.limiterFrames.store(-1, std::memory_order_relaxed);
+    gTiming.deviceFrames.store(-1, std::memory_order_relaxed);
+    gTiming.deviceSafetyFrames.store(0, std::memory_order_relaxed);
+    gTiming.graphHz.store(0, std::memory_order_relaxed);
+    gTiming.deviceHz.store(0, std::memory_order_relaxed);
+    gTiming.tapOverloads.store(0, std::memory_order_relaxed);
+    gTiming.dacOverloads.store(0, std::memory_order_relaxed);
+    gTiming.renderUnderruns.store(0, std::memory_order_relaxed);
+    gTiming.abnormalStops.store(0, std::memory_order_relaxed);
+    gTiming.boundHandoff.clearAndWait();
+    gTiming.tapDropsBaseline.store(0, std::memory_order_relaxed);
 }
 
 void quantap_timing_bind_handoff(const QuantapTapHandoff* handoff) {
-    gTapDropsBaseline.store(0, std::memory_order_relaxed);
-    gBoundHandoff.replaceAndWait(handoff);
+    gTiming.tapDropsBaseline.store(0, std::memory_order_relaxed);
+    gTiming.boundHandoff.replaceAndWait(handoff);
 }
 
 void quantap_timing_reset_health_peaks(void) {
-    gTapOverloads.store(0, std::memory_order_relaxed);
-    gDACOverloads.store(0, std::memory_order_relaxed);
-    gRenderUnderruns.store(0, std::memory_order_relaxed);
-    gAbnormalStops.store(0, std::memory_order_relaxed);
+    gTiming.tapOverloads.store(0, std::memory_order_relaxed);
+    gTiming.dacOverloads.store(0, std::memory_order_relaxed);
+    gTiming.renderUnderruns.store(0, std::memory_order_relaxed);
+    gTiming.abnormalStops.store(0, std::memory_order_relaxed);
     uint64_t dropped = 0;
-    gBoundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
+    gTiming.boundHandoff.withBorrowed([&](const QuantapTapHandoff* h) {
         dropped = quantap_tap_handoff_dropped(h);
     });
-    gTapDropsBaseline.store(dropped, std::memory_order_relaxed);
+    gTiming.tapDropsBaseline.store(dropped, std::memory_order_relaxed);
 }
 
 void quantap_timing_set_dsp_graph(const QuantapDSPLiveGraph* graph) {
     if (graph == nullptr) {
-        gFIRFrames.store(-1, std::memory_order_relaxed);
-        gFIRMultiplier.store(1, std::memory_order_relaxed);
-        gLimiterFrames.store(-1, std::memory_order_relaxed);
-        gGraphHz.store(0, std::memory_order_relaxed);
+        gTiming.firFrames.store(-1, std::memory_order_relaxed);
+        gTiming.firMultiplier.store(1, std::memory_order_relaxed);
+        gTiming.limiterFrames.store(-1, std::memory_order_relaxed);
+        gTiming.graphHz.store(0, std::memory_order_relaxed);
         return;
     }
     QuantapDSPLiveGraphInfo info{};
     quantap_dsp_live_graph_read(graph, &info);
     // The peak index counts output (×L) samples; the row divides by L before the Source rate.
-    gFIRMultiplier.store(std::max(info.snap.multiplier, 1), std::memory_order_relaxed);
-    gFIRFrames.store(quantap_dsp_live_graph_peak_index(graph), std::memory_order_relaxed);
-    gLimiterFrames.store(quantap_dsp_live_graph_look_ahead_tap_frames(graph), std::memory_order_relaxed);
-    gGraphHz.store(info.sampleRate, std::memory_order_relaxed);
+    gTiming.firMultiplier.store(std::max(info.snap.multiplier, 1), std::memory_order_relaxed);
+    gTiming.firFrames.store(quantap_dsp_live_graph_peak_index(graph), std::memory_order_relaxed);
+    gTiming.limiterFrames.store(quantap_dsp_live_graph_look_ahead_tap_frames(graph), std::memory_order_relaxed);
+    gTiming.graphHz.store(info.sampleRate, std::memory_order_relaxed);
 }
 
 void quantap_timing_set_device_latency(int frames, int safetyFrames, double dacHz) {
-    gDeviceFrames.store(frames, std::memory_order_relaxed);
-    gDeviceSafetyFrames.store(frames >= 0 && safetyFrames > 0 ? safetyFrames : 0, std::memory_order_relaxed);
-    gDeviceHz.store(dacHz, std::memory_order_relaxed);
+    gTiming.deviceFrames.store(frames, std::memory_order_relaxed);
+    gTiming.deviceSafetyFrames.store(frames >= 0 && safetyFrames > 0 ? safetyFrames : 0, std::memory_order_relaxed);
+    gTiming.deviceHz.store(dacHz, std::memory_order_relaxed);
 }
 
 double quantap_timing_device_safety_ms(double dacHz) {
-    const int safety = gDeviceSafetyFrames.load(std::memory_order_relaxed);
+    const int safety = gTiming.deviceSafetyFrames.load(std::memory_order_relaxed);
     if (safety <= 0 || !(dacHz > 0.0)) return 0.0;
     return ((double)safety / dacHz) * 1000.0;
 }
@@ -247,12 +251,12 @@ void quantap_signpost_event_overload(int tap) QUANTAP_RT {
 }
 
 void quantap_timing_note_skip(int tap) QUANTAP_RT {
-    (tap != 0 ? gTapOverloads : gDACOverloads).fetch_add(1, std::memory_order_relaxed);
+    (tap != 0 ? gTiming.tapOverloads : gTiming.dacOverloads).fetch_add(1, std::memory_order_relaxed);
     quantap_signpost_event_overload(tap);
 }
 
 void quantap_timing_note_underrun(void) QUANTAP_RT {
-    gRenderUnderruns.fetch_add(1, std::memory_order_relaxed);
+    gTiming.renderUnderruns.fetch_add(1, std::memory_order_relaxed);
     quantap_signpost_event_underrun();
 }
 
@@ -260,7 +264,7 @@ void quantap_timing_health_event(uint32_t selector, int tap) {
     if (selector == kAudioDeviceProcessorOverload) {
         quantap_timing_note_skip(tap);
         const uint64_t count =
-            (tap != 0 ? gTapOverloads : gDACOverloads).load(std::memory_order_relaxed);
+            (tap != 0 ? gTiming.tapOverloads : gTiming.dacOverloads).load(std::memory_order_relaxed);
         quantap_rt_log_notef_at(
             quantapLogAmountGeneral,
             tap != 0 ? quantapLogComponentSource : quantapLogComponentDAC,
@@ -270,7 +274,7 @@ void quantap_timing_health_event(uint32_t selector, int tap) {
         return;
     }
     if (selector == kAudioDevicePropertyIOStoppedAbnormally) {
-        const uint64_t count = gAbnormalStops.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t count = gTiming.abnormalStops.fetch_add(1, std::memory_order_relaxed) + 1;
         quantap_rt_log_notef_at(
             quantapLogAmountGeneral,
             tap != 0 ? quantapLogComponentSource : quantapLogComponentDAC,
@@ -282,10 +286,10 @@ void quantap_timing_health_event(uint32_t selector, int tap) {
 
 void quantap_timing_copy_health(QuantapTimingHealthCounts* out) {
     if (out == nullptr) return;
-    out->tapOverloads = gTapOverloads.load(std::memory_order_relaxed);
-    out->dacOverloads = gDACOverloads.load(std::memory_order_relaxed);
-    out->renderUnderruns = gRenderUnderruns.load(std::memory_order_relaxed);
-    out->abnormalStops = gAbnormalStops.load(std::memory_order_relaxed);
+    out->tapOverloads = gTiming.tapOverloads.load(std::memory_order_relaxed);
+    out->dacOverloads = gTiming.dacOverloads.load(std::memory_order_relaxed);
+    out->renderUnderruns = gTiming.renderUnderruns.load(std::memory_order_relaxed);
+    out->abnormalStops = gTiming.abnormalStops.load(std::memory_order_relaxed);
     out->tapDrops = currentTapDrops();
 }
 
@@ -311,20 +315,20 @@ void quantap_timing_health_detach_all(void) {
 
 void quantap_timing_apply_health(QuantapTimingTable* out) {
     if (out == nullptr) return;
-    out->skips = gTapOverloads.load(std::memory_order_relaxed) + gDACOverloads.load(std::memory_order_relaxed);
-    out->underruns = gRenderUnderruns.load(std::memory_order_relaxed) + gAbnormalStops.load(std::memory_order_relaxed);
+    out->skips = gTiming.tapOverloads.load(std::memory_order_relaxed) + gTiming.dacOverloads.load(std::memory_order_relaxed);
+    out->underruns = gTiming.renderUnderruns.load(std::memory_order_relaxed) + gTiming.abnormalStops.load(std::memory_order_relaxed);
     out->tapDrops = currentTapDrops();
 }
 
 void quantap_timing_fill_fixed_latency(QuantapTimingTable* out) {
     if (out == nullptr) return;
-    const int fir = gFIRFrames.load(std::memory_order_relaxed);
-    const int limiter = gLimiterFrames.load(std::memory_order_relaxed);
-    const int device = gDeviceFrames.load(std::memory_order_relaxed);
-    const double tapHz = hzOr(out->tapHz, gGraphHz.load(std::memory_order_relaxed));
-    const double dacHz = hzOr(out->dacHz, gDeviceHz.load(std::memory_order_relaxed));
+    const int fir = gTiming.firFrames.load(std::memory_order_relaxed);
+    const int limiter = gTiming.limiterFrames.load(std::memory_order_relaxed);
+    const int device = gTiming.deviceFrames.load(std::memory_order_relaxed);
+    const double tapHz = hzOr(out->tapHz, gTiming.graphHz.load(std::memory_order_relaxed));
+    const double dacHz = hzOr(out->dacHz, gTiming.deviceHz.load(std::memory_order_relaxed));
     if (fir >= 0 && tapHz > 0.0) {
-        const double firHz = tapHz * (double)gFIRMultiplier.load(std::memory_order_relaxed);
+        const double firHz = tapHz * (double)gTiming.firMultiplier.load(std::memory_order_relaxed);
         fillFixed(&out->rows[kTStFIR], kTStFIR, kTThDSP, ((double)fir / firHz) * 1000.0);
     }
     if (limiter >= 0 && tapHz > 0.0) {

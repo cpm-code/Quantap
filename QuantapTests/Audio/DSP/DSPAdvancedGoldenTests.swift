@@ -112,7 +112,7 @@ struct DSPAdvancedGoldenTests {
         let off = DSPComboCopy.make(snap(enabled: false))
         #expect(off.headline.contains("Bypass"), "\(off.joined)")
         #expect(off.joined.contains("packed bits"), "\(off.joined)")
-        #expect(off.joined.contains("Parked combination"), "\(off.joined)")
+        #expect(off.joined.contains("Saved combination"), "\(off.joined)")
         #expect(off.joined.contains("tracks Music"), "\(off.joined)")
 
         let min = DSPComboCopy.make(snap())

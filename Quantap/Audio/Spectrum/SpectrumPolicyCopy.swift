@@ -7,12 +7,12 @@ import os
 enum SpectrumCopy {
     static let panelTitle = String(localized: "Analyser")
     static let offStateHelp =
-        String(localized: "Analyser is off. Turn it on for FFT and meters at the 120 Hz pump cadence.")
+        String(localized: "Analyser is off. Turn it on for the live spectrum and loudness meters.")
     static let offStateSymbol = "power"
     static let bitFloorSubtitle =
         String(localized: "Bit floors · 16 · 20 · 24")
     static let bitFloorSubtitleHelp =
-        String(localized: "Theoretical LSB floors (−20·log₁₀(2^n) — exact dB stay in the engine). Dashed 16-bit line is always on when the Floor scale includes it. Left gutter: quiet unmarked 1–2 dB ticks with subtle 16 / 20 / 24 majors. Live Source Out grid keeps a slightly stronger mark.")
+        String(localized: "Theoretical quantization noise floors for 16-, 20-, and 24-bit audio (−96.3, −120.4, and −144.5 dBFS).")
     static let holdHelp = String(localized: "Freeze the live traces for comparison. Meters keep moving. Channel switches resume.")
     static let resetHelp = String(localized: "Clear all-time max, clip counts, crest, and integrated loudness.")
     static let tallHelp = String(localized: "Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them.")

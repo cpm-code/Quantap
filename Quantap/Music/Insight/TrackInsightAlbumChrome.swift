@@ -131,7 +131,7 @@ enum TrackInsightHeaderChrome {
             case .album:
                 "Album or release name from catalog lookup (Music’s album when known)."
             case .release:
-                "Catalog year, label, and genre — not sample rate, playlist, or Music log origin."
+                "Release year, record label, and genre from the music catalog."
             case .position:
                 "Track index on the album when the catalog reports it."
             case .styleMood:

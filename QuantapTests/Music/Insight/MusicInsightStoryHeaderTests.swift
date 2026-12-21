@@ -18,8 +18,8 @@ extension MusicInsightTests {
         #expect(TrackInsightHeaderChrome.Role.styleMood.label == "Style")
         #expect(TrackInsightHeaderChrome.Role.version.help.contains("MusicBrainz"))
         #expect(TrackInsightHeaderChrome.Role.release.help.contains("year"))
-        #expect(TrackInsightHeaderChrome.Role.release.help.contains("not sample rate"))
-        #expect(TrackInsightHeaderChrome.Role.release.help.contains("playlist"))
+        #expect(TrackInsightHeaderChrome.Role.release.help.contains("record label"))
+        #expect(TrackInsightHeaderChrome.Role.release.help.contains("genre"))
 
         let blank = MusicInsight(
             artist: "A", title: "B", album: "  ", year: "", label: "", genre: "",

@@ -65,7 +65,22 @@ extension SessionOutputController {
         session.buffer.dropToLive()
     }
 
+    func toggleStreaming() {
+        let shouldStop = session.isStreaming || isStartingStreaming
+        if shouldStop {
+            isStartingStreaming = false
+            listenTransitionTask.run { [weak self] _ in
+                await self?.stopStreaming()
+            }
+        } else {
+            listenTransitionTask.run { [weak self] _ in
+                await self?.startStreaming()
+            }
+        }
+    }
+
     func stopStreaming() async {
+        isStartingStreaming = false
         cancelBindTask()
         session.output.playRemoteHTTPTask.cancel()
         if session.isPreview {
@@ -93,6 +108,7 @@ extension SessionOutputController {
             session.captureModel.status = "Preview streaming — no HAL"
             return
         }
+        guard !isStartingStreaming else { return }
         guard canStartTap else {
             session.captureModel.status = OutputSinkChrome.startBlockedLine
             session.log(.stream, "Start blocked — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) monitor=\(session.devices.selectedMonitorID)")
@@ -103,17 +119,21 @@ extension SessionOutputController {
     }
 
     func startMusicTapStreaming() async {
+        guard !isStartingStreaming else { return }
         guard canStartTap else {
             session.captureModel.status = OutputSinkChrome.startBlockedLine
             session.log(.stream, "Start blocked — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady)")
             return
         }
+        isStartingStreaming = true
+        defer { isStartingStreaming = false }
         await joinChromeListenStop()
+        guard !Task.isCancelled else { return }
         session.devices.captureKind = .processTap
         // Refresh DAC capabilities before Start so Control resolves Auto L against the selected device's max rate.
         if session.usesLocalDAC {
             await handshakeRendererCaps()
-            guard !Task.isCancelled, canStartTap else { return }
+            guard !Task.isCancelled, canStartTap, !session.isStreaming else { return }
         }
         session.postControlSession(op: Int32(quantapControlSessionStart))
         session.captureModel.status = session.output.openingSinkStatus
@@ -287,6 +307,9 @@ extension SessionAnalyserModel {
         health.droppedIngests = Int(clamping: max(counts.tapDrops, chrome.tapDrops))
         if !health.sameShownCapture(as: session.telemetry.halHealth) {
             session.telemetry.halHealth = health
+        }
+        if session.telemetry.halPressure != health.pressure {
+            session.telemetry.halPressure = health.pressure
         }
     }
 

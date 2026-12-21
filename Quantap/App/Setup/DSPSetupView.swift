@@ -3,7 +3,6 @@ import SwiftUI
 
 struct DSPSetupView: View {
     var session: StreamSession
-    @Environment(\.dspModel) private var envDSP
     @State var showKernelGuide = false
     @State var showSaveDSPConfig = false
     @State var dspConfigName = ""
@@ -15,7 +14,7 @@ struct DSPSetupView: View {
     }
 
     private var dsp: SessionDSPModel {
-        envDSP ?? session.dsp
+        session.dsp
     }
 
     var body: some View {

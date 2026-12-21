@@ -9,9 +9,9 @@ enum IOProcDial: Int, CaseIterable, Sendable {
     var title: String {
         switch self {
         case .huntWait: "Wait before next rate"
-        case .cleanLock: "Clean IOProcs to lock"
+        case .cleanLock: "Clean blocks to lock"
         case .scrub: "Scrub allowance"
-        case .noGapWait: "No-gap track-change wait"
+        case .noGapWait: "Gapless track-change wait"
         }
     }
 }
@@ -86,7 +86,8 @@ enum IOProcAllowance {
             let ms = milliseconds(hz: rate, count: count)
             return String(format: "%.0f ms", ms.rounded())
         }.joined(separator: " / ")
-        return "\(family.label) · \(dial.title) · \(count) IOProc · \(times)"
+        let unit = count == 1 ? "block" : "blocks"
+        return "\(family.label) · \(dial.title) · \(count) \(unit) · \(times)"
     }
 
     static func snapshot() -> [String: Int] {

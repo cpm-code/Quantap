@@ -92,12 +92,12 @@ extension DashboardStabilityTests {
         #expect(TapLifecycleStartChrome.blockedStatus(reason: .tapMissing, tccMinted: true) == TapLifecycleStartChrome.tapMissingPostMint)
         #expect(TapLifecycleStartChrome.blockedStatus(reason: .ioUnarmed, tccMinted: false) == TapLifecycleStartChrome.preMintNativeLog)
         #expect(TapLifecycleStartChrome.blockedStatus(reason: .ioUnarmed, tccMinted: true) == TapLifecycleStartChrome.postMintArmIO)
-        #expect(TapLifecycleStartChrome.preMintNativeLog.contains("mint System Audio Recording"))
-        #expect(TapLifecycleStartChrome.preMintNativeLog.hasPrefix("Start "))
+        #expect(TapLifecycleStartChrome.preMintNativeLog.contains("System Audio Recording permission"))
+        #expect(TapLifecycleStartChrome.preMintNativeLog.hasPrefix("Press Start "))
         #expect(!(TapLifecycleStartChrome.preMintNativeLog.contains("Play Music")))
-        #expect(!(TapLifecycleStartChrome.postMintArmIO.contains("mint System Audio")))
-        #expect(TapLifecycleStartChrome.postMintArmIO.contains("arm Source IO"))
-        #expect(TapLifecycleStartChrome.postMintArmIO.hasPrefix("Start "))
+        #expect(!(TapLifecycleStartChrome.postMintArmIO.contains("System Audio")))
+        #expect(TapLifecycleStartChrome.postMintArmIO.contains("begin audio capture"))
+        #expect(TapLifecycleStartChrome.postMintArmIO.hasPrefix("Press Start "))
         #expect(!(TapLifecycleStartChrome.postMintArmIO.contains("Play Music")))
 
         for line in [
@@ -539,10 +539,10 @@ extension DashboardStabilityTests {
             kind: speakers,
             client: .integer(DACIntegerLayout.make(container: 3, bits: 24, alignedHigh: false)),
             integerDeclined: false
-        ) == "Integer AUHAL · Mac speaker codec/amp")
+        ) == "Integer mode · Mac speakers")
         for client in [DACHALClientKind.float32, .idle] {
             let line = OutputVolumePathCaption.line(usesHardwareVolume: true, kind: speakers, client: client, integerDeclined: false)
-            #expect(line == "Float AUHAL · Mac speaker codec/amp")
+            #expect(line == "Float mode · Mac speakers")
             #expect(!(line.contains("bit-perfect")), "\(client)")
         }
         let declined = OutputVolumePathCaption.line(
@@ -551,14 +551,14 @@ extension DashboardStabilityTests {
             client: .float32Declined,
             integerDeclined: true
         )
-        #expect(declined == "Float AUHAL · Mac speaker codec/amp — integer declined")
+        #expect(declined == "Float mode (integer unsupported) · Mac speakers")
         #expect(!(declined.contains("bit-perfect")))
         #expect(OutputVolumePathCaption.line(
             usesHardwareVolume: false,
             kind: speakers,
             client: .float32,
             integerDeclined: false
-        ) == "Quantap PCM gain · built-in codec held at full scale")
+        ) == "Software volume · Mac speakers held at 100%")
         #expect(OutputVolumePathCaption.line(
             usesHardwareVolume: true,
             kind: .usbDAC,
@@ -570,7 +570,7 @@ extension DashboardStabilityTests {
             kind: .device,
             client: .float32,
             integerDeclined: false
-        ) == "Float AUHAL · device HAL volume")
+        ) == "Float mode · device volume")
     }
 
     @Test func dACClientBadgeIsGreenForIntegerAndOrangeForFloat() {

@@ -205,21 +205,21 @@ inline int dacAllowed(const int* advertised, int n, int packedBits, int* out, in
 }
 
 inline constexpr char kAlways24HelpBody[] =
-    "Always-24. Source stays native on the int32 pipe. Renderer/DAC egress widens 16 to 24 so same-rate 16/24 skips do not rebuild the sink. A 16-bit sink stays 16. Rate changes still reclock.";
+    "Pads 16-bit tracks to 24-bit at the output so switching between 16- and 24-bit tracks at the same sample rate doesn't interrupt playback. 16-bit outputs stay 16-bit; sample-rate changes still reclock.";
 
 inline constexpr char kAlways32HelpBody[] =
-    "Always-32. Source stays native on the int32 pipe. Renderer/DAC egress widens content to 32 when the lowest fanout ceiling allows 32. A 24-or-16-only fanout stays at that floor. Rate changes still reclock.";
+    "Pads tracks to 32-bit at the output when all active outputs support 32-bit, so same-rate track changes don't interrupt playback. Outputs limited to 24- or 16-bit stay at that depth; sample-rate changes still reclock.";
 
 inline constexpr const char* kAlways24Help = kAlways24HelpBody;
 inline constexpr char kAlways24HelpDSP[] =
     "Applies when DSP is off. "
-    "Always-24. Source stays native on the int32 pipe. Renderer/DAC egress widens 16 to 24 so same-rate 16/24 skips do not rebuild the sink. A 16-bit sink stays 16. Rate changes still reclock.";
+    "Pads 16-bit tracks to 24-bit at the output so switching between 16- and 24-bit tracks at the same sample rate doesn't interrupt playback. 16-bit outputs stay 16-bit; sample-rate changes still reclock.";
 
 inline constexpr const char* kAlways32Help = kAlways32HelpBody;
 
 inline constexpr char kAlways32HelpDSP[] =
     "Applies when DSP is off. "
-    "Always-32. Source stays native on the int32 pipe. Renderer/DAC egress widens content to 32 when the lowest fanout ceiling allows 32. A 24-or-16-only fanout stays at that floor. Rate changes still reclock.";
+    "Pads tracks to 32-bit at the output when all active outputs support 32-bit, so same-rate track changes don't interrupt playback. Outputs limited to 24- or 16-bit stay at that depth; sample-rate changes still reclock.";
 
 inline int writePickerChoices(const int* shown, int shownCount, int* out, int cap) {
     int written = cap < shownCount ? cap : shownCount;

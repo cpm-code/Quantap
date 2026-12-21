@@ -329,6 +329,80 @@ extension DashboardKeyPolicyTests {
         #expect(step(flags: []) == -1)
     }
 
+    @Test func volumeArrowKeyGateNudgeSupportsShiftForCoarseDecibelStep() {
+        func nudge(
+            key: UInt16 = VolumeArrowKeyGate.downKeyCode,
+            flags: NSEvent.ModifierFlags = [],
+            typing: Bool = false,
+            showsDAC: Bool = true,
+            window: VolumeArrowKeyWindow = .dashboard,
+            menuTracking: Bool = false,
+            stepperFocused: Bool = false
+        ) -> VolumeArrowNudge? {
+            VolumeArrowKeyGate.nudge(
+                keyCode: key,
+                flags: flags,
+                typing: typing,
+                showsDAC: showsDAC,
+                window: window,
+                menuTracking: menuTracking,
+                stepperFocused: stepperFocused
+            )
+        }
+        #expect(nudge() == VolumeArrowNudge(steps: -1, coarse: false))
+        #expect(nudge(key: VolumeArrowKeyGate.upKeyCode) == VolumeArrowNudge(steps: 1, coarse: false))
+        #expect(nudge(flags: .shift) == VolumeArrowNudge(steps: -1, coarse: true))
+        #expect(nudge(key: VolumeArrowKeyGate.upKeyCode, flags: [.shift, .function, .numericPad]) == VolumeArrowNudge(steps: 1, coarse: true))
+        #expect(nudge(flags: [.shift, .command]) == nil)
+        #expect(nudge(flags: .shift, typing: true) == nil)
+        #expect(nudge(flags: .shift, window: .notes) == nil)
+        #expect(nudge(flags: .shift, menuTracking: true) == nil)
+        #expect(nudge(flags: .shift, stepperFocused: true) == nil)
+        #expect(nudge(flags: .shift, showsDAC: false) == nil)
+    }
+
+    @Test func nudgeOutputVolumeCoarseStepsByOneDecibelAndClampsAtCap() throws {
+        let session = StreamSession(preview: .streaming)
+        session.volume.hardwareVolumeRange = -64...0
+        session.volume.hardwareVolumeStep = 0.1
+        session.volume.setOutputVolumeSafetyPercent(100)
+        session.volume.outputVolume = HALDeviceVolume.scalar(decibels: -20.0, range: -64...0)
+
+        session.volume.nudgeOutputVolume(1, coarse: true)
+        let upDb = HALDeviceVolume.decibels(scalar: session.volume.outputVolume, range: -64...0)
+        #expect(abs(upDb - -19.0) <= 0.05)
+
+        session.volume.nudgeOutputVolume(-1, coarse: true)
+        let backDb = HALDeviceVolume.decibels(scalar: session.volume.outputVolume, range: -64...0)
+        #expect(abs(backDb - -20.0) <= 0.05)
+
+        session.volume.hardwareVolumeStep = 0.5
+        session.volume.nudgeOutputVolume(1, coarse: true)
+        let halfStepUpDb = HALDeviceVolume.decibels(scalar: session.volume.outputVolume, range: -64...0)
+        #expect(abs(halfStepUpDb - -19.0) <= 0.05)
+
+        session.volume.setOutputVolumeSafetyPercent(40)
+        session.volume.outputVolume = HALDeviceVolume.safetyScalar - 0.005
+        session.volume.nudgeOutputVolume(1, coarse: true)
+        #expect(abs(session.volume.outputVolume - HALDeviceVolume.safetyScalar) <= 0.0001)
+
+        session.lan.outputMode = .remoteRenderer
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "LSX",
+            location: #require(URL(string: "http://192.168.86.200:9000/DeviceDescription.xml")),
+            controlURL: URL(string: "http://192.168.86.200:9000/AVTransport/ctrl"),
+            connectionManagerURL: nil,
+            renderingControlURL: URL(string: "http://192.168.86.200:9000/RenderingControl/ctrl"),
+            kind: .remoteRenderer
+        )
+        session.volume.remoteRendererVolumeLoaded = true
+        session.volume.remoteRendererVolumePercent = 50
+        session.volume.nudgeOutputVolume(1, coarse: true)
+        #expect(session.volume.remoteRendererVolumePercent == 55)
+        session.volume.nudgeOutputVolume(-1, coarse: true)
+        #expect(session.volume.remoteRendererVolumePercent == 50)
+    }
+
     @Test func textEntryFocusTracksEveryFieldAndResets() {
         let focus = TextEntryFocus()
         #expect(!(focus.isTyping))

@@ -7,8 +7,8 @@
 #include "QuantapPCMWord.hpp"
 
 constexpr auto kEnable = std::to_array<SpectrumKnobPaintRow>({
-    {.code = quantapSpectrumEnableOff, .persist = "off", .picker = "Off", .help = "No Source copies, no DSP spectrum writes, no FFT timer. Source meters still hop."},
-    {.code = quantapSpectrumEnableOn, .persist = "on", .picker = "On", .help = "Spectrum FFT at 120 Hz. Source IOProc is one armed-flag load while Off.", .flagA = 1},
+    {.code = quantapSpectrumEnableOff, .persist = "off", .picker = "Off", .help = "Analyser off (zero FFT overhead; level meters stay active)."},
+    {.code = quantapSpectrumEnableOn, .persist = "on", .picker = "On", .help = "Live spectrum FFT updated at up to 120 Hz.", .flagA = 1},
 });
 
 constexpr auto kPushWork = std::to_array<SpectrumKnobPaintRow>({
@@ -34,7 +34,7 @@ constexpr auto kFFTFanout = std::to_array<SpectrumKnobPaintRow>({
 
 constexpr auto kPlotFloor = std::to_array<SpectrumKnobPaintRow>({
     {.code = quantapSpectrumPlotFloorAuto, .persist = "auto", .picker = "Auto", .help = "dBFS plot floor follows Source Out grid: floor = bit mark (−96.33 @ 16-bit, −144.49 @ 24-bit). Idle (no grid yet) stays −110 until Source Out is known."},
-    {.code = quantapSpectrumPlotFloorDBFS110, .persist = "dbfs110", .picker = "−110", .help = "Fixed dBFS plot floor −110…0. Grid bit mark always paints: 16-bit at −96.33; 24-bit −144.49 clamps to the Floor edge (correct — the true mark sits below −110). Source grid paint still pins bins at the mark after reversing FFT processing gain."},
+    {.code = quantapSpectrumPlotFloorDBFS110, .persist = "dbfs110", .picker = "−110", .help = "Fixed −110 to 0 dBFS range. The 16-bit floor (−96.3 dB) appears in-range; the 24-bit floor (−144.5 dB) is pinned to the bottom edge."},
 });
 
 constexpr auto kMetering = std::to_array<SpectrumKnobPaintRow>({
@@ -155,8 +155,8 @@ constexpr auto kSmoothing = std::to_array<SpectrumKnobPaintRow>({
 });
 
 constexpr auto kSourceOut = std::to_array<PaintScatterRow>({
-    {.code = 16, .label = "16-bit", .help = "int16 codes \u2192 float64 FFT (k/32768). Source In is float32; feed / hop / Hold snap once \u2014 never FFT pre-quant float."},
-    {.code = 24, .label = "24-bit", .help = "int24 codes \u2192 float64 FFT (k/2\u00b2\u00b3). Source In is float32; feed / hop / Hold snap once \u2014 never FFT pre-quant float."},
+    {.code = 16, .label = "16-bit", .help = "16-bit integer source analyzed in 64-bit floating-point after capture packing."},
+    {.code = 24, .label = "24-bit", .help = "24-bit integer source analyzed in 64-bit floating-point after capture packing."},
 });
 
 constexpr auto kDSPAlign = std::to_array<PaintScatterRow>({

@@ -83,7 +83,7 @@ void quantap_tap_buffer_caption(
         return;
     }
     if (holding != 0) {
-        (void)formatInto(std::span<char>(buf, std::size_t(cap)), "{:.2f}s parked", queuedSeconds);
+        (void)formatInto(std::span<char>(buf, std::size_t(cap)), "{:.2f}s buffered", queuedSeconds);
         return;
     }
     (void)formatInto(
@@ -94,7 +94,7 @@ void quantap_tap_buffer_caption(
 }
 
 void quantap_tap_buffer_help(char* buf, int32_t cap) {
-    paintCopy(buf, std::size_t(cap), "PCM waiting for HTTP/DAC. Live is Match Music plus SYNC. Parked is setup.");
+    paintCopy(buf, std::size_t(cap), "Audio buffered ahead of playback. Shows queued vs. target buffer depth while live, or pre-roll buffer during setup.");
 }
 
 int32_t quantap_capture_menu_grid(

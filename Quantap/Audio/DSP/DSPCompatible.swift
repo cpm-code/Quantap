@@ -111,8 +111,8 @@ enum DSPOutputDepth {
             return "This endpoint is 16-bit only. DSP cannot emit 24 or 32 into a 16-bit pipe."
         }
         return allows32
-            ? "Auto is the best emit this path can take (32 when the sink lists it, else 24). Manual 24 is fine on a 32-bit Wire. 32 only when the sink lists 32."
-            : "Auto is 24 on this 24-bit endpoint. 32 is not offered."
+            ? "Auto picks the highest bit depth your output supports (32-bit if supported, otherwise 24-bit). 24-bit also works cleanly over a 32-bit DAC connection."
+            : "Auto is 24-bit on this 24-bit output. 32-bit is not offered."
     }
 
     static func allowed(rendererMax: Int) -> [Int] {

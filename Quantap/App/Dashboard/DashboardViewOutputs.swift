@@ -4,15 +4,13 @@ import SwiftUI
 
 struct OutputsPanel: View {
     var session: StreamSession
-    @Environment(\.lanController) private var envLAN
-    @Environment(\.outputController) private var envOutput
 
     private var lan: SessionLANController {
-        envLAN ?? session.lan
+        session.lan
     }
 
     private var output: SessionOutputController {
-        envOutput ?? session.output
+        session.output
     }
 
     var body: some View {

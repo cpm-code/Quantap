@@ -164,8 +164,8 @@ extension SpectrumPolicyTests {
             #expect(enable.armsFeeds == enable.runsFFT)
             #expect(SpectrumEnable.fromToggle(enable.runsFFT) == enable)
         }
-        #expect(SpectrumEnable.off.help.contains("No Source copies"))
-        #expect(SpectrumEnable.off.help.contains("Source meters"))
+        #expect(SpectrumEnable.off.help.contains("zero FFT overhead"))
+        #expect(SpectrumEnable.off.help.contains("level meters stay active"))
         #expect(SpectrumEnable.on.help.contains("120 Hz"))
         #expect(!(SpectrumEnable.off.runsFFT))
         #expect(SpectrumEnable.on.runsFFT)

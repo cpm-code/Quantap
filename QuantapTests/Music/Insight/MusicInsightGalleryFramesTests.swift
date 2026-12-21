@@ -501,6 +501,25 @@ extension MusicInsightTests {
         #expect(stillWiki.backgroundSource == .wikipedia)
     }
 
+    @Test func grokipediaStripsMalformedImagesFloatTagsAndParenURLs() {
+        let markdown = #"""
+        # "Heroes" (David Bowie song)
+
+        !"Heroes" by David Bowie UK vinyl single.jpg)[float-right]
+
+        "Heroes" is a song by [David Bowie](/page/David_Bowie_(musician)).![cover](https://example.com/c.jpg)[float-right]
+
+        ![Bohemian Rhapsody track sheet replica](./_assets_/Bohemian_Rhapsody_Track_Sheet_\(replica\))
+
+        Heroes! Recorded in Berlin.
+        """#
+        #expect(GrokipediaParse.lead(from: markdown) == #"""
+        "Heroes" is a song by David Bowie.
+
+        Heroes! Recorded in Berlin.
+        """#.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     @Test func albumWriteUpStaysWhenItIsNotTheTrackPage() {
         #expect(MusicInsightMerge.distinct("Same page.", from: "Same page.") == "")
         #expect(MusicInsightMerge.distinct("  ", from: "Track") == "")

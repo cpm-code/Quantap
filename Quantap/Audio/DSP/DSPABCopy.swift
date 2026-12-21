@@ -84,11 +84,11 @@ enum DSPABCopy {
             return "Hold versus \(interpLabel). I for the interpolator. No second interpolator."
         case Int32(quantapDSPABOutputDual):
             if let fillWait {
-                return "Second interpolator stays hot (~\(fillWait) fill). Hearing \(interpLabel) · \(peqLabel). Orange triangle while it kicks."
+                return "Second interpolator is active so A and B stay time-aligned (~\(fillWait) fill). Hearing \(interpLabel) · \(peqLabel). Orange triangle shown while filling."
             }
             return "Hearing \(interpLabel) · \(peqLabel). \(costCaption)."
         default:
-            return "I cycles interpolator Live | preset | Bypass. P cycles PEQ. Interpolator Bypass is Hold (a pack). PEQ Bypass and presets run a second interpolator."
+            return "System A/B switches between two setups with A, B, and X shortcuts. Interpolator bypass holds native audio; PEQ bypass and presets run a second interpolator."
         }
     }
 

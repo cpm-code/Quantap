@@ -4,14 +4,11 @@ import SwiftUI
 struct MenuBarPopoverView: View {
     var session: StreamSession
     var onOpenMainWindow: () -> Void
-    @Environment(\.captureChromeModel) private var captureModel
-    @Environment(\.volumeController) private var volumeController
-    @Environment(\.outputController) private var outputController
 
     var body: some View {
-        let vol = volumeController ?? session.volume
-        let out = outputController ?? session.output
-        let capture = captureModel ?? session.captureModel
+        let vol = session.volume
+        let out = session.output
+        let capture = session.captureModel
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Quantap")
@@ -44,13 +41,7 @@ struct MenuBarPopoverView: View {
                 .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
                 .accessibilityLabel("Refresh audio devices")
                 Button {
-                    Task {
-                        if session.isStreaming {
-                            await out.stopStreaming()
-                        } else {
-                            await out.startStreaming()
-                        }
-                    }
+                    out.toggleStreaming()
                 } label: {
                     Label {
                         ReservedWidthText(
@@ -64,7 +55,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(session.isStreaming ? .red : .accentColor)
-                .disabled(!session.isStreaming && !out.canStartTap)
+                .disabled(!session.isStreaming && !out.isStartingStreaming && !out.canStartTap)
                 .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
                 .infoHover(
                     title: ListenButtonTitle.title(streaming: session.isStreaming),

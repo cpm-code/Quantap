@@ -27,8 +27,8 @@ enum DiagnosticsHeaderAlert {
             return Badge(
                 label: showsDAC ? "DAC underrun" : "Output underrun",
                 help: showsDAC
-                    ? "The DAC ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). A one or two callback kiss does not count. Expand Audio path below."
-                    : "The output ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). A one or two callback kiss does not count. Expand Audio path below."
+                    ? "The DAC ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). Brief 1–2 callback glitches are ignored. Expand Audio path below."
+                    : "The output ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). Brief 1–2 callback glitches are ignored. Expand Audio path below."
             )
         }
         if hal.droppedIngests > 0 {
@@ -441,7 +441,7 @@ struct UnknownDACUSBWarningSheet: View {
         let prompt = session.volume.unknownDACPrompt
         let name = OutputSinkChrome.named(prompt?.name ?? "") ?? "This output"
         var parts = [
-            "\(name) is not a measured Local DAC. USB Feature Unit volume can jump to full scale. Unplug headphones.",
+            "\(name) has an unverified USB volume curve and may jump to full volume. Unplug headphones before continuing.",
         ]
         if prompt?.willQuietStart == true {
             parts.append("First time, volume drops to 10% before USB.")

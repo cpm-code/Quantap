@@ -214,7 +214,7 @@ extension DSPLastStagePolicyTests {
         #expect(!(unityStory.chips.contains("packed bits")))
         #expect(!(unityStory.ring.contains("quiet hiss")), "\(unityStory.ring)")
         #expect(!(unityStory.headline.contains("DSP on")), "\(unityStory.headline)")
-        #expect(!(unityStory.extra.contains("Parked:")), "\(unityStory.extra)")
+        #expect(!(unityStory.extra.contains("Saved:")), "\(unityStory.extra)")
     }
 
     @Test func dSPEnablePersistBlocksAutoClampWrite() {

@@ -231,14 +231,17 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
 
     func adoptFormat(_ pipe: StreamFormat, sinkContentBits: Int) {
         let next = pipe.httpSinkFormat(contentBits: sinkContentBits)
+        var changed = false
         http.sync {
-            let changed = !_format.matches(next) || _ringBytesPerFrame != pipe.bytesPerFrame
+            changed = !_format.matches(next) || _ringBytesPerFrame != pipe.bytesPerFrame
             _ringBytesPerFrame = pipe.bytesPerFrame
             _format = next
             pushState()
             if changed { dropLive() }
         }
-        notePipe(next, pipe.bytesPerFrame)
+        if changed {
+            notePipe(next, pipe.bytesPerFrame)
+        }
     }
 
     func setBuffer(_ ring: PCMRingBuffer) {

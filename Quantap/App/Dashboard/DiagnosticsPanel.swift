@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct DiagnosticsPanel: View {
     var session: StreamSession
-    @Environment(\.diagnosticsModel) private var envDiagnostics
     @State var showBitExactWarning = false
     @State var showBitExactWAVWarning = false
     @State var pendingBitExactWAV: URL?
@@ -12,7 +11,7 @@ struct DiagnosticsPanel: View {
     @State private var copyResetToken = 0
 
     private var diagnostics: SessionDiagnosticsModel {
-        envDiagnostics ?? session.diagnostics
+        session.diagnostics
     }
 
     var body: some View {
@@ -160,7 +159,7 @@ struct DiagnosticsPanel: View {
             UISpectrumMetricsGrid(session: session)
         }
         .infoHover(
-            "Chrome is main-thread refresh (2 Hz live, 1 Hz idle). Spectrum is the 120 Hz FFT pump. VU is the meter paint: µs is compute, % is of that tick's allowed period, and delay is how late the frame is vs vsync. The one-core CPU total is under the grid.",
+            "UI refresh runs on the main thread (2 Hz live, 1 Hz idle); Spectrum runs the 120 Hz FFT; VU draws the level meters. µs is work time, % is share of each frame's budget, and delay is lateness vs display vsync.",
             title: "UI"
         )
     }
@@ -252,7 +251,7 @@ struct DiagnosticsPanel: View {
                 warning: { session.bitExactDiagnosticPathWarning },
                 text: { session.bitExactDiagnosticChainLine },
                 hoverTitle: "DAC chain",
-                hoverText: "Same Packed / AUHAL / Device words as the DAC card. This is what Play sends."
+                hoverText: "Matches the DAC card's output format chain. This is the exact format sent during the test."
             )
             bitExactHopTable
             if !diagnostics.bitExactDiagnosticActive, !diagnostics.bitExactDiagnosticLastResult.isEmpty {
@@ -274,7 +273,7 @@ struct DiagnosticsPanel: View {
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .infoHover("Restore DSP, PEQ, Always-24, and volume. Pause Music first if it is playing — packing comes back on Stop.", title: "Stop")
+                .infoHover("Restores DSP, PEQ, bit-depth widening, and volume. Pause Apple Music first so playback does not resume abruptly.", title: "Stop")
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let ends = diagnostics.bitExactDiagnosticEndsAt {
                         let secs = max(0, Int(ceil(ends.timeIntervalSinceNow)))
@@ -359,7 +358,7 @@ struct DiagnosticsPanel: View {
         .padding(.vertical, 4)
         .textSelection(.enabled)
         .infoHover(
-            "Source is test vectors, not Music. Convert is the capture float. \(CaptureChrome.GridVoteHop.aliasRule) Packed is the ring. DAC Packed / AUHAL / Device is what the chip receives.",
+            "Source sends test patterns instead of Music. Convert is the float capture stage, \(CaptureChrome.GridVoteHop.aliasRule) Packed is the output buffer, and the DAC stages show what reaches the hardware.",
             title: "Bit tests hops"
         )
     }

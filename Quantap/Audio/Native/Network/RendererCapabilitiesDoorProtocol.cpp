@@ -326,7 +326,7 @@ int quantap_packed_dac_match(
 int quantap_packed_hop_native_bits(int kind, int confirmed, int modified, int musicBits) {
     if (modified != 0) return 24;
     if (kind == quantapTapPayloadInt16) return 16;
-    if (confirmed != 0) return 24;
+    if (confirmed != 0 && kind != quantapTapPayloadUnknown) return 24;
     return musicBits >= 24 ? 24 : 16;
 }
 
@@ -379,6 +379,7 @@ int quantap_source_pack_widened_music_bits(
     int musicBits, int kind, int depthConfirmed, int modified, int playing) {
     if (playing == 0 || musicBits > 16 || depthConfirmed == 0) return 0;
     if (kind == quantapTapPayloadInt16) return 0;
+    if (kind == quantapTapPayloadUnknown) return 24;
     const int native = quantap_packed_hop_native_bits(kind, 1, modified, musicBits);
     if (native < 24) return 0;
     return 24;

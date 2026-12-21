@@ -33,7 +33,7 @@ extension DSPAdvancedGoldenTests {
         #expect(off.headline == "As Music decoded")
         #expect(off.timing.contains("No extra wait"), "\(off.timing)")
         #expect(!(off.headline.contains("HP-TPDF")), "\(off.headline)")
-        #expect(off.extra.contains("Parked:"), "\(off.extra)")
+        #expect(off.extra.contains("Saved:"), "\(off.extra)")
 
         let unity = dspPaintStory(snap(multiplier: 1))
         #expect(unity.headline.contains("upsampler bypassed"), "\(unity.headline)")

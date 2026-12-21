@@ -48,7 +48,7 @@ enum QuantapChrome {
     }
 
     static var setupToggleTitle: String {
-        "Liquid Glass chrome"
+        "Liquid Glass appearance"
     }
 
     static var setupToggleHelp: String {
@@ -67,12 +67,13 @@ extension EnvironmentValues {
     }
 }
 
-/// Install at each Scene / panel root so `@AppStorage` flips propagate without a restart.
+/// Install at each Scene / panel root so `AppSettingsStore` flips propagate without a restart.
 struct QuantapChromeRootModifier: ViewModifier {
-    @AppStorage(QuantapChrome.defaultsKey) private var prefersGlass = QuantapChrome.defaultPrefersGlass
+    @Environment(\.appSettings) private var envSettings
 
     func body(content: Content) -> some View {
-        content.environment(\.quantapPrefersGlass, prefersGlass)
+        let settings = envSettings ?? .shared
+        content.environment(\.quantapPrefersGlass, settings.prefersGlassChrome)
     }
 }
 

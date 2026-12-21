@@ -365,13 +365,17 @@ extern "C" QuantapHTTPTcpServer* quantap_http_tcp_server_create(dispatch_queue_t
 }
 
 namespace {
-quantap::support::UnfairLock gHTTPPipeMu;
-double gHTTPPipeRate = 0;
-int gHTTPPipeBits = 0;
-int gHTTPPipeChannels = 0;
-int gHTTPPipeBpf = 0;
-int gHTTPPipeOn = 0;
-QuantapHTTPTcpConnection* gHTTPLiveGet = nullptr;
+struct HTTPPipeState {
+    quantap::support::UnfairLock mu;
+    double rate = 0;
+    int bits = 0;
+    int channels = 0;
+    int bpf = 0;
+    int on = 0;
+    QuantapHTTPTcpConnection* liveGet = nullptr;
+};
+
+HTTPPipeState gHTTPPipe;
 } // namespace
 
 extern "C" uint16_t quantap_http_tcp_server_start(
@@ -436,14 +440,19 @@ extern "C" uint16_t quantap_http_tcp_server_ensure(QuantapHTTPTcpServer* server,
 extern "C" void quantap_http_packed_pipe_note(double rate, int bits, int channels, int ringBytesPerFrame) {
     QuantapHTTPTcpConnection* live = nullptr;
     {
-        quantap::support::UnfairLockGuard lock(gHTTPPipeMu);
-        gHTTPPipeRate = rate;
-        gHTTPPipeBits = bits;
-        gHTTPPipeChannels = channels;
-        gHTTPPipeBpf = ringBytesPerFrame;
-        gHTTPPipeOn = rate > 0.0 ? 1 : 0;
-        live = gHTTPLiveGet;
-        gHTTPLiveGet = nullptr;
+        quantap::support::UnfairLockGuard lock(gHTTPPipe.mu);
+        const int nextOn = rate > 0.0 ? 1 : 0;
+        const bool changed = gHTTPPipe.on != nextOn || gHTTPPipe.rate != rate || gHTTPPipe.bits != bits ||
+                             gHTTPPipe.channels != channels || gHTTPPipe.bpf != ringBytesPerFrame;
+        gHTTPPipe.rate = rate;
+        gHTTPPipe.bits = bits;
+        gHTTPPipe.channels = channels;
+        gHTTPPipe.bpf = ringBytesPerFrame;
+        gHTTPPipe.on = nextOn;
+        if (changed || nextOn == 0) {
+            live = gHTTPPipe.liveGet;
+            gHTTPPipe.liveGet = nullptr;
+        }
     }
     if (live != nullptr) {
         quantap_http_tcp_connection_cancel(live);
@@ -452,12 +461,12 @@ extern "C" void quantap_http_packed_pipe_note(double rate, int bits, int channel
 }
 
 extern "C" int quantap_http_packed_pipe_load(double* rate, int* bits, int* channels, int* ringBytesPerFrame) {
-    quantap::support::UnfairLockGuard lock(gHTTPPipeMu);
-    if (gHTTPPipeOn == 0) return 0;
-    if (rate != nullptr) *rate = gHTTPPipeRate;
-    if (bits != nullptr) *bits = gHTTPPipeBits;
-    if (channels != nullptr) *channels = gHTTPPipeChannels;
-    if (ringBytesPerFrame != nullptr) *ringBytesPerFrame = gHTTPPipeBpf;
+    quantap::support::UnfairLockGuard lock(gHTTPPipe.mu);
+    if (gHTTPPipe.on == 0) return 0;
+    if (rate != nullptr) *rate = gHTTPPipe.rate;
+    if (bits != nullptr) *bits = gHTTPPipe.bits;
+    if (channels != nullptr) *channels = gHTTPPipe.channels;
+    if (ringBytesPerFrame != nullptr) *ringBytesPerFrame = gHTTPPipe.bpf;
     return 1;
 }
 
@@ -467,9 +476,9 @@ extern "C" void quantap_http_tcp_connection_bind_live_get(QuantapHTTPTcpConnecti
     }
     QuantapHTTPTcpConnection* previous = nullptr;
     {
-        quantap::support::UnfairLockGuard lock(gHTTPPipeMu);
-        previous = gHTTPLiveGet;
-        gHTTPLiveGet = connection;
+        quantap::support::UnfairLockGuard lock(gHTTPPipe.mu);
+        previous = gHTTPPipe.liveGet;
+        gHTTPPipe.liveGet = connection;
     }
     if (previous != nullptr) {
         quantap_http_tcp_connection_release(previous);
@@ -479,9 +488,9 @@ extern "C" void quantap_http_tcp_connection_bind_live_get(QuantapHTTPTcpConnecti
 extern "C" void quantap_http_live_get_clear(void) {
     QuantapHTTPTcpConnection* previous = nullptr;
     {
-        quantap::support::UnfairLockGuard lock(gHTTPPipeMu);
-        previous = gHTTPLiveGet;
-        gHTTPLiveGet = nullptr;
+        quantap::support::UnfairLockGuard lock(gHTTPPipe.mu);
+        previous = gHTTPPipe.liveGet;
+        gHTTPPipe.liveGet = nullptr;
     }
     if (previous != nullptr) {
         quantap_http_tcp_connection_release(previous);

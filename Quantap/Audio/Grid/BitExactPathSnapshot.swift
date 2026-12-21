@@ -69,9 +69,9 @@ struct BitExactPathSnapshot: Equatable, Sendable {
         if showsDAC {
             let packed = "DAC Packed \(packedWidth.label) \(packedRateLabel)"
             let auhal = if integerClient {
-                "AUHAL \(auhalWidth.label) memcpy gain 1"
+                "AUHAL \(auhalWidth.label) direct integer (unity gain)"
             } else if integerDeclined {
-                "AUHAL \(auhalWidth.label) · integer declined"
+                "AUHAL \(auhalWidth.label) · integer unsupported"
             } else {
                 "AUHAL \(auhalWidth.label)"
             }
@@ -97,17 +97,17 @@ struct BitExactPathSnapshot: Equatable, Sendable {
         if active, always24, handoffIs16in24 {
             return (
                 "blocked",
-                "Always-24 still 16-in-int24 — 16-bit ADI-2 will fail",
-                "Quantap blocked — Always-24 16-in-int24",
+                "Always-24 sends 16-in-24 — 16-bit DAC bit tests will fail",
+                "Quantap blocked — Always-24 16-in-24",
                 true
             )
         }
         if showsDAC, integerDeclined || !integerClient {
-            let why = integerDeclined ? "integer declined" : "float32 client"
+            let why = integerDeclined ? "integer unsupported" : "float32 client"
             return (
                 "blocked",
-                "AUHAL \(why) — ADI-2 Bit Test will not pass",
-                "Quantap blocked — AUHAL \(why)",
+                "DAC \(why) — bit tests will not pass",
+                "Quantap blocked — DAC \(why)",
                 true
             )
         }
@@ -120,11 +120,11 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             )
         }
         if showsDAC, integerClient {
-            let park = always24Parked ? "Always-24 parked · " : (!active && always24 ? "Play parks Always-24 · " : "")
+            let park = always24Parked ? "Always-24 paused · " : (!active && always24 ? "Play pauses Always-24 · " : "")
             return (
                 "packed int",
-                "\(park)integer AUHAL memcpy gain 1 · ADI-2 Bit Test is the DAC’s check of an RME WAV",
-                "Quantap packed integer to AUHAL memcpy gain 1. Source grid is Quantap’s vote",
+                "\(park)direct integer pass-through (unity gain) · DAC verifies RME bit-test WAV",
+                "Quantap sends direct integer PCM (unity gain). Source grid is Quantap’s check",
                 false
             )
         }
@@ -234,15 +234,15 @@ struct BitExactPathSnapshot: Equatable, Sendable {
         ))
         let leaked = active && always24 && handoffWidth == .int16in24
         let handoffDetail = if always24Parked {
-            "Always-24 parked for this test · Source words native"
+            "Always-24 paused for this test · Source words native"
         } else if !active, always24 {
-            "Play will park Always-24 (16-in-int24 fails 16-bit ADI-2)"
+            "Always-24 is paused during 16-bit tests so 16-bit samples remain untouched"
         } else if leaked {
-            "Always-24 · 16 sitting in int24 · 16-bit ADI-2 Bit Test will fail"
+            "Always-24 · 16-bit padded in 24-bit · 16-bit bit tests will fail"
         } else if always24 {
             "Always-24 on · Source words in \(handoffWidth.label)"
         } else {
-            "Source words to the packed ring"
+            "Source words to the output buffer"
         }
         hops.append(BitExactDiagnosticHop(
             id: "handoff",
@@ -266,7 +266,7 @@ struct BitExactPathSnapshot: Equatable, Sendable {
             id: "packed",
             caption: "Packed",
             width: packedWidthText,
-            detail: "ring fanout to DAC / HTTP",
+            detail: "output buffer to DAC / HTTP",
             warning: false
         ))
         if showsHTTP {
@@ -287,9 +287,9 @@ struct BitExactPathSnapshot: Equatable, Sendable {
                 warning: false
             ))
             let (auhalDetail, auhalWarn) = if integerClient {
-                ("memcpy gain 1 · integer client", false)
+                ("direct integer (unity gain) · integer client", false)
             } else if integerDeclined {
-                ("integer declined · ADI-2 Bit Test will not pass", true)
+                ("integer unsupported · bit tests will not pass", true)
             } else {
                 ("float32 client · ADI-2 Bit Test will not pass", true)
             }

@@ -278,8 +278,8 @@ extension SpectrumPolicyTests {
             #expect(!(depth.pickerLabel.isEmpty), "\(depth)")
             #expect(depth.chromeLabel.contains("Source Out"), "\(depth)")
             #expect(depth.chromeLabel.contains(depth.pickerLabel), "\(depth)")
-            #expect(depth.help.contains("Source In is float32"), "\(depth)")
-            #expect(depth.help.contains("float64"), "\(depth)")
+            #expect(depth.help.contains("integer source"), "\(depth)")
+            #expect(depth.help.contains("64-bit floating-point"), "\(depth)")
             #expect(!(depth.help.contains("CATap")), "\(depth)")
             #expect(!(depth.help.contains("CATap is int")), "\(depth)")
         }
@@ -376,8 +376,8 @@ extension SpectrumPolicyTests {
         #expect(!(SpectrumCopy.overlayHelp.contains("CATap")))
         #expect(SpectrumCopy.overlayHelp.contains(alias))
         #expect(SpectrumOverlayTrace.tap.pickerLabel == "Source")
-        #expect(SpectrumSourceOut.int16.help.contains("Hold snap"))
-        #expect(SpectrumSourceOut.int24.help.contains("Hold snap"))
+        #expect(SpectrumSourceOut.int16.help.contains("capture packing"))
+        #expect(SpectrumSourceOut.int24.help.contains("capture packing"))
         #expect(SpectrumSourceOut.int16.help.contains(alias))
         #expect(SpectrumSourceOut.int24.help.contains(alias))
         for depth in SpectrumSourceOut.allCases {

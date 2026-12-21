@@ -137,12 +137,12 @@ extension DSPABCompareTests {
                                 "Hold versus Linear-phase. I for the interpolator. No second interpolator."
                             case Int32(quantapDSPABOutputDual):
                                 if let wait {
-                                    "Second interpolator stays hot (~\(wait) fill). Hearing Linear-phase · Harman. Orange triangle while it kicks."
+                                    "Second interpolator is active so A and B stay time-aligned (~\(wait) fill). Hearing Linear-phase · Harman. Orange triangle shown while filling."
                                 } else {
                                     "Hearing Linear-phase · Harman. cost."
                                 }
                             case Int32(quantapDSPABOutputLiveFIR):
-                                "I cycles interpolator Live | preset | Bypass. P cycles PEQ. Interpolator Bypass is Hold (a pack). PEQ Bypass and presets run a second interpolator."
+                                "System A/B switches between two setups with A, B, and X shortcuts. Interpolator bypass holds native audio; PEQ bypass and presets run a second interpolator."
                             default:
                                 "unknown output \(output)"
                             }

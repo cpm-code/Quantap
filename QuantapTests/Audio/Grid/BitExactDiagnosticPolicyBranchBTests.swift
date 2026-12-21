@@ -325,7 +325,7 @@ extension BitExactDiagnosticPolicyTests {
     @Test func dACChainIntegerDeclinedFloatUSBAndHTTP() {
         let integer = AudioTestHelpers.bitExactPathSnap().diagnosticDACChain()
         #expect(integer.contains("DAC Packed int24 44.1 kHz"))
-        #expect(integer.contains("AUHAL int24 memcpy gain 1"))
+        #expect(integer.contains("AUHAL int24 direct integer (unity gain)"))
         #expect(integer.contains("Device int24 USB Feature Unit 0 dBFS"))
 
         let software = AudioTestHelpers.bitExactPathSnap(usbVolume: false).diagnosticDACChain()
@@ -334,7 +334,7 @@ extension BitExactDiagnosticPolicyTests {
         let declined =
             AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
                 .diagnosticDACChain()
-        #expect(declined.contains("integer declined"), "\(declined)")
+        #expect(declined.contains("integer unsupported"), "\(declined)")
 
         let floatClient =
             AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: false)
@@ -390,13 +390,13 @@ extension BitExactDiagnosticPolicyTests {
         let idleFloatWidth = AudioTestHelpers.bitExactPathSnap(source: .wav(name: "a.wav", formatLabel: "float", width: .float32), remaining: nil, active: false)
         #expect(hop(idleFloatWidth, "tap-out").width == HopWidth.int24.label)
 
-        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24Parked: true), "handoff").detail.contains("Always-24 parked"))
-        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24: true, remaining: nil, active: false), "handoff").detail.contains("Play will park Always-24"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24Parked: true), "handoff").detail.contains("Always-24 paused"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(always24: true, remaining: nil, active: false), "handoff").detail.contains("Always-24 is paused"))
         let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
         #expect(hop(leaked, "handoff").warning)
-        #expect(hop(leaked, "handoff").detail.contains("16 sitting in int24"))
+        #expect(hop(leaked, "handoff").detail.contains("16-bit padded in 24-bit"))
         #expect(hop(AudioTestHelpers.bitExactPathSnap(always24: true), "handoff").detail.contains("Always-24 on · Source words in int24"))
-        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "handoff").detail.contains("Source words to the packed ring"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "handoff").detail.contains("Source words to the output buffer"))
 
         #expect(hop(AudioTestHelpers.bitExactPathSnap(), "source").detail.contains("L=R"))
         #expect(hop(
@@ -416,12 +416,12 @@ extension BitExactDiagnosticPolicyTests {
 
         let declined = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: true)
         #expect(hop(declined, "auhal").warning)
-        #expect(hop(declined, "auhal").detail.contains("integer declined"))
+        #expect(hop(declined, "auhal").detail.contains("integer unsupported"))
         let floatClient = AudioTestHelpers.bitExactPathSnap(auhal: .float32, integerClient: false, integerDeclined: false)
         #expect(hop(floatClient, "auhal").warning)
         #expect(hop(floatClient, "auhal").detail.contains("float32 client"))
         #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "auhal").warning))
-        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "auhal").detail.contains("memcpy gain 1"))
+        #expect(hop(AudioTestHelpers.bitExactPathSnap(), "auhal").detail.contains("direct integer (unity gain)"))
         #expect(hop(AudioTestHelpers.bitExactPathSnap(), "device").detail.contains("USB Feature Unit 0 dBFS"))
         #expect(hop(AudioTestHelpers.bitExactPathSnap(), "device").detail.contains("FiiO KA3"))
         let softwareNameless = hop(AudioTestHelpers.bitExactPathSnap(usbVolume: false, deviceName: "—"), "device").detail
@@ -441,16 +441,16 @@ extension BitExactDiagnosticPolicyTests {
     }
 
     @Test func quantapVerdictEveryBranch() {
-        #expect(AudioTestHelpers.bitExactPathSnap().quantapVerdictSummary().contains("packed integer to AUHAL"))
+        #expect(AudioTestHelpers.bitExactPathSnap().quantapVerdictSummary().contains("direct integer PCM (unity gain)"))
         #expect(hop(AudioTestHelpers.bitExactPathSnap(), "verdict").width == "packed int")
         #expect(!(hop(AudioTestHelpers.bitExactPathSnap(), "verdict").warning))
 
         let parked = AudioTestHelpers.bitExactPathSnap(always24Parked: true)
-        #expect(parked.quantapVerdictSummary().contains("packed integer"))
-        #expect(hop(parked, "verdict").detail.contains("Always-24 parked"))
+        #expect(parked.quantapVerdictSummary().contains("direct integer PCM"))
+        #expect(hop(parked, "verdict").detail.contains("Always-24 paused"))
 
         let willPark = AudioTestHelpers.bitExactPathSnap(always24: true, remaining: nil, active: false)
-        #expect(hop(willPark, "verdict").detail.contains("Play parks Always-24"))
+        #expect(hop(willPark, "verdict").detail.contains("Play pauses Always-24"))
 
         let dsp = AudioTestHelpers.bitExactPathSnap(dspOn: true)
         #expect(dsp.quantapVerdictSummary().contains("DSP on"))
@@ -458,18 +458,18 @@ extension BitExactDiagnosticPolicyTests {
         #expect(hop(dsp, "verdict").warning)
 
         let leaked = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, always24: true)
-        #expect(leaked.quantapVerdictSummary().contains("Always-24 16-in-int24"))
+        #expect(leaked.quantapVerdictSummary().contains("Always-24 16-in-24"))
         #expect(hop(leaked, "verdict").width == "blocked")
 
         let dspWins = AudioTestHelpers.bitExactPathSnap(handoff: .int16in24, packed: .int16in24, dspOn: true, always24: true)
         #expect(dspWins.quantapVerdictSummary().contains("DSP on"))
 
         let declined = AudioTestHelpers.bitExactPathSnap(integerClient: false, integerDeclined: true)
-        #expect(declined.quantapVerdictSummary().contains("AUHAL integer declined"))
+        #expect(declined.quantapVerdictSummary().contains("DAC integer unsupported"))
         #expect(hop(declined, "verdict").warning)
 
         let floatClient = AudioTestHelpers.bitExactPathSnap(integerClient: false, integerDeclined: false)
-        #expect(floatClient.quantapVerdictSummary().contains("AUHAL float32 client"))
+        #expect(floatClient.quantapVerdictSummary().contains("DAC float32 client"))
 
         let idle = AudioTestHelpers.bitExactPathSnap(showsDAC: false)
         #expect(idle.quantapVerdictSummary().contains("Start ingest first"))

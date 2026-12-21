@@ -11,7 +11,7 @@
 ![Quantap dashboard playing lossless Apple Music through 16× MQT DSP to a USB DAC](docs/media/dashboard.png)
 
 > [!NOTE]
-> **Early Alpha:** Local **USB DAC** playback is the primary focus and ready for daily listening; **DLNA network rendering** is under active development. New DACs start in **Software** volume mode with a **40%** safety cap by default — check your volume level before switching to USB hardware volume.
+> **Beta:** Local **USB DAC** playback is the primary focus and ready for daily listening; **DLNA network rendering** is under active development. New DACs start in **Software** volume mode with a **40%** safety cap by default — check your volume level before switching to USB hardware volume.
 
 ---
 
@@ -73,7 +73,15 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
    brew install --cask blackhole-2ch
    ```
    Reboot after installing, then open **System Settings → Sound** and set **Output** to **BlackHole 2ch**.
-2. **Download & launch Quantap** from [Releases](https://github.com/cpm-code/Quantap/releases/latest) and grant the three first-launch permissions when prompted:
+2. **Install Quantap via Homebrew** (recommended — the cask's postflight step clears the macOS quarantine attribute automatically and updates with `brew upgrade --cask quantap`):
+   ```bash
+   brew tap cpm-code/tap
+   brew trust cpm-code/tap   # required once on Homebrew 7+
+   brew install --cask quantap
+   ```
+   Or download the latest `.dmg` manually from [Releases](https://github.com/cpm-code/Quantap/releases/latest) (if macOS Gatekeeper blocks a browser-downloaded build, run `xattr -dr com.apple.quarantine /Applications/Quantap.app` after dragging it to Applications).
+
+   Launch Quantap and grant the three first-launch permissions when prompted:
    - **Automation (Apple Music)** — checks Music's lossless, Atmos, EQ, and Sound Check settings.
    - **Microphone** — required by macOS to open your USB DAC for audio output.
    - **System Audio Recording** — captures Apple Music's playback stream directly.

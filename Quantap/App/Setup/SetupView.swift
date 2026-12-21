@@ -21,26 +21,26 @@ enum SetupSettingsBridge {
 
 struct SetupView: View {
     var session: StreamSession
+    @Environment(\.appSettings) private var envSettings
     @State private var selectedTab: SetupSettingsTab
     @State private var hoveredTab: SetupSettingsTab?
     @State private var pendingClearAction: SetupClearAction?
-    @AppStorage(QuantapChrome.defaultsKey) private var prefersGlassChrome = QuantapChrome.defaultPrefersGlass
-    @AppStorage(AppSettingsStore.Key.showTestOutput) private var showTestOutput = false
 
     init(session: StreamSession, initialTab: SetupSettingsTab = .checklist) {
         self.session = session
         _selectedTab = State(initialValue: initialTab)
     }
 
-    @Environment(\.diagnosticsModel) private var envDiagnostics
-    @Environment(\.analyserModel) private var envAnalyser
+    private var settings: AppSettingsStore {
+        envSettings ?? .shared
+    }
 
     private var diagnostics: SessionDiagnosticsModel {
-        envDiagnostics ?? session.diagnostics
+        session.diagnostics
     }
 
     private var analyser: SessionAnalyserModel {
-        envAnalyser ?? session.analyser
+        session.analyser
     }
 
     var body: some View {
@@ -241,23 +241,24 @@ struct SetupView: View {
         Form {
             Section("Display & Appearance") {
                 DisplayPaintRatePicker()
-                Toggle(QuantapChrome.setupToggleTitle, isOn: $prefersGlassChrome)
-                    .infoHover(QuantapChrome.setupToggleHelp, title: QuantapChrome.setupToggleTitle)
-                    .onChange(of: prefersGlassChrome) { _, next in
-                        AppSettingsStore.shared.prefersGlassChrome = next
-                        MenuBarStatusController.shared.sync()
-                    }
-                Toggle("Show Test output", isOn: $showTestOutput)
-                    .infoHover(
-                        "Shows the Test output mode (local HTTP loopback renderer → Local DAC) in Outputs for pipeline testing and bit capture.",
-                        title: "Show Test output"
-                    )
-                    .onChange(of: showTestOutput) { _, next in
-                        AppSettingsStore.shared.showTestOutput = next
+                Toggle(QuantapChrome.setupToggleTitle, isOn: Binding(
+                    get: { settings.prefersGlassChrome },
+                    set: { settings.prefersGlassChrome = $0 }
+                ))
+                .infoHover(QuantapChrome.setupToggleHelp, title: QuantapChrome.setupToggleTitle)
+                Toggle("Show Test output", isOn: Binding(
+                    get: { settings.showTestOutput },
+                    set: { next in
+                        settings.showTestOutput = next
                         if !next, session.lan.outputMode == .localRenderer {
                             session.output.setOutputMode(.localDAC)
                         }
                     }
+                ))
+                .infoHover(
+                    "Shows the Test output mode (local HTTP loopback renderer → Local DAC) in Outputs for pipeline testing and bit capture.",
+                    title: "Show Test output"
+                )
             }
             Section("Audio Engine") {
                 Toggle("Double device IO buffer", isOn: Binding(
@@ -265,7 +266,7 @@ struct SetupView: View {
                     set: { session.setTapIOBufferDoublePeriod($0) }
                 ))
                 .infoHover(
-                    "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next rate hop or when play starts.",
+                    "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next sample-rate change or when play starts.",
                     title: "Double device IO buffer"
                 )
                 Toggle(SetupAudioEngineChrome.workgroupTitle(showsDAC: session.showsDAC), isOn: Binding(
@@ -398,7 +399,7 @@ struct SetupView: View {
             } header: {
                 Text(SetupWindowChrome.title(for: .logging))
             } footer: {
-                Text("Tick an area below to include verbose Debug lines. Quiet and General leads stay on even when an area is off.")
+                Text("Enable an area below to include verbose Debug logs. Essential and General messages are always recorded.")
             }
 
             Section("Debug Areas") {
@@ -430,7 +431,7 @@ struct SetupView: View {
                     set: { analyser.setKeepDigTracesWhileLive($0) }
                 ))
                 .infoHover(
-                    "When off, pack trace and PCM trace auto-pause during live Source pack so handoff slots are not starved.",
+                    "When off, Pack and PCM traces pause automatically during live playback to avoid audio dropouts.",
                     title: "Keep traces while live"
                 )
             }

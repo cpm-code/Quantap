@@ -165,10 +165,10 @@ extension BitExactDiagnosticPolicyTests {
         #expect(BitExactPlayGate.reason(.localDACHoldKeepProve) == LocalDACHoldCause.keepProve.playReason)
         #expect(!(BitExactPlayGate.reason(.localDACHoldExpired).localizedCaseInsensitiveContains("wait, then")), "expired Play-reason must not tell the user to wait")
         #expect(BitExactPlayGate.reason(.notLocalDACMode) == "Play needs the Local DAC output so 0 dBFS reaches the chip.")
-        #expect(BitExactPlayGate.reason(.localDACNotLive) == "Start ingest first so the DAC is hogged.")
-        #expect(BitExactPlayGate.reason(.softwareVolume) == "Pick USB volume so PCM stays 1 (bit-perfect).")
-        #expect(BitExactPlayGate.reason(.integerDeclined) == "Integer AUHAL was declined — Play would be float32, not bit-perfect.")
-        #expect(BitExactPlayGate.reason(.notIntegerClient) == "Wait for integer AUHAL — float32 is not a bit-perfect listen.")
+        #expect(BitExactPlayGate.reason(.localDACNotLive) == "Start playback first so Quantap has exclusive DAC access.")
+        #expect(BitExactPlayGate.reason(.softwareVolume) == "Switch to USB hardware volume so audio stays at full scale (bit-perfect).")
+        #expect(BitExactPlayGate.reason(.integerDeclined) == "Your DAC declined integer mode — output would be 32-bit float, not bit-perfect.")
+        #expect(BitExactPlayGate.reason(.notIntegerClient) == "Waiting for integer mode — 32-bit float is not a bit-perfect listen.")
         for playBlock in BitExactPlayBlock.allCases {
             #expect(!(BitExactPlayGate.reason(playBlock).isEmpty))
         }

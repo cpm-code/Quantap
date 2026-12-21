@@ -74,7 +74,7 @@ extension CaptureTCCTests {
         #expect(!(live.contains("8s cap")), "\(live)")
         #expect(!(live.contains("DSP")), "\(live)")
         let parked = TapBufferLine.caption(holding: true, queuedSeconds: 3.2, targetSeconds: 0.05)
-        #expect(parked.contains("parked"), "\(parked)")
+        #expect(parked.contains("buffered"), "\(parked)")
         #expect(!(parked.contains("8s cap")), "\(parked)")
         #expect(!(parked.contains("queued")), "\(parked)")
         let filled = TapBufferLine.caption(holding: false, queuedSeconds: 0.24, targetSeconds: 0.24)

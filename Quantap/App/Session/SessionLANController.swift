@@ -185,7 +185,7 @@ final class SessionLANController {
                 browser.search(reset: pinnedAdapterChanged)
             }
             if ipChanged || streamURL != previousURL {
-                await rearmRemoteRendererIfStreaming()
+                scheduleRemoteRendererRearmIfStreaming()
             }
         }
         teardownBag.replaceTask(task, forKey: "lanPathRebind")
@@ -288,13 +288,17 @@ final class SessionLANController {
         await session.output.armRendererURILoggingFailure(play: true)
     }
 
+    func scheduleRemoteRendererRearmIfStreaming() {
+        guard session.isStreaming, session.usesRemoteHTTP else { return }
+        session.output.cancelBindTask()
+        session.output.armRendererURITask.run { [weak self] _ in
+            await self?.rearmRemoteRendererIfStreaming()
+        }
+    }
+
     func rearmRemoteRendererIfStreamURLChanged(from previous: URL?) {
         guard !applyingRendererProfile, streamURL != previous else { return }
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await rearmRemoteRendererIfStreaming()
-        }
-        teardownBag.replaceTask(task, forKey: "lanStreamURLRearm")
+        scheduleRemoteRendererRearmIfStreaming()
     }
 
     func retargetLANOnAdapter() {

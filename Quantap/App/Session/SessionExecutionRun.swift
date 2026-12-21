@@ -78,13 +78,12 @@ extension StreamSession {
         defer {
             unbindSessionExecutionPipeMode(run)
         }
+        let cancelFlag = hostPipeCommitScratch.cancel
         var status: Int32 = 0
         await withTaskCancellationHandler {
             status = await sessionExecutionRunUntilIdle(run)
         } onCancel: {
-            Task { @MainActor in
-                self.setSessionExecutionPostLockCancel(true)
-            }
+            Self.setSessionExecutionPostLockCancel(cancelFlag, true)
         }
         return status
     }
@@ -142,9 +141,12 @@ extension StreamSession {
         }
     }
 
-    private func setSessionExecutionPostLockCancel(_ on: Bool) {
+    private nonisolated static func setSessionExecutionPostLockCancel(
+        _ cancelFlag: HostCancelFlag,
+        _ on: Bool
+    ) {
         quantap_host_post_lock_cancel_set(on ? 1 : 0)
-        hostPipeCommitScratch.cancel.mark(on)
+        cancelFlag.mark(on)
     }
 
     private func bindSessionExecutionHostPipeCtx(_ ctx: UnsafeMutableRawPointer?) {

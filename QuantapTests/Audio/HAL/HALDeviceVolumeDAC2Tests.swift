@@ -320,7 +320,7 @@ extension HALDeviceVolumeTests {
         #expect(!(UnitVolumeDACBump.capPinsDecibels(
             slider: .nan, lowersDb: 12, range: range, ceilingDb: 0
         )))
-        #expect(VolumeRowChrome.peqCapNote(pinsDecibels: true) == "PEQ fills this cap. A higher percent will not raise the dB.")
+        #expect(VolumeRowChrome.peqCapNote(pinsDecibels: true) == "PEQ headroom is active; raising the slider past this mark will not increase output level.")
         #expect(VolumeRowChrome.peqCapNote(pinsDecibels: false) == "")
         #expect(UnitVolumeDACBump.capMarkPercent(lowersDb: 6, range: range, ceilingDb: -36, safetyPercent: 40) == 30)
         #expect(UnitVolumeDACBump.capMarkPercent(lowersDb: 0, range: range, ceilingDb: 0, safetyPercent: 100) == nil)

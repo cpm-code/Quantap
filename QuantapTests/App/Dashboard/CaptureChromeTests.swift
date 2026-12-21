@@ -151,11 +151,11 @@ extension CaptureChromeTests {
                 #expect(origin.badge == "DB")
                 #expect(origin.tone == .blue)
                 #expect(origin.help.contains("track-rate"), "\(origin.help)")
-                #expect(origin.help.contains("database"), "\(origin.help)")
+                #expect(origin.help.contains("history"), "\(origin.help)")
             case .discovered:
                 #expect(origin.badge == "Discovered")
                 #expect(origin.tone == .green)
-                #expect(origin.help.contains("grid hunt"), "\(origin.help)")
+                #expect(origin.help.contains("detected automatically"), "\(origin.help)")
             case .file:
                 #expect(origin.badge == "File")
                 #expect(origin.tone == .blue)

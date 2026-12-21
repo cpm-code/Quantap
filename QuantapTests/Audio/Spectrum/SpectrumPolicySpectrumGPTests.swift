@@ -358,7 +358,7 @@ extension SpectrumPolicyTests {
         }
         #expect(SpectrumPlotFloor.auto.help.contains("−96.33"))
         #expect(SpectrumPlotFloor.auto.help.contains("−144.49"))
-        #expect(SpectrumPlotFloor.dbfs110.help.contains("clamps"))
+        #expect(SpectrumPlotFloor.dbfs110.help.contains("pinned to the bottom edge"))
         #expect(SpectrumPlotFloor.dbfs110.help.contains("24-bit"))
         #expect(!(SpectrumPlotFloor.auto.help.contains("6 dB ×")))
         #expect(!(SpectrumPlotFloor.dbfs110.help.contains("stays below the card")))

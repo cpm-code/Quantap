@@ -84,7 +84,7 @@ extension StreamSession {
             stateKind: CaptureChrome.stateKind(captureModel.captureState),
             streaming: enginePlaying,
             reclockPhase: mixClock.reclockPhase,
-            halPressure: telemetry.halHealth.pressure,
+            halPressure: telemetry.halPressure,
             tapAllowed: captureModel.isTapAllowed,
             musicSource: isMusicSource,
             musicPlaying: music.musicPlaying,

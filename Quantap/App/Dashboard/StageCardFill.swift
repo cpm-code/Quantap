@@ -54,7 +54,7 @@ struct SyncBufferFillView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sync buffer")
         .accessibilityValue(caption(seconds: store.snapshot().seconds))
-        .infoHover("HTTP waits until this bar reaches the marker. That cushion is the live delay (SYNC \(Int(offsetMs.rounded())) ms plus a DSP-block hold). Queued PCM past the marker is leftover from a rate switch, not extra room.", title: "Sync buffer")
+        .infoHover("Network playback waits until the buffer fills to the marker (your \(Int(offsetMs.rounded())) ms sync delay plus DSP buffering). Fill past the marker is leftover audio from a recent rate change.", title: "Sync buffer")
     }
 
     private func caption(seconds: Double) -> String {
@@ -135,7 +135,7 @@ struct DSPTapFillView: View {
         .accessibilityLabel(compare == nil ? "Kernel delay line" : "Kernel delay lines, current and compare")
         .accessibilityValue(caption)
         .infoHover(compare == nil
-            ? "Fill from t=0 toward the peak marker. You hear Music when fill reaches the marker. The rest of the bar is the FIR after the peak."
+            ? "Audio fills from left to right. Playback begins when the bar reaches the peak marker; the rest shows the filter's trailing tail."
             : "Two interpolators. Teal is current; purple is \(compare?.name ?? "compare"). Markers are each peak.",
             title: "Kernel delay")
     }
@@ -189,8 +189,8 @@ struct ScrubWitnessDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("This IOProc saw an off-unit-dyadic sample.", title: "Off-unit-dyadic")
-            .accessibilityLabel("Off unit-dyadic sample")
+            .infoHover("This audio block contained a sample that did not land cleanly on the 16- or 24-bit integer grid.", title: "Non-bit-perfect sample")
+            .accessibilityLabel("Non-bit-perfect sample")
     }
 }
 
@@ -207,7 +207,7 @@ struct LossyIntroWitnessDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("Riding Apple Music's cached lossy opening segment while holding lock until lossless arrives.", title: "Lossy intro")
+            .infoHover("Playing through Apple Music's brief lossy intro while keeping the current sample rate locked until lossless audio arrives.", title: "Lossy intro")
             .accessibilityLabel("Lossy intro riding lock")
     }
 }

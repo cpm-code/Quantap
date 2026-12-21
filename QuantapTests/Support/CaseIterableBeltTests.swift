@@ -40,9 +40,9 @@ struct CaseIterableBeltTests {
         #expect(IOProcDial.allCases.map(\.rawValue) == [0, 1, 2, 3])
         #expect(IOProcDial.allCases.map(\.title) == [
             "Wait before next rate",
-            "Clean IOProcs to lock",
+            "Clean blocks to lock",
             "Scrub allowance",
-            "No-gap track-change wait",
+            "Gapless track-change wait",
         ])
 
         #expect(DSPToneImport.Format.allCases == [.apoFilters, .graphicEQ, .json])

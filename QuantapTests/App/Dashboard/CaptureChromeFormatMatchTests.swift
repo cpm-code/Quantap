@@ -340,7 +340,7 @@ extension CaptureChromeTests {
         #expect(snap.status == "Ingest on")
         #expect(snap.statusTone(pipeBitPerfect: true) == .green)
         #expect(snap.match == .match)
-        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect on-grid. Pack raw i24.")
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect 24-bit PCM.")
         #expect(snap.showsBitPerfect)
     }
 }

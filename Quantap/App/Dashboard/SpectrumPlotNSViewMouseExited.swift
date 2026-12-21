@@ -125,10 +125,6 @@ enum SpectrumPlotClock {
         clock.remove(plot)
     }
 
-    static func syncFrameRateToScreen() {
-        clock.syncFrameRateToScreen()
-    }
-
     static func updateRunning() {
         clock.updateRunning()
     }

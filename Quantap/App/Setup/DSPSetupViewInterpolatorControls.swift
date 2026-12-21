@@ -189,7 +189,7 @@ extension DSPSetupView {
         }
         .buttonStyle(.bordered)
         .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
-        .infoHover("MQT is the default. Shipped snapshots plus your saves. A name is a knob snapshot, not a quality ranking.", title: "Presets")
+        .infoHover("MQT is the default. Built-in and custom presets.", title: "Presets")
     }
 
     func controlGroup(

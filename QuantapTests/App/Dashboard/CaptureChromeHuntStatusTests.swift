@@ -340,7 +340,7 @@ extension CaptureChromeTests {
         snap.payloadKind = .int24
         #expect(snap.qualityLabel == "bit-perfect")
         #expect(snap.showsBitPerfect)
-        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect on-grid. Pack raw i24.")
+        #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect 24-bit PCM.")
         snap.gridPhase = .playing
         #expect(snap.showsBitPerfect)
         #expect(TapHopChromeSnapshot(

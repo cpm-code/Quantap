@@ -61,9 +61,9 @@ extension CaptureChromeTests {
                 #expect(!(cause.playReason.contains("TAP")), "\(cause)")
             }
         }
-        #expect(LocalDACHoldCause.mixHuntWait.qualityHelp == "Local DAC muted — waiting for Source clock to match the file. Mix Get is not Source IO.")
-        #expect(LocalDACHoldCause.startHog.qualityHelp == "Local DAC muted — Source still settling after Start. Mix Get is not Source IO.")
-        #expect(LocalDACHoldCause.waitExpired.qualityHelp == "Local DAC stayed muted — Source never matched this hop. Stop/Start ingest or skip the track.")
+        #expect(LocalDACHoldCause.mixHuntWait.qualityHelp == "Local DAC muted while matching the Source sample rate to the track.")
+        #expect(LocalDACHoldCause.startHog.qualityHelp == "Local DAC muted while the Source clock stabilizes after Start.")
+        #expect(LocalDACHoldCause.waitExpired.qualityHelp == "Local DAC stayed muted because the Source rate never locked. Restart capture or skip to the next track.")
         #expect(LocalDACHoldCause.keepProve.qualityHelp == "Local DAC muted — proving next track still matches the locked Source rate. Wrong rate never reaches the DAC.")
     }
 
@@ -223,7 +223,7 @@ extension CaptureChromeTests {
         #expect(hunt.qualityLabel == "off-grid", "hop label shows off-grid data")
         hunt.slidingOff = false
         hunt.huntCadence.gridOffMusicLive = false
-        #expect(hunt.qualityHelp(handoff24: false).hasPrefix("Cadence at the hunt candidate"), "clean hunting keeps prove hover")
+        #expect(hunt.qualityHelp(handoff24: false).hasPrefix("Checking whether the source clock matches"), "clean hunting keeps prove hover")
 
         // Held: huntActive false (cadence hop hunting-only), but armed C++
         var held = CaptureChrome.default

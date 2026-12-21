@@ -220,18 +220,28 @@ extension SessionVolumeController {
         applyOutputVolume(allowClientRestart: false)
     }
 
-    func nudgeOutputVolume(_ steps: Int) {
+    static let coarseDecibelStep: Float = 1.0
+    static let coarseRemotePercentStep = 5
+
+    func nudgeOutputVolume(_ steps: Int, coarse: Bool = false) {
         guard steps != 0 else { return }
         if session.showsDAC {
-            let step = usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
+            let baseStep = usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
+            let effectiveSteps: Int
+            if coarse {
+                let perDecibel = baseStep > 0 ? max(1, Int((Self.coarseDecibelStep / baseStep).rounded())) : 1
+                effectiveSteps = steps * perDecibel
+            } else {
+                effectiveSteps = steps
+            }
             let next = VolumeNudgeCap.clampedNext(
-                current: session.volume.outputVolume, steps: steps, range: volumeDecibelRange,
-                safetyPercent: session.volume.outputVolumeSafetyPercent, resolution: step
+                current: session.volume.outputVolume, steps: effectiveSteps, range: volumeDecibelRange,
+                safetyPercent: session.volume.outputVolumeSafetyPercent, resolution: baseStep
             )
             setOutputVolume(next, snapToPercent: false)
         }
         if session.showsRemoteRendererVolume {
-            nudgeRemoteRendererVolume(steps)
+            nudgeRemoteRendererVolume(coarse ? steps * Self.coarseRemotePercentStep : steps)
         }
     }
 

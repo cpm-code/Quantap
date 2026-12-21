@@ -246,7 +246,7 @@ enum MusicInsightFeedback {
     static let wrongLabel = "Wrong"
     static let rightLabel = "Looks right"
     static let clearWrongLabel = "Clear Wrong feedback for this release"
-    static let wrongHelp = "Hide this for this release. Same source will not refill the strip."
+    static let wrongHelp = "Hide this for the current album and stop pulling replacements from the same source."
     static let rightHelp = "Mark this as a solid match for this release."
     static let clearWrongHelp = "Bring back artwork and sections you marked Wrong for this release only."
 

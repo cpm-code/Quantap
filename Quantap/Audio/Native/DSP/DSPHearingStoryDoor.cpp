@@ -176,7 +176,7 @@ void paintExtras(
         addEx("Hear-ring-only is on: you are hearing the ring difference, not the music.");
     }
     if (live.toneABBypass != 0) {
-        addEx("A/B Curve Off — PEQ stays on, curve not in the path. Press P for the curve.");
+        addEx("PEQ Bypass — curve stays loaded but is bypassed on System B.");
     } else if (live.toneShaping != 0) {
         char trim[16];
         dspHearingTrimCaption(trim, sizeof(trim), live.trimDb);
@@ -284,7 +284,7 @@ void paintMake(const QuantapDSPHearingFacts& f, QuantapDSPHearingStoryPaint* out
         paintCopy(out->timingBuf, sizeof(out->timingBuf),
                   "No extra wait. The DAC plays what Source captured.");
         paintCopy(out->ringBuf, sizeof(out->ringBuf), "No extra filter ring.");
-        (void)formatInto(out->extraBuf, "Turn DSP on to play more samples per second. Parked: {}.", parked.headlineBuf);
+        (void)formatInto(out->extraBuf, "Turn DSP on to play more samples per second. Saved: {}.", parked.headlineBuf);
         out->fillCaptionBuf[0] = '\0';
         paintCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), "—");
         dspHearingAddChip(out, "As Music decoded");

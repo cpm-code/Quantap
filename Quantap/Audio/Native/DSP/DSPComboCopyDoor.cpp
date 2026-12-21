@@ -137,7 +137,7 @@ void pathParagraph(const QuantapDSPHearingFacts& f, int L, int phase, int half, 
                    int mathLive, const char* splitName, const char* taps, char* dst, size_t cap) {
     if (L <= 1) {
         paintCopy(dst, cap,
-                  "PEQ, crossfeed and the limiter run at the source rate; with both off the DAC gets the source bits unchanged.");
+                  "PEQ, Equal-Loudness, crossfeed, and the limiter run at the source rate; with all off, the DAC receives the source bits unchanged.");
         return;
     }
     const char* dither = f.lastStagePath;
@@ -290,7 +290,7 @@ void paintLive(const QuantapDSPHearingFacts& f, QuantapDSPComboCopyPaint* out) {
         addPara(out, "Solo delta is on: you are hearing the ringing difference between the two paths, not the music.");
     }
     if (f.toneABBypass != 0) {
-        addPara(out, "A/B Curve Off: PEQ stays on, curve not in the path. P for the curve.");
+        addPara(out, "PEQ Bypass — curve stays loaded but is bypassed on System B.");
     } else if (f.toneShaping != 0) {
         char trim[16];
         dspHearingTrimCaption(trim, sizeof(trim), f.trimDb);
@@ -319,8 +319,8 @@ void quantap_dsp_combo_copy_paint(const QuantapDSPHearingFacts* facts, QuantapDS
         paintLive(on, &live);
         paintCopy(out->headlineBuf, sizeof(out->headlineBuf), "Bypass — packed bits, no interpolator, no dither");
         char parked[512];
-        (void)formatInto(parked, "Parked combination: {}", live.headlineBuf);
-        addPara(out, "Music’s native PCM goes to the renderer. These knobs are parked until DSP is on.");
+        (void)formatInto(parked, "Saved combination: {}", live.headlineBuf);
+        addPara(out, "Music’s native PCM goes to the renderer. These settings are inactive until DSP is on.");
         addPara(out, parked);
         for (int i = 0; i < live.paragraphCount && out->paragraphCount < 8; ++i) {
             addPara(out, live.paragraphs[i]);

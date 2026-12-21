@@ -42,8 +42,11 @@ extension StreamSession {
             willRebuild: willRebuild,
             reason: reason
         )
-        pipeModeTask?.cancel()
+        let previous = pipeModeTask
+        previous?.cancel()
         pipeModeTask = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
             await self?.runPipeModePlan(run)
         }
     }

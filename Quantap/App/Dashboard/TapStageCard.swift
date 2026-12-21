@@ -1,17 +1,27 @@
 import SwiftUI
 
 enum SourceHuntSweepBadge {
+    static let likelyAACThreshold = 2
+
     static func resolve(
         rateOrigin: CaptureChrome.RateOrigin?,
         sweeps: Int,
-        active: Bool
+        active: Bool,
+        musicSettingsClean: Bool = false
     ) -> (badge: String, color: Color, help: String)? {
         guard rateOrigin == nil, active, sweeps > 0 else { return nil }
+        if musicSettingsClean, sweeps >= likelyAACThreshold {
+            return (
+                badge: "Likely AAC · \(sweeps)×",
+                color: .orange,
+                help: "Music settings are bit-perfect, yet all sample rates missed the integer grid (\(sweeps) full sweeps). This track is likely playing as lossy AAC (cached, radio, or non-lossless stream) — still retrying."
+            )
+        }
         let plural = sweeps == 1 ? "" : "s"
         return (
             badge: "All rates · \(sweeps)×",
             color: .orange,
-            help: "Tried all sample rates (\(sweeps) full sweep\(plural)) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), and EQ (off)."
+            help: "Tried all sample rates (\(sweeps) full sweep\(plural)) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), EQ (off), and Dolby Atmos (off)."
         )
     }
 }
@@ -27,7 +37,7 @@ extension StageStatusView {
         case 24: PackedPipe.always24Help(dspOn: session.dsp.isUpsamplingEnabled)
         case 32: PackedPipe.always32Help(dspOn: session.dsp.isUpsamplingEnabled)
         default:
-            "Auto. Always follows native 16/24 — idle Stop / rate hop rebuild; same-rate streaming holds depth. 24 / 32 widen sink egress; 16 = Auto/Off for 16-bit (clears widens)."
+            "Auto follows the track's native 16- or 24-bit depth (updating on Stop or sample-rate changes). Choosing 24 or 32 pads the output to that bit depth; 16 returns to native depth."
         }
         let title = "Always"
         return stageMetricRow(title: title, help: help) {
@@ -98,7 +108,8 @@ extension StageStatusView {
         let sweepBadge = SourceHuntSweepBadge.resolve(
             rateOrigin: chrome.rateOrigin,
             sweeps: session.telemetry.tapHuntSweeps,
-            active: session.isStreaming || session.captureModel.tapIOStartArmed
+            active: session.isStreaming || session.captureModel.tapIOStartArmed,
+            musicSettingsClean: session.music.lastMusicPlaybackSnapshot?.looksConfirmedLossless == true
         )
         return StageCard(
             title: session.usesLoopback ? "Loopback" : "Source",

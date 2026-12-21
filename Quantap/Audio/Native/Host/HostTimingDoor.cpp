@@ -99,18 +99,18 @@ void quantap_capture_quality_tail_help(
             paintCopy(
                 buf,
                 std::size_t(cap),
-                handoff24 != 0 ? "Bit-perfect 16-bit. Always-24 widens at renderer egress."
-                               : "Bit-perfect 16-bit. Pack L16.");
+                handoff24 != 0 ? "Bit-perfect 16-bit PCM, padded to 24-bit at output."
+                               : "Bit-perfect 16-bit PCM.");
             return;
         }
         if (floatPCMUnitDyadic != 0) {
             paintCopy(buf, std::size_t(cap), "Float PCM Hi-Res · bit-perfect on sliding grid.");
             return;
         }
-        paintCopy(buf, std::size_t(cap), "Bit-perfect on-grid. Pack raw i24.");
+        paintCopy(buf, std::size_t(cap), "Bit-perfect 24-bit PCM.");
         return;
     }
-    paintCopy(buf, std::size_t(cap), "Proving sliding grid for bit-perfect.");
+    paintCopy(buf, std::size_t(cap), "Verifying bit-perfect audio…");
 }
 
 void quantap_capture_status_line(

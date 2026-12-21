@@ -48,35 +48,39 @@ struct PendingPerform {
     int hasEffect = 0;
 };
 
-quantap::support::UnfairLock gMu;
-int gTapClockLive = 0;
-QuantapDSPTapClockAdoptSampleLiveIn gTapClock{};
-int gPackedLive = 0;
-QuantapPackedPipeRebuildSampleBindIn gPacked{};
-char gPackedReason[quantapPackedPipeRebuildReasonCap]{};
-char gPackedLabel[quantapPackedPipeRebuildShortLabelCap]{};
-int gMixLive = 0;
-QuantapPackedPipeRebuildMixLiveSampleIn gMix{};
-int gDownstreamLive = 0;
-QuantapDownstreamPipeFacts gDownstream{};
-int gHTTPLive = 0;
-QuantapPipelineHTTPFacts gHTTP{};
-int gRestoreLive = 0;
-QuantapRestoreFacts gRestore{};
-PublishedMultiplier gMultiplier{};
-int gEgressLive = 0;
-QuantapEgressSession gEgress{};
-int gPrepareMayLive = 0;
-QuantapHostPipePrepareMayFacts gPrepareMay{};
-int gPrepareAfterLive = 0;
-QuantapHostPipePrepareAfterFacts gPrepareAfter{};
-int gMuteSwitchLive = 0;
-QuantapPipeMuteSwitchSession gMuteSwitch{};
-int gReadyFormatLive = 0;
-QuantapHostPipeReadyFormatFacts gReadyFormat{};
-int gPipeCommitLive = 0;
-QuantapHostPipePipeCommitFacts gPipeCommit{};
-double gPipeCommitStampedHz = 0;
+struct PublishedSampleStore {
+    quantap::support::UnfairLock mu;
+    int tapClockLive = 0;
+    QuantapDSPTapClockAdoptSampleLiveIn tapClock{};
+    int packedLive = 0;
+    QuantapPackedPipeRebuildSampleBindIn packed{};
+    char packedReason[quantapPackedPipeRebuildReasonCap]{};
+    char packedLabel[quantapPackedPipeRebuildShortLabelCap]{};
+    int mixLive = 0;
+    QuantapPackedPipeRebuildMixLiveSampleIn mix{};
+    int downstreamLive = 0;
+    QuantapDownstreamPipeFacts downstream{};
+    int httpLive = 0;
+    QuantapPipelineHTTPFacts http{};
+    int restoreLive = 0;
+    QuantapRestoreFacts restore{};
+    PublishedMultiplier multiplier{};
+    int egressLive = 0;
+    QuantapEgressSession egress{};
+    int prepareMayLive = 0;
+    QuantapHostPipePrepareMayFacts prepareMay{};
+    int prepareAfterLive = 0;
+    QuantapHostPipePrepareAfterFacts prepareAfter{};
+    int muteSwitchLive = 0;
+    QuantapPipeMuteSwitchSession muteSwitch{};
+    int readyFormatLive = 0;
+    QuantapHostPipeReadyFormatFacts readyFormat{};
+    int pipeCommitLive = 0;
+    QuantapHostPipePipeCommitFacts pipeCommit{};
+    double pipeCommitStampedHz = 0;
+};
+
+PublishedSampleStore gSamples;
 thread_local int gFlowDepth = 0;
 thread_local std::vector<PendingPerform> gPending;
 
@@ -159,75 +163,75 @@ int outputPipeMatches(
 } // namespace
 
 void quantap_host_pipe_publish_tap_clock(const QuantapDSPTapClockAdoptSampleLiveIn* in) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (in == nullptr) {
-        gTapClockLive = 0;
-        gTapClock = {};
+        gSamples.tapClockLive = 0;
+        gSamples.tapClock = {};
         return;
     }
-    gTapClock = *in;
-    gTapClockLive = 1;
+    gSamples.tapClock = *in;
+    gSamples.tapClockLive = 1;
 }
 
 void quantap_host_pipe_publish_packed_rebuild(const QuantapPackedPipeRebuildSampleBindIn* in) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (in == nullptr) {
-        gPackedLive = 0;
-        gPacked = {};
-        gPackedReason[0] = '\0';
-        gPackedLabel[0] = '\0';
+        gSamples.packedLive = 0;
+        gSamples.packed = {};
+        gSamples.packedReason[0] = '\0';
+        gSamples.packedLabel[0] = '\0';
         return;
     }
-    gPacked = *in;
-    copyCapped(gPackedReason, quantapPackedPipeRebuildReasonCap, in->reason);
-    copyCapped(gPackedLabel, quantapPackedPipeRebuildShortLabelCap, in->targetShortLabel);
-    gPacked.reason = gPackedReason;
-    gPacked.targetShortLabel = gPackedLabel;
-    gPackedLive = 1;
+    gSamples.packed = *in;
+    copyCapped(gSamples.packedReason, quantapPackedPipeRebuildReasonCap, in->reason);
+    copyCapped(gSamples.packedLabel, quantapPackedPipeRebuildShortLabelCap, in->targetShortLabel);
+    gSamples.packed.reason = gSamples.packedReason;
+    gSamples.packed.targetShortLabel = gSamples.packedLabel;
+    gSamples.packedLive = 1;
 }
 
 void quantap_host_pipe_publish_packed_mix_live(const QuantapPackedPipeRebuildMixLiveSampleIn* in) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (in == nullptr) {
-        gMixLive = 0;
-        gMix = {};
+        gSamples.mixLive = 0;
+        gSamples.mix = {};
         return;
     }
-    gMix = *in;
-    gMixLive = 1;
+    gSamples.mix = *in;
+    gSamples.mixLive = 1;
 }
 
 void quantap_host_pipe_publish_downstream(const QuantapDownstreamPipeFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gDownstreamLive = 0;
-        gDownstream = {};
+        gSamples.downstreamLive = 0;
+        gSamples.downstream = {};
         return;
     }
-    gDownstream = *facts;
-    gDownstreamLive = 1;
+    gSamples.downstream = *facts;
+    gSamples.downstreamLive = 1;
 }
 
 void quantap_host_pipe_publish_pipeline_http(const QuantapPipelineHTTPFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gHTTPLive = 0;
-        gHTTP = {};
+        gSamples.httpLive = 0;
+        gSamples.http = {};
         return;
     }
-    gHTTP = *facts;
-    gHTTPLive = 1;
+    gSamples.http = *facts;
+    gSamples.httpLive = 1;
 }
 
 void quantap_host_pipe_publish_restore(const QuantapRestoreFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gRestoreLive = 0;
-        gRestore = {};
+        gSamples.restoreLive = 0;
+        gSamples.restore = {};
         return;
     }
-    gRestore = *facts;
-    gRestoreLive = 1;
+    gSamples.restore = *facts;
+    gSamples.restoreLive = 1;
 }
 
 void quantap_host_pipe_publish_multiplier(
@@ -237,28 +241,28 @@ void quantap_host_pipe_publish_multiplier(
     int32_t musicChannels,
     const QuantapDSPMultiplierSampleEnableIn* enableIn,
     const QuantapDSPMultiplierApplySampleIn* applyIn) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    gMultiplier = {};
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
+    gSamples.multiplier = {};
     if (enableIn == nullptr || applyIn == nullptr) {
         return;
     }
-    gMultiplier.live = 1;
-    gMultiplier.reconfigure = reconfigure;
-    gMultiplier.musicHz = musicHz;
-    gMultiplier.musicBits = musicBits;
-    gMultiplier.musicChannels = musicChannels;
-    gMultiplier.enable = *enableIn;
-    gMultiplier.apply = *applyIn;
-    gMultiplier.apply.rateCount = copyDoubles(gMultiplier.rates, applyIn->rates, applyIn->rateCount);
-    gMultiplier.apply.rates = gMultiplier.rates;
-    gMultiplier.apply.modeCount = copyDoubles(gMultiplier.modeRates, applyIn->modeRates, applyIn->modeCount);
-    gMultiplier.apply.modeRates = gMultiplier.modeRates;
-    copyInts(gMultiplier.modeDepths, applyIn->modeDepths, applyIn->modeCount);
-    gMultiplier.apply.modeDepths = gMultiplier.modeDepths;
-    gMultiplier.apply.depthCount = copyInts(gMultiplier.bitDepths, applyIn->bitDepths, applyIn->depthCount);
-    gMultiplier.apply.bitDepths = gMultiplier.bitDepths;
-    gMultiplier.apply.allowedCount = copyInts(gMultiplier.allowed, applyIn->allowed, applyIn->allowedCount);
-    gMultiplier.apply.allowed = gMultiplier.allowed;
+    gSamples.multiplier.live = 1;
+    gSamples.multiplier.reconfigure = reconfigure;
+    gSamples.multiplier.musicHz = musicHz;
+    gSamples.multiplier.musicBits = musicBits;
+    gSamples.multiplier.musicChannels = musicChannels;
+    gSamples.multiplier.enable = *enableIn;
+    gSamples.multiplier.apply = *applyIn;
+    gSamples.multiplier.apply.rateCount = copyDoubles(gSamples.multiplier.rates, applyIn->rates, applyIn->rateCount);
+    gSamples.multiplier.apply.rates = gSamples.multiplier.rates;
+    gSamples.multiplier.apply.modeCount = copyDoubles(gSamples.multiplier.modeRates, applyIn->modeRates, applyIn->modeCount);
+    gSamples.multiplier.apply.modeRates = gSamples.multiplier.modeRates;
+    copyInts(gSamples.multiplier.modeDepths, applyIn->modeDepths, applyIn->modeCount);
+    gSamples.multiplier.apply.modeDepths = gSamples.multiplier.modeDepths;
+    gSamples.multiplier.apply.depthCount = copyInts(gSamples.multiplier.bitDepths, applyIn->bitDepths, applyIn->depthCount);
+    gSamples.multiplier.apply.bitDepths = gSamples.multiplier.bitDepths;
+    gSamples.multiplier.apply.allowedCount = copyInts(gSamples.multiplier.allowed, applyIn->allowed, applyIn->allowedCount);
+    gSamples.multiplier.apply.allowed = gSamples.multiplier.allowed;
 }
 
 int quantap_host_pipe_copy_multiplier_music(
@@ -266,90 +270,90 @@ int quantap_host_pipe_copy_multiplier_music(
     int32_t* bits,
     int32_t* channels,
     int32_t* reconfigure) {
-    quantap::support::UnfairLockGuard lock(gMu);
-    if (gMultiplier.live == 0) {
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
+    if (gSamples.multiplier.live == 0) {
         return 0;
     }
     if (hz != nullptr) {
-        *hz = gMultiplier.musicHz;
+        *hz = gSamples.multiplier.musicHz;
     }
     if (bits != nullptr) {
-        *bits = gMultiplier.musicBits;
+        *bits = gSamples.multiplier.musicBits;
     }
     if (channels != nullptr) {
-        *channels = gMultiplier.musicChannels;
+        *channels = gSamples.multiplier.musicChannels;
     }
     if (reconfigure != nullptr) {
-        *reconfigure = gMultiplier.reconfigure;
+        *reconfigure = gSamples.multiplier.reconfigure;
     }
     return 1;
 }
 
 void quantap_host_pipe_publish_egress(const QuantapEgressSession* session) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (session == nullptr) {
-        gEgressLive = 0;
-        gEgress = {};
+        gSamples.egressLive = 0;
+        gSamples.egress = {};
         return;
     }
-    gEgress = *session;
-    gEgressLive = 1;
+    gSamples.egress = *session;
+    gSamples.egressLive = 1;
 }
 
 void quantap_host_pipe_publish_prepare_may(const QuantapHostPipePrepareMayFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gPrepareMayLive = 0;
-        gPrepareMay = {};
+        gSamples.prepareMayLive = 0;
+        gSamples.prepareMay = {};
         return;
     }
-    gPrepareMay = *facts;
-    gPrepareMayLive = 1;
+    gSamples.prepareMay = *facts;
+    gSamples.prepareMayLive = 1;
 }
 
 void quantap_host_pipe_publish_prepare_after(const QuantapHostPipePrepareAfterFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gPrepareAfterLive = 0;
-        gPrepareAfter = {};
+        gSamples.prepareAfterLive = 0;
+        gSamples.prepareAfter = {};
         return;
     }
-    gPrepareAfter = *facts;
-    gPrepareAfterLive = 1;
+    gSamples.prepareAfter = *facts;
+    gSamples.prepareAfterLive = 1;
 }
 
 void quantap_host_pipe_publish_mute_switch(const QuantapPipeMuteSwitchSession* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gMuteSwitchLive = 0;
-        gMuteSwitch = {};
+        gSamples.muteSwitchLive = 0;
+        gSamples.muteSwitch = {};
         return;
     }
-    gMuteSwitch = *facts;
-    gMuteSwitchLive = 1;
+    gSamples.muteSwitch = *facts;
+    gSamples.muteSwitchLive = 1;
 }
 
 void quantap_host_pipe_publish_ready_format(const QuantapHostPipeReadyFormatFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gReadyFormatLive = 0;
-        gReadyFormat = {};
+        gSamples.readyFormatLive = 0;
+        gSamples.readyFormat = {};
         return;
     }
-    gReadyFormat = *facts;
-    gReadyFormatLive = 1;
+    gSamples.readyFormat = *facts;
+    gSamples.readyFormatLive = 1;
 }
 
 void quantap_host_pipe_publish_pipe_commit(const QuantapHostPipePipeCommitFacts* facts) {
-    quantap::support::UnfairLockGuard lock(gMu);
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
     if (facts == nullptr) {
-        gPipeCommitLive = 0;
-        gPipeCommit = {};
-        gPipeCommitStampedHz = 0;
+        gSamples.pipeCommitLive = 0;
+        gSamples.pipeCommit = {};
+        gSamples.pipeCommitStampedHz = 0;
         return;
     }
-    gPipeCommit = *facts;
-    gPipeCommitLive = 1;
+    gSamples.pipeCommit = *facts;
+    gSamples.pipeCommitLive = 1;
 }
 
 int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts) {
@@ -360,11 +364,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSampleDSPTapClockAdopt: {
         QuantapDSPTapClockAdoptSampleLiveIn in{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gTapClockLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.tapClockLive == 0) {
                 return 0;
             }
-            in = gTapClock;
+            in = gSamples.tapClock;
         }
         auto* session = static_cast<QuantapDSPTapClockAdoptSession*>(facts);
         in.op = session->op;
@@ -378,13 +382,13 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         char reason[quantapPackedPipeRebuildReasonCap]{};
         char label[quantapPackedPipeRebuildShortLabelCap]{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gPackedLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.packedLive == 0) {
                 return 0;
             }
-            bindIn = gPacked;
-            copyCapped(reason, quantapPackedPipeRebuildReasonCap, gPackedReason);
-            copyCapped(label, quantapPackedPipeRebuildShortLabelCap, gPackedLabel);
+            bindIn = gSamples.packed;
+            copyCapped(reason, quantapPackedPipeRebuildReasonCap, gSamples.packedReason);
+            copyCapped(label, quantapPackedPipeRebuildShortLabelCap, gSamples.packedLabel);
         }
         bindIn.reason = reason;
         bindIn.targetShortLabel = label;
@@ -396,11 +400,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSamplePackedRebuildMixLive: {
         QuantapPackedPipeRebuildMixLiveSampleIn in{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gMixLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.mixLive == 0) {
                 return 0;
             }
-            in = gMix;
+            in = gSamples.mix;
         }
         auto* session = static_cast<QuantapPackedPipeRebuildSession*>(facts);
         in.afterOffProgram = session->afterOffProgram;
@@ -408,37 +412,37 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         return 1;
     }
     case quantapHostSampleDownstreamPipe: {
-        quantap::support::UnfairLockGuard lock(gMu);
-        if (gDownstreamLive == 0) {
+        quantap::support::UnfairLockGuard lock(gSamples.mu);
+        if (gSamples.downstreamLive == 0) {
             return 0;
         }
-        *static_cast<QuantapDownstreamPipeFacts*>(facts) = gDownstream;
+        *static_cast<QuantapDownstreamPipeFacts*>(facts) = gSamples.downstream;
         return 1;
     }
     case quantapHostSamplePipelineHTTP: {
-        quantap::support::UnfairLockGuard lock(gMu);
-        if (gHTTPLive == 0) {
+        quantap::support::UnfairLockGuard lock(gSamples.mu);
+        if (gSamples.httpLive == 0) {
             return 0;
         }
-        *static_cast<QuantapPipelineHTTPFacts*>(facts) = gHTTP;
+        *static_cast<QuantapPipelineHTTPFacts*>(facts) = gSamples.http;
         return 1;
     }
     case quantapHostSampleRestore: {
-        quantap::support::UnfairLockGuard lock(gMu);
-        if (gRestoreLive == 0) {
+        quantap::support::UnfairLockGuard lock(gSamples.mu);
+        if (gSamples.restoreLive == 0) {
             return 0;
         }
-        *static_cast<QuantapRestoreFacts*>(facts) = gRestore;
+        *static_cast<QuantapRestoreFacts*>(facts) = gSamples.restore;
         return 1;
     }
     case quantapHostSampleDSPMultiplier: {
         PublishedMultiplier published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gMultiplier.live == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.multiplier.live == 0) {
                 return 0;
             }
-            published = gMultiplier;
+            published = gSamples.multiplier;
         }
         auto* session = static_cast<QuantapDSPMultiplierSession*>(facts);
         double hz = published.musicHz;
@@ -446,13 +450,13 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         int channels = published.musicChannels;
         int reconfigure = published.reconfigure;
         if (quantap_dsp_multiplier_take(&hz, &bits, &channels, &reconfigure) != 0) {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gMultiplier.live != 0) {
-                gMultiplier.musicHz = hz;
-                gMultiplier.musicBits = bits;
-                gMultiplier.musicChannels = channels;
-                gMultiplier.reconfigure = reconfigure;
-                gMultiplier.apply.musicHz = hz;
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.multiplier.live != 0) {
+                gSamples.multiplier.musicHz = hz;
+                gSamples.multiplier.musicBits = bits;
+                gSamples.multiplier.musicChannels = channels;
+                gSamples.multiplier.reconfigure = reconfigure;
+                gSamples.multiplier.apply.musicHz = hz;
             }
         }
         quantap_dsp_multiplier_sample_preamble(reconfigure, session);
@@ -477,11 +481,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSampleEgress: {
         QuantapEgressSession published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gEgressLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.egressLive == 0) {
                 return 0;
             }
-            published = gEgress;
+            published = gSamples.egress;
         }
         auto* session = static_cast<QuantapEgressSession*>(facts);
         if (session->phase == 0 && session->wantHz == 0) {
@@ -492,11 +496,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSamplePrepareMay: {
         QuantapHostPipePrepareMayFacts published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gPrepareMayLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.prepareMayLive == 0) {
                 return 0;
             }
-            published = gPrepareMay;
+            published = gSamples.prepareMay;
         }
         auto* session = static_cast<QuantapDSPPrepareCommitSession*>(facts);
         QuantapDSPPrepareCommitSampleMayIn in{};
@@ -512,11 +516,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSamplePrepareAfter: {
         QuantapHostPipePrepareAfterFacts published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gPrepareAfterLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.prepareAfterLive == 0) {
                 return 0;
             }
-            published = gPrepareAfter;
+            published = gSamples.prepareAfter;
         }
         auto* session = static_cast<QuantapDSPPrepareCommitSession*>(facts);
         session->sessionOn = published.sessionOn;
@@ -540,11 +544,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSampleMuteSwitch: {
         QuantapPipeMuteSwitchSession published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gMuteSwitchLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.muteSwitchLive == 0) {
                 return 0;
             }
-            published = gMuteSwitch;
+            published = gSamples.muteSwitch;
         }
         auto* session = static_cast<QuantapPipeMuteSwitchSession*>(facts);
         session->dacEngaged = published.dacEngaged;
@@ -560,11 +564,11 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
     case quantapHostSamplePipeReadyHandoff: {
         QuantapHostPipeReadyFormatFacts published{};
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gReadyFormatLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.readyFormatLive == 0) {
                 return 0;
             }
-            published = gReadyFormat;
+            published = gSamples.readyFormat;
         }
         auto* session = static_cast<QuantapPipeReadyHandoffSession*>(facts);
         const int32_t firstFill = (session->phase == 0 && session->op == 0) ? 1 : 0;
@@ -582,12 +586,12 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         QuantapHostPipePipeCommitFacts published{};
         double stampedHz = 0;
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            if (gPipeCommitLive == 0) {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.pipeCommitLive == 0) {
                 return 0;
             }
-            published = gPipeCommit;
-            stampedHz = gPipeCommitStampedHz;
+            published = gSamples.pipeCommit;
+            stampedHz = gSamples.pipeCommitStampedHz;
         }
         auto* session = static_cast<QuantapPipeCommitSession*>(facts);
         if (session->phase == 0 && session->op == 0) {
@@ -621,8 +625,8 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
             stampedHz = published.egressPlayHz;
         }
         {
-            quantap::support::UnfairLockGuard lock(gMu);
-            gPipeCommitStampedHz = stampedHz;
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            gSamples.pipeCommitStampedHz = stampedHz;
         }
         QuantapPipeCommitSwiftSampleIn in{};
         in.isStreaming = published.isStreaming;

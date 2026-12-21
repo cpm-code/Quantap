@@ -252,8 +252,8 @@ struct DSPParametricEQTests {
         snap.toneABBypass = true
         let ab = dspPaintStory(snap)
         #expect(ab.chips.contains("A/B Curve Off"))
-        #expect(ab.extra.contains("A/B Curve Off"))
-        #expect(ab.extra.contains("Press P"))
+        #expect(ab.extra.contains("PEQ Bypass"))
+        #expect(ab.extra.contains("bypassed on System B"))
         #expect(!(ab.chips.contains("PEQ")))
     }
 

@@ -23,7 +23,7 @@ void testAliasRuleContainsHopTitle() {
     char buf[256];
     quantap_capture_grid_vote_hop_alias_rule(buf, int32_t(sizeof(buf)));
     QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Source Out") != nullptr);
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "LSByte grid vote") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "verified 16- or 24-bit") != nullptr);
 }
 
 } // namespace
@@ -45,21 +45,21 @@ void testQualityTailSilentPausedAndOff() {
     quantap_capture_quality_tail_help(0, 0, 0, 0, 0, 0, 0, 0, buf, int32_t(sizeof(buf)));
     QUANTAP_NATIVE_EXPECT(std::strlen(buf) > 0);
     quantap_capture_quality_tail_help(0, 1, 1, 0, 0, 0, 0, 0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Off-grid") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "not aligned to a clean 16- or 24-bit") != nullptr);
 }
 
 void testQualityTailSlidingAndProving() {
     char buf[192];
     quantap_capture_quality_tail_help(0, 1, 0, 1, 1, 1, 0, 0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "Bit-perfect 16-bit. Pack L16.") == 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "Bit-perfect 16-bit PCM.") == 0);
     quantap_capture_quality_tail_help(0, 1, 0, 1, 1, 1, 1, 0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Always-24") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "padded to 24-bit") != nullptr);
     quantap_capture_quality_tail_help(0, 1, 0, 1, 1, 0, 0, 1, buf, int32_t(sizeof(buf)));
     QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Float PCM") != nullptr);
     quantap_capture_quality_tail_help(0, 1, 0, 1, 1, 0, 0, 0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Pack raw i24") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Bit-perfect 24-bit PCM.") != nullptr);
     quantap_capture_quality_tail_help(0, 1, 0, 0, 0, 0, 0, 0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Proving sliding grid") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Verifying bit-perfect audio") != nullptr);
 }
 
 void testStatusLines() {
@@ -193,7 +193,7 @@ void testMatchRowAndCaption() {
     QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "—") == 0);
 
     quantap_tap_buffer_caption(1, 1.5, 2.0, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "1.50s parked") == 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "1.50s buffered") == 0);
     quantap_tap_buffer_caption(0, 0.25, 1.0, buf, int32_t(sizeof(buf)));
     QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "0.25s queued · 1.00s live") == 0);
 }

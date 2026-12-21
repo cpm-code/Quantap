@@ -39,8 +39,8 @@ enum SetupLiveOverview {
             ("Output", facts.outputModeLabel),
             ("Destination", facts.destinationLabel),
             ("Loopback", facts.loopbackLabel),
-            ("Hunt order", facts.huntOrderLabel),
-            ("Ingest", facts.streaming ? "On" : "Off"),
+            ("Search order", facts.huntOrderLabel),
+            ("Streaming", facts.streaming ? "On" : "Off"),
         ]
     }
 }
@@ -61,7 +61,7 @@ struct SetupLiveFacts: Equatable, Sendable {
 enum SetupSettingsOverview {
     static let neverClearTitle = "Never cleared here"
     static let neverClearCaption =
-        "Source-capture UUID / aggregate UID, UPnP UUIDs, Allow-once OS grants, diagnostic case files."
+        "Capture device IDs, network renderer IDs, macOS permissions, and saved diagnostic logs."
 }
 
 enum SetupAudioEngineChrome {
@@ -80,25 +80,25 @@ enum SetupAudioEngineChrome {
 enum SetupClearChrome {
     static let useHistoryTitle = "Use track sample-rate history"
     static let useHistoryHelp =
-        "When on, grid hunt parks from remembered hunt-order rates and locks write back to track-rate.sqlite. When off, parks cold at 44.1 like an empty DB; forget and clear still work. Default off."
+        "Remember each track's confirmed sample rate so future plays lock faster. When off, sample-rate detection always starts at 44.1 kHz. Off by default."
     static let useHistoryLiveLabel = "Track-rate history"
     static let useHistoryDefault = TrackRateRace.historyEnabledDefault
     static let useAlbumBadgeTitle = "Hint hunt from album-page badges"
     static let useAlbumBadgeHelp =
         "When on, a public album-page Lossless or Hi-Res Lossless badge starts the grid hunt from those rates. The badge is a hint only. If those rates do not lock, or the lookup fails, the full hunt still runs. Default on."
     static let useAlbumBadgeDefault = AlbumBadgeLookup.enabledDefault
-    static let huntOrderTitle = "Grid hunt order"
+    static let huntOrderTitle = "Sample-rate search order"
     static let huntOrderHelp =
-        "Order mix-hunt parks (no seed) and steps after a reject. Production default: 44.1 → 48 → 88.2 → 96 → 176.4 → 192. Custom reorder — no mix HAL write."
-    static let huntOrderCustomTitle = "Custom hunt order"
+        "Order in which Quantap tries sample rates when a track's rate is unknown. Default: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz."
+    static let huntOrderCustomTitle = "Custom search order"
     static let huntOrderCustomHelp =
-        "Reorder the six grid hunt rates with the arrows. Applies on the next park or hunt step."
-    static let huntOrderResetTitle = "Reset hunt order to production"
+        "Reorder the six sample rates with the arrows. Applies on the next track or rate change."
+    static let huntOrderResetTitle = "Reset to default order"
     static let huntOrderResetHelp =
-        "Restore the ship default ladder: 44.1 → 48 → 88.2 → 96 → 176.4 → 192."
-    static let srcClearOutTitle = "IOProc allowances"
+        "Restore the default order: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz."
+    static let srcClearOutTitle = "Rate-lock timing"
     static let srcClearOutHelp =
-        "Four dials per rate family (44.1/48, 88.2/96, 176.4/192), counted in 2048-frame IOProcs. Wait before the next rate after silence, clean IOProcs to lock, the scrub allowance, and the no-gap track-change wait when energy never drops. 16-bit and 24-bit lock on that same clean count. Wait/Clean/Scrub floors (= defaults) 2/2/2, 4/2/4, and 8/4/8; no-gap wait floors 4/8/16 — cannot go below. Play lead covers the scrub dial plus the fade-out. The milliseconds differ at the two rates in a family. No rebuild."
+        "Timing thresholds per sample-rate family (in 2048-frame audio blocks): silence wait before trying the next rate, clean blocks required to lock, tolerance for brief glitches, and track-change wait when audio never goes silent. Changes apply immediately."
 
     static func title(for action: SetupClearAction) -> String {
         switch action {
@@ -115,11 +115,11 @@ enum SetupClearChrome {
     static func help(for action: SetupClearAction) -> String {
         switch action {
         case .resetListeningDefaults:
-            "Clears listening prefs (DSP, Wire/Handoff, volume globals, chrome). Does not Destroy Source capture or revoke System Audio."
+            "Resets DSP, bit-depth, volume, and interface settings to defaults. Keeps audio permissions and capture setup intact."
         case .forgetThisDAC:
-            "Drops endpoint and volume-mode memory for the selected Local DAC UID."
+            "Forgets saved format and volume settings for the selected Local DAC."
         case .forgetAllDACs:
-            "Clears every Local DAC endpoint and volume-mode row."
+            "Forgets saved format and volume settings for all Local DACs."
         case .clearTrackSampleRateHistory:
             SettingsManager.help(for: .clearTrackSampleRateHistory)
         case .clearCurrentTrackSampleRate:
@@ -292,21 +292,21 @@ enum FirstRunChecklist {
     static func help(for step: FirstRunStep, state: FirstRunStepState, facts: FirstRunFacts) -> String {
         switch (step, state) {
         case (.loopbackDriver, _):
-            "Music needs a 2-channel loopback mix dump (for example BlackHole 2ch). Speakers as System Default snap to 48 kHz."
+            "Apple Music needs a 2-channel virtual loopback device (such as BlackHole 2ch) as System Default; built-in speakers lock to 48 kHz."
         case (.systemDefaultLoopback, _):
             "System Settings → Sound → Output must be the loopback. Quantap restores the previous Default on quit."
         case (.microphone, .blocked):
             facts.usesLocalDAC
-                ? "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC AUHAL."
+                ? "System Settings → Privacy & Security → Microphone → Quantap. Denying this blocks direct Local DAC output."
                 : "System Settings → Privacy & Security → Microphone → Quantap."
         case (.microphone, .waiting):
             facts.usesLocalDAC
-                ? "macOS prompts on first Local DAC pin. Allow once while idle — skip and rate changes must not mint again."
-                : "macOS may prompt for Microphone. Allow once while idle — skip and rate changes must not mint again."
+                ? "macOS asks for Microphone access the first time you select a Local DAC. Click Allow once."
+                : "macOS may ask for Microphone access. Click Allow once."
         case (.microphone, _):
             facts.usesLocalDAC
-                ? "Local DAC AUHAL needs Microphone. Allow once; do not remint on Start/Stop or volume."
-                : "Allow Microphone once; do not remint on Start/Stop or volume."
+                ? "Direct Local DAC output requires Microphone permission. Allow it once when prompted."
+                : "Allow Microphone permission once when prompted."
         case (.musicOpen, _):
             "Open Apple Music so Quantap can detect active playback and track sample rate."
         case (.systemAudioAllow, .waiting):
@@ -343,13 +343,13 @@ enum FirstRunChecklist {
     static func outputArmedHelp(_ facts: FirstRunFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
-                ? "Pick a remote renderer and arm the Local DAC monitor so Start can open ingest."
-                : "Pick a remote renderer so Start can open ingest."
+                ? "Pick a remote renderer and arm the Local DAC monitor so Start can begin streaming."
+                : "Pick a remote renderer so Start can begin streaming."
         }
         if facts.usesLocalRenderer {
-            return "Arm the Local renderer so Start can open ingest."
+            return "Arm the Local renderer so Start can begin streaming."
         }
-        return "Pick a Local DAC so Start can open ingest."
+        return "Pick a Local DAC so Start can begin streaming."
     }
 }
 

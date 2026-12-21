@@ -325,7 +325,41 @@ enum FirstRunChrome {
     }
 }
 
+struct VolumeArrowNudge: Equatable, Sendable {
+    var steps: Int
+    var coarse: Bool
+}
+
 extension VolumeArrowKeyGate {
+    static func nudge(
+        keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        typing: Bool,
+        showsDAC: Bool,
+        window: VolumeArrowKeyWindow,
+        menuTracking: Bool,
+        stepperFocused: Bool = false,
+        showsRemote: Bool = false,
+        remoteLoaded: Bool = true,
+        diagnosticHold: Bool = false
+    ) -> VolumeArrowNudge? {
+        let extras = flags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.function, .numericPad])
+        let coarse = extras == .shift
+        guard !menuTracking, !stepperFocused, extras.isEmpty || coarse, !typing, binds(
+            showsDAC: showsDAC,
+            showsRemote: showsRemote,
+            remoteLoaded: remoteLoaded,
+            diagnosticHold: diagnosticHold,
+            window: window
+        ) else { return nil }
+        switch keyCode {
+        case downKeyCode: return VolumeArrowNudge(steps: -1, coarse: coarse)
+        case upKeyCode: return VolumeArrowNudge(steps: 1, coarse: coarse)
+        default: return nil
+        }
+    }
+
     static func step(
         keyCode: UInt16,
         flags: NSEvent.ModifierFlags,
@@ -338,20 +372,19 @@ extension VolumeArrowKeyGate {
         remoteLoaded: Bool = true,
         diagnosticHold: Bool = false
     ) -> Int? {
-        let extras = flags.intersection(.deviceIndependentFlagsMask)
-            .subtracting([.function, .numericPad])
-        guard !menuTracking, !stepperFocused, extras.isEmpty, !typing, binds(
+        guard let result = nudge(
+            keyCode: keyCode,
+            flags: flags,
+            typing: typing,
             showsDAC: showsDAC,
+            window: window,
+            menuTracking: menuTracking,
+            stepperFocused: stepperFocused,
             showsRemote: showsRemote,
             remoteLoaded: remoteLoaded,
-            diagnosticHold: diagnosticHold,
-            window: window
-        ) else { return nil }
-        switch keyCode {
-        case downKeyCode: return -1
-        case upKeyCode: return 1
-        default: return nil
-        }
+            diagnosticHold: diagnosticHold
+        ), !result.coarse else { return nil }
+        return result.steps
     }
 }
 
@@ -360,7 +393,7 @@ extension VolumeArrowKeyFocus {
         handleArrow = { [weak self, weak session] keyCode, flags in
             guard let self, let session else { return false }
             let window = window
-            guard let step = VolumeArrowKeyGate.step(
+            guard let nudge = VolumeArrowKeyGate.nudge(
                 keyCode: keyCode,
                 flags: flags,
                 typing: TextEntryFocus.shared.isTyping,
@@ -372,7 +405,7 @@ extension VolumeArrowKeyFocus {
                 remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                 diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ) else { return false }
-            session.volume.nudgeOutputVolume(step)
+            session.volume.nudgeOutputVolume(nudge.steps, coarse: nudge.coarse)
             return true
         }
     }

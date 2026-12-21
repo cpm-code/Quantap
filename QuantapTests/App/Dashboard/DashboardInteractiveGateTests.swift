@@ -287,6 +287,6 @@ struct DashboardInteractiveGateTests {
 
     @Test func bitExactLockHelpIsStable() {
         #expect(BitExactChrome.lockHelp == "Locked while bit tests run.")
-        #expect(LoopbackPickerChrome.lockedHelp == "Mix dump is locked after Allow.")
+        #expect(LoopbackPickerChrome.lockedHelp == "The loopback device is locked once System Audio Recording permission is active.")
     }
 }

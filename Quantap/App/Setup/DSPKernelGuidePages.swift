@@ -62,8 +62,8 @@ enum DSPKernelGuidePages {
         ),
         .minimum: DSPKernelGuidePage(
             title: "Min-phase",
-            familyLabel: "Same |H| as the brick-wall sinc · default",
-            what: "Same Hann sinc |H(f)|, converted with a real cepstrum so the peak sits at the start. Default Kernel.",
+            familyLabel: "Same |H| as the brick-wall sinc",
+            what: "Same Hann sinc |H(f)|, converted with a real cepstrum so the peak sits at the start.",
             delay: "Tracks Music. Peak near t=0 — not N/2.",
             delayVsMusic: "Playback stays with the Music timeline (plus normal pipeline buffering).",
             preRing: "Almost none. Energy before the peak is tiny compared with linear-phase.",
@@ -216,7 +216,7 @@ enum DSPKernelGuidePages {
             postRing: "Same.",
             frequency: "Cutoff is always relative to original Nyquist (1/L of the high-rate Nyquist).",
             when: "Auto unless you want a specific integer multiple the renderer accepts.",
-            down: "No 44.1→48, no HDMI-forced 48 k. This interpolator only does integer L. A non-Music Source on another clock uses PCMRateConverter.",
+            down: "No 44.1→48, no HDMI-forced 48 k. This interpolator only does integer L. A non-Music Source on another clock uses a standard sample-rate converter.",
             irCaption: ""
         ),
         .controlDither: DSPKernelGuidePage(
@@ -235,7 +235,7 @@ enum DSPKernelGuidePages {
         .controlPrototype: DSPKernelGuidePage(
             title: "Prototype",
             familyLabel: "Sinc |H| design · default Hann",
-            what: "Hann is the historical interpolating sinc window (goldens lock it). Kaiser/Slepian (β=10) keeps the same cutoff with a deeper stopband. Remez/WLS is Parks–McClellan for N≤1023 and a weighted least-squares IFFT for longer kernels. Applies to the sinc family (not apodizing, main-lobe, or Gaussian).",
+            what: "Hann is the historical interpolating sinc window. Kaiser/Slepian (β=10) keeps the same cutoff with a deeper stopband. Remez/WLS is Parks–McClellan for N≤1023 and a weighted least-squares IFFT for longer kernels. Applies to the sinc family (not apodizing, main-lobe, or Gaussian).",
             delay: "Unchanged. Prototype is the window / equiripple design, not group delay.",
             delayVsMusic: "Same as the selected Kernel.",
             preRing: "Kaiser/Remez change sidelobe shape; delay placement still follows Kernel.",

@@ -51,13 +51,13 @@ enum BitExactPlayGate {
         case .notLocalDACMode:
             "Play needs the Local DAC output so 0 dBFS reaches the chip."
         case .localDACNotLive:
-            "Start ingest first so the DAC is hogged."
+            "Start playback first so Quantap has exclusive DAC access."
         case .softwareVolume:
-            "Pick USB volume so PCM stays 1 (bit-perfect)."
+            "Switch to USB hardware volume so audio stays at full scale (bit-perfect)."
         case .integerDeclined:
-            "Integer AUHAL was declined — Play would be float32, not bit-perfect."
+            "Your DAC declined integer mode — output would be 32-bit float, not bit-perfect."
         case .notIntegerClient:
-            "Wait for integer AUHAL — float32 is not a bit-perfect listen."
+            "Waiting for integer mode — 32-bit float is not a bit-perfect listen."
         }
     }
 }

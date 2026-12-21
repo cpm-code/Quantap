@@ -187,8 +187,8 @@ void handleAVTransport(
     }
     case quantapSOAPActionStop: {
         quantap_dmr_renderer_halt(renderer);
-        sendSOAP(conn, kAVT, action, "");
         quantap_dmr::emit(r, quantapDMREventStop, QuantapDMREvent{});
+        sendSOAP(conn, kAVT, action, "");
         return;
     }
     case quantapSOAPActionGetTransportInfo: {

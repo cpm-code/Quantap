@@ -4,12 +4,13 @@ import SwiftUI
 
 struct OutputModePicker: View {
     var session: StreamSession
-    @AppStorage(AppSettingsStore.Key.showTestOutput) private var showTestOutput = false
+    @Environment(\.appSettings) private var envSettings
 
     private static let buttonWidth: CGFloat = 158
 
     private var visibleModes: [OutputMode] {
-        if showTestOutput || session.lan.outputMode == .localRenderer {
+        let showTest = (envSettings ?? .shared).showTestOutput
+        if showTest || session.lan.outputMode == .localRenderer {
             return [.localDAC, .remoteRenderer, .localRenderer]
         }
         return [.localDAC, .remoteRenderer]

@@ -48,14 +48,14 @@ extension DashboardStabilityTests {
         )), "Live chain parked — Setup section stays off when complete")
 
         #expect(SetupClearChrome.useHistoryTitle == "Use track sample-rate history"); #expect(!(SetupClearChrome.useHistoryDefault))
-        #expect(SetupClearChrome.useHistoryHelp.contains("empty DB")); #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
+        #expect(SetupClearChrome.useHistoryHelp.contains("always starts at 44.1")); #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
         #expect(SetupClearChrome.useAlbumBadgeTitle == "Hint hunt from album-page badges"); #expect(SetupClearChrome.useAlbumBadgeDefault)
         #expect(SetupClearChrome.useAlbumBadgeHelp.contains("Default on")); #expect(!(SetupClearChrome.useAlbumBadgeHelp.contains("TAP")))
-        #expect(SetupSettingsOverview.neverClearCaption.contains("Source-capture UUID"))
+        #expect(SetupSettingsOverview.neverClearCaption.contains("Capture device IDs"))
         #expect(!(SetupClearChrome.huntOrderHelp.contains("TAP")))
-        #expect(!(SetupClearChrome.srcClearOutTitle.isEmpty)); #expect(SetupClearChrome.srcClearOutTitle == "IOProc allowances")
-        #expect(SetupClearChrome.srcClearOutHelp.contains("44.1")); #expect(SetupClearChrome.srcClearOutHelp.contains("192"))
-        #expect(SetupClearChrome.srcClearOutHelp.contains("2/2/2")); #expect(!(SetupClearChrome.srcClearOutHelp.contains("TAP")))
+        #expect(!(SetupClearChrome.srcClearOutTitle.isEmpty)); #expect(SetupClearChrome.srcClearOutTitle == "Rate-lock timing")
+        #expect(SetupClearChrome.srcClearOutHelp.contains("2048-frame")); #expect(SetupClearChrome.srcClearOutHelp.contains("silence wait"))
+        #expect(SetupClearChrome.srcClearOutHelp.contains("clean blocks")); #expect(!(SetupClearChrome.srcClearOutHelp.contains("TAP")))
 
         let live = SetupLiveFacts(
             musicLabel: "44.1 kHz / 24",
@@ -72,7 +72,7 @@ extension DashboardStabilityTests {
         let rows = SetupLiveOverview.rows(live); #expect(rows.count == 10)
         #expect(rows.map(\.0) == [
             "Music", "Source", "Pipe", "DSP", "Volume",
-            "Output", "Destination", "Loopback", "Hunt order", "Ingest",
+            "Output", "Destination", "Loopback", "Search order", "Streaming",
         ])
         #expect(!(rows.map(\.0).contains("TAP"))); #expect(!(rows.map(\.0).contains("Phase"))); #expect(rows.last?.1 == "On")
         #expect(SetupLiveOverview.rows(SetupLiveFacts(
@@ -90,7 +90,7 @@ extension DashboardStabilityTests {
         #expect(SetupClearChrome.help(for: .clearTrackSampleRateHistory) == SettingsManager.help(for: .clearTrackSampleRateHistory))
         #expect(SetupClearChrome.title(for: .clearCurrentTrackSampleRate) == SettingsManager.title(for: .clearCurrentTrackSampleRate))
         #expect(SetupClearChrome.help(for: .clearCurrentTrackSampleRate) == SettingsManager.help(for: .clearCurrentTrackSampleRate))
-        #expect(SetupClearChrome.help(for: .resetListeningDefaults).contains("Destroy Source capture"))
+        #expect(SetupClearChrome.help(for: .resetListeningDefaults).contains("audio permissions"))
         #expect(!(SettingsManager.help(for: .resetListeningDefaults).contains("tap identity")))
         #expect(SettingsManager.help(for: .resetListeningDefaults).contains("Source-capture identity"))
         #expect(SetupClearChrome.isEnabled(
@@ -124,8 +124,8 @@ extension DashboardStabilityTests {
     }
 
     @Test func hTTPBodyFooterCaptionCoversEveryBodyAndLength() {
-        #expect(HTTPBodyFooter.caption(body: .wav, unknownLength: true) == "Unknown-length header (0xFFFFFFFF) — try if the box stops at ~2 GiB.")
-        #expect(HTTPBodyFooter.caption(body: .wav, unknownLength: false) == "Header advertises ~2 GiB (Signature Rendu SE default).")
+        #expect(HTTPBodyFooter.caption(body: .wav, unknownLength: true) == "Advertises an unlimited WAV length — enable if your renderer stops playing after ~2 GiB.")
+        #expect(HTTPBodyFooter.caption(body: .wav, unknownLength: false) == "Standard WAV header (~2 GiB limit) for maximum renderer compatibility.")
         for unknown in [false, true] {
             #expect(HTTPBodyFooter.caption(body: .lpcm, unknownLength: unknown) == "Raw PCM has no header — length is not advertised.", "raw PCM ignores the WAV toggle")
         }
@@ -515,6 +515,41 @@ extension DashboardStabilityTests {
         #expect(three?.badge == "All rates · 3×")
         #expect(three?.color == .orange)
         #expect(three?.help.contains("3 full sweeps)") == true)
+
+        let cleanOne = SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 1, active: true, musicSettingsClean: true)
+        #expect(cleanOne?.badge == "All rates · 1×")
+
+        let likelyAAC = SourceHuntSweepBadge.resolve(rateOrigin: nil, sweeps: 2, active: true, musicSettingsClean: true)
+        #expect(likelyAAC?.badge == "Likely AAC · 2×")
+        #expect(likelyAAC?.color == .orange)
+        #expect(likelyAAC?.help.contains("lossy AAC") == true)
+    }
+
+    @Test func releaseUpdateCheckerParsesAndComparesTags() {
+        #expect(ReleaseUpdateChecker.parseVersionTuple("v0.1.348") != nil)
+        #expect(ReleaseUpdateChecker.parseVersionTuple("0.1.348-alpha") != nil)
+        #expect(ReleaseUpdateChecker.parseVersionTuple("bad") == nil)
+        #expect(ReleaseUpdateChecker.isNewer(candidate: "v0.1.348", than: "0.1.347"))
+        #expect(ReleaseUpdateChecker.isNewer(candidate: "v0.2.0", than: "0.1.999"))
+        #expect(!ReleaseUpdateChecker.isNewer(candidate: "v0.1.347", than: "0.1.347"))
+        #expect(!ReleaseUpdateChecker.isNewer(candidate: "v0.1.346", than: "0.1.347"))
+
+        let json = Data(#"""
+        [
+          {"tag_name":"v0.1.349","draft":true,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.1.349"},
+          {"tag_name":"v0.1.348","draft":false,"prerelease":true,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.1.348"}
+        ]
+        """#.utf8)
+        let info = ReleaseUpdateChecker.parseRelease(from: json, currentVersion: "0.1.347")
+        #expect(info?.version == "0.1.348")
+        #expect(info?.tag == "v0.1.348")
+        #expect(info?.pageURL.absoluteString == "https://github.com/cpm-code/Quantap/releases/tag/v0.1.348")
+        #expect(ReleaseUpdateChecker.parseRelease(from: json, currentVersion: "0.1.348") == nil)
+
+        let badHost = Data(#"""
+        [{"tag_name":"v0.9.0","draft":false,"html_url":"https://evil.example/release"}]
+        """#.utf8)
+        #expect(ReleaseUpdateChecker.parseRelease(from: badHost, currentVersion: "0.1.347") == nil)
     }
 
     @Test func bitPerfectChecklistAllBranches() {
