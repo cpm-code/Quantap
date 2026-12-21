@@ -55,18 +55,22 @@ void writePrelude(QuantapPCMHTTPServer* server, std::vector<uint8_t>& head, int 
     quantap_stream_dlna_mime(bits, quantap_stream_frames_per_second(rate), channels, mime, 128);
     char ctype[128];
     quantap_http_stream_body_content_type(server->streamBody, mime, ctype, 128);
-    char prelude[256];
+    char prelude[512];
     const int n = server->chunked != 0
-                      ? quantap_http_serve_stream_prelude_write_chunked(prelude, 256, ctype)
-                      : quantap_http_serve_stream_prelude_write(prelude, 256, ctype);
+                      ? quantap_http_serve_stream_prelude_write_chunked(prelude, 512, ctype)
+                      : quantap_http_serve_stream_prelude_write(prelude, 512, ctype);
     if (n > 0) {
         const auto* u = reinterpret_cast<const uint8_t*>(prelude);
         head.insert(head.end(), u, u + n);
     }
     if (!includeWAV || quantap_http_stream_body_sends_wav_header(server->streamBody) == 0) return;
     uint8_t wav[44];
-    const int w = quantap_wav_header_write(
-        wav, 44, channels, quantap_stream_frames_per_second(rate), contentBpf, bits, server->wavUnknown);
+    const int fps = quantap_stream_frames_per_second(rate);
+    const int w = server->isFloat != 0
+                      ? quantap_wav_header_write_ieee_float(
+                            wav, 44, channels, fps, contentBpf, bits, server->wavUnknown)
+                      : quantap_wav_header_write(
+                            wav, 44, channels, fps, contentBpf, bits, server->wavUnknown);
     if (w > 0) {
         if (server->chunked != 0) {
             char chdr[32];
@@ -493,6 +497,16 @@ int32_t writeStreamPrelude(char* out, int32_t out_cap, const char* content_type,
     if (used < 0) return -1;
     used = append(out, out_cap, used, content_type);
     if (used < 0) return -1;
+    used = append(out, out_cap, used, "\r\ntransferMode.dlna.org: Streaming\r\nAccept-Ranges: none\r\ncontentFeatures.dlna.org: ");
+    if (used < 0) return -1;
+    const int wav = std::strstr(content_type, "wav") != nullptr || std::strstr(content_type, "WAV") != nullptr;
+    used = append(
+        out,
+        out_cap,
+        used,
+        wav != 0 ? "DLNA.ORG_PN=WAV;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                 : "DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000");
+    if (used < 0) return -1;
     return append(out, out_cap, used, tail);
 }
 
@@ -596,7 +610,7 @@ extern "C" int quantap_http_stream_body_didl_lite(
     didl += "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
             "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
             "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
-            "  <item id=\"0\" parentID=\"-1\" restricted=\"1\">\n"
+            "  <item id=\"1\" parentID=\"0\" restricted=\"1\">\n"
             "    <dc:title>";
     didl += titleEsc;
     didl += "</dc:title>";

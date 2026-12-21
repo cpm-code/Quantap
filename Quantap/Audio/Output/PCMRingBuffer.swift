@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 final nonisolated class PCMRingBuffer: @unchecked Sendable {
-    enum Mode: Equatable {
+    enum Mode: Equatable, Sendable {
         case live
         case hold
     }
@@ -15,7 +15,7 @@ final nonisolated class PCMRingBuffer: @unchecked Sendable {
         quantap_clock_domain_leftover_seconds(tapRate)
     }
 
-    struct Gate: @unchecked Sendable {
+    struct Gate: Sendable {
         var mode: Mode = .live
         var liveTargetSeconds = PCMRingBuffer.minLiveSeconds
         var liveFillCeilingSeconds = PCMRingBuffer.minLiveSeconds + PCMRingBuffer.liveSlackSeconds

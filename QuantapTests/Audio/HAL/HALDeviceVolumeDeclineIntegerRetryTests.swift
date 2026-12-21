@@ -21,109 +21,8 @@ extension HALDeviceVolumeTests {
             .init(hz: 768_000, label: "Mix×L ×16 @48"),
         ]
         for c in rates {
-            #expect(DACAUHALPolicy.clearsIntegerDeclineOnReadyCommit(), "\(c.label)")
-            #expect(DACAUHALPolicy.forceIntegerRetryOnReady(
-                declined: true, haveInteger: false, currentRateHz: c.hz
-            ), "\(c.label) Ready declined→retry")
-            #expect(DACAUHALPolicy.forceIntegerRetryOnReady(
-                declined: false, haveInteger: false, currentRateHz: c.hz
-            ), "\(c.label) Ready float→retry")
-            #expect(!(DACAUHALPolicy.forceIntegerRetryOnReady(declined: false, haveInteger: true)), "\(c.label) Ready integer healthy")
-            #expect(DACAUHALPolicy.forceIntegerRetryOnVolumeWire(
-                declined: true, haveInteger: false, currentRateHz: c.hz
-            ), "\(c.label) Wire declined→retry")
-            #expect(DACAUHALPolicy.forceIntegerRetryOnVolumeWire(
-                declined: false, haveInteger: false, currentRateHz: c.hz
-            ), "\(c.label) Wire float→retry")
-            #expect(!(DACAUHALPolicy.forceIntegerRetryOnVolumeWire(declined: false, haveInteger: true)), "\(c.label) Wire integer healthy")
-            #expect(DACAUHALPolicy.volumeLatchRestartsClient(
-                pipeChanged: false,
-                retryAfterDecline: true
-            ), "\(c.label) latch after decline")
-            #expect(!(DACAUHALPolicy.volumeLatchRestartsClient(
-                pipeChanged: false,
-                retryAfterDecline: false
-            )), "\(c.label) latch same Wire no decline")
             #expect(DACAUHALPolicy.integerDeclineChromeReason(status: -10_875, rateHz: c.hz) == String(format: "integer AUHAL declined at %.0f Hz (HAL -10875)", c.hz), "\(c.label)")
         }
-
-        #expect(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false,
-            declineRateHz: 705_600,
-            currentRateHz: 705_600
-        ), "same Mix×L decline skips USB restart")
-        #expect(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false,
-            declineRateHz: StreamFormat.cdRate,
-            currentRateHz: StreamFormat.cdRate
-        ), "same Mix decline skips USB restart")
-        #expect(!(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false,
-            declineRateHz: 705_600,
-            currentRateHz: StreamFormat.cdRate
-        )), "Mix×L decline → Mix R retries")
-        #expect(!(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false,
-            declineRateHz: StreamFormat.cdRate,
-            currentRateHz: 705_600
-        )), "Mix decline → Mix×L R retries")
-        #expect(!(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false,
-            declineRateHz: 352_800,
-            currentRateHz: 88_200
-        )), "×8 decline → Mix R retries")
-        #expect(!(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: true,
-            declineRateHz: 705_600,
-            currentRateHz: 705_600
-        )), "physical restamp retries at Mix×L")
-
-        #expect(!(DACAUHALPolicy.recordsIntegerDecline(
-            wantedInteger: true,
-            adoptedFloat: true,
-            triedIntegerCandidates: false
-        )), "rate-lag float must not record decline")
-        #expect(DACAUHALPolicy.recordsIntegerDecline(
-            wantedInteger: true,
-            adoptedFloat: true,
-            triedIntegerCandidates: true
-        ), "HAL-refused integer records decline")
-        #expect(!(DACAUHALPolicy.recordsIntegerDecline(
-            wantedInteger: true,
-            adoptedFloat: false,
-            triedIntegerCandidates: true
-        )), "integer client clears decline path")
-        #expect(!(DACAUHALPolicy.recordsIntegerDecline(
-            wantedInteger: false,
-            adoptedFloat: true,
-            triedIntegerCandidates: true
-        )), "software float without want does not decline")
-    }
-
-    @Test func dSPRateAndStartKeepTheSameDACUnit() {
-        #expect(DACAUHALPolicy.outputPlay(hasUnit: false, sameDevice: true) == .mintNewUnit)
-        #expect(DACAUHALPolicy.outputPlay(hasUnit: true, sameDevice: true) == .adoptInPlace)
-        #expect(DACAUHALPolicy.outputPlay(hasUnit: true, sameDevice: false) == .mintNewUnit)
-        #expect(DACAUHALPolicy.loopbackStart(hasUnit: false) == .mintNewUnit)
-        #expect(DACAUHALPolicy.loopbackStart(hasUnit: true) == .adoptInPlace)
     }
 
     @Test func masterCarriesVolumeAndChannelsStayAtZero() {
@@ -392,12 +291,6 @@ extension HALDeviceExtras {
         if let hid = fiioHID { return hid.summary }
         guard fiioKAFamily else { return "" }
         return "FiiO HID: plug the KA dongle in to dump IF2 (not HAL volume)"
-    }
-}
-
-extension DACVolumeProfile {
-    static func allowsAutoSelect(profile: DACVolumeProfile) -> Bool {
-        quantap_dac_volume_profile_allows_auto_select(profile.isUnknown ? 1 : 0) != 0
     }
 }
 

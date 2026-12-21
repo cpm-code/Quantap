@@ -12,10 +12,6 @@ extension SpectrumPlotNSView {
         InfoHover.hide(from: self)
     }
 
-    var isSelectingRange: Bool {
-        dragStartX != nil
-    }
-
     var frameSnapshotBits: Int {
         frameSnapshot.sourceOutBits
     }

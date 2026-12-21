@@ -14,7 +14,6 @@ struct TapGridPackParkDoorTests {
         var voter = QuantapTapGridWindowVoter()
         quantap_tap_grid_window_voter_clear(&voter)
         #expect(Int(voter.sampleAcc) == 0)
-        #expect(quantap_tap_hunt_should_clear_sticky_modified_on_hunt_arm() == 1)
         #expect(GridSession.parkCandidateHz(
             preselectedHz: nil,
             forceColdStart: true,

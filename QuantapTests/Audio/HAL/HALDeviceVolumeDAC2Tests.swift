@@ -44,15 +44,6 @@ extension HALDeviceVolumeTests {
         #expect(!(DACIOPhaseMachine.shouldParkSilentKeepAUHAL(
             phase: .reopening, targetHz: 705_600, downstream: .present, hasUnit: true
         )), "Reopening is not owned R — full Stop")
-        #expect(DACAUHALPolicy.mayParkSilentResume(
-            parkedSilentKeepAUHAL: true,
-            alreadySettledAtWant: true
-        ), "park-silent + owned want → resume open-egress only")
-        #expect(!(DACAUHALPolicy.mayParkSilentResume(
-            parkedSilentKeepAUHAL: true,
-            alreadySettledAtWant: false
-        )), "unsettled want is not park-silent resume")
-        #expect(!(DACAUHALPolicy.mayParkSilentResume(parkedSilentKeepAUHAL: false, alreadySettledAtWant: true)))
         #expect(DACIOPhaseMachine.clock(.ready, target: StreamFormat.cdRate, want: StreamFormat.cdRate) == .skipReadyMatched)
         #expect(DACIOPhaseMachine.clock(.ready, target: 0, want: StreamFormat.cdRate, downstream: .absent) == .program)
         #expect(!(DACIOPhaseMachine.mayRestartAUHAL(

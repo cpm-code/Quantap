@@ -93,13 +93,13 @@ int quantap_usb_choose_physical_format(
     for (int i = 0; i < count; ++i) {
         if (isPCMFormat(available[i].format.formatID)) ++pcmCount;
     }
-    const int usePCM = pcmCount > 0 ? 1 : 0;
+    if (pcmCount == 0) return 0;
     const int want = widthOf(wantBits);
 
     int bestIndex = -1;
     int bestRank = -1;
     for (int i = 0; i < count; ++i) {
-        if (usePCM && !isPCMFormat(available[i].format.formatID)) continue;
+        if (!isPCMFormat(available[i].format.formatID)) continue;
         if (quantap_usb_covers_rate(&available[i], rate) == 0) continue;
         const int rank = quantap_usb_rank_format(&available[i], rate, want);
         if (bestIndex < 0 || rank > bestRank) {
@@ -185,7 +185,17 @@ int quantap_usb_physical_clock_matches(
     const int currentFloat = isFloatFlags(current->formatFlags);
     const int wantFloat = isFloatFlags(want->formatFlags);
     if (currentFloat != wantFloat) return 0;
-    if (currentFloat != 0) return 1;
+    if (currentFloat != 0) {
+        if (current->channelsPerFrame != 0 && want->channelsPerFrame != 0 &&
+            current->channelsPerFrame != want->channelsPerFrame) {
+            return 0;
+        }
+        if (current->bytesPerFrame != 0 && want->bytesPerFrame != 0 &&
+            current->bytesPerFrame != want->bytesPerFrame) {
+            return 0;
+        }
+        return 1;
+    }
     const int currentBits = quantap_usb_integer_pcm_bit_depth(current);
     const int wantBits = quantap_usb_integer_pcm_bit_depth(want);
     if (currentBits != 0 && wantBits != 0) {

@@ -42,9 +42,8 @@ constexpr int32_t kMaxHALRetries = 5;
 
 void DACControl::clearHandoffState() {
     mHandoff.kind = HandoffKind::kNone;
+    mHandoff.phase = HandoffPhase::kIdle;
     mHandoff.step = 0;
-    mHandoff.chipPending = 0;
-    mHandoff.unityPending = 0;
     mHandoff.mDueNs = 0;
     mHandoff.fadeDeadlineNs = 0;
     mHandoff.unityDeadlineNs = 0;
@@ -106,7 +105,7 @@ void DACControl::finishHandoffSteps() {
         const float heard =
             quantap_volume_slider_is_silent(req.scalar, req.muted) != 0 ? 0.f : req.pcmGain;
         fadeGain(heard, kHandoffStepSeconds, mHandoff.waitTicket);
-        mHandoff.unityPending = 1;
+        mHandoff.phase = HandoffPhase::kAwaitingUnityAck;
         return;
     }
     const int safe =
@@ -122,26 +121,27 @@ void DACControl::finishHandoffSteps() {
         completeTicket(mHandoff.waitTicket);
     }
     mHandoff.kind = HandoffKind::kNone;
+    mHandoff.phase = HandoffPhase::kIdle;
     if (req.hasPan != 0) {
         mVolume.setPan(req.balance);
     }
 }
 
 void DACControl::serviceHandoff() {
-    if (mHandoff.kind == HandoffKind::kNone || mActiveTicket != 0) {
+    if (mHandoff.phase == HandoffPhase::kIdle || mActiveTicket != 0) {
         return;
     }
     const uint64_t now = mClock.nowNs();
     const auto& req = mHandoff.req;
     // PCM fade lands before chip rises so software handoff never runs louder than target.
-    if (mHandoff.unityPending != 0) {
+    if (mHandoff.phase == HandoffPhase::kAwaitingUnityAck) {
         serviceHandoffUnityPending(now);
         return;
     }
     if (mHandoff.mDueNs != 0 && now < mHandoff.mDueNs) {
         return;
     }
-    if (mHandoff.chipPending != 0) {
+    if (mHandoff.phase == HandoffPhase::kAwaitingChipAfterFade) {
         float db = 0;
         if (mVolume.applyVolume(
                 quantap_volume_scalar_from_decibels(mHandoff.chipPendingDb, req.rangeLoDb, req.rangeHiDb),
@@ -155,7 +155,7 @@ void DACControl::serviceHandoff() {
         mHandoff.mHALRetryCount = 0;
         mHandoff.chipDbReadback = db;
         mHandoff.chipDbValid = 1;
-        mHandoff.chipPending = 0;
+        mHandoff.phase = HandoffPhase::kStepping;
         mHandoff.step += 1;
     }
     const float targetDb =
@@ -193,7 +193,7 @@ void DACControl::serviceHandoff() {
     fadeGain(std::min(1.f, pcm), kHandoffStepSeconds, mHandoff.waitTicket);
     if (mActiveTicket != 0) {
         mHandoff.chipPendingDb = db;
-        mHandoff.chipPending = 1;
+        mHandoff.phase = HandoffPhase::kAwaitingChipAfterFade;
     }
 }
 
@@ -205,6 +205,7 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
     mHandoff.req = req;
     mHandoff.waitTicket = ticket;
     mHandoff.kind = HandoffKind::kNone;
+    mHandoff.phase = HandoffPhase::kIdle;
     mHandoff.step = 0;
     mHandoff.stepCount = 0;
     mHandoff.fadeDeadlineNs = 0;
@@ -247,7 +248,7 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
         mHandoff.req = req;
         mHandoff.waitTicket = ticket;
         mHandoff.kind = HandoffKind::kToSoftware;
-        mHandoff.unityPending = 1;
+        mHandoff.phase = HandoffPhase::kAwaitingUnityAck;
         const uint64_t now = mClock.nowNs();
         mHandoff.unityDeadlineNs = now + kUnityPendingTimeoutNs;
         mHandoff.mDueNs = now;
@@ -273,7 +274,7 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
 }
 
 void DACControl::abortHandoffAtBoundary() {
-    if (mHandoff.kind == HandoffKind::kNone) {
+    if (mHandoff.phase == HandoffPhase::kIdle) {
         return;
     }
     float db = 0;
@@ -281,14 +282,7 @@ void DACControl::abortHandoffAtBoundary() {
         mHandoff.chipDbReadback = db;
         mHandoff.chipDbValid = 1;
     }
-    mHandoff.kind = HandoffKind::kNone;
-    mHandoff.step = 0;
-    mHandoff.chipPending = 0;
-    mHandoff.unityPending = 0;
-    mHandoff.mDueNs = 0;
-    mHandoff.fadeDeadlineNs = 0;
-    mHandoff.unityDeadlineNs = 0;
-    mHandoff.mHALRetryCount = 0;
+    clearHandoffState();
 }
 
 void DACControl::clearBumpAlign() {

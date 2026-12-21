@@ -154,10 +154,6 @@ int32_t quantap_source_to_sink_may_set_mix(void);
 
 int32_t quantap_source_to_sink_may_set_mix_for_control(const struct QuantapControl* _Nullable control);
 
-int32_t quantap_source_to_sink_may_silence(void);
-
-void quantap_source_to_sink_silence(void);
-
 void quantap_source_to_sink_wipe_live_slot(const char* _Nullable why);
 
 typedef struct QuantapPlayPathWipe {
@@ -171,8 +167,6 @@ typedef struct QuantapPlayPathWipe {
 } QuantapPlayPathWipe;
 
 void quantap_source_to_sink_wipe_play_path(const QuantapPlayPathWipe* _Nullable wipe, const char* _Nullable why);
-
-void quantap_source_to_sink_listen(void);
 
 int32_t quantap_source_to_sink_resolve_multiplier(
     int32_t modeFactorOrZero,
@@ -203,7 +197,6 @@ typedef struct QuantapSourceToSinkLiveRun {
 void quantap_source_to_sink_stage_dsp_kernel(
     const QuantapLivePipelineKernelSnap* _Nullable kernel,
     QuantapSourceToSinkLiveRun live);
-void quantap_source_to_sink_set_loudness(uint64_t code);
 
 void quantap_source_to_sink_stage_tone(const QuantapToneBlob* _Nullable blob, double designHz);
 void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* _Nullable blob, double designHz);
@@ -238,9 +231,9 @@ int32_t quantap_source_to_sink_live_handoff_idle(void);
 
 int32_t quantap_source_to_sink_bind_dac_control(struct QuantapControl* _Nullable control);
 
-struct QuantapDACDeadline* _Nullable quantap_source_to_sink_deadline(void);
-struct QuantapDACDeadline* _Nullable quantap_source_to_sink_deadline_for(const struct QuantapControl* _Nullable control);
+int32_t quantap_source_to_sink_may_accept_egress(void);
 struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline(void);
+struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline_for(const struct QuantapControl* _Nullable control);
 
 void quantap_source_to_sink_arm_http_feed(void);
 void quantap_source_to_sink_disarm_http_feed(void);

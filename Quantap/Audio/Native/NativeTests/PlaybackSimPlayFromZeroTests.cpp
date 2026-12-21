@@ -252,7 +252,7 @@ void testStopStartDropsOldPosition() {
     QUANTAP_NATIVE_EXPECT(stopAt > oldFrom + static_cast<uint64_t>(kMatch));
     w.act("stop", [](quantap::sourcesink::Slot& s) {
         s.job = quantap::sourcesink::Job::kStop;
-        s.sub = 0;
+        s.sub = quantap::sourcesink::JobSub::kInit;
         quantap::sourcesink::stopStep(&s);
     });
     w.runUntil(w.now() + 500 * kMs, [&w] {

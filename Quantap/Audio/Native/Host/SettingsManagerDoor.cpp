@@ -181,6 +181,7 @@ constexpr const char* kListening[] = {
     "lastMusicSampleRate",
     "lastMusicBitDepth",
     "useTrackSampleRateHistory",
+    "useAlbumBadgeHuntHint",
     "gridHuntOrderPreset",
     "gridHuntOrderCustom",
     "ioprocAllowances",

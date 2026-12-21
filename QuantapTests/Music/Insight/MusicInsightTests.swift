@@ -173,15 +173,15 @@ struct MusicInsightTests {
             .queryItems?.first(where: { $0.name == "t" })?.value == "Take On Me")
     }
 
-    @Test func cardCoverUsesTheAppleCatalogImage() async {
+    @Test func cardCoverUsesTheAppleCatalogImage() async throws {
         let cover = await MusicInsightClient.cover(query, country: "US") { _ in
             MusicInsightHTTP(status: 200, body: Data(#"""
             {"results":[{"artistName":"The Weeknd","trackName":"Echoes of Silence","collectionName":"Trilogy","artworkUrl100":"https://example.com/100x100bb.jpg"}]}
             """#.utf8))
         }
-        #expect(cover?.absoluteString == "https://example.com/1000x1000bb.jpg")
+        #expect(try cover == .found(#require(URL(string: "https://example.com/1000x1000bb.jpg"))))
         let missed = await MusicInsightClient.cover(query, country: "US") { _ in .failed }
-        #expect(missed == nil)
+        #expect(missed == .failed)
 
         let albumQuery = MusicInsightQuery.Request(
             artist: "Eurythmics",
@@ -199,7 +199,7 @@ struct MusicInsightTests {
             {"results":[{"artistName":"Eurythmics","trackName":"Sweet Dreams (Are Made of This)","collectionName":"Deluxe Edition","artworkUrl100":"https://example.com/deluxe/100x100bb.jpg"}]}
             """#.utf8))
         }
-        #expect(fallbackCover?.absoluteString == "https://example.com/greatest/1000x1000bb.jpg")
+        #expect(try fallbackCover == .found(#require(URL(string: "https://example.com/greatest/1000x1000bb.jpg"))))
     }
 
     @Test func artworkURLsPreferTheAppleCatalogThenTheArchive() {

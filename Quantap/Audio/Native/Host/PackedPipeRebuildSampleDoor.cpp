@@ -215,8 +215,8 @@ void publishCeiling(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* fact
     quantap_pcm_ring_storage_set_producer_ceiling(ring, bpf * frames);
 }
 
-void resetRing(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* facts, int hold, double ceilingSeconds) {
-    if (ring == nullptr || facts == nullptr) return;
+int resetRing(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* facts, int hold, double ceilingSeconds) {
+    if (ring == nullptr || facts == nullptr) return 1;
     const int bpf = std::max(ringBytes(facts), 1);
     const int minFrames = std::max(quantap_pcm_ring_bytes_min_frames(), 1);
     int frames = minFrames;
@@ -242,6 +242,9 @@ void resetRing(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* facts, in
         applied = quantap_pcm_ring_storage_set_capacity(ring, target);
         tries += 1;
     }
+    if (static_cast<int>(applied) != target) {
+        return 0;
+    }
     QuantapPCMRingFormat format{};
     format.sampleRate = facts->targetRate;
     format.bitDepth = facts->targetBits;
@@ -249,15 +252,17 @@ void resetRing(QuantapPCMRing* ring, const QuantapDownstreamPipeFacts* facts, in
     format.isFloat = facts->isFloat;
     quantap_pcm_ring_set_format(ring, format);
     publishCeiling(ring, facts, hold, ceilingSeconds);
+    return 1;
 }
 
-void resetPackedRings(const QuantapSessionExecutionPlayBindings* path, const QuantapDownstreamPipeFacts* facts) {
-    if (path == nullptr || facts == nullptr || !(facts->targetRate > 0.0)) return;
+int resetPackedRings(const QuantapSessionExecutionPlayBindings* path, const QuantapDownstreamPipeFacts* facts) {
+    if (path == nullptr || facts == nullptr || !(facts->targetRate > 0.0)) return 0;
     const int fanout = facts->needsFanout != 0 && path->fanout != nullptr;
     if (fanout != 0) quantap_fanout_begin_wipe_barrier(path->fanout);
-    resetRing(path->packRing, facts, facts->packHold, facts->packCeilingSeconds);
-    resetRing(path->httpRing, facts, facts->httpHold, facts->httpCeilingSeconds);
-    resetRing(static_cast<QuantapPCMRing*>(path->rendererRing), facts, 0, facts->rendererCeilingSeconds);
+    const int packOk = resetRing(path->packRing, facts, facts->packHold, facts->packCeilingSeconds);
+    const int httpOk = resetRing(path->httpRing, facts, facts->httpHold, facts->httpCeilingSeconds);
+    const int rendererOk =
+        resetRing(static_cast<QuantapPCMRing*>(path->rendererRing), facts, 0, facts->rendererCeilingSeconds);
     if (fanout != 0) {
         quantap_fanout_set_format(
             path->fanout,
@@ -269,6 +274,7 @@ void resetPackedRings(const QuantapSessionExecutionPlayBindings* path, const Qua
             quantap_fanout_empty_poll_seconds(facts->targetRate));
         quantap_fanout_end_wipe_barrier(path->fanout);
     }
+    return packOk != 0 && httpOk != 0 && rendererOk != 0 ? 1 : 0;
 }
 
 } // namespace
@@ -382,20 +388,21 @@ void quantap_packed_pipe_rebuild_flow(
     afterReconfigure(ctx, &facts);
 }
 
-void quantap_packed_pipe_apply(
+int quantap_packed_pipe_apply(
     double rate, int bits, int channels, int bytesPerFrame, int contentBits) {
-    if (!(rate > 0.0)) return;
+    if (!(rate > 0.0)) return 0;
     QuantapSessionExecutionPlayBindings path{};
-    if (quantap_play_path_copy(&path) == 0) return;
+    if (quantap_play_path_copy(&path) == 0) return 0;
     QuantapDownstreamPipeFacts facts{};
     facts.targetRate = rate;
     facts.targetBits = bits;
     facts.targetChannels = channels > 0 ? channels : 2;
     facts.bytesPerFrame = bytesPerFrame;
     facts.contentBits = contentBits;
-    resetPackedRings(&path, &facts);
+    if (resetPackedRings(&path, &facts) == 0) return 0;
     const int httpBits = contentBits > 0 ? contentBits : bits;
     quantap_http_packed_pipe_note(rate, httpBits, facts.targetChannels, bytesPerFrame);
+    return 1;
 }
 
 void quantap_downstream_host(
@@ -452,8 +459,7 @@ void quantap_run_rebuild_downstream_with_facts(
         gRebuild.generation = quantap_reclock_box_begin_pipe(
             static_cast<QuantapReclockBox*>(path.reclockBox), facts.tapRate, quantap_pcm_min_rate());
     }
-    if (havePath != 0 && facts.targetRate > 0.0) {
-        resetPackedRings(&path, &facts);
+    if (havePath != 0 && facts.targetRate > 0.0 && resetPackedRings(&path, &facts) != 0) {
         const int contentBits = facts.contentBits > 0 ? facts.contentBits : facts.targetBits;
         quantap_http_packed_pipe_note(
             facts.targetRate, contentBits, facts.targetChannels, facts.bytesPerFrame);

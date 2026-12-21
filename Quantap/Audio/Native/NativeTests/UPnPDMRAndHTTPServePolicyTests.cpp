@@ -2,6 +2,7 @@
 #include "HTTPWireDoor.h"
 #include "NativeTestAssert.hpp"
 #include "UPnPControlDoor.h"
+#include "UPnPDoor.h"
 #include "UPnPDMRRendererInternal.hpp"
 #include "QuantapPCMWord.hpp"
 
@@ -201,13 +202,13 @@ void testPCMHTTPServerHandleLoopbackRoutes() {
            const char*,
            const char* path,
            const char* headerPairs,
-           const uint8_t*,
-           int32_t,
+           const uint8_t* body,
+           int32_t bodyLen,
            void* raw) {
             auto* server = static_cast<QuantapPCMHTTPServer*>(raw);
             const std::string soapAction = extractSOAPAction(headerPairs);
             quantap_pcmhttp_server_handle(
-                server, methodKind, path, soapAction.c_str(), "http://127.0.0.1/stream.wav", "http://127.0.0.1", conn);
+                server, methodKind, path, soapAction.c_str(), body, bodyLen, "http://127.0.0.1/stream.wav", "http://127.0.0.1", conn);
             quantap_http_tcp_connection_release(conn);
         },
         nullptr,
@@ -242,6 +243,24 @@ void testPCMHTTPServerHandleLoopbackRoutes() {
     QUANTAP_NATIVE_EXPECT(postBrowse.find("Track") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postBrowse.find("stream.wav") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postBrowse.find("<NumberReturned>1</NumberReturned>") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postBrowse.find("id=&quot;1&quot;") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postBrowse.find("parentID=&quot;0&quot;") != std::string::npos);
+
+    const std::string browseMissing = "<ObjectID>9</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag>";
+    const std::string postBrowseMissing = httpExchange(
+        port, "POST /ContentDirectory/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\"\r\nContent-Length: " + std::to_string(browseMissing.size()) + "\r\n\r\n" + browseMissing);
+    QUANTAP_NATIVE_EXPECT(postBrowseMissing.find("No such object") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postBrowseMissing.find("stream.wav") == std::string::npos);
+    const std::string browseMeta = "<ObjectID>0</ObjectID><BrowseFlag>BrowseMetadata</BrowseFlag>";
+    const std::string postBrowseMeta = httpExchange(
+        port, "POST /ContentDirectory/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\"\r\nContent-Length: " + std::to_string(browseMeta.size()) + "\r\n\r\n" + browseMeta);
+    QUANTAP_NATIVE_EXPECT(postBrowseMeta.find("object.container") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postBrowseMeta.find("stream.wav") == std::string::npos);
+    const std::string cmInfoMissing = httpExchange(port, "POST /ConnectionManager/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"urn:schemas-upnp-org:service:ConnectionManager:1#GetCurrentConnectionInfo\"\r\nContent-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(cmInfoMissing.find("500") != std::string::npos);
+    const std::string cmInfoBody = "<ConnectionID>0</ConnectionID>";
+    const std::string cmInfoOk = httpExchange(port, "POST /ConnectionManager/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"urn:schemas-upnp-org:service:ConnectionManager:1#GetCurrentConnectionInfo\"\r\nContent-Length: " + std::to_string(cmInfoBody.size()) + "\r\n\r\n" + cmInfoBody);
+    QUANTAP_NATIVE_EXPECT(cmInfoOk.find("GetCurrentConnectionInfoResponse") != std::string::npos);
 
     const std::string postProto = httpExchange(
         port,
@@ -257,6 +276,55 @@ void testPCMHTTPServerHandleLoopbackRoutes() {
     const std::string putBlocked = httpExchange(port, "PUT /description.xml HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
     QUANTAP_NATIVE_EXPECT(putBlocked.find("405 Method Not Allowed") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(putBlocked.find("Allow:") != std::string::npos);
+
+    const std::string postCDSCPD = httpExchange(
+        port,
+        "POST /ContentDirectory.xml HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(postCDSCPD.find("405 Method Not Allowed") != std::string::npos);
+
+    QuantapHTTPTcpServer* emptyTcp = quantap_http_tcp_server_create(q);
+    QUANTAP_NATIVE_EXPECT(emptyTcp != nullptr);
+    const uint16_t emptyPort = quantap_http_tcp_server_start(
+        emptyTcp,
+        0,
+        [](QuantapHTTPTcpConnection* conn,
+           int32_t methodKind,
+           const char*,
+           const char* path,
+           const char* headerPairs,
+           const uint8_t* body,
+           int32_t bodyLen,
+           void* raw) {
+            auto* server = static_cast<QuantapPCMHTTPServer*>(raw);
+            const std::string soapAction = extractSOAPAction(headerPairs);
+            quantap_pcmhttp_server_handle(
+                server, methodKind, path, soapAction.c_str(), body, bodyLen, "", "http://127.0.0.1", conn);
+            quantap_http_tcp_connection_release(conn);
+        },
+        nullptr,
+        pcm);
+    QUANTAP_NATIVE_EXPECT(emptyPort > 0);
+    const std::string emptyBrowse = httpExchange(
+        emptyPort,
+        "POST /ContentDirectory/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(emptyBrowse.find("500") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptyBrowse.find("Action Failed") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptyBrowse.find("errorCode>501<") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptyBrowse.find("Invalid Action") == std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptyBrowse.find("127.0.0.1/stream.wav") == std::string::npos);
+    const std::string emptySearch = httpExchange(
+        emptyPort,
+        "POST /ContentDirectory/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:ContentDirectory:1#Search\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(emptySearch.find("500") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptySearch.find("errorCode>501<") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(emptySearch.find("Invalid Action") == std::string::npos);
+    quantap_http_tcp_server_destroy(emptyTcp);
 
     quantap_http_tcp_server_destroy(tcp);
     quantap_pcmhttp_server_destroy(pcm);
@@ -308,17 +376,24 @@ void testDMRPlayStopsWhenPullConnectFails() {
         port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"));
     QUANTAP_NATIVE_EXPECT(postPlay.find("200 OK") != std::string::npos);
     int stopped = 0;
+    int sawPlaying = 0;
     for (int i = 0; i < 40; ++i) {
-        if (quantap_dmr_renderer_state(dmr, 1) == quantapDMRStateStopped) {
+        const int state = quantap_dmr_renderer_state(dmr, 1);
+        if (state == quantapDMRStatePlaying) {
+            sawPlaying = 1;
+        }
+        if (state == quantapDMRStateStopped) {
             stopped = 1;
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
+    QUANTAP_NATIVE_EXPECT_EQ(sawPlaying, 0);
     QUANTAP_NATIVE_EXPECT_EQ(stopped, 1);
     const std::string postTransport = httpExchange(
         port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"));
     QUANTAP_NATIVE_EXPECT(postTransport.find("STOPPED") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postTransport.find("ERROR_OCCURRED") != std::string::npos);
     quantap_http_tcp_server_destroy(tcp);
     quantap_dmr_renderer_destroy(dmr);
     dispatch_sync_f(q, nullptr, [](void*) {});
@@ -439,6 +514,7 @@ void testDMRPlayStopsWhenPullPeerCloses() {
     const std::string postTransport = httpExchange(
         port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"));
     QUANTAP_NATIVE_EXPECT(postTransport.find("STOPPED") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postTransport.find("ERROR_OCCURRED") != std::string::npos);
     const std::string postPosition = httpExchange(
         port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo", "<InstanceID>0</InstanceID>"));
     QUANTAP_NATIVE_EXPECT(postPosition.find("<RelTime>00:00:00</RelTime>") != std::string::npos);
@@ -507,6 +583,7 @@ void testDMRRendererHandleLoopbackRoutes() {
     QUANTAP_NATIVE_EXPECT(postPosition.find("200 OK") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postPosition.find("GetPositionInfoResponse") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postPosition.find("<RelTime>00:00:00</RelTime>") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postPosition.find("<Track>0</Track>") != std::string::npos);
 
     const std::string postStop = httpExchange(
         port,
@@ -518,6 +595,7 @@ void testDMRRendererHandleLoopbackRoutes() {
     const std::string postTransportAfterStop = httpExchange(
         port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"));
     QUANTAP_NATIVE_EXPECT(postTransportAfterStop.find("STOPPED") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postTransportAfterStop.find("CurrentTransportStatus>OK<") != std::string::npos);
 
     const std::string postVol = httpExchange(
         port,
@@ -560,6 +638,29 @@ void testDMRRendererHandleLoopbackRoutes() {
         "Content-Length: 0\r\n\r\n");
     QUANTAP_NATIVE_EXPECT(postVolKept.find("<CurrentVolume>40</CurrentVolume>") != std::string::npos);
 
+    const std::string badChannelBody =
+        "<InstanceID>0</InstanceID><Channel>RF</Channel><DesiredVolume>10</DesiredVolume>";
+    const std::string postBadChannel = httpExchange(
+        port,
+        "POST /RenderingControl/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\"\r\n"
+        "Content-Length: " +
+            std::to_string(badChannelBody.size()) + "\r\n\r\n" + badChannelBody);
+    QUANTAP_NATIVE_EXPECT(postBadChannel.find("500") != std::string::npos);
+    const std::string postVolAfterChannel = httpExchange(
+        port,
+        "POST /RenderingControl/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(postVolAfterChannel.find("<CurrentVolume>40</CurrentVolume>") != std::string::npos);
+
+    const std::string postSCPD = httpExchange(
+        port,
+        "POST /AVTransport.xml HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(postSCPD.find("405 Method Not Allowed") != std::string::npos);
+
     const std::string postMute = httpExchange(
         port,
         "POST /RenderingControl/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
@@ -590,7 +691,7 @@ void testDMRRendererHandleLoopbackRoutes() {
         soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetMediaInfo", "<InstanceID>0</InstanceID>"));
     QUANTAP_NATIVE_EXPECT(postMedia.find("200 OK") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postMedia.find("GetMediaInfoResponse") != std::string::npos);
-    QUANTAP_NATIVE_EXPECT(postMedia.find("<NrTracks>1</NrTracks>") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postMedia.find("<NrTracks>0</NrTracks>") != std::string::npos);
 
     const std::string postSeek = httpExchange(
         port,
@@ -598,6 +699,28 @@ void testDMRRendererHandleLoopbackRoutes() {
             "urn:schemas-upnp-org:service:AVTransport:1#Seek",
             "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>00:00:01</Target>"));
     QUANTAP_NATIVE_EXPECT(postSeek.find("500") != std::string::npos);
+
+    const std::string postPauseStopped = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Pause", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postPauseStopped.find("500") != std::string::npos);
+    const std::string postNext = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Next", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postNext.find("500") != std::string::npos);
+    const std::string postPrev = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Previous", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postPrev.find("500") != std::string::npos);
+    const std::string postCaps = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetDeviceCapabilities", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postCaps.find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postCaps.find("<PlayMedia>NETWORK</PlayMedia>") != std::string::npos);
+    const std::string postSettings = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportSettings", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postSettings.find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postSettings.find("<PlayMode>NORMAL</PlayMode>") != std::string::npos);
+    const std::string postActions = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetCurrentTransportActions", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postActions.find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postActions.find("<Actions>Play,Stop</Actions>") != std::string::npos);
 
     const std::string postCM = httpExchange(
         port,
@@ -607,6 +730,22 @@ void testDMRRendererHandleLoopbackRoutes() {
     QUANTAP_NATIVE_EXPECT(postCM.find("200 OK") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(postCM.find("GetProtocolInfoResponse") != std::string::npos);
 
+    const std::string postCMInfo = httpExchange(
+        port,
+        "POST /ConnectionManager/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:ConnectionManager:1#GetCurrentConnectionInfo\"\r\n"
+        "Content-Length: 0\r\n\r\n");
+    QUANTAP_NATIVE_EXPECT(postCMInfo.find("500") != std::string::npos);
+    const std::string cmInfoBody = "<ConnectionID>0</ConnectionID>";
+    const std::string postCMInfoOk = httpExchange(
+        port,
+        "POST /ConnectionManager/control HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "SOAPACTION: \"urn:schemas-upnp-org:service:ConnectionManager:1#GetCurrentConnectionInfo\"\r\n"
+        "Content-Length: " +
+            std::to_string(cmInfoBody.size()) + "\r\n\r\n" + cmInfoBody);
+    QUANTAP_NATIVE_EXPECT(postCMInfoOk.find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(postCMInfoOk.find("GetCurrentConnectionInfoResponse") != std::string::npos);
+
     const std::string postMissing = httpExchange(
         port,
         "POST /unknown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n");
@@ -615,6 +754,16 @@ void testDMRRendererHandleLoopbackRoutes() {
     const std::string putBlocked = httpExchange(port, "PUT /description.xml HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
     QUANTAP_NATIVE_EXPECT(putBlocked.find("405 Method Not Allowed") != std::string::npos);
     QUANTAP_NATIVE_EXPECT(putBlocked.find("Allow:") != std::string::npos);
+
+    QuantapAVTransport* av = quantap_av_transport_create();
+    QUANTAP_NATIVE_EXPECT(av != nullptr);
+    const std::string control = "http://127.0.0.1:" + std::to_string(port) + "/AVTransport/control";
+    quantap_av_transport_note(av, control.c_str(), "http://127.0.0.1/stream.wav", 44100.0, 16, 2, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_stop(av), 1);
+    const std::string postAfterStop = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(postAfterStop.find("STOPPED") != std::string::npos);
+    quantap_av_transport_destroy(av);
 
     quantap_http_tcp_server_destroy(tcp);
     quantap_dmr_renderer_destroy(dmr);

@@ -132,8 +132,6 @@ void testDSPOffRestampBudget() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_across_generations(3, 1), 3);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_across_generations(-1, 1), 0);
 }
 
 void testRemoteProfileDSPIntentAndTruth() {
@@ -175,29 +173,6 @@ void testExecNextAndDecide() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_pipe_mode_exec_next(1, 3, 1, quantapPipeModeExecActionRevertOn, &step, &point), -1);
     QUANTAP_NATIVE_EXPECT_EQ(step, quantapPipeModeExecStepNone);
-
-    const int32_t cfg = quantapPipeModeExecPointConfigure;
-    const int32_t commit = quantapPipeModeExecPointCommit;
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(cfg, 1, 2, 2, 1, 0), quantapPipeModeExecActionConfigureOn);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(cfg, 1, 2, 2, 0, 0), quantapPipeModeExecActionRevertOn);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(cfg, 1, 2, 3, 0, 0), quantapPipeModeExecActionHoldDownstream);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(cfg, 1, 2, 3, 1, 0), quantapPipeModeExecActionHoldDownstream);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 1, 2, 2, 1, 1), quantapPipeModeExecActionCommitReady);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 1, 2, 2, 1, 0), quantapPipeModeExecActionHoldDownstream);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 1, 2, 3, 1, 1), quantapPipeModeExecActionHoldDownstream);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 0, 2, 2, 0, 0), quantapPipeModeExecActionCommitReady);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 0, 2, 2, 0, 1), quantapPipeModeExecActionHoldDownstream);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_exec_decide(commit, 0, 2, 3, 0, 0), quantapPipeModeExecActionHoldDownstream);
 }
 
 void testExecDecidePlanDuties() {
@@ -317,24 +292,12 @@ void testDACFailLeavesALiveHandoff() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_ready_dac_fail_leaves_live(1, 1, 0.0, kPCMRate44100), 0);
 }
 
-void testPipeProcessHopForPipe() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_process_hop_for_pipe(0, 0), quantapPipeProcessHopDirect);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_process_hop_for_pipe(1, 0), quantapPipeProcessHopDirect);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_process_hop_for_pipe(0, 1), quantapPipeProcessHopNoop);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_process_hop_for_pipe(1, 1), quantapPipeProcessHopDSP);
-}
-
 } // namespace
 
 int runPipeModeDoorPolicyTestsMore() {
     const int start = quantap::native_test::failureCount();
     testSourceSnapshot();
     testDACFailLeavesALiveHandoff();
-    testPipeProcessHopForPipe();
     return quantap::native_test::failureCount() - start;
 }
 

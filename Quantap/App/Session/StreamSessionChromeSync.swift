@@ -58,7 +58,7 @@ extension StreamSession {
             ioStartArmed: captureModel.tapIOStartArmed,
             isStreaming: isStreaming,
             canStart: output.canStartTap,
-            rendererName: lan.selectedRenderer?.name ?? "output"
+            rendererName: output.outputSinkName
         ) {
             setIfChanged(\.captureModel.status, cleared)
         }
@@ -210,6 +210,21 @@ extension StreamSession {
         )
     }
 
+    func setUseAlbumBadgeHuntHint(_ on: Bool) {
+        guard gridHunt.useAlbumBadgeHuntHint != on else { return }
+        gridHunt.useAlbumBadgeHuntHint = on
+        if !isPreview {
+            AppSettingsStore.defaults.set(on, forKey: StreamSession.useAlbumBadgeHuntHintKey)
+        }
+        gridHunt.refreshAlbumBadgeHuntHint()
+        log(
+            .info,
+            on
+                ? "Album-page badge hunt hint on"
+                : "Album-page badge hunt hint off (hunt unchanged)"
+        )
+    }
+
     func setGridHuntOrderPreset(_ preset: GridHuntOrderPreset) {
         guard gridHunt.applyPreset(preset, persist: !isPreview) else { return }
         log(.info, "Grid hunt order preset \(preset.rawValue) → \(GridHuntOrder.label(for: GridSession.huntRates))")
@@ -232,6 +247,8 @@ extension StreamSession {
     }
 
     func reloadListeningDefaultsFromStore() {
+        let previousBody = http.streamBody
+        let previousUnknownLength = http.wavUnknownLength
         dsp.always24BitPipe = false
         dsp.always32BitPipe = false
         gridHunt.resetListeningDefaults()
@@ -273,6 +290,12 @@ extension StreamSession {
         http.streamBody = lan.httpStreamBody
         http.wavUnknownLength = lan.httpWAVUnknownLength
         LANAddress.preferredBSDName = nil
+        lan.refreshLANAdapters()
+        lan.retargetLANOnAdapter()
+        if !isPreview, usesHTTPOut,
+           previousBody != http.streamBody || previousUnknownLength != http.wavUnknownLength {
+            output.scheduleArmRendererURI()
+        }
         AppSettingsStore.shared.resetPanelOrder()
         diagnostics.bitExactLastWAVURL = nil
     }

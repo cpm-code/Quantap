@@ -5,6 +5,7 @@ enum MusicInsightQuery {
         var artist: String
         var title: String
         var album: String = ""
+        var durationMs: Int = 0
 
         var lookupTitle: String {
             let cleaned = MusicInsightQuery.searchTitle(title)
@@ -22,14 +23,27 @@ enum MusicInsightQuery {
     private static let alphanumerics = CharacterSet.alphanumerics
     private static let previewNormalized = normalized(previewLine)
 
-    static func request(artist: String, title: String, cardLine: String, album: String = "") -> Request? {
+    static func request(
+        artist: String,
+        title: String,
+        cardLine: String,
+        album: String = "",
+        durationMs: Int = 0
+    ) -> Request? {
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !artist.isEmpty, !title.isEmpty {
-            let made = Request(artist: artist, title: title, album: cleanedAlbum(album))
+            let made = Request(
+                artist: artist,
+                title: title,
+                album: cleanedAlbum(album),
+                durationMs: durationMs > 0 ? durationMs : 0
+            )
             return isPreview(made) ? nil : made
         }
-        return parseCardLine(cardLine, album: album)
+        guard var parsed = parseCardLine(cardLine, album: album) else { return nil }
+        if durationMs > 0 { parsed.durationMs = durationMs }
+        return parsed
     }
 
     static func parseCardLine(_ raw: String, album: String = "") -> Request? {
@@ -53,6 +67,10 @@ enum MusicInsightQuery {
 
     static func cacheKey(_ request: Request) -> String {
         "\(normalized(request.artist))|\(normalized(request.title))|\(normalized(request.album))"
+    }
+
+    static func editionCacheKey(_ request: Request) -> String {
+        "\(normalized(request.artist))|\(rawNormalized(request.title))|\(rawNormalized(request.album))"
     }
 
     static func releaseKey(_ request: Request) -> String {
@@ -108,7 +126,14 @@ enum MusicInsightQuery {
     static func normalized(_ raw: String) -> String {
         let cleaned = searchTitle(raw)
         guard !cleaned.isEmpty else { return "" }
-        let text = cleaned.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posixLocale).lowercased()
+        return rawNormalized(cleaned)
+    }
+
+    /// Folds case/diacritics/punctuation without stripping edition or version suffixes.
+    static func rawNormalized(_ raw: String) -> String {
+        let trimmed = asciiTrimmed(raw)
+        guard !trimmed.isEmpty else { return "" }
+        let text = trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posixLocale).lowercased()
         var out = ""
         out.reserveCapacity(text.utf8.count)
         var pendingSpace = false

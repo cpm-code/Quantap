@@ -8,7 +8,10 @@
 #include "UPnPDoor.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include <cstdlib>
 
 #include <algorithm>
 #include <string>
@@ -121,6 +124,34 @@ void sendFaultFor(QuantapHTTPTcpConnection* conn, int action) {
     sendXML(conn, fault.c_str(), quantap_upnp_error_http_status(), 0);
 }
 
+void sendFaultKind(QuantapHTTPTcpConnection* conn, int kind) {
+    const std::string fault = xmlSized(writeFault, &kind);
+    sendXML(conn, fault.c_str(), quantap_upnp_error_http_status(), 0);
+}
+
+void sendMethodNotAllowed(QuantapHTTPTcpConnection* conn) {
+    char extras[80];
+    snprintf(extras, sizeof(extras), "Allow: %s\r\n", quantap_http_serve_allow_header());
+    sendPayload(
+        conn, 405, "Method Not Allowed", quantap_http_serve_text_plain_content_type(), extras, nullptr, 0, 0);
+}
+
+int xmlNamedInt(const std::string& xml, const char* name, int missing, int* out) {
+    char value[64] = {};
+    const int n = quantap_upnp_xml_element(
+        xml.c_str(), static_cast<int>(xml.size()), name, value, static_cast<int>(sizeof value));
+    if (n < 0) {
+        *out = missing;
+        return 1;
+    }
+    if (n == 0 || n >= static_cast<int>(sizeof value)) return 0;
+    char* end = nullptr;
+    const long v = std::strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0') || v < 0 || v > 1'000'000) return 0;
+    *out = static_cast<int>(v);
+    return 1;
+}
+
 constexpr const char* const kCM = "urn:schemas-upnp-org:service:ConnectionManager:1";
 constexpr const char* const kCD = "urn:schemas-upnp-org:service:ContentDirectory:1";
 
@@ -139,7 +170,8 @@ void liveDLNAMIME(const QuantapPCMHTTPServer* server, char* mime, int cap) {
     quantap_stream_dlna_mime(bits, quantap_stream_frames_per_second(rate), channels, mime, cap);
 }
 
-void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHTTPTcpConnection* conn) {
+void handleConnectionManager(
+    QuantapPCMHTTPServer* server, int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
     switch (action) {
     case quantapSOAPActionGetProtocolInfo: {
         const char* src = server->sourceProtocol;
@@ -163,9 +195,14 @@ void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHT
         sendSOAP(conn, kCM, action, "<ConnectionIDs>0</ConnectionIDs>");
         return;
     case quantapSOAPActionGetCurrentConnectionInfo: {
+        const int arg = quantap_dmr_connection_id_error(xml.c_str(), static_cast<int>(xml.size()));
+        if (arg != quantapDMRArgOk) {
+            sendFaultKind(conn, arg);
+            return;
+        }
         char inner[512];
         if (quantap_upnp_connection_info_soap(0, inner, static_cast<int>(sizeof inner)) <= 0) {
-            sendFaultFor(conn, action);
+            sendFaultKind(conn, quantapUPnPErrorActionFailed);
             return;
         }
         sendSOAP(conn, kCM, action, inner);
@@ -176,40 +213,135 @@ void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHT
     }
 }
 
+void sendBrowseResult(
+    QuantapHTTPTcpConnection* conn, int action, const std::string& didl, int returned, int total) {
+    const std::string escaped = quantap::textOps::escapeXML(didl);
+    std::string inner;
+    inner.reserve(escaped.size() + 128);
+    inner += "<Result>";
+    inner += escaped;
+    inner += "</Result><NumberReturned>";
+    inner += std::to_string(returned);
+    inner += "</NumberReturned><TotalMatches>";
+    inner += std::to_string(total);
+    inner += "</TotalMatches><UpdateID>1</UpdateID>";
+    sendSOAP(conn, kCD, action, inner.c_str());
+}
+
+int liveItemDIDL(QuantapPCMHTTPServer* server, const char* lan_url, std::string* didl) {
+    char mime[128];
+    liveDLNAMIME(server, mime, 128);
+    const int didlNeed = quantap_http_stream_body_didl_lite(
+        server->streamBody, lan_url, mime, server->didlTitle, server->didlArtist, nullptr, 0);
+    if (didlNeed <= 0) return 0;
+    didl->assign(static_cast<size_t>(didlNeed) + 1, '\0');
+    const int wrote = quantap_http_stream_body_didl_lite(
+        server->streamBody,
+        lan_url,
+        mime,
+        server->didlTitle,
+        server->didlArtist,
+        didl->data(),
+        static_cast<int>(didl->size()));
+    if (wrote <= 0) return 0;
+    didl->resize(static_cast<size_t>(wrote));
+    return 1;
+}
+
+std::string rootContainerDIDL(const QuantapPCMHTTPServer* server) {
+    const char* title = server->friendly[0] ? server->friendly : "Quantap";
+    const std::string escaped = quantap::textOps::escapeXML(title);
+    std::string didl;
+    didl += "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+            "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">"
+            "<container id=\"0\" parentID=\"-1\" restricted=\"1\" childCount=\"1\">"
+            "<dc:title>";
+    didl += escaped;
+    didl += "</dc:title><upnp:class>object.container</upnp:class></container></DIDL-Lite>";
+    return didl;
+}
+
+constexpr const char* kEmptyDIDL =
+    "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+    "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+    "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"></DIDL-Lite>";
+
 void handleContentDirectory(
-    QuantapPCMHTTPServer* server, int action, const char* lan_url, QuantapHTTPTcpConnection* conn) {
+    QuantapPCMHTTPServer* server,
+    int action,
+    const std::string& xml,
+    const char* lan_url,
+    QuantapHTTPTcpConnection* conn) {
     switch (action) {
     case quantapSOAPActionBrowse:
     case quantapSOAPActionSearch: {
-        char path[64];
-        quantap_http_stream_body_stream_path(server->streamBody, path, 64);
-        char fallback[128];
-        const char* rel = path[0] == '/' ? path + 1 : path;
-        snprintf(fallback, sizeof(fallback), "http://127.0.0.1/%s", rel[0] ? rel : "stream.wav");
-        const char* url = (lan_url != nullptr && lan_url[0] != '\0') ? lan_url : fallback;
-        char mime[128];
-        liveDLNAMIME(server, mime, 128);
-        const int didlNeed = quantap_http_stream_body_didl_lite(
-            server->streamBody, url, mime, server->didlTitle, server->didlArtist, nullptr, 0);
-        if (didlNeed <= 0) {
-            sendFaultFor(conn, action);
+        if (lan_url == nullptr || lan_url[0] == '\0') {
+            sendFaultKind(conn, quantapUPnPErrorActionFailed);
             return;
         }
-        std::string didl(static_cast<size_t>(didlNeed) + 1, '\0');
-        const int wrote = quantap_http_stream_body_didl_lite(
-            server->streamBody, url, mime, server->didlTitle, server->didlArtist, didl.data(), static_cast<int>(didl.size()));
-        if (wrote <= 0) {
-            sendFaultFor(conn, action);
+        char objectID[64] = {};
+        const char* idName = action == quantapSOAPActionSearch ? "ContainerID" : "ObjectID";
+        const int idNeed = quantap_upnp_xml_element(
+            xml.c_str(), static_cast<int>(xml.size()), idName, objectID, static_cast<int>(sizeof objectID));
+        if (idNeed < 0) {
+            objectID[0] = '0';
+            objectID[1] = 0;
+        } else if (idNeed == 0 || idNeed >= static_cast<int>(sizeof objectID)) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
             return;
         }
-        didl.resize(static_cast<size_t>(wrote));
-        const std::string escaped = quantap::textOps::escapeXML(didl);
-        std::string inner;
-        inner.reserve(escaped.size() + 128);
-        inner += "<Result>";
-        inner += escaped;
-        inner += "</Result><NumberReturned>1</NumberReturned><TotalMatches>1</TotalMatches><UpdateID>1</UpdateID>";
-        sendSOAP(conn, kCD, action, inner.c_str());
+        int start = 0;
+        int requested = 0;
+        if (xmlNamedInt(xml, "StartingIndex", 0, &start) == 0 ||
+            xmlNamedInt(xml, "RequestedCount", 0, &requested) == 0) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        (void)requested;
+        char flag[64] = {};
+        const int flagNeed = quantap_upnp_xml_element(
+            xml.c_str(), static_cast<int>(xml.size()), "BrowseFlag", flag, static_cast<int>(sizeof flag));
+        if (flagNeed >= static_cast<int>(sizeof flag)) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        const int metadata = flagNeed > 0 && std::strcmp(flag, "BrowseMetadata") == 0;
+        if (flagNeed > 0 && metadata == 0 && std::strcmp(flag, "BrowseDirectChildren") != 0) {
+            sendFaultKind(conn, quantapUPnPErrorInvalidArgs);
+            return;
+        }
+        if (std::strcmp(objectID, "0") == 0) {
+            if (action == quantapSOAPActionBrowse && metadata != 0) {
+                sendBrowseResult(conn, action, rootContainerDIDL(server), 1, 1);
+                return;
+            }
+            if (start > 0) {
+                sendBrowseResult(conn, action, kEmptyDIDL, 0, 1);
+                return;
+            }
+            std::string didl;
+            if (liveItemDIDL(server, lan_url, &didl) == 0) {
+                sendFaultKind(conn, quantapUPnPErrorActionFailed);
+                return;
+            }
+            sendBrowseResult(conn, action, didl, 1, 1);
+            return;
+        }
+        if (std::strcmp(objectID, "1") == 0) {
+            if (action == quantapSOAPActionBrowse && metadata != 0) {
+                std::string didl;
+                if (liveItemDIDL(server, lan_url, &didl) == 0) {
+                    sendFaultKind(conn, quantapUPnPErrorActionFailed);
+                    return;
+                }
+                sendBrowseResult(conn, action, didl, 1, 1);
+                return;
+            }
+            sendBrowseResult(conn, action, kEmptyDIDL, 0, 0);
+            return;
+        }
+        sendFaultKind(conn, quantapUPnPErrorNoSuchObject);
         return;
     }
     case quantapSOAPActionGetSystemUpdateID:
@@ -319,20 +451,31 @@ void quantap_pcmhttp_server_handle(
     int method_kind,
     const char* path,
     const char* soap_action,
+    const uint8_t* soap_body,
+    int32_t soap_body_len,
     const char* lan_stream_url,
     const char* description_base,
     QuantapHTTPTcpConnection* conn) {
     if (server == nullptr || conn == nullptr) return;
     const char* p = path != nullptr ? path : "/";
     const int soap = quantap_soap_action_parse(soap_action);
+    const std::string xml = (soap_body != nullptr && soap_body_len > 0)
+                                ? std::string(reinterpret_cast<const char*>(soap_body), static_cast<size_t>(soap_body_len))
+                                : std::string();
     if (method_kind == quantapHTTPMethodPost) {
-        const int32_t posted = quantap_upnp_http_post_service(quantap_upnp_http_route_parse(p));
+        const int32_t route = quantap_upnp_http_route_parse(p);
+        if (route == quantapUPnPHTTPRouteContentDirectorySCPD ||
+            route == quantapUPnPHTTPRouteConnectionManagerSCPD) {
+            sendMethodNotAllowed(conn);
+            return;
+        }
+        const int32_t posted = quantap_upnp_http_post_service(route);
         if (posted == quantapUPnPHTTPRouteContentDirectoryControl) {
-            handleContentDirectory(server, soap, lan_stream_url, conn);
+            handleContentDirectory(server, soap, xml, lan_stream_url, conn);
             return;
         }
         if (posted == quantapUPnPHTTPRouteConnectionManagerControl) {
-            handleConnectionManager(server, soap, conn);
+            handleConnectionManager(server, soap, xml, conn);
             return;
         }
         const char* missing = quantap_http_serve_not_found_body();
@@ -348,10 +491,7 @@ void quantap_pcmhttp_server_handle(
         return;
     }
     if (method_kind != quantapHTTPMethodGet && method_kind != quantapHTTPMethodHead) {
-        char extras[80];
-        snprintf(extras, sizeof(extras), "Allow: %s\r\n", quantap_http_serve_allow_header());
-        sendPayload(
-            conn, 405, "Method Not Allowed", quantap_http_serve_text_plain_content_type(), extras, nullptr, 0, 0);
+        sendMethodNotAllowed(conn);
         return;
     }
     const int headOnly = method_kind == quantapHTTPMethodHead ? 1 : 0;

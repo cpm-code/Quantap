@@ -208,3 +208,53 @@ final nonisolated class DeinitTeardownBag: Sendable {
         runOnMain { NSEvent.removeMonitor(monitor.value) }
     }
 }
+
+@MainActor
+final class LatestTask {
+    struct Token: Sendable {
+        fileprivate let generation: UInt64
+    }
+
+    private weak var bag: DeinitTeardownBag?
+    private let key: String
+    private var generation: UInt64 = 0
+
+    init(bag: DeinitTeardownBag, key: String) {
+        self.bag = bag
+        self.key = key
+    }
+
+    var isRunning: Bool {
+        bag?.task(forKey: key) != nil
+    }
+
+    func isCurrent(_ token: Token) -> Bool {
+        !Task.isCancelled && generation == token.generation
+    }
+
+    @discardableResult
+    func run(
+        priority: TaskPriority? = nil,
+        _ operation: @escaping @MainActor (Token) async -> Void
+    ) -> Task<Void, Never> {
+        generation &+= 1
+        let token = Token(generation: generation)
+        let task = Task(priority: priority) { @MainActor [weak self] in
+            await operation(token)
+            guard let self, generation == token.generation else { return }
+            bag?.storeTask(nil, forKey: key)
+        }
+        bag?.replaceTask(task, forKey: key)
+        return task
+    }
+
+    func cancel() {
+        generation &+= 1
+        bag?.cancelTask(forKey: key)
+    }
+
+    func join() async {
+        guard let task = bag?.task(forKey: key) else { return }
+        await task.value
+    }
+}

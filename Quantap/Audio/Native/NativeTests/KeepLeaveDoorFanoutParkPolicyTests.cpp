@@ -12,9 +12,6 @@ namespace {
 
 void testFanoutEmptyPollAndFillCeiling() {
     QUANTAP_NATIVE_EXPECT(quantap_fanout_max_chunk_frames() == 1024);
-    QUANTAP_NATIVE_EXPECT(quantap_audio_tap_min_callback_frames() == 32);
-    QUANTAP_NATIVE_EXPECT(quantap_audio_tap_default_callback_frames() == 512);
-    QUANTAP_NATIVE_EXPECT(quantap_audio_tap_timer_leeway_milliseconds() == 1);
     {
         int percentMin = -1, percentMax = -1, safety = -1, unknownFirst = -1;
         float res = -1.f, softLo = 1.f, softHi = 1.f, tol = -1.f;
@@ -193,42 +190,8 @@ void testKeepProvePlanLeaveTick() {
         std::fabs(plan.preselectedHz - 192000.0) < 0.5);
 }
 
-struct ParkFromTapRow {
-    int32_t huntPhase;
-    int32_t streaming;
-    int32_t tapIOArmed;
-    int32_t followsMusic;
-    double measuredHz;
-    int32_t cadenceLost;
-    int32_t silent;
-    int32_t armed;
-    int32_t parkTaskInFlight;
-    int32_t expect;
-};
-
 void testParkFromTapAndStartSkip() {
     const double hz = quantap_pcm_min_rate();
-    static const ParkFromTapRow kParkRows[] = {
-        {quantapKeepLeavePhaseIdle, 1, 0, 1, hz, 0, 0, 0, 0, quantapParkFromTapParkIdle},
-        {quantapKeepLeavePhaseIdle, 0, 0, 1, hz, 0, 0, 0, 0, quantapParkFromTapNone},
-        {quantapKeepLeavePhaseIdle, 0, 1, 1, hz, 0, 0, 0, 0, quantapParkFromTapParkIdle},
-        {quantapKeepLeavePhaseIdle, 1, 0, 0, hz, 0, 0, 0, 0, quantapParkFromTapNone},
-        {quantapKeepLeavePhaseIdle, 1, 0, 1, hz, 0, 0, 0, 1, quantapParkFromTapNone},
-        {quantapKeepLeavePhaseIdle, 1, 0, 1, 0.0, 0, 0, 0, 0, quantapParkFromTapNone},
-        {quantapKeepLeavePhaseIdle, 1, 0, 1, 0.0, 1, 0, 0, 0, quantapParkFromTapParkIdle},
-        {quantapKeepLeavePhaseHeld, 1, 0, 1, hz, 0, 0, 0, 0, quantapParkFromTapParkResumeHeld},
-        {quantapKeepLeavePhaseHeld, 1, 0, 1, hz, 0, 1, 0, 0, quantapParkFromTapNone},
-        {quantapKeepLeavePhaseHunting, 1, 0, 1, hz, 0, 0, 0, 0, quantapParkFromTapRearmHunting},
-        {quantapKeepLeavePhaseHunting, 1, 0, 1, hz, 0, 0, 1, 0, quantapParkFromTapNone},
-        {quantapKeepLeavePhasePlaying, 1, 0, 1, hz, 0, 0, 0, 0, quantapParkFromTapNone},
-    };
-    for (const auto& row : kParkRows) {
-        QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_park_from_tap_action(
-                row.huntPhase, row.streaming, row.tapIOArmed, row.followsMusic, row.measuredHz,
-                row.cadenceLost, row.silent, row.armed, row.parkTaskInFlight),
-            row.expect);
-    }
     QUANTAP_NATIVE_EXPECT(
         std::fabs(
             quantap_monitoring_start_park_hz(

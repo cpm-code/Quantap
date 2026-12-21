@@ -190,6 +190,9 @@ enum RemoteRendererRowDetail {
 }
 
 enum RemoteRendererSearchCaption {
+    static let emptyList =
+        "No remote renderer yet. Find remote renderers searches the selected network."
+
     static func line(adapterName: String, missing: Bool, pickerLabel: String?) -> String {
         let name = adapterName.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty {
@@ -276,5 +279,130 @@ enum ListenButtonTitle {
 
     static func title(streaming: Bool) -> String {
         streaming ? stop : start
+    }
+}
+
+enum ListenButtonChrome {
+    static func hover(
+        streaming: Bool,
+        canStart: Bool,
+        liveChain: LiveChainBoringFacts,
+        firstRun: FirstRunFacts,
+        blocked: String
+    ) -> String {
+        if streaming {
+            return LiveChainBoringChecklist.listenHover(liveChain, streaming: true)
+                ?? "Stop Listen (⌘↩). Music monitoring stays up."
+        }
+        return FirstRunChecklist.listenHover(firstRun, streaming: false)
+            ?? (canStart ? "Start Listen to the armed output (⌘↩)." : blocked)
+    }
+}
+
+enum DashboardStatusLine {
+    enum Tone: Equatable, Sendable {
+        case routine
+        case attention
+        case failure
+    }
+
+    static func text(_ status: String) -> String? {
+        let trimmed = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func tone(_ status: String) -> Tone {
+        let trimmed = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        if DashboardStatusBadge.isFailure(trimmed) { return .failure }
+        if DashboardStatusBadge.label(trimmed) == nil { return .routine }
+        return .attention
+    }
+}
+
+enum PanicMuteChrome {
+    static func help(showsDAC: Bool, showsRemote: Bool) -> String {
+        switch (showsDAC, showsRemote) {
+        case (true, true): "Mute the Local DAC and remote renderer (⌘.)"
+        case (true, false): "Mute the Local DAC (⌘.)"
+        case (false, true): "Mute the remote renderer (⌘.)"
+        case (false, false): "Panic Mute (⌘.)"
+        }
+    }
+
+    static func menuTitle(showsDAC: Bool, showsRemote: Bool) -> String {
+        switch (showsDAC, showsRemote) {
+        case (true, true): "Panic Mute Local DAC and remote renderer"
+        case (true, false): "Panic Mute Local DAC"
+        case (false, true): "Panic Mute remote renderer"
+        case (false, false): "Panic Mute"
+        }
+    }
+}
+
+enum DevicePickerChrome {
+    static func monitorPlaceholder(listedEmpty: Bool, selectedID: UInt32, remoteMonitor: Bool = false) -> String? {
+        if listedEmpty { return remoteMonitor ? "No Local DAC monitor found" : "No speakers or DAC found" }
+        if selectedID == 0 { return remoteMonitor ? "Pick a Local DAC monitor" : "Pick a Local DAC" }
+        return nil
+    }
+
+    static func keepsUnlistedSelection(selectedID: UInt32, listedIDs: [UInt32]) -> Bool {
+        selectedID != 0 && !listedIDs.contains(selectedID)
+    }
+
+    static func loopbackPlaceholder(listedEmpty: Bool, selectedID: UInt32) -> String? {
+        if listedEmpty { return "No loopback — install a 2-channel loopback driver" }
+        if selectedID == 0 { return "Pick a loopback" }
+        return nil
+    }
+
+    static func listedMonitorLabel(pickerLabel: String, deviceName: String, unmeasured: Bool) -> String {
+        guard OutputSinkChrome.named(deviceName) != nil else {
+            return unmeasured ? "— · unmeasured" : "—"
+        }
+        let name = OutputSinkChrome.named(pickerLabel) ?? OutputSinkChrome.displayName(deviceName)
+        return unmeasured ? "\(name) · unmeasured" : name
+    }
+}
+
+enum MenuBarSignalSummaryChrome {
+    static func summary(labels: [String], destination: String) -> String {
+        if labels.isEmpty {
+            return OutputSinkChrome.named(destination) ?? "Idle"
+        }
+        return labels.joined(separator: " · ")
+    }
+}
+
+enum LoudnessChrome {
+    static func toggleEnabled(dspOn: Bool, showsDAC: Bool) -> Bool {
+        dspOn && showsDAC
+    }
+
+    static func toggleHelp(showsDAC: Bool) -> String {
+        if showsDAC {
+            return "Low-volume Fletcher–Munson compensation (ISO 226:2023). Gently restores bass and upper treble as you turn volume down below your reference level, with peak-safe negative headroom."
+        }
+        return "Equal-Loudness follows Local DAC volume. The Local DAC is not in the path."
+    }
+
+    static func idleCopy(dspOn: Bool, showsDAC: Bool) -> String {
+        if !showsDAC {
+            return "Equal-Loudness needs Local DAC volume. The Local DAC is not in the path."
+        }
+        return dspOn
+            ? "ISO 226:2023 low-volume Fletcher–Munson compensation is off."
+            : "Turn DSP on to enable ISO 226 Equal-Loudness."
+    }
+}
+
+enum DACBumpChrome {
+    static func toggleEnabled(showsDAC: Bool) -> Bool {
+        showsDAC
+    }
+
+    static func help(showsDAC: Bool) -> String {
+        if showsDAC { return UnitVolumeDACBump.help }
+        return "DAC volume bump needs the Local DAC in the path."
     }
 }

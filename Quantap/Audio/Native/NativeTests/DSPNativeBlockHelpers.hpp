@@ -59,8 +59,10 @@ struct TestDSPPipeline {
         if (upL == nullptr || upR == nullptr) {
             return false;
         }
-        quantap_interpolator_load_kernel(upL, kernel.data(), taps);
-        quantap_interpolator_load_kernel(upR, kernel.data(), taps);
+        if (quantap_interpolator_load_kernel(upL, kernel.data(), taps) == 0 ||
+            quantap_interpolator_load_kernel(upR, kernel.data(), taps) == 0) {
+            return false;
+        }
         quantizer = quantap_dsp_quantizer_create(kQuantizerSeed);
         limiter = quantap_dsp_true_peak_limiter_create();
         if (quantizer == nullptr || limiter == nullptr) {

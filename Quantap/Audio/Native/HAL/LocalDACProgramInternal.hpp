@@ -19,7 +19,7 @@ void rememberSkip(const QuantapOutputClockSkipView& entry);
 void logMix(int level, const char* line);
 
 int hogOutput(uint32_t device);
-void unhogOutput(uint32_t device);
+int unhogOutput(uint32_t device);
 int readFirstPhysical(uint32_t device, QuantapPhysicalASBD* out);
 int copyOutputStreams(uint32_t device, uint32_t* out, int cap);
 int copyNominalRates(uint32_t device, double* out, int cap);
@@ -29,7 +29,7 @@ int loopbackDriver(uint32_t device);
 int32_t setNominalRate(uint32_t device, double rate);
 int readNominal(uint32_t device, double* out);
 /// ~10 ms (or ~20 ms when double-period is on) at the device's rate, not the TAP rate.
-void setOutputBuffer(uint32_t device, double rate);
+int setOutputBuffer(uint32_t device, double rate);
 int32_t setStreamPhysical(uint32_t stream, const QuantapPhysicalASBD* format);
 int32_t getStreamPhysical(uint32_t stream, QuantapPhysicalASBD* out);
 

@@ -20,13 +20,6 @@ enum {
     quantapHardLeaveCommitGate = 3
 };
 
-int quantap_hard_leave_may_arm(int ownsLock, uint64_t armedEpoch);
-
-/// Keep-prove release only (not musicCardNotify).
-int quantap_hard_leave_may_abort_keep_prove(int proveKind, int32_t verdict);
-
-int quantap_hard_leave_commit_hold_ticks(double sampleRate);
-
 int quantap_hard_leave_tick_action(
     uint64_t armedEpoch,
     int ticksRemaining,
@@ -36,10 +29,6 @@ int quantap_hard_leave_may_commit(int ownsLock);
 
 int quantap_hard_leave_commit_phase_count(void);
 int quantap_hard_leave_commit_phase_at(int index);
-
-double quantap_hard_leave_arm_hold_sample_rate(double lockedHz, double candidateHz);
-
-int quantap_hard_leave_force_commit_needs_mint(uint64_t armedEpoch);
 
 enum {
     quantapHardLeaveWalkNoop = 0,
@@ -108,22 +97,6 @@ int quantap_hard_leave_orchestrate_walk_relock(
     double landedHz,
     int* outLogSameRate);
 
-enum {
-    quantapHardLeaveNotifyMixNominal = 0,
-    quantapHardLeaveNotifyMonitorGone = 1,
-    quantapHardLeaveNotifyMonitorBack = 2
-};
-
-enum {
-    quantapHardLeaveNotifyNoop = 0,
-    quantapHardLeaveNotifyProceed = 1,
-    quantapHardLeaveNotifyKeep = 2
-};
-
-/// Mix Nominal never aborts (often our own write echo); MonitorGone aborts so unplug owns DAC teardown.
-int quantap_hard_leave_notify_decide(
-    uint64_t armedEpoch, int ownsLock, int notifyKind);
-
 enum { quantapHardLeaveCommitExecMaxOps = 4 };
 
 typedef struct QuantapHardLeaveCommitExecutionPlan {
@@ -132,11 +105,6 @@ typedef struct QuantapHardLeaveCommitExecutionPlan {
     int32_t cutFrames;
     int32_t clearedOnly;
 } QuantapHardLeaveCommitExecutionPlan;
-
-void quantap_hard_leave_commit_execution_plan(
-    int ownsLock,
-    int32_t cutFrames,
-    QuantapHardLeaveCommitExecutionPlan* outPlan);
 
 enum {
     quantapHardLeaveAfterJobOpSubmitPark = 1,

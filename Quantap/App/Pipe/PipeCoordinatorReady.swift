@@ -72,7 +72,7 @@ extension StreamSession {
 /// Bridges `gridHuntState` and `gridLockedHz` so Main writes and control-loop waits read without actor hops.
 final class PipeSourceSnapshot: @unchecked Sendable {
     private let state = UnsafeMutablePointer<QuantapPipeSourceSnapshot>.allocate(capacity: 1)
-    private struct Signal: @unchecked Sendable {
+    private struct Signal: Sendable {
         var token: UInt64 = 0
         /// Stashed on Main when arming — publish must not touch MainActor `shared`.
         var loop: SessionExecutionControlLoop?

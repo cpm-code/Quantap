@@ -455,10 +455,6 @@ void testListenStartActionMatrix() {
         quantap_listen_start_action(0, 0, kPCMRate48000, 1, 1), quantapListenHoldMuted);
 }
 
-void testSilenceResetNeverCutsFDL() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_silence_reset_action(), 0);
-}
-
 void testMixClockBroadcastAndDumpIdentity() {
     QUANTAP_NATIVE_EXPECT_NEAR(quantap_mix_clock_broadcast_hz(192000.0), 192000.0);
     QUANTAP_NATIVE_EXPECT_NEAR(quantap_mix_clock_broadcast_hz(kPCMRate44100), kPCMRate44100);
@@ -515,24 +511,6 @@ void testSpectrumHoldAndImageSplit() {
 
 void testDSPLoadQualityNeverSacrifices() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_diagnostic_hold_stride(), 8);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_demote_qos(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_use_time_constraint(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_degrade_last_stage(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_shorten_taps(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_may_change_l(), 0);
-    for (int length : {16, 1048576}) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_load_tap_length(length), length);
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_load_dither(2), quantapDSPDitherHPTPDF);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_load_dither(16), quantapDSPDitherHPTPDFShaped);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_load_may_pack_diagnostic_hold(1, 0, 0, 1, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_load_may_pack_diagnostic_hold(1, 0, 1, 0, 8), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_load_may_pack_diagnostic_hold(0, 1, 1, 1, 1), 1);
 }
 
 void testCadenceWindowAndLoopPressureTapIn() {
@@ -569,7 +547,6 @@ void testHardLeaveLogNotifyKeepToken() {
 QUANTAP_NATIVE_BELT_VOID(ResidualPolicyShellPolicyTests) {
     testBitExactAndTapIOGates();
     testListenStartActionMatrix();
-    testSilenceResetNeverCutsFDL();
     testMixClockBroadcastAndDumpIdentity();
     testSpectrumHoldAndImageSplit();
     testDSPLoadQualityNeverSacrifices();

@@ -50,6 +50,7 @@ class ControlLoop {
     static ControlLoop* applying();
 
     void applySession(const QuantapControlCommand& command);
+    void setSessionStreaming(int on);
 
     QuantapControlSnapshot snapshot() const { return mPublished.read(); }
 

@@ -21,12 +21,12 @@ void quantap_interpolator_destroy(QuantapInterpolator* _Nullable dsp);
 /// `InterpolatorDSP *` for DSPBlock create / hybrid paths (same bits as OpaquePointer).
 void* _Nullable quantap_interpolator_raw(QuantapInterpolator* _Nullable dsp);
 
-void quantap_interpolator_load_kernel(
+int quantap_interpolator_load_kernel(
     QuantapInterpolator* _Nullable dsp,
     const double* _Nullable taps,
     intptr_t count);
 /// Design (or cache-hit) the live kernel and load it. The taps stay in C++.
-void quantap_interpolator_load_designed(
+int quantap_interpolator_load_designed(
     QuantapInterpolator* _Nullable dsp,
     int length,
     int multiplier,
@@ -39,7 +39,7 @@ void quantap_interpolator_load_designed(
 int quantap_interpolator_adopt_primary(
     QuantapInterpolator* _Nullable dst,
     QuantapInterpolator* _Nullable src);
-void quantap_interpolator_load_second_kernel(
+int quantap_interpolator_load_second_kernel(
     QuantapInterpolator* _Nullable dsp,
     const double* _Nullable taps,
     intptr_t count);

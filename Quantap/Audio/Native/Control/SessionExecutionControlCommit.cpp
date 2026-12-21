@@ -23,6 +23,7 @@
 #include "ReclockState.h"
 #include "SessionExecutionHostRunDoor.h"
 #include "SessionExecutionPlayPath.h"
+#include "SourceToSink.h"
 #include "SessionExecutionRunContext.h"
 #include "SessionExecutionRunnerRun.h"
 #include "SessionOrchestrationState.h"
@@ -61,14 +62,20 @@ void quantap_session_execution_reopen_downstream_play_path(
         return;
     }
     quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
+    const int accept = quantap_source_to_sink_may_accept_egress();
     if (bindings->fanout != nullptr) {
-        quantap_fanout_start(bindings->fanout);
+        if (accept != 0) {
+            quantap_fanout_start(bindings->fanout);
+        } else {
+            quantap_fanout_stop(bindings->fanout);
+        }
     }
     if (QuantapReclockBox* box = quantapSessionExecutionPlayReclockBox(bindings)) {
         (void)quantap_reclock_box_mark_unchecked(box, quantap_reclock_box_generation(box));
     }
     if (bindings->deadline != nullptr) {
-        quantap_dac_deadline_set_egress_accepting(bindings->deadline, 1);
+        quantap_dac_deadline_set_egress_accepting(
+            bindings->deadline, quantap_source_to_sink_may_accept_egress());
         float gain = 1.f;
         int silent = 0;
         quantap_dac_deadline_gain_snapshot(
@@ -305,9 +312,6 @@ void quantap_session_execution_commit_keep_notify_session_stamps(
     if (state->clearKeepEgressPending != 0) {
         quantap_hunt_egress_set_pending_open(0);
     }
-    if (state->clearPreserveLockPending != 0) {
-        quantap_hunt_egress_set_preserve_lock_pending(0);
-    }
 }
 
 void quantap_session_execution_keep_notify_apply_open_egress(
@@ -404,7 +408,6 @@ void quantap_session_hunt_step_gate_state_init(QuantapHardLeaveCommitGateState* 
 void quantap_session_execution_commit_hunt_step_gate_session(
     const QuantapSessionExecutionHuntStepGateState* state) {
     quantap_hunt_egress_set_pending_open(0);
-    quantap_hunt_egress_set_preserve_lock_pending(0);
     if (state == nullptr) {
         return;
     }

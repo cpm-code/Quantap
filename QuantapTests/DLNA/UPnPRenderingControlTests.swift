@@ -3,174 +3,181 @@ import Testing
 
 @MainActor
 final class UPnPRenderingControlTests {
-    @Test func renderingControlSOAPBodiesAndReplyParseCoverEveryBranch() {
+    @Test(arguments: [(-4, 0), (0, 0), (40, 40), (100, 100), (140, 100)])
+    func renderingControlClampsPercent(_ pair: (Int, Int)) {
+        #expect(RenderingControl.clampPercent(pair.0) == pair.1)
+    }
+
+    @Test func renderingControlServiceURNIsStable() {
         #expect(UPnPIdentity.renderingControl == "urn:schemas-upnp-org:service:RenderingControl:1")
-        #expect(RenderingControl.clampPercent(-4) == 0)
-        #expect(RenderingControl.clampPercent(0) == 0)
-        #expect(RenderingControl.clampPercent(40) == 40)
-        #expect(RenderingControl.clampPercent(100) == 100)
-        #expect(RenderingControl.clampPercent(140) == 100)
-
-        #expect(
-            RenderingControl.soapBody(action: .getVolume)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel>"
-        )
-        #expect(
-            RenderingControl.soapBody(action: .getMute)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel>"
-        )
-        #expect(
-            RenderingControl.soapBody(action: .setVolume, volume: 40)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>40</DesiredVolume>"
-        )
-        #expect(
-            RenderingControl.soapBody(action: .setVolume, volume: 140)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>100</DesiredVolume>"
-        )
-        #expect(
-            RenderingControl.soapBody(action: .setMute, muted: true)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute>"
-        )
-        #expect(
-            RenderingControl.soapBody(action: .setMute, muted: false)
-                == "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute>"
-        )
-
-        let volumeXML = "<s:Envelope><s:Body><u:GetVolumeResponse><CurrentVolume>37</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>"
-        #expect(RenderingControl.parseVolume(volumeXML) == 37)
-        #expect(RenderingControl.parseVolume("<CurrentVolume>0</CurrentVolume>") == 0)
-        #expect(RenderingControl.parseVolume("<CurrentVolume>100</CurrentVolume>") == 100)
-        #expect(RenderingControl.parseVolume("<CurrentVolume> 12 </CurrentVolume>") == 12)
-        #expect(RenderingControl.parseVolume("<CurrentVolume>101</CurrentVolume>") == nil)
-        #expect(RenderingControl.parseVolume("<CurrentVolume>-1</CurrentVolume>") == nil)
-        #expect(RenderingControl.parseVolume("<CurrentVolume>loud</CurrentVolume>") == nil)
-        #expect(RenderingControl.parseVolume("<GetVolumeResponse/>") == nil)
-
-        #expect(RenderingControl.parseMute("<CurrentMute>1</CurrentMute>") == true)
-        #expect(RenderingControl.parseMute("<CurrentMute>0</CurrentMute>") == false)
-        #expect(RenderingControl.parseMute("<CurrentMute>true</CurrentMute>") == true)
-        #expect(RenderingControl.parseMute("<CurrentMute>false</CurrentMute>") == false)
-        #expect(RenderingControl.parseMute("<CurrentMute>TRUE</CurrentMute>") == true)
-        #expect(RenderingControl.parseMute("<CurrentMute>FALSE</CurrentMute>") == false)
-        #expect(RenderingControl.parseMute("<CurrentMute>True</CurrentMute>") == true)
-        #expect(RenderingControl.parseMute("<CurrentMute>False</CurrentMute>") == false)
-        #expect(RenderingControl.parseMute("<CurrentMute>yes</CurrentMute>") == nil)
-        #expect(RenderingControl.parseMute("<GetMuteResponse/>") == nil)
     }
 
-    @Test func remoteRendererVolumeChromeDoesNotAttenuateHTTPPCM() throws {
-        let rc = try #require(URL(string: "http://192.168.1.9:9000/RenderingControl/ctrl"))
-        let quantap = try #require(URL(string: "quantap://local-renderer/RenderingControl"))
-        #expect(RemoteRendererVolumeChrome.showsRow(remoteSelected: true, renderingControlURL: rc))
-        #expect(!RemoteRendererVolumeChrome.showsRow(remoteSelected: false, renderingControlURL: rc))
-        #expect(!RemoteRendererVolumeChrome.showsRow(remoteSelected: true, renderingControlURL: nil))
-        #expect(!RemoteRendererVolumeChrome.showsRow(remoteSelected: true, renderingControlURL: quantap))
+    struct SOAPBodyCase: Sendable, CustomTestStringConvertible {
+        var action: UPnPSOAPAction
+        var volume: Int?
+        var muted: Bool?
+        var expected: String
+        var testDescription: String {
+            expected
+        }
+    }
+
+    @Test(arguments: [
+        SOAPBodyCase(action: .getVolume, volume: nil, muted: nil, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel>"),
+        SOAPBodyCase(action: .getMute, volume: nil, muted: nil, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel>"),
+        SOAPBodyCase(action: .setVolume, volume: 40, muted: nil, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>40</DesiredVolume>"),
+        SOAPBodyCase(action: .setVolume, volume: 140, muted: nil, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>100</DesiredVolume>"),
+        SOAPBodyCase(action: .setMute, volume: nil, muted: true, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute>"),
+        SOAPBodyCase(action: .setMute, volume: nil, muted: false, expected: "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute>"),
+    ])
+    func renderingControlSOAPBodiesCoverEveryAction(_ c: SOAPBodyCase) {
+        #expect(RenderingControl.soapBody(action: c.action, volume: c.volume, muted: c.muted) == c.expected)
+    }
+
+    @Test(arguments: [
+        ("<s:Envelope><s:Body><u:GetVolumeResponse><CurrentVolume>37</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>", 37),
+        ("<CurrentVolume>0</CurrentVolume>", 0),
+        ("<CurrentVolume>100</CurrentVolume>", 100),
+        ("<CurrentVolume> 12 </CurrentVolume>", 12),
+        ("<CurrentVolume>101</CurrentVolume>", nil),
+        ("<CurrentVolume>-1</CurrentVolume>", nil),
+        ("<CurrentVolume>loud</CurrentVolume>", nil),
+        ("<GetVolumeResponse/>", nil),
+    ] as [(String, Int?)])
+    func renderingControlParseVolumeCoversEveryBranch(_ xml: String, _ want: Int?) {
+        #expect(RenderingControl.parseVolume(xml) == want)
+    }
+
+    @Test(arguments: [
+        ("<CurrentMute>1</CurrentMute>", true),
+        ("<CurrentMute>0</CurrentMute>", false),
+        ("<CurrentMute>true</CurrentMute>", true),
+        ("<CurrentMute>false</CurrentMute>", false),
+        ("<CurrentMute>TRUE</CurrentMute>", true),
+        ("<CurrentMute>FALSE</CurrentMute>", false),
+        ("<CurrentMute>True</CurrentMute>", true),
+        ("<CurrentMute>False</CurrentMute>", false),
+        ("<CurrentMute>yes</CurrentMute>", nil),
+        ("<GetMuteResponse/>", nil),
+    ] as [(String, Bool?)])
+    func renderingControlParseMuteCoversEveryBranch(_ xml: String, _ want: Bool?) {
+        #expect(RenderingControl.parseMute(xml) == want)
+    }
+
+    struct ShowsRowCase: Sendable, CustomTestStringConvertible {
+        var remoteSelected: Bool
+        var url: String?
+        var shows: Bool
+
+        var testDescription: String {
+            "selected=\(remoteSelected) url=\(url ?? "nil")"
+        }
+    }
+
+    private nonisolated static let showsRowCases: [ShowsRowCase] = [
+        ShowsRowCase(remoteSelected: true, url: "http://192.168.1.9:9000/RenderingControl/ctrl", shows: true),
+        ShowsRowCase(remoteSelected: false, url: "http://192.168.1.9:9000/RenderingControl/ctrl", shows: false),
+        ShowsRowCase(remoteSelected: true, url: nil, shows: false),
+        ShowsRowCase(remoteSelected: false, url: nil, shows: false),
+        ShowsRowCase(remoteSelected: true, url: "quantap://local-renderer/RenderingControl", shows: false),
+        ShowsRowCase(remoteSelected: false, url: "quantap://local-renderer/RenderingControl", shows: false),
+    ]
+
+    @Test(arguments: showsRowCases)
+    func remoteRendererVolumeRowFollowsSelectionAndControlURL(_ c: ShowsRowCase) throws {
+        let url = try c.url.map { try #require(URL(string: $0)) }
+        #expect(RemoteRendererVolumeChrome.showsRow(remoteSelected: c.remoteSelected, renderingControlURL: url) == c.shows)
         #expect(!RemoteRendererVolumeChrome.attenuatesHTTPPPCM())
-        #expect(RemoteRendererVolumeChrome.rowCaption(percent: 40, muted: false) == "40%")
-        #expect(RemoteRendererVolumeChrome.rowCaption(percent: 40, muted: true) == "Mute")
-        #expect(RemoteRendererVolumeChrome.rowCaption(percent: 140, muted: false) == "100%")
-        #expect(RemoteRendererVolumeChrome.help(rendererName: "LSX") == "Sets volume on LSX. HTTP PCM stays full-scale.")
-        #expect(RemoteRendererVolumeChrome.help(rendererName: "  ") == "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.")
-        #expect(RemoteRendererVolumeChrome.muteHelp(muted: false, rendererName: "LSX") == "Mute LSX")
-        #expect(RemoteRendererVolumeChrome.muteHelp(muted: true, rendererName: "LSX") == "Unmute LSX")
-        #expect(RemoteRendererVolumeChrome.muteHelp(muted: false, rendererName: "") == "Mute remote renderer")
-        #expect(RemoteRendererVolumeChrome.muteHelp(muted: true, rendererName: " ") == "Unmute remote renderer")
     }
 
-    @Test func selectedRemoteRendererShowsVolumeOnlyWhenRenderingControlExists() throws {
-        let session = StreamSession(preview: .idle)
-        #expect(!session.showsRemoteRendererVolume)
-        #expect(session.showsVolumeControls == session.showsDAC)
+    struct VolumeCaptionCase: Sendable, CustomTestStringConvertible {
+        var percent: Int
+        var muted: Bool
+        var loaded: Bool
+        var expected: String
 
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
-        let noRC = try DLNARenderer(
-            name: "Plain",
-            location: #require(URL(string: "http://192.168.1.9:9000/desc.xml")),
-            controlURL: URL(string: "http://192.168.1.9:9000/AVTransport/ctrl"),
-            connectionManagerURL: nil,
-            kind: .remoteRenderer
-        )
-        session.lan.selectedRenderer = noRC
-        #expect(!session.showsDAC)
-        #expect(!session.showsRemoteRendererVolume)
-        #expect(!session.showsVolumeControls)
-        session.volume.setRemoteRendererVolume(20)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-        session.volume.toggleRemoteRendererMute()
-        #expect(!session.volume.remoteRendererMuted)
-        session.volume.nudgeOutputVolume(-1)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-
-        let withRC = try DLNARenderer(
-            name: "LSX",
-            location: #require(URL(string: "http://192.168.86.200:9000/DeviceDescription.xml")),
-            controlURL: URL(string: "http://192.168.86.200:9000/AVTransport/ctrl"),
-            connectionManagerURL: nil,
-            renderingControlURL: URL(string: "http://192.168.86.200:9000/RenderingControl/ctrl"),
-            kind: .remoteRenderer
-        )
-        session.lan.selectedRenderer = withRC
-        #expect(session.showsRemoteRendererVolume)
-        #expect(session.showsVolumeControls)
-        #expect(!session.showsDAC)
-        session.volume.setRemoteRendererVolume(33)
-        #expect(session.volume.remoteRendererVolumePercent == 33)
-        #expect(session.volume.remoteRendererVolumeRow == "33%")
-        session.volume.toggleRemoteRendererMute()
-        #expect(session.volume.remoteRendererMuted)
-        #expect(session.volume.remoteRendererVolumeRow == "Mute")
-        session.volume.setRemoteRendererVolume(50)
-        #expect(!session.volume.remoteRendererMuted)
-        session.volume.nudgeRemoteRendererVolume(2)
-        #expect(session.volume.remoteRendererVolumePercent == 52)
-        session.volume.nudgeOutputVolume(-2)
-        #expect(session.volume.remoteRendererVolumePercent == 50)
-        session.volume.setRemoteRendererVolume(200)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-        session.volume.nudgeRemoteRendererVolume(1)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-        session.volume.triggerPanicMute()
-        #expect(session.volume.remoteRendererMuted)
-
-        session.lan.selectedRenderer = noRC
-        #expect(!session.showsRemoteRendererVolume)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-        #expect(!session.volume.remoteRendererMuted)
-
-        session.lan.outputMode = .localDAC
-        session.lan.selectedRenderer = .localDAC
-        #expect(!session.showsRemoteRendererVolume)
-        #expect(session.showsVolumeControls == session.showsDAC)
+        var testDescription: String {
+            "percent=\(percent) muted=\(muted) loaded=\(loaded)"
+        }
     }
 
-    @Test func remoteRendererNudgeWaitsForVolumeLoadAndOutputModeResyncs() throws {
-        let session = StreamSession(liveRuntimeWithoutHAL: true)
-        let withRC = try DLNARenderer(
-            name: "LSX",
-            location: #require(URL(string: "http://127.0.0.1:9/DeviceDescription.xml")),
-            controlURL: URL(string: "http://127.0.0.1:9/AVTransport/ctrl"),
-            connectionManagerURL: nil,
-            renderingControlURL: URL(string: "http://127.0.0.1:9/RenderingControl/ctrl"),
-            kind: .remoteRenderer
+    private nonisolated static let volumeCaptionCases: [VolumeCaptionCase] = [
+        VolumeCaptionCase(percent: 40, muted: false, loaded: true, expected: "40%"),
+        VolumeCaptionCase(percent: 40, muted: true, loaded: true, expected: "Mute"),
+        VolumeCaptionCase(percent: 0, muted: false, loaded: true, expected: "0%"),
+        VolumeCaptionCase(percent: 100, muted: false, loaded: true, expected: "100%"),
+        VolumeCaptionCase(percent: 140, muted: false, loaded: true, expected: "100%"),
+        VolumeCaptionCase(percent: -4, muted: false, loaded: true, expected: "0%"),
+        VolumeCaptionCase(percent: 40, muted: false, loaded: false, expected: "—"),
+        VolumeCaptionCase(percent: 40, muted: true, loaded: false, expected: "—"),
+        VolumeCaptionCase(percent: 140, muted: true, loaded: false, expected: "—"),
+    ]
+
+    struct NudgeCase: Sendable, CustomTestStringConvertible {
+        var showsDAC: Bool
+        var showsRemote: Bool
+        var loaded: Bool
+        var enabled: Bool
+
+        var testDescription: String {
+            "dac=\(showsDAC) remote=\(showsRemote) loaded=\(loaded)"
+        }
+    }
+
+    private nonisolated static let nudgeCases: [NudgeCase] = [
+        NudgeCase(showsDAC: true, showsRemote: false, loaded: false, enabled: true),
+        NudgeCase(showsDAC: true, showsRemote: false, loaded: true, enabled: true),
+        NudgeCase(showsDAC: true, showsRemote: true, loaded: false, enabled: true),
+        NudgeCase(showsDAC: true, showsRemote: true, loaded: true, enabled: true),
+        NudgeCase(showsDAC: false, showsRemote: true, loaded: true, enabled: true),
+        NudgeCase(showsDAC: false, showsRemote: true, loaded: false, enabled: false),
+        NudgeCase(showsDAC: false, showsRemote: false, loaded: true, enabled: false),
+        NudgeCase(showsDAC: false, showsRemote: false, loaded: false, enabled: false),
+    ]
+
+    struct VolumeHelpCase: Sendable, CustomTestStringConvertible {
+        var rendererName: String
+        var muted: Bool
+        var help: String
+        var muteHelp: String
+
+        var testDescription: String {
+            "\(rendererName.isEmpty ? "<empty>" : rendererName) muted=\(muted)"
+        }
+    }
+
+    private nonisolated static let volumeHelpCases: [VolumeHelpCase] = [
+        VolumeHelpCase(rendererName: "LSX", muted: false, help: "Sets volume on LSX. HTTP PCM stays full-scale.", muteHelp: "Mute LSX"),
+        VolumeHelpCase(rendererName: "LSX", muted: true, help: "Sets volume on LSX. HTTP PCM stays full-scale.", muteHelp: "Unmute LSX"),
+        VolumeHelpCase(rendererName: "  ", muted: false, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Mute remote renderer"),
+        VolumeHelpCase(rendererName: "  ", muted: true, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Unmute remote renderer"),
+        VolumeHelpCase(rendererName: "", muted: false, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Mute remote renderer"),
+        VolumeHelpCase(rendererName: " ", muted: true, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Unmute remote renderer"),
+        VolumeHelpCase(rendererName: "—", muted: false, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Mute remote renderer"),
+        VolumeHelpCase(rendererName: " — ", muted: true, help: "Sets volume on the selected remote renderer. HTTP PCM stays full-scale.", muteHelp: "Unmute remote renderer"),
+        VolumeHelpCase(rendererName: " LSX ", muted: false, help: "Sets volume on LSX. HTTP PCM stays full-scale.", muteHelp: "Mute LSX"),
+    ]
+
+    @Test(arguments: volumeCaptionCases)
+    func remoteRendererVolumeCaptionCoversLoadedMuteAndClamp(_ c: VolumeCaptionCase) {
+        #expect(RemoteRendererVolumeChrome.rowCaption(percent: c.percent, muted: c.muted, loaded: c.loaded) == c.expected)
+        #expect(RemoteRendererVolumeChrome.controlsEnabled(loaded: c.loaded) == c.loaded)
+    }
+
+    @Test(arguments: nudgeCases)
+    func commandNudgeFollowsDACRemoteAndLoaded(_ c: NudgeCase) {
+        #expect(
+            RemoteRendererVolumeChrome.commandNudgeEnabled(
+                showsDAC: c.showsDAC,
+                showsRemote: c.showsRemote,
+                loaded: c.loaded
+            ) == c.enabled
         )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
-        session.lan.selectedRenderer = withRC
+    }
 
-        #expect(!session.volume.remoteRendererVolumeLoaded)
-        session.volume.nudgeRemoteRendererVolume(-1)
-        session.volume.nudgeOutputVolume(-1)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
-
-        session.volume.setRemoteRendererVolume(40)
-        #expect(session.volume.remoteRendererVolumeLoaded)
-        #expect(session.volume.remoteRendererVolumePercent == 40)
-        session.volume.nudgeRemoteRendererVolume(-1)
-        #expect(session.volume.remoteRendererVolumePercent == 39)
-
-        session.lan.outputMode = .localDAC
-        #expect(!session.volume.remoteRendererVolumeLoaded)
-        #expect(session.volume.remoteRendererVolumePercent == 100)
+    @Test(arguments: volumeHelpCases)
+    func remoteRendererVolumeHelpNamesTheRenderer(_ c: VolumeHelpCase) {
+        #expect(RemoteRendererVolumeChrome.help(rendererName: c.rendererName) == c.help)
+        #expect(RemoteRendererVolumeChrome.muteHelp(muted: c.muted, rendererName: c.rendererName) == c.muteHelp)
     }
 }

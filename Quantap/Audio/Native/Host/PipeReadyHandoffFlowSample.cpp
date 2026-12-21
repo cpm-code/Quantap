@@ -22,11 +22,9 @@
 #include "HostPostLockInternal.hpp"
 #include "KeepLeaveDoor.h"
 #include "LocalDACProgramInternal.hpp"
-#include "PlayPathDoor.h"
 #include "QuantapRTLog.h"
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
-#include <array>
 #include <cmath>
 
 namespace {
@@ -107,42 +105,6 @@ void quantap_pipe_ready_handoff_sample_fill(
 
 namespace {
 
-using quantap::hostSession::afterDACWait;
-using quantap::hostSession::emit;
-using quantap::hostSession::finish;
-using quantap::hostSession::logThen;
-
-constexpr int kNoEmitRow = -1;
-
-enum {
-    kEntry = 0,
-    kAfterClear = 1,
-    kAfterWait = 2,
-    kAfterRetry = 3,
-    kAfterSecondWait = 4,
-    kAfterReenterPlay = 5,
-    kPlayZeroHeldHold = 6,
-    kCauseThenHold = 18,
-    kAfterPlayZero = 7,
-    kFlushHold = 8,
-    kFlushLog = 9,
-    kAfterReenterUnmute = 10,
-    kUnmuteHeldHold = 11,
-    kAfterUnmute = 12,
-    kAfterRestore = 13,
-    kRestoreHold = 14,
-    kDACFailHold = 15,
-    kDACFailLog = 16,
-    kDone = 17
-};
-
-constexpr auto kEmitRows = std::to_array<quantap::hostSession::EmitRow>({
-    {kAfterRetry, quantapPipeReadyHandoffHostWaitDAC, kAfterSecondWait},
-    {kAfterUnmute, quantapPipeReadyHandoffHostRestore, kAfterRestore},
-    {kFlushHold, quantapPipeReadyHandoffHostHold, kFlushLog},
-    {kDACFailHold, quantapPipeReadyHandoffHostHold, kDACFailLog},
-});
-
 int needsDACWait(const QuantapPipeReadyHandoffSession* session) {
     const int live = (session->localDACMode != 0 || session->dacLive != 0) ? 1 : 0;
     return (live != 0 && session->targetHz >= quantap_pcm_min_rate()) ? 1 : 0;
@@ -154,133 +116,19 @@ int blockedAfterReenter(const QuantapPipeReadyHandoffSession* session) {
                                                                                              : 0;
 }
 
-int32_t beginReenterPlay(QuantapPipeReadyHandoffSession* session) {
-    session->reenterKind = quantapPipeReadyHandoffReenterPlayZero;
-    return emit(session, quantapPipeReadyHandoffHostReenter, kAfterReenterPlay);
-}
-
-int32_t holdOnly(QuantapPipeReadyHandoffSession* session) {
-    return emit(session, quantapPipeReadyHandoffHostHold, kDone);
-}
-
-int32_t holdAfterLoggedBlock(QuantapPipeReadyHandoffSession* session, int holdPhase) {
-    if (session->holdsUntilLock != 0) {
-        return emit(session, quantapPipeReadyHandoffHostSetHuntCause, holdPhase);
+bool shouldSkipDACFailClose(double targetHz) {
+    QuantapSourceToSinkDACChrome chrome{};
+    if (quantap_source_to_sink_copy_dac_chrome(&chrome) == 0) {
+        return false;
     }
-    return holdOnly(session);
-}
-
-int dacNotRenderingClose(int32_t op, const QuantapPipeReadyHandoffSession* session) {
-    if (op == quantapPipeReadyHandoffHostSetMixHuntWait && session->phase == kDACFailHold) return 1;
-    if (op == quantapPipeReadyHandoffHostHold && session->phase == kDACFailLog) return 1;
-    if (op == quantapPipeReadyHandoffHostLog &&
-        session->logKind == quantapPipeReadyHandoffLogDACNotRendering) {
-        return 1;
-    }
-    return 0;
+    return quantap_pipe_ready_dac_fail_leaves_live(
+               chrome.egressAccepting,
+               quantap_source_to_sink_live_handoff_idle(),
+               targetHz,
+               chrome.clientHz) != 0;
 }
 
 } // namespace
-
-int quantap_pipe_ready_handoff_skip_dac_fail_close(
-    const QuantapPipeReadyHandoffSession* session, int32_t op) {
-    if (session == nullptr || dacNotRenderingClose(op, session) == 0) return 0;
-    QuantapSourceToSinkDACChrome chrome{};
-    if (quantap_source_to_sink_copy_dac_chrome(&chrome) == 0) return 0;
-    return quantap_pipe_ready_dac_fail_leaves_live(
-        chrome.egressAccepting,
-        quantap_source_to_sink_live_handoff_idle(),
-        session->targetHz,
-        chrome.clientHz);
-}
-
-int32_t quantap_pipe_ready_handoff_session_step(QuantapPipeReadyHandoffSession* session) {
-    if (session == nullptr) return quantapPipeReadyHandoffHostDone;
-    if (const int32_t rowOp = quantap::hostSession::tryEmitRow(session, kEmitRows, kNoEmitRow);
-        rowOp != kNoEmitRow) {
-        return rowOp;
-    }
-    switch (session->phase) {
-    case kEntry:
-        if (session->present == 0) return finish(session, quantapPipeReadyHandoffHostDone, kDone);
-        if (quantap_pipe_mode_may_restore_playback_after_ready(
-                session->holdsReadyUnmute, session->scrubPending) == 0) {
-            if (session->scrubPending != 0) {
-                return logThen(session, quantapPipeReadyHandoffHostLog, quantapPipeReadyHandoffLogDeferred, kDone);
-            }
-            return holdOnly(session);
-        }
-        if (session->streaming == 0) {
-            return emit(session, quantapPipeReadyHandoffHostMonitoring, kDone);
-        }
-        return emit(session, quantapPipeReadyHandoffHostClearHold, kAfterClear);
-    case kAfterClear:
-        if (needsDACWait(session) == 0) {
-            session->dacReady = 1;
-            return beginReenterPlay(session);
-        }
-        return emit(session, quantapPipeReadyHandoffHostWaitDAC, kAfterWait);
-    case kAfterWait:
-        return afterDACWait(
-            session,
-            1,
-            quantapPipeReadyHandoffHostRetryEgress,
-            kAfterRetry,
-            +[](QuantapPipeReadyHandoffSession* s) { return beginReenterPlay(s); },
-            +[](QuantapPipeReadyHandoffSession* s) {
-                return emit(s, quantapPipeReadyHandoffHostSetMixHuntWait, kDACFailHold);
-            });
-    case kAfterSecondWait:
-        return afterDACWait(
-            session,
-            0,
-            quantapPipeReadyHandoffHostRetryEgress,
-            kAfterRetry,
-            +[](QuantapPipeReadyHandoffSession* s) { return beginReenterPlay(s); },
-            +[](QuantapPipeReadyHandoffSession* s) {
-                return emit(s, quantapPipeReadyHandoffHostSetMixHuntWait, kDACFailHold);
-            });
-    case kAfterReenterPlay:
-        if (blockedAfterReenter(session) != 0) {
-            return logThen(session, quantapPipeReadyHandoffHostLog, quantapPipeReadyHandoffLogPlayZeroHeld, kPlayZeroHeldHold);
-        }
-        return emit(session, quantapPipeReadyHandoffHostPlayZero, kAfterPlayZero);
-    case kPlayZeroHeldHold:
-        return holdAfterLoggedBlock(session, kCauseThenHold);
-    case kAfterPlayZero:
-        if (quantap_pipe_mode_may_open(session->dacReady, session->playZeroDone) == 0) {
-            return emit(session, quantapPipeReadyHandoffHostSetMixHuntWait, kFlushHold);
-        }
-        session->reenterKind = quantapPipeReadyHandoffReenterUnmute;
-        return emit(session, quantapPipeReadyHandoffHostReenter, kAfterReenterUnmute);
-    case kFlushLog:
-        return logThen(session, quantapPipeReadyHandoffHostLog, quantapPipeReadyHandoffLogFlushIncomplete, kDone);
-    case kAfterReenterUnmute:
-        if (blockedAfterReenter(session) != 0) {
-            return logThen(session, quantapPipeReadyHandoffHostLog, quantapPipeReadyHandoffLogUnmuteHeld, kUnmuteHeldHold);
-        }
-        switch (quantap_music_post_lock_handoff_unmute_gate(session->huntPhase, 0)) {
-        case quantapMusicPostLockHandoffApplyTransition:
-            return emit(session, quantapPipeReadyHandoffHostUnmuteApply, kAfterUnmute);
-        case quantapMusicPostLockHandoffSideEffectsOnly:
-            return emit(session, quantapPipeReadyHandoffHostUnmuteSide, kAfterUnmute);
-        default:
-            return holdOnly(session);
-        }
-    case kUnmuteHeldHold:
-        return holdAfterLoggedBlock(session, kCauseThenHold);
-    case kAfterRestore:
-        if (session->restored != 0) return finish(session, quantapPipeReadyHandoffHostDone, kDone);
-        return holdAfterLoggedBlock(session, kRestoreHold);
-    case kCauseThenHold:
-    case kRestoreHold:
-        return holdOnly(session);
-    case kDACFailLog:
-        return logThen(session, quantapPipeReadyHandoffHostLog, quantapPipeReadyHandoffLogDACNotRendering, kDone);
-    default:
-        return finish(session, quantapPipeReadyHandoffHostDone, kDone);
-    }
-}
 
 // Wipes hunt egress rings and resets preroll; never restarts Music (only post-lock hunt seek does).
 int quantap_pipe_ready_play_zero(QuantapPipeReadyHandoffSession* session) {
@@ -312,7 +160,6 @@ void loadRestoreFacts(void* ctx, int32_t held, QuantapRestoreFacts* out) {
         QuantapSessionExecutionPlayBindings path{};
         out->huntPhase = quantap_play_path_copy(&path) != 0 ? path.sessionHuntPhase : quantap_pipe_source_bound_phase();
         out->held = held;
-        if (gPresampledDidRestore != nullptr) *gPresampledDidRestore = 1;
         return;
     }
     out->held = held;
@@ -327,7 +174,8 @@ int quantap_play_path_finish_restore(int held) {
         return -1;
     }
     quantap_dac_deadline_snap_gain(path.deadline, 0.f);
-    quantap_dac_deadline_set_egress_accepting(path.deadline, 1);
+    quantap_dac_deadline_set_egress_accepting(
+        path.deadline, quantap_source_to_sink_may_accept_egress());
     QuantapPCMRingFormat ring{};
     if (path.packRing != nullptr) ring = quantap_pcm_ring_load_format(path.packRing);
     const double rate = ring.sampleRate >= quantap_pcm_min_rate() ? ring.sampleRate : quantap_pcm_min_rate();
@@ -360,10 +208,17 @@ int quantap_restore_run_held(void* ctx, int32_t op, int32_t held) {
         return presampled != 0 ? 0 : -1;
     }
     if (path.control != nullptr) {
-        quantap_control_dac_set_volume(static_cast<QuantapControl*>(path.control), &facts.volume);
+        auto* control = static_cast<QuantapControl*>(path.control);
+        (void)quantap_source_to_sink_bind_dac_control(control);
+        if (quantap_control_dac_set_volume(control, &facts.volume) == 0) {
+            return 0;
+        }
     }
     gRestore.gain = facts.gain;
     const int finished = quantap_play_path_finish_restore(facts.held);
+    if (finished > 0 && gPresampledDidRestore != nullptr) {
+        *gPresampledDidRestore = 1;
+    }
     return finished < 0 ? 0 : finished;
 }
 
@@ -410,25 +265,119 @@ bool dispatchPipeReadyHandoff(void* ctx, QuantapPipeReadyHandoffSession* session
     }
 }
 
+void execHandoffOp(
+    void* ctx, QuantapPipeReadyHandoffSession* session, int32_t op, bool allowHostPerform) {
+    quantap_pipe_ready_handoff_sample_fill(ctx, session, 0);
+    if (dispatchPipeReadyHandoff(ctx, session, op)) {
+        return;
+    }
+    if (quantap_pipe_ready_handoff_perform(ctx, session, op) != 0) {
+        return;
+    }
+    if (allowHostPerform) {
+        quantap_host_perform(ctx, op);
+    }
+}
+
+void holdAfterLoggedBlock(
+    void* ctx, QuantapPipeReadyHandoffSession* session, bool allowHostPerform) {
+    if (session->holdsUntilLock != 0) {
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostSetHuntCause, allowHostPerform);
+    }
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostHold, allowHostPerform);
+}
+
+void runPipeReadyHandoff(
+    void* ctx, QuantapPipeReadyHandoffSession* session, bool allowHostPerform) {
+    if (session->present == 0) {
+        return;
+    }
+    if (quantap_pipe_mode_may_restore_playback_after_ready(
+            session->holdsReadyUnmute, session->scrubPending) == 0) {
+        if (session->scrubPending != 0) {
+            session->logKind = quantapPipeReadyHandoffLogDeferred;
+            execHandoffOp(ctx, session, quantapPipeReadyHandoffHostLog, allowHostPerform);
+        } else {
+            execHandoffOp(ctx, session, quantapPipeReadyHandoffHostHold, allowHostPerform);
+        }
+        return;
+    }
+    if (session->streaming == 0) {
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostMonitoring, allowHostPerform);
+        return;
+    }
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostClearHold, allowHostPerform);
+    if (needsDACWait(session) == 0) {
+        session->dacReady = 1;
+    } else {
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostWaitDAC, allowHostPerform);
+        if (session->dacReady == 0 && session->localDACMode != 0) {
+            execHandoffOp(ctx, session, quantapPipeReadyHandoffHostRetryEgress, allowHostPerform);
+            execHandoffOp(ctx, session, quantapPipeReadyHandoffHostWaitDAC, allowHostPerform);
+        }
+        if (session->dacReady == 0) {
+            if (!shouldSkipDACFailClose(session->targetHz)) {
+                execHandoffOp(
+                    ctx, session, quantapPipeReadyHandoffHostSetMixHuntWait, allowHostPerform);
+                execHandoffOp(ctx, session, quantapPipeReadyHandoffHostHold, allowHostPerform);
+                session->logKind = quantapPipeReadyHandoffLogDACNotRendering;
+                execHandoffOp(ctx, session, quantapPipeReadyHandoffHostLog, allowHostPerform);
+            }
+            return;
+        }
+    }
+    session->reenterKind = quantapPipeReadyHandoffReenterPlayZero;
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostReenter, allowHostPerform);
+    if (blockedAfterReenter(session) != 0) {
+        session->logKind = quantapPipeReadyHandoffLogPlayZeroHeld;
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostLog, allowHostPerform);
+        holdAfterLoggedBlock(ctx, session, allowHostPerform);
+        return;
+    }
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostPlayZero, allowHostPerform);
+    if (quantap_pipe_mode_may_open(session->dacReady, session->playZeroDone) == 0) {
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostSetMixHuntWait, allowHostPerform);
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostHold, allowHostPerform);
+        session->logKind = quantapPipeReadyHandoffLogFlushIncomplete;
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostLog, allowHostPerform);
+        return;
+    }
+    session->reenterKind = quantapPipeReadyHandoffReenterUnmute;
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostReenter, allowHostPerform);
+    if (blockedAfterReenter(session) != 0) {
+        session->logKind = quantapPipeReadyHandoffLogUnmuteHeld;
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostLog, allowHostPerform);
+        holdAfterLoggedBlock(ctx, session, allowHostPerform);
+        return;
+    }
+    switch (quantap_music_post_lock_handoff_unmute_gate(session->huntPhase, 0)) {
+    case quantapMusicPostLockHandoffApplyTransition:
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostUnmuteApply, allowHostPerform);
+        break;
+    case quantapMusicPostLockHandoffSideEffectsOnly:
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostUnmuteSide, allowHostPerform);
+        break;
+    default:
+        execHandoffOp(ctx, session, quantapPipeReadyHandoffHostHold, allowHostPerform);
+        return;
+    }
+    execHandoffOp(ctx, session, quantapPipeReadyHandoffHostRestore, allowHostPerform);
+    if (session->restored == 0) {
+        holdAfterLoggedBlock(ctx, session, allowHostPerform);
+    }
+}
+
 } // namespace
 
 void quantap_pipe_ready_handoff_flow(void* ctx) {
-    quantap::hostSession::runHookedFlow<
-        QuantapPipeReadyHandoffSession,
-        quantapHostSamplePipeReadyHandoff,
-        quantapPipeReadyHandoffHostDone,
-        quantap_pipe_ready_handoff_session_step>(
-        ctx, [](void* hostCtx, QuantapPipeReadyHandoffSession* session, int32_t op) {
-            quantap_pipe_ready_handoff_sample_fill(hostCtx, session, 0);
-            if (dispatchPipeReadyHandoff(hostCtx, session, op)) {
-                return true;
-            }
-            if (quantap_pipe_ready_handoff_perform(hostCtx, session, op) != 0) {
-                return true;
-            }
-            quantap_host_perform(hostCtx, op);
-            return true;
-        });
+    if (ctx == nullptr) {
+        return;
+    }
+    const HostFlowScope hostFlow(ctx);
+    QuantapPipeReadyHandoffSession session = {};
+    quantap_host_sample(ctx, quantapHostSamplePipeReadyHandoff, &session);
+    runPipeReadyHandoff(ctx, &session, true);
+    quantap_host_sample(ctx, quantapHostSamplePipeReadyHandoff, &session);
 }
 
 void quantap_pipe_ready_handoff_flow_presampled(
@@ -452,20 +401,7 @@ void quantap_pipe_ready_handoff_flow_presampled(
             gPresampledDidRestore = d;
         }
     } guard{prevRestore, prevDidRestore};
-    for (;;) {
-        const int32_t op = quantap_pipe_ready_handoff_session_step(session);
-        if (op == quantapPipeReadyHandoffHostDone) {
-            return;
-        }
-        quantap_pipe_ready_handoff_sample_fill(ctx, session, 0);
-        if (dispatchPipeReadyHandoff(ctx, session, op)) {
-            continue;
-        }
-        if (quantap_pipe_ready_handoff_perform(ctx, session, op) != 0) {
-            continue;
-        }
-        // Presampled handoff owns all opcodes in C++; calling quantap_host_perform would main.sync.
-    }
+    runPipeReadyHandoff(ctx, session, false);
 }
 
 namespace {
@@ -491,9 +427,6 @@ extern "C" {
 int quantap_pipe_ready_handoff_perform(void* ctx, QuantapPipeReadyHandoffSession* session, int32_t op) {
     if (session == nullptr) {
         return 0;
-    }
-    if (quantap_pipe_ready_handoff_skip_dac_fail_close(session, op) != 0) {
-        return 1;
     }
     switch (op) {
     case quantapPipeReadyHandoffHostLog: {
@@ -556,11 +489,18 @@ int quantap_pipe_ready_handoff_perform(void* ctx, QuantapPipeReadyHandoffSession
         if (path.control != nullptr) {
             auto* control = static_cast<QuantapControl*>(path.control);
             (void)quantap_source_to_sink_bind_dac_control(control);
-            (void)quantap_control_dac_set_volume(control, &facts.volume);
-            quantap_dac_deadline_set_egress_accepting(path.deadline, 1);
-            (void)quantap_control_dac_fade_frames(control, facts.gain, quantap_mix_hunt_fade_in_frames());
+            if (quantap_control_dac_set_volume(control, &facts.volume) == 0) {
+                return 0;
+            }
+            quantap_dac_deadline_set_egress_accepting(
+                path.deadline, quantap_source_to_sink_may_accept_egress());
+            if (quantap_control_dac_fade_frames(control, facts.gain, quantap_mix_hunt_fade_in_frames()) ==
+                0) {
+                return 0;
+            }
         } else {
-            quantap_dac_deadline_set_egress_accepting(path.deadline, 1);
+            quantap_dac_deadline_set_egress_accepting(
+                path.deadline, quantap_source_to_sink_may_accept_egress());
             const int frames = quantap_mix_hunt_fade_in_frames();
             quantap_dac_deadline_fade(path.deadline, facts.gain, frames > 0 ? frames : 1);
         }

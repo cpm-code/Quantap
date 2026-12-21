@@ -5,6 +5,7 @@
 #include "HTTPIdleRearm.h"
 #include "HTTPWireDoor.h"
 #include "OutputPolicyDoor.h"
+#include "SourceToSinkControl.hpp"
 #include "TrackRateNotify.h"
 
 extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
@@ -132,7 +133,7 @@ void testLeaveHuntCancelsStaleHandoff() {
     expectNoClockAt(kLock48);
 
     if (slot.hal.hunt != nullptr) {
-        quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(slot.hal.hunt));
+        quantap_grid_hunt_destroy(slot.hal.hunt);
         slot.hal.hunt = nullptr;
     }
     shutdownSlot(slot);
@@ -176,7 +177,7 @@ void testFreshLockAfterCancelledHandoffProgramsMixL() {
     expectNoClockAt(kLock48);
 
     if (slot.hal.hunt != nullptr) {
-        quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(slot.hal.hunt));
+        quantap_grid_hunt_destroy(slot.hal.hunt);
         slot.hal.hunt = nullptr;
     }
     shutdownSlot(slot);
@@ -348,7 +349,7 @@ void testReopenAfterGoLiveRestoresDACAccept() {
     storeAudioLockedHz(slot.facts.lockedHz);
     storeAudioHuntUnproven(1);
     storeAudioHuntEgressOpened(0);
-    quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot.hal.deadline), 0);
+    quantap_dac_deadline_set_egress_accepting(slot.hal.deadline, 0);
     QuantapGridHuntDecision resumed{};
     resumed.action = quantapGridHuntActionWait;
     resumed.mayPlay = 1;
@@ -363,6 +364,51 @@ void testReopenAfterGoLiveRestoresDACAccept() {
     quantap_grid_hunt_destroy(hunt);
     shutdownSlot(slot);
     disableHarness();
+}
+
+void testPauseHoldReopenHoldsWhilePhysicalLags() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        for (double held : kPCMRates) {
+            enableHarness();
+            Slot slot{};
+            initLockedSlot(slot, 1, locked, mixMultiplier(locked));
+            QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+            slot.job = Job::kArmed;
+            slot.playing = 1;
+            slot.liveRateHandoff = 0;
+            slot.listenEgressPolls = 0;
+            QuantapGridHunt* hunt = quantap_grid_hunt_create();
+            slot.hal.hunt = hunt;
+            storeAudioLockedHz(slot.facts.lockedHz);
+            storeAudioHuntUnproven(1);
+            storeAudioHuntEgressOpened(0);
+            quantap_dac_deadline_set_egress_accepting(
+                slot.hal.deadline, 0);
+            QuantapGridHuntDecision resumed{};
+            resumed.action = quantapGridHuntActionWait;
+            resumed.mayPlay = 1;
+            resumed.candidateHz = slot.facts.lockedHz;
+            hunt->last.write(resumed);
+            const double egress = lockedEgress(1, locked, mixMultiplier(locked));
+            if (quantap_hal_rate_matches(held, egress) == 0) {
+                quantap_local_dac_program_test_set_physical_follows_nominal(0);
+                quantap_local_dac_program_test_set_physical(1, held, 24);
+                QUANTAP_NATIVE_EXPECT_EQ(halPauseHoldReopen(&slot), 0);
+                QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
+                QUANTAP_NATIVE_EXPECT_EQ(quantap_audio_hunt_egress_gated(), 1);
+                quantap_local_dac_program_test_set_physical(1, egress, 24);
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(halPauseHoldReopen(&slot), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+            storeAudioHuntUnproven(0);
+            storeAudioLockedHz(0);
+            slot.hal.hunt = nullptr;
+            quantap_grid_hunt_destroy(hunt);
+            shutdownSlot(slot);
+            disableHarness();
+        }
+    }
 }
 
 void testClockHopWaitsUntilPhysicalCatchesUp() {
@@ -467,6 +513,40 @@ void testSameRateDepthPromoteRebuildsEgressFrom16To24() {
 
     shutdownSlot(slot);
     disableHarness();
+}
+
+void testDepthPromoteHoldsWhilePhysicalLags() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        for (double held : kPCMRates) {
+            const double egress = lockedEgress(1, locked, mixMultiplier(locked));
+            if (quantap_hal_rate_matches(held, egress) != 0) {
+                continue;
+            }
+            enableHarness();
+            Slot slot{};
+            initLockedSlot(slot, 1, locked, mixMultiplier(locked));
+            slot.facts.confirmBits = 16;
+            slot.facts.sourceBits = 16;
+            QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+            slot.job = Job::kArmed;
+            slot.playing = 1;
+            slot.facts.gridPhase = quantapTrackRatePhasePlaying;
+            slot.facts.confirmBits = 16;
+            halPrepare(&slot);
+            primeEgress(slot);
+            publishCadence(slot, locked);
+            halListen(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+            quantap_local_dac_program_test_set_physical_follows_nominal(0);
+            quantap_local_dac_program_test_set_physical(1, held, 24);
+            slot.facts.confirmBits = 24;
+            halPromoteSameRateDepthIfNeeded(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
+            shutdownSlot(slot);
+            disableHarness();
+        }
+    }
 }
 
 void testArmHTTPFeedWipesRingAndUpdatesNoteOnStrideChange() {
@@ -631,6 +711,37 @@ void testRemoteRendererPauseHoldReopensWithoutDAC() {
     disableHarness();
 }
 
+void testSessionSettingsReleasesLocalDACWhenOutputOff() {
+    for (int remoteSelected : {1, 0}) {
+        enableHarness();
+        quantap_http_idle_rearm_reset_facts();
+        LiveSessionSlot live;
+        if (!live.claimLive() || live.slot == nullptr) {
+            live.release();
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*live.slot, 0, kLock44);
+        live.slot->job = Job::kArmed;
+        live.slot->playing = 1;
+        live.slot->hal.deadline = quantap_dac_deadline_create();
+        QUANTAP_NATIVE_EXPECT(live.slot->hal.deadline != nullptr);
+        quantap_http_idle_rearm_note_output(
+            quantapOutputModeRemoteRenderer, 0, remoteSelected);
+        QuantapControlSessionPayload payload{};
+        payload.op = quantapControlSessionSettings;
+        payload.outputDevice = live.slot->hal.unitDevice + 1;
+        onSession(&live.control->loop, payload);
+        QUANTAP_NATIVE_EXPECT(live.slot->hal.unit == nullptr);
+        QUANTAP_NATIVE_EXPECT(live.slot->hal.deadline == nullptr);
+        QUANTAP_NATIVE_EXPECT_EQ(live.slot->playing, 1);
+        quantap_http_idle_rearm_reset_facts();
+        shutdownSlot(*live.slot);
+        live.release();
+        disableHarness();
+    }
+}
+
 } // namespace
 
 int runSourceToSinkLiveHandoffSessionTestsMore() {
@@ -639,16 +750,19 @@ int runSourceToSinkLiveHandoffSessionTestsMore() {
     testStaleEgressCannotPrimeDSPOff();
     testDrainTimeoutStillWipesAndWaits();
     testReopenAfterGoLiveRestoresDACAccept();
+    testPauseHoldReopenHoldsWhilePhysicalLags();
     testClockHopWaitsUntilPhysicalCatchesUp();
     testPauseGateClosedDuringHandoffReopensAndGoesLive();
     testPauseGateClosedDuringListenWaitReopens();
     testPauseHoldReopensViaHuntDrainAndHandoffStepWithoutMeterPoll();
     testSameRateDepthPromoteRebuildsEgressFrom16To24();
+    testDepthPromoteHoldsWhilePhysicalLags();
     testArmHTTPFeedWipesRingAndUpdatesNoteOnStrideChange();
     testRemoteRendererListenWithoutDACOpensEgress();
     testRemoteRendererListenWithoutDACHoldsLostCadence();
     testRemoteRendererWithoutMonitorTearsDownExistingLocalDAC();
     testRemoteRendererPauseHoldReopensWithoutDAC();
+    testSessionSettingsReleasesLocalDACWhenOutputOff();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkLiveHandoffSessionTestsMore

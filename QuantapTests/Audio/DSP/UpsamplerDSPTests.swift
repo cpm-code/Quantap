@@ -14,7 +14,7 @@ struct UpsamplerDSPTests {
 
         var dirac = [Double](repeating: 0.0, count: filterLength)
         dirac[0] = 1.0
-        quantap_interpolator_load_kernel(dsp, dirac, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, dirac, filterLength) != 0)
 
         var input = [Double](repeating: 0.0, count: blockSize)
         input[0] = 0.75
@@ -42,7 +42,7 @@ struct UpsamplerDSPTests {
 
         var delay = [Double](repeating: 0.0, count: filterLength)
         delay[1] = 1.0
-        quantap_interpolator_load_kernel(dsp, delay, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, delay, filterLength) != 0)
 
         var input = [Double](repeating: 0.0, count: blockSize)
         input[4] = 0.8
@@ -62,7 +62,7 @@ struct UpsamplerDSPTests {
             return
         }
         defer { quantap_interpolator_destroy(dsp) }
-        quantap_interpolator_load_kernel(dsp, taps, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, taps, filterLength) != 0)
 
         var stream = [Double](repeating: 0, count: blockSize * 3)
         for i in stream.indices {
@@ -94,7 +94,7 @@ struct UpsamplerDSPTests {
         defer { quantap_interpolator_destroy(dsp) }
         var dirac = [Double](repeating: 0.0, count: filterLength)
         dirac[0] = 1.0
-        quantap_interpolator_load_kernel(dsp, dirac, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, dirac, filterLength) != 0)
 
         for i in 0..<5 {
             var input = [Double](repeating: 0.0, count: blockSize)
@@ -149,7 +149,7 @@ struct UpsamplerDSPTests {
         }
         defer { quantap_interpolator_destroy(dsp) }
         let kernel = DSPSincKernel.make(length: filterLength, multiplier: multiplier)
-        quantap_interpolator_load_kernel(dsp, kernel, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, kernel, filterLength) != 0)
 
         let interleaved = [Float](repeating: 1.0, count: inFrames * 2)
         var stuffedL = [Double](repeating: 0, count: outFrames)
@@ -248,7 +248,7 @@ struct UpsamplerDSPTests {
         }
         defer { quantap_interpolator_destroy(dsp) }
         let kernel = DSPSincKernel.makeLive(length: filterLength, multiplier: multiplier)
-        quantap_interpolator_load_kernel(dsp, kernel, filterLength)
+        #expect(quantap_interpolator_load_kernel(dsp, kernel, filterLength) != 0)
 
         let interleaved = [Float](repeating: 1.0, count: inFrames * 2)
         var stuffedL = [Double](repeating: 0, count: outFrames)

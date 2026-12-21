@@ -400,3 +400,215 @@ extension DashboardStabilityTests {
         )
     }
 }
+
+extension DashboardStabilityTests {
+    struct LiveSinkTopology: Sendable, CustomTestStringConvertible {
+        var label: String
+        var remote: Bool
+        var monitor: Bool
+        var selectRenderer: Bool
+        var localRenderer: Bool
+        var leftoverLocalDAC: Bool = false
+        var destination: String
+        var sinkHop: String
+        var volumeHop: String?
+        var armed: Bool
+        var pathSinkExclusive: String?
+        var pathSinkShared: String?
+
+        var testDescription: String {
+            label
+        }
+    }
+
+    private nonisolated static let liveSinkTopologies: [LiveSinkTopology] = [
+        LiveSinkTopology(
+            label: "local DAC",
+            remote: false,
+            monitor: true,
+            selectRenderer: false,
+            localRenderer: false,
+            destination: "KA3",
+            sinkHop: "DAC · KA3",
+            volumeHop: nil,
+            armed: true,
+            pathSinkExclusive: "DAC exclusive",
+            pathSinkShared: "DAC shared"
+        ),
+        LiveSinkTopology(
+            label: "local renderer",
+            remote: false,
+            monitor: true,
+            selectRenderer: false,
+            localRenderer: true,
+            destination: "Local renderer · KA3",
+            sinkHop: "DAC · KA3",
+            volumeHop: nil,
+            armed: true,
+            pathSinkExclusive: "Local renderer · DAC exclusive",
+            pathSinkShared: "Local renderer · DAC shared"
+        ),
+        LiveSinkTopology(
+            label: "renderer only",
+            remote: true,
+            monitor: false,
+            selectRenderer: true,
+            localRenderer: false,
+            destination: "LSX",
+            sinkHop: "Renderer · LSX",
+            volumeHop: "Renderer",
+            armed: true,
+            pathSinkExclusive: "LSX",
+            pathSinkShared: "LSX"
+        ),
+        LiveSinkTopology(
+            label: "renderer only unselected",
+            remote: true,
+            monitor: false,
+            selectRenderer: false,
+            localRenderer: false,
+            destination: "Remote renderer",
+            sinkHop: "—",
+            volumeHop: "Renderer",
+            armed: false,
+            pathSinkExclusive: "Remote renderer",
+            pathSinkShared: "Remote renderer"
+        ),
+        LiveSinkTopology(
+            label: "renderer and monitor",
+            remote: true,
+            monitor: true,
+            selectRenderer: true,
+            localRenderer: false,
+            destination: "LSX · KA3",
+            sinkHop: "LSX · DAC · KA3",
+            volumeHop: nil,
+            armed: true,
+            pathSinkExclusive: "LSX · DAC exclusive",
+            pathSinkShared: "LSX · DAC shared"
+        ),
+        LiveSinkTopology(
+            label: "monitor without renderer",
+            remote: true,
+            monitor: true,
+            selectRenderer: false,
+            localRenderer: false,
+            destination: "Remote renderer · KA3",
+            sinkHop: "Remote renderer · DAC · KA3",
+            volumeHop: nil,
+            armed: false,
+            pathSinkExclusive: "Remote renderer · DAC exclusive",
+            pathSinkShared: "Remote renderer · DAC shared"
+        ),
+        LiveSinkTopology(
+            label: "renderer only leftover Local DAC",
+            remote: true,
+            monitor: false,
+            selectRenderer: false,
+            localRenderer: false,
+            leftoverLocalDAC: true,
+            destination: "Remote renderer",
+            sinkHop: "—",
+            volumeHop: "Renderer",
+            armed: false,
+            pathSinkExclusive: "Remote renderer",
+            pathSinkShared: "Remote renderer"
+        ),
+        LiveSinkTopology(
+            label: "monitor leftover Local DAC",
+            remote: true,
+            monitor: true,
+            selectRenderer: false,
+            localRenderer: false,
+            leftoverLocalDAC: true,
+            destination: "Remote renderer · KA3",
+            sinkHop: "Remote renderer · DAC · KA3",
+            volumeHop: nil,
+            armed: false,
+            pathSinkExclusive: "Remote renderer · DAC exclusive",
+            pathSinkShared: "Remote renderer · DAC shared"
+        ),
+    ]
+
+    @Test(arguments: liveSinkTopologies)
+    @MainActor
+    func liveSignalPathUsesTheArmedSink(_ topology: LiveSinkTopology) throws {
+        let session = StreamSession(preview: .idle)
+        if topology.localRenderer {
+            session.lan.outputMode = .localRenderer
+            session.lan.selectedRenderer = .localRenderer
+        } else if topology.remote {
+            session.lan.outputMode = .remoteRenderer
+            session.lan.lanMonitorEnabled = topology.monitor
+            session.devices.selectedMonitorID = topology.monitor ? 42 : 0
+            if topology.selectRenderer {
+                session.lan.selectedRenderer = try DLNARenderer(
+                    name: "LSX",
+                    location: #require(URL(string: "http://192.168.1.9:9000/desc.xml")),
+                    controlURL: URL(string: "http://192.168.1.9:9000/AVTransport/ctrl"),
+                    connectionManagerURL: nil,
+                    renderingControlURL: URL(string: "http://192.168.1.9:9000/RenderingControl/ctrl"),
+                    kind: .remoteRenderer
+                )
+            } else if topology.leftoverLocalDAC {
+                session.lan.selectedRenderer = .localDAC
+            } else {
+                session.lan.selectedRenderer = nil
+            }
+        }
+        if topology.monitor {
+            if session.devices.selectedMonitorID == 0 {
+                session.devices.selectedMonitorID = 42
+            }
+            session.devices.monitorOutputName = "KA3"
+        }
+        let facts = session.outputSinkFacts
+        #expect(session.showsDAC == topology.monitor, "\(topology.label)")
+        #expect(OutputSinkChrome.destinationLabel(facts) == topology.destination, "\(topology.label)")
+        #expect(session.setupLiveFacts.destinationLabel == topology.destination, "\(topology.label)")
+        #expect(
+            OutputSinkChrome.httpOutRendererRow(facts) == (
+                topology.localRenderer
+                    ? (OutputSinkChrome.named(facts.rendererName) ?? "Local renderer")
+                    : topology.remote
+                    ? (topology.selectRenderer ? "LSX" : "None selected")
+                    : "—"
+            ),
+            "\(topology.label)"
+        )
+        #expect(OutputSinkChrome.sinkArmed(facts) == topology.armed, "\(topology.label)")
+        let sink = session.signalPathSnapshot.hopsList.first { $0.hopID == .sink }
+        #expect(sink?.detailText == topology.sinkHop, "\(topology.label)")
+        let volume = session.signalPathSnapshot.hopsList.first { $0.hopID == .volume }
+        if let volumeHop = topology.volumeHop {
+            #expect(volume?.detailText == volumeHop, "\(topology.label)")
+            #expect(volume?.tone != Int32(quantapSignalPathToneAmber), "\(topology.label)")
+        } else {
+            #expect(OutputSinkChrome.volumeHopDetail(usesLocalDAC: session.showsDAC) == nil, "\(topology.label)")
+        }
+        #expect(
+            OutputSinkChrome.diagnosticsPathSink(facts: facts, dacExclusive: true) == topology.pathSinkExclusive,
+            "\(topology.label)"
+        )
+        #expect(
+            OutputSinkChrome.diagnosticsPathSink(facts: facts, dacExclusive: false) == topology.pathSinkShared,
+            "\(topology.label)"
+        )
+        let report = DiagnosticsSummaryReport.build(session: session)
+        #expect(report.contains(OutputSinkChrome.diagnosticsOutputLine(
+            facts: facts,
+            integerClient: session.devices.dacHALClientKind.isInteger,
+            hardwareVolume: session.volume.usesHardwareVolume,
+            exclusive: session.devices.dacExclusive
+        )), "\(topology.label)")
+        #expect(OutputSinkChrome.checklistMatchesLoopback(
+            usesLocalDAC: session.usesLocalDAC,
+            monitorID: session.devices.selectedMonitorID,
+            loopbackID: session.devices.selectedLoopbackID
+        ) == (
+            session.usesLocalDAC
+                && session.devices.selectedMonitorID != 0
+                && session.devices.selectedMonitorID == session.devices.selectedLoopbackID
+        ), "\(topology.label)")
+    }
+}

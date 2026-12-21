@@ -75,7 +75,23 @@ extern "C" OSStatus quantap_tap_create_aggregate(
     return AudioHardwareCreateAggregateDevice(description, out_device);
 }
 
+#if QUANTAP_TEST_HOOKS
+extern int gTapHALTestOn;
+extern int gTapHALStartFails;
+extern int gTapHALBufferFails;
+extern double gTapHALRate;
+extern uint32_t gTapHALBuffer;
+#endif
+
 extern "C" OSStatus quantap_tap_device_start(AudioObjectID device, AudioDeviceIOProcID procID) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        (void)procID;
+        return gTapHALStartFails != 0 ? static_cast<OSStatus>(kAudioHardwareIllegalOperationError)
+                                      : noErr;
+    }
+#endif
     return AudioDeviceStart(device, procID);
 }
 
@@ -88,10 +104,27 @@ extern "C" OSStatus quantap_tap_create_io_proc(
         return static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
     }
     *outProcID = nullptr;
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)clientData;
+        *outProcID = reinterpret_cast<AudioDeviceIOProcID>(static_cast<uintptr_t>(1));
+        return noErr;
+    }
+#endif
     return AudioDeviceCreateIOProcID(device, proc, clientData, outProcID);
 }
 
 extern "C" OSStatus quantap_tap_set_buffer_frame_size(AudioObjectID device, UInt32 frames) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        if (gTapHALBufferFails != 0) {
+            return static_cast<OSStatus>(kAudioHardwareUnsupportedOperationError);
+        }
+        gTapHALBuffer = frames;
+        return noErr;
+    }
+#endif
     return quantap::hal::setUInt32(
         device,
         kAudioDevicePropertyBufferFrameSize,
@@ -100,6 +133,16 @@ extern "C" OSStatus quantap_tap_set_buffer_frame_size(AudioObjectID device, UInt
 }
 
 extern "C" OSStatus quantap_tap_get_buffer_frame_size(AudioObjectID device, UInt32* out_frames) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        if (out_frames == nullptr) {
+            return static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+        }
+        *out_frames = gTapHALBuffer;
+        return noErr;
+    }
+#endif
     return quantap::hal::getUInt32(
         device,
         kAudioDevicePropertyBufferFrameSize,
@@ -119,8 +162,27 @@ extern "C" OSStatus quantap_tap_get_buffer_frame_size_range(
         out_max);
 }
 
+#if QUANTAP_TEST_HOOKS
+extern int gTapHALTestOn;
+extern int gTapHALRunningGetFails;
+extern int gTapHALRunning;
+#endif
+
 extern "C" OSStatus quantap_tap_get_device_is_running(
     AudioObjectID device, UInt32* out_running) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        if (out_running == nullptr) {
+            return static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+        }
+        if (gTapHALRunningGetFails != 0) {
+            return static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+        }
+        *out_running = gTapHALRunning != 0 ? 1u : 0u;
+        return noErr;
+    }
+#endif
     return quantap::hal::getUInt32(
         device,
         kAudioDevicePropertyDeviceIsRunning,
@@ -195,15 +257,102 @@ extern "C" OSStatus quantap_tap_set_ioproc_output_enabled(
     return status;
 }
 
+#if QUANTAP_TEST_HOOKS
+int gTapHALTestOn = 0;
+int gTapHALStopFails = 0;
+int gTapHALDestroyFails = 0;
+int gTapHALRunningGetFails = 0;
+int gTapHALRunning = 0;
+int gTapHALStartFails = 0;
+int gTapHALBufferFails = 0;
+double gTapHALRate = 0;
+uint32_t gTapHALBuffer = 0;
+
+extern "C" void quantap_tap_hal_test_enable(int on) {
+    gTapHALTestOn = on != 0 ? 1 : 0;
+    if (gTapHALTestOn == 0) {
+        gTapHALStopFails = 0;
+        gTapHALDestroyFails = 0;
+        gTapHALRunningGetFails = 0;
+        gTapHALRunning = 0;
+        gTapHALStartFails = 0;
+        gTapHALBufferFails = 0;
+        gTapHALRate = 0;
+        gTapHALBuffer = 0;
+    }
+}
+
+extern "C" void quantap_tap_hal_test_set_start_fails(int on) {
+    gTapHALStartFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_tap_hal_test_set_stop_fails(int on) {
+    gTapHALStopFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_tap_hal_test_set_destroy_fails(int on) {
+    gTapHALDestroyFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_tap_hal_test_set_running_get_fails(int on) {
+    gTapHALRunningGetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_tap_hal_test_set_running(int on) {
+    gTapHALRunning = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_tap_hal_test_set_buffer_fails(int on) {
+    gTapHALBufferFails = on != 0 ? 1 : 0;
+}
+#endif
+
 extern "C" OSStatus quantap_tap_device_stop(AudioObjectID device, AudioDeviceIOProcID procID) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        (void)procID;
+        return gTapHALStopFails != 0 ? static_cast<OSStatus>(kAudioHardwareIllegalOperationError)
+                                     : noErr;
+    }
+#endif
     return AudioDeviceStop(device, procID);
 }
 
 extern "C" OSStatus quantap_tap_destroy_io_proc(AudioObjectID device, AudioDeviceIOProcID procID) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        (void)procID;
+        return gTapHALDestroyFails != 0 ? static_cast<OSStatus>(kAudioHardwareIllegalOperationError)
+                                        : noErr;
+    }
+#endif
     return AudioDeviceDestroyIOProcID(device, procID);
 }
 
+extern "C" int32_t quantap_tap_get_nominal_sample_rate(uint32_t device, double* out_rate) {
+    if (out_rate == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        *out_rate = gTapHALRate;
+        return 0;
+    }
+#endif
+    return quantap::hal::getNominalSampleRate(device, out_rate);
+}
+
 extern "C" int32_t quantap_tap_set_nominal_sample_rate(uint32_t device, double rate) {
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        (void)device;
+        gTapHALRate = rate;
+        return 0;
+    }
+#endif
     return quantap::hal::setNominalSampleRate(device, rate);
 }
 

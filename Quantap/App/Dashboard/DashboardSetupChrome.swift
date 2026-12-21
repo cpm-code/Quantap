@@ -64,12 +64,29 @@ enum SetupSettingsOverview {
         "Source-capture UUID / aggregate UID, UPnP UUIDs, Allow-once OS grants, diagnostic case files."
 }
 
+enum SetupAudioEngineChrome {
+    static func workgroupTitle(showsDAC: Bool) -> String {
+        showsDAC ? "Join DAC audio workgroup" : "Join output audio workgroup"
+    }
+
+    static func workgroupHelp(showsDAC: Bool) -> String {
+        if showsDAC {
+            return "Joins DSP worker threads to the Local DAC's CoreAudio workgroup so macOS keeps performance cores active even when Quantap is offscreen."
+        }
+        return "The Local DAC is not in the path. This join stays idle until a Local DAC or monitor is armed."
+    }
+}
+
 enum SetupClearChrome {
     static let useHistoryTitle = "Use track sample-rate history"
     static let useHistoryHelp =
         "When on, grid hunt parks from remembered hunt-order rates and locks write back to track-rate.sqlite. When off, parks cold at 44.1 like an empty DB; forget and clear still work. Default off."
     static let useHistoryLiveLabel = "Track-rate history"
     static let useHistoryDefault = TrackRateRace.historyEnabledDefault
+    static let useAlbumBadgeTitle = "Hint hunt from album-page badges"
+    static let useAlbumBadgeHelp =
+        "When on, a public album-page Lossless or Hi-Res Lossless badge starts the grid hunt from those rates. The badge is a hint only. If those rates do not lock, or the lookup fails, the full hunt still runs. Default on."
+    static let useAlbumBadgeDefault = AlbumBadgeLookup.enabledDefault
     static let huntOrderTitle = "Grid hunt order"
     static let huntOrderHelp =
         "Order mix-hunt parks (no seed) and steps after a reject. Production default: 44.1 → 48 → 88.2 → 96 → 176.4 → 192. Custom reorder — no mix HAL write."
@@ -131,6 +148,18 @@ protocol SetupChecklistPolicy {
     static func state(for step: Step, facts: Facts) -> FirstRunStepState
     static func title(for step: Step) -> String
     static func help(for step: Step, state: FirstRunStepState) -> String
+    static func title(for step: Step, facts: Facts) -> String
+    static func help(for step: Step, state: FirstRunStepState, facts: Facts) -> String
+}
+
+extension SetupChecklistPolicy {
+    static func title(for step: Step, facts: Facts) -> String {
+        title(for: step)
+    }
+
+    static func help(for step: Step, state: FirstRunStepState, facts: Facts) -> String {
+        help(for: step, state: state)
+    }
 }
 
 extension FirstRunChecklist: SetupChecklistPolicy {
@@ -160,16 +189,16 @@ struct SetupChecklistView<P: SetupChecklistPolicy>: View {
                             .font(.caption.monospaced())
                             .foregroundStyle(stepState.markColor)
                             .frame(width: 14, alignment: .center)
-                        Text(P.title(for: step))
+                        Text(P.title(for: step, facts: facts))
                             .font(.caption)
                             .foregroundStyle(stepState == .done ? .secondary : .primary)
                     }
                     .infoHover(
-                        P.help(for: step, state: stepState),
-                        title: P.title(for: step)
+                        P.help(for: step, state: stepState, facts: facts),
+                        title: P.title(for: step, facts: facts)
                     )
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(P.title(for: step)), \(stepState.accessibilityLabel)")
+                    .accessibilityLabel("\(P.title(for: step, facts: facts)), \(stepState.accessibilityLabel)")
                 }
             }
         }
@@ -233,22 +262,51 @@ enum FirstRunChecklist {
         case .microphone: "Allow Microphone once"
         case .musicOpen: "Open Apple Music"
         case .systemAudioAllow: "Allow System Audio Recording once (Start)"
-        case .outputArmed: "Arm Local DAC or a renderer"
+        case .outputArmed: "Arm a Local DAC"
         }
     }
 
+    static func title(for step: FirstRunStep, facts: FirstRunFacts) -> String {
+        step == .outputArmed ? outputArmedTitle(facts) : title(for: step)
+    }
+
     static func help(for step: FirstRunStep, state: FirstRunStepState) -> String {
+        help(
+            for: step,
+            state: state,
+            facts: FirstRunFacts(
+                hasLoopbackDriver: false,
+                systemOutputIsLoopback: false,
+                mic: .undetermined,
+                musicRunning: false,
+                tccMinted: false,
+                tapInstalled: false,
+                canStart: false,
+                isStreaming: false,
+                usesProcessTap: true,
+                isPreview: false
+            )
+        )
+    }
+
+    static func help(for step: FirstRunStep, state: FirstRunStepState, facts: FirstRunFacts) -> String {
         switch (step, state) {
         case (.loopbackDriver, _):
             "Music needs a 2-channel loopback mix dump (for example BlackHole 2ch). Speakers as System Default snap to 48 kHz."
         case (.systemDefaultLoopback, _):
             "System Settings → Sound → Output must be the loopback. Quantap restores the previous Default on quit."
         case (.microphone, .blocked):
-            "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC AUHAL."
+            facts.usesLocalDAC
+                ? "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC AUHAL."
+                : "System Settings → Privacy & Security → Microphone → Quantap."
         case (.microphone, .waiting):
-            "macOS prompts on first Local DAC pin. Allow once while idle — skip and rate changes must not mint again."
+            facts.usesLocalDAC
+                ? "macOS prompts on first Local DAC pin. Allow once while idle — skip and rate changes must not mint again."
+                : "macOS may prompt for Microphone. Allow once while idle — skip and rate changes must not mint again."
         case (.microphone, _):
-            "Local DAC AUHAL needs Microphone. Allow once; do not remint on Start/Stop or volume."
+            facts.usesLocalDAC
+                ? "Local DAC AUHAL needs Microphone. Allow once; do not remint on Start/Stop or volume."
+                : "Allow Microphone once; do not remint on Start/Stop or volume."
         case (.musicOpen, _):
             "Open Apple Music so Quantap can detect active playback and track sample rate."
         case (.systemAudioAllow, .waiting):
@@ -256,20 +314,42 @@ enum FirstRunChecklist {
         case (.systemAudioAllow, _):
             "Enable Quantap in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only."
         case (.outputArmed, _):
-            "Pick Local DAC, Local renderer, or Remote renderer so Start can open ingest."
+            outputArmedHelp(facts)
         }
     }
 
     static func summaryLine(_ facts: FirstRunFacts) -> String? {
         guard shows(facts), let next = nextIncomplete(facts) else { return nil }
         let done = FirstRunStep.allCases.filter { state(for: $0, facts: facts) == .done }.count
-        return "\(done)/\(FirstRunStep.allCases.count) — next: \(title(for: next))"
+        return "\(done)/\(FirstRunStep.allCases.count) — next: \(title(for: next, facts: facts))"
     }
 
     static func listenHover(_ facts: FirstRunFacts, streaming: Bool) -> String? {
         if streaming { return nil }
         guard let next = nextIncomplete(facts) else { return nil }
-        return help(for: next, state: state(for: next, facts: facts))
+        return help(for: next, state: state(for: next, facts: facts), facts: facts)
+    }
+
+    static func outputArmedTitle(_ facts: FirstRunFacts) -> String {
+        if facts.remoteMode {
+            return facts.usesLocalDAC
+                ? "Pick a remote renderer and arm the Local DAC monitor"
+                : "Pick a remote renderer"
+        }
+        if facts.usesLocalRenderer { return "Arm the Local renderer" }
+        return "Arm a Local DAC"
+    }
+
+    static func outputArmedHelp(_ facts: FirstRunFacts) -> String {
+        if facts.remoteMode {
+            return facts.usesLocalDAC
+                ? "Pick a remote renderer and arm the Local DAC monitor so Start can open ingest."
+                : "Pick a remote renderer so Start can open ingest."
+        }
+        if facts.usesLocalRenderer {
+            return "Arm the Local renderer so Start can open ingest."
+        }
+        return "Pick a Local DAC so Start can open ingest."
     }
 }
 
@@ -436,17 +516,19 @@ enum BitPerfectChecklist {
         outputName: String,
         outputMatchesLoopback: Bool
     ) -> [Item] {
-        let hasLoopback = !loopbackName.isEmpty && loopbackName != "—"
-        let loopbackItem = hasLoopback
-            ? Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopbackName, status: .pass, hint: nil)
-            : Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
-        let hasOutput = !outputName.isEmpty && outputName != "—"
-        let outputItem = if outputMatchesLoopback {
-            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "Same as loopback", status: .warn, hint: "Pick your USB DAC or DLNA renderer instead of the loopback device.")
-        } else if hasOutput {
-            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: outputName, status: .pass, hint: nil)
+        let loopback = OutputSinkChrome.named(loopbackName)
+        let loopbackItem = if let loopback {
+            Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopback, status: .pass, hint: nil)
         } else {
-            Item(id: "output", group: .route, title: "Output DAC / Renderer", detail: "None", status: .warn, hint: "Select your USB DAC or DLNA renderer.")
+            Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
+        }
+        let output = OutputSinkChrome.named(outputName)
+        let outputItem = if outputMatchesLoopback {
+            Item(id: "output", group: .route, title: "Output", detail: "Same as loopback", status: .warn, hint: "Pick a different output from the loopback device.")
+        } else if let output {
+            Item(id: "output", group: .route, title: "Output", detail: output, status: .pass, hint: nil)
+        } else {
+            Item(id: "output", group: .route, title: "Output", detail: "None", status: .warn, hint: "Arm the output Quantap should play to.")
         }
         return [loopbackItem, outputItem]
     }

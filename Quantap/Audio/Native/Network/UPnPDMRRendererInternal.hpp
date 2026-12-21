@@ -39,6 +39,7 @@ struct QuantapDMRState {
     int64_t bytesReceived = 0;
     std::atomic<int64_t> publishedBytes{0};
     std::atomic<int32_t> publishedState{quantapDMRStateStopped};
+    std::atomic<int32_t> transportOk{1};
     std::atomic<uint32_t> outputDeviceID{0};
     std::atomic<double> hintRate{kPCMMinRate};
     std::atomic<int32_t> hintBits{16};
@@ -63,6 +64,27 @@ struct QuantapDMRRenderer {
 
 namespace quantap_dmr {
 
+enum class PullPhase : uint8_t {
+    kReadingHeaders,
+    kStreamingBody,
+    kDone,
+};
+
+enum class BodyFraming : uint8_t {
+    kRaw,
+    kChunked,
+    kContentLength,
+};
+
+enum class ChunkState : uint8_t {
+    kSizeLine,
+    kData,
+    kDataCR,
+    kDataLF,
+    kTrailerLine,
+    kDone,
+};
+
 int32_t emit(QuantapDMRState* r, int32_t kind, const QuantapDMREvent& ev);
 void note(QuantapDMRState* r, int isError, const std::string& text);
 uint16_t streamPort(QuantapDMRState* r);
@@ -77,6 +99,10 @@ struct URIParts {
     std::string encodedLower;
 };
 bool splitURI(const std::string& uri, URIParts* out);
+std::string firstHeaderLine(const std::string& head);
+bool headerHasChunkedTransferEncoding(const std::string& head);
+/// -1 absent, -2 malformed, otherwise the declared body length.
+int64_t headerContentLength(const std::string& head);
 
 /// Stream URI admit: Quantap's PCM server only (0), else 1 bad URI, 2 not a
 /// stream GET path, 3 not a TCP port.
@@ -84,6 +110,7 @@ int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, UR
 
 void stopPull(QuantapDMRState* r);
 void failPull(QuantapDMRState* r, QuantapHTTPTcpConnection* conn);
+void finishPullClean(QuantapDMRState* r, uint64_t generation);
 void resumePausedPull(QuantapDMRState* r);
 int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& uri, const char* lanIPv4);
 

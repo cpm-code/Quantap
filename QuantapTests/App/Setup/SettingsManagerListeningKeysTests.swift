@@ -13,6 +13,7 @@ struct SettingsManagerListeningKeysTests {
             (StreamSession.lastMusicRateKey, "lastMusicSampleRate"),
             (StreamSession.lastMusicDepthKey, "lastMusicBitDepth"),
             (StreamSession.useTrackSampleRateHistoryKey, "useTrackSampleRateHistory"),
+            (StreamSession.useAlbumBadgeHuntHintKey, "useAlbumBadgeHuntHint"),
             (StreamSession.gridHuntOrderPresetKey, "gridHuntOrderPreset"),
             (StreamSession.gridHuntOrderCustomKey, "gridHuntOrderCustom"),
             (StreamSession.srcClearOutWindowsKey, "ioprocAllowances"),

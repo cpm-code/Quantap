@@ -42,24 +42,6 @@ constexpr const char* kLogTokens[] = {
 
 extern "C" {
 
-int quantap_hard_leave_may_arm(int ownsLock, uint64_t armedEpoch) {
-    return ((ownsLock != 0 && armedEpoch == 0) ? 1 : 0);
-}
-
-int quantap_hard_leave_may_abort_keep_prove(int proveKind, int32_t verdict) {
-    if (proveKind != quantapGridProveKindKeep) return 0;
-    return ((verdict == (int32_t)quantapKeepProveRelease) ? 1 : 0);
-}
-
-int quantap_hard_leave_commit_hold_ticks(double sampleRate) {
-    const int frames = quantap_play_hold_samples(sampleRate);
-    const int hold = frames > 1 ? frames : 1;
-    const long long quantum = quantapTapIOProcFrames;
-    const long long ticks = ((long long)hold + quantum - 1) / quantum;
-    if (ticks > INT_MAX) return INT_MAX;
-    return (int)ticks;
-}
-
 int quantap_hard_leave_tick_action(
     uint64_t armedEpoch, int ticksRemaining, int* outNextTicks) {
     if (outNextTicks == nullptr) return quantapHardLeaveTickNoop;
@@ -86,16 +68,6 @@ int quantap_hard_leave_commit_phase_count(void) {
 int quantap_hard_leave_commit_phase_at(int index) {
     if (index < 0 || index >= quantap_hard_leave_commit_phase_count()) return -1;
     return kCommitPhases[index];
-}
-
-double quantap_hard_leave_arm_hold_sample_rate(double lockedHz, double candidateHz) {
-    const double minR = quantap_pcm_min_rate();
-    const double picked = lockedHz >= minR ? lockedHz : candidateHz;
-    return picked >= minR ? picked : minR;
-}
-
-int quantap_hard_leave_force_commit_needs_mint(uint64_t armedEpoch) {
-    return ((armedEpoch == 0) ? 1 : 0);
 }
 
 int quantap_hard_leave_walk_relock_action(double fromHz, double landedHz) {
@@ -155,20 +127,6 @@ int quantap_hard_leave_orchestrate_walk_relock(
         break;
     }
     return action;
-}
-
-int quantap_hard_leave_notify_decide(
-    uint64_t armedEpoch, int ownsLock, int notifyKind) {
-    if (armedEpoch == 0) return quantapHardLeaveNotifyNoop;
-    if (ownsLock == 0) return quantapHardLeaveNotifyProceed;
-    switch (notifyKind) {
-    case quantapHardLeaveNotifyMonitorGone:
-        return quantapHardLeaveNotifyKeep;
-    case quantapHardLeaveNotifyMixNominal:
-    case quantapHardLeaveNotifyMonitorBack:
-    default:
-        return quantapHardLeaveNotifyProceed;
-    }
 }
 
 } // extern "C"
@@ -235,26 +193,6 @@ void quantap_hard_leave_commit_apply_gate(
     QuantapHardLeaveCommitGateState* outState) {
     pushMixClockNote(quantap_hard_leave_log_token(quantapHardLeaveLogGate));
     quantap_session_execution_apply_hunt_step_gate(bindings, reason, outState);
-}
-
-} // extern "C"
-
-extern "C" {
-
-void quantap_hard_leave_commit_execution_plan(
-    int ownsLock,
-    int32_t cutFrames,
-    QuantapHardLeaveCommitExecutionPlan* outPlan) {
-    std::memset(outPlan, 0, sizeof(*outPlan));
-    outPlan->cutFrames = cutFrames;
-    if (quantap_hard_leave_may_commit(ownsLock) == 0) {
-        outPlan->clearedOnly = 1;
-        return;
-    }
-    const int n = quantap_hard_leave_commit_phase_count();
-    for (int i = 0; i < n && outPlan->count < quantapHardLeaveCommitExecMaxOps; ++i) {
-        outPlan->ops[outPlan->count++] = quantap_hard_leave_commit_phase_at(i);
-    }
 }
 
 } // extern "C"

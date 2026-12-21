@@ -23,6 +23,10 @@ struct FakeAU {
 };
 
 int gEnabled = 0;
+int gStopFails = 0;
+int gUninitFails = 0;
+int gDisposeFails = 0;
+int gStartFails = 0;
 
 FakeAU* asFake(AudioUnit unit) {
     if (unit == nullptr) return nullptr;
@@ -41,13 +45,33 @@ OSStatus okOrIllegal(AudioUnit unit, FakeAU** out) {
 
 extern "C" {
 
-void quantap_dac_auhal_test_enable(int on) { gEnabled = on ? 1 : 0; }
+void quantap_dac_auhal_test_enable(int on) {
+    gEnabled = on ? 1 : 0;
+    if (gEnabled == 0) {
+        gStopFails = 0;
+        gUninitFails = 0;
+        gDisposeFails = 0;
+        gStartFails = 0;
+    }
+}
+
+void quantap_dac_auhal_test_set_stop_fails(int on) { gStopFails = on ? 1 : 0; }
+
+void quantap_dac_auhal_test_set_uninitialize_fails(int on) { gUninitFails = on ? 1 : 0; }
+
+void quantap_dac_auhal_test_set_dispose_fails(int on) { gDisposeFails = on ? 1 : 0; }
+
+void quantap_dac_auhal_test_set_start_fails(int on) { gStartFails = on ? 1 : 0; }
 
 int quantap_dac_auhal_test_stop(AudioUnit unit, OSStatus* status) {
     if (gEnabled == 0) return 0;
     FakeAU* fake = nullptr;
-    const OSStatus err = okOrIllegal(unit, &fake);
-    if (err == noErr) fake->started = 0;
+    OSStatus err = okOrIllegal(unit, &fake);
+    if (err == noErr && gStopFails != 0) {
+        err = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+    } else if (err == noErr) {
+        fake->started = 0;
+    }
     if (status != nullptr) *status = err;
     return 1;
 }
@@ -55,8 +79,10 @@ int quantap_dac_auhal_test_stop(AudioUnit unit, OSStatus* status) {
 int quantap_dac_auhal_test_uninitialize(AudioUnit unit, OSStatus* status) {
     if (gEnabled == 0) return 0;
     FakeAU* fake = nullptr;
-    const OSStatus err = okOrIllegal(unit, &fake);
-    if (err == noErr) {
+    OSStatus err = okOrIllegal(unit, &fake);
+    if (err == noErr && gUninitFails != 0) {
+        err = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+    } else if (err == noErr) {
         fake->initialized = 0;
         fake->started = 0;
     }
@@ -76,8 +102,10 @@ int quantap_dac_auhal_test_initialize(AudioUnit unit, OSStatus* status) {
 int quantap_dac_auhal_test_start(AudioUnit unit, OSStatus* status) {
     if (gEnabled == 0) return 0;
     FakeAU* fake = nullptr;
-    const OSStatus err = okOrIllegal(unit, &fake);
-    if (err == noErr) {
+    OSStatus err = okOrIllegal(unit, &fake);
+    if (err == noErr && gStartFails != 0) {
+        err = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+    } else if (err == noErr) {
         fake->started = 1;
         fake->startCount += 1;
     }
@@ -88,8 +116,13 @@ int quantap_dac_auhal_test_start(AudioUnit unit, OSStatus* status) {
 int quantap_dac_auhal_test_stop_uninitialize(AudioUnit unit, OSStatus* status) {
     if (gEnabled == 0) return 0;
     FakeAU* fake = nullptr;
-    const OSStatus err = okOrIllegal(unit, &fake);
-    if (err == noErr) {
+    OSStatus err = okOrIllegal(unit, &fake);
+    if (err == noErr && gStopFails != 0) {
+        err = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+    } else if (err == noErr && gUninitFails != 0) {
+        fake->started = 0;
+        err = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+    } else if (err == noErr) {
         fake->started = 0;
         fake->initialized = 0;
     }
@@ -198,6 +231,10 @@ int quantap_dac_auhal_test_dispose(AudioUnit unit, OSStatus* status) {
     if (gEnabled == 0) return 0;
     FakeAU* fake = asFake(unit);
     if (fake == nullptr) {
+        if (status != nullptr) *status = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
+        return 1;
+    }
+    if (gDisposeFails != 0) {
         if (status != nullptr) *status = static_cast<OSStatus>(kAudioHardwareIllegalOperationError);
         return 1;
     }

@@ -12,9 +12,8 @@ struct DashboardStabilityTests {
         #expect(Self.everyBlock.count == DSPEnableBlock.allCases.count + 1)
         for block in Self.everyBlock {
             for autoOff in Self.everyAutoOff {
-                for hold in [false, true] {
-                    #expect(DSPSectionBody.resolve(enabled: true, block: block, autoOff: autoOff, diagnosticHold: hold) == .controls, "enabled \(String(describing: block)) \(String(describing: autoOff)) hold=\(hold)")
-                }
+                #expect(DSPSectionBody.resolve(enabled: true, block: block, autoOff: autoOff, diagnosticHold: false) == .controls, "enabled \(String(describing: block)) \(String(describing: autoOff))")
+                #expect(DSPSectionBody.resolve(enabled: true, block: block, autoOff: autoOff, diagnosticHold: true) == .notice(.diagnosticHold), "hold wins while DSP is still marked on \(String(describing: block)) \(String(describing: autoOff))")
             }
         }
         for block in Self.everyBlock {
@@ -41,6 +40,8 @@ struct DashboardStabilityTests {
         #expect(!(DSPSectionBody.toggleDisabled(allowed: true, enabled: false)))
         #expect(!(DSPSectionBody.toggleDisabled(allowed: false, enabled: true)))
         #expect(!(DSPSectionBody.toggleDisabled(allowed: false, enabled: false)))
+        #expect(DSPSectionBody.toggleDisabled(allowed: true, enabled: true, diagnosticHold: true))
+        #expect(DSPSectionBody.toggleDisabled(allowed: false, enabled: false, diagnosticHold: true))
         #expect(DSPSectionBody.resolve(enabled: false, block: nil, autoOff: nil) == .notice(.off))
         #expect(DSPSectionBody.controls.notice == nil)
         for notice: DSPSectionNotice in [.off, .oneX, .blocked("x"), .autoOff("y"), .diagnosticHold] {

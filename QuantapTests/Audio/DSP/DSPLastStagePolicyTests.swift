@@ -52,25 +52,6 @@ struct DSPLastStagePolicyTests {
         #expect(policyFromCode(Int32.min, unknown: DSPEnableBlock.pointless) == .pointless)
     }
 
-    @Test func idleArmClaimDACWritesClockAfterStopKeepingHog() {
-        // Post-Stop hog: claimDAC must Set (not defer). shouldClaim coverage
-        // lives in NativeTests MixPlaybackDoorDevicePickPolicyTests.
-        #expect(DACAUHALPolicy.claimDACWritesClock(hasUnit: true, isLive: false), "idle arm after stopIOKeepingHog must write — live defer was the follow-then-revert")
-        #expect(!(DACAUHALPolicy.claimDACWritesClock(hasUnit: true, isLive: true)), "live+held still defers to play adopt")
-        #expect(!(DACAUHALPolicy.claimDACWritesClock(
-            hasUnit: true, isLive: false, playWillFollow: true
-        )), "pre-play hog must not USB-restamp — playAndWait owns the single Set")
-        #expect(!(DACAUHALPolicy.claimDACWritesClock(
-            hasUnit: false, isLive: false, playWillFollow: true
-        )), "pre-play hog without unit still defers clock to playAndWait")
-        #expect(DACAUHALPolicy.claimDACWritesClock(
-            hasUnit: true, isLive: false, playWillFollow: false
-        ), "idle arm without play still writes (#41)")
-        #expect(DACAUHALPolicy.claimDACWritesClock(
-            hasUnit: true, isLive: false, parkedSilentKeepAUHAL: true
-        ), "park-silent keep-AUHAL idle-writes like stopIOKeepingHog (#41)")
-    }
-
     /// Exclusive reclaim / cold claim: same dual as Ready USB / prepareLocalDACSink (holdsPipeReadyUSB).
     /// may-write-clock coverage lives in NativeTests MixPlaybackDoorDevicePickPolicyTests.
     @Test func holdsPipeReadyUSBStreamingAndMonitoringDual() {
@@ -139,18 +120,7 @@ struct DSPLastStagePolicyTests {
         #expect(DSPLastStage.dither(multiplier: 1) == .hpTPDF, "1× is not live; still not NS if a pack bug hits")
     }
 
-    @Test func dSPLoadDitherFollowsLastStageAndDefaultFIRStaysOneMillion() {
-        let usages: [Double] = [
-            .nan, .infinity, -.infinity, -1, 0, 0.5, 0.999, 1.0, 1.000_000_1, 1.5, 16,
-        ]
-        for usage in usages {
-            for L in DSPLive.allowedMultipliers + [1, 3, 32] {
-                let mode = quantap_dsp_load_dither(Int32(clamping: L))
-                #expect(mode == DSPLastStage.dither(multiplier: L).cMode, "last-stage is L only, usage=\(usage) L=\(L)")
-            }
-        }
-        #expect(quantap_dsp_load_dither(2) == QuantapDSPDither.hpTPDF.rawValue)
-        #expect(quantap_dsp_load_dither(16) == QuantapDSPDither.hpTPDFShaped.rawValue)
+    @Test func defaultFIRStaysOneMillion() {
         #expect(DSPSincKernel.TapLength.default == 1_048_576, "default FIR stays 1M — load must not shorten it")
     }
 }

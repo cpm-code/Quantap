@@ -117,9 +117,6 @@ typedef struct QuantapPipeModeHopSession {
 /// Next host op. A null session returns Done.
 void quantap_pipe_mode_hop_flow(void* _Nullable ctx);
 
-int32_t quantap_pipe_mode_hop_session_step(
-    QuantapPipeModeHopSession* _Nullable session);
-
 #ifdef __clang__
 #pragma clang assume_nonnull end
 #endif

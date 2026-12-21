@@ -221,9 +221,6 @@ struct EgressClockTests {
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0, "mismatch after the Off program is not a second USB Set")
         #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1)) == 1, "Mix live: play owns one Set; rebuild adds zero")
         #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "mismatch after the Off program still adds zero rebuild Sets")
-        for n in [1, 3, 5] {
-            #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 1)) == n, "\(n) Off gens → \(n) Sets (not 2N storm)")
-        }
     }
 
     /// After the Off program, clock/client/ring mismatch does not add a rebuild Set.
@@ -231,10 +228,5 @@ struct EgressClockTests {
         #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "Off program is the only Set; rebuild does not Set again")
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)) == 1)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
-        for n in [1, 2, 4] {
-            #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), 0)) == n, "\(n) Off gens → \(n) Sets (play only)")
-        }
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(0, 0)) == 0)
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_across_generations(-3, 0)) == 0, "negative gens clamp to 0")
     }
 }

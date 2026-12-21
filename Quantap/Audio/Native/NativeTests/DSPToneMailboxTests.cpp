@@ -1,7 +1,9 @@
+#include "AudioDeadlineShared.h"
 #include "DSPBlockInternal.hpp"
 #include "DSPToneEQ.h"
 #include "DSPToneCurveDoor.h"
 #include "FileDecodeEncodeDoor.h"
+#include "MixPlaybackDoor.h"
 #include "NativeTestAssert.hpp"
 #include "PCMRateConverter.h"
 #include "UpsamplerDSP.h"
@@ -21,13 +23,13 @@ struct Blobs {
     QuantapToneSOSCoeff sos{};
     std::array<double, 5> coef{};
 
-    QuantapToneBlob make(bool peq) {
+    QuantapToneBlob make(bool peq, double rate = kRate) {
         QuantapToneBlob blob{};
         blob.trimGain = 1.0;
         blob.bypass = 1;
         blob.kind = "bypass";
         if (peq) {
-            QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_sos_make(0, 0, 1, 1000.0, 6.0, 1.0, kRate, &sos), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_sos_make(0, 0, 1, 1000.0, 6.0, 1.0, rate, &sos), 1);
             coef = {sos.b0, sos.b1, sos.b2, sos.a1, sos.a2};
             blob.sos = coef.data();
             blob.nSections = 1;
@@ -40,64 +42,125 @@ struct Blobs {
 
 // A stalled run thread fills the ring; the newest change still lands.
 void testFullRingKeepsNewestChange() {
-    QuantapToneEQ* eq = quantap_tone_eq_create(kRate, 0);
-    QUANTAP_NATIVE_EXPECT(eq != nullptr);
-    if (eq == nullptr) return;
-    toneEQAttach(eq);
-    Blobs blobs;
-    const QuantapToneBlob bypass = blobs.make(false);
-    for (size_t i = 0; i < QuantapToneEQ::kCommandSlots + 8; ++i) quantap_tone_eq_load(eq, &bypass);
-    QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailFull);
-    const QuantapToneBlob moved = blobs.make(false);
-    quantap_tone_eq_move_rate(eq, kPCMRate96000, &moved);
-    quantap_tone_eq_reset(eq);
-    const QuantapToneBlob peq = blobs.make(true);
-    quantap_tone_eq_set_pending(eq, &peq);
-    for (int i = 0; i < 4; ++i) toneEQServiceRT(eq);
-    QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailEmpty);
-    QUANTAP_NATIVE_EXPECT_EQ(eq->commands.size(), static_cast<size_t>(0));
-    QUANTAP_NATIVE_EXPECT(eq->current != nullptr && std::strcmp(eq->current->kind, "peq") == 0);
-    QUANTAP_NATIVE_EXPECT_EQ(eq->sampleRate, kPCMRate96000);
-    toneEQDetach(eq);
-    quantap_tone_eq_destroy(eq);
+    for (double rate : kPCMRates) {
+        for (double movedTo : kPCMRates) {
+            if (quantap_hal_rate_matches(rate, movedTo) != 0) {
+                continue;
+            }
+            QuantapToneEQ* eq = quantap_tone_eq_create(rate, 0);
+            QUANTAP_NATIVE_EXPECT(eq != nullptr);
+            if (eq == nullptr) return;
+            toneEQAttach(eq);
+            Blobs blobs;
+            const QuantapToneBlob bypass = blobs.make(false, rate);
+            for (size_t i = 0; i < QuantapToneEQ::kCommandSlots + 8; ++i) quantap_tone_eq_load(eq, &bypass);
+            QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailFull);
+            const QuantapToneBlob moved = blobs.make(false, movedTo);
+            quantap_tone_eq_move_rate(eq, movedTo, &moved);
+            quantap_tone_eq_reset(eq);
+            const QuantapToneBlob peq = blobs.make(true, movedTo);
+            quantap_tone_eq_set_pending(eq, &peq);
+            for (int i = 0; i < 4; ++i) toneEQServiceRT(eq);
+            QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailEmpty);
+            QUANTAP_NATIVE_EXPECT_EQ(eq->commands.size(), static_cast<size_t>(0));
+            QUANTAP_NATIVE_EXPECT(eq->current != nullptr && std::strcmp(eq->current->kind, "peq") == 0);
+            QUANTAP_NATIVE_EXPECT_EQ(eq->sampleRate, movedTo);
+            toneEQDetach(eq);
+            quantap_tone_eq_destroy(eq);
+        }
+    }
 }
 
 // Detach with an overflow still held applies it on the control thread.
 void testDetachAppliesHeldChange() {
-    QuantapToneEQ* eq = quantap_tone_eq_create(kRate, 0);
-    QUANTAP_NATIVE_EXPECT(eq != nullptr);
-    if (eq == nullptr) return;
-    toneEQAttach(eq);
-    Blobs blobs;
-    const QuantapToneBlob bypass = blobs.make(false);
-    for (size_t i = 0; i < QuantapToneEQ::kCommandSlots; ++i) quantap_tone_eq_load(eq, &bypass);
-    const QuantapToneBlob peq = blobs.make(true);
-    quantap_tone_eq_load(eq, &peq);
-    toneEQDetach(eq);
-    QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailEmpty);
-    QUANTAP_NATIVE_EXPECT(eq->current != nullptr && std::strcmp(eq->current->kind, "peq") == 0);
-    quantap_tone_eq_destroy(eq);
+    for (double rate : kPCMRates) {
+        QuantapToneEQ* eq = quantap_tone_eq_create(rate, 0);
+        QUANTAP_NATIVE_EXPECT(eq != nullptr);
+        if (eq == nullptr) return;
+        toneEQAttach(eq);
+        Blobs blobs;
+        const QuantapToneBlob bypass = blobs.make(false, rate);
+        for (size_t i = 0; i < QuantapToneEQ::kCommandSlots; ++i) quantap_tone_eq_load(eq, &bypass);
+        const QuantapToneBlob peq = blobs.make(true, rate);
+        quantap_tone_eq_load(eq, &peq);
+        toneEQDetach(eq);
+        QUANTAP_NATIVE_EXPECT(eq->mailState.load() == QuantapToneEQ::kMailEmpty);
+        QUANTAP_NATIVE_EXPECT(eq->current != nullptr && std::strcmp(eq->current->kind, "peq") == 0);
+        quantap_tone_eq_destroy(eq);
+    }
 }
 
 void testCrossfadeScratchFollowsTheLiveBlock() {
     constexpr int kBlock = 8192;
-    QuantapToneEQ* eq = quantap_tone_eq_create(kRate, 0);
-    QUANTAP_NATIVE_EXPECT(eq != nullptr);
-    if (eq == nullptr) return;
-    QuantapDSPBlock* block = quantap_dsp_block_create(
-        kBlock, 1, kRate, 24, 0, 0.0, 0, nullptr, nullptr, nullptr, nullptr, eq, nullptr);
-    QUANTAP_NATIVE_EXPECT(block != nullptr);
-    QUANTAP_NATIVE_EXPECT_EQ(eq->blockHint, kBlock);
-    std::vector<double> left((size_t)kBlock, 0.1);
-    std::vector<double> right((size_t)kBlock, -0.1);
-    quantap_tone_eq_process(eq, left.data(), right.data(), kBlock);
-    Blobs blobs;
-    const QuantapToneBlob peq = blobs.make(true);
-    quantap_tone_eq_set_pending(eq, &peq);
-    quantap_tone_eq_process(eq, left.data(), right.data(), kBlock);
-    QUANTAP_NATIVE_EXPECT(eq->crossfadeCount >= 1);
-    quantap_dsp_block_destroy(block);
-    quantap_tone_eq_destroy(eq);
+    for (double rate : kPCMRates) {
+        QuantapToneEQ* eq = quantap_tone_eq_create(rate, 0);
+        QUANTAP_NATIVE_EXPECT(eq != nullptr);
+        if (eq == nullptr) return;
+        QuantapDSPBlock* block = quantap_dsp_block_create(
+            kBlock, 1, rate, 24, 0, 0.0, 0, nullptr, nullptr, nullptr, nullptr, eq, nullptr);
+        QUANTAP_NATIVE_EXPECT(block != nullptr);
+        QUANTAP_NATIVE_EXPECT_EQ(eq->blockHint, kBlock);
+        std::vector<double> left((size_t)kBlock, 0.1);
+        std::vector<double> right((size_t)kBlock, -0.1);
+        quantap_tone_eq_process(eq, left.data(), right.data(), kBlock);
+        Blobs blobs;
+        const QuantapToneBlob peq = blobs.make(true, rate);
+        quantap_tone_eq_set_pending(eq, &peq);
+        quantap_tone_eq_process(eq, left.data(), right.data(), kBlock);
+        QUANTAP_NATIVE_EXPECT(eq->crossfadeCount >= 1);
+        quantap_dsp_block_destroy(block);
+        quantap_tone_eq_destroy(eq);
+    }
+}
+
+void testCrossfadeStatusKeepsAudibleKind() {
+    struct Row {
+        int fromPEQ;
+        int processPending;
+        const char* audible;
+    };
+    const Row rows[] = {
+        {0, 1, "bypass"},
+        {1, 1, "peq"},
+        {0, 0, "peq"},
+        {1, 0, "bypass"},
+    };
+    for (double rate : kPCMRates) {
+        for (const Row& row : rows) {
+            QuantapToneEQ* eq = quantap_tone_eq_create(rate, 0);
+            QUANTAP_NATIVE_EXPECT(eq != nullptr);
+            if (eq == nullptr) return;
+            toneEQAttach(eq);
+            Blobs blobs;
+            const QuantapToneBlob from = blobs.make(row.fromPEQ != 0, rate);
+            const QuantapToneBlob to = blobs.make(row.fromPEQ == 0, rate);
+            quantap_tone_eq_load(eq, &from);
+            std::vector<double> left(64, 0.1);
+            std::vector<double> right(64, -0.1);
+            quantap_tone_eq_process(eq, left.data(), right.data(), 64);
+            quantap_tone_eq_set_pending(eq, &to);
+            quantap_tone_eq_process(eq, left.data(), right.data(), 64);
+            QuantapToneStatus st{};
+            quantap_tone_eq_status(eq, &st);
+            if (row.processPending != 0) {
+                QUANTAP_NATIVE_EXPECT(st.crossfading != 0 || st.hasPending != 0);
+                QUANTAP_NATIVE_EXPECT(std::strcmp(st.kind, row.audible) == 0);
+            } else {
+                const int need = quantap_tone_crossfade_history_frames(rate) +
+                                 quantap_tone_crossfade_frames(rate);
+                const int blocks = need / 64 + 8;
+                for (int i = 0; i < blocks && (st.crossfading != 0 || st.hasPending != 0); ++i) {
+                    quantap_tone_eq_process(eq, left.data(), right.data(), 64);
+                    quantap_tone_eq_status(eq, &st);
+                }
+                QUANTAP_NATIVE_EXPECT_EQ(st.crossfading, 0);
+                QUANTAP_NATIVE_EXPECT_EQ(st.hasPending, 0);
+                QUANTAP_NATIVE_EXPECT(std::strcmp(st.kind, row.audible) == 0);
+            }
+            toneEQDetach(eq);
+            quantap_tone_eq_destroy(eq);
+        }
+    }
 }
 
 void testOrfanidisHighFreqPeakAndSOSNaNRecovery() {
@@ -199,5 +262,6 @@ QUANTAP_NATIVE_BELT_VOID(DSPToneMailboxTests) {
     quantap_tone_mailbox_tests::testFullRingKeepsNewestChange();
     quantap_tone_mailbox_tests::testDetachAppliesHeldChange();
     quantap_tone_mailbox_tests::testCrossfadeScratchFollowsTheLiveBlock();
+    quantap_tone_mailbox_tests::testCrossfadeStatusKeepsAudibleKind();
     quantap_tone_mailbox_tests::testOrfanidisHighFreqPeakAndSOSNaNRecovery();
 }

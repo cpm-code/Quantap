@@ -263,10 +263,6 @@ final class SignalPathFeatureHarness {
         Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(mixLive ? 1 : 0))
     }
 
-    func usbSetsForOffAcrossGenerations(_ n: Int, mixLive: Bool = true) -> Int {
-        Int(quantap_dsp_off_restamp_usb_sets_across_generations(Int32(n), mixLive ? 1 : 0))
-    }
-
     func whenCadence(at hz: Double, lost: Bool = false) -> Self {
         self
     }

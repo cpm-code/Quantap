@@ -273,12 +273,6 @@ extension GridMixHuntTests {
         }
     }
 
-    @Test func shapeOffGridCountsAsModifiedRespectsFloatPCMUnitDyadic() {
-        #expect(quantap_tap_hunt_shape_off_grid_counts_as_modified(true ? 1 : 0, false ? 1 : 0) != 0)
-        #expect(!(quantap_tap_hunt_shape_off_grid_counts_as_modified(true ? 1 : 0, true ? 1 : 0) != 0))
-        #expect(!(quantap_tap_hunt_shape_off_grid_counts_as_modified(false ? 1 : 0, true ? 1 : 0) != 0))
-    }
-
     @Test func floatPCMUnitDyadicOnGridDoesNotFuelModifiedStrikeWhenCadenceMatches() {
         let cadence = TapCadenceSnapshot(measuredHz: 192_000, lost: false)
         let snap = GridMixHunt.tickSnapshot(

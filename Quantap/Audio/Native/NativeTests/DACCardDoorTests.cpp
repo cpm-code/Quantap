@@ -33,6 +33,20 @@ void testWatchRejectsNullCallback() {
     QUANTAP_NATIVE_EXPECT_EQ(fires, 0);
 }
 
+void testWatchPortFailDoesNotStart() {
+    int fires = 0;
+    quantap_usb_chain_watch_stop();
+    quantap_usb_chain_watch_test_fail_port(1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_usb_chain_watch_start(&onFire, &fires), 0);
+    quantap_usb_chain_watch_test_fire();
+    QUANTAP_NATIVE_EXPECT_EQ(fires, 0);
+    quantap_usb_chain_watch_test_fail_port(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_usb_chain_watch_start(&onFire, &fires), 1);
+    quantap_usb_chain_watch_test_fire();
+    QUANTAP_NATIVE_EXPECT_EQ(fires, 1);
+    quantap_usb_chain_watch_stop();
+}
+
 void testWatchRestartReplacesCallback() {
     int first = 0;
     int second = 0;
@@ -50,6 +64,7 @@ int runUSBChainDoorWatchTests() {
     const int before = quantap::native_test::failureCount();
     testWatchFiresAndStops();
     testWatchRejectsNullCallback();
+    testWatchPortFailDoesNotStart();
     testWatchRestartReplacesCallback();
     quantap_usb_chain_watch_stop();
     return quantap::native_test::failureCount() - before;

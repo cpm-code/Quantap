@@ -112,14 +112,17 @@ int quantap_tone_sos_make_all(
     }
     const int stages2 = slope / 12;
     const int needFirst = (((slope % 12) == 6) ? 1 : 0);
+    const int need = stages2 + needFirst;
+    if (need <= 0 || need > outCap) return 0;
     int n = 0;
-    if (needFirst != 0 && n < outCap) {
+    if (needFirst != 0) {
         if (quantap_tone_sos_make_first_order(
-                kind, enabled, frequency, sampleRate, &out[n]) != 0) {
-            ++n;
+                kind, enabled, frequency, sampleRate, &out[n]) == 0) {
+            return 0;
         }
+        ++n;
     }
-    for (int i = 0; i < stages2 && n < outCap; ++i) {
+    for (int i = 0; i < stages2; ++i) {
         if (quantap_tone_sos_make(
                 kind,
                 /*cookbook*/ 0,
@@ -128,9 +131,10 @@ int quantap_tone_sos_make_all(
                 gainDb,
                 kCascadeQ,
                 sampleRate,
-                &out[n]) != 0) {
-            ++n;
+                &out[n]) == 0) {
+            return 0;
         }
+        ++n;
     }
     return n;
 }
@@ -299,7 +303,7 @@ extern "C" void quantap_dsp_kernel_warm(
         taps.data(), length, multiplier, phase, passband, allowImaging, prototype, phaseMath);
 }
 
-extern "C" void quantap_interpolator_load_designed(
+extern "C" int quantap_interpolator_load_designed(
     QuantapInterpolator* dsp,
     int length,
     int multiplier,
@@ -308,11 +312,11 @@ extern "C" void quantap_interpolator_load_designed(
     int allowImaging,
     int prototype,
     int phaseMath) {
-    if (dsp == nullptr || length < 3 || multiplier < 1) return;
+    if (dsp == nullptr || length < 3 || multiplier < 1) return 0;
     std::vector<double> taps(static_cast<size_t>(length));
     if (quantap_dsp_kernel_fill(
             taps.data(), length, multiplier, phase, passband, allowImaging, prototype, phaseMath) != length) {
-        return;
+        return 0;
     }
-    quantap_interpolator_load_kernel(dsp, taps.data(), length);
+    return quantap_interpolator_load_kernel(dsp, taps.data(), length);
 }

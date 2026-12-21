@@ -71,7 +71,14 @@ private struct ListenCommands: Commands {
         CommandMenu("Listen") {
             let typing = TextEntryFocus.shared.isTyping
             let volumeWindow = VolumeArrowKeyFocus.shared.window
-            let volumeArrows = VolumeArrowKeyGate.binds(showsDAC: session.showsVolumeControls, window: volumeWindow)
+            let diagnosticHold = session.diagnostics.bitExactDiagnosticActive
+            let volumeArrows = VolumeArrowKeyGate.binds(
+                showsDAC: session.showsDAC,
+                showsRemote: session.showsRemoteRendererVolume,
+                remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                diagnosticHold: diagnosticHold,
+                window: volumeWindow
+            )
             Button(session.isStreaming ? "Stop Listen" : "Start Listen") {
                 Task {
                     if session.isStreaming {
@@ -83,11 +90,17 @@ private struct ListenCommands: Commands {
             }
             .keyboardShortcut(.return, modifiers: [.command])
             .disabled(!session.isStreaming && !session.output.canStartTap)
-            Button("Panic Mute") {
+            Button(PanicMuteChrome.menuTitle(
+                showsDAC: session.showsDAC,
+                showsRemote: session.showsRemoteRendererVolume
+            )) {
                 session.volume.triggerPanicMute()
             }
             .keyboardShortcut(".", modifiers: [.command])
-            .disabled(!session.showsVolumeControls)
+            .disabled(!BitExactChrome.panicMuteEnabled(
+                showsVolume: session.showsVolumeControls,
+                diagnosticHold: diagnosticHold
+            ))
             Button("Refresh Audio Devices") {
                 session.devices.refreshAudioDevices()
             }
@@ -97,12 +110,18 @@ private struct ListenCommands: Commands {
                 session.cycleDSPABBank(.interpolator)
             }
             .keyboardShortcut(BareKeyEquivalent.shortcut("i", typing: typing))
-            .disabled(!session.dspAB.canDSPAB)
+            .disabled(!BitExactChrome.abEnabled(
+                canAB: session.dspAB.canDSPAB,
+                diagnosticHold: diagnosticHold
+            ))
             Button("PEQ \(session.dspAB.dspABHearingLabel(.peq))") {
                 session.cycleDSPABBank(.peq)
             }
             .keyboardShortcut(BareKeyEquivalent.shortcut("p", typing: typing))
-            .disabled(!session.dspAB.canToneAB)
+            .disabled(!BitExactChrome.abEnabled(
+                canAB: session.dspAB.canToneAB,
+                diagnosticHold: diagnosticHold
+            ))
             Divider()
             // Up/Down nudge volume while Quantap is frontmost (text fields keep arrows).
             Button("Quieter") {
@@ -111,7 +130,12 @@ private struct ListenCommands: Commands {
             .keyboardShortcut(
                 BareKeyEquivalent.shortcut(.downArrow, enabled: volumeArrows, typing: typing)
             )
-            .disabled(!session.showsVolumeControls)
+            .disabled(!BitExactChrome.volumeNudgeEnabled(
+                showsDAC: session.showsDAC,
+                showsRemote: session.showsRemoteRendererVolume,
+                remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                diagnosticHold: diagnosticHold
+            ))
             Button("Louder") {
                 session.volume.nudgeOutputVolume(1)
             }
@@ -119,14 +143,39 @@ private struct ListenCommands: Commands {
                 BareKeyEquivalent.shortcut(.upArrow, enabled: volumeArrows, typing: typing)
             )
             .disabled(
-                !session.showsVolumeControls
-                    || (session.showsDAC
-                        ? VolumeNudgeCap.louderBlocked(
-                            scalar: session.volume.outputVolume,
-                            safetyPercent: session.volume.outputVolumeSafetyPercent
-                        )
-                        : session.volume.remoteRendererVolumePercent >= 100)
+                !BitExactChrome.volumeNudgeEnabled(
+                    showsDAC: session.showsDAC,
+                    showsRemote: session.showsRemoteRendererVolume,
+                    remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                    diagnosticHold: diagnosticHold
+                )
+                    || session.volume.louderOutputNudgeBlocked
             )
+            if ListenVolumeCommandChrome.showsRendererNudge(
+                showsDAC: session.showsDAC,
+                showsRemote: session.showsRemoteRendererVolume
+            ) {
+                Divider()
+                Button("Quieter renderer") {
+                    session.volume.nudgeRemoteRendererVolume(-1)
+                }
+                .disabled(
+                    diagnosticHold
+                        || !ListenVolumeCommandChrome.rendererNudgeEnabled(
+                            loaded: session.volume.remoteRendererVolumeLoaded
+                        )
+                )
+                Button("Louder renderer") {
+                    session.volume.nudgeRemoteRendererVolume(1)
+                }
+                .disabled(
+                    diagnosticHold
+                        || !ListenVolumeCommandChrome.rendererLouderEnabled(
+                            loaded: session.volume.remoteRendererVolumeLoaded,
+                            percent: session.volume.remoteRendererVolumePercent
+                        )
+                )
+            }
         }
     }
 }

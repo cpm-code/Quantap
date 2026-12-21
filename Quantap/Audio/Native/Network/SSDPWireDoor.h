@@ -108,9 +108,15 @@ void quantap_ssdp_browser_set_on_renderer(
     const char* _Nullable own_uuid,
     QuantapSSDPRendererFn _Nullable fn,
     void* _Nullable ctx);
+void quantap_ssdp_browser_set_on_byebye(
+    QuantapSSDPBrowser* _Nonnull browser, QuantapSSDPTextFn _Nullable fn, void* _Nullable ctx);
 void quantap_ssdp_browser_search(
     QuantapSSDPBrowser* _Nonnull browser, const char* _Nullable prefer_bsd);
 void quantap_ssdp_browser_stop(QuantapSSDPBrowser* _Nullable browser);
+int quantap_ssdp_browser_notify_listening(QuantapSSDPBrowser* _Nullable browser);
+/// Description UDN, or the SSDP USN UUID when the description omitted UDN.
+void quantap_ssdp_copy_udn_or_usn(
+    const char* _Nullable udn, const char* _Nullable usn, char* _Nullable out, int cap);
 void quantap_ssdp_browser_ingest(
     QuantapSSDPBrowser* _Nonnull browser,
     const uint8_t* _Nonnull data,

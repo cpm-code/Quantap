@@ -16,29 +16,7 @@
 namespace sub_0 {
 namespace {
 
-void testMayArmAndAbortEpoch() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_arm(1, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_arm(0, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_arm(1, 7), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_arm(0, 7), 0);
-}
-
-void testMayAbortKeepProve() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_abort_keep_prove(quantapGridProveKindKeep, quantapKeepProveRelease), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_may_abort_keep_prove(quantapGridProveKindKeep, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_abort_keep_prove(quantapGridProveKindNone, quantapKeepProveRelease), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_may_abort_keep_prove(quantapGridProveKindScrub, quantapKeepProveRelease), 0);
-}
-
 void testHoldTicksAndTickAction() {
-    const int ticks44 = quantap_hard_leave_commit_hold_ticks(44'100.0);
-    QUANTAP_NATIVE_EXPECT_EQ(ticks44 > 0, 1);
-    const int hold = quantap_play_hold_samples(44'100.0);
-    const int expect =
-        (hold + (int)quantapTapIOProcFrames - 1) / (int)quantapTapIOProcFrames;
-    QUANTAP_NATIVE_EXPECT_EQ(ticks44, expect > 0 ? expect : 1);
-
     int next = -1;
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_hard_leave_tick_action(0, 5, &next), quantapHardLeaveTickNoop);
@@ -77,13 +55,6 @@ void testCommitPhasesAndMayCommit() {
 } // namespace
 
 void testArmHoldSampleRateForceMintWalkSame() {
-    QUANTAP_NATIVE_EXPECT(quantap_hard_leave_arm_hold_sample_rate(kPCMRate44100, kPCMRate48000) == kPCMRate44100);
-    QUANTAP_NATIVE_EXPECT(quantap_hard_leave_arm_hold_sample_rate(0.0, kPCMRate48000) == kPCMRate48000);
-    QUANTAP_NATIVE_EXPECT(quantap_hard_leave_arm_hold_sample_rate(0.0, 0.0) == quantap_pcm_min_rate());
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_force_commit_needs_mint(0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_force_commit_needs_mint(3), 0);
-
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_hard_leave_walk_relock_action(kPCMRate44100, kPCMRate44100),
         quantapHardLeaveWalkSameRate);
@@ -94,44 +65,10 @@ void testArmHoldSampleRateForceMintWalkSame() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_walk_relock_action(768000.0, 384000.0), quantapHardLeaveWalkClear);
 }
 
-void testNotifyDecide() {
-    // No live arm → noop for every kind.
-    for (int kind : {quantapHardLeaveNotifyMixNominal,
-                     quantapHardLeaveNotifyMonitorGone,
-                     quantapHardLeaveNotifyMonitorBack}) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_hard_leave_notify_decide(0, 1, kind), quantapHardLeaveNotifyNoop);
-    }
-    // Mix Nominal never aborts — echo at lock rate or a real move.
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(
-            5, 1, quantapHardLeaveNotifyMixNominal),
-        quantapHardLeaveNotifyProceed);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(
-            5, 1, quantapHardLeaveNotifyMixNominal),
-        quantapHardLeaveNotifyProceed);
-    // Monitor gone while lock-owned → keep (abort the arm).
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(5, 1, quantapHardLeaveNotifyMonitorGone),
-        quantapHardLeaveNotifyKeep);
-    // Not lock-owned → proceed (commit path clears only).
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(5, 0, quantapHardLeaveNotifyMonitorGone),
-        quantapHardLeaveNotifyProceed);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(5, 1, quantapHardLeaveNotifyMonitorBack),
-        quantapHardLeaveNotifyProceed);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_hard_leave_notify_decide(5, 1, 99), quantapHardLeaveNotifyProceed);
-}
-
 QUANTAP_NATIVE_BELT_VOID(HardLeaveDoorPolicyTests) {
-    testMayArmAndAbortEpoch();
-    testMayAbortKeepProve();
     testHoldTicksAndTickAction();
     testCommitPhasesAndMayCommit();
     testArmHoldSampleRateForceMintWalkSame();
-    testNotifyDecide();
 }
 
 } // namespace sub_0

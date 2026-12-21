@@ -98,5 +98,8 @@ void quantap_usb_chain_watch_stop(void);
 #if defined(DEBUG) || defined(QUANTAP_TEST_HOOKS)
 void quantap_usb_chain_watch_test_fire(void);
 #endif
+#if defined(QUANTAP_TEST_HOOKS)
+void quantap_usb_chain_watch_test_fail_port(int on);
+#endif
 
 QUANTAP_C_BRIDGE_END

@@ -57,40 +57,6 @@ int32_t quantap_control_post_mix_clock_request(
     return loop->loop.post(command) ? 1 : 0;
 }
 
-int32_t quantap_control_post_mix_clock_bind_tap(
-    QuantapControl* loop, uint64_t tapPath, uint64_t token) {
-    if (loop == nullptr) return 0;
-    QuantapControlCommand command{};
-    command.kind = quantapControlCommandMixClockBindTap;
-    command.token = token;
-    auto* path = reinterpret_cast<QuantapTapPath*>(tapPath);
-    std::memcpy(command.payload, &path, sizeof(QuantapTapPath*));
-    return loop->loop.post(command) ? 1 : 0;
-}
-
-int32_t quantap_control_post_mix_clock_tap_native_hz(
-    QuantapControl* loop, double hz, double guardHz, uint64_t token) {
-    if (loop == nullptr) return 0;
-    QuantapControlCommand command{};
-    command.kind = quantapControlCommandMixClockTapNativeHz;
-    command.token = token;
-    struct Payload {
-        double hz;
-        double guardHz;
-    } payload{hz, guardHz};
-    static_assert(sizeof(payload) <= sizeof(command.payload), "tap-native fits");
-    std::memcpy(command.payload, &payload, sizeof(payload));
-    return loop->loop.post(command) ? 1 : 0;
-}
-
-int32_t quantap_control_post_mix_clock_reset_ledger(QuantapControl* loop, uint64_t token) {
-    if (loop == nullptr) return 0;
-    QuantapControlCommand command{};
-    command.kind = quantapControlCommandMixClockResetLedger;
-    command.token = token;
-    return loop->loop.post(command) ? 1 : 0;
-}
-
 void pushMixClockNote(const char* text) {
     quantap_rt_log_push_note(quantapLogAmountGeneral, quantapLogComponentMixClock, text);
 }

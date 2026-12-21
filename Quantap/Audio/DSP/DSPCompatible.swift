@@ -102,6 +102,10 @@ enum DSPOutputDepth {
         isFollow(bits) ? "Auto" : String(StreamFormat.pcmWidth(bits))
     }
 
+    static func sinkOffCopy(showsDAC: Bool) -> String {
+        showsDAC ? "16-bit sink — DSP off" : "16-bit renderer — DSP off"
+    }
+
     static func pickerHelp(choicesEmpty: Bool, allows32: Bool) -> String {
         if choicesEmpty {
             return "This endpoint is 16-bit only. DSP cannot emit 24 or 32 into a 16-bit pipe."

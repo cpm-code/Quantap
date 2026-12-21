@@ -48,6 +48,10 @@ extension UPnPDiscoveryTests {
     @Test func sOAPErrorDeviceDescriptionAndParseRendererHoles() throws {
         #expect(UPnPSOAP.SOAPError.http(500).errorDescription == "UPnP SOAP HTTP 500")
         #expect(UPnPSOAP.SOAPError.unreadable.errorDescription == "UPnP SOAP reply was unreadable")
+        #expect(UPnPSOAP.SOAPError.fault(0).errorDescription == "UPnP SOAP fault")
+        #expect(UPnPSOAP.SOAPError.fault(701).errorDescription == "UPnP SOAP fault 701")
+        #expect(SSDPBrowser.udnKey("uuid:ABCD::urn:schemas-upnp-org:device:MediaRenderer:1") == "abcd")
+        #expect(SSDPBrowser.udnKey("uuid:abcd") == "abcd")
         #expect(UPnPIdentity.manufacturer == "Quantap")
         #expect(UPnPSOAPAction.tag("<InstanceID/>", "InstanceID") == "")
         #expect(UPnPSOAPAction.tag("<s:Body><u:></u:></s:Body>", prefix: "u:") == nil)
@@ -127,6 +131,27 @@ extension UPnPDiscoveryTests {
         )
         #expect(foreignRC?.controlURL?.path == "/AVTransport/ctrl")
         #expect(foreignRC?.renderingControlURL == nil, "RenderingControl on another host is ignored")
+        let hostnameRC = UPnPDevice.parseRenderer(
+            xml: """
+            <deviceType>MediaRenderer</deviceType>
+            <friendlyName>Box</friendlyName>
+            <service>
+              <serviceType>AVTransport</serviceType>
+              <controlURL>/AVTransport/ctrl</controlURL>
+            </service>
+            <service>
+              <serviceType>ConnectionManager</serviceType>
+              <controlURL>http://livingroom.local:9000/ConnectionManager/ctrl</controlURL>
+            </service>
+            <service>
+              <serviceType>RenderingControl</serviceType>
+              <controlURL>http://livingroom.local:9000/RenderingControl/ctrl</controlURL>
+            </service>
+            """,
+            location: location
+        )
+        #expect(hostnameRC?.connectionManagerURL?.absoluteString == "http://192.168.1.9:9000/ConnectionManager/ctrl")
+        #expect(hostnameRC?.renderingControlURL?.absoluteString == "http://192.168.1.9:9000/RenderingControl/ctrl")
         let rcWithoutURL = UPnPDevice.parseRenderer(
             xml: """
             <deviceType>MediaRenderer</deviceType>
@@ -220,5 +245,179 @@ enum UPnPDevice {
             location.absoluteString.withCString { quantap_upnp_device_resolve_url(r, $0, &out, 512) }
         }
         return ok != 0 ? URL(string: QuantapCString.decode(out)) : nil
+    }
+}
+
+extension UPnPDiscoveryTests {
+    struct RendererControlURLCase: Sendable {
+        let avt: String
+        let cm: String?
+        let rc: String?
+        let wantControl: String?
+        let wantCM: String?
+        let wantRC: String?
+        let accepted: Bool
+    }
+
+    @Test(arguments: [
+        RendererControlURLCase(
+            avt: "/AVTransport/ctrl", cm: "/ConnectionManager/ctrl", rc: "/RenderingControl/ctrl",
+            wantControl: "http://192.168.1.9:9000/AVTransport/ctrl",
+            wantCM: "http://192.168.1.9:9000/ConnectionManager/ctrl",
+            wantRC: "http://192.168.1.9:9000/RenderingControl/ctrl",
+            accepted: true
+        ),
+        RendererControlURLCase(
+            avt: "http://192.168.1.9:9000/AVTransport/ctrl",
+            cm: "http://192.168.1.9:9000/ConnectionManager/ctrl",
+            rc: "http://192.168.1.9:9000/RenderingControl/ctrl",
+            wantControl: "http://192.168.1.9:9000/AVTransport/ctrl",
+            wantCM: "http://192.168.1.9:9000/ConnectionManager/ctrl",
+            wantRC: "http://192.168.1.9:9000/RenderingControl/ctrl",
+            accepted: true
+        ),
+        RendererControlURLCase(
+            avt: "http://livingroom.local:9000/AVTransport/ctrl",
+            cm: "http://livingroom.local:9000/ConnectionManager/ctrl",
+            rc: "http://LIVINGROOM.local:9000/RenderingControl/ctrl",
+            wantControl: "http://192.168.1.9:9000/AVTransport/ctrl",
+            wantCM: "http://192.168.1.9:9000/ConnectionManager/ctrl",
+            wantRC: "http://192.168.1.9:9000/RenderingControl/ctrl",
+            accepted: true
+        ),
+        RendererControlURLCase(
+            avt: "/AVTransport/ctrl",
+            cm: "http://10.0.0.9/ConnectionManager/ctrl",
+            rc: "http://10.0.0.9/RenderingControl/ctrl",
+            wantControl: "http://192.168.1.9:9000/AVTransport/ctrl",
+            wantCM: nil,
+            wantRC: nil,
+            accepted: true
+        ),
+        RendererControlURLCase(
+            avt: "http://10.0.0.9/AVTransport/ctrl",
+            cm: nil, rc: nil,
+            wantControl: "http://192.168.1.9/AVTransport/ctrl",
+            wantCM: nil, wantRC: nil,
+            accepted: true
+        ),
+        RendererControlURLCase(
+            avt: "/AVTransport/ctrl",
+            cm: "http://livingroom.local:9000/ConnectionManager/ctrl",
+            rc: "http://10.0.0.9/RenderingControl/ctrl",
+            wantControl: "http://192.168.1.9:9000/AVTransport/ctrl",
+            wantCM: "http://192.168.1.9:9000/ConnectionManager/ctrl",
+            wantRC: nil,
+            accepted: true
+        ),
+    ])
+    func parseRendererPinsEveryControlURLHostShape(_ c: RendererControlURLCase) throws {
+        let location = try #require(URL(string: "http://192.168.1.9:9000/desc.xml"))
+        var xml = """
+        <deviceType>MediaRenderer</deviceType>
+        <friendlyName>Box</friendlyName>
+        <service>
+          <serviceType>AVTransport</serviceType>
+          <controlURL>\(c.avt)</controlURL>
+        </service>
+        """
+        if let cm = c.cm {
+            xml += """
+            <service>
+              <serviceType>ConnectionManager</serviceType>
+              <controlURL>\(cm)</controlURL>
+            </service>
+            """
+        }
+        if let rc = c.rc {
+            xml += """
+            <service>
+              <serviceType>RenderingControl</serviceType>
+              <controlURL>\(rc)</controlURL>
+            </service>
+            """
+        }
+        let parsed = UPnPDevice.parseRenderer(xml: xml, location: location)
+        #expect((parsed != nil) == c.accepted)
+        #expect(parsed?.controlURL?.absoluteString == c.wantControl)
+        #expect(parsed?.connectionManagerURL?.absoluteString == c.wantCM)
+        #expect(parsed?.renderingControlURL?.absoluteString == c.wantRC)
+    }
+}
+
+extension UPnPDiscoveryTests {
+    struct SOAPReplyCase: Sendable {
+        var status: Int32
+        var body: String?
+        var transport: Int32
+        var wantOK: String?
+        var wantFault: Int?
+        var wantHTTP: Int?
+        var wantTransport: Bool
+    }
+
+    @Test(arguments: [
+        SOAPReplyCase(status: 200, body: "<ok/>", transport: 0, wantOK: "<ok/>", wantFault: nil, wantHTTP: nil, wantTransport: false),
+        SOAPReplyCase(
+            status: 200,
+            body: "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>",
+            transport: 0, wantOK: nil, wantFault: 701, wantHTTP: nil, wantTransport: false
+        ),
+        SOAPReplyCase(
+            status: 500,
+            body: "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>",
+            transport: 0, wantOK: nil, wantFault: 701, wantHTTP: nil, wantTransport: false
+        ),
+        SOAPReplyCase(
+            status: 500,
+            body: "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>501</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>",
+            transport: 0, wantOK: nil, wantFault: 501, wantHTTP: nil, wantTransport: false
+        ),
+        SOAPReplyCase(status: 500, body: nil, transport: 0, wantOK: nil, wantFault: nil, wantHTTP: 500, wantTransport: false),
+        SOAPReplyCase(status: 500, body: "<html>nope</html>", transport: 0, wantOK: nil, wantFault: nil, wantHTTP: 500, wantTransport: false),
+        SOAPReplyCase(status: 500, body: "<html>nope</html>", transport: 500, wantOK: nil, wantFault: nil, wantHTTP: 500, wantTransport: false),
+        SOAPReplyCase(
+            status: 500,
+            body: "<s:Fault><detail><UPnPError><errorCode>701</errorCode></UPnPError></detail></s:Fault>",
+            transport: 500,
+            wantOK: nil,
+            wantFault: 701,
+            wantHTTP: nil,
+            wantTransport: false
+        ),
+        SOAPReplyCase(status: 200, body: "<ok/>", transport: 5, wantOK: nil, wantFault: nil, wantHTTP: nil, wantTransport: true),
+        SOAPReplyCase(status: 0, body: nil, transport: -1_001, wantOK: nil, wantFault: nil, wantHTTP: nil, wantTransport: true),
+    ])
+    func soapReplyReadsFaultsOnHTTPSuccessAndFailure(_ c: SOAPReplyCase) throws {
+        var result = QuantapHTTPFetchResult()
+        result.status = c.status
+        result.error = c.transport
+        if let body = c.body {
+            let bytes = Array(body.utf8)
+            let buf = malloc(bytes.count)?.assumingMemoryBound(to: UInt8.self)
+            bytes.withUnsafeBufferPointer { src in
+                if let buf, let base = src.baseAddress {
+                    buf.initialize(from: base, count: bytes.count)
+                }
+            }
+            result.body = buf
+            result.bodyLen = Int32(bytes.count)
+        }
+        if let wantOK = c.wantOK {
+            #expect(try UPnPSOAP.reply(result) == wantOK)
+        } else if let wantFault = c.wantFault {
+            #expect(throws: UPnPSOAP.SOAPError.fault(wantFault)) {
+                try UPnPSOAP.reply(result)
+            }
+        } else if let wantHTTP = c.wantHTTP {
+            #expect(throws: UPnPSOAP.SOAPError.http(wantHTTP)) {
+                try UPnPSOAP.reply(result)
+            }
+        } else {
+            #expect(c.wantTransport)
+            #expect(throws: UPnPSOAP.SOAPError.transport(c.transport)) {
+                try UPnPSOAP.reply(result)
+            }
+        }
     }
 }

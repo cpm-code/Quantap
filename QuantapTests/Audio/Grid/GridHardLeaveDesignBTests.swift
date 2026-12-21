@@ -12,11 +12,6 @@ struct GridHardLeaveDesignBTests {
     }
 
     @Test func notifyDecideParityWithNative() {
-        #expect(quantap_hard_leave_notify_decide(0, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyNoop))
-        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyKeep))
-        #expect(quantap_hard_leave_notify_decide(5, 0, Int32(quantapHardLeaveNotifyMonitorGone)) == Int32(quantapHardLeaveNotifyProceed))
-        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMixNominal)) == Int32(quantapHardLeaveNotifyProceed))
-        #expect(quantap_hard_leave_notify_decide(5, 1, Int32(quantapHardLeaveNotifyMonitorBack)) == Int32(quantapHardLeaveNotifyProceed))
         #expect(String(cString: quantap_hard_leave_log_token(Int32(quantapHardLeaveLogNotifyKeep))) == "hard_leave_notify_keep")
     }
 
@@ -111,7 +106,6 @@ enum GridHardLeaveHarness {
     static func playingLocked(lockedHz: Double) -> StreamSession? {
         quantap_hunt_egress_set_dsp_gate_flushed(0)
         quantap_hunt_egress_set_pending_open(0)
-        quantap_hunt_egress_set_preserve_lock_pending(0)
         let session = StreamSession(preview: .idle)
         guard let hunt = quantap_grid_hunt_create() else {
             session.http.stop()
@@ -141,7 +135,6 @@ enum GridHardLeaveHarness {
         }
         quantap_hunt_egress_set_dsp_gate_flushed(0)
         quantap_hunt_egress_set_pending_open(0)
-        quantap_hunt_egress_set_preserve_lock_pending(0)
         session.http.stop()
         session.isStreaming = false
     }

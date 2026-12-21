@@ -31,6 +31,55 @@ double refreshLoopbackClock(QuantapControl* loop, uint32_t loopback) {
     return rate;
 }
 
+int fillClockRouteDevices(QuantapMixClockRoute& route) {
+    uint32_t devs[kMaxDevices];
+    uint32_t n = 0;
+    if (quantap_mix_hal_copy_device_ids(devs, kMaxDevices, &n) != noErr) {
+        route.deviceCount = 0;
+        return 0;
+    }
+    const int cap = std::min(static_cast<int>(n), static_cast<int>(quantapMixClockMaxDevices));
+    int wrote = 0;
+    for (int i = 0; i < cap; ++i) {
+        const uint32_t id = devs[i];
+        QuantapMixClockDeviceFacts facts{};
+        facts.id = id;
+        const int inCh = channels(id, kAudioObjectPropertyScopeInput);
+        const int outCh = channels(id, kAudioObjectPropertyScopeOutput);
+        if (inCh < 0 || outCh < 0) {
+            continue;
+        }
+        facts.isLoopback = (inCh > 0 && outCh > 0) ? 1 : 0;
+        uint32_t transport = 0;
+        const int haveTransport = quantap_mix_hal_get_transport_type(id, &transport) == noErr ? 1 : 0;
+        facts.isBuiltin =
+            haveTransport != 0 && transport == kAudioDeviceTransportTypeBuiltIn ? 1 : 0;
+        char name[quantapMixHALNameCap];
+        const int haveName = copyName(id, name, quantapMixHALNameCap);
+        facts.isWireless = (haveTransport == 0 || haveName == 0) && facts.isLoopback == 0
+                               ? 1
+                               : quantap_hal_device_is_wireless(name, transport);
+        facts.looksLikeExternalDAC =
+            (facts.isLoopback == 0 && facts.isWireless == 0 &&
+             facts.isBuiltin == 0 &&
+             transport == kAudioDeviceTransportTypeUSB)
+                ? 1
+                : 0;
+        facts.outputChannels = outCh;
+        double rates[kMaxRates];
+        int rateCount = 0;
+        collectRates(id, rates, &rateCount);
+        const int use = std::min(rateCount, static_cast<int>(quantapMixClockMaxRates));
+        facts.rateCount = use;
+        for (int r = 0; r < use; ++r) {
+            facts.rates[r] = rates[r];
+        }
+        route.devices[wrote++] = facts;
+    }
+    route.deviceCount = wrote;
+    return 1;
+}
+
 void publishRoute(QuantapControl* loop, const QuantapMixHALEngineIds* ids) {
     if (loop == nullptr || ids == nullptr) {
         return;
@@ -49,43 +98,8 @@ void publishRoute(QuantapControl* loop, const QuantapMixHALEngineIds* ids) {
         ids->tapBoundOrMinted, ids->tapIOStartArmed);
     route.tapIOStartArmed = ids->tapIOStartArmed;
     route.tapBoundOrMinted = ids->tapBoundOrMinted;
-
-    uint32_t devs[kMaxDevices];
-    uint32_t n = 0;
-    if (quantap_mix_hal_copy_device_ids(devs, kMaxDevices, &n) != noErr) {
-        n = 0;
-    }
-    const int cap = std::min(static_cast<int>(n), static_cast<int>(quantapMixClockMaxDevices));
-    route.deviceCount = cap;
-    for (int i = 0; i < cap; ++i) {
-        const uint32_t id = devs[i];
-        QuantapMixClockDeviceFacts facts{};
-        facts.id = id;
-        const int inCh = channels(id, kAudioObjectPropertyScopeInput);
-        const int outCh = channels(id, kAudioObjectPropertyScopeOutput);
-        facts.isLoopback = (inCh > 0 && outCh > 0) ? 1 : 0;
-        uint32_t transport = 0;
-        (void)quantap_mix_hal_get_transport_type(id, &transport);
-        facts.isBuiltin = transport == kAudioDeviceTransportTypeBuiltIn ? 1 : 0;
-        char name[quantapMixHALNameCap];
-        copyName(id, name, quantapMixHALNameCap);
-        facts.isWireless = quantap_hal_device_is_wireless(name, transport);
-        facts.looksLikeExternalDAC =
-            (facts.isLoopback == 0 && facts.isWireless == 0 &&
-             facts.isBuiltin == 0 &&
-             transport == kAudioDeviceTransportTypeUSB)
-                ? 1
-                : 0;
-        facts.outputChannels = outCh;
-        double rates[kMaxRates];
-        int rateCount = 0;
-        collectRates(id, rates, &rateCount);
-        const int use = std::min(rateCount, static_cast<int>(quantapMixClockMaxRates));
-        facts.rateCount = use;
-        for (int r = 0; r < use; ++r) {
-            facts.rates[r] = rates[r];
-        }
-        route.devices[i] = facts;
+    if (fillClockRouteDevices(route) == 0) {
+        return;
     }
     quantap_control_mix_clock_set_route(loop, &route);
 }
@@ -102,7 +116,7 @@ uint32_t pickLoopback(uint32_t preferred) {
     if (preferred != 0) {
         const int inCh = channels(preferred, kAudioObjectPropertyScopeInput);
         const int outCh = channels(preferred, kAudioObjectPropertyScopeOutput);
-        if (inCh > 0 && outCh > 0) {
+        if (inCh < 0 || outCh < 0 || (inCh > 0 && outCh > 0)) {
             return preferred;
         }
     }
@@ -114,7 +128,9 @@ uint32_t pickLoopback(uint32_t preferred) {
             continue;
         }
         char name[quantapMixHALNameCap];
-        copyName(id, name, quantapMixHALNameCap);
+        if (copyName(id, name, quantapMixHALNameCap) == 0) {
+            continue;
+        }
         if (quantap_hal_name_excluded_loopback(name, 0) != 0) {
             continue;
         }
@@ -170,6 +186,13 @@ void fillHijack(
 
 extern "C" {
 
+int32_t quantap_mix_hal_fill_clock_route_devices(QuantapMixClockRoute* route) {
+    if (route == nullptr) {
+        return 0;
+    }
+    return mixhal::fillClockRouteDevices(*route);
+}
+
 int32_t quantap_control_mix_hal_hijack_loopback(
     QuantapControl* loop,
     uint32_t preferred,
@@ -187,11 +210,19 @@ int32_t quantap_control_mix_hal_hijack_loopback(
     const int minted = ids != nullptr ? ids->tapBoundOrMinted : 0;
     const int armed = ids != nullptr ? ids->tapIOStartArmed : 0;
     const int mayMove = quantap_mix_dump_may_move_system_default(minted, armed);
-    if (loop != nullptr) {
-        (void)quantap_control_system_output_route(loop, loopback);
-    } else {
-        (void)quantap_mix_hal_set_default_device(
-            kAudioHardwarePropertyDefaultOutputDevice, loopback);
+    if (mayMove != 0) {
+        if (loop != nullptr) {
+            if (quantap_control_system_output_route(loop, loopback) == 0) {
+                std::memset(out, 0, sizeof(*out));
+                out->kind = quantapMixHALHijackMissing;
+                return 1;
+            }
+        } else if (quantap_mix_hal_set_default_device(
+                       kAudioHardwarePropertyDefaultOutputDevice, loopback) != noErr) {
+            std::memset(out, 0, sizeof(*out));
+            out->kind = quantapMixHALHijackMissing;
+            return 1;
+        }
     }
     mixhal::fillHijack(loop, loopback, ids, mayMove, out);
     return 0;
@@ -242,15 +273,19 @@ int32_t quantap_control_mix_hal_select_loopback(
     const int minted = ids != nullptr ? ids->tapBoundOrMinted : 0;
     const int armed = ids != nullptr ? ids->tapIOStartArmed : 0;
     const int mayRemember = quantap_mix_dump_may_move_system_default(minted, armed);
-    if (loop != nullptr) {
-        (void)quantap_control_system_output_route(loop, device);
-    } else if (mayRemember != 0) {
-        (void)quantap_mix_hal_set_default_device(
-            kAudioHardwarePropertyDefaultOutputDevice, device);
-    }
     if (mayRemember == 0) {
         out->skippedAfterAllow = 1;
         return 0;
+    }
+    if (loop != nullptr) {
+        if (quantap_control_system_output_route(loop, device) == 0) {
+            out->kind = quantapMixHALHijackMissing;
+            return 1;
+        }
+    } else if (quantap_mix_hal_set_default_device(
+                   kAudioHardwarePropertyDefaultOutputDevice, device) != noErr) {
+        out->kind = quantapMixHALHijackMissing;
+        return 1;
     }
     mixhal::fillHijack(loop, device, ids, 0, out);
     return 0;
@@ -412,20 +447,22 @@ void quantap_mix_hal_listener_test_fire(double simulatedHz) {
 
 namespace mixhal {
 
-void applyKeepLayout(uint32_t device, double rate) {
+int32_t applyKeepLayout(uint32_t device, double rate) {
     const double want = rate;
     if (want < quantap_pcm_min_rate()) {
-        return;
+        return 0;
     }
     uint32_t streams[kMaxStreams];
     uint32_t n = 0;
     if (quantap_mix_hal_copy_stream_ids(
             device, kAudioObjectPropertyScopeOutput, streams, kMaxStreams, &n) != noErr) {
-        return;
+        return static_cast<int32_t>(kAudioHardwareUnspecifiedError);
     }
+    int32_t fail = 0;
     for (uint32_t i = 0; i < n; ++i) {
         QuantapPhysicalASBD current{};
         if (quantap_usb_get_stream_physical_format(streams[i], &current) != noErr) {
+            fail = static_cast<int32_t>(kAudioHardwareUnspecifiedError);
             continue;
         }
         QuantapPhysicalASBD next{};
@@ -443,12 +480,14 @@ void applyKeepLayout(uint32_t device, double rate) {
                                 "mix-clock physical read-back status=%d want=%.0f/%u/%u got=%.0f/%u/%u",
                                 (int)status, next.sampleRate, (unsigned)next.bitsPerChannel, (unsigned)next.bytesPerFrame,
                                 got.sampleRate, (unsigned)got.bitsPerChannel, (unsigned)got.bytesPerFrame);
+        fail = status != 0 ? status : static_cast<int32_t>(kAudioHardwareUnspecifiedError);
     }
+    return fail;
 }
 
-void applyPhysical(uint32_t device, double rate, const QuantapMixHALEngineIds* ids) {
+int32_t applyPhysical(uint32_t device, double rate, const QuantapMixHALEngineIds* ids) {
     if (device == 0 || ids == nullptr) {
-        return;
+        return 0;
     }
     const int isDump = quantap_mix_dump_is_device(
         device,
@@ -461,10 +500,10 @@ void applyPhysical(uint32_t device, double rate, const QuantapMixHALEngineIds* i
     const int write = quantap_mix_dump_hal_write(
         isDump, ids->tapBoundOrMinted, ids->tapIOStartArmed);
     if (write == quantapMixDumpWriteNominalOnly) {
-        return;
+        return 0;
     }
     // Stamp stream sample rate in place without altering channel or bit-depth layout.
-    applyKeepLayout(device, rate);
+    return applyKeepLayout(device, rate);
 }
 
 int32_t setNominal(
@@ -504,11 +543,14 @@ int32_t setNominal(
         return 0;
     }
     const int32_t status = quantap_mix_dump_set_nominal_sample_rate(device, plan.target);
-    applyPhysical(device, plan.target, ids);
+    const int32_t physical = applyPhysical(device, plan.target, ids);
     if (device == ids->loopback) {
         (void)refreshLoopbackClock(loop, device);
     }
-    return status;
+    if (status != 0) {
+        return status;
+    }
+    return physical;
 }
 
 } // namespace mixhal

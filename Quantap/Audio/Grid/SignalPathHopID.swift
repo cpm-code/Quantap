@@ -101,6 +101,19 @@ extension QuantapSignalPathPaint: Equatable {
             }
         }
     }
+
+    mutating func replaceHop(_ hopID: SignalPathHopID, detail: String, tone: Int32? = nil) {
+        withUnsafeMutablePointer(to: &hops) { ptr in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+                for index in 0..<Int(hopCount) where SignalPathHopID(policyCode: buf[index].id) == hopID {
+                    quantapBridgedCopyFixedCString(&buf[index].detail, detail)
+                    if let tone {
+                        buf[index].tone = tone
+                    }
+                }
+            }
+        }
+    }
 }
 
 extension QuantapSignalPathHopPaint: Equatable {

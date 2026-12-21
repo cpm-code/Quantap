@@ -28,6 +28,8 @@ typedef struct QuantapMusicPlayerInfo {
     int32_t probedDepth;
     int32_t hasFileSeed;
     double fileSeedHz;
+    int32_t hasTotalTimeMs;
+    int64_t totalTimeMs;
 } QuantapMusicPlayerInfo;
 
 int quantap_music_player_make_track_key(
@@ -62,6 +64,11 @@ int quantap_music_player_info_playback_position(
     const char* _Nullable packed,
     int bytes,
     double* _Nullable outSeconds);
+
+int quantap_music_player_info_total_time_ms(
+    const char* _Nullable packed,
+    int bytes,
+    int64_t* _Nullable outMs);
 
 void quantap_music_player_info_fill_from_packed(
     const char* _Nullable packed,

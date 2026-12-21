@@ -176,9 +176,9 @@ class InterpolatorDSP {
     InterpolatorDSP(const InterpolatorDSP&) = delete;
     InterpolatorDSP& operator=(const InterpolatorDSP&) = delete;
 
-    void loadKernel(const double* taps, int count);
+    bool loadKernel(const double* taps, int count);
     /// Second kernel sharing the input FDL (hybrid-transient spectral mix).
-    void loadSecondKernel(const double* taps, int count);
+    bool loadSecondKernel(const double* taps, int count);
     /// Copy an already-transformed kernel. Same spectra as a second FFT of the same taps.
     bool adoptPrimaryKernel(const InterpolatorDSP& src);
     bool adoptSecondKernel(const InterpolatorDSP& src);
@@ -209,6 +209,7 @@ class InterpolatorDSP {
     void applyPartitioned(const KernelBank& bank, double* olaTail, double* outAudio);
     void processUnpartitionedDual(const double* inAudio, double* outA, double* outB);
 
+    int mHighRateTaps;
     int mL;
     int mPhaseLen;
     int mInputBlock;

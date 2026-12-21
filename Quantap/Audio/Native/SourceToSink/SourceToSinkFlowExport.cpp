@@ -185,14 +185,14 @@ static void logDACStatusTransitionAndHealth(
     s_lastHealthNs = now;
     QuantapDSPRunPipelineDiag dsp{};
     if (slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_pipeline_diag(static_cast<QuantapDSPRun*>(slot->hal.dspRun), &dsp);
+        quantap_dsp_run_pipeline_diag(slot->hal.dspRun, &dsp);
     }
     const int egressBpf = dsp.packedBpf > 0 ? dsp.packedBpf : 8;
     const size_t inB = slot->hal.ingressRing != nullptr
-                           ? quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.ingressRing))
+                           ? quantap_pcm_ring_storage_available(slot->hal.ingressRing)
                            : 0;
     const size_t outB = slot->hal.egressRing != nullptr
-                            ? quantap_pcm_ring_storage_available(static_cast<QuantapPCMRing*>(slot->hal.egressRing))
+                            ? quantap_pcm_ring_storage_available(slot->hal.egressRing)
                             : 0;
     static void* s_lastRun = nullptr;
     if (std::exchange(s_lastRun, slot->hal.dspRun) != slot->hal.dspRun) s_lastDSP = {};
@@ -207,15 +207,15 @@ static void logDACStatusTransitionAndHealth(
     const uint64_t dReadB = (dsp.tapFrames - s_lastDSP.tapFrames) * 8u;
     s_lastDSP = dsp;
     QuantapTapPathIOHealth io{};
-    if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
+    if (auto* path = slot->hal.path) {
         quantap_tap_path_copy_io_health(path, &io);
     }
     static uint64_t s_lastTapCb = 0;
     static uint64_t s_lastTapDrop = 0;
-    const uint64_t tapDrops = quantap_tap_handoff_dropped(static_cast<const QuantapTapHandoff*>(slot->hal.handoff));
+    const uint64_t tapDrops = quantap_tap_handoff_dropped(slot->hal.handoff);
     static uint64_t s_lastStale = 0;
-    auto* egressR = static_cast<const QuantapPCMRing*>(slot->hal.egressRing);
-    auto* ingressR = static_cast<const QuantapPCMRing*>(slot->hal.ingressRing);
+    auto* egressR = slot->hal.egressRing;
+    auto* ingressR = slot->hal.ingressRing;
     const uint64_t stale = quantap_pcm_ring_stale_refused(egressR) +
                            (ingressR != egressR ? quantap_pcm_ring_stale_refused(ingressR) : 0);
     static uint64_t s_lastInW = 0;
@@ -327,24 +327,4 @@ int32_t quantap_source_to_sink_may_set_mix_for_control(const QuantapControl* con
         return quantap_source_to_sink_may_set_mix();
     }
     return sourceToSinkSlotMaySetMix(quantap::sourcesink::find(control));
-}
-
-int32_t quantap_source_to_sink_may_silence(void) {
-    return quantap_source_to_sink_may_set_mix();
-}
-
-void quantap_source_to_sink_silence(void) {
-    quantap::sourcesink::Slot* slot = sourceToSinkSlotForMixSet();
-    if (sourceToSinkSlotMaySetMix(slot) == 0) {
-        return;
-    }
-    quantap_control_dac_enter_silent_frames(slot->control, quantap_mix_hunt_fade_out_frames());
-}
-
-void quantap_source_to_sink_listen(void) {
-    quantap::sourcesink::Slot* slot = sourceToSinkSlotForMixSet();
-    if (sourceToSinkSlotMaySetMix(slot) == 0) {
-        return;
-    }
-    quantap::sourcesink::halListen(slot);
 }

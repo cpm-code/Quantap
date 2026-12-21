@@ -77,10 +77,6 @@ enum GridHuntSnapshot {
         chrome(hunt).armed != 0
     }
 
-    static func lastDecision(_ hunt: OpaquePointer?) -> QuantapGridHuntDecision {
-        chrome(hunt).lastDecision
-    }
-
     static func triedMask(_ hunt: OpaquePointer?) -> UInt32 {
         chrome(hunt).triedMask
     }

@@ -301,11 +301,16 @@ void quantap_dsp_live_assemble(
             quantap::livepipeline::destroyAssembleAttempt(nullptr, upL, upR, quantizer, limiter);
             return;
         }
-        quantap_interpolator_load_designed(
-            upL, request->taps, request->multiplier, request->phase, request->passband, imaging, request->prototype, request->phaseMath);
-        if (quantap_interpolator_adopt_primary(upR, upL) == 0) {
+        if (quantap_interpolator_load_designed(
+                upL, request->taps, request->multiplier, request->phase, request->passband, imaging, request->prototype, request->phaseMath) == 0) {
+            quantap::livepipeline::destroyAssembleAttempt(nullptr, upL, upR, quantizer, limiter);
+            return;
+        }
+        if (quantap_interpolator_adopt_primary(upR, upL) == 0 &&
             quantap_interpolator_load_designed(
-                upR, request->taps, request->multiplier, request->phase, request->passband, imaging, request->prototype, request->phaseMath);
+                upR, request->taps, request->multiplier, request->phase, request->passband, imaging, request->prototype, request->phaseMath) == 0) {
+            quantap::livepipeline::destroyAssembleAttempt(nullptr, upL, upR, quantizer, limiter);
+            return;
         }
     }
     quantap_dsp_quantizer_state_set_dither(quantizer, request->ditherMode);
@@ -344,6 +349,14 @@ void quantap_dsp_live_assemble(
     out->ok = 1;
 }
 
+#if QUANTAP_TEST_HOOKS
+int gDSPLiveOpenFails = 0;
+
+extern "C" void quantap_dsp_live_open_test_set_fails(int on) {
+    gDSPLiveOpenFails = on != 0 ? 1 : 0;
+}
+#endif
+
 int quantap_dsp_live_open(
     const QuantapLivePipelineKernelSnap* snap,
     QuantapToneEQ* tone,
@@ -355,6 +368,9 @@ int quantap_dsp_live_open(
     QuantapDSPLiveGraph** outGraph) {
     if (outGraph == nullptr) return 0;
     *outGraph = nullptr;
+#if QUANTAP_TEST_HOOKS
+    if (gDSPLiveOpenFails != 0) return 0;
+#endif
     if (snap == nullptr || tone == nullptr) return 0;
     const int frames = quantap::livepipeline::clampBlockFrames(snap->blockFrames);
     const int multiplier = quantap::livepipeline::clampMultiplier(snap->multiplier);

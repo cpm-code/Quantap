@@ -82,7 +82,8 @@ struct DSPSetupView: View {
         )
         .disabled(DSPSectionBody.toggleDisabled(
             allowed: session.isDSPAllowed,
-            enabled: dsp.isUpsamplingEnabled
+            enabled: dsp.isUpsamplingEnabled,
+            diagnosticHold: session.diagnostics.bitExactDiagnosticActive
         ))
     }
 
@@ -110,7 +111,10 @@ struct DSPSetupView: View {
                 help: session.dspAB.dspABGateHelp,
                 title: DSPABCopy.gateLabel
             )
-            .disabled(!session.dspAB.canDSPAB)
+            .disabled(!BitExactChrome.abEnabled(
+                canAB: session.dspAB.canDSPAB,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ))
             if session.dspAB.dspABReminderTriangle, !session.dspAB.abxBlindActive {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.orange)
@@ -209,10 +213,16 @@ struct DSPSetupView: View {
                 get: { dsp.dspLoudnessEnabled },
                 set: { session.setDSPLoudness(enabled: $0) }
             ),
-            help: "Low-volume Fletcher–Munson compensation (ISO 226:2023). Gently restores bass and upper treble as you turn volume down below your reference level, with peak-safe negative headroom.",
+            help: LoudnessChrome.toggleHelp(showsDAC: session.showsDAC),
             title: "ISO 226 Equal-Loudness"
         )
-        .disabled(!dsp.isUpsamplingEnabled)
+        .disabled(!LoudnessChrome.toggleEnabled(
+            dspOn: BitExactChrome.dspControlsLive(
+                dspOn: dsp.isUpsamplingEnabled,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ),
+            showsDAC: session.showsDAC
+        ))
     }
 
     var loudnessHeaderSummary: some View {
@@ -310,14 +320,18 @@ struct DSPSetupView: View {
                     }
                     LoudnessStatusText(session: session, font: .caption2.monospacedDigit())
                 } else {
-                    Text(dsp.isUpsamplingEnabled
-                        ? "ISO 226:2023 low-volume Fletcher–Munson compensation is off."
-                        : "Turn DSP on to enable ISO 226 Equal-Loudness.")
+                    Text(LoudnessChrome.idleCopy(dspOn: dsp.isUpsamplingEnabled, showsDAC: session.showsDAC))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
-            .disabled(!dsp.isUpsamplingEnabled)
+            .disabled(!LoudnessChrome.toggleEnabled(
+                dspOn: BitExactChrome.dspControlsLive(
+                    dspOn: dsp.isUpsamplingEnabled,
+                    diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+                ),
+                showsDAC: session.showsDAC
+            ))
         }
     }
 
@@ -339,7 +353,10 @@ struct DSPSetupView: View {
             help: "Headphones only. Feeds a delayed, low-passed share of each side into the other so the stereo image sits in front of you. Mono content passes unchanged. Saved per output.",
             title: "Crossfeed"
         )
-        .disabled(!dsp.isUpsamplingEnabled)
+        .disabled(!BitExactChrome.dspControlsLive(
+            dspOn: dsp.isUpsamplingEnabled,
+            diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+        ))
     }
 
     func crossfeedHeaderSummary(preset: Int32, bassCentre: Bool) -> some View {
@@ -406,7 +423,10 @@ struct DSPSetupView: View {
                     title: "Centre vintage bass"
                 )
             }
-            .disabled(!dsp.isUpsamplingEnabled)
+            .disabled(!BitExactChrome.dspControlsLive(
+                dspOn: dsp.isUpsamplingEnabled,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ))
         }
     }
 

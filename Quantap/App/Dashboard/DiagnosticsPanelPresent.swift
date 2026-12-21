@@ -166,7 +166,8 @@ private struct DiagnosticsLoggingSection: View {
     }
 
     private var eventFilterToolbar: some View {
-        let counts = Self.filterCounts(in: session.diagnostics.events)
+        let counts = Self.filterCounts(in: session.diagnostics.events, search: logSearch)
+        let visibleCount = eventFilter.filtered(session.diagnostics.events, search: logSearch, limit: 80).count
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 TextField("Search logs", text: $logSearch)
@@ -184,13 +185,13 @@ private struct DiagnosticsLoggingSection: View {
                 }
                 .controlSize(.mini)
                 .buttonStyle(.bordered)
-                .disabled(session.diagnostics.events.isEmpty)
+                .disabled(!DiagnosticsLogCopyChrome.copyEnabled(visibleCount: visibleCount))
                 Button("Clear") {
                     session.clearEvents()
                 }
                 .controlSize(.mini)
                 .buttonStyle(.bordered)
-                .disabled(session.diagnostics.events.isEmpty)
+                .disabled(!DiagnosticsLogCopyChrome.clearEnabled(eventCount: session.diagnostics.events.count))
             }
             HStack(spacing: 6) {
                 ForEach(DiagnosticsEventFilter.allCases) { filter in
@@ -211,14 +212,10 @@ private struct DiagnosticsLoggingSection: View {
         }
     }
 
-    private static func filterCounts(in events: [SessionEvent]) -> [DiagnosticsEventFilter: Int] {
-        var counts: [DiagnosticsEventFilter: Int] = [.all: events.count]
-        for event in events {
-            switch event.kind {
-            case .error, .health: counts[.alerts, default: 0] += 1
-            case .format, .stream: counts[.audio, default: 0] += 1
-            case .info: counts[.info, default: 0] += 1
-            }
+    private static func filterCounts(in events: [SessionEvent], search: String) -> [DiagnosticsEventFilter: Int] {
+        var counts: [DiagnosticsEventFilter: Int] = [:]
+        for filter in DiagnosticsEventFilter.allCases {
+            counts[filter] = filter.count(in: events, search: search)
         }
         return counts
     }

@@ -152,18 +152,22 @@ QuantapHybrid* quantap_hybrid_assemble(
         const int mixDelay = std::max(0, linPeak);
         auto linL = std::make_unique<InterpolatorDSP>(taps, frames, L);
         auto linR = std::make_unique<InterpolatorDSP>(taps, frames, L);
-        linL->loadKernel(linK.data(), taps);
-        if (!linR->adoptPrimaryKernel(*linL)) linR->loadKernel(linK.data(), taps);
+        if (!linL->loadKernel(linK.data(), taps)) return nullptr;
+        if (!linR->adoptPrimaryKernel(*linL) && !linR->loadKernel(linK.data(), taps)) return nullptr;
         std::unique_ptr<InterpolatorDSP> minL;
         std::unique_ptr<InterpolatorDSP> minR;
         if (spectralMix) {
-            linL->loadSecondKernel(minK.data(), taps);
-            if (!linR->adoptSecondKernel(*linL)) linR->loadSecondKernel(minK.data(), taps);
+            if (!linL->loadSecondKernel(minK.data(), taps)) return nullptr;
+            if (!linR->adoptSecondKernel(*linL) && !linR->loadSecondKernel(minK.data(), taps)) {
+                return nullptr;
+            }
         } else {
             minL = std::make_unique<InterpolatorDSP>(taps, frames, L);
             minR = std::make_unique<InterpolatorDSP>(taps, frames, L);
-            minL->loadKernel(minK.data(), taps);
-            if (!minR->adoptPrimaryKernel(*minL)) minR->loadKernel(minK.data(), taps);
+            if (!minL->loadKernel(minK.data(), taps)) return nullptr;
+            if (!minR->adoptPrimaryKernel(*minL) && !minR->loadKernel(minK.data(), taps)) {
+                return nullptr;
+            }
         }
         // Fixed 255-tap 5 kHz crossover avoids adding full-interpolator group delay before band split.
         std::vector<double> xo(255, 0.0);
@@ -230,10 +234,14 @@ QuantapBandwidth* quantap_bandwidth_assemble(
         const int mixDelay = std::max(brickPeak, widePeak);
         auto left = std::make_unique<InterpolatorDSP>(filterLength, frames, L);
         auto right = std::make_unique<InterpolatorDSP>(filterLength, frames, L);
-        left->loadKernel(brick.data(), filterLength);
-        if (!right->adoptPrimaryKernel(*left)) right->loadKernel(brick.data(), filterLength);
-        left->loadSecondKernel(wide.data(), filterLength);
-        if (!right->adoptSecondKernel(*left)) right->loadSecondKernel(wide.data(), filterLength);
+        if (!left->loadKernel(brick.data(), filterLength)) return nullptr;
+        if (!right->adoptPrimaryKernel(*left) && !right->loadKernel(brick.data(), filterLength)) {
+            return nullptr;
+        }
+        if (!left->loadSecondKernel(wide.data(), filterLength)) return nullptr;
+        if (!right->adoptSecondKernel(*left) && !right->loadSecondKernel(wide.data(), filterLength)) {
+            return nullptr;
+        }
         auto m = std::make_unique<QuantapBandwidth>(frames, L);
         m->sampleRate = sampleRate > 1 ? sampleRate : 1;
         m->hpss = hpssSplit ? 1 : 0;
@@ -298,8 +306,8 @@ QuantapCascade* quantap_cascade_assemble(
         for (int stage = 0; stage < stages; stage++) {
             auto lo = std::make_unique<InterpolatorDSP>(nTaps, frames, 2);
             auto ro = std::make_unique<InterpolatorDSP>(nTaps, frames, 2);
-            lo->loadKernel(k.data(), nTaps);
-            if (!ro->adoptPrimaryKernel(*lo)) ro->loadKernel(k.data(), nTaps);
+            if (!lo->loadKernel(k.data(), nTaps)) return nullptr;
+            if (!ro->adoptPrimaryKernel(*lo) && !ro->loadKernel(k.data(), nTaps)) return nullptr;
             c->left.push_back(lo.get());
             c->right.push_back(ro.get());
             c->owned.push_back(std::move(lo));

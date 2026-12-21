@@ -6,27 +6,13 @@ struct TrackNote: Equatable, Sendable {
     var funFact: String
     var genre: String
     var isWellKnown: Bool
-
-    func packedTable() -> QuantapTrackNoteTable {
-        var table = QuantapTrackNoteTable()
-        trackStory.withCString { story in
-            albumContext.withCString { album in
-                funFact.withCString { fact in
-                    genre.withCString { genre in
-                        quantap_track_note_table_set(&table, story, album, fact, genre, MusicInsightCText.flag(isWellKnown))
-                    }
-                }
-            }
-        }
-        return table
-    }
 }
 
 enum TrackNoteTimeout {
     static let capped: TimeInterval = 12
 
     static func interval(_ requested: TimeInterval) -> TimeInterval {
-        quantap_track_note_timeout_interval(requested)
+        requested >= 60 ? capped : requested
     }
 }
 
@@ -106,12 +92,14 @@ enum TrackNoteCopy {
     }
 
     static func text(_ note: TrackNote) -> String {
-        var table = note.packedTable()
-        return uncertain.withCString { fallback in
-            MusicInsightCText.fill(2_048) { out, cap in
-                _ = quantap_track_note_copy_text(&table, fallback, out, cap)
-            }
+        if note.isWellKnown {
+            let parts = [note.trackStory, note.albumContext, note.funFact, note.genre]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return parts.joined(separator: "\n\n")
         }
+        let genre = note.genre.trimmingCharacters(in: .whitespacesAndNewlines)
+        return genre.isEmpty ? uncertain : "\(uncertain)\n\n\(genre)"
     }
 
     static func credit(_ sources: [MusicInsightSource], noteShown: Bool) -> String {
@@ -211,30 +199,6 @@ enum TrackNotePhase: Equatable, Sendable {
     case missed
     case saveFailed(String)
     case note(String)
-
-    var code: Int32 {
-        switch self {
-        case .idle: Int32(quantapTrackNotePhaseIdle)
-        case .loading: Int32(quantapTrackNotePhaseLoading)
-        case .unavailable: Int32(quantapTrackNotePhaseUnavailable)
-        case .missed: Int32(quantapTrackNotePhaseMissed)
-        case .saveFailed: Int32(quantapTrackNotePhaseSaveFailed)
-        case .note: Int32(quantapTrackNotePhaseNote)
-        }
-    }
-
-    static func from(code: Int32, text: String) -> TrackNotePhase {
-        switch code {
-        case Int32(quantapTrackNotePhaseLoading): .loading
-        case Int32(quantapTrackNotePhaseUnavailable): .unavailable
-        case Int32(quantapTrackNotePhaseMissed): .missed
-        case Int32(quantapTrackNotePhaseSaveFailed):
-            .saveFailed(text.isEmpty ? TrackNoteCopy.saveFailed : text)
-        case Int32(quantapTrackNotePhaseNote):
-            text.isEmpty ? .missed : .note(text)
-        default: .idle
-        }
-    }
 
     var chrome: TrackNoteChrome {
         switch self {

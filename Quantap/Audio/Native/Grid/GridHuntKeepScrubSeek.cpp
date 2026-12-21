@@ -20,8 +20,8 @@ static void zeroScrubGrace(QuantapGridHunt* hunt) {
     hunt->lastLockedPauseMissSeq = 0;
     hunt->lastLockedCadenceMissSeq = 0;
     hunt->sourceDwellFrames = 0;
-    hunt->ioHold00 = 0;
-    hunt->ioLogScrubUnits = -1;
+    hunt->io.hold00 = 0;
+    hunt->io.logScrubUnits = -1;
 }
 
 void quantap_grid_hunt_scrub_arm(QuantapGridHunt* hunt, double hz, int wantBits) {
@@ -93,15 +93,8 @@ static void publishKeep(QuantapGridHunt* hunt, uint32_t gen, int code) {
 }
 
 static void syncKeepGen(QuantapGridHunt* hunt, uint32_t gen) {
-    if ((uint32_t)hunt->keepLocalGen == gen) return;
-    hunt->keepLocalGen = (int)gen;
-    hunt->keepOffFrames = 0;
-    hunt->keepCleanFrames = 0;
-    hunt->keepSinceFrames = 0;
-    hunt->keepLoggedLeave = 0;
-    hunt->keepLastLeaveWasWall = 0;
-    hunt->keepProvePostedRelease = 0;
-    hunt->keepProvePostedLeave = 0;
+    if ((uint32_t)hunt->keep.localGen == gen) return;
+    hunt->keep.resetForGeneration((int)gen);
 }
 
 void quantap_grid_hunt_keep_arm(QuantapGridHunt* hunt, double hz, int wantBits) {
@@ -119,14 +112,14 @@ void quantap_grid_hunt_keep_arm_ride(
     hunt->keepWatch.store(0, std::memory_order_release);
     hunt->keepWantBits.store(huntGridBits(wantBits), std::memory_order_relaxed);
     hunt->keepHzRounded.store(roundedHz(hz), std::memory_order_relaxed);
-    hunt->keepSoftRide = softRide != 0 ? 1 : 0;
-    hunt->keepHasPreferred = hasPreferred != 0 ? 1 : 0;
-    hunt->keepPreferredHzRounded =
-        hunt->keepHasPreferred != 0 ? roundedHz(preferredHz) : 0;
-    hunt->keepModified24 = 0;
-    hunt->keepModifiedAtArm = 0;
-    hunt->keepProvePostedRelease = 0;
-    hunt->keepProvePostedLeave = 0;
+    hunt->keep.softRide = softRide != 0 ? 1 : 0;
+    hunt->keep.hasPreferred = hasPreferred != 0 ? 1 : 0;
+    hunt->keep.preferredHzRounded =
+        hunt->keep.hasPreferred != 0 ? roundedHz(preferredHz) : 0;
+    hunt->keep.modified24 = 0;
+    hunt->keep.modifiedAtArm = 0;
+    hunt->keep.provePostedRelease = 0;
+    hunt->keep.provePostedLeave = 0;
     quantap_atomic_store32(&hunt->keepProveApplyPending, 0);
     hunt->keepVerdict.store(0, std::memory_order_relaxed);
     // Reset locked-leave counters so post-keep playback starts with a fresh allowance.
@@ -136,8 +129,8 @@ void quantap_grid_hunt_keep_arm_ride(
     hunt->lastLockedPauseMissSeq = 0;
     hunt->lastLockedCadenceMissSeq = 0;
     hunt->sourceDwellFrames = 0;
-    hunt->ioHold00 = 0;
-    hunt->ioLogScrubUnits = -1;
+    hunt->io.hold00 = 0;
+    hunt->io.logScrubUnits = -1;
     hunt->keepGen.fetch_add(1, std::memory_order_acq_rel);
     hunt->keepWatch.store(1, std::memory_order_release);
 }
@@ -199,7 +192,7 @@ int quantap_grid_hunt_keep_note(
 
 int quantap_grid_hunt_keep_last_leave_was_wall(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
-    return hunt->keepLastLeaveWasWall != 0 ? 1 : 0;
+    return hunt->keep.lastLeaveWasWall != 0 ? 1 : 0;
 }
 
 extern "C" int quantap_grid_hunt_on_tap(

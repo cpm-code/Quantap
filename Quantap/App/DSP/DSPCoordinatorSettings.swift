@@ -166,12 +166,16 @@ extension StreamSession {
                 AppSettingsStore.defaults.set(plan.nextCeilingDb, forKey: StreamSession.dspLimitCeilingDbKey)
             }
             lan.updateSelectedRemoteRendererProfile { $0.dspLimitCeilingDb = next.db }
-            postSourceToSinkControlSettingsIfOwned()
+            applyLimitCeilingLive(next.db)
             let line = quantapBridgedFixedCString(plan.logLine)
             if !line.isEmpty { log(.format, line) }
         } else {
-            postSourceToSinkControlSettingsIfOwned()
+            applyLimitCeilingLive(dsp.dspLimitCeiling.db)
         }
+    }
+
+    private func applyLimitCeilingLive(_ db: Double) {
+        quantap_source_to_sink_set_limit_ceiling(db)
     }
 
     private func decideDSPLimitCeiling(_ pendingDb: Double) -> QuantapDSPLimitCeilingPlanOut {
@@ -184,7 +188,11 @@ extension StreamSession {
     func setDSPCrossfeed(_ code: Int32) {
         dsp.dspCrossfeed = quantap_crossfeed_code_clamp(code)
         persistLocalDACEndpointPrefs(LocalDACEndpointRecord(crossfeedCode: Int(dsp.dspCrossfeed)))
-        postSourceToSinkControlSettingsIfOwned()
+        applyCrossfeedCodeLive(dsp.dspCrossfeed)
+    }
+
+    private func applyCrossfeedCodeLive(_ code: Int32) {
+        quantap_source_to_sink_set_crossfeed(code)
     }
 
     func setDSPCrossfeed(preset: Int32, bassCentre: Bool) {

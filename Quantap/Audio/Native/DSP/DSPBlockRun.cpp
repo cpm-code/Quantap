@@ -292,7 +292,9 @@ void dspRunProcessCompare(
         st.effBR = scratch.bR;
     }
     run->compareFrames += (uint64_t)cmp->blockFrames;
-    if (quantap_dsp_run_compare_chrome_due(
+    const int padAPrimed = st.padAOut <= 0 || run->egressDelayAFill >= st.padAOut ? 1 : 0;
+    if (padAPrimed != 0 &&
+        quantap_dsp_run_compare_chrome_due(
             run->compareChromeOn.load(std::memory_order_acquire),
             (chromeMask & (uint32_t)quantapDSPChromeMaskCompare) != 0 ? 1 : 0) != 0) {
         dspRunPublishCompareChromeRT(run, cmp, st.effBL, st.effBR, st.postGainB);

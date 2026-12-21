@@ -103,7 +103,9 @@ void quantap_dsp_quantizer_state_set_format(
         return;
     }
     state->outputBits = outputBits > 0 ? outputBits : 24;
-    state->sampleRate = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
+    if (std::isfinite(sampleRate) && sampleRate > 0.0) {
+        state->sampleRate = sampleRate;
+    }
 }
 
 int16_t quantap_dsp_quantizer_state_quantize16(

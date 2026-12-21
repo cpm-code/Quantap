@@ -113,8 +113,6 @@ void quantap_pipeline_rearm_http(void* _Nullable ctx, int32_t op);
 void quantap_ready_output_flow(void* _Nullable ctx);
 int quantap_ready_play_op(void* _Nullable ctx, QuantapReadyOutputSession* _Nullable session, int32_t op);
 
-int32_t quantap_ready_output_session_step(QuantapReadyOutputSession* _Nullable session);
-
 typedef struct QuantapReadyOutputFacts {
     double readyHz;        // cppcheck-suppress uninitMemberVarNoCtor
     int32_t readyBits;     // cppcheck-suppress uninitMemberVarNoCtor

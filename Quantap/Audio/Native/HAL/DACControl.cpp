@@ -6,6 +6,7 @@
 #include "MixPlaybackDoor.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
+#include "SourceToSink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -228,6 +229,14 @@ void DACControl::enterSilent(double fadeSeconds, uint64_t ticket, int frames) {
 
 void DACControl::resumeGain(float softwareGain, uint64_t ticket) {
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play unmute gain=%.3f", softwareGain);
+    if (quantap_source_to_sink_may_accept_egress() == 0) {
+        mEgressAccepting = 0;
+        if (mDeadline != nullptr) {
+            quantap_dac_deadline_set_egress_accepting(mDeadline, 0);
+        }
+        completeTicket(ticket);
+        return;
+    }
     mEgressAccepting = 1;
     if (mDeadline != nullptr) {
         quantap_dac_deadline_set_egress_accepting(mDeadline, 1);

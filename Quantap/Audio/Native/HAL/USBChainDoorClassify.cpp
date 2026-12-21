@@ -215,10 +215,19 @@ int addMatch(const char* className, const char* type, io_iterator_t* iterator) {
     return 1;
 }
 
+#if defined(QUANTAP_TEST_HOOKS)
+int gWatchFailPort = 0;
+#endif
+
 int tryStartPortLocked() {
     if (gWatch.port) {
         return 1;
     }
+#if defined(QUANTAP_TEST_HOOKS)
+    if (gWatchFailPort != 0) {
+        return 0;
+    }
+#endif
     gWatch.queue = watchQueue();
     gWatch.port = IONotificationPortCreate(kIOMainPortDefault);
     if (!gWatch.port) {
@@ -246,8 +255,13 @@ int quantap_usb_chain_watch_start(QuantapUSBChainChangedFn callback, void* ctx) 
     quantap::support::UnfairLockGuard guard(gWatch.lock);
     gWatch.callback = callback;
     gWatch.ctx = ctx;
+    if (tryStartPortLocked() == 0) {
+        gWatch.callback = nullptr;
+        gWatch.ctx = nullptr;
+        gWatch.started = false;
+        return 0;
+    }
     gWatch.started = true;
-    (void)tryStartPortLocked();
     return 1;
 }
 
@@ -284,6 +298,12 @@ void quantap_usb_chain_watch_test_fire(void) {
         ctx = gWatch.ctx;
     }
     callback(ctx);
+}
+#endif
+
+#if defined(QUANTAP_TEST_HOOKS)
+void quantap_usb_chain_watch_test_fail_port(int on) {
+    gWatchFailPort = on != 0 ? 1 : 0;
 }
 #endif
 

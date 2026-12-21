@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -110,6 +112,60 @@ int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, UR
     if (!portOK) return 3;
     *port = outPort;
     return 0;
+}
+
+std::string firstHeaderLine(const std::string& head) {
+    size_t start = 0;
+    while (start < head.size() && (head[start] == '\r' || head[start] == '\n')) ++start;
+    size_t end = start;
+    while (end < head.size() && head[end] != '\r' && head[end] != '\n') ++end;
+    return end > start ? head.substr(start, end - start) : head;
+}
+
+bool headerHasChunkedTransferEncoding(const std::string& head) {
+    const std::string lower = quantap::textOps::lower(head);
+    size_t pos = 0;
+    while (pos < lower.size()) {
+        size_t nl = lower.find('\n', pos);
+        const std::string line = nl == std::string::npos ? lower.substr(pos) : lower.substr(pos, nl - pos);
+        if (line.rfind("transfer-encoding:", 0) == 0 && line.find("chunked") != std::string::npos) {
+            return true;
+        }
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return false;
+}
+
+int64_t headerContentLength(const std::string& head) {
+    const std::string lower = quantap::textOps::lower(head);
+    size_t pos = 0;
+    int64_t found = -1;
+    while (pos < lower.size()) {
+        size_t nl = lower.find('\n', pos);
+        std::string line = nl == std::string::npos ? lower.substr(pos) : lower.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("content-length:", 0) == 0) {
+            std::string value = line.substr(15);
+            size_t start = 0;
+            while (start < value.size() && (value[start] == ' ' || value[start] == '\t')) ++start;
+            size_t end = value.size();
+            while (end > start && (value[end - 1] == ' ' || value[end - 1] == '\t')) --end;
+            value = value.substr(start, end - start);
+            if (value.empty()) return -2;
+            int64_t parsed = 0;
+            for (char c : value) {
+                if (c < '0' || c > '9') return -2;
+                if (parsed > (std::numeric_limits<int64_t>::max() - (c - '0')) / 10) return -2;
+                parsed = parsed * 10 + (c - '0');
+            }
+            if (found >= 0 && found != parsed) return -2;
+            found = parsed;
+        }
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return found;
 }
 
 } // namespace quantap_dmr

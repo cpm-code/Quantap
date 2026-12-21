@@ -1,7 +1,21 @@
+#include "HTTPWireDoor.h"
 #include "NativeTestAssert.hpp"
+#include "UPnPControlDoor.h"
 #include "UPnPDMRRendererInternal.hpp"
 
+#include <arpa/inet.h>
+#include <atomic>
+#include <chrono>
 #include <cstring>
+#include <dispatch/dispatch.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -51,9 +65,428 @@ void testPortMustBeWholeDecimalToken() {
     }
 }
 
+std::string soapPost(const char* action, const std::string& body) {
+    return std::string("POST /AVTransport/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"") + action +
+           "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+std::string httpExchange(uint16_t port, const std::string& rawRequest) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(fd >= 0);
+    if (fd < 0) return {};
+    timeval tv{2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0) {
+        close(fd);
+        return {};
+    }
+    size_t sent = 0;
+    while (sent < rawRequest.size()) {
+        const ssize_t n = send(fd, rawRequest.data() + sent, rawRequest.size() - sent, 0);
+        if (n <= 0) break;
+        sent += static_cast<size_t>(n);
+    }
+    std::string response;
+    char buf[4096];
+    for (;;) {
+        const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        response.append(buf, static_cast<size_t>(n));
+    }
+    close(fd);
+    return response;
+}
+
+std::string extractSOAPAction(const char* headerPairs) {
+    const char* raw = quantap_http_header_pairs_find(headerPairs, "soapaction");
+    if (raw == nullptr) return {};
+    std::string s(raw);
+    if (const size_t hash = s.rfind('#'); hash != std::string::npos) s = s.substr(hash + 1);
+    if (!s.empty() && s.back() == '"') s.pop_back();
+    return s;
+}
+
+std::vector<uint8_t> shortWAV() {
+    std::vector<uint8_t> wav = {
+        'R', 'I', 'F', 'F', 40, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
+        16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xbb, 0, 0, 0, 0xee, 0x02, 0,
+        4, 0, 16, 0, 'd', 'a', 't', 'a', 4, 0, 0, 0, 0, 0, 0, 0};
+    return wav;
+}
+
+void testDMRPauseAndPlayDuringTransitioningKeepsOnePull() {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 4) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    std::atomic<int> stopPeer{0};
+    std::atomic<int> sendBody{0};
+    std::atomic<int> accepts{0};
+    std::thread peer([listenFd, &stopPeer, &sendBody, &accepts]() {
+        const std::vector<uint8_t> wav = shortWAV();
+        while (stopPeer.load(std::memory_order_acquire) == 0) {
+            pollfd wait{};
+            wait.fd = listenFd;
+            wait.events = POLLIN;
+            if (poll(&wait, 1, 100) <= 0) continue;
+            const int client = accept(listenFd, nullptr, nullptr);
+            if (client < 0) continue;
+            accepts.fetch_add(1, std::memory_order_acq_rel);
+            char req[1024];
+            std::string head;
+            while (head.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = recv(client, req, sizeof(req), 0);
+                if (n <= 0) break;
+                head.append(req, static_cast<size_t>(n));
+            }
+            const char kHead[] = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n";
+            (void)send(client, kHead, sizeof(kHead) - 1, 0);
+            while (sendBody.load(std::memory_order_acquire) == 0 && stopPeer.load(std::memory_order_acquire) == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            (void)send(client, wav.data(), wav.size(), 0);
+            while (stopPeer.load(std::memory_order_acquire) == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            close(client);
+        }
+    });
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-transition", DISPATCH_QUEUE_SERIAL);
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* ctx) -> int32_t {
+            if (kind == quantapDMREventStreamPort) return *static_cast<int32_t*>(ctx);
+            if (kind == quantapDMREventReset) return 4;
+            return 0;
+        },
+        &streamPort);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+    QuantapHTTPTcpServer* tcp = quantap_http_tcp_server_create(q);
+    const uint16_t port = quantap_http_tcp_server_start(
+        tcp, 0,
+        [](QuantapHTTPTcpConnection* conn, int32_t methodKind, const char*, const char* path, const char* headerPairs,
+           const uint8_t* body, int32_t bodyLen, void* raw) {
+            auto* renderer = static_cast<QuantapDMRRenderer*>(raw);
+            quantap_dmr_renderer_handle(
+                renderer, methodKind, path, extractSOAPAction(headerPairs).c_str(), body, bodyLen, "127.0.0.1",
+                "http://127.0.0.1", "uuid:dmr-transition", conn);
+            quantap_http_tcp_connection_release(conn);
+        },
+        nullptr, dmr);
+    QUANTAP_NATIVE_EXPECT(port > 0);
+    const std::string setURI =
+        "<InstanceID>0</InstanceID><CurrentURI>http://127.0.0.1:" + std::to_string(streamPort) + "/stream.wav</CurrentURI>";
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", setURI)).find("200 OK") !=
+        std::string::npos);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    int transitioning = 0;
+    for (int i = 0; i < 80; ++i) {
+        if (quantap_dmr_renderer_state(dmr, 1) == quantapDMRStateTransitioning &&
+            accepts.load(std::memory_order_acquire) == 1) {
+            transitioning = 1;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(transitioning, 1);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(
+            port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetCurrentTransportActions", "<InstanceID>0</InstanceID>"))
+            .find("<Actions>Pause,Stop</Actions>") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT_EQ(accepts.load(std::memory_order_acquire), 1);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Pause", "<InstanceID>0</InstanceID>"))
+            .find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"))
+            .find("PAUSED_PLAYBACK") != std::string::npos);
+    sendBody.store(1, std::memory_order_release);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    int playing = 0;
+    for (int i = 0; i < 80; ++i) {
+        if (quantap_dmr_renderer_state(dmr, 1) == quantapDMRStatePlaying) {
+            playing = 1;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(playing, 1);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    QUANTAP_NATIVE_EXPECT_EQ(accepts.load(std::memory_order_acquire), 1);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Stop", "<InstanceID>0</InstanceID>"))
+            .find("200 OK") != std::string::npos);
+    stopPeer.store(1, std::memory_order_release);
+    quantap_http_tcp_server_destroy(tcp);
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    peer.join();
+    close(listenFd);
+}
+
+void testDMRSetURIDuringTransitioningEmitsStop() {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 2) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    std::atomic<int> stopPeer{0};
+    std::atomic<int> accepts{0};
+    std::thread peer([listenFd, &stopPeer, &accepts]() {
+        while (stopPeer.load(std::memory_order_acquire) == 0) {
+            pollfd wait{};
+            wait.fd = listenFd;
+            wait.events = POLLIN;
+            if (poll(&wait, 1, 100) <= 0) continue;
+            const int client = accept(listenFd, nullptr, nullptr);
+            if (client < 0) continue;
+            accepts.fetch_add(1, std::memory_order_acq_rel);
+            char req[1024];
+            std::string head;
+            while (head.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = recv(client, req, sizeof(req), 0);
+                if (n <= 0) break;
+                head.append(req, static_cast<size_t>(n));
+            }
+            const char kHead[] = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n";
+            (void)send(client, kHead, sizeof(kHead) - 1, 0);
+            while (stopPeer.load(std::memory_order_acquire) == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            close(client);
+        }
+    });
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-seturi-stop", DISPATCH_QUEUE_SERIAL);
+    struct StopCtx {
+        int32_t streamPort = 0;
+        std::atomic<int> stops{0};
+    } ctx;
+    ctx.streamPort = streamPort;
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* raw) -> int32_t {
+            auto* ctx = static_cast<StopCtx*>(raw);
+            if (kind == quantapDMREventStreamPort) return ctx->streamPort;
+            if (kind == quantapDMREventReset) return 4;
+            if (kind == quantapDMREventStop) ctx->stops.fetch_add(1, std::memory_order_acq_rel);
+            return 0;
+        },
+        &ctx);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+    QuantapHTTPTcpServer* tcp = quantap_http_tcp_server_create(q);
+    const uint16_t port = quantap_http_tcp_server_start(
+        tcp, 0,
+        [](QuantapHTTPTcpConnection* conn, int32_t methodKind, const char*, const char* path, const char* headerPairs,
+           const uint8_t* body, int32_t bodyLen, void* raw) {
+            auto* renderer = static_cast<QuantapDMRRenderer*>(raw);
+            quantap_dmr_renderer_handle(
+                renderer, methodKind, path, extractSOAPAction(headerPairs).c_str(), body, bodyLen, "127.0.0.1",
+                "http://127.0.0.1", "uuid:dmr-seturi-stop", conn);
+            quantap_http_tcp_connection_release(conn);
+        },
+        nullptr, dmr);
+    QUANTAP_NATIVE_EXPECT(port > 0);
+    const std::string setURI =
+        "<InstanceID>0</InstanceID><CurrentURI>http://127.0.0.1:" + std::to_string(streamPort) + "/stream.wav</CurrentURI>";
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", setURI)).find("200 OK") !=
+        std::string::npos);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    int transitioning = 0;
+    for (int i = 0; i < 80; ++i) {
+        if (quantap_dmr_renderer_state(dmr, 1) == quantapDMRStateTransitioning &&
+            accepts.load(std::memory_order_acquire) == 1) {
+            transitioning = 1;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(transitioning, 1);
+    const int stopsBefore = ctx.stops.load(std::memory_order_acquire);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", setURI)).find("200 OK") !=
+        std::string::npos);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    QUANTAP_NATIVE_EXPECT(ctx.stops.load(std::memory_order_acquire) > stopsBefore);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_renderer_state(dmr, 1), quantapDMRStateStopped);
+    stopPeer.store(1, std::memory_order_release);
+    quantap_http_tcp_server_destroy(tcp);
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    peer.join();
+    close(listenFd);
+}
+
+struct PullEndCase {
+    const char* name;
+    const char* extraHeaders;
+    int bodyBytes;
+    int wantOk;
+    const char* contentType;
+};
+
+void testDMRPullEndStatus(const PullEndCase& c) {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    std::thread peer([listenFd, c]() {
+        pollfd wait{};
+        wait.fd = listenFd;
+        wait.events = POLLIN;
+        if (poll(&wait, 1, 2000) <= 0) return;
+        const int client = accept(listenFd, nullptr, nullptr);
+        if (client < 0) return;
+        char req[1024];
+        std::string head;
+        while (head.find("\r\n\r\n") == std::string::npos) {
+            const ssize_t n = recv(client, req, sizeof(req), 0);
+            if (n <= 0) break;
+            head.append(req, static_cast<size_t>(n));
+        }
+        std::string reply = "HTTP/1.1 200 OK\r\n";
+        if (c.contentType != nullptr) {
+            reply += "Content-Type: ";
+            reply += c.contentType;
+            reply += "\r\n";
+        }
+        reply += c.extraHeaders;
+        reply += "Connection: close\r\n\r\n";
+        (void)send(client, reply.data(), reply.size(), 0);
+        if (c.bodyBytes > 0) {
+            std::vector<uint8_t> body(static_cast<size_t>(c.bodyBytes), 0);
+            (void)send(client, body.data(), body.size(), 0);
+        }
+        close(client);
+    });
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-pull-end", DISPATCH_QUEUE_SERIAL);
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* ctx) -> int32_t {
+            if (kind == quantapDMREventStreamPort) return *static_cast<int32_t*>(ctx);
+            if (kind == quantapDMREventReset) return 4;
+            return 0;
+        },
+        &streamPort);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+    QuantapHTTPTcpServer* tcp = quantap_http_tcp_server_create(q);
+    const uint16_t port = quantap_http_tcp_server_start(
+        tcp, 0,
+        [](QuantapHTTPTcpConnection* conn, int32_t methodKind, const char*, const char* path, const char* headerPairs,
+           const uint8_t* body, int32_t bodyLen, void* raw) {
+            auto* renderer = static_cast<QuantapDMRRenderer*>(raw);
+            quantap_dmr_renderer_handle(
+                renderer, methodKind, path, extractSOAPAction(headerPairs).c_str(), body, bodyLen, "127.0.0.1",
+                "http://127.0.0.1", "uuid:dmr-pull-end", conn);
+            quantap_http_tcp_connection_release(conn);
+        },
+        nullptr, dmr);
+    QUANTAP_NATIVE_EXPECT(port > 0);
+    const std::string setURI =
+        "<InstanceID>0</InstanceID><CurrentURI>http://127.0.0.1:" + std::to_string(streamPort) + "/stream.wav</CurrentURI>";
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", setURI)).find("200 OK") !=
+        std::string::npos);
+    QUANTAP_NATIVE_EXPECT(
+        httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play", "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+            .find("200 OK") != std::string::npos);
+    int stopped = 0;
+    for (int i = 0; i < 80; ++i) {
+        if (quantap_dmr_renderer_state(dmr, 1) == quantapDMRStateStopped) {
+            stopped = 1;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(stopped, 1);
+    const std::string transport = httpExchange(
+        port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo", "<InstanceID>0</InstanceID>"));
+    QUANTAP_NATIVE_EXPECT(transport.find("STOPPED") != std::string::npos);
+    if (c.wantOk != 0) {
+        QUANTAP_NATIVE_EXPECT(transport.find("CurrentTransportStatus>OK<") != std::string::npos);
+        QUANTAP_NATIVE_EXPECT(transport.find("ERROR_OCCURRED") == std::string::npos);
+    } else {
+        QUANTAP_NATIVE_EXPECT(transport.find("ERROR_OCCURRED") != std::string::npos);
+    }
+    quantap_http_tcp_server_destroy(tcp);
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    peer.join();
+    close(listenFd);
+}
+
+void testDMRNonChunkedPullEndIsCleanWhenTheBodyFinished() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::headerContentLength("HTTP/1.1 200 OK\r\nContent-Length: 16\r\n"), 16);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::headerContentLength("HTTP/1.1 200 OK\r\n"), -1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::headerContentLength("HTTP/1.1 200 OK\r\nContent-Length: 16x\r\n"), -2);
+    const PullEndCase cases[] = {
+        {"live-close", "", 32, 1, "audio/wav"},
+        {"length-complete", "Content-Length: 32\r\n", 32, 1, "audio/wav"},
+        {"length-short", "Content-Length: 32\r\n", 8, 0, "audio/wav"},
+        {"headers-only", "", 0, 0, "audio/wav"},
+        {"bad-length", "Content-Length: 32x\r\n", 32, 0, "audio/wav"},
+        {"missing-type-raw", "", 32, 1, nullptr},
+        {"lpcm-type", "", 32, 1, "audio/L16;rate=48000;channels=2"},
+        {"html-type", "", 32, 0, "text/html"},
+        {"xml-type", "", 32, 0, "application/xml"},
+    };
+    for (const PullEndCase& c : cases) {
+        testDMRPullEndStatus(c);
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(UPnPDMRRendererURIPolicyTests) {
     testRendererURIReportsWrittenBytesAndOverflow();
     testPortMustBeWholeDecimalToken();
+    testDMRPauseAndPlayDuringTransitioningKeepsOnePull();
+    testDMRSetURIDuringTransitioningEmitsStop();
+    testDMRNonChunkedPullEndIsCleanWhenTheBodyFinished();
 }

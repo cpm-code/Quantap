@@ -8,6 +8,7 @@
 #include "QuantapNow.h"
 #include "SessionExecutionPlayPath.h"
 #include "SourceToSinkPostLockPlayFromZeroTestSupport.hpp"
+#include "SourceToSinkPostLockSeek.hpp"
 #include "GridHuntListen.h"
 #include "TapPath.h"
 
@@ -153,9 +154,13 @@ void testDebugAppPassesTestRunnerGuard() {
     quantap_sourcesink_test_set_native_runner(0);
     Slot slot{};
     prepareSeekSlot(slot, 0);
+    // Debug Quantap uses a real clock; the harness control is virtual and would skip.
+    QuantapControl* const harness = slot.control;
+    slot.control = nullptr;
     halRestartTrackFromZeroAfterHunt(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
     QUANTAP_NATIVE_EXPECT(slot.postLockRestartNs != 0);
+    slot.control = harness;
     quantap_sourcesink_test_set_native_runner(1);
     halRestartTrackFromZeroAfterHunt(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseNone);
@@ -281,6 +286,37 @@ void testSameRateDSPKeepFillStillRestartsFromZero() {
     finishSlot(slot);
 }
 
+void testSpliceDoesNotPlayWhenAUHALStartFails() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 0, 0.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(0);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    slot.postLockSeekTries = 1;
+    slotArmOpeningFillAt(&slot, slot.facts.lockedHz);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSpliceStep, 1);
+    slot.facts.cadenceMatches = 0;
+    slot.facts.cadenceLost = 1;
+    slot.job = Job::kArmed;
+    slot.liveRateHandoff = 1;
+    primeEgress(slot);
+    QUANTAP_NATIVE_EXPECT_EQ(handoffStopUninitAU(&slot), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 0);
+    quantap_dac_auhal_test_set_start_fails(1);
+    quantap_now_test_set(1'000'000'000ull + 300'000'000ull);
+    halStepLiveRateHandoff(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_play_after_restart_count(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSpliceStep, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 0);
+    quantap_dac_auhal_test_set_start_fails(0);
+    halStepLiveRateHandoff(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_play_after_restart_count(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 1);
+    finishSlot(slot);
+}
+
 void testSplicePressesPlayBeforeGoLive() {
     quantap_now_test_enable(1);
     quantap_now_test_set(1'000'000'000ull);
@@ -374,7 +410,7 @@ void testArmHuntWhileUnlockedRequestsPlayFromZero() {
     halArmHunt(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
     if (slot.hal.hunt != nullptr) {
-        quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(slot.hal.hunt));
+        quantap_grid_hunt_destroy(slot.hal.hunt);
         slot.hal.hunt = nullptr;
     }
     finishSlot(slot);
@@ -390,7 +426,7 @@ void testArmHuntWhileLockedDoesNotRequestPlayFromZero() {
     halArmHunt(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseNone);
     if (slot.hal.hunt != nullptr) {
-        quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(slot.hal.hunt));
+        quantap_grid_hunt_destroy(slot.hal.hunt);
         slot.hal.hunt = nullptr;
     }
     finishSlot(slot);
@@ -431,7 +467,7 @@ void testLiveSeekCompletesWithoutPauseOrPlayAfterRestart() {
     QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseNone);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_test_play_from_zero_outcome(), quantapMusicPostLockOutcomeRestarted);
-    auto* path = static_cast<QuantapTapPath*>(slot.hal.path);
+    auto* path = slot.hal.path;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 0);
     primeEgress(slot);
     halStepLiveRateHandoff(&slot);
@@ -484,7 +520,7 @@ void testLiveSeekRetriesWhenPositionStillPastZero() {
 void testStopIngestResetsPostLockSpliceAndDisarmsSeekHold() {
     Slot slot{};
     prepareSeekSlot(slot, 1);
-    auto* path = static_cast<QuantapTapPath*>(slot.hal.path);
+    auto* path = slot.hal.path;
     QuantapTapPath* ownedPath = nullptr;
     if (path == nullptr) {
         ownedPath = quantap_tap_path_create();
@@ -531,6 +567,7 @@ void testStopIngestResetsPostLockSpliceAndDisarmsSeekHold() {
 int runSourceToSinkPostLockPlayFromZeroTestsMore() {
     const int start = quantap::native_test::failureCount();
     testSameRateDSPKeepFillStillRestartsFromZero();
+    testSpliceDoesNotPlayWhenAUHALStartFails();
     testSplicePressesPlayBeforeGoLive();
     testSameRateKeptFillSeekStillMovesPlayhead();
     testPausedKeepFillStaysClosedUntilPlay();

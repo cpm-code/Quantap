@@ -6,15 +6,11 @@
 
 QUANTAP_C_BRIDGE_BEGIN
 
-int quantap_ssdp_max_datagram_bytes(void);
 int quantap_ssdp_max_description_bytes(void);
-int quantap_ssdp_max_description_fetches(void);
 double quantap_ssdp_description_resource_seconds(void);
 
 /// `1` when datagram byte count may become UTF-8 text (!empty && < max).
 int quantap_ssdp_datagram_text_ok(int byteCount);
-
-int quantap_ssdp_description_fits(int64_t declared, int received);
 
 /// Caller owns the started-set; C decides from membership + count.
 int quantap_ssdp_should_fetch_description(int alreadyStarted, int startedCount);
@@ -29,9 +25,6 @@ int quantap_ssdp_description_keeps_slot(int rendererAccepted);
 int quantap_ssdp_hosts_match(
     const char* _Nullable urlHost, const char* _Nullable sourceHost);
 
-int quantap_ssdp_mx_min(void);
-int quantap_ssdp_mx_max(void);
-
 /// `rawValid=0` → min; else clamp to [min, max].
 int quantap_ssdp_clamp_mx(int rawValid, int rawValue);
 
@@ -39,9 +32,6 @@ double quantap_ssdp_reply_delay(int mx, double unit);
 
 int quantap_ssdp_max_age_seconds(void);
 int quantap_ssdp_alive_interval_seconds(void);
-
-double quantap_ssdp_reply_window_seconds(void);
-int quantap_ssdp_reply_per_source(void);
 
 /// `addr` is network-byte-order IPv4 (`in_addr_t`).
 int quantap_ssdp_is_lan_source(uint32_t addr);
@@ -97,6 +87,8 @@ void quantap_av_transport_note(
     int wavBody);
 /// 1 when the SOAP action got a non-error status. `play` 0 is SetAVTransportURI.
 int quantap_av_transport_post(const QuantapAVTransport* _Nullable av, int play);
+/// 1 when Stop got a non-error status.
+int quantap_av_transport_stop(const QuantapAVTransport* _Nullable av);
 int quantap_av_transport_media_shape(
     const QuantapAVTransport* _Nullable av,
     double* _Nullable rate,
@@ -110,7 +102,8 @@ typedef enum QuantapUPnPError : int32_t {
     quantapUPnPErrorActionFailed __attribute__((swift_name("actionFailed"))) = 2,
     quantapUPnPErrorTransitionNotAvailable __attribute__((swift_name("transitionNotAvailable"))) = 3,
     quantapUPnPErrorResourceNotFound __attribute__((swift_name("resourceNotFound"))) = 4,
-    quantapUPnPErrorInvalidInstanceID __attribute__((swift_name("invalidInstanceID"))) = 5
+    quantapUPnPErrorInvalidInstanceID __attribute__((swift_name("invalidInstanceID"))) = 5,
+    quantapUPnPErrorNoSuchObject __attribute__((swift_name("noSuchObject"))) = 6
 } __attribute__((enum_extensibility(open))) QuantapUPnPError;
 
 int quantap_upnp_error_http_status(void);
@@ -146,7 +139,8 @@ enum {
     quantapSOAPActionGetVolume = 22,
     quantapSOAPActionSetMute = 23,
     quantapSOAPActionGetMute = 24,
-    quantapSOAPActionOther = 25
+    quantapSOAPActionOther = 25,
+    quantapSOAPActionGetCurrentTransportActions = 26
 };
 
 int quantap_soap_action_parse(const char* _Nullable raw);
@@ -166,7 +160,8 @@ enum {
 /// Missing/empty InstanceID → Ok (-1). Else error kind or Ok.
 int quantap_dmr_instance_id_error(const char* _Nullable xml, int xmlLen);
 
-int quantap_upnp_xml_max_close_name(void);
+/// ConnectionID must be present and 0. Else InvalidArgs.
+int quantap_dmr_connection_id_error(const char* _Nullable xml, int xmlLen);
 
 /// Bytes needed including NUL, or 0 on bad args. Writes when outCap sufficient.
 int quantap_upnp_xml_escape(
@@ -210,6 +205,12 @@ int quantap_upnp_xml_soap_fault(
     int errorKind,
     char* _Nullable out,
     int outCap);
+
+/// 1 when the SOAP body contains a Fault element.
+int quantap_upnp_soap_body_is_fault(const char* _Nullable xml, int xmlLen);
+
+/// UPnP errorCode from a SOAP Fault body, or 0 when absent.
+int quantap_upnp_soap_fault_error_code(const char* _Nullable xml, int xmlLen);
 
 /// Device description (`servicesPacked`: repeating type/id/scpd/control NUL fields + extra NUL). `outCap=0` queries size.
 int quantap_upnp_xml_device_description(
@@ -262,9 +263,6 @@ enum {
     quantapDMRStateNoMediaPresent = 4,
     quantapDMRStateOther = 5
 };
-
-/// Playing only after the pull is armed. A failed pull stays stopped.
-int quantap_dmr_play_state(int pullArmed);
 
 /// Parse SOAP transport token (case-insensitive). Empty → stopped; unknown → other.
 int quantap_dmr_transport_state_parse(const char* _Nullable raw);

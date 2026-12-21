@@ -61,6 +61,8 @@ struct HTTPStreamBodyTests {
         #expect(!(wav.contains("OP=01")), "\(wav)")
         #expect(wav.contains(wavURL.absoluteString), "\(wav)")
         #expect(wav.contains("<dc:title>Quantap</dc:title>"), "\(wav)")
+        #expect(wav.contains("id=\"1\""), "\(wav)")
+        #expect(wav.contains("parentID=\"0\""), "\(wav)")
         #expect(!(wav.contains("upnp:artist")), "\(wav)")
 
         let named = HTTPStreamBody.wav.didlLite(streamURL: wavURL, format: pcm16, title: "A & B <live>", artist: "Someone")
@@ -80,6 +82,10 @@ struct HTTPStreamBodyTests {
         #expect(!(lpcm.contains("OP=01")), "\(lpcm)")
         #expect(lpcm.contains("audio/L24;rate=88200;channels=2"), "\(lpcm)")
         #expect(lpcm.contains(lpcmURL.absoluteString), "\(lpcm)")
+
+        let huge = String(repeating: "a", count: 3_000)
+        let hugeURL = try #require(URL(string: "http://127.0.0.1/\(huge)"))
+        #expect(HTTPStreamBody.wav.didlLite(streamURL: hugeURL, format: pcm16).isEmpty)
     }
 
     @Test func lANPrerollKeepsNewestSecondsInsteadOfFlushingTheHold() {
@@ -318,6 +324,21 @@ extension HTTPStreamBodyTests {
         okResult.bodyLen = Int32(okBytes.count)
         #expect(try UPnPSOAP.reply(okResult) == "<ok/>")
 
+        var faultResult = QuantapHTTPFetchResult()
+        faultResult.status = 200
+        let faultBytes = Array("<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>".utf8)
+        let faultBuf = malloc(faultBytes.count)?.assumingMemoryBound(to: UInt8.self)
+        faultBytes.withUnsafeBufferPointer { src in
+            if let faultBuf, let base = src.baseAddress {
+                faultBuf.initialize(from: base, count: faultBytes.count)
+            }
+        }
+        faultResult.body = faultBuf
+        faultResult.bodyLen = Int32(faultBytes.count)
+        #expect(throws: UPnPSOAP.SOAPError.fault(701)) {
+            try UPnPSOAP.reply(faultResult)
+        }
+
         let chooseRate = RemoteRendererPCMRateMenuSelection.choose
         #expect(RemoteRendererPCMRateMenuSelection.parse(chooseRate.tag) == chooseRate)
         let rate192 = QuantapRemoteRendererPCMRateMenu(isChoose: 0, hertz: 192_000)
@@ -343,11 +364,76 @@ extension HTTPStreamBodyTests {
         )
         #expect(withUDN.profileKey == "udn:abc-123")
         let noUDN = DLNARenderer(name: "DAC & Amp", location: urlA, controlURL: ctrlA, connectionManagerURL: cmA)
-        #expect(noUDN.profileKey == "host:192.168.1.50|name:dac & amp")
+        #expect(noUDN.profileKey == "host:192.168.1.50:49152|name:dac & amp")
+        let otherPortLocation = try #require(URL(string: "http://192.168.1.50:8080/desc.xml"))
+        let noUDNOtherPort = DLNARenderer(
+            name: "DAC & Amp",
+            location: otherPortLocation,
+            controlURL: ctrlA,
+            connectionManagerURL: cmA
+        )
+        #expect(noUDNOtherPort.profileKey != noUDN.profileKey)
+        #expect(noUDN.noUDNHostName == noUDNOtherPort.noUDNHostName)
 
         let session = StreamSession()
         session.lan.mergeRenderers([withUDN], localDevice: nil)
         #expect(session.lan.renderers.contains(where: { $0.id == withUDN.id }))
+        session.lan.outputMode = .remoteRenderer
+        session.lan.selectedRenderer = withUDN
+        session.lan.mergeRenderers([], localDevice: nil)
+        #expect(session.lan.selectedRenderer == nil)
+        #expect(!(session.lan.renderers.contains(where: { $0.id == withUDN.id })))
+
+        let live = StreamSession(liveRuntimeWithoutHAL: true)
+        live.lan.mergeRenderers([withUDN], localDevice: nil)
+        live.lan.outputMode = .remoteRenderer
+        live.lan.selectedRenderer = withUDN
+        live.isStreaming = true
+        live.lan.mergeRenderers([], localDevice: nil)
+        #expect(live.lan.selectedRenderer?.id == withUDN.id)
+        live.isStreaming = false
+        live.lan.mergeRenderers([], localDevice: nil)
+        #expect(live.lan.selectedRenderer == nil)
+
+        session.lan.mergeRenderers([withUDN], localDevice: nil)
+        session.lan.outputMode = .remoteRenderer
+        session.lan.selectedRenderer = withUDN
+        session.lan.retargetLANOnAdapter()
+        #expect(session.lan.selectedRenderer?.id == withUDN.id)
+        #expect(session.lan.renderers.contains(where: { $0.id == withUDN.id }))
+
+        let urlB = try #require(URL(string: "http://192.168.1.51:49152/desc.xml"))
+        let other = DLNARenderer(
+            name: "Kitchen",
+            location: urlB,
+            controlURL: URL(string: "http://192.168.1.51:49152/AVT"),
+            connectionManagerURL: URL(string: "http://192.168.1.51:49152/CM"),
+            udn: "UUID:DEF-456"
+        )
+        let previousProfile = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+        session.lan.outputMode = .remoteRenderer
+        session.lan.selectedRenderer = nil
+        session.lan.mergeRenderers([withUDN, other], localDevice: nil)
+        #expect(session.lan.selectedRenderer == nil)
+        session.lan.outputMode = .localDAC
+        session.output.setOutputMode(.remoteRenderer)
+        #expect(session.lan.selectedRenderer == nil)
+        session.lan.selectedRenderer = withUDN
+        #expect(session.output.rendererConnectionManagerURL()?.absoluteString == cmA.absoluteString)
+        let noCMControl = try #require(URL(string: "http://192.168.1.50:49152/AVTransport/ctrl"))
+        let noCM = DLNARenderer(
+            name: "No CM",
+            location: urlA,
+            controlURL: noCMControl,
+            connectionManagerURL: nil,
+            udn: "UUID:NO-CM"
+        )
+        session.lan.selectedRenderer = noCM
+        #expect(session.output.rendererConnectionManagerURL() == nil)
+        if let previousProfile {
+            AppSettingsStore.defaults.set(previousProfile, forKey: StreamSession.lastRemoteRendererProfileKey)
+        }
 
         let hiRes = StreamFormat(sampleRate: 768_000, bitDepth: 32, channels: 2)
         let streamURL = try #require(URL(string: "http://192.168.1.10:9000/stream.pcm"))
@@ -360,6 +446,253 @@ extension HTTPStreamBodyTests {
         #expect(didl.contains("&amp;"))
         #expect(didl.contains("&lt;3"))
         #expect(didl.contains("768000"))
+    }
+
+    struct RemoteRendererIdentityCase: Sendable {
+        let name: String
+        let location: String
+        let udn: String?
+        let originalName: String
+        let originalLocation: String
+        let originalUDN: String?
+        let key: String
+        let matchesNoUDN: Bool
+        let matchesRemote: Bool
+        let sameBox: Bool
+    }
+
+    @Test(arguments: [
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://192.168.1.50:8080/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: true, matchesRemote: true, sameBox: true
+        ),
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://192.168.1.50:49152/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: true, matchesRemote: true, sameBox: true
+        ),
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://192.168.1.51:49152/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: false, matchesRemote: false, sameBox: false
+        ),
+        RemoteRendererIdentityCase(
+            name: "Kitchen", location: "http://192.168.1.50:8080/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: false, matchesRemote: false, sameBox: false
+        ),
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://192.168.1.5:49152/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: false, matchesRemote: false, sameBox: false
+        ),
+        RemoteRendererIdentityCase(
+            name: "Living Room", location: "http://192.168.1.50:8080/desc.xml", udn: "UUID:ABC-123",
+            originalName: "Living Room", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: "uuid:abc-123",
+            key: "udn:abc-123",
+            matchesNoUDN: false, matchesRemote: true, sameBox: true
+        ),
+        RemoteRendererIdentityCase(
+            name: "Living Room", location: "http://192.168.1.50:8080/desc.xml", udn: "UUID:ABC-123",
+            originalName: "Living Room", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: "UUID:ABC-123",
+            key: "host:192.168.1.50:49152|name:living room",
+            matchesNoUDN: false, matchesRemote: false, sameBox: true
+        ),
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://192.168.1.50:8080/desc.xml", udn: "",
+            originalName: "DAC & Amp", originalLocation: "http://192.168.1.50:49152/desc.xml", originalUDN: nil,
+            key: "host:192.168.1.50:49152|name:dac & amp",
+            matchesNoUDN: true, matchesRemote: true, sameBox: true
+        ),
+        RemoteRendererIdentityCase(
+            name: "DAC & Amp", location: "http://[fe80::1]:8080/desc.xml", udn: nil,
+            originalName: "DAC & Amp", originalLocation: "http://[fe80::1]:49152/desc.xml", originalUDN: nil,
+            key: "host:fe80::1:49152|name:dac & amp",
+            matchesNoUDN: true, matchesRemote: true, sameBox: true
+        ),
+    ])
+    func remoteRendererIdentityMatchesEveryStoredKeyShape(_ c: RemoteRendererIdentityCase) throws {
+        let renderer = try DLNARenderer(
+            name: c.name,
+            location: #require(URL(string: c.location)),
+            controlURL: URL(string: "http://192.168.1.50:49152/AVT"),
+            connectionManagerURL: nil,
+            udn: c.udn
+        )
+        let original = try DLNARenderer(
+            name: c.originalName,
+            location: #require(URL(string: c.originalLocation)),
+            controlURL: URL(string: "http://192.168.1.50:49152/AVT"),
+            connectionManagerURL: nil,
+            udn: c.originalUDN
+        )
+        #expect(renderer.matchesNoUDNProfileKey(c.key) == c.matchesNoUDN)
+        #expect(renderer.matchesRemoteProfileKey(c.key) == c.matchesRemote)
+        #expect(renderer.sameRemoteBox(as: original) == c.sameBox)
+    }
+
+    struct RemoteRendererRematchCase: Sendable {
+        let live: Bool
+        let streaming: Bool
+        let selectNoUDN: Bool
+        let discovered: String
+        let wantOtherPort: Bool
+        let keepSawGet: Bool
+        let keepCeiling: Bool
+    }
+
+    @Test(arguments: [
+        RemoteRendererRematchCase(
+            live: true, streaming: false, selectNoUDN: true, discovered: "otherPort",
+            wantOtherPort: true, keepSawGet: true, keepCeiling: true
+        ),
+        RemoteRendererRematchCase(
+            live: true, streaming: true, selectNoUDN: true, discovered: "bothPorts",
+            wantOtherPort: true, keepSawGet: true, keepCeiling: true
+        ),
+        RemoteRendererRematchCase(
+            live: false, streaming: false, selectNoUDN: true, discovered: "otherPort",
+            wantOtherPort: true, keepSawGet: true, keepCeiling: true
+        ),
+        RemoteRendererRematchCase(
+            live: true, streaming: false, selectNoUDN: false, discovered: "udnMoved",
+            wantOtherPort: true, keepSawGet: true, keepCeiling: true
+        ),
+        RemoteRendererRematchCase(
+            live: true, streaming: false, selectNoUDN: true, discovered: "otherHost",
+            wantOtherPort: false, keepSawGet: false, keepCeiling: false
+        ),
+        RemoteRendererRematchCase(
+            live: true, streaming: true, selectNoUDN: true, discovered: "empty",
+            wantOtherPort: false, keepSawGet: true, keepCeiling: true
+        ),
+        RemoteRendererRematchCase(
+            live: false, streaming: false, selectNoUDN: true, discovered: "empty",
+            wantOtherPort: false, keepSawGet: false, keepCeiling: false
+        ),
+    ])
+    @MainActor
+    func remoteRendererRematchCoversPortHostAndEmptyDiscovery(_ c: RemoteRendererRematchCase) throws {
+        let session = c.live ? StreamSession(liveRuntimeWithoutHAL: true) : StreamSession()
+        let urlA = try #require(URL(string: "http://192.168.1.50:49152/desc.xml"))
+        let ctrlA = URL(string: "http://192.168.1.50:49152/AVT")
+        let withUDN = DLNARenderer(
+            name: "Living Room", location: urlA, controlURL: ctrlA, connectionManagerURL: nil, udn: "UUID:ABC-123"
+        )
+        let movedUDN = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://192.168.1.50:8080/desc.xml")),
+            controlURL: ctrlA,
+            connectionManagerURL: nil,
+            udn: "UUID:ABC-123"
+        )
+        let noUDN = DLNARenderer(name: "DAC & Amp", location: urlA, controlURL: ctrlA, connectionManagerURL: nil)
+        let noUDNOtherPort = try DLNARenderer(
+            name: "DAC & Amp",
+            location: #require(URL(string: "http://192.168.1.50:8080/desc.xml")),
+            controlURL: ctrlA,
+            connectionManagerURL: nil
+        )
+        let otherHost = try DLNARenderer(
+            name: "DAC & Amp",
+            location: #require(URL(string: "http://192.168.1.51:49152/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.51:49152/AVT"),
+            connectionManagerURL: nil
+        )
+        let selected = c.selectNoUDN ? noUDN : withUDN
+        session.lan.outputMode = .remoteRenderer
+        session.lan.mergeRenderers([selected], localDevice: nil)
+        session.lan.selectedRenderer = selected
+        _ = session.lan.ensureRemoteRendererProfile(selected)
+        session.lan.updateSelectedRemoteRendererProfile {
+            $0.maxRate = 192_000
+            $0.maxDepth = 24
+        }
+        session.output.remoteHTTPSawGet = true
+        session.isStreaming = c.streaming
+        let discovered: [DLNARenderer] = switch c.discovered {
+        case "otherPort": [noUDNOtherPort]
+        case "bothPorts": [noUDN, noUDNOtherPort]
+        case "udnMoved": [movedUDN]
+        case "otherHost": [otherHost]
+        default: []
+        }
+        session.lan.mergeRenderers(discovered, localDevice: nil)
+        if c.discovered == "empty" {
+            #expect((session.lan.selectedRenderer != nil) == (c.live && c.streaming))
+        } else if c.wantOtherPort {
+            #expect(session.lan.selectedRenderer?.location.port == 8_080)
+        } else {
+            #expect(session.lan.selectedRenderer == nil)
+        }
+        #expect(session.output.remoteHTTPSawGet == c.keepSawGet)
+        if c.keepCeiling {
+            #expect(session.lan.ceilingForSelectedRemoteRenderer()?.maxRate == 192_000)
+            #expect(session.lan.ceilingForSelectedRemoteRenderer()?.maxDepth == 24)
+        } else if session.lan.selectedRenderer == nil {
+            #expect(session.lan.ceilingForSelectedRemoteRenderer() == nil)
+        }
+    }
+
+    struct RemoteRendererStoredPickCase: Sendable {
+        let stored: String?
+        let discoveredNoUDNOtherPort: Bool
+        let wantName: String?
+    }
+
+    @Test(arguments: [
+        RemoteRendererStoredPickCase(
+            stored: "host:192.168.1.50:49152|name:dac & amp",
+            discoveredNoUDNOtherPort: true,
+            wantName: "DAC & Amp"
+        ),
+        RemoteRendererStoredPickCase(stored: "udn:abc-123", discoveredNoUDNOtherPort: false, wantName: "Living Room"),
+        RemoteRendererStoredPickCase(stored: "udn:missing", discoveredNoUDNOtherPort: true, wantName: nil),
+        RemoteRendererStoredPickCase(stored: nil, discoveredNoUDNOtherPort: true, wantName: nil),
+        RemoteRendererStoredPickCase(
+            stored: "host:192.168.1.51:49152|name:dac & amp",
+            discoveredNoUDNOtherPort: true,
+            wantName: nil
+        ),
+    ])
+    @MainActor
+    func setOutputModeRestoresEveryStoredRemoteKeyShape(_ c: RemoteRendererStoredPickCase) throws {
+        let session = StreamSession()
+        let urlA = try #require(URL(string: "http://192.168.1.50:49152/desc.xml"))
+        let withUDN = DLNARenderer(
+            name: "Living Room",
+            location: urlA,
+            controlURL: URL(string: "http://192.168.1.50:49152/AVT"),
+            connectionManagerURL: nil,
+            udn: "UUID:ABC-123"
+        )
+        let noUDNOtherPort = try DLNARenderer(
+            name: "DAC & Amp",
+            location: #require(URL(string: "http://192.168.1.50:8080/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.50:8080/AVT"),
+            connectionManagerURL: nil
+        )
+        session.lan.mergeRenderers(c.discoveredNoUDNOtherPort ? [noUDNOtherPort, withUDN] : [withUDN], localDevice: nil)
+        let previous = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        if let stored = c.stored {
+            AppSettingsStore.defaults.set(stored, forKey: StreamSession.lastRemoteRendererProfileKey)
+        } else {
+            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+        }
+        session.lan.outputMode = .localDAC
+        session.output.setOutputMode(.remoteRenderer)
+        #expect(session.lan.selectedRenderer?.name == c.wantName)
+        if let previous {
+            AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
+        } else {
+            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+        }
     }
 
     @Test func tinyHTTPServerPortReflectsNativeEnsure() {

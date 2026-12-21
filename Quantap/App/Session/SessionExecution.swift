@@ -18,8 +18,10 @@ extension StreamSession {
             huntPhase: gridHuntState.trackRatePhaseCode,
             streaming: enginePlaying ? 1 : 0
         )
+        let deadline = output.copySourceToSinkDeadline()
+        defer { VUMeterStore.releaseDeadline(deadline) }
         let bindings = QuantapHardLeaveCommitBindings(
-            deadline: output.sourceToSinkDeadline(),
+            deadline: deadline,
             fanout: fanout.rawFanoutHandle(),
             packRing: buffer.cRing,
             httpRing: httpRing.cRing,
@@ -526,7 +528,8 @@ extension StreamSession {
     func snapshotSourceToSinkIOPhase() -> DACIOSnapshot {
         var phase: Int32 = 0
         var hz = 0.0
-        if let deadline = output.sourceToSinkDeadline() {
+        if let deadline = output.copySourceToSinkDeadline() {
+            defer { VUMeterStore.releaseDeadline(deadline) }
             quantap_dac_deadline_io_phase_read(deadline, &phase, &hz)
         }
         let mapped: DACIOPhase = switch phase {

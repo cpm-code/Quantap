@@ -62,6 +62,12 @@ void enablingSoloDelta(const QuantapDSPKnobLiveSnap* in, QuantapDSPKnobLiveSnap*
 
 int knobsMatchLivePreset(
     const QuantapDSPPersistedKnobs* live, const QuantapDSPPersistedKnobs* applied) {
+    if (applied->upsampleMultiplierModeValue == quantapDSPMultiplierModeTimes1) {
+        return live->isUpsamplingEnabledFlag == applied->isUpsamplingEnabledFlag &&
+                       live->upsampleMultiplierModeValue == quantapDSPMultiplierModeTimes1
+                   ? 1
+                   : 0;
+    }
     return live->isUpsamplingEnabledFlag == applied->isUpsamplingEnabledFlag &&
                    live->upsampleMultiplierModeValue == applied->upsampleMultiplierModeValue &&
                    live->upsampleFilterLengthValue == applied->upsampleFilterLengthValue &&
@@ -423,12 +429,6 @@ int quantap_dsp_off_restamp_rebuild_usb_sets(int mixLiveAtTarget, int afterOffPr
 int quantap_dsp_off_restamp_usb_sets_per_off_toggle(int mixLiveAfterPipeReadyOff) {
     return quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets() +
            quantap_dsp_off_restamp_rebuild_usb_sets(mixLiveAfterPipeReadyOff, 1);
-}
-
-int quantap_dsp_off_restamp_usb_sets_across_generations(
-    int generations, int mixLiveAfterEachPipeReadyOff) {
-    const int gens = generations > 0 ? generations : 0;
-    return gens * quantap_dsp_off_restamp_usb_sets_per_off_toggle(mixLiveAfterEachPipeReadyOff);
 }
 
 int quantap_remote_profile_dsp_intent_resolve(

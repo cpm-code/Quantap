@@ -56,10 +56,6 @@ final class SessionExecutionControlLoop: @unchecked Sendable {
         quantap_control_set_main_notify(control, notify, owner)
     }
 
-    func setLoopNotify(_ notify: QuantapControlNotify, owner: UnsafeMutableRawPointer) {
-        quantap_control_set_loop_notify(control, notify, owner)
-    }
-
     func postStep(_ run: SessionExecutionRun, token: UInt64) -> Bool {
         quantap_control_post_session_execution_step(control, run.handle, token) == 1
     }
@@ -82,18 +78,6 @@ final class SessionExecutionControlLoop: @unchecked Sendable {
     ) -> Bool {
         var payload = QuantapControlMixClockRequestPayload(rate: rate, huntEpoch: huntEpoch, authority: authority, path: path)
         return quantap_control_post_mix_clock_request(control, &payload, token) == 1
-    }
-
-    func postMixClockBindTap(tapPath: UInt64, token: UInt64) -> Bool {
-        quantap_control_post_mix_clock_bind_tap(control, tapPath, token) == 1
-    }
-
-    func postMixClockTapNativeHz(hz: Double, guardHz: Double, token: UInt64) -> Bool {
-        quantap_control_post_mix_clock_tap_native_hz(control, hz, guardHz, token) == 1
-    }
-
-    func postMixClockResetLedger(token: UInt64) -> Bool {
-        quantap_control_post_mix_clock_reset_ledger(control, token) == 1
     }
 
     func postPipeModeSourceWait(token: UInt64) -> Bool {
@@ -290,28 +274,5 @@ extension SessionExecutionControl {
             fallback: { Self.completion(status: Int32(quantapMixClockStatusAborted)) }
         )
         return (done.rate, done.didSet != 0, done.status)
-    }
-
-    func postMixClockBindTap(_ tapPath: UInt64) async {
-        _ = await perform(
-            post: { token in loop.postMixClockBindTap(tapPath: tapPath, token: token) },
-            fallback: { Self.completion(status: 0) }
-        )
-    }
-
-    func postMixClockTapNativeHz(hz: Double, guardHz: Double) async {
-        _ = await perform(
-            post: { token in
-                loop.postMixClockTapNativeHz(hz: hz, guardHz: guardHz, token: token)
-            },
-            fallback: { Self.completion(status: 0) }
-        )
-    }
-
-    func postMixClockResetLedger() async {
-        _ = await perform(
-            post: { token in loop.postMixClockResetLedger(token: token) },
-            fallback: { Self.completion(status: 0) }
-        )
     }
 }

@@ -68,7 +68,8 @@ private struct SignalPathChip: View {
         if hop.showsQuietMark { parts.append("not ideal") }
         switch hop.tone {
         case Int32(quantapSignalPathToneBlue): parts.append("DSP on")
-        case Int32(quantapSignalPathToneAmber): parts.append("software volume")
+        case Int32(quantapSignalPathToneAmber):
+            parts.append(hop.hopID == .volume ? "software volume" : "not ideal")
         case Int32(quantapSignalPathToneRed): parts.append("warning")
         case Int32(quantapSignalPathToneNeutral): parts.append("idle")
         default: break

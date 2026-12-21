@@ -17,6 +17,7 @@ final class SessionGridHuntController {
     @ObservationIgnored var signalPathHadProvenLock = false
 
     var useTrackSampleRateHistory = TrackRateRace.historyEnabledDefault
+    var useAlbumBadgeHuntHint = AlbumBadgeLookup.enabledDefault
     var orderPreset: GridHuntOrderPreset = .production
     var orderCustom: [GridHuntRate] = GridHuntOrder.productionRates
     var srcClearOutWindows: [String: Int] = [:]
@@ -35,16 +36,25 @@ final class SessionGridHuntController {
         if let stored = defaults.object(forKey: StreamSession.useTrackSampleRateHistoryKey) as? Bool {
             useTrackSampleRateHistory = stored
         }
+        if let stored = defaults.object(forKey: StreamSession.useAlbumBadgeHuntHintKey) as? Bool {
+            useAlbumBadgeHuntHint = stored
+        } else {
+            useAlbumBadgeHuntHint = AlbumBadgeLookup.enabledDefault
+        }
         let orderLoaded = GridHuntOrder.load(from: defaults)
         orderPreset = orderLoaded.preset
         orderCustom = orderLoaded.custom
         _ = GridHuntOrder.apply(preset: orderLoaded.preset, custom: orderLoaded.custom)
         IOProcAllowance.applyStored(defaults.dictionary(forKey: StreamSession.srcClearOutWindowsKey))
         srcClearOutWindows = IOProcAllowance.snapshot()
+        refreshAlbumBadgeHuntHint()
     }
 
     func resetListeningDefaults() {
         useTrackSampleRateHistory = TrackRateRace.historyEnabledDefault
+        useAlbumBadgeHuntHint = AlbumBadgeLookup.enabledDefault
+        AlbumBadgeHuntHint.clear()
+        teardownBag.cancelTask(forKey: "albumBadge")
         orderPreset = .production
         orderCustom = GridHuntOrder.productionRates
         _ = GridHuntOrder.apply(preset: .production, custom: orderCustom)
@@ -132,5 +142,108 @@ final class SessionGridHuntController {
             defaults.set(srcClearOutWindows, forKey: StreamSession.srcClearOutWindowsKey)
         }
         return true
+    }
+
+    struct BadgeQueryFields: Equatable, Sendable {
+        var artist: String
+        var title: String
+        var album: String
+        var durationMs: Int
+    }
+
+    static func resolveBadgeQueryFields(
+        trackKey: String?,
+        track: NowPlayingTrack?,
+        lastTrackKey: String?,
+        musicTrackTitle: String,
+        album: String?,
+        pendingAlbum: String?,
+        musicAlbumName: String,
+        durationMs: Int,
+        lastTrackDurationMs: Int
+    ) -> BadgeQueryFields {
+        func splitTrackKey(_ raw: String?) -> (artist: String, title: String)? {
+            guard let raw, !raw.isEmpty else { return nil }
+            let parts = raw.split(separator: "\u{1e}", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return nil }
+            let artist = String(parts[0])
+            let title = String(parts[1])
+            guard !artist.isEmpty, !title.isEmpty else { return nil }
+            return (artist, title)
+        }
+
+        let artist: String
+        let title: String
+        if let pair = splitTrackKey(trackKey) {
+            artist = pair.artist
+            title = pair.title
+        } else if let track, !track.artist.isEmpty, !track.name.isEmpty {
+            artist = track.artist
+            title = track.name
+        } else if let pair = splitTrackKey(lastTrackKey) {
+            artist = pair.artist
+            title = pair.title
+        } else if let parsed = MusicInsightQuery.parseCardLine(musicTrackTitle) {
+            artist = parsed.artist
+            title = parsed.title
+        } else {
+            artist = ""
+            title = ""
+        }
+
+        let resolvedAlbum = if let album, !album.isEmpty {
+            album
+        } else if let pendingAlbum, !pendingAlbum.isEmpty {
+            pendingAlbum
+        } else {
+            musicAlbumName
+        }
+
+        let resolvedDurationMs = durationMs > 0 ? durationMs : lastTrackDurationMs
+        return BadgeQueryFields(
+            artist: artist,
+            title: title,
+            album: resolvedAlbum,
+            durationMs: resolvedDurationMs
+        )
+    }
+
+    func refreshAlbumBadgeHuntHint(trackKey: String? = nil, album: String? = nil, durationMs: Int = 0) {
+        teardownBag.cancelTask(forKey: "albumBadge")
+        AlbumBadgeHuntHint.clear()
+        guard useAlbumBadgeHuntHint, let session else { return }
+        if session.music.track?.hasLocalFile == true { return }
+        let fields = Self.resolveBadgeQueryFields(
+            trackKey: trackKey,
+            track: session.music.track,
+            lastTrackKey: session.music.lastTrackKey,
+            musicTrackTitle: session.music.musicTrackTitle,
+            album: album,
+            pendingAlbum: session.music.pendingTrackChrome?.album,
+            musicAlbumName: session.music.musicAlbumName,
+            durationMs: durationMs,
+            lastTrackDurationMs: session.music.lastTrackDurationMs
+        )
+        let identity = trackIdentity
+        let task = Task { [weak self] in
+            let hint = await AlbumBadgeLookup.lookup(
+                artist: fields.artist,
+                title: fields.title,
+                album: fields.album,
+                durationMs: fields.durationMs
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.useAlbumBadgeHuntHint, self.trackIdentity == identity else { return }
+                AlbumBadgeHuntHint.apply(hint)
+                let label = switch hint {
+                case .lossless: "lossless"
+                case .hiResLossless: "hi-res"
+                case .none: "none"
+                }
+                self.session?.log(.info, "album-badge lookup hint=\(label) track=\(fields.artist) — \(fields.title)")
+            }
+        }
+        teardownBag.storeTask(task, forKey: "albumBadge")
     }
 }

@@ -320,9 +320,8 @@ void quantap_hybrid_set_crossover(QuantapHybrid* h, const double* taps, int tapC
 
 void quantapHybridLoadCrossoverRT(QuantapHybrid* h, const double* taps, int tapCount, double sampleRate) {
     if (h == nullptr) return;
+    if (!h->xoL.loadSameSize(taps, tapCount) || !h->xoR.loadSameSize(taps, tapCount)) return;
     h->sampleRate = sampleRate > 1 ? sampleRate : 1;
-    h->xoL.loadSameSize(taps, tapCount);
-    h->xoR.loadSameSize(taps, tapCount);
     h->detector.clear();
 }
 

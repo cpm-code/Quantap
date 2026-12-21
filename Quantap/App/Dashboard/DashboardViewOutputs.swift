@@ -43,6 +43,10 @@ struct OutputsPanel: View {
         }
     }
 
+    private var routingLocked: Bool {
+        BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
+    }
+
     private var remoteRenderersSection: some View {
         DashboardNestedSection.panel(.remoteRenderers, systemImage: DashboardSymbol.remoteRenderer, spacing: 6, defaultExpanded: false) {
             networkSearchGroup
@@ -124,6 +128,7 @@ struct OutputsPanel: View {
             .labelsHidden()
             .frame(maxWidth: 280, alignment: .leading)
             .controlSize(DashboardChrome.headerControlSize)
+            .disabled(routingLocked)
         }
         .infoHover(StreamSession.lanAdapterPickerHelp, title: "Network")
         .accessibilityElement(children: .combine)
@@ -156,9 +161,7 @@ struct OutputsPanel: View {
             if session.remoteRenderers.isEmpty {
                 HStack(alignment: .center, spacing: 8) {
                     DashboardIcon(name: DashboardSymbol.remoteRenderer, size: 16, color: Color.secondary.opacity(0.45))
-                    Text(session.isLANAdapterMissing
-                        ? "\(lan.selectedLANAdapterName) is unplugged. Plug the USB dongle (or pick All attached networks), then Find remote renderers."
-                        : "No remote renderer yet. Find remote renderers searches the selected network.")
+                    Text(RemoteRendererSearchCaption.emptyList)
                         .dashboardSecondaryCaption()
                 }
                 .padding(.vertical, 2)
@@ -181,7 +184,7 @@ struct OutputsPanel: View {
                                 color: selected ? Color.accentColor : Color.secondary
                             )
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(renderer.name)
+                                Text(OutputSinkChrome.remoteRendererRowName(renderer.name))
                                     .foregroundStyle(.primary)
                                 Text(RemoteRendererRowDetail.subtitle(host: host, detail: detail))
                                     .font(.caption)
@@ -203,8 +206,9 @@ struct OutputsPanel: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(routingLocked)
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    .accessibilityLabel(renderer.name)
+                    .accessibilityLabel(OutputSinkChrome.remoteRendererRowName(renderer.name))
                     .accessibilityValue(RemoteRendererRowDetail.subtitle(host: host, detail: detail))
                     if selected {
                         remoteRendererProfile
@@ -233,6 +237,7 @@ struct OutputsPanel: View {
         .padding(.leading, 28)
         .padding(.trailing, 8)
         .padding(.bottom, 4)
+        .disabled(routingLocked)
     }
 
     private var remoteRendererPCMPickers: some View {
@@ -298,7 +303,8 @@ struct OutputsPanel: View {
             set: { lan.setLANMonitorEnabled($0) }
         ))
         .toggleStyle(.checkbox)
-        .infoHover("Play the remote stream on the Local DAC too.", title: "Local monitor")
+        .disabled(routingLocked)
+        .infoHover(OutputSinkChrome.localMonitorToggleHelp(session.outputSinkFacts), title: "Local monitor")
     }
 
     private var httpBodyPicker: some View {
@@ -331,6 +337,7 @@ struct OutputsPanel: View {
             }
         }
         .pickerStyle(.segmented)
+        .disabled(routingLocked)
         .infoHover(HTTPStreamBody.pickerHelp, title: "HTTP body")
     }
 
@@ -340,7 +347,7 @@ struct OutputsPanel: View {
             set: { output.setHTTPWAVUnknownLength($0) }
         ))
         .toggleStyle(.checkbox)
-        .disabled(!HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))
+        .disabled(routingLocked || !HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))
         .infoHover(
             HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody)
                 ? "Unknown-length header. Use if the renderer stops mid-album at high rates."
@@ -352,21 +359,38 @@ struct OutputsPanel: View {
     private var localDACRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 12) {
-                Picker("Local DAC", selection: Binding.mainActor(
+                Picker(LocalMonitorChrome.pickerTitle(remoteMode: session.outputSinkFacts.remoteMode, usesLocalDAC: session.showsDAC), selection: Binding.mainActor(
                     get: { @MainActor in session.devices.selectedMonitorID },
                     set: { id in session.devices.setMonitorOutput(id) }
                 )) {
+                    if let placeholder = DevicePickerChrome.monitorPlaceholder(
+                        listedEmpty: session.devices.listedMonitorDevices.isEmpty,
+                        selectedID: session.devices.selectedMonitorID,
+                        remoteMonitor: session.outputSinkFacts.remoteMode && session.showsDAC
+                    ) {
+                        Text(placeholder).tag(AudioObjectID(0))
+                    }
                     ForEach(session.devices.listedMonitorDevices) { device in
-                        Text(session.volume.monitorPickerLabel(device)).tag(device.id)
+                        Text(DevicePickerChrome.listedMonitorLabel(
+                            pickerLabel: device.pickerLabel,
+                            deviceName: device.name,
+                            unmeasured: device.volumeProfile.isUnknown
+                        )).tag(device.id)
+                    }
+                    if DevicePickerChrome.keepsUnlistedSelection(
+                        selectedID: session.devices.selectedMonitorID,
+                        listedIDs: session.devices.listedMonitorDevices.map(\.id)
+                    ) {
+                        Text(OutputSinkChrome.displayName(session.devices.monitorOutputName)).tag(session.devices.selectedMonitorID)
                     }
                 }
                 .pickerStyle(.menu)
                 .fixedSize(horizontal: true, vertical: false)
-                .infoHover("Local speakers, DAC, or headphones.", title: "Local DAC")
-                if session.devices.listedMonitorDevices.isEmpty {
-                    Text("No speakers or DAC found")
-                        .dashboardSecondaryCaption(color: .orange)
-                }
+                .disabled(routingLocked)
+                .infoHover(
+                    LocalMonitorChrome.pickerHelp(remoteMode: session.outputSinkFacts.remoteMode, usesLocalDAC: session.showsDAC),
+                    title: LocalMonitorChrome.pickerTitle(remoteMode: session.outputSinkFacts.remoteMode, usesLocalDAC: session.showsDAC)
+                )
                 LocalDACVolumeView(session: session)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -387,19 +411,10 @@ struct OutputsPanel: View {
     }
 
     private var localDACCaption: String? {
-        if session.volume.selectedVolumeProfile.isUnknown {
-            return "\(session.devices.monitorOutputName) is unmeasured. Volume stays on software until you pick USB. Analog level can spike."
-        }
-        switch lan.outputMode {
-        case .localDAC:
-            return nil
-        case .localRenderer:
-            return "Local renderer takes exclusive control of \(session.devices.monitorOutputName) when started"
-        case .remoteRenderer:
-            return "\(session.devices.monitorOutputName) monitors the remote stream."
-        @unknown default:
-            return nil
-        }
+        OutputSinkChrome.localMonitorCaption(
+            facts: session.outputSinkFacts,
+            volumeUnknown: session.volume.selectedVolumeProfile.isUnknown
+        )
     }
 
     private var networkSearchSymbol: String {

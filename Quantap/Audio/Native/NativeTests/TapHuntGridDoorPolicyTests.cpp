@@ -124,38 +124,7 @@ void testPathBeltCaptureTCCTapHuntGridVotesMixWithoutPackingOldPipe() {
         quantapTapHuntPathSkip);
 }
 
-void testOffRateAction() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_off_rate_action(kPCMRate44100, kPCMRate48000, kPCMRate44100, 0),
-        quantapHuntOffRateMuteDrop);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_off_rate_action(kPCMRate44100, kPCMRate44100, kPCMRate44100, 0),
-        quantapHuntOffRatePackSteady);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_off_rate_action(kPCMRate44100, kPCMRate48000, kPCMRate48000, 0),
-        quantapHuntOffRateHuntVoteOnly);
-}
-
-void testShapeOffGridCountsAsModified() {
-    // Unit-dyadic on-grid must not count as shape-modified; modified24 off-grid (floatPCMUnitDyadic=0) must.
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_shape_off_grid_counts_as_modified(1, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_shape_off_grid_counts_as_modified(1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_shape_off_grid_counts_as_modified(0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_shape_off_grid_counts_as_modified(0, 0), 0);
-}
-
-void testStickyConfirm() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_should_pack(quantapTapHuntPathPackAndVote), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_should_pack(quantapTapHuntPathHuntVoteOnly), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_should_pack(quantapTapHuntPathSkip), 0);
-
+void testResetConfirm() {
     const int paths[] = {
         quantapTapHuntPathPackAndVote,
         quantapTapHuntPathHuntVoteOnly,
@@ -165,15 +134,8 @@ void testStickyConfirm() {
             const int want = (from != to && to == quantapTapHuntPathHuntVoteOnly) ? 1 : 0;
             QUANTAP_NATIVE_EXPECT_EQ(
                 quantap_tap_hunt_should_reset_confirm(from, to), want);
-            QUANTAP_NATIVE_EXPECT_EQ(
-                quantap_tap_hunt_should_clear_sticky_modified(from, to), want);
         }
     }
-    for (int path : paths) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_hunt_sticky_modified(path), path != quantapTapHuntPathSkip ? 1 : 0);
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_hunt_should_clear_sticky_modified_on_hunt_arm(), 1);
 }
 
 } // namespace
@@ -182,9 +144,7 @@ static int runTapHuntGridDoorPolicyTestsBase() {
     const int start = quantap::native_test::failureCount();
     testPackDisagreesMix();
     testPathBeltCaptureTCCTapHuntGridVotesMixWithoutPackingOldPipe();
-    testOffRateAction();
-    testShapeOffGridCountsAsModified();
-    testStickyConfirm();
+    testResetConfirm();
     return quantap::native_test::failureCount() - start;
 }
 

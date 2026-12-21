@@ -53,18 +53,21 @@ class DACControl {
                              kToSoftware,
                              kToHardware };
 
+    enum class HandoffPhase { kIdle,
+                              kStepping,
+                              kAwaitingChipAfterFade,
+                              kAwaitingUnityAck };
+
     struct HandoffState {
         HandoffKind kind = HandoffKind::kNone;
+        HandoffPhase phase = HandoffPhase::kIdle;
         QuantapDACVolumeRequest req{};
         int32_t step = 0;
         int32_t stepCount = 0;
         float targetLin = 1.f;
         float chipDbReadback = 0.f;
         int32_t chipDbValid = 0;
-        /// To software the chip rises; it moves only after the PCM fade down lands.
-        int32_t chipPending = 0;
         float chipPendingDb = 0.f;
-        int32_t unityPending = 0;
         uint64_t waitTicket = 0;
         uint64_t mDueNs = 0;
         uint64_t fadeDeadlineNs = 0;

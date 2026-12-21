@@ -239,13 +239,17 @@ extension SessionVolumeController {
         populateCommonVolumeFields(&req)
         guard let loop = session.output.sourceToSinkControlLoop() else { return }
         _ = SourceToSinkControlDoor.bind(loop)
-        _ = quantap_control_dac_volume_mode_switch(loop, &req, session.hostPipeCommitCtx())
+        if quantap_control_dac_volume_mode_switch(loop, &req, session.hostPipeCommitCtx()) == 0 {
+            session.log(.stream, "Volume mode switch was not posted")
+        }
     }
 
     func postSourceToSinkVolumeRequest(_ req: inout QuantapDACVolumeRequest) {
         let loop = session.output.sourceToSinkControlLoop()
         _ = SourceToSinkControlDoor.bind(loop)
-        _ = SourceToSinkControlDoor.setVolume(loop, &req)
+        if SourceToSinkControlDoor.setVolume(loop, &req) == 0 {
+            _ = SourceToSinkControlDoor.setVolume(loop, &req)
+        }
     }
 
     func sourceToSinkHoldSilentForSwitch() {

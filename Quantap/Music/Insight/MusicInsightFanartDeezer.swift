@@ -188,8 +188,53 @@ enum ITunesSearchParse {
             trackCount: MusicInsightJSON.whole(row["trackCount"]),
             artwork: MusicInsightJSON.text(row["artworkUrl100"]),
             collectionID: AppleMusicEditorialParse.collectionID(row["collectionId"]),
-            trackID: AppleMusicEditorialParse.trackID(row["trackId"])
+            trackID: AppleMusicEditorialParse.trackID(row["trackId"]),
+            durationMs: MusicInsightJSON.whole(row["trackTimeMillis"])
         )
+    }
+
+    typealias MatchScore = (
+        artistRank: Int,
+        rawAlbumExact: Int,
+        rawTitleExact: Int,
+        durationBucket: Int,
+        durationNegDiff: Int
+    )
+
+    static func matchScore(_ song: ITunesSong, query: MusicInsightQuery.Request) -> MatchScore {
+        let qArtist = MusicInsightQuery.normalized(query.artist)
+        let qRawAlbum = MusicInsightQuery.rawNormalized(query.album)
+        let qRawTitle = MusicInsightQuery.rawNormalized(query.title)
+        let artistRank = artistMatchRank(songArtist: song.artist, queryArtist: query.artist, qArtist: qArtist)
+        let rawAlbumExact = !qRawAlbum.isEmpty && MusicInsightQuery.rawNormalized(song.album) == qRawAlbum ? 1 : 0
+        let rawTitleExact = !qRawTitle.isEmpty && MusicInsightQuery.rawNormalized(song.title) == qRawTitle ? 1 : 0
+        let durationBucket: Int
+        let durationNegDiff: Int
+        if query.durationMs > 0, song.durationMs > 0 {
+            let diff = abs(song.durationMs - query.durationMs)
+            durationBucket = diff <= 2_500 ? 2 : (diff <= 6_000 ? 1 : 0)
+            durationNegDiff = -diff
+        } else {
+            durationBucket = 0
+            durationNegDiff = Int.min
+        }
+        return (artistRank, rawAlbumExact, rawTitleExact, durationBucket, durationNegDiff)
+    }
+
+    static func hasExactEditionMatch(_ song: ITunesSong, query: MusicInsightQuery.Request) -> Bool {
+        let qAlbum = MusicInsightQuery.normalized(query.album)
+        let qRawAlbum = MusicInsightQuery.rawNormalized(query.album)
+        let albumHasEdition = !qRawAlbum.isEmpty && qRawAlbum != qAlbum
+        if albumHasEdition, MusicInsightQuery.rawNormalized(song.album) != qRawAlbum {
+            return false
+        }
+        let qTitle = MusicInsightQuery.normalized(query.title)
+        let qRawTitle = MusicInsightQuery.rawNormalized(query.title)
+        let titleHasEdition = !qRawTitle.isEmpty && qRawTitle != qTitle
+        if titleHasEdition, MusicInsightQuery.rawNormalized(song.title) != qRawTitle {
+            return false
+        }
+        return true
     }
 
     static func match(_ songs: [ITunesSong], query: MusicInsightQuery.Request) -> ITunesSong? {
@@ -199,7 +244,7 @@ enum ITunesSearchParse {
         let qAlbum = MusicInsightQuery.normalized(query.album)
         guard !qArtist.isEmpty, !qTitle.isEmpty else { return nil }
         var bestSong: ITunesSong?
-        var bestRank = 0
+        var bestScore: MatchScore?
         for song in songs {
             guard MusicInsightQuery.normalized(song.title) == qTitle else { continue }
             let rank = artistMatchRank(songArtist: song.artist, queryArtist: query.artist, qArtist: qArtist)
@@ -207,13 +252,43 @@ enum ITunesSearchParse {
             if !qAlbum.isEmpty, !albumMatches(songAlbum: song.album, qAlbum: qAlbum, qArtist: qArtist) {
                 continue
             }
-            if rank > bestRank {
+            let score = matchScore(song, query: query)
+            if let current = bestScore {
+                if score > current {
+                    bestSong = song
+                    bestScore = score
+                }
+            } else {
                 bestSong = song
-                bestRank = rank
-                if rank == 2 { return song }
+                bestScore = score
             }
         }
         return bestSong
+    }
+
+    static func matchingCollectionID(_ songs: [ITunesSong], query: MusicInsightQuery.Request) -> Int? {
+        let qArtist = MusicInsightQuery.normalized(query.artist)
+        let qAlbum = MusicInsightQuery.normalized(query.album)
+        guard !qArtist.isEmpty, !qAlbum.isEmpty else { return nil }
+        let qRawAlbum = MusicInsightQuery.rawNormalized(query.album)
+        var bestID: Int?
+        var bestRank: (artist: Int, rawAlbumExact: Int)?
+        for song in songs where AppleMusicEditorialParse.acceptsCollectionID(song.collectionID) {
+            let artistRank = artistMatchRank(songArtist: song.artist, queryArtist: query.artist, qArtist: qArtist)
+            guard artistRank > 0, albumMatches(songAlbum: song.album, qAlbum: qAlbum, qArtist: qArtist) else { continue }
+            let rawExact = !qRawAlbum.isEmpty && MusicInsightQuery.rawNormalized(song.album) == qRawAlbum ? 1 : 0
+            let rank = (artistRank, rawExact)
+            if let current = bestRank {
+                if rank > current {
+                    bestID = song.collectionID
+                    bestRank = rank
+                }
+            } else {
+                bestID = song.collectionID
+                bestRank = rank
+            }
+        }
+        return bestID
     }
 
     private static func artistTokens(_ raw: String) -> [String] {

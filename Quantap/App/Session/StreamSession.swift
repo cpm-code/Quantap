@@ -264,22 +264,31 @@ final class StreamSession {
 }
 
 enum SourceToSinkDeadlineDoor {
-    static func deadline() -> OpaquePointer? {
-        quantap_source_to_sink_deadline_for(SessionExecutionControl.activeLoop.controlLoopRef)
+    static func copyDeadline() -> OpaquePointer? {
+        quantap_source_to_sink_copy_deadline_for(SessionExecutionControl.activeLoop.controlLoopRef)
+    }
+
+    static func hasDeadline() -> Bool {
+        guard let deadline = copyDeadline() else { return false }
+        VUMeterStore.releaseDeadline(deadline)
+        return true
     }
 
     static func setEgressAccepting(_ on: Bool) {
-        guard let deadline = deadline() else { return }
+        guard let deadline = copyDeadline() else { return }
+        defer { VUMeterStore.releaseDeadline(deadline) }
         quantap_dac_deadline_set_egress_accepting(deadline, on ? 1 : 0)
     }
 
     static func setEgressLead(frames: Int) {
-        guard let deadline = deadline() else { return }
+        guard let deadline = copyDeadline() else { return }
+        defer { VUMeterStore.releaseDeadline(deadline) }
         quantap_dac_deadline_set_egress_lead(deadline, Int32(frames), 0)
     }
 
     static func copyStatus(_ status: inout QuantapDACStatus) -> Bool {
-        guard let deadline = deadline() else { return false }
+        guard let deadline = copyDeadline() else { return false }
+        defer { VUMeterStore.releaseDeadline(deadline) }
         return quantap_dac_deadline_status(deadline, &status) != 0
     }
 

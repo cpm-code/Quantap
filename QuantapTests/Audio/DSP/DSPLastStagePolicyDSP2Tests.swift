@@ -10,21 +10,13 @@ extension DSPLastStagePolicyTests {
                 for hold in [false, true] {
                     for overflow in [false, true] {
                         for block in blocks {
-                            let may = quantap_dsp_load_may_pack_diagnostic_hold(
+                            let may = quantap_may_pack_diagnostic_hold(
                                 hold ? 1 : 0,
                                 leaving ? 1 : 0,
                                 compare ? 1 : 0,
                                 overflow ? 1 : 0,
                                 block
                             ) != 0
-                            let cpp = quantap_may_pack_diagnostic_hold(
-                                hold ? 1 : 0,
-                                leaving ? 1 : 0,
-                                compare ? 1 : 0,
-                                overflow ? 1 : 0,
-                                block
-                            ) != 0
-                            #expect(cpp == may, "C hold gate leaving=\(leaving) compare=\(compare) hold=\(hold) overflow=\(overflow) block=\(block)")
                             if leaving {
                                 #expect(may, "fading out of Hold packs first, compare=\(compare) hold=\(hold) overflow=\(overflow) block=\(block)")
                             } else if compare {
@@ -42,23 +34,23 @@ extension DSPLastStagePolicyTests {
                 }
             }
         }
-        #expect(quantap_dsp_load_may_pack_diagnostic_hold(
+        #expect(quantap_may_pack_diagnostic_hold(
             1,
             0,
             0,
             1,
             1
         ) != 0, "A/B Hold is audio, not a meter we may drop under overflow")
-        #expect(!(quantap_dsp_load_may_pack_diagnostic_hold(1, 0, 1, 0, 8) != 0), "second interpolator is B — compareActive wins")
-        #expect(quantap_dsp_load_may_pack_diagnostic_hold(
+        #expect(!(quantap_may_pack_diagnostic_hold(1, 0, 1, 0, 8) != 0), "second interpolator is B — compareActive wins")
+        #expect(quantap_may_pack_diagnostic_hold(
             0,
             1,
             1,
             1,
             1
         ) != 0, "Hold → compare fade needs the outgoing Hold copy even under overflow with B armed")
-        #expect(!(quantap_dsp_load_may_pack_diagnostic_hold(0, 0, 0, 0, 1) != 0))
-        #expect(quantap_dsp_load_may_pack_diagnostic_hold(0, 0, 0, 0, 8) != 0)
+        #expect(!(quantap_may_pack_diagnostic_hold(0, 0, 0, 0, 1) != 0))
+        #expect(quantap_may_pack_diagnostic_hold(0, 0, 0, 0, 8) != 0)
     }
 
     @Test func dSPEnableGateComposesCapsModeAndResolvedL() {

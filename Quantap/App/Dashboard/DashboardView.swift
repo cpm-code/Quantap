@@ -163,7 +163,10 @@ struct DashboardHeader: View {
                 captureRow
                 SignalPathStrip(snapshot: session.captureModel.signalPathChrome)
                     .frame(maxWidth: .infinity, alignment: .center)
-                if let note = DashboardStatusBadge.label(session.captureModel.status) {
+                if let note = DashboardStatusLine.badgeLabel(
+                    session.captureModel.status,
+                    facts: session.outputSinkFacts
+                ) {
                     statusBadge(note)
                 }
                 SetupHeaderButton(session: session, openWindow: openWindow)
@@ -177,6 +180,12 @@ struct DashboardHeader: View {
                 .controlSize(DashboardChrome.headerControlSize)
                 .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
                 .accessibilityLabel("Refresh audio devices")
+            }
+            if let line = DashboardStatusLine.dashboardRoutineLine(
+                session.captureModel.status,
+                facts: session.outputSinkFacts
+            ) {
+                dashboardRoutineStatus(line)
             }
         }
         .padding(.horizontal, 16)
@@ -200,22 +209,42 @@ struct DashboardHeader: View {
                     get: { session.devices.selectedLoopbackID },
                     set: { session.devices.setSelectedLoopback($0) }
                 )) {
-                    if session.devices.loopbackDevices.isEmpty {
-                        Text("No loopback — install a 2-channel loopback driver").tag(AudioObjectID(0))
-                    } else {
-                        ForEach(session.devices.loopbackDevices) { device in
-                            Text(device.name).tag(device.id)
-                        }
+                    if let placeholder = DevicePickerChrome.loopbackPlaceholder(
+                        listedEmpty: session.devices.loopbackDevices.isEmpty,
+                        selectedID: session.devices.selectedLoopbackID
+                    ) {
+                        Text(placeholder).tag(AudioObjectID(0))
+                    }
+                    ForEach(session.devices.loopbackDevices) { device in
+                        Text(OutputSinkChrome.displayName(device.name)).tag(device.id)
+                    }
+                    if DevicePickerChrome.keepsUnlistedSelection(
+                        selectedID: session.devices.selectedLoopbackID,
+                        listedIDs: session.devices.loopbackDevices.map(\.id)
+                    ) {
+                        Text(OutputSinkChrome.displayName(session.devices.loopbackDeviceName)).tag(session.devices.selectedLoopbackID)
                     }
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize(horizontal: true, vertical: false)
+                .disabled(!loopbackPickerEnabled)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .infoHover(sourceCaption, title: "Loopback")
+            .infoHover(
+                LoopbackPickerChrome.help(enabled: loopbackPickerEnabled, routeCaption: sourceCaption),
+                title: "Loopback"
+            )
             .accessibilityLabel("Loopback")
         }
+    }
+
+    private var loopbackPickerEnabled: Bool {
+        LoopbackPickerChrome.enabled(
+            usesLoopback: session.usesLoopback,
+            tapMinted: session.captureModel.tapTCCClientMinted,
+            ioStartArmed: session.captureModel.tapIOStartArmed
+        ) && !BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
     }
 
     private var sourceCaption: String {
@@ -223,9 +252,13 @@ struct DashboardHeader: View {
             return "Install a 2-channel loopback driver. Music must play into that device as System Default."
         }
         if !session.devices.systemOutputIsLoopback {
-            return "Set \(session.devices.loopbackDeviceName) as System Default in System Settings → Sound → Output so Music routes into Quantap."
+            return OutputSinkChrome.loopbackRouteCaption(loopbackName: session.devices.loopbackDeviceName)
         }
-        return "\(session.devices.loopbackDeviceName) is System Default. \(HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)). Local DAC \(session.devices.monitorOutputName)."
+        return OutputSinkChrome.headerRouteCaption(
+            loopbackName: session.devices.loopbackDeviceName,
+            alertCaption: HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName),
+            facts: session.outputSinkFacts
+        )
     }
 
     private func statusBadge(_ text: String) -> some View {
@@ -242,6 +275,17 @@ struct DashboardHeader: View {
         )
         .infoHover(text, title: "Status")
         .accessibilityLabel(text)
+    }
+
+    private func dashboardRoutineStatus(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .infoHover(text, title: "Status")
+            .accessibilityLabel("Status: \(text)")
     }
 }
 
@@ -319,14 +363,16 @@ private struct ListenHeaderButton: View {
         .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
         .accessibilityIdentifier("quantap.listenButton")
         .infoHover(
-            session.isStreaming
-                ? (LiveChainBoringChecklist.listenHover(session.liveChainBoringFacts, streaming: true)
-                    ?? "Stop Listen (⌘↩). Music monitoring stays up.")
-                : FirstRunChecklist.listenHover(session.firstRunFacts, streaming: false)
-                ?? (session.output.canStartTap
-                    ? "Start Listen to the armed output (⌘↩)."
-                    : "Waiting for a Local DAC or renderer."),
-            title: ListenButtonTitle.title(streaming: session.isStreaming)
-        )
+            title: ListenButtonTitle.title(streaming: session.isStreaming),
+            accessibilityHint: ListenButtonTitle.title(streaming: session.isStreaming)
+        ) {
+            ListenButtonChrome.hover(
+                streaming: session.isStreaming,
+                canStart: session.output.canStartTap,
+                liveChain: session.liveChainBoringFacts,
+                firstRun: session.firstRunFacts,
+                blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
+            )
+        }
     }
 }

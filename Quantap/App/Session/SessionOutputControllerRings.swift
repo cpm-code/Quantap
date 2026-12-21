@@ -73,13 +73,8 @@ extension SessionOutputController {
     }
 
     func startPlayBind(reason: String) {
-        guard session.isStreaming else { return }
-        if session.output.monitorLive { return }
+        guard session.output.playBindNeeded else { return }
         if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) { return }
-        if session.usesLocalDAC, session.output.sourceToSinkDeadline() != nil {
-            session.output.monitorLive = true
-            return
-        }
         if session.bindInProgress { return }
         if let until = session.bindCooldownUntil, Date() < until { return }
         session.bindGeneration &+= 1
@@ -90,8 +85,9 @@ extension SessionOutputController {
             guard let self else { return }
             if session.usesLocalDAC {
                 await bringLocalDACLive(reason: reason, generation: generation)
-            } else {
-                await bringRemoteRendererLive(generation: generation)
+            }
+            if session.usesRemoteHTTP || session.usesLocalRenderer {
+                await bringHTTPSinkLive(generation: generation)
             }
             if session.bindGeneration == generation {
                 session.output.setPlayBindInProgress(false)
@@ -99,30 +95,70 @@ extension SessionOutputController {
         }
     }
 
-    private func bringRemoteRendererLive(generation: UInt64? = nil) async {
-        guard session.isStreaming, !session.usesLocalDAC, !Task.isCancelled else { return }
+    private func bringHTTPSinkLive(generation: UInt64? = nil) async {
+        let remote = session.usesRemoteHTTP
+        let local = session.usesLocalRenderer
+        guard session.isStreaming, remote || local, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
+        if remote, session.output.httpSinkIdle {
+            session.log(.stream, session.output.httpSinkIdleReason)
+            return
+        }
+        if !OutputSinkChrome.httpSinkBindShouldPlay(listenSnapshot()) {
+            if session.lan.dlnaStatus == .playing {
+                noteHTTPSinkPlaying()
+                if sinksReadyForLiveStatus {
+                    session.captureModel.status = sourceToSinkLiveStatus
+                }
+            }
+            return
+        }
         await session.output.commandRendererPlay()
-        guard session.isStreaming, !session.usesLocalDAC, !Task.isCancelled else { return }
+        guard session.isStreaming, session.usesRemoteHTTP || session.usesLocalRenderer, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
         if session.lan.dlnaStatus == .playing {
-            session.output.monitorLive = true
-            session.output.rendererConnected = true
-            session.bindCooldownUntil = nil
-            session.captureModel.status = sourceToSinkLiveStatus
+            noteHTTPSinkPlaying()
+            if sinksReadyForLiveStatus {
+                session.captureModel.status = sourceToSinkLiveStatus
+            }
             return
         }
         session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+        if session.lan.dlnaStatus.kind == Int32(quantapDLNATransportFailed)
+            || session.lan.dlnaStatus == .noControlURL {
+            session.output.noteSinkFailure(session.lan.dlnaStatus.label, transport: session.lan.dlnaStatus)
+        }
+    }
+
+    private func noteHTTPSinkPlaying() {
+        if session.usesLocalRenderer {
+            session.output.monitorLive = session.output.sourceToSinkLive
+        } else if !session.usesLocalDAC {
+            session.output.monitorLive = session.telemetry.httpClientCount > 0
+        }
+        session.output.rendererConnected = true
+        session.bindCooldownUntil = nil
+    }
+
+    private var sinksReadyForLiveStatus: Bool {
+        let listen = listenSnapshot(dacLive: sourceToSinkLive)
+        return OutputSinkChrome.sinksReady(listen)
     }
 
     func bringLocalDACLive(reason: String, generation: UInt64? = nil) async {
         guard session.isStreaming, session.usesLocalDAC, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
-        if session.output.sourceToSinkDeadline() != nil {
-            session.output.monitorLive = true
-            session.bindCooldownUntil = nil
-            session.captureModel.status = sourceToSinkLiveStatus
-            session.log(.stream, "\(reason) — Source→Sink owns \(session.devices.monitorOutputName)")
+        if session.output.hasSourceToSinkDeadline() {
+            session.output.monitorLive = session.output.sourceToSinkLive
+            if session.output.monitorLive {
+                session.bindCooldownUntil = nil
+                if sinksReadyForLiveStatus {
+                    session.captureModel.status = sourceToSinkLiveStatus
+                }
+                session.log(.stream, "\(reason) — Source→Sink owns \(session.devices.monitorOutputName)")
+            } else {
+                session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+            }
             return
         }
         if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
@@ -143,16 +179,14 @@ extension SessionOutputController {
             return
         }
         session.bindCooldownUntil = nil
+        if sinksReadyForLiveStatus {
+            session.captureModel.status = sourceToSinkLiveStatus
+        }
         if session.usesLoopback {
-            session.captureModel.status = "Streaming — Music → \(session.devices.loopbackDeviceName) → Local DAC \(session.devices.monitorOutputName)"
             session.log(.stream, "\(reason) — loopback DMR exclusive on \(session.devices.monitorOutputName)")
         } else if session.isMusicSource {
-            session.captureModel.status = session.music.musicOutputMuted
-                ? "Streaming \(session.format.shortLabel) — Music muted, DMR exclusive \(session.devices.monitorOutputName)"
-                : "Streaming \(session.format.shortLabel) → \(session.devices.monitorOutputName)"
             session.log(.stream, "\(reason) — DMR exclusive \(session.devices.monitorOutputName), mute=\(session.music.musicOutputMuted ? "on" : "off")")
         } else {
-            session.captureModel.status = "Streaming — \(session.captureSourceName) → Local DAC \(session.devices.monitorOutputName)"
             session.log(.stream, "\(reason) — DMR started for \(session.captureSourceName)")
         }
     }
@@ -160,9 +194,7 @@ extension SessionOutputController {
     static let localDACFailedPrefix = "Local DAC failed on "
 
     var sourceToSinkLiveStatus: String {
-        let sinkName = session.usesLocalDAC
-            ? session.devices.monitorOutputName
-            : (session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName)
+        let sinkName = outputSinkName
         if session.usesLoopback {
             return "Streaming — Music → \(session.devices.loopbackDeviceName) → \(sinkName)"
         }
@@ -175,11 +207,11 @@ extension SessionOutputController {
     }
 
     var sourceToSinkWaitingStatus: String {
-        let sinkName = session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName
-        if session.isMusicSource {
-            return "Waiting for Music — \(sinkName) armed"
-        }
-        return "Waiting for \(session.captureSourceName) — \(sinkName) armed"
+        OutputSinkChrome.waitingLine(
+            sinkName: outputSinkName,
+            musicSource: session.isMusicSource,
+            captureSourceName: session.captureSourceName
+        )
     }
 
     func resetPackedRings(to format: StreamFormat) {
@@ -220,7 +252,6 @@ extension SessionOutputController {
     func startLocalDACPlaybackNow(play: Bool) {
         guard play else { return }
         session.output.rendererConnected = true
-        session.output.monitorLive = true
     }
 
     func resumeOrStartLocalDAC() async {
@@ -287,23 +318,25 @@ enum HTTPStreamBody: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 
     func contentType(format: StreamFormat) -> String {
-        QuantapCString.fill(128) { buf, n in
-            format.dlnaMimeType.withCString { _ = quantap_http_stream_body_content_type(policyCode, $0, buf, n) }
-        }
+        QuantapCString.fillIf(128) { buf, n in
+            format.dlnaMimeType.withCString { mime in
+                quantap_http_stream_body_content_type(policyCode, mime, buf, n) > 0
+            }
+        } ?? ""
     }
 
     func didlLite(streamURL: URL, format: StreamFormat, title: String? = nil, artist: String? = nil) -> String {
-        QuantapCString.fill(4_096) { buf, n in
+        QuantapCString.fillIf(4_096) { buf, n in
             streamURL.absoluteString.withCString { url in
                 format.dlnaMimeType.withCString { mime in
                     (title ?? "").withCString { titleC in
                         (artist ?? "").withCString { artistC in
-                            _ = quantap_http_stream_body_didl_lite(policyCode, url, mime, titleC, artistC, buf, n)
+                            quantap_http_stream_body_didl_lite(policyCode, url, mime, titleC, artistC, buf, n) > 0
                         }
                     }
                 }
             }
-        }
+        } ?? ""
     }
 }
 

@@ -26,6 +26,7 @@ final class SessionMusicController {
     }
 
     @ObservationIgnored var lastTrackKey: String?
+    @ObservationIgnored var lastTrackDurationMs: Int = 0
     @ObservationIgnored var lastMusicPlaybackLog = ""
 
     @ObservationIgnored var pendingTrackChrome: PendingTrackChrome?
@@ -172,9 +173,15 @@ final class SessionMusicController {
         }
         let fileHz = TrackRateRace.musicFileSeedHz(track: track)
         let hasFile = fileHz != nil
+        lastTrackDurationMs = info.durationMs ?? (newTrack ? 0 : lastTrackDurationMs)
         let identity = TrackRateIdentity.make(persistentID: info.persistentID, trackKey: trackKey)
         if newTrack || identity != session.gridHunt.trackIdentity {
-            session.gridHunt.applyHuntTrackIdentity(identity, album: info.album)
+            session.gridHunt.applyHuntTrackIdentity(
+                identity,
+                album: info.album,
+                trackKey: trackKey,
+                durationMs: lastTrackDurationMs
+            )
         }
         if let identity, TrackRateRace.shouldWriteStoreRate(
             identity: identity,

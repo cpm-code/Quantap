@@ -512,6 +512,8 @@ extension DashboardKeyPolicyTests {
             ("  Topping  ", "Don't warn again for Topping"),
             ("", "Don't warn again for this DAC"),
             (" \n", "Don't warn again for this DAC"),
+            ("—", "Don't warn again for this DAC"),
+            ("  —  ", "Don't warn again for this DAC"),
         ]
         for (name, want) in labelRows {
             #expect(UnknownDACUSBWarning.dontWarnAgainLabel(deviceName: name) == want, "\(name)")

@@ -326,6 +326,107 @@ void testLiveDitherPolicyUnshapedBelowFourX() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_last_stage_dither(8), quantapDitherModeHPTPDFShaped);
 }
 
+void testCompareBlockFollowsPublishedRate() {
+    for (double from : kPCMRates) {
+        for (double to : kPCMRates) {
+            if (from == to) {
+                continue;
+            }
+            dsp_native_test::TestDSPPipeline pipeA;
+            dsp_native_test::TestDSPPipeline pipeB;
+            QUANTAP_NATIVE_EXPECT(pipeA.arm(kABBlock, kABTaps, 1, from, false));
+            QUANTAP_NATIVE_EXPECT(pipeB.arm(kABBlock, kABTaps, 1, from, false));
+            if (pipeA.block == nullptr || pipeB.block == nullptr) {
+                return;
+            }
+            LockFreePCMRingBuffer ingress{(size_t)kABBlock * 8u * 8u};
+            LockFreePCMRingBuffer egress{(size_t)kABBlock * 8u * 8u};
+            QuantapDSPRun* run = quantap_dsp_run_create();
+            QUANTAP_NATIVE_EXPECT(run != nullptr);
+            if (run == nullptr) return;
+            quantap_dsp_run_set_bits(run, 32);
+            quantap_dsp_run_set_transport(run, 8, 8);
+            quantap_dsp_run_set_egress_lead(run, 0);
+            quantap_dsp_run_set_chrome_wanted(run, 1);
+            quantap_dsp_run_set_ingest(run, 1);
+            quantap_dsp_run_start(run, pipeA.block, &ingress, &egress);
+            quantap_dsp_run_set_compare_aligned(run, pipeB.block, 64, 64, kABBlock, 0);
+            quantap_dsp_run_publish_rate(run, to, nullptr, 0, nullptr);
+            int32_t words[kABBlock * 2] = {};
+            QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
+            quantap_dsp_run_kick_ingress(&ingress);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            int moved = 0;
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (pipeA.block->sampleRate == to && pipeB.block->sampleRate == to) {
+                    moved = 1;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(moved, 1);
+            QUANTAP_NATIVE_EXPECT_NEAR(pipeA.block->sampleRate, to);
+            QUANTAP_NATIVE_EXPECT_NEAR(pipeB.block->sampleRate, to);
+            quantap_dsp_run_destroy(run);
+        }
+    }
+}
+
+void testCompareChromeWaitsUntilPadAIsPrimed() {
+    for (double rate : kPCMRates) {
+        dsp_native_test::TestDSPPipeline pipeA;
+        dsp_native_test::TestDSPPipeline pipeB;
+        QUANTAP_NATIVE_EXPECT(pipeA.arm(kABBlock, kABTaps, 1, rate, false));
+        QUANTAP_NATIVE_EXPECT(pipeB.arm(kABBlock, kABTaps, 1, rate, false));
+        if (pipeA.block == nullptr || pipeB.block == nullptr) {
+            return;
+        }
+        LockFreePCMRingBuffer ingress{(size_t)kABBlock * 8u * 8u};
+        LockFreePCMRingBuffer egress{(size_t)kABBlock * 8u * 8u};
+        QuantapDSPRun* run = quantap_dsp_run_create();
+        QUANTAP_NATIVE_EXPECT(run != nullptr);
+        if (run == nullptr) return;
+        quantap_dsp_run_set_bits(run, 32);
+        quantap_dsp_run_set_transport(run, 8, 8);
+        quantap_dsp_run_set_egress_lead(run, 0);
+        quantap_dsp_run_set_chrome_wanted(run, 1);
+        quantap_dsp_run_set_chrome_mask(run, quantapDSPChromeMaskCompare);
+        quantap_dsp_run_set_ingest(run, 1);
+        quantap_dsp_run_start(run, pipeA.block, &ingress, &egress);
+        const int padA = kABBlock + 32;
+        quantap_dsp_run_set_compare_aligned(run, pipeB.block, padA, 0, kABBlock, 0);
+        quantap_dsp_run_set_compare_chrome(run, 1);
+        int32_t words[kABBlock * 2] = {};
+        QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
+        quantap_dsp_run_kick_ingress(&ingress);
+        const auto firstDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        int sawFirst = 0;
+        while (std::chrono::steady_clock::now() < firstDeadline) {
+            if (run->compareFrames >= static_cast<uint64_t>(kABBlock)) {
+                sawFirst = 1;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(sawFirst, 1);
+        QuantapDSPChrome chrome{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_peek_compare_chrome(run, &chrome), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
+        quantap_dsp_run_kick_ingress(&ingress);
+        const auto primedDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        int primed = 0;
+        while (std::chrono::steady_clock::now() < primedDeadline) {
+            if (quantap_dsp_run_peek_compare_chrome(run, &chrome) != 0) {
+                primed = 1;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(primed, 1);
+        quantap_dsp_run_destroy(run);
+    }
+}
+
 void testComparePositiveGainBAppliedOncePreLimiter() {
     ABRig rig(0.0, 0.0);
     if (rig.run == nullptr || rig.pipeB.block == nullptr) return;
@@ -351,4 +452,6 @@ QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
     testHoldArmedPrimesWithChromeMaskZeroAndRespectsLoudness();
     testLiveDitherPolicyUnshapedBelowFourX();
     testComparePositiveGainBAppliedOncePreLimiter();
+    testCompareBlockFollowsPublishedRate();
+    testCompareChromeWaitsUntilPadAIsPrimed();
 }

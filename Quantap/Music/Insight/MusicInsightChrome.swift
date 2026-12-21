@@ -259,6 +259,145 @@ enum MusicInsightFollow {
     }
 }
 
+struct AppleMusicAlbumPage: Equatable, Sendable {
+    let hint: AlbumBadgeHint
+    let editorial: AppleMusicEditorial
+
+    static let empty = AppleMusicAlbumPage(hint: .none, editorial: .empty)
+}
+
+actor MusicCatalogCoordinator {
+    static let shared = MusicCatalogCoordinator()
+
+    private struct CachedSong {
+        let song: ITunesSong?
+        let durationAware: Bool
+    }
+
+    private static let cacheCap = 64
+    private var songs: [String: CachedSong] = [:]
+    private var songOrder: [String] = []
+    private var inFlight: [String: Task<MusicInsightCoverSongLookup, Never>] = [:]
+    private var albumPages: [String: AppleMusicAlbumPage] = [:]
+    private var albumPageOrder: [String] = []
+    private var inFlightPages: [String: Task<(page: AppleMusicAlbumPage, completed: Bool), Never>] = [:]
+
+    func resolveSong(
+        query: MusicInsightQuery.Request,
+        country: String,
+        fetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> MusicInsightCoverSongLookup {
+        let key = "\(country)|\(MusicInsightQuery.editionCacheKey(query))"
+        let wantsDuration = query.durationMs > 0
+        if let cached = songs[key], !wantsDuration || cached.durationAware {
+            return cached.song.map(MusicInsightCoverSongLookup.found) ?? .missing
+        }
+        let flightKey = wantsDuration ? "\(key)|d" : key
+        if let running = inFlight[flightKey] {
+            return await running.value
+        }
+        let task = Task { () -> MusicInsightCoverSongLookup in
+            guard let url = MusicInsightEndpoint.itunesSearch(query, country: country) else { return .missing }
+            let http = await fetch(URLRequest(url: url))
+            guard let body = http.ok else {
+                return (http.status == 404 || http.status == 410) ? .missing : .failed
+            }
+            return await MusicInsightClient.resolveItunesSong(
+                query: query,
+                country: country,
+                primaryData: body,
+                fetch: fetch
+            )
+        }
+        inFlight[flightKey] = task
+        let result = await task.value
+        inFlight[flightKey] = nil
+        switch result {
+        case .found(let song):
+            if wantsDuration || songs[key]?.durationAware != true {
+                MusicInsightLRU.insert(
+                    CachedSong(song: song, durationAware: wantsDuration),
+                    key: key,
+                    cap: Self.cacheCap,
+                    order: &songOrder,
+                    storage: &songs
+                )
+            }
+        case .missing:
+            if wantsDuration || songs[key]?.durationAware != true {
+                MusicInsightLRU.insert(
+                    CachedSong(song: nil, durationAware: wantsDuration),
+                    key: key,
+                    cap: Self.cacheCap,
+                    order: &songOrder,
+                    storage: &songs
+                )
+            }
+        case .failed:
+            break
+        }
+        return result
+    }
+
+    func resolveAlbumPage(
+        collectionID: Int,
+        country: String,
+        userAgent: String,
+        fetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> (page: AppleMusicAlbumPage, completed: Bool) {
+        guard AppleMusicEditorialParse.acceptsCollectionID(collectionID) else {
+            return (.empty, true)
+        }
+        let key = "\(country)|\(collectionID)"
+        if let cached = albumPages[key] {
+            return (cached, true)
+        }
+        if let running = inFlightPages[key] {
+            return await running.value
+        }
+        let task = Task { () -> (page: AppleMusicAlbumPage, completed: Bool) in
+            guard let req = MusicInsightEndpoint.appleMusicAlbumRequest(
+                collectionID: collectionID,
+                country: country,
+                userAgent: userAgent
+            ) else {
+                return (.empty, true)
+            }
+            let http = await fetch(req)
+            guard let body = http.ok else {
+                return (.empty, http.status == 404 || http.status == 410)
+            }
+            let page = AppleMusicAlbumPage(
+                hint: AlbumBadgeParse.hint(fromPage: body),
+                editorial: AppleMusicEditorialParse.fromPage(body)
+            )
+            return (page, true)
+        }
+        inFlightPages[key] = task
+        let result = await task.value
+        inFlightPages[key] = nil
+        if result.completed {
+            MusicInsightLRU.insert(
+                result.page,
+                key: key,
+                cap: Self.cacheCap,
+                order: &albumPageOrder,
+                storage: &albumPages
+            )
+        }
+        return result
+    }
+
+    func reset() {
+        songs.removeAll()
+        songOrder.removeAll()
+        inFlight.removeAll()
+        albumPages.removeAll()
+        albumPageOrder.removeAll()
+        inFlightPages.removeAll()
+    }
+}
+
 extension MusicInsightFollow {
     /// Drops stale lookups; merges same-release galleries so album art stays across track skips.
     static func apply(

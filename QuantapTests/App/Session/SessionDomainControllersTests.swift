@@ -332,6 +332,7 @@ extension SessionDomainControllersTests {
         defaults.set(false, forKey: StreamSession.useTrackSampleRateHistoryKey)
         restored.restoreStartupSettings(defaults: defaults)
         #expect(!(restored.useTrackSampleRateHistory))
+        #expect(restored.useAlbumBadgeHuntHint)
         #expect(restored.orderPreset == .custom)
         #expect(restored.orderCustom == custom)
 
@@ -363,6 +364,23 @@ extension SessionDomainControllersTests {
         #expect(restored.pendingSpawn == nil)
         restored.resetListeningDefaults()
         #expect(restored.orderPreset == .production)
+
+        let defaultsSession = StreamSession(preview: .idle)
+        defaultsSession.lan.selectedLANAdapterName = "en0"
+        defaultsSession.lan.httpStreamBody = .lpcm
+        defaultsSession.http.streamBody = .lpcm
+        defaultsSession.reloadListeningDefaultsFromStore()
+        #expect(defaultsSession.lan.selectedLANAdapterName.isEmpty)
+        #expect(defaultsSession.http.streamBody == .default)
+        #expect(defaultsSession.lan.httpStreamBody == .default)
+
+        let alreadyAll = StreamSession(preview: .idle)
+        alreadyAll.lan.selectedLANAdapterName = ""
+        alreadyAll.lan.cachedLANIPv4 = "203.0.113.1"
+        alreadyAll.lan.lanAdapters = []
+        alreadyAll.reloadListeningDefaultsFromStore()
+        #expect(alreadyAll.lan.cachedLANIPv4 == LANAddress.ipv4())
+        #expect(alreadyAll.lan.lanAdapters == LANAddress.multicastIPv4Interfaces())
 
         // Ephemeral preview sessions must not clobber outer PipeSource / MixClockFollow C++ bindings on deinit.
         let outer = StreamSession(preview: .idle)
@@ -494,6 +512,163 @@ extension SessionDomainControllersTests {
         #expect(session.captureModel.status == session.output.sourceToSinkLiveStatus)
     }
 
+    @Test func remoteLiveStatusWaitsForHTTPGETThenLeavesWhenGETDrops() throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.devices.monitorOutputName = "Mojo 2"
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = false
+        session.lan.dlnaStatus = .playing
+        session.captureModel.status = "Opening Living Room…"
+
+        var playingChrome = QuantapSourceToSinkDACChrome()
+        playingChrome.playing = 1
+        session.telemetry.httpClientCount = 0
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: playingChrome, syncMenuBar: false)
+        #expect(session.captureModel.status == "Waiting for Music — Living Room armed")
+        #expect(!session.output.remoteSinkReady)
+        session.output.monitorLive = true
+        session.output.noteRemoteHTTPClients(0)
+        #expect(!session.output.monitorLive)
+
+        session.telemetry.httpClientCount = 1
+        session.output.noteRemoteHTTPClients(1)
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: playingChrome, syncMenuBar: false)
+        #expect(session.output.remoteSinkReady)
+        #expect(session.output.monitorLive)
+        #expect(session.captureModel.status == session.output.sourceToSinkLiveStatus)
+
+        session.captureModel.status = session.output.sourceToSinkLiveStatus
+        session.telemetry.httpClientCount = 0
+        session.output.noteRemoteHTTPClients(0)
+        #expect(!session.output.monitorLive)
+        #expect(session.output.playBindNeeded)
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: playingChrome, syncMenuBar: false)
+        #expect(session.captureModel.status == session.output.sourceToSinkWaitingStatus)
+    }
+
+    @Test func combinedDACArmDoesNotClaimRemotePlaying() async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer { session.http.stop() }
+        try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
+        session.devices.selectedMonitorID = 42
+        session.devices.monitorOutputName = "Mojo 2"
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://127.0.0.1:1/desc.xml")),
+            controlURL: URL(string: "http://127.0.0.1:1/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = true
+        session.lan.dlnaStatus = .selected
+        session.gridHuntState = .playing
+
+        try await session.output.armRendererURINow(play: true)
+
+        #expect(session.usesRemoteHTTP)
+        #expect(session.usesLocalDAC)
+        #expect(session.lan.dlnaStatus != .playing)
+    }
+
+    @Test func stopStreamingClearsMonitorLiveSoTheNextStartCanBind() async {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.output.monitorLive = true
+        session.output.rendererConnected = true
+        session.output.remoteHTTPSawGet = true
+        session.isStreaming = true
+        session.phase = .playing
+
+        await session.output.stopStreaming()
+
+        #expect(!session.isStreaming)
+        #expect(!session.output.monitorLive)
+        #expect(!session.output.rendererConnected)
+        #expect(!session.output.remoteHTTPSawGet)
+        session.isStreaming = true
+        #expect(session.output.playBindNeeded)
+    }
+
+    @Test(arguments: [
+        (dacChange: false, monitor: false),
+        (dacChange: false, monitor: true),
+        (dacChange: true, monitor: false),
+        (dacChange: true, monitor: true),
+    ])
+    func remoteStopClearsPlayingAndKeepsTheFailedLine(_ c: (dacChange: Bool, monitor: Bool)) async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://127.0.0.1:1/desc.xml")),
+            controlURL: URL(string: "http://127.0.0.1:1/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = c.monitor
+        session.lan.dlnaStatus = .playing
+        session.isStreaming = true
+        session.phase = .playing
+
+        if c.dacChange {
+            await session.devices.stopStreamingForDACChange()
+        } else {
+            await session.output.stopStreaming()
+        }
+
+        #expect(!session.isStreaming)
+        #expect(session.lan.dlnaStatus != .playing)
+        #expect(session.captureModel.status.hasPrefix("Remote renderer failed"))
+    }
+
+    @Test func localDACPlayDoesNotClaimMonitorLiveWithoutHAL() async {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.lan.outputMode = .localDAC
+        session.output.monitorLive = false
+        session.output.rendererConnected = false
+
+        await session.output.commandRendererPlay()
+
+        #expect(!session.output.sourceToSinkLive)
+        #expect(!session.output.monitorLive)
+    }
+
+    @Test func remoteIdleSinkDoesNotClaimStreamingStatus() throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.lan.selectedRenderer = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = false
+        session.lan.dlnaStatus = .playing
+        session.telemetry.httpClientCount = 1
+        session.captureModel.status = "Opening Living Room…"
+        session.lan.remoteCaps = RendererCapabilities(rates: [44_100], bitDepths: [16], channels: 2)
+        session.music.lastMusicFormat = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
+
+        var playingChrome = QuantapSourceToSinkDACChrome()
+        playingChrome.playing = 1
+        session.analyser.applySourceToSinkOpeningChrome(dacChrome: playingChrome, syncMenuBar: false)
+        #expect(session.output.httpSinkIdle)
+        #expect(!session.output.remoteSinkReady)
+        #expect(session.captureModel.status != session.output.sourceToSinkLiveStatus)
+    }
+
     @Test func slidingTelemetryQuantizesCadenceDeduplicatesSeqAndResets() {
         let session = StreamSession(preview: .idle)
         var chrome = QuantapSourceToSinkSourceChrome()
@@ -539,7 +714,23 @@ extension SessionDomainControllersTests {
             kind: .remoteRenderer,
             udn: "uuid:living-room"
         )
+        #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Mojo 2 armed")
+
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = false
+        #expect(session.output.outputSinkName == "Living Room")
         #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Living Room armed")
+        #expect(session.output.openingSinkStatus == "Opening Living Room…")
+        if session.output.canStartTap {
+            #expect(session.output.monitoringStartStatus == "Monitoring Music — Start streams to Living Room")
+        } else {
+            #expect(session.output.monitoringStartStatus == "Waiting for an output sink")
+        }
+
+        session.lan.lanMonitorEnabled = true
+        #expect(session.output.outputSinkName == "Living Room and Mojo 2")
+        #expect(session.output.sourceToSinkWaitingStatus == "Waiting for Music — Living Room and Mojo 2 armed")
+        #expect(session.output.sourceToSinkLiveStatus.contains("Living Room and Mojo 2"))
     }
 
     @Test func armLocalTestRendererHoldsSetURIUnderHuntHold() async throws {
@@ -588,5 +779,6 @@ extension SessionDomainControllersTests {
         #expect(session.lan.dlnaStatus == .stopped)
         #expect(session.localRenderer.hopState == .stopped)
         #expect(!(session.output.monitorLive))
+        #expect(session.captureModel.status.hasPrefix("Renderer failed"))
     }
 }

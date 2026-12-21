@@ -150,85 +150,10 @@ extension HALDeviceVolumeTests {
     }
 
     @Test func dACAUHALPressureGatesSkipNoOpRestarts() {
-        #expect(!(DACAUHALPolicy.volumeLatchRestartsClient(
-            pipeChanged: false,
-            retryAfterDecline: false
-        )))
-        #expect(DACAUHALPolicy.volumeLatchRestartsClient(
-            pipeChanged: true,
-            retryAfterDecline: false
-        ))
-        #expect(DACAUHALPolicy.volumeLatchRestartsClient(
-            pipeChanged: false,
-            retryAfterDecline: true
-        ))
-        #expect(DACAUHALPolicy.volumeLatchRestartsClient(
-            pipeChanged: true,
-            retryAfterDecline: true
-        ))
         #expect(DACAUHALPolicy.defersClientRestartForPipeRebuild(true))
         #expect(!(DACAUHALPolicy.defersClientRestartForPipeRebuild(false)))
-        #expect(DACAUHALPolicy.skipsClockWriteWhenAlreadySet(true))
-        #expect(!(DACAUHALPolicy.skipsClockWriteWhenAlreadySet(false)))
-        #expect(DACAUHALPolicy.writesClockAfterUnitStopped(alreadyMatched: false))
-        #expect(!(DACAUHALPolicy.writesClockAfterUnitStopped(alreadyMatched: true)))
-        #expect(DACAUHALPolicy.stopsWithoutUninitializeOnPlayRateChange(isLive: true, hasUnit: true, clockWrite: true))
-        #expect(!(DACAUHALPolicy.stopsWithoutUninitializeOnPlayRateChange(isLive: false, hasUnit: true, clockWrite: true)))
-        #expect(DACAUHALPolicy.runsInitializeBeforeStartAfterStreamFormat(softReadyStop: true))
-        #expect(DACAUHALPolicy.runsInitializeBeforeStartAfterStreamFormat(softReadyStop: false))
-        #expect(DACAUHALPolicy.reopensEgressAfterAdoptStart(staySilent: false))
-        #expect(!(DACAUHALPolicy.reopensEgressAfterAdoptStart(staySilent: true)))
         #expect(DACAUHALPolicy.initializeSucceeded(noErr))
         #expect(DACAUHALPolicy.initializeSucceeded(kAudioUnitErr_Initialized))
         #expect(!(DACAUHALPolicy.initializeSucceeded(kAudioUnitErr_InvalidProperty)))
-        // Rate-found / post-lock USB restamp: staySilent keeps egressAccepting=0 through Start;
-        // Post-switch unmute owns the single Feature Unit + fade, so it does not click.
-        #expect(DACAUHALPolicy.acceptsPCMAfterPlay(staySilent: false))
-        #expect(!(DACAUHALPolicy.acceptsPCMAfterPlay(staySilent: true)))
-        #expect(DACAUHALPolicy.restoresWantedGainAfterStart(staySilent: false))
-        #expect(!(DACAUHALPolicy.restoresWantedGainAfterStart(staySilent: true)))
-        #expect(DACAUHALPolicy.claimDACWritesClock(hasUnit: false))
-        #expect(!(DACAUHALPolicy.claimDACWritesClock(hasUnit: true)))
-        #expect(DACAUHALPolicy.skipsAdoptStopWhenAlreadyRendering(
-            clockMatched: true, ringMatches: true, clientRateMatched: true
-        ))
-        #expect(!(DACAUHALPolicy.skipsAdoptStopWhenAlreadyRendering(
-            clockMatched: false, ringMatches: true, clientRateMatched: true
-        )))
-        #expect(!(DACAUHALPolicy.skipsAdoptStopWhenAlreadyRendering(
-            clockMatched: true, ringMatches: false, clientRateMatched: true
-        )))
-        // DSP-off @44.1: Mix USB + Mix ring with a stale Mix×L client must not skip.
-        #expect(!(DACAUHALPolicy.skipsAdoptStopWhenAlreadyRendering(
-            clockMatched: true, ringMatches: true, clientRateMatched: false
-        )))
-        #expect(DACAUHALPolicy.skipsPlayWhenAlreadyRendering(
-            clockMatched: true, ringMatches: true, clientRateMatched: true
-        ))
-        #expect(!(DACAUHALPolicy.skipsPlayWhenAlreadyRendering(
-            clockMatched: true, ringMatches: true, clientRateMatched: false
-        )))
-        #expect(DACAUHALPolicy.claimDACStopsUnit(rateChanged: true, writesClock: false))
-        #expect(DACAUHALPolicy.claimDACStopsUnit(rateChanged: false, writesClock: true))
-        #expect(!(DACAUHALPolicy.claimDACStopsUnit(rateChanged: false, writesClock: false)))
-        // Nil haveWidth must never force restamp (shell rebuild after 44.1↔96).
-        #expect(!(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: nil, wantWidth: 32, clockAlreadySet: false
-        )))
-        #expect(!(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: nil, wantWidth: 32, clockAlreadySet: true
-        )))
-        #expect(!(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: 32, wantWidth: 32, clockAlreadySet: true
-        )))
-        #expect(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: 32, wantWidth: 32, clockAlreadySet: false
-        ))
-        #expect(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: 24, wantWidth: 32, clockAlreadySet: true
-        ))
-        #expect(DACAUHALPolicy.physicalNeedsRestamp(
-            haveWidth: 24, wantWidth: 32, clockAlreadySet: false
-        ))
     }
 }

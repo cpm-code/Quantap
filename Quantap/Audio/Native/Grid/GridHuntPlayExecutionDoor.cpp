@@ -152,57 +152,28 @@ void quantap_grid_hunt_play_execution_consult(
     out->nextPhase = phase;
     out->hz = candidateHz;
     out->bits = bits;
-    QuantapGridHuntPlayExecutionPlan plan{};
-    quantap_grid_hunt_play_execution_plan(
-        phase, hold, historyEnabled, hasIdentity, identityTrusted, candidateHz, bits, dspOn,
-        jobEpoch, currentEpoch, cancelled, hasMusicFile, &plan);
-    out->aborted = plan.aborted;
-    out->scrubToZero = plan.scrubToZero;
-    out->musicLockAction = plan.musicLockAction;
-    out->hz = plan.hz;
-    out->bits = plan.bits;
-    if (plan.aborted != 0) return;
-    for (int32_t index = 0; index < plan.count; ++index) {
-        switch (plan.ops[index]) {
-        case quantapGridHuntPlayOpSetHandingOff:
-            out->nextPhase = quantapTrackRatePhaseHandingOff;
-            break;
-        case quantapGridHuntPlayOpSetPlaying:
-            out->nextPhase = quantapTrackRatePhasePlaying;
-            break;
-        case quantapGridHuntPlayOpSetMixHuntWaitHold:
-            out->setMixHuntWaitHold = 1;
-            break;
-        case quantapGridHuntPlayOpClearFinalEgress:
-            out->clearFinalEgress = 1;
-            break;
-        case quantapGridHuntPlayOpRunPostLockRestart:
-            out->runPostLockRestart = 1;
-            break;
-        case quantapGridHuntPlayOpKeepOpenPlay:
-            out->keepOpenPlay = 1;
-            break;
-        case quantapGridHuntPlayOpSetProvenRate:
-            out->setProvenRate = 1;
-            break;
-        case quantapGridHuntPlayOpRememberMusicFormat:
-            out->rememberMusicFormat = 1;
-            break;
-        case quantapGridHuntPlayOpApplyTrackRateLock:
-            out->applyTrackRateLock = 1;
-            break;
-        case quantapGridHuntPlayOpLogPlayChrome:
-            out->logPlayChrome = 1;
-            break;
-        case quantapGridHuntPlayOpClearHuntTask:
-            out->clearHuntTask = 1;
-            break;
-        case quantapGridHuntPlayOpNoteWalkRelock:
-            out->noteWalkRelock = 1;
-            break;
-        default:
-            break;
-        }
+    if (quantap_grid_hunt_generation_should_abort_apply(jobEpoch, currentEpoch, cancelled) != 0) {
+        out->aborted = 1;
+        return;
+    }
+    const int scrubToZero = quantap_music_post_lock_should_scrub_to_zero(phase, hold);
+    out->scrubToZero = scrubToZero;
+    out->musicLockAction = quantap_music_lock_action(
+        historyEnabled, hasIdentity, identityTrusted, candidateHz, hasMusicFile);
+    out->clearFinalEgress = dspOn == 0 ? 1 : 0;
+    out->noteWalkRelock = 1;
+    out->setProvenRate = 1;
+    out->rememberMusicFormat = 1;
+    out->applyTrackRateLock = 1;
+    out->logPlayChrome = 1;
+    out->clearHuntTask = 1;
+    if (scrubToZero != 0) {
+        out->nextPhase = quantapTrackRatePhaseHandingOff;
+        out->setMixHuntWaitHold = 1;
+        out->runPostLockRestart = 1;
+    } else {
+        out->nextPhase = quantapTrackRatePhasePlaying;
+        out->keepOpenPlay = 1;
     }
 }
 

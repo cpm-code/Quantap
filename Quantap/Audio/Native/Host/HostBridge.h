@@ -33,7 +33,6 @@
 #include "PipeMuteSwitchSession.h"
 #include "PipeCommitSession.h"
 #include "UniqueHostTableDoor.h"
-#include "TrackNoteDoor.h"
 #include "MusicPlayerInfoDoor.h"
 #include "FormatCoordinatorDoor.h"
 #include "HopCardOverflowDoor.h"

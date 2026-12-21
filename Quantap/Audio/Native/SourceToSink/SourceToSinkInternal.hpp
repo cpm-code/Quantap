@@ -22,6 +22,13 @@
 
 struct QuantapGridHuntDecision;
 struct QuantapGridHunt;
+struct QuantapTapPath;
+struct QuantapTapHandoff;
+struct QuantapSyntheticTapFeed;
+struct QuantapPCMRing;
+struct QuantapDACDeadline;
+struct QuantapDSPLiveGraph;
+struct QuantapDSPRun;
 namespace quantap {
 namespace sourcesink {
 
@@ -52,6 +59,18 @@ enum class Job : int32_t {
     kArmed,
     kStart,
     kStop,
+};
+
+enum class JobSub : int32_t {
+    kInit = 0,
+    kAdvance = 1,
+    kRunOp = 2,
+};
+
+enum class OpSub : int32_t {
+    kEntry = 0,
+    kWaiting = 1,
+    kReady = 2,
 };
 
 struct Facts {
@@ -112,22 +131,22 @@ struct HAL {
     void* description = nullptr;
     void* aggregateDict = nullptr;
     AudioDeviceIOProcID proc = nullptr;
-    void* path = nullptr;
-    void* handoff = nullptr;
-    void* syntheticFeed = nullptr;
+    QuantapTapPath* path = nullptr;
+    QuantapTapHandoff* handoff = nullptr;
+    QuantapSyntheticTapFeed* syntheticFeed = nullptr;
     double syntheticSampleRate = 0;
-    void* egressRing = nullptr;
-    void* ingressRing = nullptr;
-    void* deadline = nullptr;
-    void* unit = nullptr;
-    void* dspGraph = nullptr;
-    void* dspRun = nullptr;
+    QuantapPCMRing* egressRing = nullptr;
+    QuantapPCMRing* ingressRing = nullptr;
+    QuantapDACDeadline* deadline = nullptr;
+    AudioUnit unit = nullptr;
+    QuantapDSPLiveGraph* dspGraph = nullptr;
+    QuantapDSPRun* dspRun = nullptr;
     QuantapToneEQ* dspTone = nullptr;
     double dspParkHz = 0;
     int32_t dspMultiplier = 0;
     int32_t dspEmitBits = 0;
     int32_t dspRingBpf = 0;
-    void* dspCompareGraph = nullptr;
+    QuantapDSPLiveGraph* dspCompareGraph = nullptr;
     QuantapToneEQ* dspCompareTone = nullptr;
     QuantapSourceToSinkLiveRun dspCompareBuilt{};
     int32_t dspCompareToneDelayA = 0;
@@ -136,7 +155,7 @@ struct HAL {
     int32_t dspMixLTeardown = 0;
     uint64_t cadenceWord = 0;
     uint64_t cadenceWindowSeq = 0;
-    void* hunt = nullptr;
+    QuantapGridHunt* hunt = nullptr;
     double mixHz = 0;
     int32_t ioArmed = 0;
     int32_t unitRunning = 0;
@@ -191,9 +210,9 @@ struct Slot {
     int32_t sourceDepthHeld24 = 0;
     int32_t pendingKick = 0;
     int32_t pendingMonitor = 0;
-    int32_t sub = 0;
+    JobSub sub = JobSub::kInit;
     int32_t opIndex = 0;
-    int32_t opSub = 0;
+    OpSub opSub = OpSub::kEntry;
     int32_t parkSkip = 0;
     int32_t rateWaits = 0;
     int32_t retargetClockWait = 0;
@@ -231,11 +250,45 @@ struct Slot {
     void* dspSpectrumLoggedRunB = nullptr;
     void* dspSpectrumSyncRun = nullptr;
     int32_t listenEgressPolls = 0, listenHoldPolls = 0, listenEgressWaitArmed = 0, listenHoldFaded = 0, liveRateHandoff = 0, playFromZeroCause = 0, postLockClockArmed = 0, postLockSeekTries = 0, postLockSpliceStep = 0, openingFillArmed = 0, huntSeekLeftoverWipe = 0, powerHoldPolls = 0;
-    std::atomic<int32_t> systemAsleep{0};
-    /// Wake clears only after sleep Stop has been queued (or user Start).
-    std::atomic<int32_t> sleepStop{0};
-    std::atomic<int32_t> sleepStopPosted{0};
-    std::atomic<int32_t> sleepStopRan{0};
+    struct PowerFSM {
+        std::atomic<int32_t> systemAsleep{0};
+        /// Wake clears only after sleep Stop has been queued (or user Start).
+        std::atomic<int32_t> sleepStop{0};
+        std::atomic<int32_t> sleepStopPosted{0};
+        std::atomic<int32_t> sleepStopRan{0};
+
+        int asleep() const { return systemAsleep.load(std::memory_order_acquire); }
+        int stopped() const { return sleepStop.load(std::memory_order_acquire); }
+        int stopPosted() const { return sleepStopPosted.load(std::memory_order_acquire); }
+        int stopRan() const { return sleepStopRan.load(std::memory_order_acquire); }
+        int blocksEgress() const {
+            return quantap_sourcesink_sleep_blocks_egress(asleep(), stopped());
+        }
+        void enterSleep() {
+            systemAsleep.store(1, std::memory_order_release);
+            sleepStop.store(1, std::memory_order_release);
+            sleepStopRan.store(0, std::memory_order_release);
+            sleepStopPosted.store(0, std::memory_order_release);
+        }
+        void beginWake() {
+            systemAsleep.store(0, std::memory_order_release);
+        }
+        void markStopPosted() {
+            sleepStopPosted.store(1, std::memory_order_release);
+        }
+        void clearStopPosted() {
+            sleepStopPosted.store(0, std::memory_order_release);
+        }
+        void forceSleepStop() {
+            sleepStop.store(1, std::memory_order_release);
+        }
+        void clearSleepStop() {
+            sleepStop.store(0, std::memory_order_release);
+        }
+        void markStopRan() {
+            sleepStopRan.store(1, std::memory_order_release);
+        }
+    } power{};
     std::atomic<int32_t> resumeAfterDeviceChange{0};
     std::atomic<int32_t> restartAfterUnplug{0};
     std::atomic<int32_t> depthPromoteQueued{0};

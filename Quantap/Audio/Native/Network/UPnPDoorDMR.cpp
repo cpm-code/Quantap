@@ -6,6 +6,7 @@
 #include <cstring>
 #include <net/if.h>
 #include <string_view>
+#include <unistd.h>
 
 #include "FixedText.hpp"
 
@@ -29,6 +30,23 @@ bool containsCRLF(const char* s) {
 bool isLoopbackHost(const char* host) {
     const std::string_view h = host != nullptr ? std::string_view(host) : std::string_view{};
     return asciiIeq(h, "127.0.0.1") || asciiIeq(h, "localhost") || asciiIeq(h, "::1") || asciiIeq(h, "[::1]");
+}
+
+std::string_view stripLocalSuffix(std::string_view host) {
+    constexpr std::string_view kLocal = ".local";
+    if (host.size() > kLocal.size()) {
+        const std::string_view tail = host.substr(host.size() - kLocal.size());
+        if (asciiIeq(tail, kLocal)) return host.substr(0, host.size() - kLocal.size());
+    }
+    return host;
+}
+
+bool isThisMachineHost(const char* host) {
+    if (host == nullptr || host[0] == '\0') return false;
+    char local[256];
+    if (gethostname(local, sizeof(local)) != 0 || local[0] == '\0') return false;
+    local[sizeof(local) - 1] = '\0';
+    return asciiIeq(stripLocalSuffix(host), stripLocalSuffix(local));
 }
 
 bool encodedHasCRLF(const char* encodedLower) {
@@ -116,18 +134,8 @@ constexpr DLNALabelRow kDLNALabels[] = {
 
 extern "C" {
 
-int quantap_soap_action_is_av_noop(int code) {
-    switch (code) {
-    case quantapSOAPActionGetDeviceCapabilities:
-    case quantapSOAPActionGetTransportSettings:
-    case quantapSOAPActionGetMediaInfo:
-    case quantapSOAPActionSeek:
-    case quantapSOAPActionNext:
-    case quantapSOAPActionPrevious:
-        return 1;
-    default:
-        return 0;
-    }
+int quantap_soap_action_is_av_noop(int) {
+    return 0;
 }
 
 int quantap_soap_action_is_content_directory_query(int code) {
@@ -148,6 +156,19 @@ int quantap_dmr_instance_id_error(const char* xml, int xmlLen) {
     return v == 0 ? quantapDMRArgOk : quantapDMRArgInvalidInstanceID;
 }
 
+int quantap_dmr_connection_id_error(const char* xml, int xmlLen) {
+    char value[64] = {};
+    const int n = quantap_upnp_xml_element(
+        xml, xmlLen, "ConnectionID", value, static_cast<int>(sizeof(value)));
+    if (n <= 0 || n >= static_cast<int>(sizeof(value))) return quantapDMRArgInvalidArgs;
+    char* end = nullptr;
+    const long v = std::strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0')) {
+        return quantapDMRArgInvalidArgs;
+    }
+    return v == 0 ? quantapDMRArgOk : quantapDMRArgInvalidArgs;
+}
+
 int quantap_dmr_stream_uri_allows(
     const char* scheme,
     const char* host,
@@ -159,7 +180,7 @@ int quantap_dmr_stream_uri_allows(
     if (host == nullptr || host[0] == '\0') return 0;
     if (containsCRLF(host)) return 0;
     if (streamPort == 0 || portValid == 0 || port != streamPort) return 0;
-    if (isLoopbackHost(host)) return 1;
+    if (isLoopbackHost(host) || isThisMachineHost(host)) return 1;
     if (lanIPv4 == nullptr || lanIPv4[0] == '\0') return 0;
     return ((std::strcmp(host, lanIPv4) == 0) ? 1 : 0);
 }

@@ -508,8 +508,8 @@ void testUnpartitionedL1ProcessIsBitIdenticalAcrossInstances() {
     QuantapInterpolator* b = quantap_interpolator_create(kTaps, kBlock, 1);
     QUANTAP_NATIVE_EXPECT(a != nullptr);
     QUANTAP_NATIVE_EXPECT(b != nullptr);
-    quantap_interpolator_load_kernel(a, kernel.data(), kTaps);
-    quantap_interpolator_load_kernel(b, kernel.data(), kTaps);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(a, kernel.data(), kTaps), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(b, kernel.data(), kTaps), 1);
     std::vector<double> outA((size_t)kBlock, 0.0);
     std::vector<double> outB((size_t)kBlock, 0.0);
     quantap_interpolator_process(a, xin.data(), outA.data());
@@ -531,13 +531,13 @@ void testUnpartitionedL1ProcessDualMatchesProcess() {
     fillTone(xin);
     QuantapInterpolator* dsp = quantap_interpolator_create(kTaps, kBlock, 1);
     QUANTAP_NATIVE_EXPECT(dsp != nullptr);
-    quantap_interpolator_load_kernel(dsp, kernel.data(), kTaps);
-    quantap_interpolator_load_second_kernel(dsp, kernel.data(), kTaps);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(dsp, kernel.data(), kTaps), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_second_kernel(dsp, kernel.data(), kTaps), 1);
     std::vector<double> mono((size_t)kBlock, 0.0);
     quantap_interpolator_process(dsp, xin.data(), mono.data());
     quantap_interpolator_reset(dsp);
-    quantap_interpolator_load_kernel(dsp, kernel.data(), kTaps);
-    quantap_interpolator_load_second_kernel(dsp, kernel.data(), kTaps);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(dsp, kernel.data(), kTaps), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_second_kernel(dsp, kernel.data(), kTaps), 1);
     std::vector<double> outA((size_t)kBlock, 0.0);
     std::vector<double> outB((size_t)kBlock, 0.0);
     quantap_interpolator_process_dual(dsp, xin.data(), outA.data(), outB.data());

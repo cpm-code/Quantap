@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
 #include <vector>
 
 struct QuantapPCMHTTPServer {
@@ -26,7 +27,7 @@ struct QuantapPCMHTTPServer {
     uint16_t port = 0;
     char didlTitle[256] = {};
     char didlArtist[256] = {};
-    char sourceProtocol[512] = {};
+    char sourceProtocol[4096] = {};
     char serverUUID[80] = {};
     char friendly[80] = {};
     char manufacturer[80] = {};
@@ -76,6 +77,8 @@ void sendPayload(
 void sendXML(QuantapHTTPTcpConnection* conn, const char* body, int status, int head_only);
 void sendSOAP(QuantapHTTPTcpConnection* conn, const char* service, int action, const char* inner);
 void sendFaultFor(QuantapHTTPTcpConnection* conn, int action);
+void sendFaultKind(QuantapHTTPTcpConnection* conn, int kind);
+void sendMethodNotAllowed(QuantapHTTPTcpConnection* conn);
 std::string xmlSized(int (*write)(char*, int, void*), void* ctx);
 int writeFault(char* out, int cap, void* ctx);
 int writeDesc(char* out, int cap, void* ctx);
@@ -87,6 +90,7 @@ void sendSCPD(
     const char* const* state,
     int stateCount,
     int head_only);
-void handleConnectionManager(QuantapPCMHTTPServer* server, int action, QuantapHTTPTcpConnection* conn);
+void handleConnectionManager(
+    QuantapPCMHTTPServer* server, int action, const std::string& xml, QuantapHTTPTcpConnection* conn);
 
 } // namespace quantap_serve

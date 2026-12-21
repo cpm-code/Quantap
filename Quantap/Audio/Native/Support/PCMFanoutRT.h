@@ -60,6 +60,7 @@ void quantap_fanout_set_format(
 void quantap_fanout_set_lead_frames(QuantapFanout* fan, int frames);
 void quantap_fanout_start(QuantapFanout* fan);
 void quantap_fanout_stop(QuantapFanout* fan);
+int quantap_fanout_is_running(const QuantapFanout* _Nullable fan);
 /// Dekker barrier so ring wipes cannot race in-flight fanout copies into HTTP.
 void quantap_fanout_begin_wipe_barrier(QuantapFanout* fan);
 void quantap_fanout_end_wipe_barrier(QuantapFanout* fan);

@@ -71,6 +71,7 @@ void testDACRenderDoesNotAllocate() {
             std::this_thread::yield();
         }
     });
+    (void)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl);
     rtAllocArm();
     for (int i = 0; i < kCallbacks; ++i) {
         (void)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl);
@@ -248,12 +249,43 @@ void testDSPRunChromeAndRingDrainCountersDoNotAllocate() {
         QUANTAP_NATIVE_EXPECT_EQ(chrome.tapFrames, 1000u * static_cast<uint64_t>(i + 1) + 64u);
     }
     QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), 256) == 0);
+    dspRunPublishCompareChromeRT(run, &cmp);
+    const int shortCaps[] = {0, 1, 255};
+    for (int cap : shortCaps) {
+        QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), cap) == 0);
+    }
+    QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), 256) == 1);
+    QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), 256) == 0);
     for (int i = 0; i < QuantapDSPRun::kChromeSlots + 1; ++i) dspRunPublishCompareChromeRT(run, &cmp);
     int taken = 0;
     while (quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), 256) == 1) taken += 1;
     QUANTAP_NATIVE_EXPECT_EQ(taken, QuantapDSPRun::kChromeSlots);
     quantap_dsp_run_set_compare_chrome(run, 0);
     QUANTAP_NATIVE_EXPECT(run->compareChromeOn.load() == 0);
+    const int sizes[] = {128, 256, 512};
+    for (int frames : sizes) {
+        cmp.outFrames = frames;
+        cmp.outL.assign((size_t)frames, 0.25);
+        cmp.outR.assign((size_t)frames, -0.5);
+        quantap_dsp_run_set_compare_chrome(run, 1);
+        QUANTAP_NATIVE_EXPECT_EQ((int)run->compareSlots[0].outL.size(), frames);
+        dspRunPublishCompareChromeRT(run, &cmp);
+        l.assign((size_t)frames, 0.0);
+        r.assign((size_t)frames, 0.0);
+        QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), frames) == 1);
+        QUANTAP_NATIVE_EXPECT(chrome.outFrames == frames);
+        QUANTAP_NATIVE_EXPECT(l[0] == 0.25);
+        QUANTAP_NATIVE_EXPECT(r[(size_t)frames - 1] == -0.5);
+        dspRunPublishCompareChromeRT(run, &cmp);
+        const int shortCaps[] = {0, 1, frames - 1};
+        for (int cap : shortCaps) {
+            QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), cap) == 0);
+        }
+        QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, nullptr, r.data(), frames) == 0);
+        QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), nullptr, frames) == 0);
+        QUANTAP_NATIVE_EXPECT(quantap_dsp_run_take_compare_chrome(run, &chrome, l.data(), r.data(), frames) == 1);
+        quantap_dsp_run_set_compare_chrome(run, 0);
+    }
     run->block = nullptr;
     // Reset requests coalesce; ingest-off wipe counts only when dropping queued input.
     LockFreePCMRingBuffer ring(4096);

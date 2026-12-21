@@ -104,6 +104,8 @@ void quantap_pcmhttp_server_handle(
     int method_kind,
     const char* _Nonnull path,
     const char* _Nullable soap_action,
+    const uint8_t* _Nullable soap_body,
+    int32_t soap_body_len,
     const char* _Nullable lan_stream_url,
     const char* _Nullable description_base,
     struct QuantapHTTPTcpConnection* _Nullable conn);

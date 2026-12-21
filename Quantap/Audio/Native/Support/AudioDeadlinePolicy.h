@@ -89,7 +89,6 @@ int quantap_source_depth_for_play(int playing, int atStart, int held24, int conf
 
 const char* quantap_always24_help(void);
 const char* quantap_always24_help_for_dsp(int dspOn);
-const char* quantap_always32_help(void);
 const char* quantap_always32_help_for_dsp(int dspOn);
 
 int32_t quantap_always24_log_format(int32_t on, int32_t dspOn, char* buf, int32_t cap);

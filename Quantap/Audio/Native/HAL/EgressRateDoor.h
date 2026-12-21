@@ -216,17 +216,6 @@ void quantap_egress_session_play_or_coalesce(
     int* outForceReason);
 
 enum {
-    quantapEgressHostDone = 0,
-    quantapEgressHostLog = 961,
-    quantapEgressHostNoteFinal = 962,
-    quantapEgressHostHold = 964,
-    quantapEgressHostHint = 965,
-    quantapEgressHostHog = 966,
-    quantapEgressHostRefresh = 970,
-    quantapEgressHostGate = 971
-};
-
-enum {
     quantapEgressLogSnap = 1,
     quantapEgressLogCommit = 2,
     quantapEgressLogPipeReadyOffHold = 3,
@@ -303,8 +292,6 @@ typedef struct QuantapEgressSession {
 } QuantapEgressSession;
 
 void quantap_egress_flow(void* _Nullable ctx);
-void quantap_egress_drive(void* _Nullable ctx, QuantapEgressSession* _Nullable session);
-int quantap_egress_host_op(void* _Nullable ctx, QuantapEgressSession* _Nullable session, int32_t op);
 int32_t quantap_egress_format_session_log(
     const QuantapEgressSession* _Nullable session, char* _Nullable buf, int32_t cap);
 void quantap_egress_run(
@@ -321,8 +308,6 @@ void quantap_egress_run_presampled(
     int bits,
     int channels,
     uint64_t offEpoch);
-
-int quantap_egress_session_step(QuantapEgressSession* _Nullable session);
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

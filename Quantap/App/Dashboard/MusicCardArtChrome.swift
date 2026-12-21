@@ -143,9 +143,11 @@ final class MusicCardArtModel {
     var coverURL: URL?
     private(set) var followKey = ""
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored private lazy var coverFetchTask = LatestTask(bag: teardownBag, key: "cover")
     @ObservationIgnored private var albumKey = ""
     @ObservationIgnored private var inFlightKey = ""
     @ObservationIgnored private var missedKey = ""
+    @ObservationIgnored private var coverOwnerKey = ""
     private static let coverCacheCap = 64
     @ObservationIgnored private var coverCache: [String: URL] = [:]
     @ObservationIgnored private var coverCacheOrder: [String] = []
@@ -155,69 +157,112 @@ final class MusicCardArtModel {
         missedKey = ""
     }
 
-    func follow(artist: String, title: String, cardLine: String, album: String) {
-        guard let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album) else {
-            coverURL = nil; followKey = ""; albumKey = ""; resetTransientKeys()
-            teardownBag.cancelTask(forKey: "cover")
+    func follow(artist: String, title: String, cardLine: String, album: String, durationMs: Int = 0) {
+        guard let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album, durationMs: durationMs) else {
+            coverURL = nil; followKey = ""; albumKey = ""; coverOwnerKey = ""; resetTransientKeys()
+            abandonFetch()
             return
         }
         let cacheKey = MusicInsightQuery.cacheKey(query)
         let releaseKey = MusicInsightQuery.releaseCacheKey(query) ?? ""
         let coverCacheKey = releaseKey.isEmpty ? cacheKey : releaseKey
-        var albumChanged = false
+        var clearCoverOnMiss = true
         if cacheKey == followKey {
-            if coverURL != nil { return }
-            if case .ready(let insight) = MusicInsightMemory.load(for: query), let url = insight.coverURL {
-                coverURL = url; missedKey = ""
-                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
-                return
-            }
-            if let cached = coverCache[coverCacheKey] {
-                coverURL = cached; missedKey = ""
-                return
-            }
+            if coverURL != nil, coverOwnerKey == coverCacheKey { return }
+            if adoptCachedCover(query: query, coverCacheKey: coverCacheKey) { return }
             if inFlightKey == cacheKey || missedKey == cacheKey { return }
         } else {
             let nextAlbumKey = MusicInsightQuery.normalized(query.album)
-            albumChanged = nextAlbumKey != albumKey || followKey.isEmpty
+            let albumChanged = nextAlbumKey != albumKey || followKey.isEmpty
+            clearCoverOnMiss = albumChanged
             followKey = cacheKey; albumKey = nextAlbumKey; resetTransientKeys()
-            if case .ready(let insight) = MusicInsightMemory.load(for: query), let url = insight.coverURL {
-                coverURL = url
-                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
+            if adoptCachedCover(query: query, coverCacheKey: coverCacheKey) {
+                abandonFetch()
                 return
             }
-            if let cached = coverCache[coverCacheKey] {
-                coverURL = cached
+            if !albumChanged, !nextAlbumKey.isEmpty, coverURL != nil, coverOwnerKey == coverCacheKey {
+                abandonFetch()
                 return
-            }
-            if !albumChanged, !nextAlbumKey.isEmpty, coverURL != nil {
-                return
-            }
-            if albumChanged {
-                coverURL = nil
             }
         }
+        startCoverFetch(
+            query: query,
+            cacheKey: cacheKey,
+            coverCacheKey: coverCacheKey,
+            clearCoverOnMiss: clearCoverOnMiss
+        )
+    }
+
+    private func adoptCachedCover(query: MusicInsightQuery.Request, coverCacheKey: String) -> Bool {
+        if case .ready(let insight) = MusicInsightMemory.load(for: query), let url = insight.coverURL {
+            rememberCover(url, key: coverCacheKey)
+            return true
+        }
+        if let cached = coverCache[coverCacheKey] {
+            coverURL = cached
+            coverOwnerKey = coverCacheKey
+            missedKey = ""
+            return true
+        }
+        return false
+    }
+
+    private func rememberCover(_ url: URL, key: String) {
+        coverURL = url
+        coverOwnerKey = key
+        missedKey = ""
+        MusicInsightLRU.insert(url, key: key, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
+    }
+
+    private func abandonFetch() {
+        inFlightKey = ""
+        coverFetchTask.cancel()
+    }
+
+    private func startCoverFetch(
+        query: MusicInsightQuery.Request,
+        cacheKey: String,
+        coverCacheKey: String,
+        clearCoverOnMiss: Bool
+    ) {
         inFlightKey = cacheKey
         let country = Locale.current.region?.identifier ?? "US"
-        let clearCoverOnMiss = albumChanged
-        let spawned = Task { [weak self] in
-            let fetch = Self.coverHTTPFetch ?? { await MusicInsightURLFetch.data(for: $0) }
-            let url = await MusicInsightClient.cover(query, country: country, fetch: fetch)
-            guard let self else { return }
-            if Task.isCancelled || followKey != cacheKey {
-                if inFlightKey == cacheKey { inFlightKey = "" }
-                return
-            }
-            inFlightKey = ""
-            if let url {
-                coverURL = url; missedKey = ""
-                MusicInsightLRU.insert(url, key: coverCacheKey, cap: Self.coverCacheCap, order: &coverCacheOrder, storage: &coverCache)
+        coverFetchTask.run { [weak self] token in
+            let customFetch = Self.coverHTTPFetch
+            let fetch = customFetch ?? { await MusicInsightURLFetch.data(for: $0) }
+            let lookup: MusicInsightCoverLookup
+            if customFetch == nil {
+                let songLookup = await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch)
+                switch songLookup {
+                case .found(let song):
+                    lookup = MusicInsightArtwork.itunesDisplayURL(song.artwork).map(MusicInsightCoverLookup.found) ?? .missing
+                case .missing:
+                    lookup = .missing
+                case .failed:
+                    lookup = .failed
+                }
             } else {
+                var attempt = await MusicInsightClient.cover(query, country: country, fetch: fetch)
+                if case .failed = attempt, let self, coverFetchTask.isCurrent(token) {
+                    attempt = await MusicInsightClient.cover(query, country: country, fetch: fetch)
+                }
+                lookup = attempt
+            }
+            guard let self, coverFetchTask.isCurrent(token), followKey == cacheKey else { return }
+            inFlightKey = ""
+            switch lookup {
+            case .found(let url):
+                rememberCover(url, key: coverCacheKey)
+            case .missing:
                 missedKey = cacheKey
-                if clearCoverOnMiss { coverURL = nil }
+                if clearCoverOnMiss {
+                    coverURL = nil
+                    coverOwnerKey = ""
+                }
+            case .failed:
+                break
             }
         }
-        teardownBag.replaceTask(spawned, forKey: "cover")
     }
 }
 
@@ -283,7 +328,8 @@ struct MusicCardCover: View {
             artist: session.music.track?.artist ?? "",
             title: session.music.track?.name ?? "",
             cardLine: session.musicCardTrackName,
-            album: session.music.musicAlbumName
+            album: session.music.musicAlbumName,
+            durationMs: session.music.lastTrackDurationMs
         )
     }
 }

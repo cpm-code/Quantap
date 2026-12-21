@@ -323,7 +323,9 @@ void quantap_pipe_mode_plan_commit_posts(
     if (result->volumeNeedsUSBGate != 0 && quantap_grid_session_may_program_pipe_ready_usb_now() == 0) {
         return;
     }
-    quantap_source_to_sink_bind_dac_control(control);
-    quantap_control_dac_set_volume(control, &result->volume);
+    (void)quantap_source_to_sink_bind_dac_control(control);
+    if (quantap_control_dac_set_volume(control, &result->volume) == 0) {
+        return;
+    }
     result->volumePosted = 1;
 }

@@ -106,13 +106,6 @@ extension SessionDeviceController {
 
     func handleMonitorUnplugged(replacement: AudioObjectID) async {
         session.log(.stream, "Local DAC disconnected — refreshed device list")
-        if session.usesRemoteHTTP {
-            _ = quantap_sourcesink_unplug_recovery_device()
-            session.output.monitorLive = false
-            session.syncCaptureUI()
-            session.log(.stream, "Local DAC disconnected — remote renderer continues")
-            return
-        }
         let adopted = quantap_sourcesink_unplug_recovery_device()
         if adopted != 0 {
             session.setIfChanged(\.devices.selectedMonitorID, adopted)
@@ -139,6 +132,12 @@ extension SessionDeviceController {
         let replacementDevice = session.devices.monitorDevices.first(where: { $0.id == replacement })
         let unsafe = replacementDevice.map { HALAudioDevice.outputIsUnsafe($0) } ?? true
         if quantap_hal_monitor_may_adopt_replacement(replacement, unsafe ? 1 : 0) == 0 {
+            session.output.monitorLive = false
+            if session.usesRemoteHTTP {
+                session.syncCaptureUI()
+                session.log(.stream, "Local DAC disconnected — remote renderer continues")
+                return
+            }
             session.log(.error, "No Local DAC after unplug — waiting for a device")
             await stopStreamingForDACChange()
             return
@@ -198,9 +197,13 @@ extension SessionDeviceController {
         guard session.isStreaming else { return }
         session.isStreaming = false
         session.phase = .monitoring
-        session.captureModel.status = session.output.canStartTap
-            ? "Switching output — \(session.lan.selectedRenderer?.name ?? "output")"
-            : "Waiting for an output sink"
+        session.output.noteStreamingStopped()
+        await session.output.stopHTTPRendererTransportJoiningChrome()
+        if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
+            session.captureModel.status = session.output.canStartTap
+                ? "Switching output — \(session.output.outputSinkName)"
+                : OutputSinkChrome.startBlockedLine
+        }
     }
 
     func selectedMonitorOutputIsUnsafe() -> Bool {
@@ -233,7 +236,7 @@ extension SessionDeviceController {
             guard !localDACRetargetJobShouldAbort(job) else { return }
         }
         if session.output.serverReady {
-            try? await session.output.armRendererURI(play: resume || session.enginePlaying)
+            await session.output.armRendererURILoggingFailure(play: resume || session.enginePlaying)
             guard !localDACRetargetJobShouldAbort(job) else { return }
         }
         await session.output.reopenLocalDACIfNominalLagsPipe(pipe)

@@ -7,7 +7,6 @@
 #include "MixClockControl.h"
 #include "MixClockWriteExecutionDoor.h"
 #include "PipeModeDoor.h"
-#include "PlayPathDoor.h"
 #include "PlayPathFacts.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionExecutionRunHandle.h"

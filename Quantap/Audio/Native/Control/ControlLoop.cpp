@@ -160,6 +160,11 @@ uint32_t ControlLoop::drain(uint32_t maxSteps) {
     return applied;
 }
 
+void ControlLoop::setSessionStreaming(int on) {
+    mState.sessionStreaming = on != 0 ? 1 : 0;
+    mPublished.publish(mState);
+}
+
 void ControlLoop::setCompletionWake(CompletionWake wake, void* ctx) {
     quantap::support::UnfairLockGuard lock(mCompletionWakeLock);
     mCompletionWake = wake;

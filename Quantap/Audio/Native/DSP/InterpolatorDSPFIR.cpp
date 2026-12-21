@@ -179,12 +179,12 @@ void* quantap_interpolator_raw(QuantapInterpolator* dsp) {
     return reinterpret_cast<InterpolatorDSP*>(dsp);
 }
 
-void quantap_interpolator_load_kernel(
+int quantap_interpolator_load_kernel(
     QuantapInterpolator* dsp,
     const double* taps,
     intptr_t count) {
-    if (!dsp || !taps || count <= 0) return;
-    asInterp(dsp)->loadKernel(taps, static_cast<int>(count));
+    if (!dsp || !taps || count <= 0) return 0;
+    return asInterp(dsp)->loadKernel(taps, static_cast<int>(count)) ? 1 : 0;
 }
 
 int quantap_interpolator_adopt_primary(QuantapInterpolator* dst, QuantapInterpolator* src) {
@@ -192,12 +192,12 @@ int quantap_interpolator_adopt_primary(QuantapInterpolator* dst, QuantapInterpol
     return asInterp(dst)->adoptPrimaryKernel(*asInterp(src)) ? 1 : 0;
 }
 
-void quantap_interpolator_load_second_kernel(
+int quantap_interpolator_load_second_kernel(
     QuantapInterpolator* dsp,
     const double* taps,
     intptr_t count) {
-    if (!dsp || !taps || count <= 0) return;
-    asInterp(dsp)->loadSecondKernel(taps, static_cast<int>(count));
+    if (!dsp || !taps || count <= 0) return 0;
+    return asInterp(dsp)->loadSecondKernel(taps, static_cast<int>(count)) ? 1 : 0;
 }
 
 void quantap_interpolator_process(

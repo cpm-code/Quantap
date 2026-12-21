@@ -3,16 +3,16 @@
 
 void storeAudioLockedBits(int bits) {
     const int stored = (bits == 16 || bits == 24) ? bits : 0;
-    gAudioLockedBits.store(stored, std::memory_order_relaxed);
+    gAudioLock.bits.store(stored, std::memory_order_relaxed);
 }
 
 void storeAudioLockedChannels(int channels) {
-    gAudioLockedChannels.store(channels > 0 ? channels : 0, std::memory_order_relaxed);
+    gAudioLock.channels.store(channels > 0 ? channels : 0, std::memory_order_relaxed);
 }
 
 void storeAudioLockedHz(double hz) {
     if (!std::isfinite(hz) || hz < huntPCMMin()) hz = 0;
-    gAudioLockedHz.store(hz, std::memory_order_relaxed);
+    gAudioLock.hz.store(hz, std::memory_order_relaxed);
     if (hz == 0) {
         storeAudioLockedBits(0);
         storeAudioLockedChannels(0);
@@ -20,11 +20,11 @@ void storeAudioLockedHz(double hz) {
 }
 
 void storeAudioHuntUnproven(int on) {
-    gAudioHuntUnproven.store(on ? 1 : 0, std::memory_order_relaxed);
+    gAudioLock.huntUnproven.store(on ? 1 : 0, std::memory_order_relaxed);
 }
 
 void storeAudioHuntEgressOpened(int on) {
-    gAudioHuntEgressOpened.store(on ? 1 : 0, std::memory_order_relaxed);
+    gAudioLock.egressOpened.store(on ? 1 : 0, std::memory_order_relaxed);
 }
 
 void resetCadenceTight(QuantapGridHunt* hunt) {
@@ -94,19 +94,15 @@ int alreadyLockedAtCandidate(const QuantapGridHunt* hunt, double candidateHz) {
 int noteLockedSourceOff(QuantapGridHunt* hunt, const QuantapGridHuntSensors& sensors, int lockedHere, int sawIoproc, int snappedFrames, int depthFrames) {
     return quantap_grid_ioproc_locked_off(hunt, sensors, lockedHere, sawIoproc, snappedFrames, depthFrames);
 }
-std::atomic<double> gAudioLockedHz{0};
-std::atomic<int> gAudioLockedBits{0};
-std::atomic<int> gAudioLockedChannels{0};
-std::atomic<int> gAudioHuntUnproven{1}; // 1 while egress is gated.
-std::atomic<int> gAudioHuntEgressOpened{0};
+AudioLockBroadcast gAudioLock;
 
 extern "C" {
 double quantap_audio_locked_hz(void) {
-    return gAudioLockedHz.load(std::memory_order_relaxed);
+    return gAudioLock.hz.load(std::memory_order_relaxed);
 }
 
 int quantap_audio_locked_bits(void) {
-    return gAudioLockedBits.load(std::memory_order_relaxed);
+    return gAudioLock.bits.load(std::memory_order_relaxed);
 }
 
 void quantap_audio_locked_format(double* hz, int* bits) {
@@ -115,7 +111,7 @@ void quantap_audio_locked_format(double* hz, int* bits) {
 }
 
 int quantap_audio_locked_channels(void) {
-    return gAudioLockedChannels.load(std::memory_order_relaxed);
+    return gAudioLock.channels.load(std::memory_order_relaxed);
 }
 
 void quantap_audio_locked_seed(double* hz, int* bits, int* channels) {
@@ -125,7 +121,7 @@ void quantap_audio_locked_seed(double* hz, int* bits, int* channels) {
 }
 
 int quantap_audio_hunt_egress_gated(void) {
-    return gAudioHuntUnproven.load(std::memory_order_relaxed);
+    return gAudioLock.huntUnproven.load(std::memory_order_relaxed);
 }
 
 int quantap_grid_hunt_ioproc_vote_open(
@@ -264,7 +260,7 @@ void quantap_grid_hunt_open_egress(QuantapGridHunt* hunt) {
     if (hunt == nullptr) return;
     double locked = hunt->lockedHz;
     if (locked < huntPCMMin())
-        locked = gAudioLockedHz.load(std::memory_order_relaxed);
+        locked = gAudioLock.hz.load(std::memory_order_relaxed);
     if (locked >= huntPCMMin()) {
         storeAudioHuntUnproven(0);
         storeAudioHuntEgressOpened(1);

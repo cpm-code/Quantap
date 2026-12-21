@@ -29,6 +29,14 @@ int quantap_wav_header_write(
     int bytesPerFrame,
     int bitDepth,
     int unknownLength);
+int quantap_wav_header_write_ieee_float(
+    uint8_t* _Nullable out,
+    int outCap,
+    int channels,
+    int framesPerSecond,
+    int bytesPerFrame,
+    int bitDepth,
+    int unknownLength);
 
 double quantap_http_pace_loopback_lead_seconds(void);
 
@@ -60,6 +68,9 @@ int quantap_http_stream_body_sends_wav_header(int body);
 int quantap_http_stream_body_stream_path(int body, char* _Nullable out, int cap);
 int quantap_http_stream_body_content_type(
     int body, const char* _Nullable dlnaMime, char* _Nullable out, int cap);
+int quantap_http_lpcm_content_type_parse(
+    const char* _Nullable head, int* _Nullable outBps, double* _Nullable outRate, int* _Nullable outChannels);
+int quantap_http_pull_content_type_allows_audio(const char* _Nullable head);
 int quantap_http_stream_body_protocol_info(
     int body, const char* _Nullable dlnaMime, char* _Nullable out, int cap);
 int quantap_http_stream_body_didl_lite(

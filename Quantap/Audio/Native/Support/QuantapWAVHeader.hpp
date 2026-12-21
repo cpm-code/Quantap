@@ -9,12 +9,13 @@ namespace quantap::wav {
 
 inline constexpr int kHeaderBytes = 44;
 inline constexpr uint16_t kPCMFormat = 1u;
+inline constexpr uint16_t kIEEEFloatFormat = 3u;
 inline constexpr uint32_t kFmtChunkSize = 16u;
 inline constexpr uint32_t kRiffOverhead = 36u;
 
-/// Classic 44-byte integer PCM header. `riffSize` is the RIFF chunk size
-/// (usually `kRiffOverhead + dataSize`; HTTP live streams may pass the
-/// unknown-length sentinel instead).
+/// Classic 44-byte WAVE header. `formatTag` is PCM (1) or IEEE float (3).
+/// `riffSize` is the RIFF chunk size (usually `kRiffOverhead + dataSize`;
+/// HTTP live streams may pass the unknown-length sentinel instead).
 inline int storePCMHeader(
     uint8_t* out,
     int outCap,
@@ -23,7 +24,8 @@ inline int storePCMHeader(
     int bytesPerFrame,
     int bitDepth,
     uint32_t dataSize,
-    uint32_t riffSize) QUANTAP_RT {
+    uint32_t riffSize,
+    uint16_t formatTag = kPCMFormat) QUANTAP_RT {
     if (out == nullptr || outCap < kHeaderBytes) {
         return 0;
     }
@@ -33,7 +35,7 @@ inline int storePCMHeader(
     quantap::pcm::storeFourCC(out + 8, "WAVE");
     quantap::pcm::storeFourCC(out + 12, "fmt ");
     quantap::pcm::storeU32(out + 16, kFmtChunkSize);
-    quantap::pcm::storeU16(out + 20, kPCMFormat);
+    quantap::pcm::storeU16(out + 20, formatTag);
     quantap::pcm::storeU16(out + 22, static_cast<uint16_t>(channels));
     quantap::pcm::storeU32(out + 24, static_cast<uint32_t>(framesPerSecond));
     quantap::pcm::storeU32(

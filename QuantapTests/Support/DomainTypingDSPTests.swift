@@ -200,7 +200,8 @@ extension DomainTypingTests {
 
 extension DomainTypingTests {
     @Test func uPnPSOAPActionEverySpecTokenEmptyNoneAndOther() {
-        #expect(UPnPSOAPAction.soapCases.count == 24)
+        #expect(UPnPSOAPAction.soapCases.count == 25)
+        #expect(UPnPSOAPAction.soapCases.contains(.getCurrentTransportActions))
         let soaps = UPnPSOAPAction.soapCases.map(\.soap)
         #expect(Set(soaps).count == soaps.count)
         #expect(UPnPSOAPAction.parse("") == .none)
@@ -221,11 +222,8 @@ extension DomainTypingTests {
         #expect(!(UPnPSOAPAction.none.isContentDirectoryQuery))
         #expect(!(UPnPSOAPAction.other("Browse").isContentDirectoryQuery))
         #expect(!(UPnPSOAPAction.getSystemUpdateID.isContentDirectoryQuery))
-        let noops: Set<UPnPSOAPAction> = [
-            .getDeviceCapabilities, .getTransportSettings, .getMediaInfo, .seek, .next, .previous,
-        ]
         for action in UPnPSOAPAction.soapCases {
-            #expect(action.isAVTransportNoop == noops.contains(action), "\(action)")
+            #expect(!(action.isAVTransportNoop), "\(action)")
         }
         #expect(!(UPnPSOAPAction.none.isAVTransportNoop))
         #expect(!(UPnPSOAPAction.play.isAVTransportNoop))

@@ -13,10 +13,10 @@ inline bool halPostLockSpliceNeedsBringUp(const Slot* slot, double egress) {
 
 double handoffClockHz(const Slot* slot);
 void handoffRefreshPhysical(Slot* slot);
-void handoffStopUninitAU(Slot* slot);
+int handoffStopUninitAU(Slot* slot);
 int handoffNeedsClockHop(const Slot* slot);
 
-void handoffProgramClockIfNeeded(Slot* slot);
+int handoffProgramClockIfNeeded(Slot* slot);
 
 void handoffClearPostLockClockArmed(Slot* slot);
 

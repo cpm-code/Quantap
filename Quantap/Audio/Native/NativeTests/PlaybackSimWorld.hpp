@@ -120,7 +120,7 @@ class World {
         char ops[64] = {};
         quantap_local_dac_program_test_copy_ops(ops, 64);
         for (const char* op = ops; *op != '\0'; ++op) c.programs += (*op == 'N' || *op == 'P') ? 1 : 0;
-        c.starts = mSlot.hal.unit != nullptr ? quantap_dac_auhal_test_start_count(static_cast<AudioUnit>(mSlot.hal.unit)) : 0;
+        c.starts = mSlot.hal.unit != nullptr ? quantap_dac_auhal_test_start_count(mSlot.hal.unit) : 0;
         return c;
     }
     Counts sinceAction() const {

@@ -6,6 +6,15 @@ enum LocalRendererPlay {
     static func publishesStopped(halLive: Bool) -> Bool {
         !halLive
     }
+
+    static func chromeFollowsStoppedHop(
+        dlnaPlaying: Bool,
+        hopPlaying: Bool,
+        hopPaused: Bool,
+        hopTransitioning: Bool = false
+    ) -> Bool {
+        dlnaPlaying && !hopPlaying && !hopPaused && !hopTransitioning
+    }
 }
 
 extension SessionOutputController {
@@ -52,7 +61,7 @@ extension SessionOutputController {
                     session.lan.remoteCapsRendererID = targetRendererID
                 } catch {
                     guard stillValid(), !(error is CancellationError) else { return }
-                    session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — DSP stays on the Remote renderer, not the Local DAC")
+                    session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — caps unknown, reconcile uses ceiling or profile")
                 }
             }
         } else {
@@ -94,6 +103,8 @@ extension SessionOutputController {
             session.computeAndApplyDSPMultiplier(for: session.analyser.tapClockFormat(), reconfigure: reconfigure)
             // Control resolves Auto L from mode + dacMaxRateHz; same-L Source->Sink skips DSP rebuild.
             session.postControlSession(op: Int32(quantapControlSessionSettings))
+        } else if !session.usesLocalDAC {
+            session.postControlSession(op: Int32(quantapControlSessionSettings))
         }
         if httpSinkIdle {
             session.log(.stream, httpSinkIdleReason)
@@ -109,10 +120,6 @@ extension SessionOutputController {
         if let cm = session.lan.selectedRenderer?.connectionManagerURL, cm.scheme != "quantap" {
             return cm
         }
-        if let avt = session.lan.selectedRenderer?.controlURL, avt.scheme != "quantap" {
-            let replaced = avt.absoluteString.replacingOccurrences(of: "AVTransport", with: "ConnectionManager")
-            if replaced != avt.absoluteString { return URL(string: replaced) }
-        }
         return nil
     }
 
@@ -127,25 +134,18 @@ extension SessionOutputController {
             session.lan.selectRenderer(session.localRenderer.device ?? .localRenderer)
         case .remoteRenderer:
             if let stored = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey),
-               let match = session.remoteRenderers.first(where: { $0.profileKey == stored }) {
+               let match = session.remoteRenderers.last(where: { $0.matchesRemoteProfileKey(stored) }) {
+                session.lan.retargetRemoteRendererProfile(fromKey: stored, to: match)
                 session.lan.selectRenderer(match)
-            } else if let remote = session.remoteRenderers.first {
-                session.lan.selectRenderer(remote)
             } else {
-                session.log(.stream, "Output → Remote renderer — Find remote renderers")
-                session.lan.selectedRenderer = nil
-                let task = Task { [weak session, weak self] in
-                    guard let session, let self else { return }
-                    await handshakeRendererCaps()
-                    guard !Task.isCancelled else { return }
-                    session.applyRememberedMusicChain()
-                    if session.isStreaming {
-                        try? await armRendererURI(play: true)
-                    } else {
-                        try? await armRendererURI(play: false)
-                    }
-                }
-                session.teardownBag.replaceTask(task, forKey: "armRendererURI")
+                session.log(
+                    .stream,
+                    session.remoteRenderers.isEmpty
+                        ? "Output → Remote renderer — Find remote renderers"
+                        : "Output → Remote renderer — Pick a renderer"
+                )
+                let previous = session.lan.selectedRenderer
+                session.lan.leaveRemoteRendererUnpicked(previous: previous)
             }
         @unknown default:
             break
@@ -162,7 +162,7 @@ extension SessionOutputController {
         quantap_pipeline_ensure_media(session.hostPipeCommitCtx())
         session.hostPipeCommitScratch.flow.mediaStaged = nil
         guard session.http.port != 0 else {
-            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            noteSinkFailure("HTTP stream never bound a port")
             throw CaptureError.osStatus("HTTP listen", -1)
         }
         session.output.serverReady = true
@@ -173,10 +173,26 @@ extension SessionOutputController {
         try await armRendererURINow(play: play)
     }
 
+    func armRendererURILoggingFailure(play: Bool) async {
+        do {
+            try await armRendererURI(play: play)
+        } catch {
+            if AVTransport.isCancellationError(error) { return }
+            noteSinkFailure(error.localizedDescription)
+            session.log(.error, "Renderer arm failed: \(error.localizedDescription)")
+        }
+    }
+
     func armRendererURINow(play: Bool, skipLocalDACStart: Bool = false, skipLiveWait: Bool = false) async throws {
+        await joinChromeListenStop()
         session.output.rendererConnected = false
         let packed = session.format.sampleRate >= StreamFormat.minRate ? session.format : session.http.format
         attachOutputRings(format: packed.sampleRate >= StreamFormat.minRate ? packed : session.format)
+        if !session.isLocalDACMode {
+            session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
+            session.output.monitorLive = false
+            session.postControlSession(op: Int32(quantapControlSessionSettings))
+        }
         guard session.lan.selectedRenderer != nil else {
             session.lan.dlnaStatus = .serverOnly
             session.log(.stream, "No output selected")
@@ -188,12 +204,12 @@ extension SessionOutputController {
                 session.log(.stream, "No Local DAC — local monitor idle")
             } else {
                 session.localRenderer.cancelPull()
-                if !skipLocalDACStart, session.output.sourceToSinkDeadline() == nil {
+                if !skipLocalDACStart, !session.output.hasSourceToSinkDeadline() {
                     startLocalDACPlaybackNow(play: play)
                 }
                 // Source->Sink owns AUHAL; mark live so Swift does not retry exclusive start.
                 let dacChrome = currentSourceToSinkDACChrome()
-                if session.output.sourceToSinkDeadline() != nil {
+                if session.output.hasSourceToSinkDeadline() {
                     session.output.rendererConnected = true
                     session.output.monitorLive = play
                 } else {
@@ -201,12 +217,17 @@ extension SessionOutputController {
                     session.output.monitorLive = (play ? dacChrome.live : dacChrome.exclusive) != 0
                 }
                 if !play {
-                    session.lan.dlnaStatus = .selected
-                    session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — exclusive at Start")
+                    if OutputSinkChrome.localDACArmWritesTransportStatus(session.output.listenSnapshot()) {
+                        session.lan.dlnaStatus = .selected
+                    }
+                    let mode = dacChrome.exclusive != 0 ? "exclusive" : "shared"
+                    session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — \(mode) at Start")
                 } else {
                     _ = skipLiveWait
                     let mode = dacChrome.exclusive != 0 ? "exclusive" : "shared"
-                    session.lan.dlnaStatus = .playing
+                    if OutputSinkChrome.localDACArmWritesTransportStatus(session.output.listenSnapshot()) {
+                        session.lan.dlnaStatus = .playing
+                    }
                     session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
                     session.output.monitorLive = dacChrome.live != 0
                 }
@@ -225,17 +246,19 @@ extension SessionOutputController {
         }
 
         if session.usesRemoteHTTP, !httpSinkIdle, play {
-            let task = Task { @MainActor [weak self] in
-                guard let self, let session, !Task.isCancelled else { return }
+            playRemoteHTTPTask.run { [weak self] token in
+                guard let self, let session, playRemoteHTTPTask.isCurrent(token) else { return }
                 await session.output.playRemoteHTTP()
-                guard !Task.isCancelled else { return }
+                guard playRemoteHTTPTask.isCurrent(token) else { return }
                 session.output.rendererConnected = session.output.rendererConnected || session.lan.dlnaStatus == .playing
             }
-            session.teardownBag.replaceTask(task, forKey: "playRemoteHTTP")
         } else {
-            session.teardownBag.cancelTask(forKey: "playRemoteHTTP")
+            playRemoteHTTPTask.cancel()
             if session.usesRemoteHTTP, httpSinkIdle {
                 session.log(.stream, httpSinkIdleReason)
+            }
+            if !play, !session.usesLocalRenderer {
+                await stopHTTPRendererTransport()
             }
         }
 
@@ -252,14 +275,14 @@ extension SessionOutputController {
         }
         let url = session.http.loopbackStreamURL
         guard let url else {
-            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            noteSinkFailure("HTTP stream never bound a port")
             throw CaptureError.osStatus("HTTP listen", -1)
         }
         session.lan.streamURL = url
         session.lan.dlnaFormat = session.http.format
         prepareLocalDACSink(format: session.http.format)
         guard let control = selected.controlURL, control.scheme != "quantap" else {
-            session.lan.dlnaStatus = .noControlURL
+            noteSinkFailure("no AVTransport control URL", transport: .noControlURL)
             session.log(.stream, "Renderer has no AVTransport control URL")
             return
         }
@@ -305,16 +328,10 @@ extension SessionOutputController {
         let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
         session.log(.stream, "Local renderer \(mode) \(session.devices.monitorOutputName) GET \(url.absoluteString)")
         guard session.output.sourceToSinkLive else {
-            if LocalRendererPlay.publishesStopped(halLive: false) {
-                do {
-                    try await AVTransport.stop(controlURL: control)
-                } catch {
-                    session.log(.error, "AVTransport Stop after a HAL miss failed: \(error.localizedDescription)")
-                }
-            }
-            session.lan.dlnaStatus = .stopped
-            session.output.monitorLive = false
-            session.log(.error, "Renderer Play did not start HAL on \(session.devices.monitorOutputName)")
+            await session.output.haltLocalRendererAfterHALMiss(
+                control: control,
+                log: "Renderer Play did not start HAL on \(session.devices.monitorOutputName)"
+            )
             return
         }
         let loop = session.output.sourceToSinkControlLoop()
@@ -327,8 +344,12 @@ extension SessionOutputController {
 }
 
 extension SessionOutputController {
-    func sourceToSinkDeadline() -> OpaquePointer? {
-        SourceToSinkDeadlineDoor.deadline()
+    func copySourceToSinkDeadline() -> OpaquePointer? {
+        SourceToSinkDeadlineDoor.copyDeadline()
+    }
+
+    func hasSourceToSinkDeadline() -> Bool {
+        SourceToSinkDeadlineDoor.hasDeadline()
     }
 
     func copySourceToSinkSourceChrome(_ chrome: inout QuantapSourceToSinkSourceChrome) -> Bool {
@@ -339,8 +360,6 @@ extension SessionOutputController {
 extension SessionOutputController {
     func commandRendererPlay() async {
         if session.isLocalDACMode {
-            monitorLive = true
-            rendererConnected = true
             if session.usesRemoteHTTP, !httpSinkIdle {
                 await playRemoteHTTP()
             }
@@ -356,16 +375,18 @@ extension SessionOutputController {
         if selected.isLocalRenderer {
             prepareLocalDACSink(format: session.format)
             if session.devices.selectedMonitorID == 0 {
+                noteSinkFailure("No Local DAC — pick speakers or the DAC under Local DAC")
                 session.log(.error, "No Local DAC — pick speakers or the DAC under Local DAC")
                 return
             }
             if session.usesLoopback, session.devices.selectedMonitorID == session.devices.selectedLoopbackID {
+                noteSinkFailure("Local DAC cannot play into \(session.devices.loopbackDeviceName)")
                 session.log(.error, "Local DAC cannot play into \(session.devices.loopbackDeviceName) — pick another output")
                 return
             }
         }
         guard let control = selected.controlURL, control.scheme != "quantap" else {
-            session.lan.dlnaStatus = .noControlURL
+            noteSinkFailure("no AVTransport control URL", transport: .noControlURL)
             session.log(.stream, "Renderer has no AVTransport control URL")
             return
         }
@@ -381,13 +402,10 @@ extension SessionOutputController {
                   selected.isLocalRenderer ? session.usesLocalRenderer : session.usesRemoteHTTP else { return }
             if selected.isLocalRenderer {
                 if LocalRendererPlay.publishesStopped(halLive: sourceToSinkLive) {
-                    do {
-                        try await AVTransport.stop(controlURL: control)
-                    } catch {
-                        session.log(.error, "AVTransport Stop after a HAL miss failed: \(error.localizedDescription)")
-                    }
-                    session.lan.dlnaStatus = .stopped
-                    session.log(.error, "Play SOAP returned but Local DAC HAL is not live")
+                    await haltLocalRendererAfterHALMiss(
+                        control: control,
+                        log: "Play SOAP returned but Local DAC HAL is not live"
+                    )
                     return
                 }
                 let mode = sourceToSinkExclusive ? "exclusive" : "shared"
@@ -399,28 +417,92 @@ extension SessionOutputController {
         } catch {
             if AVTransport.isCancellationError(error) { return }
             guard session.lan.selectedRenderer?.id == selected.id else { return }
-            session.lan.dlnaStatus = .failed(error.localizedDescription)
+            noteSinkFailure(error.localizedDescription)
             session.log(.error, "AVTransport Play failed: \(error.localizedDescription)")
         }
     }
 
+    private var httpStopControlURL: URL? {
+        guard session.usesHTTPOut else { return nil }
+        return session.usesLocalRenderer
+            ? (session.localRenderer.controlURL ?? session.lan.selectedRenderer?.controlURL)
+            : session.lan.selectedRenderer?.controlURL
+    }
+
+    func stopHTTPRendererTransport() async {
+        await stopHTTPControlURL(httpStopControlURL)
+    }
+
+    func stopHTTPRendererTransportNow() {
+        guard let control = httpStopControlURL, control.scheme != "quantap" else { return }
+        playRemoteHTTPTask.cancel()
+        do {
+            try AVTransport.stopNow(controlURL: control)
+            session.lan.dlnaStatus = .stopped
+        } catch {
+            if case UPnPSOAP.SOAPError.fault(701) = error {
+                session.lan.dlnaStatus = .stopped
+                return
+            }
+            session.log(.stream, "Renderer stop failed: \(error.localizedDescription)")
+        }
+    }
+
+    func haltLocalRendererAfterHALMiss(control: URL, log: String) async {
+        do {
+            try await AVTransport.stop(controlURL: control)
+        } catch {
+            session.log(.error, "AVTransport Stop after a HAL miss failed: \(error.localizedDescription)")
+        }
+        session.lan.dlnaStatus = .stopped
+        monitorLive = false
+        session.captureModel.status = OutputSinkChrome.rendererFailedLine(
+            "HAL did not start on \(session.devices.monitorOutputName)"
+        )
+        session.log(.error, log)
+    }
+
+    func stopHTTPControlURL(_ control: URL?) async {
+        guard let control, control.scheme != "quantap" else { return }
+        playRemoteHTTPTask.cancel()
+        do {
+            try await AVTransport.stop(controlURL: control)
+            session.lan.dlnaStatus = .stopped
+        } catch {
+            if AVTransport.isCancellationError(error) { return }
+            if case UPnPSOAP.SOAPError.fault(701) = error {
+                session.lan.dlnaStatus = .stopped
+                return
+            }
+            noteSinkFailure(error.localizedDescription)
+            session.log(.stream, "Renderer stop failed: \(error.localizedDescription)")
+        }
+    }
+
     func playRemoteHTTP() async {
+        await joinChromeListenStop()
         if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
             QuantapLog.mixClock(.general, "remote SetURI hunt hold — no SetURI+Play", component: .http)
             return
         }
         guard let selected = session.lan.selectedRenderer, selected.isRemoteRenderer else { return }
         guard let control = selected.controlURL, control.scheme != "quantap" else {
-            session.lan.dlnaStatus = .noControlURL
+            noteSinkFailure("no AVTransport control URL", transport: .noControlURL)
             session.log(.stream, "Renderer has no AVTransport control URL")
             return
         }
         guard let url = session.http.lanStreamURL else {
-            session.lan.dlnaStatus = .failed("HTTP stream never bound a port")
+            noteSinkFailure("HTTP stream never bound a port")
             return
         }
         do {
             session.music.applyDIDLFromKnownTrack()
+            do {
+                try await AVTransport.stop(controlURL: control)
+            } catch {
+                if AVTransport.isCancellationError(error) { return }
+            }
+            guard !Task.isCancelled else { return }
             try await AVTransport.setURI(
                 controlURL: control,
                 streamURL: url,
@@ -439,12 +521,17 @@ extension SessionOutputController {
             guard !Task.isCancelled,
                   session.usesRemoteHTTP,
                   session.lan.selectedRenderer?.id == selected.id else { return }
+            if !session.isStreaming, !session.enginePlaying {
+                try? await AVTransport.stop(controlURL: control)
+                session.lan.dlnaStatus = .stopped
+                return
+            }
             session.lan.dlnaStatus = .playing
             session.log(.stream, "Remote renderer playing \(url.absoluteString)")
         } catch {
             if AVTransport.isCancellationError(error) { return }
             guard session.lan.selectedRenderer?.id == selected.id else { return }
-            session.lan.dlnaStatus = .failed(error.localizedDescription)
+            noteSinkFailure(error.localizedDescription)
             session.log(.error, "Remote Play failed: \(error.localizedDescription)")
         }
     }

@@ -103,11 +103,6 @@ int32_t quantap_control_post_mix_clock_request(
     QuantapControl* _Nullable loop,
     const QuantapControlMixClockRequestPayload* payload,
     uint64_t token);
-int32_t quantap_control_post_mix_clock_bind_tap(
-    QuantapControl* _Nullable loop, uint64_t tapPath, uint64_t token);
-int32_t quantap_control_post_mix_clock_tap_native_hz(
-    QuantapControl* _Nullable loop, double hz, double guardHz, uint64_t token);
-int32_t quantap_control_post_mix_clock_reset_ledger(QuantapControl* _Nullable loop, uint64_t token);
 
 double quantap_tap_path_hunt_tap_native_hz(const struct QuantapTapPath* path);
 

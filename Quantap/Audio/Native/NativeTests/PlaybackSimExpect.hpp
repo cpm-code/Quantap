@@ -38,7 +38,7 @@ inline void expectHeadroom(World& w, const char* scenario) {
     const Slot& s = w.slot();
     if (s.settings.dspOn == 0 || s.hal.dspRun == nullptr) return;
     QuantapDSPChrome chrome{};
-    quantap_dsp_run_copy_display(static_cast<const QuantapDSPRun*>(s.hal.dspRun), &chrome);
+    quantap_dsp_run_copy_display(s.hal.dspRun, &chrome);
     const double used = static_cast<double>(chrome.widenNs + chrome.peqNs + chrome.renderNs + chrome.limitNs +
                                             chrome.packNs);
     if (used <= 0.0) return;

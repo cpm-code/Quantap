@@ -184,6 +184,18 @@ extension StreamSession {
     var usesLoopback: Bool {
         devices.captureKind == .loopback
     }
+
+    var outputSinkFacts: OutputSinkChrome.Facts {
+        OutputSinkChrome.Facts(
+            usesLocalDAC: usesLocalDAC,
+            usesLocalRenderer: usesLocalRenderer,
+            remoteMode: lan.outputMode == .remoteRenderer,
+            remoteSelected: lan.selectedRenderer?.isRemoteRenderer == true,
+            rendererName: lan.selectedRenderer?.name ?? "",
+            monitorName: devices.monitorOutputName,
+            monitorArmed: devices.selectedMonitorID != 0
+        )
+    }
 }
 
 enum USBPhysicalMatrix {
@@ -295,7 +307,7 @@ struct StageHandoff: Equatable, Sendable {
     static func dspQuantized(rate: String?, bits: Int = 24) -> StageHandoff {
         let width = bits >= 32 ? HopWidth.int32 : HopWidth.int24
         let label = width.label
-        return StageHandoff(width: width, rate: rate, help: "Quantized \(label) at Source×L.")
+        return StageHandoff(width: width, rate: rate, help: "Quantised \(label) at Source×L.")
     }
 }
 

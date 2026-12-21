@@ -1,5 +1,6 @@
 #include "NativeTestAssert.hpp"
 #include "AudioDeadlineShared.h"
+#include "DACControl.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 
 #include "EgressRateDoor.h"
@@ -97,76 +98,6 @@ using namespace EgressHostOpsPolicyTestsSupport;
 using namespace quantap::sourcesink;
 using namespace quantap::sourcesink::session_path_test;
 
-/// Retired local-DAC op codes (Stamp, Play, Retry, Restamp); step machine no longer yields them.
-constexpr int32_t kRetiredLocalDACOps[] = {963, 967, 968, 969};
-
-void fillSensors(QuantapEgressSession* s) {
-    s->sensorLive = 1;
-    s->sensorExclusive = 1;
-    s->sensorOutputDevice = 7;
-    s->ioPhase = 2;
-    s->ioPhaseTargetHz = kPCMRate44100;
-    s->finalHz = kPCMRate44100;
-    s->sensorRingAtWant = 1;
-    s->sensorClientOK = 1;
-    s->clockMatched = 1;
-    s->sensorRenderingOK = 1;
-    s->sensorPhysicalOK = 1;
-}
-
-void expectSensorsZero(const QuantapEgressSession& s) {
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorLive, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorExclusive, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorOutputDevice, 0u);
-    QUANTAP_NATIVE_EXPECT_EQ(s.ioPhase, 0);
-    QUANTAP_NATIVE_EXPECT_NEAR(s.ioPhaseTargetHz, 0.0);
-    QUANTAP_NATIVE_EXPECT_NEAR(s.finalHz, 0.0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorRingAtWant, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorClientOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.clockMatched, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorRenderingOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.sensorPhysicalOK, 0);
-}
-
-void testHostOpsWithoutSourceToSinkSlot() {
-    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_deadline() == nullptr);
-    QuantapDACDeadline* pathDeadline = quantap_dac_deadline_create();
-    QuantapSessionExecutionPlayBindings bindings{};
-    bindings.deadline = pathDeadline;
-    bindings.lockedHz = kPCMRate44100;
-    quantap_play_path_publish(&bindings);
-    quantap_play_path_hold_count_reset();
-
-    QuantapEgressSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostHold), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_hold_count(), 1);
-
-    fillSensors(&session);
-    session.noteHz = 88200.0;
-    const QuantapEgressSession before = session;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostNoteFinal), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostHog), 1);
-    QUANTAP_NATIVE_EXPECT(std::memcmp(&before, &session, sizeof session) == 0);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostRefresh), 1);
-    expectSensorsZero(session);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostLog), 0);
-    for (int32_t op : kRetiredLocalDACOps) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, op), 0);
-    }
-    quantap_play_path_clear();
-    quantap_dac_deadline_destroy(pathDeadline);
-
-    fillSensors(&session);
-    quantap_play_path_hold_count_reset();
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostRefresh), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(session.sensorLive, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(session.sensorPhysicalOK, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &session, quantapEgressHostHold), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_hold_count(), 0);
-}
-
 void testHoldAndAcceptFlipSourceToSinkDeadline() {
     enableHarness();
     QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
@@ -179,17 +110,13 @@ void testHoldAndAcceptFlipSourceToSinkDeadline() {
     }
     initLockedSlot(*slot, 0);
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(*slot), 0);
-    auto* deadline = quantap_source_to_sink_deadline();
+    auto* deadline = quantap_source_to_sink_copy_deadline();
     QUANTAP_NATIVE_EXPECT(deadline != nullptr);
     QUANTAP_NATIVE_EXPECT(deadline == slot->hal.deadline);
 
-    QuantapEgressSession egress{};
     QuantapReadyOutputSession ready{};
 
     quantap_play_path_clear();
-    quantap_dac_deadline_set_egress_accepting(deadline, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &egress, quantapEgressHostHold), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
     quantap_dac_deadline_set_egress_accepting(deadline, 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ready_gate_op(&ready, quantapReadyOutputHostAcceptEgress), 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 0);
@@ -201,90 +128,104 @@ void testHoldAndAcceptFlipSourceToSinkDeadline() {
     quantap_play_path_publish(&bindings);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ready_gate_op(&ready, quantapReadyOutputHostAcceptEgress), 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(nullptr, &egress, quantapEgressHostHold), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ready_gate_op(&ready, quantapReadyOutputHostAcceptEgress), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
+    for (double held : kPCMRates) {
+        const double egress = lockedEgress(0, kLock44, kL);
+        if (quantap_hal_rate_matches(held, egress) != 0) {
+            continue;
+        }
+        quantap_local_dac_program_test_set_physical_follows_nominal(0);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_ready_gate_op(&ready, quantapReadyOutputHostAcceptEgress), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halMayAcceptEgress(slot), 0);
+        quantap_local_dac_program_test_set_physical(1, egress, 24);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_ready_gate_op(&ready, quantapReadyOutputHostAcceptEgress), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
+    }
     quantap_play_path_clear();
     quantap_dac_deadline_destroy(pathDeadline);
+    quantap_dac_deadline_release(deadline);
 
     shutdownSlot(*slot);
     slot->control = nullptr;
     slot->loop = nullptr;
     quantap_control_destroy(control);
     disableHarness();
-    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_deadline() == nullptr);
+    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_copy_deadline() == nullptr);
 }
 
-std::vector<int32_t> opsOf(QuantapEgressSession copy) {
-    std::vector<int32_t> ops;
-    for (int i = 0; i < 64; ++i) {
-        const int32_t op = quantap_egress_session_step(&copy);
-        ops.push_back(op);
-        if (op == quantapEgressHostDone) break;
+void testVolumeModeSwitchFailClosesWhenQueueIsFull() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_dac_volume_mode_switch(nullptr, nullptr, nullptr), 0u);
+    for (int mode : {quantapDACVolumeHardware, quantapDACVolumeSoftware}) {
+        QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+        QUANTAP_NATIVE_EXPECT(control != nullptr);
+        quantap_control_dac_bind(control, nullptr, 7);
+        quantap_control_pump(control, UINT32_MAX);
+        QuantapDACVolumeRequest req{};
+        req.mode = mode;
+        req.scalar = 0.4f;
+        req.pcmGain = 0.4f;
+        req.rangeLoDb = -60.f;
+        req.rangeHiDb = 0.f;
+        req.stages = 1;
+        QUANTAP_NATIVE_EXPECT(quantap_control_dac_volume_mode_switch(control, &req, nullptr) != 0);
+        quantap_control_pump(control, UINT32_MAX);
+        quantap_control_destroy(control);
+
+        QuantapControl* threaded =
+            quantap_control_create(quantapControlModeThreaded, quantapControlClockSteady);
+        QUANTAP_NATIVE_EXPECT(threaded != nullptr);
+        quantap_control_stop(threaded);
+        for (;;) {
+            QuantapControlCommand ping{};
+            ping.kind = quantapControlCommandPing;
+            if (quantap_control_post(threaded, &ping) == 0) {
+                break;
+            }
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_control_dac_volume_mode_switch(threaded, &req, nullptr), 0u);
+        quantap_control_destroy(threaded);
     }
-    return ops;
 }
 
-void expectDriveSequence(const QuantapEgressSession& armed, const std::vector<int32_t>& wantOps) {
-    quantap_play_path_clear();
-    const std::vector<int32_t> ops = opsOf(armed);
-    QUANTAP_NATIVE_EXPECT(ops == wantOps);
-    for (int32_t op : kRetiredLocalDACOps) {
-        QUANTAP_NATIVE_EXPECT(!contains(ops, op));
+void testResumeGainHoldsWhilePhysicalLags() {
+    enableHarness();
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    Slot* slot = claim(control);
+    QUANTAP_NATIVE_EXPECT(slot != nullptr);
+    if (slot == nullptr) {
+        quantap_control_destroy(control);
+        disableHarness();
+        return;
     }
-    std::vector<int32_t> want;
-    for (int32_t op : ops) {
-        if (op == quantapEgressHostDone || op == quantapEgressHostNoteFinal || op == quantapEgressHostHold ||
-            op == quantapEgressHostRefresh || op == quantapEgressHostHog) {
+    initLockedSlot(*slot, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(*slot), 0);
+    quantap_control_dac_bind(control, slot->hal.deadline, kOut);
+    quantap_control_pump(control, UINT32_MAX);
+    const double egress = lockedEgress(0, kLock44, kL);
+    for (double held : kPCMRates) {
+        if (quantap_hal_rate_matches(held, egress) != 0) {
             continue;
         }
-        if (quantap_host_pipe_session_perform_routed(op) == 0) continue;
-        want.push_back(op);
+        quantap_local_dac_program_test_set_physical_follows_nominal(0);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        slot->hal.physicalHz = held;
+        quantap_dac_deadline_set_egress_accepting(
+            slot->hal.deadline, 1);
+        (void)quantap_control_dac_resume(control, 1.f);
+        quantap_control_pump(control, UINT32_MAX);
+        QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
+        quantap_local_dac_program_test_set_physical(1, egress, 24);
+        slot->hal.physicalHz = egress;
+        (void)quantap_control_dac_resume(control, 1.f);
+        quantap_control_pump(control, UINT32_MAX);
+        QUANTAP_NATIVE_EXPECT_EQ(accepting(*slot), 1);
     }
-    Recorder rec;
-    install();
-    QuantapEgressSession session = armed;
-    quantap_egress_drive(&rec, &session);
-    uninstall();
-    QUANTAP_NATIVE_EXPECT(rec.actions == want);
-    for (int32_t op : kRetiredLocalDACOps) {
-        QUANTAP_NATIVE_EXPECT(!contains(rec.actions, op));
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(rec.samples.size(), 1u);
-    QUANTAP_NATIVE_EXPECT(!rec.samples.empty());
-    if (!rec.samples.empty()) {
-        QUANTAP_NATIVE_EXPECT_EQ(rec.samples[0], quantapHostSampleEgress);
-    }
-}
-
-void testDriveSequenceWithoutLocalDACOps() {
-    QuantapEgressSession s{};
-    arm(&s, quantapEgressReasonVolumeWire);
-    s.clockOnly = 1;
-    s.staySilent = 0;
-    expectDriveSequence(s, {quantapEgressHostNoteFinal, quantapEgressHostLog, quantapEgressHostDone});
-
-    arm(&s, quantapEgressReasonPipeReadyOff);
-    expectDriveSequence(
-        s,
-        {quantapEgressHostNoteFinal, quantapEgressHostLog, quantapEgressHostGate, quantapEgressHostNoteFinal,
-         quantapEgressHostHold, quantapEgressHostDone});
-
-    arm(&s, quantapEgressReasonColdStart);
-    expectDriveSequence(
-        s,
-        {quantapEgressHostNoteFinal, quantapEgressHostLog, quantapEgressHostHog, quantapEgressHostGate,
-         quantapEgressHostRefresh, quantapEgressHostHold, quantapEgressHostDone});
-
-    arm(&s, quantapEgressReasonPipeReadyOn);
-    fillSensors(&s);
-    s.sensorRingAtWant = 0;
-    s.gateOpen = 1;
-    expectDriveSequence(
-        s,
-        {quantapEgressHostNoteFinal, quantapEgressHostLog, quantapEgressHostRefresh, quantapEgressHostGate,
-         quantapEgressHostRefresh, quantapEgressHostDone});
+    shutdownSlot(*slot);
+    slot->control = nullptr;
+    slot->loop = nullptr;
+    quantap_control_destroy(control);
+    disableHarness();
 }
 
 } // namespace
@@ -293,9 +234,9 @@ int runEgressHostOpsPolicyTestsMore();
 
 QUANTAP_NATIVE_BELT(EgressHostOpsPolicyTests) {
     const int start = quantap::native_test::failureCount();
-    testHostOpsWithoutSourceToSinkSlot();
     testHoldAndAcceptFlipSourceToSinkDeadline();
-    testDriveSequenceWithoutLocalDACOps();
+    testVolumeModeSwitchFailClosesWhenQueueIsFull();
+    testResumeGainHoldsWhilePhysicalLags();
     if (runEgressHostOpsPolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;
 }
@@ -306,14 +247,6 @@ namespace {
 using namespace EgressHostOpsPolicyTestsSupport;
 using namespace quantap::sourcesink;
 using namespace quantap::sourcesink::session_path_test;
-
-std::vector<std::string>* gBoundMixLogs = nullptr;
-
-void recordBoundMixLog(void*, const char* line) {
-    if (gBoundMixLogs != nullptr && line != nullptr) {
-        gBoundMixLogs->emplace_back(line);
-    }
-}
 
 void testPipeCommitOffEpochZeroAndNoteFinalZeroLocal() {
     quantap_play_path_clear();
@@ -396,24 +329,6 @@ void testSessionLogFormatAndBoundHostOp() {
 
     s.logKind = 999;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_format_session_log(&s, buf, sizeof(buf)), 0);
-
-    std::vector<std::string> logs;
-    gBoundMixLogs = &logs;
-    Recorder rec;
-    QuantapHostPipeCommitCallbacks cb{};
-    cb.sessionHostBound = 1;
-    cb.perform = recordPerform;
-    cb.sample = recordSample;
-    cb.postLock.dacSense = [](void*, const QuantapHostPostLockPipe*, QuantapHostPostLockDACSense*) {};
-    cb.postLock.logMixClock = recordBoundMixLog;
-    hostPipeCommitInstall(cb);
-    s.logKind = quantapEgressLogVolumeWireHold;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(&rec, &s, quantapEgressHostLog), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(logs.size(), 1u);
-    QUANTAP_NATIVE_EXPECT_EQ(rec.actions.size(), 0u);
-    uninstall();
-    quantap_host_post_lock_register(nullptr);
-    gBoundMixLogs = nullptr;
 }
 
 } // namespace

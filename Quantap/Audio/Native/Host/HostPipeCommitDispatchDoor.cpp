@@ -147,7 +147,6 @@ constexpr HostPerformRange kHostPerformRanges[] = {
      quantapHostPipePerformFamilyPipeModeHop},
     {quantapPipeModeExecHostDutyHoldDownstream, quantapPipeModeExecHostApplyPlan,
      quantapHostPipePerformFamilyPipeModeExec},
-    {quantapEgressHostLog, quantapEgressHostGate, quantapHostPipePerformFamilyEgress},
 };
 
 constexpr auto kSwiftNoOpFamilies = std::to_array<PaintCodeIntRow>({

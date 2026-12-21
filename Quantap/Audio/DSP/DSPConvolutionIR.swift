@@ -262,7 +262,8 @@ enum DSPConvolutionImport {
     }
 
     static func resample(_ ir: [Double], from fromRate: Double, to toRate: Double) -> [Double] {
-        guard !ir.isEmpty, fromRate > 0, toRate > 0 else { return ir }
+        guard !ir.isEmpty else { return ir }
+        guard fromRate.isFinite, toRate.isFinite, fromRate > 0, toRate > 0 else { return [] }
         if abs(fromRate - toRate) < 0.5 { return ir }
         let ratio = toRate / fromRate
         let outCount = min(max(1, Int((Double(ir.count) * ratio).rounded())), DSPConvolutionStore.maxTaps)
@@ -272,7 +273,7 @@ enum DSPConvolutionImport {
                 quantap_ir_resample(src.baseAddress, Int32(src.count), fromRate, toRate, dst.baseAddress, Int32(outCount))
             }
         }
-        return written == Int32(outCount) ? out : ir
+        return written == Int32(outCount) ? out : []
     }
 
     private struct ResampledKey: Equatable, Hashable, Sendable {
@@ -306,7 +307,9 @@ enum DSPConvolutionImport {
         }
         guard let loaded = DSPConvolutionStore.load(id: meta.id) else { return nil }
         let left = resample(loaded.left, from: loaded.sampleRate, to: sourceRate)
+        if left.isEmpty { return nil }
         let right = loaded.right.map { resample($0, from: loaded.sampleRate, to: sourceRate) }
+        if let right, right.isEmpty { return nil }
         if let stamp {
             let key = ResampledKey(id: meta.id, stamp: stamp, rateBits: sourceRate.bitPattern)
             resampledCache.store(ResampledPair(left: left, right: right), for: key)

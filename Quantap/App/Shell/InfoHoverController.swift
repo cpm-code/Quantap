@@ -173,9 +173,47 @@ private struct InfoHoverTracker: NSViewRepresentable {
     }
 }
 
+struct LazyInfoHoverModifier: ViewModifier {
+    var title: String?
+    var accessibilityHint: String
+    var provider: () -> String
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHint(accessibilityHint)
+            .background {
+                LazyInfoHoverTracker(title: title, provider: provider)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct LazyInfoHoverTracker: NSViewRepresentable {
+    var title: String?
+    var provider: () -> String
+
+    func makeNSView(context: Context) -> HoverTrackingNSView {
+        let view = HoverTrackingNSView()
+        view.updateLazyHover(title: title, provider: provider)
+        return view
+    }
+
+    func updateNSView(_ view: HoverTrackingNSView, context: Context) {
+        view.updateLazyHover(title: title, provider: provider)
+    }
+}
+
 extension View {
     func infoHover(_ text: String, title: String? = nil) -> some View {
         modifier(InfoHoverModifier(title: title, text: text))
+    }
+
+    func infoHover(
+        title: String? = nil,
+        accessibilityHint: String = "",
+        _ provider: @escaping () -> String
+    ) -> some View {
+        modifier(LazyInfoHoverModifier(title: title, accessibilityHint: accessibilityHint, provider: provider))
     }
 }
 
@@ -197,16 +235,24 @@ final class HoverTrackingNSView: NSView {
     var onChange: ((Bool) -> Void)?
     private var hoverTitle: String?
     private var hoverText: String?
+    private var hoverProvider: (() -> String)?
     private var inside = false
     private var published: Bool?
     private var observingScroll = false
 
     @discardableResult
     func updateHover(title: String?, text: String) -> Bool {
+        hoverProvider = nil
         guard hoverTitle != title || hoverText != text else { return false }
         hoverTitle = title
         hoverText = text
         return true
+    }
+
+    func updateLazyHover(title: String?, provider: @escaping () -> String) {
+        hoverTitle = title
+        hoverText = nil
+        hoverProvider = provider
     }
 
     deinit {
@@ -274,6 +320,15 @@ final class HoverTrackingNSView: NSView {
         published = inside
         if let onChange {
             onChange(inside)
+        } else if let hoverProvider {
+            if inside {
+                let text = hoverProvider()
+                if !text.isEmpty {
+                    InfoHover.schedule(title: hoverTitle, text: text, from: self)
+                }
+            } else {
+                InfoHover.hide(from: self)
+            }
         } else if let hoverText {
             if inside {
                 InfoHover.schedule(title: hoverTitle, text: hoverText, from: self)

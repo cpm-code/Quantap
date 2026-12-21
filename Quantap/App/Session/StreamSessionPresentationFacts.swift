@@ -18,7 +18,10 @@ extension StreamSession {
             canStart: output.canStartTap,
             isStreaming: isStreaming,
             usesProcessTap: !usesLoopback,
-            isPreview: isPreview
+            isPreview: isPreview,
+            usesLocalDAC: usesLocalDAC,
+            usesLocalRenderer: usesLocalRenderer,
+            remoteMode: lan.outputMode == .remoteRenderer
         )
     }
 
@@ -44,27 +47,25 @@ extension StreamSession {
         } else {
             "Off"
         }
-        let volMode = volume.outputVolumeMode.pickerLabel
-        let vol = volume.outputMuted
-            ? "Muted · \(volMode)"
-            : String(format: "%.0f%% · %@", volume.outputVolume * 100, volMode)
-        let destination: String = switch lan.outputMode {
-        case .localDAC:
-            devices.monitorOutputName
-        case .localRenderer, .remoteRenderer:
-            lan.selectedRenderer?.name ?? lan.outputMode.title
-        @unknown default:
-            lan.selectedRenderer?.name ?? lan.outputMode.title
-        }
+        let facts = outputSinkFacts
         return SetupLiveFacts(
             musicLabel: music,
             tapLabel: tap,
             pipeLabel: pipe,
             dspLabel: dsp,
-            volumeLabel: vol,
-            destinationLabel: destination,
+            volumeLabel: OutputSinkChrome.setupVolumeLabel(
+                showsDAC: showsDAC,
+                dacMuted: volume.outputMuted,
+                dacPercent: volume.outputVolume * 100,
+                dacMode: volume.outputVolumeMode.pickerLabel,
+                showsRemote: showsRemoteRendererVolume,
+                remoteLoaded: volume.remoteRendererVolumeLoaded,
+                remoteMuted: volume.remoteRendererMuted,
+                remotePercent: volume.remoteRendererVolumePercent
+            ),
+            destinationLabel: OutputSinkChrome.destinationLabel(facts),
             outputModeLabel: lan.outputMode.title,
-            loopbackLabel: devices.loopbackDeviceName,
+            loopbackLabel: OutputSinkChrome.displayName(devices.loopbackDeviceName),
             huntOrderLabel: GridHuntOrder.label(for: GridSession.huntRates),
             streaming: enginePlaying
         )
@@ -102,7 +103,10 @@ extension StreamSession {
             usesHTTPOut: usesHTTPOut,
             httpSinkIdle: output.httpSinkIdle,
             reclockPhase: reclockPhase,
-            holdExpired: mixLocalDACHoldCause == .waitExpired
+            holdExpired: mixLocalDACHoldCause == .waitExpired,
+            usesLocalDAC: usesLocalDAC,
+            usesLocalRenderer: usesLocalRenderer,
+            remoteMode: lan.outputMode == .remoteRenderer
         )
     }
 
@@ -167,10 +171,8 @@ extension StreamSession {
         let mixDetail = signalPathMixDetail(chrome: chrome, hunting: hunting)
         let sourceDetail = signalPathSourceDetail(chrome: chrome, hunting: hunting)
         let egressDetail = signalPathEgressDetail(hunting: hunting)
-        let sinkName = devices.monitorOutputName
-        let sinkArmed = devices.selectedMonitorID != 0
-            && !sinkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && sinkName != "—"
+        let sinkFacts = outputSinkFacts
+        let sinkArmed = OutputSinkChrome.sinkArmed(sinkFacts)
         let volumeIsDAC = DACVolumeMode.isLive(mode: volume.outputVolumeMode, hardwareAvailable: volume.hardwareVolumeAvailable)
         let filterName = QuantapSignalPathPaint.dspFilterName(
             matchedPreset: dsp.matchedDSPUserConfig?.name,
@@ -178,7 +180,7 @@ extension StreamSession {
             phase: dsp.dspPhase,
             multiplier: dsp.upsampleMultiplier
         )
-        return QuantapSignalPathPaint.make(
+        let snapshot = QuantapSignalPathPaint.make(
             generation: precomputedGeneration ?? signalPathGeneration(chrome: chrome, dacChrome: dacChrome),
             hunting: hunting,
             musicConflicts: music.musicPlaybackConflicts,
@@ -197,10 +199,19 @@ extension StreamSession {
                 ? dsp.dspTone.convolution?.name
                 : nil,
             egressDetail: egressDetail,
-            sinkDetail: QuantapSignalPathPaint.sinkDetail(deviceName: sinkName),
+            sinkDetail: OutputSinkChrome.sinkHopDetail(sinkFacts),
             sinkArmed: sinkArmed,
             volumeIsDAC: volumeIsDAC
         )
+        var painted = snapshot
+        if let volumeDetail = OutputSinkChrome.volumeHopDetail(usesLocalDAC: showsDAC) {
+            let current = painted.hopsList.first { $0.hopID == .volume }?.tone
+            let tone: Int32? = current == Int32(quantapSignalPathToneAmber)
+                ? Int32(quantapSignalPathToneGreen)
+                : current
+            painted.replaceHop(.volume, detail: volumeDetail, tone: tone)
+        }
+        return painted
     }
 
     private func signalPathPhaseCode(_ phase: GridSessionPhase) -> Int32 {
@@ -230,8 +241,7 @@ extension StreamSession {
         if chrome.showsBitPerfect {
             gridHunt.signalPathHadProvenLock = true
         }
-        let sinkName = devices.monitorOutputName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sinkArmed = devices.selectedMonitorID != 0 && !sinkName.isEmpty && sinkName != "—"
+        let sinkArmed = OutputSinkChrome.sinkArmed(outputSinkFacts)
         return quantap_signal_path_park_known(
             sinkArmed ? 1 : 0,
             chrome.clockHz,
@@ -287,6 +297,12 @@ extension StreamSession {
         hasher.combine(Int(io.targetHz.rounded()))
         hasher.combine(devices.monitorOutputName)
         hasher.combine(devices.selectedMonitorID)
+        hasher.combine(lan.outputMode.rawValue)
+        hasher.combine(lan.lanMonitorEnabled)
+        hasher.combine(lan.selectedRenderer?.id)
+        hasher.combine(lan.selectedRenderer?.name ?? "")
+        hasher.combine(usesLocalDAC)
+        hasher.combine(usesRemoteHTTP)
         hasher.combine(dacChrome.map { $0.egressAccepting != 0 } ?? output.sourceToSinkEgressAccepting)
         hasher.combine(dsp.dspTone.usesConvolution)
         hasher.combine(dsp.dspTone.convolution?.id)

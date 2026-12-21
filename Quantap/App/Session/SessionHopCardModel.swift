@@ -67,7 +67,7 @@ extension SessionOutputController {
 
     func stopStreaming() async {
         cancelBindTask()
-        session.teardownBag.cancelTask(forKey: "playRemoteHTTP")
+        session.output.playRemoteHTTPTask.cancel()
         if session.isPreview {
             session.isStreaming = false
             session.phase = .monitoring
@@ -78,9 +78,11 @@ extension SessionOutputController {
         session.postControlSession(op: Int32(quantapControlSessionStop))
         session.isStreaming = false
         session.phase = .monitoring
-        session.captureModel.status = canStartTap
-            ? "Monitoring Music — Start streams to \(session.lan.selectedRenderer?.name ?? "output")"
-            : "Waiting for an output sink"
+        session.output.noteStreamingStopped()
+        await session.output.stopHTTPRendererTransportJoiningChrome()
+        if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
+            session.captureModel.status = session.output.monitoringStartStatus
+        }
     }
 
     func startStreaming() async {
@@ -92,7 +94,7 @@ extension SessionOutputController {
             return
         }
         guard canStartTap else {
-            session.captureModel.status = "Waiting for an output sink"
+            session.captureModel.status = OutputSinkChrome.startBlockedLine
             session.log(.stream, "Start blocked — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) monitor=\(session.devices.selectedMonitorID)")
             return
         }
@@ -102,10 +104,11 @@ extension SessionOutputController {
 
     func startMusicTapStreaming() async {
         guard canStartTap else {
-            session.captureModel.status = "Waiting for an output sink"
+            session.captureModel.status = OutputSinkChrome.startBlockedLine
             session.log(.stream, "Start blocked — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady)")
             return
         }
+        await joinChromeListenStop()
         session.devices.captureKind = .processTap
         // Refresh DAC capabilities before Start so Control resolves Auto L against the selected device's max rate.
         if session.usesLocalDAC {
@@ -113,7 +116,7 @@ extension SessionOutputController {
             guard !Task.isCancelled, canStartTap else { return }
         }
         session.postControlSession(op: Int32(quantapControlSessionStart))
-        session.captureModel.status = "Opening \(session.lan.selectedRenderer?.name ?? session.devices.monitorOutputName)…"
+        session.captureModel.status = session.output.openingSinkStatus
     }
 }
 
@@ -237,7 +240,7 @@ extension SessionAnalyserModel {
 
     func runSessionPolicy() {
         repairLiveSessionPhase()
-        if session.isStreaming, !session.output.monitorLive, !session.bindInProgress, session.phase == .playing {
+        if session.output.playBindNeeded, !session.bindInProgress, session.phase == .playing {
             session.output.startPlayBind(reason: "stream")
         }
         session.sourceRefreshTick += 1
@@ -452,12 +455,18 @@ extension SessionOutputController {
 
 extension SessionGridHuntController {
     /// Bind track identity from the C++ commit plan before Swift overwrites it.
-    func applyHuntTrackIdentity(_ next: TrackRateIdentity?, album: String? = nil) {
+    func applyHuntTrackIdentity(
+        _ next: TrackRateIdentity?,
+        album: String? = nil,
+        trackKey: String? = nil,
+        durationMs: Int = 0
+    ) {
         var input = huntIdentityCommitInput(next: next, album: album)
         var plan = QuantapHuntIdentityPlan()
         commitHuntIdentity(&input, plan: &plan, kind: session.music.track?.kind)
         applyHuntIdentityPlan(plan, next: next)
         noteHuntIdentityNotifyAction(plan.action, gaplessAlbumKeep: plan.gaplessAlbumKeep)
+        refreshAlbumBadgeHuntHint(trackKey: trackKey, album: album, durationMs: durationMs)
     }
 
     private func commitHuntIdentity(

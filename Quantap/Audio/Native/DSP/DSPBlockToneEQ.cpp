@@ -50,7 +50,7 @@ static void fillStatus(const QuantapToneEQ* eq, QuantapToneStatus* out) QUANTAP_
     out->warm = eq->warm ? 1 : 0;
     out->crossfadeCount = eq->crossfadeCount;
     out->sampleRate = eq->sampleRate;
-    const ToneStage* target = statusTarget(eq);
+    const ToneStage* target = (eq->incoming != nullptr && eq->current != nullptr) ? eq->current : statusTarget(eq);
     if (target == nullptr) return;
     out->graphicFFT = target->graphicIsFFT();
     memcpy(out->kind, target->kind, sizeof(out->kind) - 1);
@@ -390,12 +390,13 @@ void quantap_tone_eq_status(const QuantapToneEQ* eq, QuantapToneStatus* out) {
         fillStatus(eq, out);
         return;
     }
-    // Combine run-thread crossfade state with control's latest posted stage metadata.
     *out = eq->status.read();
-    out->sampleRate = eq->postedRate;
-    out->graphicFFT = eq->postedGraphicFFT;
-    memcpy(out->kind, eq->postedKind, sizeof(out->kind));
-    out->kind[sizeof(out->kind) - 1] = 0;
+    if (out->crossfading == 0 && out->hasPending == 0) {
+        out->sampleRate = eq->postedRate;
+        out->graphicFFT = eq->postedGraphicFFT;
+        memcpy(out->kind, eq->postedKind, sizeof(out->kind));
+        out->kind[sizeof(out->kind) - 1] = 0;
+    }
 }
 
 int quantap_tone_eq_group_delay_tap_frames(const QuantapToneEQ* eq) {

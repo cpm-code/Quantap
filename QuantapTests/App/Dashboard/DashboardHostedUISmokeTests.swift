@@ -138,6 +138,52 @@ struct DashboardHostedUISmokeTests {
         }
     }
 
+    struct MenuBarHostCase: Sendable, CustomTestStringConvertible {
+        var label: String
+        var layout: StreamSession.PreviewLayout
+        var remote: Bool
+        var monitor: Bool
+        var localRenderer: Bool
+
+        var testDescription: String {
+            label
+        }
+    }
+
+    private nonisolated static let menuBarHostCases: [MenuBarHostCase] = [
+        MenuBarHostCase(label: "idle local DAC", layout: .idle, remote: false, monitor: true, localRenderer: false),
+        MenuBarHostCase(label: "streaming local DAC", layout: .streaming, remote: false, monitor: true, localRenderer: false),
+        MenuBarHostCase(label: "idle local renderer", layout: .idle, remote: false, monitor: true, localRenderer: true),
+        MenuBarHostCase(label: "idle renderer only", layout: .idle, remote: true, monitor: false, localRenderer: false),
+        MenuBarHostCase(label: "streaming renderer only", layout: .streaming, remote: true, monitor: false, localRenderer: false),
+        MenuBarHostCase(label: "idle renderer and monitor", layout: .idle, remote: true, monitor: true, localRenderer: false),
+        MenuBarHostCase(label: "streaming renderer and monitor", layout: .streaming, remote: true, monitor: true, localRenderer: false),
+    ]
+
+    @Test(arguments: menuBarHostCases)
+    func menuBarPopoverRendersEachOutputTopology(_ topology: MenuBarHostCase) throws {
+        let session = StreamSession(preview: topology.layout)
+        if topology.localRenderer {
+            session.lan.outputMode = .localRenderer
+            session.lan.selectedRenderer = .localRenderer
+        } else if topology.remote {
+            session.lan.outputMode = .remoteRenderer
+            session.lan.lanMonitorEnabled = topology.monitor
+            if topology.monitor {
+                session.devices.selectedMonitorID = 42
+                session.devices.monitorOutputName = "KA3"
+            } else {
+                session.devices.selectedMonitorID = 0
+            }
+        }
+        try withHostedView(
+            MenuBarPopoverView(session: session, onOpenMainWindow: {}),
+            size: CGSize(width: 348, height: 280)
+        ) { host in
+            #expect(hasNonFlatBitmap(in: host), "\(topology.label)")
+        }
+    }
+
     @Test func setupViewRendersAllTabs() throws {
         for tab in SetupSettingsTab.allCases {
             for size in [CGSize(width: 520, height: 520), CGSize(width: 720, height: 680)] {

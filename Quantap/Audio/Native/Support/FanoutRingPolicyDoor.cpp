@@ -12,12 +12,6 @@ extern "C" {
 
 int quantap_fanout_max_chunk_frames(void) { return 1024; }
 
-int quantap_audio_tap_min_callback_frames(void) { return 32; }
-
-int quantap_audio_tap_default_callback_frames(void) { return 512; }
-
-int quantap_audio_tap_timer_leeway_milliseconds(void) { return 1; }
-
 double quantap_fanout_empty_poll_floor_seconds(void) { return 0.002; }
 
 double quantap_fanout_empty_poll_seconds(double sampleRate) {

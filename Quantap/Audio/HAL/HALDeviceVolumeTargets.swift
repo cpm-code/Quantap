@@ -59,11 +59,6 @@ extension HALDeviceVolume {
         return quantap_usb_covers_rate(&pod, rate) != 0
     }
 
-    static func rank(_ desc: AudioStreamRangedDescription, rate: Double, want: Int) -> Int {
-        var pod = Self.rangedPhysical(desc)
-        return Int(quantap_usb_rank_format(&pod, rate, pipeInt(want)))
-    }
-
     static func rateOnlyPhysicalFormat(current: AudioStreamBasicDescription, rate: Double) -> AudioStreamBasicDescription {
         var cur = QuantapPhysicalASBD(current)
         var out = QuantapPhysicalASBD()

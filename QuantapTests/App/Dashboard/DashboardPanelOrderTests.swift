@@ -44,7 +44,7 @@ struct DashboardPanelOrderTests {
             .abCompare: "A|B",
             .interpolator: "Interpolator",
             .tone: "PEQ",
-            .loudness: "Equal-Loudness",
+            .loudness: "Loudness",
             .crossfeed: "Crossfeed",
             .dspOutput: "Output",
             .outputs: "Outputs",

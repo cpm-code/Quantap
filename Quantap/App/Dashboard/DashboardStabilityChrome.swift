@@ -31,19 +31,11 @@ enum TapLifecycleStartChrome {
     }
 
     static func isStartBlockedWait(_ status: String) -> Bool {
-        let text = status.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch text {
-        case preMintNativeLog, postMintArmIO, waitSheet,
-             tapMissingPreMint, tapMissingPostMint:
-            return true
-        default:
-            return false
-        }
+        SessionStatus.parse(status).isStartBlocked
     }
 
     static func isWaitingForOutput(_ status: String) -> Bool {
-        let text = status.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text == "Waiting for Media Renderer or DAC…" || text == "Waiting for an output sink"
+        SessionStatus.parse(status).isWaitingForOutput
     }
 
     static func statusAfterMintProgress(
@@ -57,14 +49,14 @@ enum TapLifecycleStartChrome {
         guard !isStreaming else { return nil }
         if isWaitingForOutput(current) {
             guard canStart else { return nil }
-            let next = "Monitoring Music — Start streams to \(rendererName)"
+            let next = OutputSinkChrome.monitoringLine(sinkName: rendererName)
             return current == next ? nil : next
         }
         guard isStartBlockedWait(current) else { return nil }
         if ioStartArmed {
             let next = canStart
-                ? "Monitoring Music — Start streams to \(rendererName)"
-                : "Waiting for an output sink"
+                ? OutputSinkChrome.monitoringLine(sinkName: rendererName)
+                : OutputSinkChrome.startBlockedLine
             return current == next ? nil : next
         }
         if tccMinted {
@@ -72,6 +64,193 @@ enum TapLifecycleStartChrome {
             return current == next ? nil : next
         }
         return nil
+    }
+}
+
+extension DashboardStatusLine {
+    static func presented(_ status: String, facts: OutputSinkChrome.Facts) -> String? {
+        guard let text = text(status) else { return nil }
+        return rewrite(text, facts: facts)
+    }
+
+    static func badgeLabel(_ status: String, facts: OutputSinkChrome.Facts) -> String? {
+        guard let presented = presented(status, facts: facts) else { return nil }
+        return DashboardStatusBadge.label(presented)
+    }
+
+    static func dashboardRoutineLine(_ status: String, facts: OutputSinkChrome.Facts) -> String? {
+        guard let presented = presented(status, facts: facts), badgeLabel(status, facts: facts) == nil else { return nil }
+        return presented
+    }
+
+    static func sinkPhrase(_ facts: OutputSinkChrome.Facts) -> String {
+        let dest = OutputSinkChrome.destinationLabel(facts)
+        return dest == "—" ? "output" : dest
+    }
+
+    static func idleLine(_ facts: OutputSinkChrome.Facts) -> String {
+        if facts.remoteMode {
+            if facts.usesLocalDAC {
+                return "Idle — start Music, pick a remote renderer, and arm the Local DAC monitor"
+            }
+            return "Idle — start Music and pick a remote renderer"
+        }
+        if facts.usesLocalRenderer {
+            return "Idle — start Music and arm the Local renderer"
+        }
+        return "Idle — start Music and pick a Local DAC"
+    }
+
+    private static func rewrite(_ status: String, facts: OutputSinkChrome.Facts) -> String {
+        let sink = sinkPhrase(facts)
+        switch SessionStatus.parse(status) {
+        case .idle:
+            return idleLine(facts)
+        case .monitoring(let text) where text.hasPrefix("Monitoring Music — Start streams to "):
+            return "Monitoring Music — Start streams to \(sink)"
+        case .opening:
+            return "Opening \(sink)…"
+        case .switchingOutput:
+            return "Switching output — \(sink)"
+        case .waitingForOutput:
+            return OutputSinkChrome.startBlockedHover(facts: facts)
+        case .waitingForSource(let source, _):
+            return "\(source)\(sink) armed"
+        case .streaming(let text):
+            return rewriteStreaming(rewriteExclusiveMonitor(rewriteUnnamedHops(text), facts: facts), facts: facts)
+        case .localDACFailed:
+            let name = OutputSinkChrome.named(facts.monitorName) ?? "the Local DAC"
+            return "Local DAC failed on \(name) — check Local DAC"
+        default:
+            return status
+        }
+    }
+
+    private static func rewriteUnnamedHops(_ status: String) -> String {
+        let parts = status.components(separatedBy: " → ")
+        guard parts.count >= 3 else { return status }
+        var rewritten = parts
+        for index in 1..<(parts.count - 1) where OutputSinkChrome.named(parts[index]) == nil {
+            rewritten[index] = "loopback"
+        }
+        return rewritten.joined(separator: " → ")
+    }
+
+    private static func rewriteExclusiveMonitor(_ status: String, facts: OutputSinkChrome.Facts) -> String {
+        guard let marker = status.range(of: "DMR exclusive ") else { return status }
+        let name = OutputSinkChrome.named(facts.monitorName) ?? "Local DAC"
+        return String(status[..<marker.upperBound]) + name
+    }
+
+    private static func rewriteStreaming(_ status: String, facts: OutputSinkChrome.Facts) -> String {
+        let unnamedLocal = !facts.remoteMode && !facts.usesLocalRenderer
+            && OutputSinkChrome.named(facts.monitorName) == nil
+        guard facts.remoteMode || facts.usesLocalRenderer || unnamedLocal, let arrow = status.range(of: " → ", options: .backwards) else { return status }
+        let sink = unnamedLocal ? "Local DAC" : sinkPhrase(facts)
+        return String(status[..<arrow.upperBound]) + sink
+    }
+}
+
+enum DSPEndpointChrome {
+    static func title(
+        facts: OutputSinkChrome.Facts,
+        ownerLabel: String,
+        generation: UInt64,
+        ownersUnknown: Bool
+    ) -> String {
+        if generation > 0, !ownersUnknown, let label = OutputSinkChrome.named(ownerLabel), !label.contains("—") {
+            return label
+        }
+        return fallbackTitle(facts)
+    }
+
+    static func fallbackTitle(_ facts: OutputSinkChrome.Facts) -> String {
+        let dest = OutputSinkChrome.destinationLabel(facts)
+        if dest != "—" { return dest }
+        if facts.remoteMode { return "Remote renderer" }
+        if facts.usesLocalRenderer { return "Local renderer" }
+        return "Local DAC"
+    }
+
+    static func caption(
+        facts: OutputSinkChrome.Facts,
+        name: String,
+        capsUnknown: Bool,
+        dspAllowed: Bool,
+        capsDetail: String,
+        ratesEmpty: Bool,
+        pcmRateOpen: Bool
+    ) -> String {
+        if facts.remoteMode, capsUnknown {
+            if facts.usesLocalDAC {
+                return "\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer and Local DAC yet."
+            }
+            return "\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer yet."
+        }
+        if !dspAllowed {
+            return "\(name) · \(capsDetail). DSP needs 24-bit at the source rate."
+        }
+        if ratesEmpty || pcmRateOpen {
+            return "\(name) · \(capsDetail). Set max PCM rate; Auto stays 1× until then."
+        }
+        return ""
+    }
+
+    static func toggleHelp(
+        blocked: Bool,
+        accepts24: Bool,
+        name: String,
+        maxRateLabel: String
+    ) -> String {
+        if blocked {
+            if !accepts24 {
+                return "Needs 24-bit at the source rate. \(name) is 16-bit only."
+            }
+            return "Needs 24-bit at the source rate on \(name). Max \(maxRateLabel) cannot take that."
+        }
+        return "Integer-L upsample to 24- or 32-bit. Off leaves packed bits."
+    }
+}
+
+enum BitExactDiagnosticsChrome {
+    static func heading(showsDAC: Bool) -> String {
+        showsDAC ? "To the DAC" : "Needs a Local DAC"
+    }
+
+    static func pathCaption(showsDAC: Bool) -> String? {
+        showsDAC ? nil : "Bit-exact Play needs the Local DAC in the path."
+    }
+}
+
+enum LocalMonitorChrome {
+    static func pickerTitle(remoteMode: Bool, usesLocalDAC: Bool) -> String {
+        remoteMode && usesLocalDAC ? "Local monitor" : "Local DAC"
+    }
+
+    static func pickerHelp(remoteMode: Bool, usesLocalDAC: Bool) -> String {
+        remoteMode && usesLocalDAC
+            ? "Monitor the remote stream on speakers, a DAC, or headphones."
+            : "Local speakers, DAC, or headphones."
+    }
+
+    static func volumeAccessibility(remoteMode: Bool) -> String {
+        remoteMode ? "Local monitor volume" : "Local DAC volume"
+    }
+
+    static func balanceAccessibility(remoteMode: Bool) -> String {
+        remoteMode ? "Local monitor balance" : "Local DAC balance"
+    }
+
+    static func syncHelp(remoteMode: Bool) -> String {
+        remoteMode
+            ? "Adds delay to Local DAC monitor output to align audio with external displays or AirPlay/LAN speakers."
+            : "Adds delay to Local DAC output to align audio with external displays or AirPlay/LAN speakers."
+    }
+
+    static func syncOffsetHelp(remoteMode: Bool) -> String {
+        remoteMode
+            ? "Adjusts Local DAC monitor delay in 10 ms steps (0–2000 ms)."
+            : "Adjusts Local DAC delay in 10 ms steps (0–2000 ms)."
     }
 }
 

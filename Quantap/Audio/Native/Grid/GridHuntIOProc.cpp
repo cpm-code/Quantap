@@ -169,22 +169,7 @@ void quantap_grid_hunt_reset_src_clear_out_windows(void) {
 }
 void quantap_grid_ioproc_clear(QuantapGridHunt* hunt) {
     if (hunt == nullptr) return;
-    hunt->ioDiscardLeft = pinFrames();
-    hunt->ioSinceFrames = 0;
-    hunt->ioCleanFrames = 0;
-    hunt->ioLookOffFrames = 0;
-    hunt->ioPostOffFrames = 0;
-    hunt->ioEnergyRun = 0;
-    hunt->ioOffNeedLong = 1;
-    hunt->ioPastCadence = 0;
-    hunt->ioEarlyReady = 0;
-    hunt->ioLoggedCadence = 0;
-    hunt->ioLoggedWait = 0;
-    hunt->ioHold00 = 0;
-    hunt->ioLogCleanUnits = -1;
-    hunt->ioLogOffUnits = -1;
-    hunt->ioLogVerdict = 0;
-    hunt->ioLogScrubUnits = -1;
+    hunt->io.reset(pinFrames());
 }
 
 void quantap_grid_ioproc_log_set(QuantapGridHunt* hunt) {
@@ -204,23 +189,23 @@ static int callbackOff(const QuantapGridHuntSensors& s) {
 }
 
 void logIoproc(QuantapGridHunt* hunt, int off, int cleanNeed, int offAllow, const char* phase) {
-    const int cleanU = unitsOf(hunt->ioCleanFrames);
-    const int offU = unitsOf(hunt->ioPostOffFrames);
+    const int cleanU = unitsOf(hunt->io.cleanFrames);
+    const int offU = unitsOf(hunt->io.postOffFrames);
     const int verdict = off ? 2 : 1;
-    const int sameOther = verdict == hunt->ioLogVerdict && offU == hunt->ioLogOffUnits;
-    if (sameOther && cleanU == hunt->ioLogCleanUnits) {
+    const int sameOther = verdict == hunt->io.logVerdict && offU == hunt->io.logOffUnits;
+    if (sameOther && cleanU == hunt->io.logCleanUnits) {
         return;
     }
     enum { kCleanLogEvery = 200 };
     if (sameOther) {
-        const int prev = hunt->ioLogCleanUnits;
+        const int prev = hunt->io.logCleanUnits;
         if (prev >= 0 && cleanU - prev < kCleanLogEvery) {
             return;
         }
     }
-    hunt->ioLogVerdict = verdict;
-    hunt->ioLogCleanUnits = cleanU;
-    hunt->ioLogOffUnits = offU;
+    hunt->io.logVerdict = verdict;
+    hunt->io.logCleanUnits = cleanU;
+    hunt->io.logOffUnits = offU;
     quantap_rt_log_notef_at(
         quantapLogAmountDebug,
         quantapLogComponentHunt,
@@ -236,69 +221,69 @@ void quantap_grid_ioproc_note(
     const int noEnergy =
         sensors.silent || !quantap_grid_hunt_tap_has_energy(sensors.tapPeak);
     if (noEnergy) {
-        hunt->ioPostOffFrames = 0;
-        hunt->ioEnergyRun = 0;
-        hunt->ioOffNeedLong = 0;
+        hunt->io.postOffFrames = 0;
+        hunt->io.energyRun = 0;
+        hunt->io.offNeedLong = 0;
     }
     const int skip = !sensors.musicIO || sensors.lost || sensors.windowSparse || noEnergy;
     const int frames = (!skip && sensors.ioprocFrames > 0) ? sensors.ioprocFrames : 0;
     const int off = frames > 0 ? callbackOff(sensors) : 0;
-    if (frames > 0) addFrames(&hunt->ioSinceFrames, frames);
-    const int look = frames > 0 && (!hunt->cadenceReady || (cadenceJustOpened && !hunt->ioPastCadence));
+    if (frames > 0) addFrames(&hunt->io.sinceFrames, frames);
+    const int look = frames > 0 && (!hunt->cadenceReady || (cadenceJustOpened && !hunt->io.pastCadence));
     if (look) {
-        int drop = frames < hunt->ioDiscardLeft ? frames : hunt->ioDiscardLeft;
+        int drop = frames < hunt->io.discardLeft ? frames : hunt->io.discardLeft;
         if (drop < 0) drop = 0;
-        hunt->ioDiscardLeft -= drop;
+        hunt->io.discardLeft -= drop;
         const int kept = frames - drop;
         // Hunt accumulates clean and off frames independently without resetting clean on off.
         if (off)
-            addFrames(&hunt->ioLookOffFrames, kept);
+            addFrames(&hunt->io.lookOffFrames, kept);
         else
-            addFrames(&hunt->ioCleanFrames, kept);
+            addFrames(&hunt->io.cleanFrames, kept);
     } else if (off) {
-        if (hunt->ioEnergyRun && hunt->ioPostOffFrames == 0) {
-            hunt->ioOffNeedLong = 1;
+        if (hunt->io.energyRun && hunt->io.postOffFrames == 0) {
+            hunt->io.offNeedLong = 1;
         }
-        addFrames(&hunt->ioPostOffFrames, frames);
+        addFrames(&hunt->io.postOffFrames, frames);
     } else {
-        addFrames(&hunt->ioCleanFrames, frames);
+        addFrames(&hunt->io.cleanFrames, frames);
     }
-    if (frames > 0 && !noEnergy) hunt->ioEnergyRun = 1;
-    if (hunt->cadenceReady && !hunt->ioLoggedCadence) {
+    if (frames > 0 && !noEnergy) hunt->io.energyRun = 1;
+    if (hunt->cadenceReady && !hunt->io.loggedCadence) {
         const double cand = hunt->candidateHz;
         const double measured = sensors.measuredHz;
         const double err = (cand > 1.0 && std::isfinite(measured))
                                ? (measured - cand) / cand * 100.0
                                : 0.0;
-        const int sinceU = unitsOf(hunt->ioSinceFrames);
-        const double ms = cand > 1.0 ? (double)hunt->ioSinceFrames / cand * 1000.0 : 0.0;
+        const int sinceU = unitsOf(hunt->io.sinceFrames);
+        const double ms = cand > 1.0 ? (double)hunt->io.sinceFrames / cand * 1000.0 : 0.0;
         const int cleanNeed = quantap_grid_ioproc_count(cand, quantapIOProcDialClean);
         const int huntWait = quantap_grid_ioproc_count(cand, quantapIOProcDialHuntWait);
-        const int examined = unitsOf(hunt->ioCleanFrames + hunt->ioLookOffFrames);
-        const int cleanU = unitsOf(hunt->ioCleanFrames);
-        const int lookOff = unitsOf(hunt->ioLookOffFrames);
+        const int examined = unitsOf(hunt->io.cleanFrames + hunt->io.lookOffFrames);
+        const int cleanU = unitsOf(hunt->io.cleanFrames);
+        const int lookOff = unitsOf(hunt->io.lookOffFrames);
         quantap_rt_log_notef_at(
             quantapLogAmountDebug,
             quantapLogComponentHunt,
             "grid-hunt cadence hz=%d measured=%d err=%+.2f%% sinceSet=%d ioproc (%d smp %.2f ms) huntWait=%d cleanNeed=%d scrub=%d",
             quantap_round_hz(cand), quantap_round_hz(measured), err, sinceU,
-            hunt->ioSinceFrames, ms, huntWait, cleanNeed,
+            hunt->io.sinceFrames, ms, huntWait, cleanNeed,
             quantap_grid_ioproc_count(cand, quantapIOProcDialScrub));
         quantap_rt_log_notef_at(
             quantapLogAmountDebug,
             quantapLogComponentHunt,
             "grid-hunt look-back hz=%d examined=%d ioproc clean=%d off=%d need=%d",
             quantap_round_hz(cand), examined, cleanU, lookOff, cleanNeed);
-        hunt->ioEarlyReady = cleanU >= cleanNeed ? 1 : 0;
-        hunt->ioLoggedCadence = 1;
-        if (!hunt->ioEarlyReady && !hunt->ioLoggedWait) {
+        hunt->io.earlyReady = cleanU >= cleanNeed ? 1 : 0;
+        hunt->io.loggedCadence = 1;
+        if (!hunt->io.earlyReady && !hunt->io.loggedWait) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
                                     "grid-hunt wait hz=%d off=%d/%d",
-                                    quantap_round_hz(cand), unitsOf(hunt->ioPostOffFrames), huntWait);
-            hunt->ioLoggedWait = 1;
+                                    quantap_round_hz(cand), unitsOf(hunt->io.postOffFrames), huntWait);
+            hunt->io.loggedWait = 1;
         }
     }
-    if (hunt->cadenceReady) hunt->ioPastCadence = 1;
+    if (hunt->cadenceReady) hunt->io.pastCadence = 1;
     if (hunt->cadenceReady && frames > 0) {
         logIoproc(
             hunt, off,
@@ -319,14 +304,14 @@ int quantap_grid_ioproc_decide(
     const int cleanNeed = quantap_grid_ioproc_count(hz, quantapIOProcDialClean);
     const int huntWait = quantap_grid_ioproc_count(hz, quantapIOProcDialHuntWait);
     const int noGapWait = quantap_grid_ioproc_count(hz, quantapIOProcDialNoGapWait);
-    const int need = hunt->ioOffNeedLong ? noGapWait : huntWait;
-    const int cleanU = unitsOf(hunt->ioCleanFrames);
-    const int offU = unitsOf(hunt->ioPostOffFrames);
+    const int need = hunt->io.offNeedLong ? noGapWait : huntWait;
+    const int cleanU = unitsOf(hunt->io.cleanFrames);
+    const int offU = unitsOf(hunt->io.postOffFrames);
     const int haveBits = bits == 16 || bits == 24;
     if (!thisOff && haveBits && packAtCandidate && cleanU >= cleanNeed) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
                                 "grid-hunt lock hz=%d bits=%d early=%d clean=%d/%d",
-                                quantap_round_hz(hz), bits, hunt->ioEarlyReady ? 1 : 0, cleanU, cleanNeed);
+                                quantap_round_hz(hz), bits, hunt->io.earlyReady ? 1 : 0, cleanU, cleanNeed);
         return 1;
     }
     // After silence: huntWait; continuous energy (incl. no-gap track change): noGapWait.

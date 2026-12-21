@@ -28,6 +28,9 @@ struct LiveChainBoringFacts: Equatable, Sendable {
     var httpSinkIdle: Bool
     var reclockPhase: ReclockPhase
     var holdExpired: Bool
+    var usesLocalDAC: Bool = true
+    var usesLocalRenderer: Bool = false
+    var remoteMode: Bool = false
 }
 
 enum LiveChainBoringChecklist {
@@ -86,10 +89,47 @@ enum LiveChainBoringChecklist {
         }
     }
 
+    static func title(for step: LiveChainBoringStep, facts: LiveChainBoringFacts) -> String {
+        guard step == .outputLive else { return title(for: step) }
+        if facts.remoteMode {
+            return facts.usesLocalDAC ? "Output live (renderer and Local DAC)" : "Output live (renderer)"
+        }
+        if facts.usesLocalRenderer { return "Output live (Local renderer)" }
+        return "Output live (Local DAC)"
+    }
+
     static func help(for step: LiveChainBoringStep, state: FirstRunStepState) -> String {
+        help(
+            for: step,
+            state: state,
+            facts: LiveChainBoringFacts(
+                isStreaming: false,
+                isPreview: false,
+                phase: .idle,
+                mic: .granted,
+                tccMinted: false,
+                tapInstalled: false,
+                usesProcessTap: true,
+                musicPlaying: false,
+                tapSilent: false,
+                gridConfirmed: false,
+                modified24: false,
+                clockMatches: false,
+                localDACHolding: false,
+                usesHTTPOut: false,
+                httpSinkIdle: false,
+                reclockPhase: .matching,
+                holdExpired: false
+            )
+        )
+    }
+
+    static func help(for step: LiveChainBoringStep, state: FirstRunStepState, facts: LiveChainBoringFacts) -> String {
         switch (step, state) {
         case (.allowOnceHeld, .blocked):
-            "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC output."
+            facts.usesLocalDAC
+                ? "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks Local DAC output."
+                : "System Settings → Privacy & Security → Microphone → Quantap. A denied grant blocks capture."
         case (.allowOnceHeld, .waiting):
             "macOS prompts for System Audio Recording on the first Start. Click Allow once."
         case (.allowOnceHeld, _):
@@ -99,7 +139,7 @@ enum LiveChainBoringChecklist {
         case (.ingestLive, .waiting):
             "Matching the new file sample rate. Waiting for Source audio clock before unmuting."
         case (.ingestLive, .todo):
-            "Start ingest when Local DAC or a renderer is armed."
+            ingestTodoHelp(facts)
         case (.ingestLive, .done):
             "Ingest is running."
         case (.tapSignal, .blocked):
@@ -131,9 +171,9 @@ enum LiveChainBoringChecklist {
         case (.outputLive, .blocked):
             "HTTP path cannot advertise this rate/depth. Lower Max PCM, turn DSP off, or pick a format the renderer lists."
         case (.outputLive, .todo):
-            "Arm Local DAC or a renderer, then Start."
+            outputLiveTodoHelp(facts)
         case (.outputLive, .done):
-            "Output is live (Local DAC unmuted or HTTP serving)."
+            outputLiveDoneHelp(facts)
         case (.hopCalm, .waiting):
             "Matching or reclocking after a sample-rate hop."
         case (.hopCalm, .todo):
@@ -149,12 +189,42 @@ enum LiveChainBoringChecklist {
         guard shows(facts), let next = nextIncomplete(facts) else { return nil }
         let done = LiveChainBoringStep.allCases.filter { state(for: $0, facts: facts) == .done }.count
         let total = LiveChainBoringStep.allCases.count
-        return "\(done)/\(total) — next: \(title(for: next))"
+        return "\(done)/\(total) — next: \(title(for: next, facts: facts))"
     }
 
     static func listenHover(_ facts: LiveChainBoringFacts, streaming: Bool) -> String? {
         guard streaming, shows(facts), let next = nextIncomplete(facts) else { return nil }
-        return help(for: next, state: state(for: next, facts: facts))
+        return help(for: next, state: state(for: next, facts: facts), facts: facts)
+    }
+
+    static func ingestTodoHelp(_ facts: LiveChainBoringFacts) -> String {
+        if facts.remoteMode {
+            return facts.usesLocalDAC
+                ? "Start ingest when a remote renderer and Local DAC monitor are armed."
+                : "Start ingest when a remote renderer is armed."
+        }
+        if facts.usesLocalRenderer { return "Start ingest when the Local renderer is armed." }
+        return "Start ingest when a Local DAC is armed."
+    }
+
+    static func outputLiveTodoHelp(_ facts: LiveChainBoringFacts) -> String {
+        if facts.remoteMode {
+            return facts.usesLocalDAC
+                ? "Pick a remote renderer and arm the Local DAC monitor, then Start."
+                : "Pick a remote renderer, then Start."
+        }
+        if facts.usesLocalRenderer { return "Arm the Local renderer, then Start." }
+        return "Arm a Local DAC, then Start."
+    }
+
+    static func outputLiveDoneHelp(_ facts: LiveChainBoringFacts) -> String {
+        if facts.remoteMode {
+            return facts.usesLocalDAC
+                ? "Output is live on the remote renderer and Local DAC monitor."
+                : "Output is live on the remote renderer."
+        }
+        if facts.usesLocalRenderer { return "Output is live on the Local renderer." }
+        return "Output is live on the Local DAC."
     }
 
     private static func allowOnceState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {

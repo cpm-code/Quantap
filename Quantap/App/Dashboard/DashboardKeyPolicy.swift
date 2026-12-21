@@ -62,6 +62,21 @@ enum VolumeArrowKeyGate {
     static func binds(showsDAC: Bool, window: VolumeArrowKeyWindow) -> Bool {
         showsDAC && window != .notes
     }
+
+    static func binds(
+        showsDAC: Bool,
+        showsRemote: Bool,
+        remoteLoaded: Bool,
+        diagnosticHold: Bool,
+        window: VolumeArrowKeyWindow
+    ) -> Bool {
+        BitExactChrome.volumeNudgeEnabled(
+            showsDAC: showsDAC,
+            showsRemote: showsRemote,
+            remoteLoaded: remoteLoaded,
+            diagnosticHold: diagnosticHold
+        ) && window != .notes
+    }
 }
 
 enum VolumeNudgeCap {
@@ -299,6 +314,9 @@ struct FirstRunFacts: Equatable, Sendable {
     var isStreaming: Bool
     var usesProcessTap: Bool
     var isPreview: Bool
+    var usesLocalDAC: Bool = true
+    var usesLocalRenderer: Bool = false
+    var remoteMode: Bool = false
 }
 
 enum FirstRunChrome {
@@ -315,12 +333,20 @@ extension VolumeArrowKeyGate {
         showsDAC: Bool,
         window: VolumeArrowKeyWindow,
         menuTracking: Bool,
-        stepperFocused: Bool = false
+        stepperFocused: Bool = false,
+        showsRemote: Bool = false,
+        remoteLoaded: Bool = true,
+        diagnosticHold: Bool = false
     ) -> Int? {
         let extras = flags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.function, .numericPad])
-        guard !menuTracking, !stepperFocused, extras.isEmpty, binds(showsDAC: showsDAC, window: window), !typing
-        else { return nil }
+        guard !menuTracking, !stepperFocused, extras.isEmpty, !typing, binds(
+            showsDAC: showsDAC,
+            showsRemote: showsRemote,
+            remoteLoaded: remoteLoaded,
+            diagnosticHold: diagnosticHold,
+            window: window
+        ) else { return nil }
         switch keyCode {
         case downKeyCode: return -1
         case upKeyCode: return 1
@@ -338,10 +364,13 @@ extension VolumeArrowKeyFocus {
                 keyCode: keyCode,
                 flags: flags,
                 typing: TextEntryFocus.shared.isTyping,
-                showsDAC: session.showsVolumeControls,
+                showsDAC: session.showsDAC,
                 window: window,
                 menuTracking: menuTracking,
-                stepperFocused: stepperFocused
+                stepperFocused: stepperFocused,
+                showsRemote: session.showsRemoteRendererVolume,
+                remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ) else { return false }
             session.volume.nudgeOutputVolume(step)
             return true

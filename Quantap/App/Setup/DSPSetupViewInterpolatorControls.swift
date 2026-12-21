@@ -136,7 +136,7 @@ extension DSPSetupView {
             let choices = session.dspOutPickerChoices
             controlColumn(title: DSPOutputDepth.cardLabel, titleMinHeight: 0) {
                 if choices.isEmpty {
-                    Text("16-bit sink — DSP off")
+                    Text(DSPOutputDepth.sinkOffCopy(showsDAC: session.showsDAC))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -188,6 +188,7 @@ extension DSPSetupView {
             Text(session.dsp.matchedDSPUserConfig?.name ?? "Presets")
         }
         .buttonStyle(.bordered)
+        .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
         .infoHover("MQT is the default. Shipped snapshots plus your saves. A name is a knob snapshot, not a quality ranking.", title: "Presets")
     }
 

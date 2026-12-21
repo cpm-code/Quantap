@@ -5,7 +5,6 @@
 #include "HostPipeCommitCallbacks.h"
 #include "HostPipeDSPChromeDoor.h"
 #include "HostPostLockInternal.hpp"
-#include "HostSessionFlow.hpp"
 #include "PolicyTables.h"
 #include "QuantapWake.hpp"
 #include "UnfairLock.hpp"
@@ -95,58 +94,7 @@ void emitTapClockAdoptLog(void* ctx, const QuantapDSPTapClockAdoptSession* sessi
     }
 }
 
-enum {
-    kAdoptEntry = 0,
-    kAdoptAfterSample = 1,
-    kAdoptAfterWait = 2,
-    kAdoptAfterResolve = 3,
-    kAdoptAfterMultiplier = 4,
-    kAdoptAfterAdoptSample = 5,
-    kAdoptAfterMark = 6,
-    kAdoptAfterLog = 7,
-    kAdoptAfterReconfigure = 8,
-    kAdoptAfterClear = 9,
-    kAdoptDone = 10
-};
-
-constexpr auto kAdoptRows = std::to_array<quantap::hostSession::EmitRow>({
-    {kAdoptEntry, quantapDSPTapClockAdoptHostSample, kAdoptAfterSample},
-    {kAdoptAfterWait, quantapDSPTapClockAdoptHostSample, kAdoptAfterSample},
-    {kAdoptAfterResolve, quantapDSPTapClockAdoptHostComputeMultiplier, kAdoptAfterMultiplier},
-    {kAdoptAfterMultiplier, quantapDSPTapClockAdoptHostSampleAdopt, kAdoptAfterAdoptSample},
-    {kAdoptAfterMark, quantapDSPTapClockAdoptHostLog, kAdoptAfterLog},
-    {kAdoptAfterLog, quantapDSPTapClockAdoptHostReconfigure, kAdoptAfterReconfigure},
-    {kAdoptAfterReconfigure, quantapDSPTapClockAdoptHostClearInFlight, kAdoptAfterClear},
-});
-
 } // namespace
-
-int32_t quantap_dsp_tap_clock_adopt_session_step(
-    QuantapDSPTapClockAdoptSession* session) {
-    if (session == nullptr) {
-        return quantapDSPTapClockAdoptHostDone;
-    }
-    if (const int32_t op = quantap::hostSession::tryEmitRow(session, kAdoptRows); op >= 0) {
-        return op;
-    }
-    switch (session->phase) {
-    case kAdoptAfterSample:
-        if (session->sessionOn == 0 || session->cancelled != 0) {
-            return quantap::hostSession::finish(session, quantapDSPTapClockAdoptHostDone, kAdoptDone);
-        }
-        if (session->inFlight != 0) {
-            return quantap::hostSession::emit(session, quantapDSPTapClockAdoptHostWait, kAdoptAfterWait);
-        }
-        return quantap::hostSession::emit(session, quantapDSPTapClockAdoptHostResolveTap, kAdoptAfterResolve);
-    case kAdoptAfterAdoptSample:
-        if (session->mustAdopt == 0) {
-            return quantap::hostSession::finish(session, quantapDSPTapClockAdoptHostDone, kAdoptDone);
-        }
-        return quantap::hostSession::emit(session, quantapDSPTapClockAdoptHostMarkInFlight, kAdoptAfterMark);
-    default:
-        return quantap::hostSession::finish(session, quantapDSPTapClockAdoptHostDone, kAdoptDone);
-    }
-}
 
 void quantap_dsp_tap_clock_force_ingress(double hz) {
     quantap::support::UnfairLockGuard lock(gTapClockAdopt.mu);
@@ -187,98 +135,65 @@ int quantap_dsp_tap_clock_take_request(double* hz, int* hasHz) {
 }
 
 void quantap_dsp_tap_clock_adopt_flow(void* ctx) {
-    if (ctx == nullptr) {
-        return;
-    }
+    if (ctx == nullptr) return;
     const HostFlowScope hostFlow(ctx);
     AdoptInFlightScope inFlightScope;
-    QuantapDSPTapClockAdoptSession session = {};
+    QuantapDSPTapClockAdoptSession session{};
+    auto sample = [&](int32_t op) {
+        session.op = op;
+        quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
+    };
+    auto finish = [&]() {
+        session.op = quantapDSPTapClockAdoptHostDone;
+        quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
+    };
     quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
-    for (;;) {
-        const int32_t op = quantap_dsp_tap_clock_adopt_session_step(&session);
-        if (op == quantapDSPTapClockAdoptHostDone) {
-            quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
-            return;
-        }
-        switch (op) {
-        case quantapDSPTapClockAdoptHostSample:
-        case quantapDSPTapClockAdoptHostSampleAdopt:
-            quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
-            break;
-        case quantapDSPTapClockAdoptHostResolveTap: {
-            const double minRate = quantap_pcm_min_rate();
-            if (session.tapHz >= minRate) {
-                session.resolvedHz = quantap_sanitized_rate(session.tapHz, minRate);
+    sample(quantapDSPTapClockAdoptHostSample);
+    while (session.sessionOn != 0 && session.cancelled == 0 && session.inFlight != 0) {
+        // Wakes when the other adopt clears; the 20 ms bound keeps the cancel resample cadence.
+        if (quantap_dsp_tap_clock_is_in_flight() != 0) {
+            if (adoptIdleWake()) {
+                (void)adoptIdleWake().waitFor(20LL * 1000LL * 1000LL);
             } else {
-                session.resolvedHz = session.tapHz;
+                timespec ts{};
+                ts.tv_nsec = 20L * 1000L * 1000L;
+                nanosleep(&ts, nullptr);
             }
-            double lockedHz = 0;
-            int lockedBits = 0;
-            quantap_audio_locked_format(&lockedHz, &lockedBits);
-            (void)lockedHz;
-            if (lockedBits == 16 || lockedBits == 24) {
-                session.resolvedBits = lockedBits;
-            } else {
-                session.resolvedBits = 0;
-            }
-            session.resolvedChannels = 2;
-            if (session.resolvedBits != 16 && session.resolvedBits != 24) {
-                session.phase = kAdoptDone;
-            }
-            break;
         }
-        case quantapDSPTapClockAdoptHostComputeMultiplier:
-            quantap_dsp_multiplier_apply(
-                ctx,
-                session.resolvedHz,
-                session.resolvedBits,
-                session.resolvedChannels,
-                0);
-            break;
-        case quantapDSPTapClockAdoptHostMarkInFlight:
-            inFlightScope.mark();
-            if (quantap_host_session_bound(ctx) == 0) {
-                quantap_host_perform(ctx, op);
-            }
-            break;
-        case quantapDSPTapClockAdoptHostLog:
-            emitTapClockAdoptLog(ctx, &session);
-            if (quantap_host_session_bound(ctx) == 0) {
-                quantap_host_perform(ctx, op);
-            }
-            break;
-        case quantapDSPTapClockAdoptHostReconfigure:
-            if (session.tapHz >= quantap_pcm_min_rate()) {
-                quantap_dsp_tap_clock_force_ingress(session.tapHz);
-            }
-            if (quantap_host_session_bound(ctx) == 0) {
-                quantap_host_perform(ctx, op);
-            }
-            quantap_host_reconfigure_capture(ctx);
-            break;
-        case quantapDSPTapClockAdoptHostClearInFlight:
-            inFlightScope.clear();
-            if (quantap_host_session_bound(ctx) == 0) {
-                quantap_host_perform(ctx, op);
-            }
-            break;
-        case quantapDSPTapClockAdoptHostWait: {
-            // Wakes when the other adopt clears; the 20 ms bound keeps the cancel resample cadence.
-            if (quantap_dsp_tap_clock_is_in_flight() != 0) {
-                if (adoptIdleWake()) {
-                    (void)adoptIdleWake().waitFor(20LL * 1000LL * 1000LL);
-                } else {
-                    timespec ts{};
-                    ts.tv_nsec = 20L * 1000L * 1000L;
-                    nanosleep(&ts, nullptr);
-                }
-            }
-            quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
-            break;
-        }
-        default:
-            quantap_host_perform(ctx, op);
-            break;
-        }
+        quantap_host_sample(ctx, quantapHostSampleDSPTapClockAdopt, &session);
+        sample(quantapDSPTapClockAdoptHostSample);
     }
+    if (session.sessionOn == 0 || session.cancelled != 0) {
+        finish();
+        return;
+    }
+    const double minRate = quantap_pcm_min_rate();
+    session.resolvedHz = session.tapHz >= minRate ? quantap_sanitized_rate(session.tapHz, minRate) : session.tapHz;
+    double lockedHz = 0;
+    int lockedBits = 0;
+    quantap_audio_locked_format(&lockedHz, &lockedBits);
+    (void)lockedHz;
+    session.resolvedBits = (lockedBits == 16 || lockedBits == 24) ? lockedBits : 0;
+    session.resolvedChannels = 2;
+    if (session.resolvedBits == 0) {
+        finish();
+        return;
+    }
+    quantap_dsp_multiplier_apply(ctx, session.resolvedHz, session.resolvedBits, session.resolvedChannels, 0);
+    sample(quantapDSPTapClockAdoptHostSampleAdopt);
+    if (session.mustAdopt == 0) {
+        finish();
+        return;
+    }
+    const int bound = quantap_host_session_bound(ctx);
+    inFlightScope.mark();
+    if (bound == 0) quantap_host_perform(ctx, quantapDSPTapClockAdoptHostMarkInFlight);
+    emitTapClockAdoptLog(ctx, &session);
+    if (bound == 0) quantap_host_perform(ctx, quantapDSPTapClockAdoptHostLog);
+    if (session.tapHz >= minRate) quantap_dsp_tap_clock_force_ingress(session.tapHz);
+    if (bound == 0) quantap_host_perform(ctx, quantapDSPTapClockAdoptHostReconfigure);
+    quantap_host_reconfigure_capture(ctx);
+    inFlightScope.clear();
+    if (bound == 0) quantap_host_perform(ctx, quantapDSPTapClockAdoptHostClearInFlight);
+    finish();
 }

@@ -149,20 +149,12 @@ extension CaptureTCCTests {
         #expect(quantap_tap_hunt_grid_path(StreamFormat.cdRate, StreamFormat.dvdRate, 0, 0) == Int32(quantapTapHuntPathSkip), "unknown cadence may pack; it must not vote")
         #expect(quantap_tap_hunt_grid_path(StreamFormat.cdRate, 96_000, 88_200, 0) == Int32(quantapTapHuntPathHuntVoteOnly), "pack-lag settle: measured matches neither → early grid vote")
         #expect(quantap_tap_hunt_grid_path(StreamFormat.cdRate, StreamFormat.cdRate, 88_200, 0) == Int32(quantapTapHuntPathSkip), "pack==mix wrongHz is Start-hog style skip — not settle vote")
-        #expect(quantap_tap_hunt_should_pack(Int32(quantapTapHuntPathPackAndVote)) != 0)
-        #expect(quantap_tap_hunt_should_pack(Int32(quantapTapHuntPathHuntVoteOnly)) == 0)
-        #expect(quantap_tap_hunt_should_pack(Int32(quantapTapHuntPathSkip)) == 0)
         for from in huntPaths {
             for to in huntPaths {
                 let want = from != to && to == Int32(quantapTapHuntPathHuntVoteOnly)
                 #expect((quantap_tap_hunt_should_reset_confirm(from, to) != 0) == want, "\(from) → \(to)")
-                #expect((quantap_tap_hunt_should_clear_sticky_modified(from, to) != 0) == want, "clear sticky \(from) → \(to)")
             }
         }
-        for path in huntPaths {
-            #expect((quantap_tap_hunt_sticky_modified(path) != 0) == (path != Int32(quantapTapHuntPathSkip)), "stickyModified \(path) — vote-only dirty fuels rate-scaled modified streak")
-        }
-        #expect(quantap_tap_hunt_should_clear_sticky_modified_on_hunt_arm() != 0, "park/step arm must clear leftover sticky modified")
     }
 }
 

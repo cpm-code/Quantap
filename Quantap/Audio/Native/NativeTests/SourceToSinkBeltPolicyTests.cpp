@@ -4,15 +4,23 @@
 #include "PlayPathFacts.h"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
+#include "MixHALDoor.h"
+#include "MixHALFlow.h"
 #include "SourceToSinkInternal.hpp"
+#include "SourceToSinkInternalHAL.hpp"
+#include "SourceToSinkSessionPathTestSupport.hpp"
+#include "TapPath.h"
+#include "TapPathInternal.hpp"
 #include "SessionExecutionPlayPath.h"
 #include "GridHuntListen.h"
 #include "MixPlaybackDoor.h"
 #include "PolicyTables.h"
 #include "RendererCapabilitiesDoor.h"
 #include "StartIngestExecutionDoor.h"
+#include "TapHALDoor.h"
 
 #include <string>
+#include <unistd.h>
 
 namespace {
 
@@ -360,6 +368,348 @@ void testHuntMixRouteNeverClocksTheDAC() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halMixRoute(&slot).outputDevice, 77u);
 }
 
+void testPidStillMusicKeepsLiveAndFixturePids() {
+    const int32_t dead[] = {0, -1, -4242, -99999};
+    for (int32_t pid : dead) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(pid), 0);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(static_cast<int32_t>(getpid())), 0);
+    const int32_t missing[] = {4242, 4243, 4343};
+    for (int32_t pid : missing) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(pid), 1);
+    }
+    const int32_t live = quantap::sourcesink::musicPID();
+    if (live > 0) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(live), 1);
+    }
+}
+
+void fillMixHALMap() {
+    for (uint32_t device = 1; device <= 8; ++device) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+    }
+}
+
+void testPublishKeepsPlanWhenTapFormatGetFails() {
+    for (double parkHz : kPCMRates) {
+        QuantapTapPath* path = quantap_tap_path_create();
+        QUANTAP_NATIVE_EXPECT(path != nullptr);
+        if (path == nullptr) return;
+        QuantapTapPathPlan plan{};
+        plan.mixRate = parkHz;
+        plan.tapRate = parkHz;
+        plan.outRate = parkHz;
+        plan.dspRate = parkHz;
+        plan.channels = 2;
+        plan.planar = 0;
+        plan.isFloat = 0;
+        plan.bits = 24;
+        plan.containerBytes = 3;
+        quantap_tap_path_set_plan(path, &plan);
+        quantap::sourcesink::Slot slot{};
+        slot.hal.path = path;
+        slot.hal.tap = 0xFFFFFFFEu;
+        slot.parkHz = parkHz;
+        quantap::sourcesink::halPublish(&slot);
+        const QuantapTapPathPlan published = path->plan.writerView();
+        QUANTAP_NATIVE_EXPECT_EQ(published.isFloat, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(published.bits, 24);
+        QUANTAP_NATIVE_EXPECT_EQ(published.containerBytes, 3);
+        quantap_tap_path_destroy(path);
+    }
+}
+
+void testArmAndParkFailWhenAggregateClockMisses() {
+    for (double parkHz : kPCMRates) {
+        quantap::sourcesink::Slot arm{};
+        arm.hal.aggregate = 0xFFFFFFFEu;
+        arm.hal.handoff = reinterpret_cast<QuantapTapHandoff*>(&arm);
+        arm.parkHz = parkHz;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halArm(&arm), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(arm.hal.ioArmed, 0);
+
+        quantap::sourcesink::Slot park{};
+        park.hal.aggregate = 0xFFFFFFFEu;
+        park.parkHz = parkHz;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPark(&park), 0);
+    }
+}
+
+void testRefreshKeepsMixWhenDeviceListCopyFails() {
+    static constexpr uint32_t kMixIds[] = {41u, 42u, 73u};
+    for (uint32_t mix : kMixIds) {
+        for (double held : kPCMRates) {
+            quantap_mix_hal_test_enable(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+            quantap::sourcesink::Slot slot{};
+            slot.hal.mixDevice = mix;
+            slot.hal.mixHz = held;
+            slot.settings.outputDevice = 77;
+            quantap_mix_hal_test_set_copy_device_ids_fails(1);
+            quantap::sourcesink::halRefresh(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixDevice, mix);
+            QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.mixHz, held);
+            quantap_mix_hal_test_enable(0);
+        }
+    }
+}
+
+void testRefreshAndLaunchKeepMixWhenNameCopyFails() {
+    static constexpr uint32_t kMixIds[] = {9001u, 9002u, 9003u};
+    for (uint32_t mix : kMixIds) {
+        for (double held : kPCMRates) {
+            quantap_mix_hal_test_enable(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+            quantap::sourcesink::Slot unbound{};
+            unbound.settings.outputDevice = 77;
+            unbound.hal.output = 77;
+            quantap_mix_hal_test_set_name_copy_fails(1);
+            quantap::sourcesink::halRefresh(&unbound);
+            QUANTAP_NATIVE_EXPECT_EQ(unbound.hal.mixDevice, 0u);
+            quantap_mix_hal_test_set_name_copy_fails(0);
+            quantap_mix_hal_test_enable(0);
+
+            using namespace quantap::sourcesink::session_path_test;
+            enableHarness();
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+            quantap_mix_hal_test_set_default(77);
+            quantap::sourcesink::Slot slot{};
+            bindHarnessLoop(slot);
+            slot.settings.loopbackDevice = mix;
+            slot.settings.outputDevice = 77;
+            slot.hal.output = 77;
+            quantap_mix_hal_test_set_name_copy_fails(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halLaunchRoute(&slot), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixDevice, mix);
+            quantap_mix_hal_test_set_name_copy_fails(0);
+            disableHarness();
+        }
+    }
+}
+
+void testMixRouteUsesProcessObjectNotPid() {
+    static constexpr int32_t kPids[] = {4242, 5151, 6262};
+    static constexpr uint32_t kProcesses[] = {91u, 92u, 93u};
+    for (int i = 0; i < 3; ++i) {
+        quantap::sourcesink::Slot slot{};
+        slot.hal.pid = kPids[i];
+        slot.hal.process = kProcesses[i];
+        slot.hal.mixDevice = 41;
+        const QuantapMixClockRoute route = quantap::sourcesink::halMixRoute(&slot);
+        QUANTAP_NATIVE_EXPECT_EQ(route.tapProcessID, kProcesses[i]);
+        QUANTAP_NATIVE_EXPECT(route.tapProcessID != static_cast<uint32_t>(kPids[i]));
+    }
+}
+
+void testArmFailsWhenStartFailsEvenIfDeviceReportsRunning() {
+    for (double parkHz : kPCMRates) {
+        quantap_tap_hal_test_enable(1);
+        quantap_tap_hal_test_set_start_fails(1);
+        quantap_tap_hal_test_set_running(1);
+        QuantapTapPath* path = quantap_tap_path_create();
+        QUANTAP_NATIVE_EXPECT(path != nullptr);
+        if (path == nullptr) {
+            quantap_tap_hal_test_enable(0);
+            return;
+        }
+        quantap::sourcesink::Slot slot{};
+        slot.hal.aggregate = 41;
+        slot.hal.handoff = reinterpret_cast<QuantapTapHandoff*>(&slot);
+        slot.hal.path = path;
+        slot.parkHz = parkHz;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halArm(&slot), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(slot.hal.ioArmed, 0);
+        quantap_tap_hal_test_set_start_fails(0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halArm(&slot), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(slot.hal.ioArmed, 1);
+        quantap_tap_path_destroy(path);
+        quantap_tap_hal_test_enable(0);
+    }
+}
+
+void testReusedSlotDropsPreviousHuntLock() {
+    using namespace quantap::sourcesink::session_path_test;
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        enableHarness();
+        LiveSessionSlot first;
+        if (!first.claimLive() || first.slot == nullptr) {
+            first.release();
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*first.slot, 1, locked, mixMultiplier(locked));
+        QUANTAP_NATIVE_EXPECT_EQ(startLocked(*first.slot), 0);
+        QUANTAP_NATIVE_EXPECT_NEAR(first.slot->facts.lockedHz, locked);
+        shutdownSlot(*first.slot);
+        first.release();
+
+        LiveSessionSlot next;
+        if (!next.claimLive() || next.slot == nullptr) {
+            next.release();
+            disableHarness();
+            return;
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(next.slot->facts.lockedHz, 0.0);
+        QUANTAP_NATIVE_EXPECT_EQ(next.slot->parkHz, 0.0);
+        QUANTAP_NATIVE_EXPECT_EQ(next.slot->facts.gridPhase, 0);
+        next.release();
+        disableHarness();
+    }
+}
+
+void testRefreshKeepsFactsWhenDefaultOrRunningGetFails() {
+    static constexpr uint32_t kMixIds[] = {41u, 42u, 73u};
+    static constexpr uint32_t kOutIds[] = {7u, 11u, 19u};
+    for (uint32_t mix : kMixIds) {
+        for (uint32_t out : kOutIds) {
+            for (double held : kPCMRates) {
+                quantap_mix_hal_test_enable(1);
+                quantap_tap_hal_test_enable(1);
+                QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+                quantap_mix_hal_test_set_default(out);
+                quantap::sourcesink::Slot slot{};
+                slot.hal.mixDevice = mix;
+                slot.hal.mixHz = held;
+                slot.hal.output = out;
+                slot.hal.aggregate = mix;
+                slot.facts.ioRunning = 1;
+                quantap_tap_hal_test_set_running(1);
+                quantap_mix_hal_test_set_default_get_fails(1);
+                quantap::sourcesink::halRefresh(&slot);
+                QUANTAP_NATIVE_EXPECT_EQ(slot.hal.output, out);
+                QUANTAP_NATIVE_EXPECT_EQ(slot.facts.ioRunning, 1);
+                quantap_mix_hal_test_set_default_get_fails(0);
+                quantap_tap_hal_test_set_running_get_fails(1);
+                slot.facts.ioRunning = 1;
+                quantap::sourcesink::halRefresh(&slot);
+                QUANTAP_NATIVE_EXPECT_EQ(slot.facts.ioRunning, 1);
+                quantap_tap_hal_test_set_running_get_fails(0);
+                quantap_tap_hal_test_set_running(0);
+                quantap::sourcesink::halRefresh(&slot);
+                QUANTAP_NATIVE_EXPECT_EQ(slot.facts.ioRunning, 0);
+                quantap_tap_hal_test_enable(0);
+                quantap_mix_hal_test_enable(0);
+            }
+        }
+    }
+}
+
+void testLaunchAndKickFailWhenDefaultRouteFails() {
+    using namespace quantap::sourcesink::session_path_test;
+    static constexpr uint32_t kMixIds[] = {41u, 42u, 73u};
+    for (uint32_t mix : kMixIds) {
+        for (double held : kPCMRates) {
+            enableHarness();
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+            quantap_mix_hal_test_set_default(77);
+            quantap_mix_hal_test_set_default_fails(1);
+            quantap::sourcesink::Slot slot{};
+            bindHarnessLoop(slot);
+            slot.hal.mixDevice = mix;
+            slot.settings.outputDevice = 77;
+            slot.hal.output = 77;
+            QUANTAP_NATIVE_EXPECT_EQ(halLaunchRoute(&slot), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.musicGraphKicked, 0);
+            slot.hal.musicGraphKicked = 0;
+            halKickMusicOutputGraph(&slot, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.musicGraphKicked, 0);
+            quantap_mix_hal_test_set_copy_device_ids_fails(1);
+            QUANTAP_NATIVE_EXPECT_EQ(halLaunchRoute(&slot), 1);
+            quantap_mix_hal_test_set_copy_device_ids_fails(0);
+            quantap_mix_hal_test_set_default_fails(0);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(mix, held), noErr);
+            quantap_mix_hal_test_set_name(mix, "BlackHole 2ch");
+            slot.hal.mixDevice = mix;
+            slot.hal.musicGraphKicked = 0;
+            halKickMusicOutputGraph(&slot, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.musicGraphKicked, 1);
+            disableHarness();
+        }
+    }
+}
+
+void testStealAndRestoreDefaultFailClosed() {
+    static constexpr uint32_t kMixIds[] = {41u, 42u, 73u};
+    static constexpr uint32_t kOutIds[] = {7u, 11u, 19u};
+    for (uint32_t mix : kMixIds) {
+        for (uint32_t out : kOutIds) {
+            quantap_mix_hal_test_enable(1);
+            quantap_mix_hal_test_set_default(out);
+            quantap::sourcesink::Slot slot{};
+            slot.hal.mixDevice = mix;
+            slot.hal.output = out;
+            quantap_mix_hal_test_set_default_get_fails(1);
+            quantap::sourcesink::halStealDefault(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.didStealDefault, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixKickAfterSteal, 0);
+            quantap_mix_hal_test_set_default_get_fails(0);
+            quantap_mix_hal_test_set_default_fails(1);
+            quantap::sourcesink::halStealDefault(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.didStealDefault, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.savedDefaultOutput, out);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixKickAfterSteal, 0);
+            uint32_t current = 0;
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+                noErr);
+            QUANTAP_NATIVE_EXPECT_EQ(current, out);
+
+            quantap_mix_hal_test_set_default_fails(0);
+            quantap::sourcesink::halStealDefault(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixKickAfterSteal, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+                noErr);
+            QUANTAP_NATIVE_EXPECT_EQ(current, mix);
+
+            quantap_mix_hal_test_set_default_fails(1);
+            quantap::sourcesink::halRestoreDefault(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.didStealDefault, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.savedDefaultOutput, out);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+                noErr);
+            QUANTAP_NATIVE_EXPECT_EQ(current, mix);
+
+            quantap_mix_hal_test_set_default_fails(0);
+            quantap::sourcesink::halRestoreDefault(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.didStealDefault, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.savedDefaultOutput, 0u);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.output, out);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+                noErr);
+            QUANTAP_NATIVE_EXPECT_EQ(current, out);
+            quantap_mix_hal_test_enable(0);
+        }
+    }
+}
+
+void testMixParkFailLeavesMonitorUnparked() {
+    for (double parkHz : kPCMRates) {
+        quantap_mix_hal_test_enable(1);
+        fillMixHALMap();
+        quantap::sourcesink::Slot slot{};
+        slot.hal.mixDevice = 41;
+        slot.parkHz = parkHz;
+        slot.hal.mixHz = 0;
+        slot.hal.monitorMixParked = 0;
+        quantap::sourcesink::halEnsureMixPark(&slot, "monitor");
+        QUANTAP_NATIVE_EXPECT_EQ(slot.hal.monitorMixParked, 0);
+        QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.mixHz, 0.0);
+        quantap_mix_hal_test_enable(0);
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(41, kPCMRate48000), noErr);
+        slot.hal.monitorMixParked = 0;
+        slot.hal.mixHz = 0;
+        quantap::sourcesink::halEnsureMixPark(&slot, "monitor");
+        QUANTAP_NATIVE_EXPECT_EQ(slot.hal.monitorMixParked, 1);
+        QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.mixHz, parkHz);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
 } // namespace
 
 int runSourceToSinkBeltPolicyTestsMore() {
@@ -375,6 +725,18 @@ int runSourceToSinkBeltPolicyTestsMore() {
     testStopLeavesMixDefault();
     testTapCreateMutedDumpStream0();
     testHuntMixRouteNeverClocksTheDAC();
+    testPidStillMusicKeepsLiveAndFixturePids();
+    testPublishKeepsPlanWhenTapFormatGetFails();
+    testArmAndParkFailWhenAggregateClockMisses();
+    testMixParkFailLeavesMonitorUnparked();
+    testRefreshKeepsMixWhenDeviceListCopyFails();
+    testMixRouteUsesProcessObjectNotPid();
+    testArmFailsWhenStartFailsEvenIfDeviceReportsRunning();
+    testReusedSlotDropsPreviousHuntLock();
+    testRefreshAndLaunchKeepMixWhenNameCopyFails();
+    testRefreshKeepsFactsWhenDefaultOrRunningGetFails();
+    testLaunchAndKickFailWhenDefaultRouteFails();
+    testStealAndRestoreDefaultFailClosed();
     return quantap::native_test::failureCount() - start;
 }
 

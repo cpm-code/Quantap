@@ -7,6 +7,7 @@
 #include "DACDeadline.h"
 #include "HALPropertyDoor.h"
 #include "MixHALDoor.h"
+#include "MixHALFlow.h"
 #include "MixPlaybackDoor.h"
 #include "DSPBlock.h"
 #include "PlayPathFacts.h"
@@ -70,7 +71,7 @@ int postStop(Slot* slot) {
         return 0;
     }
     slot->job = Job::kStop;
-    slot->sub = 0;
+    slot->sub = JobSub::kInit;
     slot->playing = 0;
     slot->huntSweeps = 0;
     slot->pendingKick = 0;
@@ -110,14 +111,20 @@ void noteDeviceChangeStop(Slot* slot) {
 namespace {
 
 void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) {
+    const int usesLocalDAC = quantap_http_idle_rearm_uses_local_dac_now();
+    if (usesLocalDAC == 0 && (slot->hal.deadline != nullptr || slot->hal.unit != nullptr)) {
+        halTeardownDACOutput(slot, true);
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "session-settings release Local DAC (output off)");
+    }
     const int bitsChanged = slot->settings.endpointBits != payload.endpointBits;
     // Output device changed mid-play: stop and resume once new path is healthy.
     const bool steady = slot->job == Job::kMonitor || slot->job == Job::kArmed;
     const int remoteMixDump = quantap_http_idle_rearm_remote_renderer_now() != 0 &&
                               slot->hal.mixDevice != 0 && payload.outputDevice == slot->hal.mixDevice;
-    if (slot->playing != 0 && steady && slot->pendingMonitor == 0 && payload.outputDevice != 0 &&
-        payload.outputDevice != slot->settings.outputDevice && slot->hal.unitDevice != payload.outputDevice &&
-        remoteMixDump == 0) {
+    if (usesLocalDAC != 0 && slot->playing != 0 && steady && slot->pendingMonitor == 0 &&
+        payload.outputDevice != 0 && payload.outputDevice != slot->settings.outputDevice &&
+        slot->hal.unitDevice != payload.outputDevice && remoteMixDump == 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                                 "play device-change from=%u to=%u stop=resume-when-ready",
                                 (unsigned)slot->hal.unitDevice,
@@ -144,13 +151,16 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
             slot->playing, slot->facts.lockedHz);
         const int needs = halDSPNeedsConfigure(slot);
         const int rebuild =
-            mayFeeder != 0 && (bitsChanged != 0 || multChanged != 0 || needs != 0) ? 1 : 0;
-        const int skipWhy = rebuild != 0 ? 0 : (mayFeeder == 0 ? 1 : (bitsChanged == 0 && multChanged == 0 && needs == 0 ? 2 : 3));
+            mayFeeder != 0 && (multChanged != 0 || needs != 0) ? 1 : 0;
+        const int skipWhy = rebuild != 0 ? 0 : (mayFeeder == 0 ? 1 : (multChanged == 0 && needs == 0 ? 2 : 3));
         logSourceToSinkSettings(
             "session-settings", slot, payload.multiplier, appliedMultiplier(slot),
             multChanged, bitsChanged, rebuild, skipWhy, slot->dspKernelStaged, needs, mayFeeder);
         if (rebuild != 0) {
-            halConfigureDSP(slot);
+            if (halConfigureDSP(slot) == 0 && slot->hal.deadline != nullptr) {
+                quantap_dac_deadline_set_egress_accepting(
+                    slot->hal.deadline, 0);
+            }
         } else {
             halApplyLiveRunCommands(slot);
         }
@@ -158,7 +168,7 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
     }
     slot->pendingMonitor = 0;
     slot->job = Job::kMonitor;
-    slot->sub = 0;
+    slot->sub = JobSub::kInit;
     slot->playing = 0;
     slot->cancel.store(0, std::memory_order_release);
     (void)postStepEntryOrRollBack(slot, slot->control);
@@ -192,9 +202,9 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
     slot->pendingKick = 0;
     slot->busy.store(1, std::memory_order_release);
     slot->job = Job::kStart;
-    slot->sub = 0;
+    slot->sub = JobSub::kInit;
     slot->opIndex = 0;
-    slot->opSub = 0;
+    slot->opSub = OpSub::kEntry;
     slot->playing = 1;
     slot->cancel.store(0, std::memory_order_release);
     if (slot->waitToken != 0) {
@@ -221,9 +231,20 @@ uint32_t resolveMixDumpDevice(Slot* slot) {
         char uid[256];
         name[0] = 0;
         uid[0] = 0;
-        quantap_mix_hal_copy_device_name(slot->settings.loopbackDevice, name, sizeof(name));
-        (void)quantap::hal::copyCFString(
-            slot->settings.loopbackDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
+        const int haveName =
+            quantap_mix_hal_copy_device_name(slot->settings.loopbackDevice, name, sizeof(name)) ==
+                    noErr
+                ? 1
+                : 0;
+        const int haveUID =
+            quantap::hal::copyCFString(
+                slot->settings.loopbackDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid)) ==
+                    noErr
+                ? 1
+                : 0;
+        if (haveName == 0 && haveUID == 0) {
+            return slot->settings.loopbackDevice;
+        }
         if (quantap_hal_name_is_loopback_driver(name, uid) != 0) {
             return slot->settings.loopbackDevice;
         }
@@ -234,9 +255,17 @@ uint32_t resolveMixDumpDevice(Slot* slot) {
         char uid[256];
         name[0] = 0;
         uid[0] = 0;
-        quantap_mix_hal_copy_device_name(slot->hal.mixDevice, name, sizeof(name));
-        (void)quantap::hal::copyCFString(
-            slot->hal.mixDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
+        const int haveName =
+            quantap_mix_hal_copy_device_name(slot->hal.mixDevice, name, sizeof(name)) == noErr ? 1
+                                                                                               : 0;
+        const int haveUID =
+            quantap::hal::copyCFString(
+                slot->hal.mixDevice, kAudioDevicePropertyDeviceUID, uid, sizeof(uid)) == noErr
+                ? 1
+                : 0;
+        if (haveName == 0 && haveUID == 0) {
+            return slot->hal.mixDevice;
+        }
         if (quantap_hal_name_is_loopback_driver(name, uid) != 0) {
             return slot->hal.mixDevice;
         }
@@ -244,29 +273,8 @@ uint32_t resolveMixDumpDevice(Slot* slot) {
     return 0;
 }
 
-void fillMixClockRouteDevices(QuantapMixClockRoute& route) {
-    uint32_t ids[quantapMixClockMaxDevices];
-    uint32_t count = 0;
-    quantap_mix_hal_copy_device_ids(ids, quantapMixClockMaxDevices, &count);
-    if (count > quantapMixClockMaxDevices) {
-        count = quantapMixClockMaxDevices;
-    }
-    route.deviceCount = static_cast<int32_t>(count);
-    for (uint32_t i = 0; i < count; ++i) {
-        QuantapMixClockDeviceFacts& facts = route.devices[i];
-        facts = {};
-        facts.id = ids[i];
-        char name[128];
-        char uid[256];
-        name[0] = 0;
-        uid[0] = 0;
-        quantap_mix_hal_copy_device_name(ids[i], name, sizeof(name));
-        (void)quantap::hal::copyCFString(ids[i], kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
-        facts.isLoopback = quantap_hal_name_is_loopback_driver(name, uid);
-        facts.outputChannels = 2;
-        facts.rateCount = 1;
-        facts.rates[0] = kPCMMinRate;
-    }
+int fillMixClockRouteDevices(QuantapMixClockRoute& route) {
+    return quantap_mix_hal_fill_clock_route_devices(&route);
 }
 
 } // namespace
@@ -294,25 +302,27 @@ void halKickMusicOutputGraph(Slot* slot, int32_t force) {
     route.mayMoveDefault = 1;
     route.tapIOStartArmed = slot->hal.ioArmed;
     route.tapBoundOrMinted = tapMinted || slot->hal.ioArmed != 0 ? 1 : 0;
-    fillMixClockRouteDevices(route);
+    if (fillMixClockRouteDevices(route) == 0) {
+        return;
+    }
     slot->loop->mixClock().setRoute(route);
     slot->loop->dac().systemOutput().setRouteFacts(route);
-    (void)slot->loop->dac().systemOutput().route(dac);
-    (void)slot->loop->dac().systemOutput().route(mix);
+    if (slot->loop->dac().systemOutput().route(dac) != 0 ||
+        slot->loop->dac().systemOutput().route(mix) != 0) {
+        return;
+    }
     halStealDefault(slot);
     halRefresh(slot);
     const int onMix = halDefaultOnMixDump(slot);
-    if (force == 0) {
-        slot->hal.musicGraphKicked = 1;
-    }
+    slot->hal.musicGraphKicked = onMix != 0 ? 1 : 0;
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                             "play music-kick dac=%u mix=%u defaultOnMix=%d force=%d",
                             (unsigned)dac,
                             (unsigned)mix,
                             onMix,
                             (int)force);
-    if (onMix == 0) {
-        (void)halLaunchRoute(slot);
+    if (onMix == 0 && halLaunchRoute(slot) == 0) {
+        slot->hal.musicGraphKicked = 1;
     }
 }
 
@@ -333,7 +343,9 @@ int halLaunchRoute(Slot* slot) {
     route.mayMoveDefault = quantap_mix_dump_may_move_system_default(tapMinted, slot->hal.ioArmed);
     route.tapIOStartArmed = slot->hal.ioArmed;
     route.tapBoundOrMinted = tapMinted != 0 || slot->hal.ioArmed != 0 ? 1 : 0;
-    fillMixClockRouteDevices(route);
+    if (fillMixClockRouteDevices(route) == 0) {
+        return 1;
+    }
     if (slot->control != nullptr) {
         quantap_control_mix_clock_set_route(slot->control, &route);
     }
@@ -344,6 +356,9 @@ int halLaunchRoute(Slot* slot) {
                             (unsigned)mix,
                             route.mayMoveDefault,
                             (int)routeStatus);
+    if (routeStatus != 0) {
+        return 1;
+    }
     halStealDefault(slot);
     halRefresh(slot);
     halLogSourceToSinkRoute(slot, "launch");
@@ -388,11 +403,17 @@ void monitorStep(Slot* slot) {
         slot->parkHz = quantap_grid_hunt_order_first_hz();
     }
     // Mix Nominal + mix-clock Set before Create so Music sees hunt Hz before stream-0 binds.
-    if (slot->hal.monitorMixParked == 0) {
+    if (slot->hal.monitorMixParked == 0 || slot->hal.mixHz < quantap_pcm_min_rate() ||
+        quantap_hal_rate_matches(slot->hal.mixHz, slot->parkHz) == 0) {
         halEnsureMixPark(slot, slot->hal.mixKickAfterSteal != 0 ? "kick" : "monitor");
     }
     if (slot->hal.tap == 0 && slot->hal.mixDevice != 0) {
-        halMix(slot, quantapMixPathGridHunt);
+        if (halMix(slot, quantapMixPathGridHunt) == 0) {
+            if (armTimer(slot, kMonitorRetryNs) == 0) {
+                slot->job = Job::kIdle;
+            }
+            return;
+        }
     }
     if (slot->hal.tap == 0 || slot->hal.aggregate == 0) {
         if (halInstall(slot) != 0) {
@@ -410,7 +431,12 @@ void monitorStep(Slot* slot) {
     slot->playing = 0;
     if (slot->hal.ioArmed == 0 && slot->facts.huntArmed != 0 &&
         slot->parkHz >= quantap_pcm_min_rate()) {
-        halMix(slot, quantapMixPathGridHunt);
+        if (halMix(slot, quantapMixPathGridHunt) == 0) {
+            if (armTimer(slot, kMonitorRetryNs) == 0) {
+                slot->job = Job::kIdle;
+            }
+            return;
+        }
     }
     if (slot->hal.ioArmed == 0 && halArm(slot) != 0) {
         if (armTimer(slot, kMonitorRetryNs) == 0) {
@@ -420,8 +446,7 @@ void monitorStep(Slot* slot) {
     }
     if (slot->hal.ioArmed != 0 && slot->facts.huntArmed != 0 &&
         slot->parkHz >= quantap_pcm_min_rate()) {
-        halAdoptTapNominal(slot);
-        if (slot->hal.deadline != nullptr) {
+        if (halAdoptTapNominal(slot) != 0 && slot->hal.deadline != nullptr) {
             halPrepare(slot);
         }
     }

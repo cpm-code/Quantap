@@ -8,6 +8,7 @@
 #include "LocalDACProgramTest.h"
 #include "NativeTestAssert.hpp"
 #include "MixHALDoor.h"
+#include "TapHALDoor.h"
 #include "SourceToSink.h"
 #include "SourceToSinkClockTest.h"
 #include "QuantapNow.h"
@@ -32,24 +33,58 @@ constexpr char kHuntMark = 'H';
 constexpr char kOldMark = 'A';
 constexpr char kNewMark = 'B';
 
+inline QuantapControl*& harnessControl() {
+    static QuantapControl* control = nullptr;
+    return control;
+}
+
+inline void bindHarnessLoop(Slot& slot) {
+    if (slot.loop != nullptr) {
+        return;
+    }
+    QuantapControl* control = harnessControl();
+    if (control == nullptr) {
+        return;
+    }
+    slot.control = control;
+    slot.loop = &control->loop;
+}
+
 inline void enableHarness() {
     quantap_local_dac_program_test_reset();
     quantap_local_dac_program_test_enable(1);
     quantap_local_dac_program_test_set_physical_follows_nominal(1);
+    quantap_local_dac_program_test_set_nominal(1, kPCMRate48000);
+    quantap_local_dac_program_test_set_physical(1, kPCMRate48000, 24);
     const double rates[] = {
         kPCMRate44100, kPCMRate48000, kPCMRate88200, kPCMRate96000, kPCMRate176400,
         192000.0, 352800.0, 384000.0, 705600.0, 768000.0};
     quantap_local_dac_program_test_set_rates(rates, 10);
     quantap_dac_auhal_test_enable(1);
+    quantap_mix_hal_test_enable(1);
+    (void)quantap_mix_hal_test_set(kMix, kPCMRate48000);
+    quantap_mix_hal_test_set_name(kMix, "BlackHole 2ch");
+    if (harnessControl() == nullptr) {
+        harnessControl() = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    }
     quantap_sourcesink_test_clock_enable(1);
     quantap_sourcesink_test_clock_reset();
 }
 
 inline void disableHarness() {
+    if (harnessControl() != nullptr) {
+        quantap_control_destroy(harnessControl());
+        harnessControl() = nullptr;
+    }
     quantap_mix_hal_test_enable(0);
     quantap_now_test_enable(0);
     quantap_sourcesink_test_set_music_running(-1);
     quantap_sourcesink_test_clock_enable(0);
+    quantap_dac_auhal_test_set_stop_fails(0);
+    quantap_dac_auhal_test_set_uninitialize_fails(0);
+    quantap_dac_auhal_test_set_dispose_fails(0);
+    quantap_dac_auhal_test_set_start_fails(0);
+    quantap_tap_hal_test_enable(0);
     quantap_dac_auhal_test_enable(0);
     quantap_local_dac_program_test_reset();
 }
@@ -88,7 +123,7 @@ inline int accepting(Slot& slot) {
         return -1;
     }
     // Last value Listen set; render transport copy races with callback thread.
-    return quantap_dac_deadline_egress_accepting(static_cast<QuantapDACDeadline*>(slot.hal.deadline));
+    return quantap_dac_deadline_egress_accepting(slot.hal.deadline);
 }
 
 inline size_t ringAvail(void* ring) {
@@ -142,27 +177,35 @@ inline void initLockedSlot(Slot& slot, int dspOn, double locked = kLock44, int L
     slot.parkHz = locked;
     slot.hal.output = kOut;
     slot.hal.mixDevice = kMix;
+    bindHarnessLoop(slot);
     slot.hal.egressRing = halEnsureRing(nullptr);
     slot.job = Job::kStart;
     slot.playing = 1;
 }
 
 inline void shutdownSlot(Slot& slot) {
+    if (slot.liveRateHandoff != 0) {
+        halCancelLiveRateHandoff(&slot);
+    }
+    if (slot.control == harnessControl()) {
+        slot.control = nullptr;
+        slot.loop = nullptr;
+    }
     if (slot.hal.dspRun != nullptr || slot.hal.dspGraph != nullptr) {
         halTeardownDSP(&slot, false);
     }
     if (slot.hal.unit != nullptr) {
         (void)halFailOpenDAC(&slot);
     } else if (slot.hal.deadline != nullptr) {
-        quantap_dac_deadline_destroy(static_cast<QuantapDACDeadline*>(slot.hal.deadline));
+        quantap_dac_deadline_destroy(slot.hal.deadline);
         slot.hal.deadline = nullptr;
     }
     if (slot.hal.egressRing != nullptr) {
-        quantap_pcm_ring_storage_destroy(static_cast<QuantapPCMRing*>(slot.hal.egressRing));
+        quantap_pcm_ring_storage_destroy(slot.hal.egressRing);
         slot.hal.egressRing = nullptr;
     }
     if (slot.hal.ingressRing != nullptr) {
-        quantap_pcm_ring_storage_destroy(static_cast<QuantapPCMRing*>(slot.hal.ingressRing));
+        quantap_pcm_ring_storage_destroy(slot.hal.ingressRing);
         slot.hal.ingressRing = nullptr;
     }
 }
@@ -192,7 +235,7 @@ inline void publishCadence(Slot& slot, double hz, int lost = 0) {
 // Production publishes deadline + fanout only; slot rings/DSP/hunt go via live slot.
 inline QuantapSessionExecutionPlayBindings productionBindings(const Slot& slot, QuantapFanout* fan) {
     QuantapSessionExecutionPlayBindings b{};
-    b.deadline = static_cast<QuantapDACDeadline*>(slot.hal.deadline);
+    b.deadline = slot.hal.deadline;
     b.fanout = fan;
     return b;
 }

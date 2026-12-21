@@ -51,7 +51,7 @@ void armPostLockRestartGrace(Slot* slot) {
         return;
     }
     const double sec = slot->postLockPreSeekSec > 0.0 ? slot->postLockPreSeekSec + 2.0 : 0.0;
-    auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt);
+    auto* hunt = slot->hal.hunt;
     quantap_grid_hunt_arm_post_lock_restart_grace_seconds(hunt, slot->facts.lockedHz, sec);
     const int allowLossy = quantap_grid_hunt_allow_lossy_intro_get();
     if (sec > 1.5 && allowLossy != 0 && slot->playing != 0 && slotMayOpenEgress(slot) != 0) {
@@ -75,7 +75,7 @@ int playAfterPostLockPause(Slot* slot) {
         quantap_music_post_lock_set_restart_paused(0);
     } else if (slot != nullptr && slot->hal.hunt != nullptr) {
         quantap_grid_hunt_arm_post_lock_restart_grace(
-            static_cast<QuantapGridHunt*>(slot->hal.hunt), 0.0);
+            slot->hal.hunt, 0.0);
     }
     return ok;
 }
@@ -118,7 +118,7 @@ void armSeekPath(Slot* slot) {
     if (slotKeepsOpeningFill(slot) != 0) {
         return; // keep the open path; the playhead jump may be delayed
     }
-    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    auto* path = slot->hal.path;
     if (path != nullptr) {
         quantap_tap_path_arm_egress_for_seek(path);
         quantap_tap_path_note_seek_scrub_issued(path);
@@ -126,14 +126,14 @@ void armSeekPath(Slot* slot) {
 }
 
 void disarmSeekPath(Slot* slot) {
-    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    auto* path = slot->hal.path;
     if (path != nullptr) {
         quantap_tap_path_disarm_egress_hold(path);
     }
 }
 
 void closeAfterVerifiedSeek(Slot* slot) {
-    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    auto* path = slot->hal.path;
     if (slotKeepsOpeningFill(slot) == 0) {
         halCloseFeed(slot, "scrub", false);
         slotArmOpeningFill(slot);
@@ -166,8 +166,8 @@ void tryBringUpAUForPostLockSplice(Slot* slot) {
     if (!halPostLockSpliceNeedsBringUp(slot, egress)) {
         return;
     }
-    if (slot->hal.unitRunning != 0) {
-        handoffStopUninitAU(slot);
+    if (slot->hal.unitRunning != 0 && handoffStopUninitAU(slot) == 0) {
+        return;
     }
     const int lag = integerClientRateStillLags(slot, egress);
     if (lag > 0) {
@@ -175,9 +175,10 @@ void tryBringUpAUForPostLockSplice(Slot* slot) {
         return;
     }
     slot->rateWaits = 0;
-    if (lag == 0) {
-        (void)halBringUpAU(
-            slot, static_cast<AudioUnit>(slot->hal.unit), egress, slot->playing != 0 ? 1 : 0);
+    if (lag == 0 &&
+        halBringUpAU(slot, slot->hal.unit, egress, slot->playing != 0 ? 1 : 0) !=
+            0) {
+        return;
     }
 }
 
@@ -208,6 +209,15 @@ void resumePostLockSplice(Slot* slot) {
         return;
     }
     if (slot->postLockSpliceStep == 1) {
+        tryBringUpAUForPostLockSplice(slot);
+        if (halPostLockSpliceNeedsBringUp(slot, halEgressRate(slot))) {
+            if (elapsedSeconds(sinceSeek, now) < quantap_music_post_lock_post_scrub_timeout_seconds()) {
+                return;
+            }
+            logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomePlayFailed);
+            finishPostLockSeek(slot);
+            return;
+        }
         closeAfterVerifiedSeek(slot);
         slot->postLockSpliceStep = 2;
     }
@@ -271,10 +281,12 @@ bool checkPostLockRestartPermits(Slot* slot, int* outPermits) {
 }
 
 bool preparePostLockSeekDAC(Slot* slot, uint64_t now, int* outDACReady) {
-    if (handoffNeedsClockHop(slot) != 0) {
-        handoffStopUninitAU(slot);
+    if (handoffNeedsClockHop(slot) != 0 && handoffStopUninitAU(slot) == 0) {
+        return false;
     }
-    handoffProgramClockIfNeeded(slot);
+    if (handoffProgramClockIfNeeded(slot) == 0) {
+        return false;
+    }
     handoffRefreshPhysical(slot);
     const int dacReady = handoffDACReady(slot);
     if (dacReady != 0) {
@@ -442,7 +454,7 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         return;
     }
     if (keepFill == 0) {
-        if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+        if (auto* deadline = slot->hal.deadline) {
             quantap_dac_deadline_set_egress_accepting(deadline, 0);
         }
     }

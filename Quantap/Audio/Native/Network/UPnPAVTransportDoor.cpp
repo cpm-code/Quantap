@@ -32,7 +32,11 @@ int formatFits(const FixedTextResult& wrote) {
 int postAV(const char* controlURL, int action, const char* streamURL, const char* didl) {
     QuantapHTTPFetchResult out{};
     quantap_upnp_av_invoke(controlURL, action, streamURL, didl, quantap_upnp_soap_default_timeout(), &out);
-    const int ok = (out.error == 0 && out.status > 0 && out.status < 400) ? 1 : 0;
+    const int fault = (out.body != nullptr && out.bodyLen > 0)
+                          ? quantap_upnp_soap_body_is_fault(
+                                reinterpret_cast<const char*>(out.body), out.bodyLen)
+                          : 0;
+    const int ok = (out.error == 0 && out.status > 0 && out.status < 400 && fault == 0) ? 1 : 0;
     std::free(out.body);
     return ok;
 }
@@ -68,17 +72,22 @@ void quantap_av_transport_note(
     int channels,
     int wavBody) {
     if (av == nullptr) return;
-    av->control[0] = 0;
-    av->stream[0] = 0;
-    // A URL that does not fit is not shortened into a SOAP body.
+    // A URL that does not fit is not shortened into a SOAP body, and must not wipe the last good pair.
     if (controlURL != nullptr && std::strlen(controlURL) >= sizeof av->control) return;
     if (streamURL != nullptr && std::strlen(streamURL) >= sizeof av->stream) return;
+    av->control[0] = 0;
+    av->stream[0] = 0;
     if (controlURL != nullptr) copyCStr(av->control, sizeof av->control, controlURL);
     if (streamURL != nullptr) copyCStr(av->stream, sizeof av->stream, streamURL);
     if (rate >= quantap_pcm_min_rate()) av->rate = rate;
     if (bits > 0) av->bits = bits;
     if (channels > 0) av->channels = channels;
     av->wav = wavBody != 0 ? 1 : 0;
+}
+
+int quantap_av_transport_stop(const QuantapAVTransport* av) {
+    if (av == nullptr || av->control[0] == 0) return 0;
+    return postAV(av->control, quantapSOAPActionStop, "", "");
 }
 
 int quantap_av_transport_post(const QuantapAVTransport* av, int play) {
@@ -106,7 +115,7 @@ int quantap_av_transport_post(const QuantapAVTransport* av, int play) {
             didl,
             "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
             "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">"
-            "<item id=\"0\" parentID=\"-1\" restricted=\"1\"><dc:title>Quantap</dc:title>"
+            "<item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>Quantap</dc:title>"
             "<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>"
             "<res protocolInfo=\"{}\">{}</res></item></DIDL-Lite>",
             proto,

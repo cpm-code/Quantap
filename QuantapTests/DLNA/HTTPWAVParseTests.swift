@@ -219,4 +219,99 @@ struct HTTPWAVParseTests {
     // `range(of:)` finds, for every way a head can be cut across reads
     // including a CRLFCRLF split 1 / 2 / 3 bytes from a read boundary and
     // near-misses (`\r\n\r\r\n`) that must not be taken for a terminator.
+
+    @Test
+    @MainActor
+    func boundMediaServerPublishesTheLANDescription() throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer { session.http.stop() }
+        #expect(session.lan.serverDescriptionURL == nil)
+        session.output.publishBoundMediaServerEndpoints()
+        #expect(session.lan.serverDescriptionURL == nil)
+        try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
+        #expect(session.http.port != 0)
+        #expect(session.http.descriptionURL != nil)
+        session.output.publishBoundMediaServerEndpoints()
+        #expect(session.lan.serverDescriptionURL == session.http.descriptionURL)
+        #expect(session.lan.serverLANURL == session.http.lanStreamURL)
+    }
+
+    @Test func wideDACSinkProtocolInfoFitsTheMediaServerSourceField() {
+        let caps = RendererCapabilities.make(
+            rates: [
+                StreamFormat.cdRate, StreamFormat.dvdRate, 88_200, 96_000,
+                176_400, 192_000, 352_800, 384_000,
+            ]
+        )
+        let info = caps.sinkProtocolInfo
+        #expect(info.contains("audio/wav"), "\(info)")
+        #expect(info.utf8.count > 512, "\(info.utf8.count)")
+        #expect(info.utf8.count < 4_096, "\(info.utf8.count)")
+    }
+
+    @Test(arguments: [
+        "selectRenderer",
+        "remoteModeNoPick",
+        "streamBody",
+        "rearmWhileStreaming",
+    ])
+    @MainActor
+    func rendererReconfigurationCancelsAnInFlightPlayBind(_ path: String) async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.http.stop()
+            session.localRenderer.cancelPull()
+        }
+        let living = try DLNARenderer(
+            name: "Living Room",
+            location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:living-room"
+        )
+        let kitchen = try DLNARenderer(
+            name: "Kitchen",
+            location: #require(URL(string: "http://192.168.1.51:8200/desc.xml")),
+            controlURL: URL(string: "http://192.168.1.51:8200/ctl"),
+            connectionManagerURL: nil,
+            kind: .remoteRenderer,
+            udn: "uuid:kitchen"
+        )
+        session.lan.outputMode = .remoteRenderer
+        session.lan.lanMonitorEnabled = false
+        session.lan.selectedRenderer = living
+        session.isStreaming = true
+        let bindProbe = Task<Void, Never> { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+        session.bindInProgress = true
+        session.bindTask = bindProbe
+        let genBefore = session.bindGeneration
+        let previousPick = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        let previousBody = AppSettingsStore.defaults.string(forKey: StreamSession.httpStreamBodyKey)
+        switch path {
+        case "selectRenderer":
+            session.lan.selectRenderer(kitchen)
+        case "remoteModeNoPick":
+            session.lan.outputMode = .localDAC
+            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            session.output.setOutputMode(.remoteRenderer)
+        case "streamBody":
+            session.output.setHTTPStreamBody(session.lan.httpStreamBody == .wav ? .lpcm : .wav)
+        default:
+            await session.lan.rearmRemoteRendererIfStreaming()
+        }
+        if let previousPick {
+            AppSettingsStore.defaults.set(previousPick, forKey: StreamSession.lastRemoteRendererProfileKey)
+        } else {
+            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+        }
+        if let previousBody {
+            AppSettingsStore.defaults.set(previousBody, forKey: StreamSession.httpStreamBodyKey)
+        }
+        #expect(bindProbe.isCancelled)
+        #expect(session.bindTask == nil)
+        #expect(!(session.bindInProgress))
+        #expect(session.bindGeneration == genBefore &+ 1)
+        bindProbe.cancel()
+    }
 }

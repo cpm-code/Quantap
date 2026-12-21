@@ -2,6 +2,8 @@
 #include "KeepLeaveDoor.h"
 #include "GridHuntListen.h"
 #include "AudioDeadlinePolicy.h"
+#include "AudioDeadlineShared.h"
+#include "MixPlaybackDoor.h"
 #include "PolicyTables.h"
 #include "TapGridBins.h"
 #include <initializer_list>
@@ -14,6 +16,7 @@
 #include "SourceToSinkInternal.hpp"
 #include "SourceToSinkInternalHAL.hpp"
 #include "QuantapRTLog.h"
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -28,14 +31,6 @@ namespace sub_0 {
 namespace {
 
 void testKeepNotifyEgress() {
-    for (const auto& row : std::initializer_list<std::tuple<int, int, int>>{
-             {1, 0, quantapKeepNotifyFeedThrough},
-             {1, 1, quantapKeepNotifyFeedThrough},
-             {0, 1, quantapKeepNotifyOpenAfterWipe},
-             {0, 0, quantapKeepNotifyDeferUntilMusic}}) {
-        QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_keep_notify_egress_decision(std::get<0>(row), std::get<1>(row)), std::get<2>(row));
-    }
     QUANTAP_NATIVE_EXPECT_EQ(quantap_keep_notify_wipes_ring(1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_keep_notify_wipes_ring(0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_keep_notify_soft_release_must_reopen(1, 1), 1);
@@ -118,24 +113,6 @@ void testProveMaskTables() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_prove_mask_may_skip_grid_reset_on_arm(0), 0);
 }
 
-void testKeepLeaveStepRequeueHardLeave() {
-    for (const auto& row : std::initializer_list<std::tuple<int, int, double, double, int, int>>{
-             {1, 1, kPCMRate44100, kPCMRate44100, 1, 0},
-             {1, 1, kPCMRate44100, kPCMRate48000, 1, 1},
-             {1, 0, kPCMRate44100, kPCMRate44100, 1, 1},
-             {0, 1, kPCMRate44100, kPCMRate44100, 1, 1},
-             {1, 1, kPCMRate44100, kPCMRate44100, 0, 1}}) {
-        QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_keep_leave_should_arm_step_requeue_hard_leave(
-                std::get<0>(row),
-                std::get<1>(row),
-                std::get<2>(row),
-                std::get<3>(row),
-                std::get<4>(row)),
-            std::get<5>(row));
-    }
-}
-
 void testGridMixHuntChromeDecide() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_pack_match_early_go_applies(quantapKeepLeavePhaseHunting), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_pack_match_early_go_applies(quantapKeepLeavePhasePlaying), 0);
@@ -175,7 +152,6 @@ void testScrubFreshWindowAndSkipOffVote() {
 QUANTAP_NATIVE_BELT_VOID(KeepLeaveDoorPolicyTests) {
     testKeepNotifyEgress();
     testProveMaskTables();
-    testKeepLeaveStepRequeueHardLeave();
     testGridMixHuntChromeDecide();
     testScrubFreshWindowAndSkipOffVote();
 }
@@ -194,8 +170,7 @@ struct Note {
 void reset(int amount = quantapLogAmountGeneral) {
     quantap_local_dac_program_test_reset();
     quantap_local_dac_program_test_enable(1);
-    const double rates[] = {kPCMRate44100, kPCMRate48000};
-    quantap_local_dac_program_test_set_rates(rates, 2);
+    quantap_local_dac_program_test_set_rates(kPCMRates, kPCMRateCount);
     quantap_local_dac_program_test_set_nominal(1, kPCMRate48000);
     quantap_local_dac_program_test_set_physical(1, kPCMRate48000, 24);
     quantap_local_dac_program_test_set_physical_accepts_set(1);
@@ -253,39 +228,73 @@ void expectEntry(uint32_t device, double rate, double target) {
     QUANTAP_NATIVE_EXPECT_EQ(view.depth, 24);
 }
 
+double heldAwayFrom(double want) {
+    return quantap_hal_rate_matches(want, kPCMRate48000) != 0 ? kPCMRate44100 : kPCMRate48000;
+}
+
+void expectPhysicalNote(double rate) {
+    char text[64];
+    std::snprintf(text, sizeof(text), "localDAC-clock physical %.0f Hz", rate);
+    expectOneNote(quantapLogAmountGeneral, text);
+}
+
+void expectNominalNote(double rate) {
+    char text[64];
+    std::snprintf(text, sizeof(text), "localDAC-clock Nominal %.0f Hz", rate);
+    expectOneNote(quantapLogAmountGeneral, text);
+}
+
 void testPhysicalWriteLogsAndRemembers() {
-    reset();
-    QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT(ops() == "P");
-    expectOneNote(quantapLogAmountGeneral, "localDAC-clock physical 44100 Hz");
-    expectEntry(5, kPCMRate44100, kPCMRate44100);
+    for (double want : kPCMRates) {
+        reset();
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 1);
+        QUANTAP_NATIVE_EXPECT(ops() == "P");
+        expectPhysicalNote(want);
+        expectEntry(5, want, want);
+    }
 }
 
 void testNominalWriteLogsAndRemembers() {
-    reset();
-    quantap_local_dac_program_test_set_physical(1, kPCMRate44100, 24);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT(ops() == "N");
-    expectOneNote(quantapLogAmountGeneral, "localDAC-clock Nominal 44100 Hz");
-    expectEntry(5, kPCMRate44100, kPCMRate44100);
+    for (double want : kPCMRates) {
+        reset();
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, want, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 1);
+        QUANTAP_NATIVE_EXPECT(ops() == "N");
+        expectNominalNote(want);
+        expectEntry(5, want, want);
+    }
 }
 
 void testLoopbackIsNominalOnly() {
-    reset();
-    quantap_local_dac_program_test_set_loopback(1);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT(ops() == "N");
-    expectOneNote(quantapLogAmountGeneral, "localDAC-clock Nominal 44100 Hz");
-    expectEntry(5, kPCMRate44100, kPCMRate44100);
+    for (double want : kPCMRates) {
+        reset();
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        quantap_local_dac_program_test_set_loopback(1);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 1);
+        QUANTAP_NATIVE_EXPECT(ops() == "N");
+        expectNominalNote(want);
+        expectEntry(5, want, want);
+    }
 }
 
 void testAlreadySetRemembersWithoutLog() {
-    reset();
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate48000), 1);
-    QUANTAP_NATIVE_EXPECT(ops().empty());
-    QUANTAP_NATIVE_EXPECT(drainNotes().empty());
-    expectEntry(5, kPCMRate48000, kPCMRate48000);
+    for (double rate : kPCMRates) {
+        reset();
+        quantap_local_dac_program_test_set_physical(1, rate, 24);
+        quantap_local_dac_program_test_set_nominal(1, rate);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, rate), 1);
+        QUANTAP_NATIVE_EXPECT(ops().empty());
+        QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+        expectEntry(5, rate, rate);
+    }
 }
 
 void testCheapHitUntilReset() {
@@ -312,22 +321,90 @@ void testCheapHitUntilReset() {
 }
 
 void testMixDumpSkipsSet() {
-    reset(quantapLogAmountDebug);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100, 1), 1);
-    QUANTAP_NATIVE_EXPECT(ops().empty());
-    QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
-    expectOneNote(quantapLogAmountDebug, "mix-clock skip mix-dump Set");
-    reset();
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100, 1), 1);
-    QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+    for (double want : kPCMRates) {
+        reset(quantapLogAmountDebug);
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want, 1), 1);
+        QUANTAP_NATIVE_EXPECT(ops().empty());
+        QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+        expectOneNote(quantapLogAmountDebug, "mix-clock skip mix-dump Set");
+        reset();
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want, 1), 1);
+        QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+    }
 }
 
 void testQuietDropsClockNotes() {
-    reset(quantapLogAmountQuiet);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT(ops() == "P");
-    QUANTAP_NATIVE_EXPECT(drainNotes().empty());
-    expectEntry(5, kPCMRate44100, kPCMRate44100);
+    for (double want : kPCMRates) {
+        reset(quantapLogAmountQuiet);
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 1);
+        QUANTAP_NATIVE_EXPECT(ops() == "P");
+        QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+        expectEntry(5, want, want);
+    }
+}
+
+void testFailedPhysicalSetDoesNotRemember() {
+    for (double held : kPCMRates) {
+        for (double want : kPCMRates) {
+            if (quantap_hal_rate_matches(held, want) != 0) {
+                continue;
+            }
+            reset();
+            quantap_local_dac_program_test_set_physical(1, held, 24);
+            quantap_local_dac_program_test_set_nominal(1, held);
+            quantap_local_dac_program_test_set_physical_set_fails(1);
+            QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 0);
+            QUANTAP_NATIVE_EXPECT(ops() == "P");
+            QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+        }
+    }
+}
+
+void testFailedNominalSetDoesNotRemember() {
+    for (double held : kPCMRates) {
+        for (double want : kPCMRates) {
+            if (quantap_hal_rate_matches(held, want) != 0) {
+                continue;
+            }
+            reset();
+            quantap_local_dac_program_test_set_physical(1, want, 24);
+            quantap_local_dac_program_test_set_nominal(1, held);
+            quantap_local_dac_program_test_set_nominal_set_fails(1);
+            QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 0);
+            QUANTAP_NATIVE_EXPECT(ops() == "N");
+            QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+        }
+    }
+}
+
+void testMissingInventoryDoesNotFabricate() {
+    for (double held : kPCMRates) {
+        for (double want : kPCMRates) {
+            if (quantap_hal_rate_matches(held, want) != 0) {
+                continue;
+            }
+            reset();
+            quantap_local_dac_program_test_set_rates(nullptr, 0);
+            quantap_local_dac_program_test_set_physical(1, held, 24);
+            quantap_local_dac_program_test_set_nominal(1, held);
+            QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 0);
+            QUANTAP_NATIVE_EXPECT(ops().empty());
+            QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+            reset();
+            quantap_local_dac_program_test_set_physical(0, 0.0, 0);
+            quantap_local_dac_program_test_set_nominal(1, held);
+            QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+        }
+    }
 }
 
 void testReadBackKeepsDriverFormat() {
@@ -413,12 +490,21 @@ void testBufferFollowsEachWrittenRate() {
 }
 
 void testRejectsEmptyDevice() {
-    reset();
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(0, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(setRate(5, 0), 0);
-    QUANTAP_NATIVE_EXPECT(ops().empty());
-    QUANTAP_NATIVE_EXPECT(drainNotes().empty());
-    QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+    const double badRates[] = {0.0, -1.0, 22050.0, std::numeric_limits<double>::quiet_NaN()};
+    for (double rate : kPCMRates) {
+        reset();
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(0, rate), 0);
+        QUANTAP_NATIVE_EXPECT(ops().empty());
+        QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+        QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+    }
+    for (double rate : badRates) {
+        reset();
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, rate), 0);
+        QUANTAP_NATIVE_EXPECT(ops().empty());
+        QUANTAP_NATIVE_EXPECT(drainNotes().empty());
+        QUANTAP_NATIVE_EXPECT_EQ(skip().hasEntry, 0);
+    }
 }
 
 } // namespace
@@ -432,6 +518,9 @@ QUANTAP_NATIVE_BELT_VOID(LocalDACProgramPolicyTests) {
     testCheapHitUntilReset();
     testMixDumpSkipsSet();
     testQuietDropsClockNotes();
+    testFailedPhysicalSetDoesNotRemember();
+    testFailedNominalSetDoesNotRemember();
+    testMissingInventoryDoesNotFabricate();
     testReadBackKeepsDriverFormat();
     testBufferFollowsEachWrittenRate();
     testRejectsEmptyDevice();

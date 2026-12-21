@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "AudioDeadlineShared.h"
 #include "PolicyTablesSourceToSink.h"
 #include "SourceToSinkInternal.hpp"
 #include "SourceToSink.h"
@@ -85,6 +86,32 @@ void testSleepBlocksResumeEvenIfPending() {
         1);
 }
 
+void testUnplugKeepsUnitWhenAUHALStopFails(double locked) {
+    using namespace quantap::sourcesink::session_path_test;
+    enableHarness();
+    LiveSessionSlot live;
+    QUANTAP_NATIVE_EXPECT(live.claimLive());
+    if (live.slot == nullptr) {
+        disableHarness();
+        return;
+    }
+    initLockedSlot(*live.slot, 1, locked, mixMultiplier(locked));
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+    live.slot->playing = 1;
+    live.slot->hal.output = kOut;
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 1);
+    quantap_dac_auhal_test_set_stop_fails(1);
+    quantap_sourcesink_silence_bound_output_if_missing();
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.output, kOut);
+    quantap_dac_auhal_test_set_stop_fails(0);
+    quantap_sourcesink_silence_bound_output_if_missing();
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 0);
+    shutdownSlot(*live.slot);
+    live.release();
+    disableHarness();
+}
+
 void testIsPlayingFollowsLiveSlotAndQueuedStart() {
     using namespace quantap::sourcesink;
     quantap_source_to_sink_test_clear_slots();
@@ -121,7 +148,7 @@ void testIsPlayingFollowsLiveSlotAndQueuedStart() {
     slot->plan.count = 1;
     slot->plan.ops[0] = quantapStartIngestOpStartRenderer;
     slot->opIndex = 0;
-    slot->opSub = 1;
+    slot->opSub = OpSub::kWaiting;
     slot->hal.unitRunning = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->facts.lockedHz = kPCMRate44100;
@@ -130,7 +157,7 @@ void testIsPlayingFollowsLiveSlotAndQueuedStart() {
     slot->rateWaits = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->plan.blockedWaitSheet = 1;
-    slot->opSub = 0;
+    slot->opSub = OpSub::kEntry;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->plan.blockedWaitSheet = 0;
     slot->hal.unitRunning = 1;
@@ -150,6 +177,9 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkDeviceChangeResumeTests) {
     testStartClearsResumeUnlessCancel();
     testSleepBlocksResumeEvenIfPending();
     testIsPlayingFollowsLiveSlotAndQueuedStart();
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        testUnplugKeepsUnitWhenAUHALStopFails(kPCMRates[i]);
+    }
 }
 
 } // namespace sub_0
@@ -201,7 +231,7 @@ struct LiveSlot {
             if (hunt != nullptr) {
                 quantap_grid_hunt_set_proven_rate(hunt, kLock48);
                 quantap_grid_hunt_open_egress(hunt);
-                QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+                QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
             }
         }
         if (withFan != 0) {
@@ -220,8 +250,8 @@ struct LiveSlot {
     }
 
     void expectRingsEmpty() {
-        auto* ingress = static_cast<QuantapPCMRing*>(slot->hal.ingressRing);
-        auto* egress = static_cast<QuantapPCMRing*>(slot->hal.egressRing);
+        auto* ingress = slot->hal.ingressRing;
+        auto* egress = slot->hal.egressRing;
         QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_available(ingress), 0);
         QUANTAP_NATIVE_EXPECT_EQ((int)quantap_pcm_ring_storage_available(egress), 0);
         std::vector<char> got(static_cast<size_t>(kMarkBytes), 0x5A);
@@ -274,7 +304,7 @@ void testHardLeaveCommitWipeClearsLiveSlotRingsAndResetsDSP() {
     }
     live.fill();
     const uint64_t resets = resetCount(live.slot->hal.dspRun);
-    auto* deadline = static_cast<QuantapDACDeadline*>(live.slot->hal.deadline);
+    auto* deadline = live.slot->hal.deadline;
     const int prerollBefore = deadline->prerollEpoch.load(std::memory_order_acquire);
     quantap_dac_deadline_set_egress_accepting(deadline, 1);
     quantap_dac_deadline_snap_gain(deadline, 1.f);
@@ -285,7 +315,7 @@ void testHardLeaveCommitWipeClearsLiveSlotRingsAndResetsDSP() {
 
     live.expectRingsEmpty();
     expectResetRequested(live.slot->hal.dspRun, resets);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 0);
     QUANTAP_NATIVE_EXPECT(deadline->prerollEpoch.load(std::memory_order_acquire) > prerollBefore);
     float gain = 1.f;
     quantap_dac_deadline_gain_snapshot(deadline, &gain, nullptr, nullptr, nullptr, nullptr);
@@ -312,7 +342,7 @@ void testHardLeaveWipeMixLEgressReadIsNotPreLeaveTail() {
     fillMarker(live.slot->hal.egressRing, kFreshMark, kMarkBytes);
     std::vector<char> got(static_cast<size_t>(kMarkBytes), 0);
     const int n = (int)quantap_pcm_ring_storage_read(
-        static_cast<QuantapPCMRing*>(live.slot->hal.egressRing), got.data(), kMarkBytes);
+        live.slot->hal.egressRing, got.data(), kMarkBytes);
     QUANTAP_NATIVE_EXPECT(n > 0);
     QUANTAP_NATIVE_EXPECT_EQ(got[0], kFreshMark);
     for (int i = 0; i < n; ++i) {
@@ -552,7 +582,7 @@ void testListenStaysMutedAfterScrubReArmsOpeningFill() {
         1);
     slot.job = Job::kArmed;
     slot.listenEgressPolls = 0;
-    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot.hal.deadline)) {
+    if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     halListen(&slot);
@@ -571,7 +601,7 @@ void testListenGoesLiveWhenNoRestartIsPending() {
     primeEgress(slot);
     slot.job = Job::kArmed;
     slot.listenEgressPolls = 0;
-    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot.hal.deadline)) {
+    if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -594,7 +624,7 @@ void testListenStaysLiveForKeptFillWithoutSplice() {
     primeEgress(slot);
     slot.job = Job::kArmed;
     slot.listenEgressPolls = 0;
-    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot.hal.deadline)) {
+    if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -616,12 +646,12 @@ void testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume() {
     }
     live.slot->job = Job::kStart;
     live.slot->hal.unitRunning = 0;
-    live.slot->opSub = 1;
+    live.slot->opSub = OpSub::kWaiting;
     live.slot->opIndex = 0;
     live.slot->plan.count = 1;
     live.slot->plan.ops[0] = quantapStartIngestOpWaitTapDSP;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 0);
-    live.slot->opSub = 0;
+    live.slot->opSub = OpSub::kEntry;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 1);
 
     live.slot->unplugRecoveryDevice = 777;

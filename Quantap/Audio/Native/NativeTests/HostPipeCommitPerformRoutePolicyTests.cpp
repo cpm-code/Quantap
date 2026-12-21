@@ -118,13 +118,6 @@ void testSwiftNoOpPerformPredicates() {
              static_cast<int32_t>(quantapPipeModeExecHostStepRestoreReady),
              static_cast<int32_t>(quantapPipeModeExecHostStepPrepareOff),
              static_cast<int32_t>(quantapPipeModeExecHostStepPrepareOn),
-             static_cast<int32_t>(quantapEgressHostLog),
-             static_cast<int32_t>(quantapEgressHostNoteFinal),
-             static_cast<int32_t>(quantapEgressHostHold),
-             static_cast<int32_t>(quantapEgressHostHog),
-             static_cast<int32_t>(quantapEgressHostRefresh),
-             static_cast<int32_t>(quantapEgressHostHint),
-             static_cast<int32_t>(quantapEgressHostGate),
          }) {
         QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_action_is_swift_no_op(noOp), 1);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_swift_dispatch_index(noOp), -1);
@@ -366,7 +359,7 @@ void testPublishedHostSampleFillsPrepareMuteAndReady() {
 }
 
 void testHostPerformRangesDoNotOverlap() {
-    const int32_t probeIds[] = {101, 110, 190, 886, 899, 900, 906, 918, 922, 961};
+    const int32_t probeIds[] = {101, 110, 190, 886, 899, 900, 906, 918, 922};
     for (int32_t action : probeIds) {
         const int32_t family = quantap_host_pipe_perform_family(action);
         if (action == 101 || action == 110 || action == 886 || action == 899) {

@@ -48,10 +48,6 @@ int quantap_dsp_tap_clock_take_request(double* _Nullable hz, int* _Nullable hasH
 
 void quantap_dsp_tap_clock_adopt_flow(void* _Nullable ctx);
 
-/// Next host op. A null session returns Done.
-int32_t quantap_dsp_tap_clock_adopt_session_step(
-    QuantapDSPTapClockAdoptSession* _Nullable session);
-
 typedef struct QuantapDSPTapClockAdoptSampleLiveIn {
     int32_t op;
     int32_t cancelled;

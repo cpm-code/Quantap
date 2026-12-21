@@ -3,106 +3,27 @@
 #include "AudioDeadlinePolicy.h"
 #include "AudioHALNominal.hpp"
 #include "AudioHALProperty.hpp"
+#include "HALPropertyDoor.h"
 
 #include <CoreAudio/AudioHardware.h>
 
 #include <algorithm>
-
-extern "C" int32_t quantap_mix_dump_set_nominal_sample_rate(uint32_t device, double rate) {
-    return quantap::hal::setNominalSampleRate(device, rate);
-}
-
-extern "C" int32_t quantap_mix_hal_get_nominal_sample_rate(uint32_t device, double* out_rate) {
-    return quantap::hal::getNominalSampleRate(device, out_rate);
-}
-
-extern "C" double quantap_mix_hal_hop_buffer_rate(double have, double want) {
-    const double minR = quantap_pcm_min_rate();
-    const double to = quantap_sanitized_rate(want, minR);
-    if (to < minR) {
-        return to;
-    }
-    const double from = quantap_sanitized_rate(have, minR);
-    if (from < minR) {
-        return to;
-    }
-    return std::max(from, to);
-}
-
-extern "C" int32_t quantap_mix_hal_get_default_device(uint32_t selector, uint32_t* out_device) {
-    return quantap::hal::getUInt32(
-        kAudioObjectSystemObject, selector, kAudioObjectPropertyScopeGlobal, out_device);
-}
-
-extern "C" int32_t quantap_mix_hal_set_default_device(uint32_t selector, uint32_t device) {
-    if (device == 0) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    return quantap::hal::setUInt32(
-        kAudioObjectSystemObject, selector, kAudioObjectPropertyScopeGlobal, device);
-}
-
-extern "C" int32_t quantap_mix_hal_get_transport_type(uint32_t device, uint32_t* out_transport) {
-    return quantap::hal::getUInt32(
-        device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, out_transport);
-}
-
-extern "C" int32_t quantap_mix_hal_copy_device_name(uint32_t device, char* out, uint32_t out_cap) {
-    return quantap::hal::copyCFString(device, kAudioObjectPropertyName, out, out_cap);
-}
-
-extern "C" int32_t quantap_mix_hal_get_stream_format(
-    uint32_t device, uint32_t scope, QuantapPhysicalASBD* out) {
-    if (out == nullptr) {
-        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    }
-    AudioStreamBasicDescription asbd{};
-    const int32_t status = quantap::hal::getASBD(
-        device, kAudioDevicePropertyStreamFormat, scope, &asbd);
-    if (status != noErr) return status;
-    *out = quantap::hal::podFromASBD(asbd);
-    return status;
-}
-
-extern "C" int32_t quantap_mix_hal_copy_stream_ids(
-    uint32_t device,
-    uint32_t scope,
-    uint32_t* out,
-    uint32_t cap,
-    uint32_t* out_count) {
-    return quantap::hal::copyObjectIDs(device, kAudioDevicePropertyStreams, scope, out, cap, out_count);
-}
-
-extern "C" int32_t quantap_mix_hal_copy_available_nominal_rate_ranges(
-    uint32_t device,
-    AudioValueRange* out,
-    uint32_t cap,
-    uint32_t* out_count) {
-    return quantap::hal::copyAudioValueRanges(
-        device,
-        kAudioDevicePropertyAvailableNominalSampleRates,
-        kAudioObjectPropertyScopeGlobal,
-        out,
-        cap,
-        out_count);
-}
-
-extern "C" int32_t quantap_mix_hal_copy_device_ids(
-    uint32_t* out, uint32_t cap, uint32_t* out_count) {
-    return quantap::hal::copyObjectIDs(
-        kAudioObjectSystemObject,
-        kAudioHardwarePropertyDevices,
-        kAudioObjectPropertyScopeGlobal,
-        out,
-        cap,
-        out_count);
-}
+#include <cstdio>
 
 #if QUANTAP_TEST_HOOKS
+#include "AudioDeadlineShared.h"
+#include "PolicyTables.h"
 
-#include "AudioHALNominalTest.h"
-
-namespace {
+int gMixHALTestOn = 0;
+uint32_t gTestDefault = 0;
+int gTestDefaultSetFails = 0;
+int gTestDefaultGetFails = 0;
+int gTestCopyDeviceIDsFails = 0;
+double gTestRangeLo = 0;
+double gTestRangeHi = 0;
+int gTestTransportGetFails = 0;
+int gTestNameCopyFails = 0;
+int gTestChannelGetFails = 0;
 
 constexpr int kMapSlots = 8;
 constexpr int kSetLogCap = 16;
@@ -111,9 +32,9 @@ struct MapSlot {
     uint32_t device = 0;
     double rate = 0;
     int used = 0;
+    char name[128] = {};
 };
 
-int gMixHALTestOn = 0;
 MapSlot gMap[kMapSlots]{};
 int gSetLogCount = 0;
 uint32_t gSetLogDev[kSetLogCap]{};
@@ -150,6 +71,221 @@ void appendSetLog(uint32_t device, double rate) {
     }
     gSetLogCount += 1;
 }
+#endif
+
+extern "C" int32_t quantap_mix_dump_set_nominal_sample_rate(uint32_t device, double rate) {
+    return quantap::hal::setNominalSampleRate(device, rate);
+}
+
+extern "C" int32_t quantap_mix_hal_get_nominal_sample_rate(uint32_t device, double* out_rate) {
+    return quantap::hal::getNominalSampleRate(device, out_rate);
+}
+
+extern "C" double quantap_mix_hal_hop_buffer_rate(double have, double want) {
+    const double minR = quantap_pcm_min_rate();
+    const double to = quantap_sanitized_rate(want, minR);
+    if (to < minR) {
+        return to;
+    }
+    const double from = quantap_sanitized_rate(have, minR);
+    if (from < minR) {
+        return to;
+    }
+    return std::max(from, to);
+}
+
+extern "C" int32_t quantap_mix_hal_get_default_device(uint32_t selector, uint32_t* out_device) {
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        if (out_device == nullptr) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        if (gTestDefaultGetFails != 0) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        *out_device = gTestDefault;
+        return noErr;
+    }
+#endif
+    return quantap::hal::getUInt32(
+        kAudioObjectSystemObject, selector, kAudioObjectPropertyScopeGlobal, out_device);
+}
+
+extern "C" int32_t quantap_mix_hal_set_default_device(uint32_t selector, uint32_t device) {
+    if (device == 0) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        if (gTestDefaultSetFails != 0) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        gTestDefault = device;
+        return noErr;
+    }
+#endif
+    return quantap::hal::setUInt32(
+        kAudioObjectSystemObject, selector, kAudioObjectPropertyScopeGlobal, device);
+}
+
+extern "C" int32_t quantap_mix_hal_get_transport_type(uint32_t device, uint32_t* out_transport) {
+    if (out_transport == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        if (gTestTransportGetFails != 0) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        if (findSlot(device) != nullptr) {
+            *out_transport = kAudioDeviceTransportTypeVirtual;
+            return noErr;
+        }
+    }
+#endif
+    return quantap::hal::getUInt32(
+        device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, out_transport);
+}
+
+extern "C" int32_t quantap_mix_hal_copy_device_name(uint32_t device, char* out, uint32_t out_cap) {
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0 && gTestNameCopyFails != 0) {
+        if (out != nullptr && out_cap > 0) {
+            out[0] = '\0';
+        }
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+#endif
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        const MapSlot* slot = findSlot(device);
+        if (slot != nullptr) {
+            if (out == nullptr || out_cap == 0) {
+                return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+            }
+            std::snprintf(out, out_cap, "%s", slot->name[0] != '\0' ? slot->name : "Test Device");
+            return noErr;
+        }
+    }
+#endif
+    return quantap::hal::copyCFString(device, kAudioObjectPropertyName, out, out_cap);
+}
+
+extern "C" int32_t quantap_mix_hal_get_stream_format(
+    uint32_t device, uint32_t scope, QuantapPhysicalASBD* out) {
+    if (out == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    AudioStreamBasicDescription asbd{};
+    const int32_t status = quantap::hal::getASBD(
+        device, kAudioDevicePropertyStreamFormat, scope, &asbd);
+    if (status != noErr) return status;
+    *out = quantap::hal::podFromASBD(asbd);
+    return status;
+}
+
+extern "C" int32_t quantap_mix_hal_copy_stream_ids(
+    uint32_t device,
+    uint32_t scope,
+    uint32_t* out,
+    uint32_t cap,
+    uint32_t* out_count) {
+    return quantap::hal::copyObjectIDs(device, kAudioDevicePropertyStreams, scope, out, cap, out_count);
+}
+
+extern "C" int32_t quantap_mix_hal_copy_available_nominal_rate_ranges(
+    uint32_t device,
+    AudioValueRange* out,
+    uint32_t cap,
+    uint32_t* out_count) {
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        if (out_count == nullptr || (cap > 0 && out == nullptr)) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        if (findSlot(device) == nullptr) {
+            return static_cast<int32_t>(kAudioHardwareBadObjectError);
+        }
+        if (gTestRangeLo > 0 && gTestRangeHi > 0 && cap > 0) {
+            out[0].mMinimum = gTestRangeLo;
+            out[0].mMaximum = gTestRangeHi;
+            *out_count = 1;
+            return noErr;
+        }
+        const uint32_t n = cap < static_cast<uint32_t>(kPCMRateCount) ? cap
+                                                                      : static_cast<uint32_t>(kPCMRateCount);
+        for (uint32_t i = 0; i < n; ++i) {
+            out[i].mMinimum = kPCMRates[i];
+            out[i].mMaximum = kPCMRates[i];
+        }
+        *out_count = n;
+        return noErr;
+    }
+#endif
+    return quantap::hal::copyAudioValueRanges(
+        device,
+        kAudioDevicePropertyAvailableNominalSampleRates,
+        kAudioObjectPropertyScopeGlobal,
+        out,
+        cap,
+        out_count);
+}
+
+extern "C" int32_t quantap_mix_hal_device_channel_count(
+    uint32_t device, uint32_t scope, int32_t* out_count) {
+    if (out_count == nullptr) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    *out_count = 0;
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0 && gTestChannelGetFails != 0) {
+        return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+    }
+    if (gMixHALTestOn != 0 && findSlot(device) != nullptr) {
+        const int32_t live = quantap_hal_device_stream_channel_count(device, scope, out_count);
+        if (live != noErr) {
+            *out_count = 0;
+        }
+        return noErr;
+    }
+#endif
+    return quantap_hal_device_stream_channel_count(device, scope, out_count);
+}
+
+extern "C" int32_t quantap_mix_hal_copy_device_ids(
+    uint32_t* out, uint32_t cap, uint32_t* out_count) {
+#if QUANTAP_TEST_HOOKS
+    if (gMixHALTestOn != 0) {
+        if (out_count == nullptr || (cap > 0 && out == nullptr)) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        if (gTestCopyDeviceIDsFails != 0) {
+            return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+        }
+        uint32_t n = 0;
+        for (const auto& slot : gMap) {
+            if (slot.used != 0 && n < cap) {
+                out[n++] = slot.device;
+            }
+        }
+        *out_count = n;
+        return noErr;
+    }
+#endif
+    return quantap::hal::copyObjectIDs(
+        kAudioObjectSystemObject,
+        kAudioHardwarePropertyDevices,
+        kAudioObjectPropertyScopeGlobal,
+        out,
+        cap,
+        out_count);
+}
+
+#if QUANTAP_TEST_HOOKS
+
+#include "AudioHALNominalTest.h"
+
+namespace {
 
 } // namespace
 
@@ -197,7 +333,53 @@ extern "C" void quantap_mix_hal_test_enable(int on) {
             slot = {};
         }
         gSetLogCount = 0;
+        gTestDefault = 0;
+        gTestDefaultSetFails = 0;
+        gTestDefaultGetFails = 0;
+        gTestCopyDeviceIDsFails = 0;
+        gTestRangeLo = 0;
+        gTestRangeHi = 0;
+        gTestTransportGetFails = 0;
+        gTestNameCopyFails = 0;
+        gTestChannelGetFails = 0;
     }
+}
+
+extern "C" int quantap_mix_hal_test_is_on(void) {
+    return gMixHALTestOn;
+}
+
+extern "C" void quantap_mix_hal_test_set_default(uint32_t device) {
+    gTestDefault = device;
+}
+
+extern "C" void quantap_mix_hal_test_set_default_fails(int on) {
+    gTestDefaultSetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_default_get_fails(int on) {
+    gTestDefaultGetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_copy_device_ids_fails(int on) {
+    gTestCopyDeviceIDsFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_rate_range(double lo, double hi) {
+    gTestRangeLo = lo;
+    gTestRangeHi = hi;
+}
+
+extern "C" void quantap_mix_hal_test_set_transport_get_fails(int on) {
+    gTestTransportGetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_name_copy_fails(int on) {
+    gTestNameCopyFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_channel_get_fails(int on) {
+    gTestChannelGetFails = on != 0 ? 1 : 0;
 }
 
 extern "C" int32_t quantap_mix_hal_test_set(uint32_t device, double rate) {
@@ -209,6 +391,20 @@ extern "C" int32_t quantap_mix_hal_test_set(uint32_t device, double rate) {
         return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
     }
     return status;
+}
+
+extern "C" void quantap_mix_hal_test_set_name(uint32_t device, const char* name) {
+    if (gMixHALTestOn == 0) {
+        quantap_mix_hal_test_enable(1);
+    }
+    MapSlot* slot = claimSlot(device);
+    if (slot == nullptr) {
+        return;
+    }
+    slot->name[0] = '\0';
+    if (name != nullptr) {
+        std::snprintf(slot->name, sizeof(slot->name), "%s", name);
+    }
 }
 
 extern "C" int quantap_mix_hal_test_copy_sets(uint32_t* devs, double* rates, int cap) {

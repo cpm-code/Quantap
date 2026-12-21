@@ -118,8 +118,8 @@ void testPartitionedInterpolatorMatchesSingleOLSEveryMultiplierBranch() {
         QUANTAP_NATIVE_EXPECT(part != nullptr);
         QUANTAP_NATIVE_EXPECT(ols != nullptr);
         if (part != nullptr && ols != nullptr) {
-            quantap_interpolator_load_kernel(part, kernel.data(), kTaps);
-            quantap_interpolator_load_kernel(ols, kernel.data(), kTaps);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(part, kernel.data(), kTaps), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(ols, kernel.data(), kTaps), 1);
             std::vector<double> outPart((size_t)(kFullBlock * L), 0.0);
             std::vector<double> outOLS((size_t)(kFullBlock * L), 0.0);
             for (int b = 0; b < kFullBlock / kPartBlock; ++b) {
@@ -188,7 +188,8 @@ void testWidenTapIntegerABLNeonAndPlayerInfoPairOverflow() {
         packed.append("v", 2);
     }
     constexpr char kTail[] =
-        "Artist\0Pink Floyd\0Name\0Time\0Album\0DSOTM\0PersistentID\0ABC123\0Player State\0Playing\0";
+        "Artist\0Pink Floyd\0Name\0Time\0Album\0DSOTM\0PersistentID\0ABC123\0Player State\0Playing\0Total Time\0"
+        "293000\0";
     packed.append(kTail, sizeof(kTail) - 1);
     QuantapMusicPlayerInfo info{};
     quantap_music_player_info_fill_from_packed(packed.data(), (int)packed.size(), &info);
@@ -196,6 +197,24 @@ void testWidenTapIntegerABLNeonAndPlayerInfoPairOverflow() {
     QUANTAP_NATIVE_EXPECT_EQ(info.hasAlbum, 1);
     QUANTAP_NATIVE_EXPECT_EQ(info.hasPersistentID, 1);
     QUANTAP_NATIVE_EXPECT_EQ(info.playingCode, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasTotalTimeMs, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(info.totalTimeMs, (int64_t)293000);
+    // Reject missing, negative, and >= 24h Total Time values
+    {
+        constexpr char kMissing[] = "Artist\0A\0Name\0B\0";
+        QuantapMusicPlayerInfo bad{};
+        quantap_music_player_info_fill_from_packed(kMissing, (int)(sizeof(kMissing) - 1), &bad);
+        QUANTAP_NATIVE_EXPECT_EQ(bad.hasTotalTimeMs, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(bad.totalTimeMs, (int64_t)0);
+
+        constexpr char kNeg[] = "Total Time\0-1000\0";
+        quantap_music_player_info_fill_from_packed(kNeg, (int)(sizeof(kNeg) - 1), &bad);
+        QUANTAP_NATIVE_EXPECT_EQ(bad.hasTotalTimeMs, 0);
+
+        constexpr char kHuge[] = "Total Time\086400000\0";
+        quantap_music_player_info_fill_from_packed(kHuge, (int)(sizeof(kHuge) - 1), &bad);
+        QUANTAP_NATIVE_EXPECT_EQ(bad.hasTotalTimeMs, 0);
+    }
     char tiny[4]{};
     QUANTAP_NATIVE_EXPECT_EQ(quantap_music_player_make_track_key("LongArtist", "LongTrack", tiny, 4), 0);
 }

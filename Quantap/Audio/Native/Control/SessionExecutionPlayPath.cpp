@@ -20,6 +20,7 @@
 #include "TapDepthDoor.h"
 #include "HostPostLockCallbacks.h"
 #include "HostHuntPackCallbacks.h"
+#include "HostPipeCommitCallbacks.h"
 #include "HuntPackEngineLive.h"
 #include "SourceToSink.h"
 #include "PolicyTablesSourceToSink.h"
@@ -183,12 +184,6 @@ int holdPublishedPlayPath() {
     return 1;
 }
 
-void* publishedEngineCtx() {
-    return withPublishedPlayPath(
-        [](const QuantapSessionExecutionPlayBindings& p) { return p.engineCtx; },
-        static_cast<void*>(nullptr));
-}
-
 void publishEngineHuntSensors() {
     struct Target {
         void* ctx = nullptr;
@@ -266,10 +261,6 @@ int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* out) {
     return 1;
 }
 
-void* quantap_play_path_host_ctx(void) {
-    return publishedEngineCtx();
-}
-
 void quantap_session_execution_apply_hunt_step_gate(
     const QuantapSessionExecutionPlayBindings* bindings,
     const char* reason,
@@ -334,6 +325,27 @@ int quantap_grid_session_may_program_pipe_ready_usb_now(void) {
         phase = path.sessionHuntPhase;
     }
     return quantap_grid_session_may_program_pipe_ready_usb(phase, path.isStreaming);
+}
+
+int32_t quantap_mix_follow_play_path_mute_fade_wipe(void* ctx) {
+    if (quantap_host_session_bound(ctx) != 0) {
+        quantap_pipe_mute_switch_flow(ctx);
+        return 1;
+    }
+    QuantapSessionExecutionPlayBindings path{};
+    if (quantap_play_path_copy(&path) == 0) {
+        return 0;
+    }
+    // Close egress first so the DAC never reads the emptied rings while still accepting.
+    quantap_dac_deadline_set_egress_accepting(path.deadline, 0);
+    QuantapPlayPathWipe wipe{};
+    wipe.fanout = path.fanout;
+    wipe.packRing = path.packRing;
+    wipe.httpRing = path.httpRing;
+    wipe.rendererRing = static_cast<QuantapPCMRing*>(path.rendererRing);
+    wipe.deadline = path.deadline;
+    quantap_source_to_sink_wipe_play_path(&wipe, "mix-follow wipe");
+    return 1;
 }
 
 } // extern "C"

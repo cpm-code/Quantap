@@ -38,12 +38,6 @@ int quantap_clock_domain_may_fade_in(
 
 int quantap_fanout_max_chunk_frames(void);
 
-int quantap_audio_tap_min_callback_frames(void);
-
-int quantap_audio_tap_default_callback_frames(void);
-
-int quantap_audio_tap_timer_leeway_milliseconds(void);
-
 double quantap_fanout_empty_poll_floor_seconds(void);
 
 double quantap_fanout_empty_poll_seconds(double sampleRate);
@@ -108,20 +102,6 @@ int quantap_dsp_enable_block(int pointless, int capsUnresolved);
 int quantap_dsp_caps_unresolved(int isUnknown, int ratesEmpty, int noSharedModes);
 int quantap_dsp_last_stage_dither(int multiplier);
 int quantap_dsp_diagnostic_hold_stride(void);
-int quantap_dsp_load_may_change_l(void);
-int quantap_dsp_load_may_shorten_taps(void);
-int quantap_dsp_load_may_degrade_last_stage(void);
-int quantap_dsp_load_may_demote_qos(void);
-int quantap_dsp_load_may_use_time_constraint(void);
-int quantap_dsp_load_may_pack_diagnostic_hold(
-    int hearingHold,
-    int leavingHold,
-    int compareActive,
-    int tapInOverflowing,
-    uint64_t block);
-int quantap_dsp_load_dither(int multiplier);
-int quantap_dsp_load_tap_length(int filterLength);
-int quantap_dsp_silence_reset_action(void);
 
 int64_t quantap_fnv1a64(const uint8_t* _Nullable bytes, int count);
 

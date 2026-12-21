@@ -104,7 +104,7 @@ struct DiagnosticsPanel: View {
             .controlSize(.small)
             .buttonStyle(.bordered)
             .infoHover(
-                "Copy a shareable plain-text report (signal path, DAC mode, timing table, and recent events) with home-folder paths redacted to ~.",
+                OutputSinkChrome.diagnosticsSummaryCopyHelp,
                 title: "Copy Summary"
             )
         }
@@ -167,9 +167,15 @@ struct DiagnosticsPanel: View {
 
     var bitExactSection: some View {
         diagSection(.diagBitExact, spacing: 8) {
-            Text("To the DAC")
+            Text(BitExactDiagnosticsChrome.heading(showsDAC: session.showsDAC))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+            if let caption = BitExactDiagnosticsChrome.pathCaption(showsDAC: session.showsDAC) {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("0 dBFS — turn the amp off or very low; unplug headphones")
                 .font(.caption2)
                 .foregroundStyle(.secondary)

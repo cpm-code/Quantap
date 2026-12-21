@@ -20,6 +20,8 @@ double quantap_http_idle_rearm_pcm_cushion_seconds(void);
 int quantap_http_idle_rearm_http_out_now(void);
 int quantap_http_idle_rearm_sink_idle_now(void);
 int quantap_http_idle_rearm_local_dac_now(void);
+/// 1 when the output router routes audio to the Local DAC (Local DAC mode, or Remote Renderer with monitor enabled).
+int quantap_http_idle_rearm_uses_local_dac_now(void);
 /// 1 when a remote renderer is selected.
 int quantap_http_idle_rearm_remote_renderer_now(void);
 /// 1 when a remote renderer is selected and the local DAC monitor is off.

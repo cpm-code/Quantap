@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioDeadlineShared.h"
+#include <CoreAudio/CoreAudio.h>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -37,6 +38,9 @@ class FakeHALPort final : public quantap::control::HALPort {
   public:
     int32_t nominalRate(uint32_t device, double* outRate) override {
         mCalls.push_back({FakeHALCallKind::kNominalRate, device, 0});
+        if (mNominalGetStatus != 0) {
+            return mNominalGetStatus;
+        }
         if (mStatus == 0 && outRate != nullptr) {
             *outRate = mRate;
         }
@@ -45,10 +49,14 @@ class FakeHALPort final : public quantap::control::HALPort {
 
     int32_t setNominalRate(uint32_t device, double newRate) override {
         mCalls.push_back({FakeHALCallKind::kSetNominalRate, device, newRate});
-        if (mStatus == 0) {
-            mRate = newRate;
+        if (mStatus != 0) {
+            return mStatus;
         }
-        return mStatus;
+        if (mFailSetDevice != 0 && device == mFailSetDevice) {
+            return kAudioHardwareUnsupportedOperationError;
+        }
+        mRate = newRate;
+        return 0;
     }
 
     int32_t deviceIds(uint32_t* out, uint32_t cap, uint32_t* outCount) override {
@@ -72,6 +80,9 @@ class FakeHALPort final : public quantap::control::HALPort {
     }
 
     int32_t defaultDevice(uint32_t selector, uint32_t* outDevice) override {
+        if (mDefaultGetStatus != 0) {
+            return mDefaultGetStatus;
+        }
         auto it = mDefaults.find(selector);
         if (it == mDefaults.end() || outDevice == nullptr) return kFakeMissing;
         *outDevice = it->second;
@@ -106,6 +117,8 @@ class FakeHALPort final : public quantap::control::HALPort {
 
     static constexpr int32_t kFakeMissing = -1;
     int32_t mStatus = 0;
+    int32_t mNominalGetStatus = 0;
+    uint32_t mFailSetDevice = 0;
     double mRate = kPCMRate44100;
     std::map<uint32_t, uint32_t> mDefaults;
     std::map<uint32_t, std::string> mUIDs;
@@ -121,7 +134,10 @@ class FakeHALPort final : public quantap::control::HALPort {
 
     int32_t bufferFrameSize(uint32_t dev, uint32_t* out) override {
         mCalls.push_back({FakeHALCallKind::kBufferFrameSize, dev, 0});
-        if (out != nullptr) {
+        if (mBufferGetStatus != 0) {
+            return mBufferGetStatus;
+        }
+        if (mStatus == 0 && out != nullptr) {
             *out = mBufferFrames;
         }
         return mStatus;
@@ -129,6 +145,9 @@ class FakeHALPort final : public quantap::control::HALPort {
 
     int32_t setBufferFrameSize(uint32_t dev, uint32_t frames) override {
         mCalls.push_back({FakeHALCallKind::kSetBufferFrameSize, dev, static_cast<double>(frames)});
+        if (mBufferSetStatus != 0) {
+            return mBufferSetStatus;
+        }
         if (mStatus == 0) {
             mBufferFrames = frames;
         }
@@ -247,6 +266,8 @@ class FakeHALPort final : public quantap::control::HALPort {
 
     uint32_t mDeviceLatencyFrames = 0;
     uint32_t mBufferFrames = 512;
+    int32_t mBufferGetStatus = 0;
+    int32_t mBufferSetStatus = 0;
     /// Accepts float writes but keeps the old value, like a chip slow to apply.
     bool mIgnoreFloatWrites = false;
     /// Non-zero setFloat status, returned without storing the value.
@@ -257,6 +278,8 @@ class FakeHALPort final : public quantap::control::HALPort {
     int32_t mVolumeTargetsStatus = 0;
     /// Non-zero setDefaultDevice status. The current default stays put.
     int32_t mSetDefaultStatus = 0;
+    /// Non-zero defaultDevice status. The current default is left unread.
+    int32_t mDefaultGetStatus = 0;
 };
 
 } // namespace quantap::native_test

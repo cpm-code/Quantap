@@ -26,7 +26,7 @@ barrier is taken in C++ and in Swift:
     `quantap_session_execution_wipe_hunt_egress_rings`; also resets DSP and silences
     hunt through `quantap_source_to_sink_wipe_live_slot` (`silenceSlot = 1`)
   - `HostPipeFlowChromeDoor.cpp`: mute-switch play-path wipe
-  - `PlayPathDoor.cpp`: mix-follow mute wipe (egress closed first)
+  - `SessionExecutionPlayPath.cpp`: mix-follow mute wipe (egress closed first)
   - `SourceToSinkPostLockPlayFromZero.cpp`: post-lock scrub wipe
 - C++ `PackedPipeRebuildSampleDoor.cpp` `resetPackedRings`: packed-pipe format reset
 - Swift `PCMFanout` (`PCMRingBufferRead.swift`): `wipePlayPathWithBarrier` /

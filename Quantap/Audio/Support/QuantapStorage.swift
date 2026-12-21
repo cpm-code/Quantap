@@ -95,10 +95,6 @@ extension SettingsManager {
     }
 }
 
-extension StreamSession {
-    static let localDACEndpointByUIDKey = "localDACEndpointByUID"
-}
-
 typealias LocalDACEndpointRecord = QuantapLocalDACEndpointRecord
 
 extension QuantapLocalDACEndpointRecord: Equatable, Codable {

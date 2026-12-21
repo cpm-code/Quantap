@@ -35,6 +35,8 @@ void quantap_session_execution_wipe_hunt_egress_rings(
 void quantap_session_execution_hold_downstream_play_path(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings);
 
+int32_t quantap_mix_follow_play_path_mute_fade_wipe(void* _Nullable ctx);
+
 void quantap_play_path_publish(const QuantapSessionExecutionPlayBindings* _Nullable bindings);
 void quantap_play_path_publish_ready_facts(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings,
@@ -48,8 +50,6 @@ void quantap_play_path_hold_count_reset(void);
 
 void quantap_play_path_publish_hunt_sensors(void);
 int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* _Nullable out);
-
-void* _Nullable quantap_play_path_host_ctx(void);
 
 void quantap_session_execution_apply_hunt_step_gate(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings,

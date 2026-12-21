@@ -64,8 +64,6 @@ enum {
     quantapKeepLeavePhaseHeld = 4
 };
 
-int quantap_keep_notify_egress_decision(int softCrossTrackKeep, int musicFeeding);
-
 int quantap_keep_notify_wipes_ring(int soft);
 
 int quantap_keep_notify_soft_release_must_reopen(int softKeep, int gated);
@@ -159,25 +157,6 @@ int quantap_pending_wrong_hz_should_drop(
     int hardResidual,
     int cadenceOutsideBand);
 
-/// Same-rate gridOff Step requeued while post-lock play Task runs must not arm hard leave.
-int quantap_keep_leave_should_arm_step_requeue_hard_leave(
-    int ownsLockRate,
-    int whyGridOff,
-    double candidateHz,
-    double lockedHz,
-    int huntTaskInFlight);
-
-int quantap_park_from_tap_action(
-    int sessionPhase,
-    int streaming,
-    int tapIOArmed,
-    int followsMusic,
-    double measuredHz,
-    int lost,
-    int silent,
-    int armed,
-    int parkTaskInFlight);
-
 double quantap_monitoring_start_park_hz(
     int sessionPhase,
     double lockedHz,
@@ -234,8 +213,5 @@ void quantap_hunt_egress_set_pending_open(int on);
 
 int quantap_hunt_egress_dsp_gate_flushed(void);
 void quantap_hunt_egress_set_dsp_gate_flushed(int on);
-
-int quantap_hunt_egress_preserve_lock_pending(void);
-void quantap_hunt_egress_set_preserve_lock_pending(int on);
 
 QUANTAP_C_BRIDGE_END

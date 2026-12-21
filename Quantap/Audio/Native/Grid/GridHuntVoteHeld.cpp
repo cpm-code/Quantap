@@ -171,7 +171,7 @@ int quantap_grid_hunt_apply_locked_pause_gate(
     }
     const int need = quantap_grid_hunt_locked_pause_close_windows();
     if (need > 0 && hunt->lockedPauseMissWindows >= need) {
-        if (gAudioHuntEgressOpened.load(std::memory_order_relaxed) != 0) {
+        if (gAudioLock.egressOpened.load(std::memory_order_relaxed) != 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
                                     "grid-hunt pause-gate close hz=%.0f miss=%d", candidate, hunt->lockedPauseMissWindows);
         }
@@ -340,12 +340,12 @@ void quantap_grid_hunt_keep_arm_command(
         quantap_grid_hunt_keep_arm_ride(hunt, hz, wantBits, 0, 0.0, 0);
     }
     quantap_grid_hunt_keep_sync_modified(hunt, modified24);
-    hunt->keepModifiedAtArm = hunt->keepModified24;
+    hunt->keep.modifiedAtArm = hunt->keep.modified24;
 }
 
 void quantap_grid_hunt_keep_sync_modified(QuantapGridHunt* hunt, int modified24) {
     if (hunt == nullptr) return;
-    hunt->keepModified24 = modified24 != 0 ? 1 : 0;
+    hunt->keep.modified24 = modified24 != 0 ? 1 : 0;
 }
 
 void quantap_grid_hunt_requeue_apply(QuantapGridHunt* hunt, QuantapGridHuntDecision decision) { // cppcheck-suppress passedByValue
@@ -553,7 +553,7 @@ QuantapGridHuntDecision huntVoteAfterCadence(
         hunt->cutFrames = 0;
         // Scrub false-Off reopens while egressOpened; sticky pauseHold stays gated until wipe+open_egress.
         if (lockedHere && hunt->lockedHz >= huntPCMMin() &&
-            gAudioHuntEgressOpened.load(std::memory_order_relaxed) != 0) {
+            gAudioLock.egressOpened.load(std::memory_order_relaxed) != 0) {
             storeAudioHuntUnproven(0);
         }
     } else if (ioprocVotesStep && lockedHere) {

@@ -153,12 +153,22 @@ struct DSPToneDesign: Sendable {
         } else {
             graphicIR = []
             graphicIRR = []
-            sections = clamped.bands.flatMap { DSPToneSOS.makeAll(band: $0, sampleRate: sr) }
+            var built: [DSPToneSOS] = []
+            var droppedBand = false
+            for band in clamped.bands {
+                let made = DSPToneSOS.makeAll(band: band, sampleRate: sr)
+                if made.isEmpty, band.shapes {
+                    droppedBand = true
+                }
+                built.append(contentsOf: made)
+            }
+            sections = droppedBand ? [] : built
         }
         var classified = QuantapToneDesignClass()
         quantap_tone_design_classify(
             clamped.isShaping ? 1 : 0,
             clamped.usesConvolution ? 1 : 0,
+            clamped.usesGraphicEQ ? 1 : 0,
             Int32(clamping: graphicIR.count),
             Int32(clamping: sections.count),
             trimGain,

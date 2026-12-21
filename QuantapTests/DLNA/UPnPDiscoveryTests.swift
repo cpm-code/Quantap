@@ -18,8 +18,7 @@ final class UPnPDiscoveryTests {
         #expect(UPnPSOAPAction.tag("<a><u:Name>x</u:Name></a>", "Name") == "x")
         #expect(UPnPSOAPAction.tag("<Name>x <Name>y</Name>", "Name") == "x <Name>y", "first open pairs with the first close")
         #expect(UPnPSOAPAction.tag("<Name>x<Name>y", "Name") == nil)
-        #expect(Int(quantap_upnp_xml_max_close_name()) == 128)
-        let longPrefix = String(repeating: "p", count: Int(quantap_upnp_xml_max_close_name()) + 8)
+        let longPrefix = String(repeating: "p", count: 128 + 8)
         #expect(UPnPSOAPAction.tag("<Name>x</\(longPrefix):Name>", "Name") == nil, "an over-long close name is not read to its end")
 
         let budget = Int(quantap_http_read_max_body_bytes())

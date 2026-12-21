@@ -4,6 +4,11 @@
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "HostPostLockCallbacks.h"
 #include "MusicAutomationDoorRunStub.hpp"
+#include "MusicPostLockDoor.h"
+#include "PolicyTables.h"
+#include "PolicyTablesSourceToSink.h"
+#include "ReclockState.h"
+#include "SourceToSinkInternal.hpp"
 #include "NativeTestAssert.hpp"
 #include "PipeReadyHandoffSession.h"
 #include "SessionExecutionPlayPath.h"
@@ -147,35 +152,106 @@ using quantap::sourcesink::session_path_test::enableHarness;
 using quantap::sourcesink::session_path_test::initLockedSlot;
 using quantap::sourcesink::session_path_test::LiveSessionSlot;
 using quantap::sourcesink::session_path_test::lockedEgress;
+using quantap::sourcesink::session_path_test::mixMultiplier;
 using quantap::sourcesink::session_path_test::shutdownSlot;
 using quantap::sourcesink::session_path_test::startLocked;
 
-int32_t pullSession(QuantapPipeReadyHandoffSession* session) {
-    return quantap_pipe_ready_handoff_session_step(session);
+void dacSenseNotRendering(void*, const QuantapHostPostLockPipe*, QuantapHostPostLockDACSense* out) {
+    if (out != nullptr) {
+        *out = QuantapHostPostLockDACSense{};
+        out->localDACMode = 1;
+        out->renderingTarget = 0;
+    }
 }
 
-void reachDACNotRendering(QuantapPipeReadyHandoffSession* session) {
-    *session = QuantapPipeReadyHandoffSession{};
-    session->present = 1;
-    session->streaming = 1;
-    session->targetHz = kPCMRate44100;
-    session->localDACMode = 1;
-    session->dacReady = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(session), quantapPipeReadyHandoffHostClearHold);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(session), quantapPipeReadyHandoffHostWaitDAC);
-    session->dacReady = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(session), quantapPipeReadyHandoffHostRetryEgress);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(session), quantapPipeReadyHandoffHostWaitDAC);
-    session->dacReady = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(session), quantapPipeReadyHandoffHostSetMixHuntWait);
-}
+void noSleepNs(uint64_t) {}
 
 void publishLiveDAC(LiveSessionSlot& live) {
     QuantapSessionExecutionPlayBindings path{};
     path.control = live.control;
-    path.deadline = static_cast<QuantapDACDeadline*>(live.slot->hal.deadline);
+    path.deadline = live.slot->hal.deadline;
     path.hostSession = live.control;
     quantap_play_path_publish(&path);
+}
+
+void testAbortRestoreHoldsWhenControlMissing() {
+    quantap_session_orch_reset();
+    QuantapSessionExecutionPlayBindings path{};
+    path.isStreaming = 1;
+    path.sessionHuntPhase = quantapTrackRatePhasePlaying;
+    quantap_play_path_publish(&path);
+    quantap_session_orch_set_reclock_phase(quantapReclockReady);
+    quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldMixHuntWait);
+    quantap_packed_pipe_abort_restore(nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_session_orch_hold_cause(), quantapMusicPostLockHoldMixHuntWait);
+    quantap_play_path_clear();
+    quantap_session_orch_reset();
+}
+
+void testRestoreHoldsWhenDACBindFails() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        enableHarness();
+        LiveSessionSlot live;
+        if (!live.claimLive() || live.slot == nullptr) {
+            live.release();
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*live.slot, 1, locked, mixMultiplier(locked));
+        QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+        live.slot->facts.gridPhase = quantapTrackRatePhasePlaying;
+        live.slot->playing = 1;
+        quantap::sourcesink::publishHuntLock(live.slot);
+        QuantapSessionExecutionPlayBindings path{};
+        path.control = live.control;
+        path.deadline = live.slot->hal.deadline;
+        path.hostSession = live.control;
+        path.isStreaming = 1;
+        path.sessionHuntPhase = quantapTrackRatePhasePlaying;
+        quantap_play_path_publish(&path);
+        QuantapHostPipeCommitCallbacks cb{};
+        cb.sessionHostBound = 1;
+        hostPipeCommitInstall(cb);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_restore_run(live.control, 0), 1);
+        live.slot->hal.unit = nullptr;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_restore_run(live.control, 0), 1);
+        shutdownSlot(*live.slot);
+        live.release();
+        disableHarness();
+    }
+}
+
+void testMonitoringHoldsWhenDACBindFails() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        enableHarness();
+        LiveSessionSlot live;
+        if (!live.claimLive() || live.slot == nullptr) {
+            live.release();
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*live.slot, 1, locked, mixMultiplier(locked));
+        QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+        publishLiveDAC(live);
+        QuantapHostPipeCommitCallbacks cb{};
+        cb.sessionHostBound = 1;
+        hostPipeCommitInstall(cb);
+        QuantapPipeReadyHandoffSession session{};
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_pipe_ready_handoff_perform(
+                live.control, &session, quantapPipeReadyHandoffHostMonitoring),
+            1);
+        live.slot->hal.unit = nullptr;
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_pipe_ready_handoff_perform(
+                live.control, &session, quantapPipeReadyHandoffHostMonitoring),
+            1);
+        shutdownSlot(*live.slot);
+        live.release();
+        disableHarness();
+    }
 }
 
 void testGoLiveSkipsTheDACNotRenderingClose() {
@@ -195,66 +271,109 @@ void testGoLiveSkipsTheDACNotRenderingClose() {
     live.slot->liveRateHandoff = 0;
     live.slot->listenEgressPolls = 0;
     quantap_dac_deadline_set_egress_accepting(
-        static_cast<QuantapDACDeadline*>(live.slot->hal.deadline), 1);
+        live.slot->hal.deadline, 1);
     publishLiveDAC(live);
+
+    QuantapHostPostLock postLock{};
+    postLock.dacSense = dacSenseNotRendering;
+    quantap_host_post_lock_register(&postLock);
+    quantap_host_post_lock_set_sleep(noSleepNs);
+    QuantapRestoreFacts restore{};
+    int32_t restored = 0;
+
     QuantapPipeReadyHandoffSession session{};
-    reachDACNotRendering(&session);
+    session.present = 1;
+    session.streaming = 1;
+    session.localDACMode = 0;
+    session.dacLive = 1;
+    session.targetHz = lockedEgress(1);
     quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
     quantap_play_path_hold_count_reset();
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_skip_dac_fail_close(&session, quantapPipeReadyHandoffHostSetMixHuntWait), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &session, quantapPipeReadyHandoffHostSetMixHuntWait), 1);
+    quantap_pipe_ready_handoff_flow_presampled(live.control, &session, &restore, &restored);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_session_orch_hold_cause(), quantapMusicPostLockHoldNone);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&session), quantapPipeReadyHandoffHostHold);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &session, quantapPipeReadyHandoffHostHold), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_hold_count(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(*live.slot), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&session), quantapPipeReadyHandoffHostLog);
-    QUANTAP_NATIVE_EXPECT_EQ(session.logKind, quantapPipeReadyHandoffLogDACNotRendering);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &session, quantapPipeReadyHandoffHostLog), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(accepting(*live.slot), 1);
 
-    QuantapPipeReadyHandoffSession flush{};
-    flush.present = 1;
-    flush.streaming = 1;
-    flush.targetHz = kPCMRate44100;
-    flush.dacReady = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&flush), quantapPipeReadyHandoffHostClearHold);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&flush), quantapPipeReadyHandoffHostReenter);
-    flush.gateOpen = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&flush), quantapPipeReadyHandoffHostPlayZero);
-    flush.playZeroDone = 0;
-    flush.dacReady = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&flush), quantapPipeReadyHandoffHostSetMixHuntWait);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_skip_dac_fail_close(&flush, quantapPipeReadyHandoffHostSetMixHuntWait), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &flush, quantapPipeReadyHandoffHostSetMixHuntWait), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_session_orch_hold_cause(), quantapMusicPostLockHoldMixHuntWait);
-    QUANTAP_NATIVE_EXPECT_EQ(accepting(*live.slot), 1);
-
-    reachDACNotRendering(&session);
+    session = QuantapPipeReadyHandoffSession{};
+    session.present = 1;
+    session.streaming = 1;
+    session.localDACMode = 0;
+    session.dacLive = 1;
+    session.targetHz = lockedEgress(1);
     live.slot->liveRateHandoff = 1;
     quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
     quantap_play_path_hold_count_reset();
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_skip_dac_fail_close(&session, quantapPipeReadyHandoffHostSetMixHuntWait), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &session, quantapPipeReadyHandoffHostSetMixHuntWait), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(pullSession(&session), quantapPipeReadyHandoffHostHold);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_ready_handoff_perform(nullptr, &session, quantapPipeReadyHandoffHostHold), 1);
+    quantap_pipe_ready_handoff_flow_presampled(live.control, &session, &restore, &restored);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_session_orch_hold_cause(), quantapMusicPostLockHoldMixHuntWait);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_hold_count(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(*live.slot), 0);
 
+    quantap_host_post_lock_set_sleep(nullptr);
+    quantap_host_post_lock_register(nullptr);
     shutdownSlot(*live.slot);
     live.release();
     disableHarness();
     quantap_session_orch_reset();
     quantap_play_path_hold_count_reset();
+}
+
+void testPresampledRestoreMarksDidRestoreOnlyAfterSuccess() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        enableHarness();
+        LiveSessionSlot live;
+        if (!live.claimLive() || live.slot == nullptr) {
+            live.release();
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*live.slot, 1, locked, mixMultiplier(locked));
+        QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+        live.slot->facts.gridPhase = quantapTrackRatePhasePlaying;
+        live.slot->playing = 1;
+        quantap::sourcesink::publishHuntLock(live.slot);
+        QuantapSessionExecutionPlayBindings path{};
+        path.control = live.control;
+        path.deadline = live.slot->hal.deadline;
+        path.hostSession = live.control;
+        path.isStreaming = 1;
+        path.sessionHuntPhase = quantapTrackRatePhasePlaying;
+        quantap_play_path_publish(&path);
+        QuantapHostPipeCommitCallbacks cb{};
+        cb.sessionHostBound = 1;
+        hostPipeCommitInstall(cb);
+        QuantapRestoreFacts restore{};
+        QuantapPipeReadyHandoffSession session{};
+        session.present = 1;
+        session.streaming = 1;
+        session.gateOpen = 1;
+        session.huntPhase = quantapTrackRatePhasePlaying;
+        session.targetHz = locked;
+        session.targetBits = 24;
+        session.targetChannels = 2;
+        int32_t restored = 0;
+        quantap_pipe_ready_handoff_flow_presampled(live.control, &session, &restore, &restored);
+        QUANTAP_NATIVE_EXPECT_EQ(restored, 1);
+
+        live.slot->hal.unit = nullptr;
+        session = QuantapPipeReadyHandoffSession{};
+        session.present = 1;
+        session.streaming = 1;
+        session.gateOpen = 1;
+        session.huntPhase = quantapTrackRatePhasePlaying;
+        session.targetHz = locked;
+        session.targetBits = 24;
+        session.targetChannels = 2;
+        restored = 0;
+        quantap_pipe_ready_handoff_flow_presampled(live.control, &session, &restore, &restored);
+        QUANTAP_NATIVE_EXPECT_EQ(restored, 1);
+
+        shutdownSlot(*live.slot);
+        live.release();
+        disableHarness();
+        QuantapHostPipeCommitCallbacks none{};
+        hostPipeCommitInstall(none);
+    }
 }
 
 void testPresampledHandoffDoesNotPerform() {
@@ -297,5 +416,9 @@ QUANTAP_NATIVE_BELT_VOID(PipeReadyHandoffPerformDoorPolicyTests) {
     testSampleFillInitialPolicy();
     testDSPToggleHandoffNeverPlaysFromZero();
     testGoLiveSkipsTheDACNotRenderingClose();
+    testMonitoringHoldsWhenDACBindFails();
+    testRestoreHoldsWhenDACBindFails();
+    testAbortRestoreHoldsWhenControlMissing();
     testPresampledHandoffDoesNotPerform();
+    testPresampledRestoreMarksDidRestoreOnlyAfterSuccess();
 }

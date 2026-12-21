@@ -156,27 +156,16 @@ extension SessionAnalyserModel {
         if dacChrome.playing != 0 {
             session.setIfChanged(\.isStreaming, true)
             session.setIfChanged(\.phase, .playing)
-            if dacChrome.live != 0,
-               session.captureModel.status.hasPrefix("Opening ")
-               || session.captureModel.status.hasPrefix("Monitoring ")
-               || session.captureModel.status.hasPrefix("Waiting ") {
-                session.setIfChanged(\.captureModel.status, session.output.sourceToSinkLiveStatus)
-            } else if dacChrome.live == 0,
-                      session.captureModel.status.hasPrefix("Opening ") {
-                session.setIfChanged(\.captureModel.status, session.output.sourceToSinkWaitingStatus)
-            }
+            session.output.applyListenStatus(dacLive: dacChrome.live != 0)
         } else if session.isStreaming {
             session.setIfChanged(\.isStreaming, false)
             session.setIfChanged(\.phase, .monitoring)
-            let nextStatus = session.output.canStartTap
-                ? "Monitoring Music — Start streams to \(session.lan.selectedRenderer?.name ?? "output")"
-                : "Waiting for an output sink"
-            session.setIfChanged(\.captureModel.status, nextStatus)
+            session.output.beginChromeListenStop()
+            if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
+                session.setIfChanged(\.captureModel.status, session.output.monitoringStartStatus)
+            }
         } else if !session.enginePlaying, session.captureModel.status.hasPrefix("Opening ") {
-            let nextStatus = session.output.canStartTap
-                ? "Monitoring Music — Start streams to \(session.lan.selectedRenderer?.name ?? "output")"
-                : "Waiting for an output sink"
-            session.setIfChanged(\.captureModel.status, nextStatus)
+            session.setIfChanged(\.captureModel.status, session.output.monitoringStartStatus)
         }
         if syncMenuBar {
             MenuBarStatusController.shared.sync()
@@ -201,7 +190,12 @@ extension SessionAnalyserModel {
         }
         let sourceChrome = session.paintSourceToSinkSourceChrome(anyWindowVisible: windowVisible)
         // A failed bind can be followed by Source→Sink going live; drop the stale failure text then.
-        if dacChrome.live != 0, session.captureModel.status.hasPrefix(SessionOutputController.localDACFailedPrefix) {
+        let listen = session.output.listenSnapshot(dacLive: dacChrome.live != 0)
+        if OutputSinkChrome.sinksReady(listen),
+           OutputSinkChrome.isFailedSinkStatus(
+               session.captureModel.status,
+               localDACFailedPrefix: SessionOutputController.localDACFailedPrefix
+           ) {
             session.setIfChanged(\.captureModel.status, session.output.sourceToSinkLiveStatus)
         }
         guard dacChrome.halBusy == 0, !session.metersBusy else { return }
@@ -244,7 +238,20 @@ extension SessionAnalyserModel {
     ) {
         session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? httpSnap.lan : httpSnap.loopback)
         session.setIfChanged(\.telemetry.httpClientCount, httpSnap.connectedClients)
+        session.output.noteRemoteHTTPClients(httpSnap.connectedClients)
+        session.output.applyListenStatus(dacLive: dacChrome.live != 0)
         session.setIfChanged(\.lan.dmrState, session.localRenderer.hopState)
+        if session.usesLocalRenderer,
+           LocalRendererPlay.chromeFollowsStoppedHop(
+               dlnaPlaying: session.lan.dlnaStatus == .playing,
+               hopPlaying: session.lan.dmrState.isPlaying,
+               hopPaused: session.lan.dmrState == .pausedPlayback,
+               hopTransitioning: session.lan.dmrState == .transitioning
+           ) {
+            session.lan.dlnaStatus = .stopped
+            session.output.monitorLive = false
+            session.output.applyListenStatus(dacLive: dacChrome.live != 0)
+        }
         session.setIfChanged(\.devices.dacExclusive, dacChrome.exclusive != 0)
         session.setIfChanged(\.devices.localDACLive, session.meterPump.store.dacIsLive)
         let halClient = session.output.halClientKind(from: dacChrome)
@@ -300,7 +307,8 @@ extension SessionAnalyserModel {
         let nextHeaderBadge = DiagnosticsHeaderAlert.current(
             hal: session.telemetry.halHealth,
             dsp: session.telemetry.dspHealth,
-            bitTestActive: session.diagnostics.bitExactDiagnosticActive
+            bitTestActive: session.diagnostics.bitExactDiagnosticActive,
+            showsDAC: session.showsDAC
         )
         session.setIfChanged(\.telemetry.diagnosticsHeaderBadge, nextHeaderBadge)
         session.restageSourceToSinkHearingToneIfStale()

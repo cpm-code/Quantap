@@ -7,6 +7,8 @@
 #include "PipeReadyHandoffSession.h"
 #include "AudioDeadlinePolicy.h"
 #include "DACDeadline.h"
+#include "PCMFanoutRT.h"
+#include "PCMRingDoor.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
 #include "SourceToSink.h"
@@ -183,26 +185,56 @@ void quantap_ready_output_bind(QuantapReadyOutputSession* session) {
 
 namespace {
 
-int isReadyOutputSampleOp(int32_t op) {
-    switch (op) {
-    case quantapReadyOutputHostAdopt:
-    case quantapReadyOutputHostSampleHunt:
-    case quantapReadyOutputHostSampleMarkGate:
-    case quantapReadyOutputHostSampleLock:
-    case quantapReadyOutputHostSamplePipe:
-    case quantapReadyOutputHostSamplePlayback:
-    case quantapReadyOutputHostSampleOpenGate:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 void bindReadyOutputSession(QuantapReadyOutputSession* session) {
     quantap_ready_output_bind(session);
 }
 
 } // namespace
+
+extern "C" int quantap_ready_play_op(void*, QuantapReadyOutputSession* session, int32_t op) {
+    if (session == nullptr) return 0;
+    QuantapSessionExecutionPlayBindings path{};
+    quantap_play_path_copy(&path);
+    const int channels = session->readyChannels > 0 ? session->readyChannels : 2;
+    const int width = session->readyBits > 8 ? session->readyBits / 8 : 1;
+    const int bpf = width * channels;
+    switch (op) {
+    case quantapReadyOutputHostDisableIngest:
+        if (path.reclockBox != nullptr) {
+            quantap_reclock_box_disable_ingest(static_cast<QuantapReclockBox*>(path.reclockBox));
+        }
+        return 1;
+    case quantapReadyOutputHostHoldPlay:
+        (void)quantap_play_path_hold_downstream();
+        return 1;
+    case quantapReadyOutputHostHoldSilent:
+        return 1;
+    case quantapReadyOutputHostHTTP:
+        if (session->readyHz >= quantap_pcm_min_rate()) {
+            quantap_http_packed_pipe_note(session->readyHz, session->readyBits, channels, bpf);
+        }
+        return 1;
+    case quantapReadyOutputHostRings:
+        if (path.fanout != nullptr && session->readyHz >= quantap_pcm_min_rate()) {
+            quantap_fanout_set_format(
+                path.fanout,
+                bpf,
+                channels,
+                session->readyBits,
+                0,
+                quantap_fanout_max_chunk_frames(),
+                quantap_fanout_empty_poll_seconds(session->readyHz));
+            quantap_fanout_start(path.fanout);
+        } else if (path.fanout != nullptr) {
+            quantap_fanout_stop(path.fanout);
+        }
+        return 1;
+    case quantapReadyOutputHostAdopt:
+        return 1;
+    default:
+        return 0;
+    }
+}
 
 int quantap_ready_gate_op(QuantapReadyOutputSession* session, int32_t op) {
     if (session == nullptr) return 0;
@@ -229,8 +261,10 @@ int quantap_ready_gate_op(QuantapReadyOutputSession* session, int32_t op) {
     }
     case quantapReadyOutputHostAcceptEgress:
         if (have != 0) {
-            if (auto* deadline = quantap_source_to_sink_deadline(); deadline != nullptr) {
-                quantap_dac_deadline_set_egress_accepting(deadline, 1);
+            if (auto* deadline = quantap_source_to_sink_copy_deadline(); deadline != nullptr) {
+                quantap_dac_deadline_set_egress_accepting(
+                    deadline, quantap_source_to_sink_may_accept_egress());
+                quantap_dac_deadline_release(deadline);
             }
         }
         return 1;
@@ -239,6 +273,63 @@ int quantap_ready_gate_op(QuantapReadyOutputSession* session, int32_t op) {
     }
 }
 
+namespace {
+
+void performReadyOp(void* ctx, QuantapReadyOutputSession* session, int32_t op) {
+    if (quantap_ready_play_op(ctx, session, op) == 0 &&
+        quantap_ready_gate_op(session, op) == 0) {
+        quantap_host_perform(ctx, op);
+    }
+}
+
+void performReadyGateOp(void* ctx, QuantapReadyOutputSession* session, int32_t op) {
+    bindReadyOutputSession(session);
+    performReadyOp(ctx, session, op);
+}
+
+void holdAndSyncUI(void* ctx, QuantapReadyOutputSession* session) {
+    performReadyOp(ctx, session, quantapReadyOutputHostHoldPlay);
+    performReadyOp(ctx, session, quantapReadyOutputHostSyncUI);
+    bindReadyOutputSession(session);
+}
+
+bool runReadyMarkHandshake(void* ctx, QuantapReadyOutputSession* session) {
+    performReadyGateOp(ctx, session, quantapReadyOutputHostTryMark);
+    if (session->markOk != 0) {
+        return true;
+    }
+    performReadyGateOp(ctx, session, quantapReadyOutputHostReadPhase);
+    if (session->reclockPhaseCode == quantapReclockPipeRebuild) {
+        performReadyGateOp(ctx, session, quantapReadyOutputHostTryUnchecked);
+        if (session->uncheckedOk == 0) {
+            holdAndSyncUI(ctx, session);
+            return false;
+        }
+        return true;
+    }
+    performReadyGateOp(ctx, session, quantapReadyOutputHostBeginReclock);
+    if (session->beginOk != 0) {
+        performReadyGateOp(ctx, session, quantapReadyOutputHostTryMark);
+        if (session->markOk != 0) {
+            return true;
+        }
+    }
+    performReadyGateOp(ctx, session, quantapReadyOutputHostTryUnchecked);
+    if (session->uncheckedOk == 0) {
+        holdAndSyncUI(ctx, session);
+        return false;
+    }
+    performReadyOp(ctx, session, quantapReadyOutputHostPhaseReady);
+    performReadyOp(ctx, session, quantapReadyOutputHostSyncLive);
+    performReadyOp(ctx, session, quantapReadyOutputHostRestoreAborted);
+    performReadyOp(ctx, session, quantapReadyOutputHostLogAbort);
+    performReadyOp(ctx, session, quantapReadyOutputHostSyncUI);
+    bindReadyOutputSession(session);
+    return false;
+}
+
+} // namespace
+
 void quantap_ready_output_flow(void* ctx) {
     if (ctx == nullptr) {
         return;
@@ -246,56 +337,94 @@ void quantap_ready_output_flow(void* ctx) {
     const HostFlowScope hostFlow(ctx);
     QuantapReadyOutputSession session = {};
     bindReadyOutputSession(&session);
-    for (;;) {
-        const int32_t op = quantap_ready_output_session_step(&session);
-        if (op == quantapReadyOutputHostDone) {
-            bindReadyOutputSession(&session);
-            return;
-        }
-        switch (op) {
-        case quantapReadyOutputHostReconfigureDSP:
-            quantap_host_reconfigure_or_perform(ctx, op);
-            break;
-        case quantapReadyOutputHostRequestEgress:
-            bindReadyOutputSession(&session);
-            quantap_egress_run(
-                ctx,
-                quantapEgressReasonReadyOutput,
-                session.readyHz,
-                session.readyBits,
-                session.readyChannels,
-                0);
-            bindReadyOutputSession(&session);
-            break;
-        case quantapReadyOutputHostEnsureMedia:
-            quantap_pipeline_ensure_media(ctx);
-            break;
-        case quantapReadyOutputHostRearmHTTP:
-            quantap_pipeline_rearm_http(ctx, op);
-            break;
-        case quantapReadyOutputHostRestoreSwitch: {
-            const int restored = quantap_restore_run(ctx, op);
-            if (restored >= 0) {
-                session.restored = restored;
-            }
-            break;
-        }
-        default:
-            if (isReadyOutputSampleOp(op)) {
-                bindReadyOutputSession(&session);
-                if (op != quantapReadyOutputHostAdopt) {
-                    break;
-                }
-            } else if (
-                op == quantapReadyOutputHostTryMark || op == quantapReadyOutputHostTryUnchecked ||
-                op == quantapReadyOutputHostBeginReclock || op == quantapReadyOutputHostReadPhase) {
-                bindReadyOutputSession(&session);
-            }
-            if (quantap_ready_play_op(ctx, &session, op) == 0 &&
-                quantap_ready_gate_op(&session, op) == 0) {
-                quantap_host_perform(ctx, op);
-            }
-            break;
-        }
+
+    performReadyOp(ctx, &session, quantapReadyOutputHostDisableIngest);
+    performReadyOp(ctx, &session, quantapReadyOutputHostResolve);
+    performReadyOp(ctx, &session, quantapReadyOutputHostTapClock);
+    performReadyOp(ctx, &session, quantapReadyOutputHostMultiplier);
+    bindReadyOutputSession(&session);
+    performReadyOp(ctx, &session, quantapReadyOutputHostAdopt);
+    if (session.upsampling != 0) {
+        quantap_host_reconfigure_or_perform(ctx, quantapReadyOutputHostReconfigureDSP);
     }
+    performReadyOp(ctx, &session, quantapReadyOutputHostPublishFormat);
+    performReadyOp(ctx, &session, quantapReadyOutputHostLiveBuffer);
+    performReadyOp(ctx, &session, quantapReadyOutputHostTapFormat);
+    performReadyOp(ctx, &session, quantapReadyOutputHostDLNA);
+    performReadyOp(ctx, &session, quantapReadyOutputHostRings);
+    performReadyOp(ctx, &session, quantapReadyOutputHostHTTP);
+    performReadyOp(ctx, &session, quantapReadyOutputHostLiveMode);
+    performReadyOp(ctx, &session, quantapReadyOutputHostRestamp);
+
+    bindReadyOutputSession(&session);
+    if (session.huntHolds != 0) {
+        performReadyOp(ctx, &session, quantapReadyOutputHostHoldPlay);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSetHoldCause);
+        performReadyOp(ctx, &session, quantapReadyOutputHostPhaseReclocking);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSyncLive);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSyncUI);
+        performReadyOp(ctx, &session, quantapReadyOutputHostLogHunt);
+        bindReadyOutputSession(&session);
+        return;
+    }
+    quantap_pipeline_ensure_media(ctx);
+    quantap_pipeline_rearm_http(ctx, quantapReadyOutputHostRearmHTTP);
+    bindReadyOutputSession(&session);
+    quantap_egress_run(
+        ctx,
+        quantapEgressReasonReadyOutput,
+        session.readyHz,
+        session.readyBits,
+        session.readyChannels,
+        0);
+    bindReadyOutputSession(&session);
+
+    bindReadyOutputSession(&session);
+    if (session.gateOpen == 0) {
+        bindReadyOutputSession(&session);
+        if (session.holdsUntilLock != 0) {
+            performReadyOp(ctx, &session, quantapReadyOutputHostSetHoldCause);
+        }
+        holdAndSyncUI(ctx, &session);
+        return;
+    }
+    if (!runReadyMarkHandshake(ctx, &session)) {
+        return;
+    }
+    performReadyOp(ctx, &session, quantapReadyOutputHostPhaseReady);
+    bindReadyOutputSession(&session);
+    if (session.pipeReady == 0) {
+        performReadyOp(ctx, &session, quantapReadyOutputHostHoldSilent);
+        performReadyOp(ctx, &session, quantapReadyOutputHostHoldPlay);
+        performReadyOp(ctx, &session, quantapReadyOutputHostClearHold);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSyncUI);
+        performReadyOp(ctx, &session, quantapReadyOutputHostLogPipeClock);
+        performReadyOp(ctx, &session, quantapReadyOutputHostLogPipeHold);
+        bindReadyOutputSession(&session);
+        return;
+    }
+    bindReadyOutputSession(&session);
+    if (session.playbackLive != 0) {
+        const int restored = quantap_restore_run(ctx, quantapReadyOutputHostRestoreSwitch);
+        if (restored >= 0) {
+            session.restored = restored;
+        }
+        performReadyOp(
+            ctx,
+            &session,
+            session.restored == 0 ? quantapReadyOutputHostHoldPlay : quantapReadyOutputHostClearHold);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSyncUI);
+        performReadyOp(ctx, &session, quantapReadyOutputHostLogFormat);
+        bindReadyOutputSession(&session);
+        return;
+    }
+    bindReadyOutputSession(&session);
+    if (session.openGate != 0) {
+        performReadyOp(ctx, &session, quantapReadyOutputHostAcceptEgress);
+        performReadyOp(ctx, &session, quantapReadyOutputHostClearHold);
+        performReadyOp(ctx, &session, quantapReadyOutputHostSyncLive);
+    }
+    performReadyOp(ctx, &session, quantapReadyOutputHostSyncUI);
+    performReadyOp(ctx, &session, quantapReadyOutputHostLogFormat);
+    bindReadyOutputSession(&session);
 }

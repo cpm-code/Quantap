@@ -128,22 +128,28 @@ void quantap_dsp_tone_curve_clamp(
     QuantapDSPToneCurvePaint* outPaint,
     QuantapDSPToneBand* outBands, int outBandCap,
     QuantapDSPToneGraphicNode* outNodes, int outNodeCap) {
-    const double nyquist = std::max(sampleRate, 1.0) / 2.0;
+    const double safeRate = std::isfinite(sampleRate) && sampleRate > 1.0 ? sampleRate : 48000.0;
+    const double nyquist = safeRate / 2.0;
     QuantapDSPToneCurvePaint next = in;
     next.trimDb = quantap_dsp_tone_curve_clamp_trim_db(in.trimDb);
     const double bandFloor = quantap_dsp_tone_band_min_hz();
     const double gTop = std::max(bandFloor + 1.0, nyquist);
     int nodeN = 0;
     if (nodes != nullptr && outNodes != nullptr) {
-        const int take = std::min({in.nodeCount, kMaxNodes, outNodeCap});
+        const int take = std::max(0, std::min({in.nodeCount, kMaxNodes, outNodeCap}));
         for (int i = 0; i < take; ++i) {
             QuantapDSPToneGraphicNode n = nodes[i];
-            n.hz = std::min(std::max(n.hz, bandFloor), gTop);
+            const double rawHz = std::isfinite(n.hz) ? n.hz : bandFloor;
+            const double rawDb = std::isfinite(n.db) ? n.db : 0.0;
+            n.hz = std::min(std::max(rawHz, bandFloor), gTop);
             n.db = std::min(
-                std::max(n.db, quantap_dsp_tone_band_gain_min_db()),
+                std::max(rawDb, quantap_dsp_tone_band_gain_min_db()),
                 quantap_dsp_tone_band_gain_max_db());
             outNodes[i] = n;
         }
+        std::sort(outNodes, outNodes + take, [](const QuantapDSPToneGraphicNode& a, const QuantapDSPToneGraphicNode& b) {
+            return a.hz < b.hz;
+        });
         nodeN = take;
     }
     next.nodeCount = nodeN;

@@ -7,6 +7,7 @@
 #include <sys/types.h>
 
 #include "QuantapCBridge.h"
+#include "QuantapTestHooks.h"
 
 QUANTAP_C_BRIDGE_BEGIN
 
@@ -49,6 +50,17 @@ OSStatus quantap_tap_set_ioproc_output_enabled(
 OSStatus quantap_tap_device_stop(AudioObjectID device, AudioDeviceIOProcID procID);
 OSStatus quantap_tap_destroy_io_proc(AudioObjectID device, AudioDeviceIOProcID procID);
 
+#if QUANTAP_TEST_HOOKS
+void quantap_tap_hal_test_enable(int on);
+void quantap_tap_hal_test_set_stop_fails(int on);
+void quantap_tap_hal_test_set_destroy_fails(int on);
+void quantap_tap_hal_test_set_running_get_fails(int on);
+void quantap_tap_hal_test_set_running(int on);
+void quantap_tap_hal_test_set_start_fails(int on);
+void quantap_tap_hal_test_set_buffer_fails(int on);
+#endif
+
+int32_t quantap_tap_get_nominal_sample_rate(uint32_t device, double* out_rate);
 int32_t quantap_tap_set_nominal_sample_rate(uint32_t device, double rate);
 
 uint32_t quantap_tap_hal_buffer_frames(double rate);

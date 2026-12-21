@@ -9,7 +9,6 @@
 #include "PackedPipeRebuildSession.h"
 #include "PCMRingDoor.h"
 #include "PipeModeDoor.h"
-#include "PlayPathDoor.h"
 #include "QuantapRTLog.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
@@ -170,6 +169,16 @@ void debugAssertReadyQuad() {
 
 } // namespace
 
+int applyPackedPipe(const QuantapPipeCommitSession& session) {
+    if (session.pipeBits != 16 && session.pipeBits != 24 && session.pipeBits != 32) {
+        return 1;
+    }
+    const int channels = session.pipeChannels > 0 ? session.pipeChannels : 2;
+    const int width = session.pipeBits / 8;
+    return quantap_packed_pipe_apply(
+        session.mixHz, session.pipeBits, channels, width * channels, session.pipeBits);
+}
+
 void quantap_pipe_commit_arm(int32_t kind, double mixHz, uint64_t jobGeneration) {
     quantap::support::UnfairLockGuard lock(gPipeCommitArm.mu);
     gPipeCommitArm.kind = kind;
@@ -177,6 +186,162 @@ void quantap_pipe_commit_arm(int32_t kind, double mixHz, uint64_t jobGeneration)
     gPipeCommitArm.jobGeneration = jobGeneration;
     gPipeCommitArm.armed = 1;
 }
+
+namespace {
+
+int mayCommitOn(const QuantapPipeCommitSession& session) {
+    return quantap_dsp_pipe_may_commit_on(
+        session.jobGeneration, session.currentGeneration, session.sessionDSPOn);
+}
+
+void samplePipeCommit(void* ctx, QuantapPipeCommitSession* session) {
+    session->phase = 1;
+    session->op = quantapPipeCommitHostSample;
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostSample, session);
+}
+
+void requestPipeCommitEgress(void* ctx, QuantapPipeCommitSession* session) {
+    session->phase = 1;
+    session->op = quantapPipeCommitHostRequestEgress;
+    quantap_host_sample(ctx, quantapHostSamplePipeCommit, session);
+    QuantapSessionExecutionPlayBindings path{};
+    const int have = quantap_play_path_copy(&path);
+    double hz = session->mixHz;
+    int bits = session->pipeBits;
+    int channels = session->pipeChannels > 0 ? session->pipeChannels : 2;
+    if (have != 0 && path.packRing != nullptr) {
+        const QuantapPCMRingFormat pack = quantap_pcm_ring_load_format(path.packRing);
+        if (pack.sampleRate >= quantap_pcm_min_rate()) {
+            hz = pack.sampleRate;
+            bits = pack.bitDepth;
+            channels = pack.channels;
+        }
+    }
+    const int reason = session->kind == quantapPipeCommitKindOn
+                           ? quantapEgressReasonPipeReadyOn
+                           : quantapEgressReasonPipeReadyOff;
+    quantap_egress_run(ctx, reason, hz, bits, channels, 0);
+    quantap_host_sample(ctx, quantapHostSamplePipeCommit, session);
+}
+
+void assertAndLogPipeCommit(void* ctx, QuantapPipeCommitSession* session, int32_t logKind) {
+    session->phase = 1;
+    session->logKind = logKind;
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostAssert, session);
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostLog, session);
+}
+
+void finishPipeCommit(void* ctx, QuantapPipeCommitSession* session) {
+    session->phase = 1;
+    session->op = quantapPipeCommitHostDone;
+    quantap_host_sample(ctx, quantapHostSamplePipeCommit, session);
+}
+
+bool applyPackedPipeOrAbort(const QuantapPipeCommitSession& session) {
+    if (applyPackedPipe(session) == 0) {
+        QuantapSessionExecutionPlayBindings path{};
+        if (quantap_play_path_copy(&path) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void runPipeCommitOff(void* ctx, QuantapPipeCommitSession* session) {
+    if (quantap_host_session_bound(ctx) != 0 && session->mixHz >= quantap_pcm_min_rate()) {
+        if (!applyPackedPipeOrAbort(*session)) {
+            return;
+        }
+    } else {
+        quantap_host_perform(ctx, quantapPipeCommitHostCommitPacked);
+    }
+    samplePipeCommit(ctx, session);
+    if (session->upsampling != 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostAdoptMix, session);
+    samplePipeCommit(ctx, session);
+    if (session->upsampling != 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    samplePipeCommit(ctx, session);
+    if (session->deferUSB != 0) {
+        session->logKind = quantapPipeCommitLogDefer;
+        quantap_pipe_commit_perform(ctx, quantapPipeCommitHostNoteDefer, session);
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    session->reenterKind = quantapPipeCommitReenterOff;
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostReenter, session);
+    if (session->gateOpen == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    requestPipeCommitEgress(ctx, session);
+    samplePipeCommit(ctx, session);
+    if (session->upsampling != 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    assertAndLogPipeCommit(ctx, session, quantapPipeCommitLogOff);
+    finishPipeCommit(ctx, session);
+}
+
+void runPipeCommitOn(void* ctx, QuantapPipeCommitSession* session) {
+    samplePipeCommit(ctx, session);
+    if (mayCommitOn(*session) == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    quantap_host_reconfigure_or_perform(ctx, quantapPipeCommitHostReconfigure);
+    samplePipeCommit(ctx, session);
+    if (mayCommitOn(*session) == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostResolve, session);
+    if (session->pipeHzOk == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostPublish, session);
+    if (quantap_host_session_bound(ctx) != 0 && session->mixHz >= quantap_pcm_min_rate()) {
+        if (!applyPackedPipeOrAbort(*session)) {
+            return;
+        }
+    }
+    samplePipeCommit(ctx, session);
+    if (mayCommitOn(*session) == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    session->reenterKind = quantapPipeCommitReenterOn;
+    quantap_pipe_commit_perform(ctx, quantapPipeCommitHostReenter, session);
+    if (session->gateOpen == 0) {
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    samplePipeCommit(ctx, session);
+    if (session->streaming != 0 && session->needsRebuild != 0) {
+        quantap_run_rebuild_downstream(ctx);
+        samplePipeCommit(ctx, session);
+        if (mayCommitOn(*session) == 0) {
+            finishPipeCommit(ctx, session);
+            return;
+        }
+        requestPipeCommitEgress(ctx, session);
+        assertAndLogPipeCommit(ctx, session, quantapPipeCommitLogOnRebuild);
+        finishPipeCommit(ctx, session);
+        return;
+    }
+    requestPipeCommitEgress(ctx, session);
+    assertAndLogPipeCommit(ctx, session, quantapPipeCommitLogOnEgress);
+    finishPipeCommit(ctx, session);
+}
+
+} // namespace
 
 void quantap_pipe_commit_flow(void* ctx) {
     if (ctx == nullptr) {
@@ -186,66 +351,10 @@ void quantap_pipe_commit_flow(void* ctx) {
     QuantapPipeCommitSession session = {};
     takePipeCommitArm(&session);
     quantap_host_sample(ctx, quantapHostSamplePipeCommit, &session);
-    for (;;) {
-        const int32_t op = quantap_pipe_commit_session_step(&session);
-        if (op == quantapPipeCommitHostDone) {
-            quantap_host_sample(ctx, quantapHostSamplePipeCommit, &session);
-            return;
-        }
-        switch (op) {
-        case quantapPipeCommitHostReconfigure:
-            quantap_host_reconfigure_or_perform(ctx, op);
-            break;
-        case quantapPipeCommitHostRequestEgress: {
-            quantap_host_sample(ctx, quantapHostSamplePipeCommit, &session);
-            QuantapSessionExecutionPlayBindings path{};
-            const int have = quantap_play_path_copy(&path);
-            double hz = session.mixHz;
-            int bits = session.pipeBits;
-            int channels = session.pipeChannels > 0 ? session.pipeChannels : 2;
-            if (have != 0 && path.packRing != nullptr) {
-                const QuantapPCMRingFormat pack = quantap_pcm_ring_load_format(path.packRing);
-                if (pack.sampleRate >= quantap_pcm_min_rate()) {
-                    hz = pack.sampleRate;
-                    bits = pack.bitDepth;
-                    channels = pack.channels;
-                }
-            }
-            const int reason = session.kind == quantapPipeCommitKindOn
-                                   ? quantapEgressReasonPipeReadyOn
-                                   : quantapEgressReasonPipeReadyOff;
-            quantap_egress_run(ctx, reason, hz, bits, channels, 0);
-            quantap_host_sample(ctx, quantapHostSamplePipeCommit, &session);
-            break;
-        }
-        case quantapPipeCommitHostCommitPacked:
-            if (quantap_host_session_bound(ctx) != 0 && session.mixHz >= quantap_pcm_min_rate()) {
-                const int channels = session.pipeChannels > 0 ? session.pipeChannels : 2;
-                const int width = session.pipeBits > 8 ? session.pipeBits / 8 : 1;
-                quantap_packed_pipe_apply(
-                    session.mixHz, session.pipeBits, channels, width * channels, session.pipeBits);
-            } else {
-                quantap_host_perform(ctx, op);
-            }
-            break;
-        case quantapPipeCommitHostAdopt:
-            if (quantap_host_session_bound(ctx) != 0 && session.mixHz >= quantap_pcm_min_rate()) {
-                const int channels = session.pipeChannels > 0 ? session.pipeChannels : 2;
-                const int width = session.pipeBits > 8 ? session.pipeBits / 8 : 1;
-                quantap_packed_pipe_apply(
-                    session.mixHz, session.pipeBits, channels, width * channels, session.pipeBits);
-            }
-            break;
-        case quantapPipeCommitHostRebuild:
-            quantap_run_rebuild_downstream(ctx);
-            break;
-        case quantapPipeCommitHostNoteFinalZero:
-            // Local-DAC final-rate note: no local-DAC clock slot exists, so this is a no-op that must not reach perform.
-            break;
-        default:
-            quantap_pipe_commit_perform(ctx, op, &session);
-            break;
-        }
+    if (session.kind == quantapPipeCommitKindOn) {
+        runPipeCommitOn(ctx, &session);
+    } else {
+        runPipeCommitOff(ctx, &session);
     }
 }
 

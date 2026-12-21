@@ -19,6 +19,9 @@ struct MenuBarPopoverView: View {
                 Spacer()
             }
             compactSignalSummary(snapshot: capture.signalPathChrome)
+            if let status = DashboardStatusLine.presented(capture.status, facts: session.outputSinkFacts) {
+                menuBarStatusLine(status)
+            }
             if !session.musicCardTrackName.isEmpty {
                 Text(session.musicCardTrackName)
                     .font(.caption)
@@ -33,6 +36,14 @@ struct MenuBarPopoverView: View {
             }
             HStack(spacing: 8) {
                 Button {
+                    session.devices.refreshAudioDevices()
+                } label: {
+                    Image(systemName: DashboardSymbol.refreshDevices)
+                }
+                .buttonStyle(.bordered)
+                .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
+                .accessibilityLabel("Refresh audio devices")
+                Button {
                     Task {
                         if session.isStreaming {
                             await out.stopStreaming()
@@ -41,18 +52,39 @@ struct MenuBarPopoverView: View {
                         }
                     }
                 } label: {
-                    Label(
-                        session.isStreaming ? "Stop" : "Start",
-                        systemImage: session.isStreaming ? DashboardSymbol.stop : DashboardSymbol.start
-                    )
+                    Label {
+                        ReservedWidthText(
+                            ListenButtonTitle.title(streaming: session.isStreaming),
+                            reserving: ListenButtonTitle.all
+                        )
+                    } icon: {
+                        Image(systemName: session.isStreaming ? DashboardSymbol.stop : DashboardSymbol.start)
+                    }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(session.isStreaming ? .red : .accentColor)
                 .disabled(!session.isStreaming && !out.canStartTap)
-                .infoHover(session.isStreaming ? "Stop Listen (⌘↩)" : "Start Listen (⌘↩)")
+                .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
+                .infoHover(
+                    title: ListenButtonTitle.title(streaming: session.isStreaming),
+                    accessibilityHint: ListenButtonTitle.title(streaming: session.isStreaming)
+                ) {
+                    ListenButtonChrome.hover(
+                        streaming: session.isStreaming,
+                        canStart: out.canStartTap,
+                        liveChain: session.liveChainBoringFacts,
+                        firstRun: session.firstRunFacts,
+                        blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
+                    )
+                }
 
-                let panicMuted = (session.showsDAC && vol.outputMuted) || (session.showsRemoteRendererVolume && vol.remoteRendererMuted)
+                let panicMuted = OutputSinkChrome.panicMuteEngaged(
+                    showsDAC: session.showsDAC,
+                    dacMuted: vol.outputMuted,
+                    showsRemoteVolume: session.showsRemoteRendererVolume,
+                    remoteMuted: vol.remoteRendererMuted
+                )
                 Button {
                     vol.triggerPanicMute()
                 } label: {
@@ -60,9 +92,24 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(panicMuted ? .red : .secondary)
-                .disabled(!session.showsVolumeControls)
-                .infoHover("Panic Mute (⌘.)")
-                .accessibilityLabel("Panic Mute")
+                .disabled(!BitExactChrome.panicMuteEnabled(
+                    showsVolume: session.showsVolumeControls,
+                    diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+                ))
+                .infoHover(
+                    session.diagnostics.bitExactDiagnosticActive
+                        ? BitExactChrome.lockHelp
+                        : PanicMuteChrome.help(
+                            showsDAC: session.showsDAC,
+                            showsRemote: session.showsRemoteRendererVolume
+                        )
+                )
+                .accessibilityLabel(
+                    PanicMuteChrome.menuTitle(
+                        showsDAC: session.showsDAC,
+                        showsRemote: session.showsRemoteRendererVolume
+                    )
+                )
             }
             Divider()
             HStack {
@@ -95,7 +142,10 @@ struct MenuBarPopoverView: View {
         } else {
             .secondary
         }
-        let summary = hops.isEmpty ? "Idle" : hops.map(\.label).joined(separator: " · ")
+        let summary = MenuBarSignalSummaryChrome.summary(
+            labels: hops.map(\.label),
+            destination: OutputSinkChrome.destinationLabel(session.outputSinkFacts)
+        )
         return HStack(alignment: .top, spacing: 6) {
             Circle()
                 .fill(dotColor)
@@ -110,5 +160,19 @@ struct MenuBarPopoverView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Signal Path: \(summary)")
+    }
+
+    private func menuBarStatusLine(_ status: String) -> some View {
+        let color: Color = switch DashboardStatusLine.tone(status) {
+        case .failure: .red
+        case .attention: .orange
+        case .routine: .secondary
+        }
+        return Text(status)
+            .font(.caption)
+            .foregroundStyle(color)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Status: \(status)")
     }
 }

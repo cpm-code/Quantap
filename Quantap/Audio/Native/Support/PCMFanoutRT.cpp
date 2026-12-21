@@ -227,6 +227,10 @@ void quantap_fanout_stop(QuantapFanout* fan) {
     quantapFanoutAwaitIdle(fan);
 }
 
+int quantap_fanout_is_running(const QuantapFanout* fan) {
+    return fan != nullptr && fan->running.load(std::memory_order_acquire) != 0 ? 1 : 0;
+}
+
 void quantap_fanout_begin_wipe_barrier(QuantapFanout* fan) {
     if (fan == nullptr) return;
     fan->wipeBarrier.store(1, std::memory_order_seq_cst);

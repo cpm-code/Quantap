@@ -535,4 +535,38 @@ extension DSPParametricEQTests {
         let farAbove = CGPoint(x: p0.x, y: plot.topPad)
         #expect(plot.hitTest(farAbove, bands: bands) == nil)
     }
+
+    @Test func droppedCascadeBandBypassesTheDesign() {
+        let catalog: [Double] = [
+            StreamFormat.cdRate, StreamFormat.dvdRate, StreamFormat.cdTimes2, StreamFormat.dvdTimes2,
+            StreamFormat.cdTimes4, StreamFormat.dvdTimes4, StreamFormat.cdTimes8, StreamFormat.dvdTimes8,
+            StreamFormat.cdTimes16, StreamFormat.dvdTimes16,
+        ]
+        for rate in catalog {
+            var curve = DSPToneCurve.default
+            curve.on = true
+            curve.bands = [
+                DSPToneBand(enabled: true, kind: .lowCut, frequency: 80, gainDb: 0, q: 0.707, slope: 24),
+            ]
+            let design = DSPToneDesign.make(curve: curve, sampleRate: rate)
+            #expect(design.sections.count == 2, "24 dB/oct low cut at \(rate)")
+            #expect(!(design.bypass))
+
+            var quiet = DSPToneCurve.default
+            quiet.on = true
+            quiet.bands = [
+                DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 0, q: 1),
+            ]
+            let quietDesign = DSPToneDesign.make(curve: quiet, sampleRate: rate)
+            #expect(quietDesign.sections.isEmpty)
+
+            var peak = DSPToneCurve.default
+            peak.on = true
+            peak.bands = DSPToneCurve.defaultGrid
+            peak.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1)
+            let peakDesign = DSPToneDesign.make(curve: peak, sampleRate: rate)
+            #expect(peakDesign.sections.count == 1, "default grid peak at \(rate)")
+            #expect(!(peakDesign.bypass))
+        }
+    }
 }

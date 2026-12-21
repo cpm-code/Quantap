@@ -123,23 +123,6 @@ void testMultiplierSessionAppliesOneXWithoutClamp() {
     quantap_dsp_enable_gate_sample_fill(&in, &out);
     QUANTAP_NATIVE_EXPECT_EQ(out.blocked, 0);
     QUANTAP_NATIVE_EXPECT_EQ(out.mayEnable, 1);
-
-    QuantapDSPMultiplierSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_multiplier_session_step(&session), quantapDSPMultiplierHostSampleEnable);
-    session.sessionOn = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_multiplier_session_step(&session), quantapDSPMultiplierHostClamp);
-    session.didClamp = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_multiplier_session_step(&session), quantapDSPMultiplierHostSampleApply);
-    session.liveMultiplier = 1;
-    session.mayEnable = 1;
-    session.changed = 1;
-    session.reconfigure = 1;
-    session.isPreview = 0;
-    session.dspLoopIsLive = 0;
-    session.isAuto = 1;
-    session.maxRendererRate = kPCMRate48000;
-    const int32_t first = quantap_dsp_multiplier_session_step(&session);
-    QUANTAP_NATIVE_EXPECT(first != quantapDSPMultiplierHostClamp);
 }
 
 void testWantedKernelSnapAndRebuildKeepAtOneX() {

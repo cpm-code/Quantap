@@ -2,12 +2,33 @@ import Foundation
 
 extension SessionLANController {
     func rendererProfileSummary(for renderer: DLNARenderer) -> String? {
-        rendererProfiles[renderer.profileKey]?.summary
+        remoteRendererProfile(for: renderer)?.summary
+    }
+
+    func remoteRendererProfile(for renderer: DLNARenderer) -> RendererProfile? {
+        if let profile = rendererProfiles[renderer.profileKey] {
+            return profile
+        }
+        return rendererProfiles.first(where: { renderer.matchesRemoteProfileKey($0.key) })?.value
     }
 
     func selectedRemoteRendererProfile() -> RendererProfile? {
-        guard let key = selectedRenderer?.profileKey, selectedRenderer?.isRemoteRenderer == true else { return nil }
-        return rendererProfiles[key]
+        guard let renderer = selectedRenderer, renderer.isRemoteRenderer else { return nil }
+        return remoteRendererProfile(for: renderer)
+    }
+
+    func retargetRemoteRendererProfile(fromKey oldKey: String, to renderer: DLNARenderer) {
+        guard renderer.isRemoteRenderer, oldKey != renderer.profileKey else { return }
+        if rendererProfiles[renderer.profileKey] == nil, var profile = rendererProfiles[oldKey] {
+            profile.key = renderer.profileKey
+            rendererProfiles[renderer.profileKey] = profile
+            rendererProfiles.removeValue(forKey: oldKey)
+            persistRendererProfiles(isPreview: session.isPreview)
+        }
+        if !session.isPreview,
+           AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey) == oldKey {
+            AppSettingsStore.defaults.set(renderer.profileKey, forKey: StreamSession.lastRemoteRendererProfileKey)
+        }
     }
 
     func ceilingForSelectedRemoteRenderer() -> RendererUserCeiling? {
@@ -46,7 +67,7 @@ extension SessionLANController {
 
     func updateSelectedRemoteRendererProfile(_ body: (inout RendererProfile) -> Void) {
         guard !applyingRendererProfile, let renderer = selectedRenderer, renderer.isRemoteRenderer else { return }
-        var profile = rendererProfiles[renderer.profileKey] ?? snapshotRemoteRendererProfile(for: renderer)
+        var profile = remoteRendererProfile(for: renderer) ?? snapshotRemoteRendererProfile(for: renderer)
         profile.name = renderer.name
         body(&profile)
         rendererProfiles[renderer.profileKey] = profile
@@ -77,6 +98,10 @@ extension SessionLANController {
     }
 
     func ensureRemoteRendererProfile(_ renderer: DLNARenderer) -> RendererProfile {
+        if rendererProfiles[renderer.profileKey] == nil,
+           let oldKey = rendererProfiles.keys.first(where: { renderer.matchesRemoteProfileKey($0) }) {
+            retargetRemoteRendererProfile(fromKey: oldKey, to: renderer)
+        }
         if var existing = rendererProfiles[renderer.profileKey] {
             if existing.name != renderer.name {
                 existing.name = renderer.name
@@ -160,20 +185,40 @@ extension SessionLANController {
     }
 
     private func armRendererLogging() async {
-        do {
-            try await session.output.armRendererURI(play: session.enginePlaying)
-        } catch {
-            if AVTransport.isCancellationError(error) { return }
-            session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
-        }
+        await session.output.armRendererURILoggingFailure(play: session.enginePlaying)
     }
 
     private func stopRendererLogging(controlURL: URL) async {
         do {
             try await AVTransport.stop(controlURL: controlURL)
+            session.lan.dlnaStatus = .stopped
         } catch {
             if AVTransport.isCancellationError(error) { return }
+            if case UPnPSOAP.SOAPError.fault(701) = error {
+                session.lan.dlnaStatus = .stopped
+                return
+            }
             session.log(.stream, "Renderer stop failed: \(error.localizedDescription)")
+        }
+    }
+
+    func leaveRemoteRendererUnpicked(previous: DLNARenderer?) {
+        selectedRenderer = nil
+        session.output.cancelBindTask()
+        if !session.usesLocalDAC {
+            fadeOutAndReleaseLocalDACMonitor()
+        }
+        let stopControl = previousHTTPStopControlURL(previous: previous)
+        session.output.armRendererURITask.run { [weak session] token in
+            guard let session else { return }
+            if let stopControl {
+                await session.output.stopHTTPControlURL(stopControl)
+                guard session.output.armRendererURITask.isCurrent(token) else { return }
+            }
+            await session.output.handshakeRendererCaps()
+            guard session.output.armRendererURITask.isCurrent(token) else { return }
+            session.applyRememberedMusicChain()
+            await session.output.armRendererURILoggingFailure(play: session.isStreaming)
         }
     }
 
@@ -181,10 +226,17 @@ extension SessionLANController {
         session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
         session.localRenderer.wipePlayRing()
         session.output.monitorLive = false
+        session.postControlSession(op: Int32(quantapControlSessionSettings))
     }
 
-    private func remoteStopControlURL(previous: DLNARenderer?, next: DLNARenderer) -> URL? {
-        guard let previous, previous.isRemoteRenderer, previous.id != next.id,
+    private func previousHTTPStopControlURL(previous: DLNARenderer?, next: DLNARenderer) -> URL? {
+        guard let previous, previous.id != next.id else { return nil }
+        return previousHTTPStopControlURL(previous: previous)
+    }
+
+    func previousHTTPStopControlURL(previous: DLNARenderer?) -> URL? {
+        guard let previous,
+              previous.isRemoteRenderer || previous.isLocalRenderer,
               let control = previous.controlURL, control.scheme != "quantap" else {
             return nil
         }
@@ -196,7 +248,8 @@ extension SessionLANController {
         applyProfileIntent: Bool = false,
         fadeOutLocalDAC: Bool = false
     ) {
-        session?.teardownBag.cancelTask(forKey: "playRemoteHTTP")
+        session?.output.playRemoteHTTPTask.cancel()
+        session?.output.cancelBindTask()
         let task = Task { @MainActor [weak self, weak session] in
             guard let self, let session else { return }
             if fadeOutLocalDAC {
@@ -232,8 +285,9 @@ extension SessionLANController {
             session.log(.stream, "Output → \(renderer.name)")
         }
         scheduleRendererTransition(
-            stopControlURL: remoteStopControlURL(previous: previous, next: renderer),
-            applyProfileIntent: true
+            stopControlURL: previousHTTPStopControlURL(previous: previous, next: renderer),
+            applyProfileIntent: true,
+            fadeOutLocalDAC: !session.usesLocalDAC
         )
     }
 
@@ -264,7 +318,10 @@ extension SessionLANController {
         selectedRenderer = renderer
         loadRemoteRendererCeilingChoices()
         session.log(.stream, "Output → \(renderer.name)")
-        scheduleRendererTransition(stopControlURL: remoteStopControlURL(previous: previous, next: renderer))
+        scheduleRendererTransition(
+            stopControlURL: previousHTTPStopControlURL(previous: previous, next: renderer),
+            fadeOutLocalDAC: !session.usesLocalDAC
+        )
     }
 }
 

@@ -61,12 +61,5 @@ int roundedHz(double hz);
 /// Resets post-cadence off count and log latches while preserving since-set frames.
 inline void quantap_grid_ioproc_on_cadence_reset(QuantapGridHunt* hunt) {
     if (hunt == nullptr) return;
-    hunt->ioPastCadence = 0;
-    hunt->ioPostOffFrames = 0;
-    hunt->ioLoggedCadence = 0;
-    hunt->ioLoggedWait = 0;
-    hunt->ioEarlyReady = 0;
-    hunt->ioLogCleanUnits = -1;
-    hunt->ioLogOffUnits = -1;
-    hunt->ioLogVerdict = 0;
+    hunt->io.onCadenceReset();
 }

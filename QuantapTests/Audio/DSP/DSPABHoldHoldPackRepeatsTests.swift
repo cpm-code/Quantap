@@ -157,9 +157,9 @@ extension DSPABHoldTests {
         }
         defer { quantap_interpolator_destroy(interp) }
         let kernel = DSPSincKernel.make(length: taps, multiplier: L, phase: .minimum)
-        kernel.withUnsafeBufferPointer { buf in
+        #expect(kernel.withUnsafeBufferPointer { buf in
             quantap_interpolator_load_kernel(interp, buf.baseAddress!, kernel.count)
-        }
+        } != 0)
         var input = [Double](repeating: 0, count: block)
         var output = [Double](repeating: 0, count: block * L)
         for i in 0..<block {
@@ -197,9 +197,9 @@ extension DSPABHoldTests {
         }
         defer { quantap_interpolator_destroy(interp) }
         let kernel = DSPSincKernel.make(length: taps, multiplier: L, phase: .minimum)
-        kernel.withUnsafeBufferPointer { buf in
+        #expect(kernel.withUnsafeBufferPointer { buf in
             quantap_interpolator_load_kernel(interp, buf.baseAddress!, kernel.count)
-        }
+        } != 0)
         var input = [Double](repeating: 0, count: block)
         var output = [Double](repeating: 0, count: block * L)
         input[0] = 0.5

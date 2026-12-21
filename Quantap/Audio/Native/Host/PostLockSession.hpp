@@ -4,12 +4,10 @@
 #include "HostHuntPackCallbacks.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPostLockCallbacks.h"
-#include "HostSessionFlow.hpp"
 #include "MusicPostLockDoor.h"
 #include "PipeReadyHandoffSession.h"
 #include "QuantapNow.h"
 #include <cstdint>
-#include <utility>
 
 namespace quantap::hostSession {
 
@@ -19,26 +17,6 @@ inline QuantapHostPostLockPipe postLockPipe(double hz, int bits, int channels) {
     pipe.bitDepth = bits;
     pipe.channels = channels > 0 ? channels : 2;
     return pipe;
-}
-
-template <typename Session, int32_t SampleKind, int32_t DoneOp, int32_t (*Step)(Session*), typename Hook>
-inline void runHookedFlow(void* ctx, Hook&& hook) {
-    if (ctx == nullptr) {
-        return;
-    }
-    const HostFlowScope hostFlow(ctx);
-    Session session = {};
-    quantap_host_sample(ctx, SampleKind, &session);
-    for (;;) {
-        const int32_t op = Step(&session);
-        if (op == DoneOp) {
-            quantap_host_sample(ctx, SampleKind, &session);
-            return;
-        }
-        if (!hook(ctx, &session, op)) {
-            quantap_host_perform(ctx, op);
-        }
-    }
 }
 
 } // namespace quantap::hostSession

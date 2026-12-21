@@ -3,6 +3,7 @@
 #include "DSPToneEQ.h"
 #include "LivePipelineDoor.h"
 #include "NativeTestAssert.hpp"
+#include "AudioDeadlineShared.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -265,6 +266,24 @@ void testTrimClamp() {
     QUANTAP_NATIVE_EXPECT(nan != nan);
 }
 
+void testClampSortsGraphicNodesByHz() {
+    for (double fs : kPCMRates) {
+        QuantapDSPToneGraphicNode in[3] = {{1000.0, 6.0}, {31.5, -12.0}, {125.0, 0.0}};
+        QuantapDSPToneGraphicNode out[3] = {};
+        QuantapDSPToneCurvePaint paint{};
+        paint.on = 1;
+        paint.nodeCount = 3;
+        QuantapDSPToneCurvePaint next{};
+        quantap_dsp_tone_curve_clamp(paint, fs, nullptr, in, &next, nullptr, 0, out, 3);
+        QUANTAP_NATIVE_EXPECT_EQ(next.nodeCount, 3);
+        QUANTAP_NATIVE_EXPECT(out[0].hz <= out[1].hz);
+        QUANTAP_NATIVE_EXPECT(out[1].hz <= out[2].hz);
+        QUANTAP_NATIVE_EXPECT_NEAR(out[0].hz, 31.5);
+        QUANTAP_NATIVE_EXPECT_NEAR(out[1].hz, 125.0);
+        QUANTAP_NATIVE_EXPECT_NEAR(out[2].hz, 1000.0);
+    }
+}
+
 void testHearingToneChoice() {
     QuantapHearingToneChoice choice{};
     quantap_hearing_tone_choose(0, 0, 0, 0, &choice);
@@ -300,6 +319,7 @@ static int runDSPToneGraphicRateTestsBase() {
     testDesignIsMinimumPhaseAndFinite();
     testLongTapsStayOnFFTUnderBudget();
     testTrimClamp();
+    testClampSortsGraphicNodesByHz();
     testHearingToneChoice();
     return quantap::native_test::failureCount() - start;
 }

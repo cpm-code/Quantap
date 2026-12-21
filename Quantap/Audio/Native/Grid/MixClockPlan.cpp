@@ -154,17 +154,25 @@ void MixClockPlan::publishSnapshot() {
     mPublished.write(snap);
 }
 
-void MixClockPlan::configureTapBufferForHop(double mix, double want) {
+int32_t MixClockPlan::configureTapBufferForHop(double mix, double want) {
     const double hopRate = quantap_mix_hal_hop_buffer_rate(mix, want);
-    if (mLastRoute.tapDevice != 0 && quantap_tap_io_buffer_may_set(mLastRoute.tapIOStartArmed) != 0) {
-        const uint32_t frames = quantap_tap_hal_buffer_frames(hopRate);
-        uint32_t cur = 0;
-        mIOBufferStatus = mHAL.bufferFrameSize(mLastRoute.tapDevice, &cur);
-        if (quantap_tap_io_keep_buffer(cur, frames) == 0) {
-            mIOBufferStatus = mHAL.setBufferFrameSize(mLastRoute.tapDevice, frames);
-        }
-        mIOBufferFrames = frames;
+    if (mLastRoute.tapDevice == 0 || quantap_tap_io_buffer_may_set(mLastRoute.tapIOStartArmed) == 0) {
+        return 0;
     }
+    const uint32_t frames = quantap_tap_hal_buffer_frames(hopRate);
+    uint32_t cur = 0;
+    mIOBufferStatus = mHAL.bufferFrameSize(mLastRoute.tapDevice, &cur);
+    if (mIOBufferStatus != 0) {
+        return mIOBufferStatus;
+    }
+    if (quantap_tap_io_keep_buffer(cur, frames) == 0) {
+        mIOBufferStatus = mHAL.setBufferFrameSize(mLastRoute.tapDevice, frames);
+        if (mIOBufferStatus != 0) {
+            return mIOBufferStatus;
+        }
+    }
+    mIOBufferFrames = frames;
+    return 0;
 }
 
 bool MixClockPlan::collectAndApplyMixTargets(
@@ -177,26 +185,34 @@ bool MixClockPlan::collectAndApplyMixTargets(
     Result& out,
     int& didSet) {
     double loopProbe = 0;
-    if (mLastRoute.loopback != 0) {
-        mHAL.nominalRate(mLastRoute.loopback, &loopProbe);
+    if (mLastRoute.loopback != 0 && mHAL.nominalRate(mLastRoute.loopback, &loopProbe) != 0) {
+        out.mStatus = 1;
+        emitMixClockLog(maySet, 0, want, mix, policyAuthorityCode(req.authority), already);
+        publishSnapshot();
+        return false;
     }
-    if ((loopProbe >= minRate && quantap_hal_rate_matches(loopProbe, want) != 0) ||
-        mLastRoute.outputIsWireless != 0) {
+    if (loopProbe >= minRate && quantap_hal_rate_matches(loopProbe, want) != 0) {
         return true;
     }
     if (mLastRoute.loopback == 0) {
         const uint32_t pick = pickMixDeviceWhenNoLoopback(mLastRoute, want);
         uint32_t currentDefault = 0;
-        mHAL.defaultDevice(kDefaultOutputSelector, &currentDefault);
+        if (mHAL.defaultDevice(kDefaultOutputSelector, &currentDefault) != 0) {
+            out.mStatus = quantapMixClockStatusNeedsRoute;
+            out.mix = static_cast<double>(pick);
+            publishSnapshot();
+            return false;
+        }
         if (pick != 0 && pick != currentDefault) {
             out.mix = static_cast<double>(pick);
             if (mSystemOutput != nullptr && mRouteRetry == 0) {
                 mRouteRetry = 1;
                 mSystemOutput->setRouteFacts(mLastRoute);
-                mSystemOutput->route(pick);
+                const int32_t routeStatus = mSystemOutput->route(pick);
                 uint32_t routed = 0;
-                // Bind only if System Default moved; otherwise return NeedsRoute without setting Nominal.
-                if (mHAL.defaultDevice(kDefaultOutputSelector, &routed) == 0 && routed == pick) {
+                // Bind only if the route succeeded and System Default moved.
+                if (routeStatus == 0 && mHAL.defaultDevice(kDefaultOutputSelector, &routed) == 0 &&
+                    routed == pick) {
                     mLastRoute.loopback = pick;
                     mRoute.write(mLastRoute);
                 }
@@ -234,11 +250,17 @@ bool MixClockPlan::collectAndApplyMixTargets(
             mLastRoute.loopback != 0 ? 1 : 0, mLastRoute.musicSharesLocalDAC) != 0) {
         pushTarget(mLastRoute.localDAC);
     }
-    noteLoopbackHz(quantap_sanitized_rate(want, minRate));
+    int anySet = 0;
+    int loopbackSet = mLastRoute.loopback == 0 ? 1 : 0;
+    int loopbackTargeted = 0;
+    int32_t lastFail = 0;
     for (int i = 0; i < targetCount; ++i) {
         if (req.huntEpoch != 0 && !huntEpochMatches(req.huntEpoch)) {
             out.mStatus = quantapMixClockStatusAborted;
             return false;
+        }
+        if (targets[i] == mLastRoute.loopback) {
+            loopbackTargeted = 1;
         }
         const int32_t st = mHAL.setNominalRate(targets[i], want);
         if (st != 0) {
@@ -249,9 +271,29 @@ bool MixClockPlan::collectAndApplyMixTargets(
                                     name,
                                     static_cast<int>(std::llround(want)),
                                     st);
+            lastFail = st;
+            if (targets[i] == mLastRoute.loopback) {
+                break;
+            }
+            continue;
         }
-        didSet = 1;
+        anySet = 1;
+        if (targets[i] == mLastRoute.loopback) {
+            loopbackSet = 1;
+        }
     }
+    if (targetCount > 0 && anySet == 0) {
+        out.mStatus = lastFail != 0 ? lastFail : -1;
+        return false;
+    }
+    if (loopbackTargeted != 0 && loopbackSet == 0) {
+        out.mStatus = lastFail != 0 ? lastFail : -1;
+        return false;
+    }
+    if (loopbackSet != 0 && anySet != 0) {
+        noteLoopbackHz(quantap_sanitized_rate(want, minRate));
+    }
+    didSet = anySet;
     return true;
 }
 
@@ -323,17 +365,23 @@ MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayloa
             mHAL.tapSourceSnapshot(mLastRoute.loopback, mLastRoute, &source);
         }
         mSourceAtMixSet = source;
-        // A hunt-driven request may clear leftover native; a non-hunt hop must not.
-        if (req.huntEpoch != 0) {
-            setTapNativeHz(0, 0);
+        const int32_t bufferStatus = configureTapBufferForHop(mix, want);
+        if (bufferStatus != 0) {
+            out.mStatus = bufferStatus;
+            out.mix = mix;
+            publishSnapshot();
+            return out;
         }
-        configureTapBufferForHop(mix, want);
         if (req.huntEpoch != 0 && !huntEpochMatches(req.huntEpoch)) {
             out.mStatus = quantapMixClockStatusAborted;
             return out;
         }
         if (!collectAndApplyMixTargets(req, want, minRate, mix, maySet, already, out, didSet)) {
             return out;
+        }
+        // A hunt-driven request may clear leftover native; a non-hunt hop must not.
+        if (req.huntEpoch != 0) {
+            setTapNativeHz(0, 0);
         }
     }
     emitMixClockLog(maySet, didSet, want, mix, policyAuthorityCode(req.authority), already);

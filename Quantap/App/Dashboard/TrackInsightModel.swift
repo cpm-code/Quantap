@@ -35,12 +35,13 @@ final class TrackInsightModel {
             artist: session.music.track?.artist ?? "",
             title: session.music.track?.name ?? "",
             cardLine: session.musicCardTrackName,
-            album: session.music.musicAlbumName
+            album: session.music.musicAlbumName,
+            durationMs: session.music.lastTrackDurationMs
         )
     }
 
-    func follow(artist: String, title: String, cardLine: String, album: String) {
-        let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album)
+    func follow(artist: String, title: String, cardLine: String, album: String, durationMs: Int = 0) {
+        let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album, durationMs: durationMs)
         shown = query
         let trackCached = query.map { MusicInsightMemory.get(MusicInsightQuery.cacheKey($0)) } ?? nil
         let priorPhase = phase
@@ -69,7 +70,12 @@ final class TrackInsightModel {
         let country = Locale.current.region?.identifier ?? "US"
         let customFetch = httpFetch
         let spawned = Task { [weak self] in
-            let load = await MusicInsightClient.load(query, country: country, userAgent: agent) { request in
+            let load = await MusicInsightClient.load(
+                query,
+                country: country,
+                userAgent: agent,
+                useSharedCatalog: customFetch == nil
+            ) { request in
                 if let customFetch { return await customFetch(request) }
                 return await MusicInsightURLFetch.data(for: request)
             }
@@ -148,56 +154,29 @@ func trackNoteFollowStep(
     available: Bool,
     cached: TrackNote?
 ) -> (TrackNoteState, fetch: Bool) {
-    var current = trackNoteFollowState(state)
-    var next = QuantapTrackNoteFollowState()
-    var fetch: Int32 = 0
-    if let query {
-        query.artist.withCString { artist in
-            query.title.withCString { title in
-                query.album.withCString { album in
-                    if let cached {
-                        var table = cached.packedTable()
-                        TrackNoteCopy.uncertain.withCString { uncertain in
-                            _ = quantap_track_note_follow_step(
-                                &current,
-                                1,
-                                artist,
-                                title,
-                                album,
-                                available ? 1 : 0,
-                                1,
-                                &table,
-                                uncertain,
-                                &next,
-                                &fetch
-                            )
-                        }
-                    } else {
-                        TrackNoteCopy.uncertain.withCString { uncertain in
-                            _ = quantap_track_note_follow_step(
-                                &current,
-                                1,
-                                artist,
-                                title,
-                                album,
-                                available ? 1 : 0,
-                                0,
-                                nil,
-                                uncertain,
-                                &next,
-                                &fetch
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        TrackNoteCopy.uncertain.withCString { uncertain in
-            _ = quantap_track_note_follow_step(&current, 0, nil, nil, nil, available ? 1 : 0, 0, nil, uncertain, &next, &fetch)
+    guard let query else { return (TrackNoteState(), fetch: false) }
+    if state.query == query {
+        switch state.phase {
+        case .loading, .note, .missed, .saveFailed:
+            return (state, fetch: false)
+        case .unavailable where !available:
+            return (state, fetch: false)
+        case .idle, .unavailable:
+            break
         }
     }
-    return (trackNoteState(next), fetch: fetch != 0)
+    var next = TrackNoteState(query: query, phase: .idle)
+    if let cached {
+        let body = TrackNoteCopy.text(cached)
+        next.phase = body.isEmpty ? .missed : .note(body)
+        return (next, fetch: false)
+    }
+    if available {
+        next.phase = .loading
+        return (next, fetch: true)
+    }
+    next.phase = .unavailable
+    return (next, fetch: false)
 }
 
 func trackNoteFollowApply(
@@ -205,52 +184,13 @@ func trackNoteFollowApply(
     query: MusicInsightQuery.Request,
     note: TrackNote?
 ) -> TrackNoteState {
-    var current = trackNoteFollowState(state)
-    var next = QuantapTrackNoteFollowState()
-    query.artist.withCString { artist in
-        query.title.withCString { title in
-            query.album.withCString { album in
-                TrackNoteCopy.uncertain.withCString { uncertain in
-                    if let note {
-                        var stored = note.packedTable()
-                        _ = quantap_track_note_follow_apply(&current, artist, title, album, 1, &stored, uncertain, &next)
-                    } else {
-                        _ = quantap_track_note_follow_apply(&current, artist, title, album, 0, nil, uncertain, &next)
-                    }
-                }
-            }
-        }
+    guard state.query == query, case .loading = state.phase else { return state }
+    var next = state
+    guard let note else {
+        next.phase = .missed
+        return next
     }
-    return trackNoteState(next)
-}
-
-private func trackNoteFollowState(_ state: TrackNoteState) -> QuantapTrackNoteFollowState {
-    var packed = QuantapTrackNoteFollowState()
-    packed.phase = state.phase.code
-    switch state.phase {
-    case .note(let text), .saveFailed(let text):
-        quantapBridgedCopyFixedCString(&packed.noteText, text)
-    default:
-        break
-    }
-    if let query = state.query {
-        packed.hasQuery = 1
-        quantapBridgedCopyFixedCString(&packed.artist, query.artist)
-        quantapBridgedCopyFixedCString(&packed.title, query.title)
-        quantapBridgedCopyFixedCString(&packed.album, query.album)
-    }
-    return packed
-}
-
-private func trackNoteState(_ packed: QuantapTrackNoteFollowState) -> TrackNoteState {
-    var state = TrackNoteState()
-    if packed.hasQuery != 0 {
-        state.query = MusicInsightQuery.Request(
-            artist: quantapBridgedFixedCString(packed.artist),
-            title: quantapBridgedFixedCString(packed.title),
-            album: quantapBridgedFixedCString(packed.album)
-        )
-    }
-    state.phase = TrackNotePhase.from(code: packed.phase, text: quantapBridgedFixedCString(packed.noteText))
-    return state
+    let body = TrackNoteCopy.text(note)
+    next.phase = body.isEmpty ? .missed : .note(body)
+    return next
 }

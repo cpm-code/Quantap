@@ -37,6 +37,7 @@ struct RetryRig {
         QUANTAP_NATIVE_EXPECT(control != nullptr);
         initLockedSlot(slot, 0, kLock44, kL);
         slot.control = control;
+        slot.loop = &control->loop;
         QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
         if (primed) {
             primeEgress(slot);
@@ -255,13 +256,80 @@ void testHuntPlayReopensEgress() {
 }
 
 float renderedGainTarget(Slot& slot) {
-    auto* deadline = static_cast<QuantapDACDeadline*>(slot.hal.deadline);
+    auto* deadline = slot.hal.deadline;
     float samples[2] = {0.f, 0.f};
     auto abl = quantap::native_test::makeStereoABL(samples, (UInt32)sizeof(samples));
     (void)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, 1, &abl);
     float fadeTo = -1.f;
     quantap_dac_deadline_gain_snapshot(deadline, nullptr, &fadeTo, nullptr, nullptr, nullptr);
     return fadeTo;
+}
+
+void testRestoreGainHoldsWhilePhysicalLags() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        for (double held : kPCMRates) {
+            if (quantap_hal_rate_matches(held, locked) != 0) {
+                continue;
+            }
+            enableHarness();
+            LiveSessionSlot liveSlot;
+            if (!liveSlot.claimLive()) {
+                disableHarness();
+                continue;
+            }
+            Slot& slot = *liveSlot.slot;
+            initLockedSlot(slot, 0, locked, mixMultiplier(locked));
+            QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+            primeEgress(slot);
+            publishCadence(slot, locked);
+            halListen(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+            quantap_local_dac_program_test_set_physical_follows_nominal(0);
+            quantap_local_dac_program_test_set_physical(1, held, 24);
+            slot.hal.physicalHz = held;
+            quantap_dac_deadline_set_egress_accepting(
+                slot.hal.deadline, 1);
+            halRestorePlaybackGain(&slot, "test-lag");
+            QUANTAP_NATIVE_EXPECT_EQ(halMayAcceptEgress(&slot), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
+            quantap_local_dac_program_test_set_physical(1, locked, 24);
+            slot.hal.physicalHz = locked;
+            halRestorePlaybackGain(&slot, "test-catch-up");
+            quantap_control_pump(slot.control, UINT32_MAX);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+            shutdownSlot(slot);
+            liveSlot.release();
+            disableHarness();
+        }
+    }
+}
+
+void testListenHoldsWhilePhysicalLags() {
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        for (double held : kPCMRates) {
+            if (quantap_hal_rate_matches(held, locked) != 0) {
+                continue;
+            }
+            enableHarness();
+            Slot slot{};
+            initLockedSlot(slot, 0, locked, mixMultiplier(locked));
+            QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+            primeEgress(slot);
+            slot.hal.cadenceWord = cadenceWordFor(locked, 0);
+            quantap_local_dac_program_test_set_physical_follows_nominal(0);
+            quantap_local_dac_program_test_set_physical(1, held, 24);
+            halListen(&slot);
+            slot.job = Job::kArmed;
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
+            quantap_local_dac_program_test_set_physical(1, locked, 24);
+            halListen(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
+            shutdownSlot(slot);
+            disableHarness();
+        }
+    }
 }
 
 void testHoldDuringEgressWaitRestoresGain() {
@@ -298,4 +366,6 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenHoldRetryTests) {
     testStartWhilePausedThenResumeGoesLive();
     testHuntPlayReopensEgress();
     testHoldDuringEgressWaitRestoresGain();
+    testListenHoldsWhilePhysicalLags();
+    testRestoreGainHoldsWhilePhysicalLags();
 }

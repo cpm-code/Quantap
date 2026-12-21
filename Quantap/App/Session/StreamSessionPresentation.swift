@@ -109,7 +109,7 @@ extension StreamSession {
     var dspOutputFormat: StreamFormat {
         // Source->Sink owns Mix*L egress; avoid Auto max-L pipeFormat here.
         if dsp.isUpsamplingEnabled,
-           output.sourceToSinkDeadline() != nil,
+           output.hasSourceToSinkDeadline(),
            devices.dacPhysicalSampleRate >= StreamFormat.minRate {
             let tap = analyser.tapClockFormat()
             return StreamFormat(sampleRate: devices.dacPhysicalSampleRate, bitDepth: liveDSPOutputBits, channels: tap.channels)
@@ -128,24 +128,12 @@ extension StreamSession {
         )
     }
 
-    var menuBarGrid: MenuBarStatus.Grid {
-        menuBarGrid(chrome: captureChrome)
-    }
-
     func menuBarSampleRate(chrome: CaptureChrome) -> Double {
         LocalDACClock.liveRate(chrome.clockHz, or: chrome.inputFormat?.sampleRate ?? chrome.lastMusicFormat.sampleRate)
     }
 
-    var menuBarSampleRate: Double {
-        menuBarSampleRate(chrome: captureChrome)
-    }
-
     func menuBarRate(sampleRate: Double) -> MenuBarStatus.Rate {
         MenuBarStatus.rate(sampleRate: sampleRate, caps: analyser.endpointCaps())
-    }
-
-    var menuBarRate: MenuBarStatus.Rate {
-        menuBarRate(sampleRate: menuBarSampleRate)
     }
 
     var menuBarClient: MenuBarStatus.Client {
@@ -158,7 +146,7 @@ extension StreamSession {
         let pipe = format
         if isMusicSource, let music = inputFormat, !self.analyser.formatsAligned(music, pipe) { return false }
         guard pipe == dlna else { return false }
-        if !isPreview, output.sourceToSinkDeadline() == nil {
+        if !isPreview, !output.hasSourceToSinkDeadline() {
             guard true, devices.outputWarning == nil else { return false }
         }
         return MixHuntChrome.showsBitPerfect(

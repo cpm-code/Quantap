@@ -30,7 +30,7 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
         case .dsp: "DSP"
         case .abCompare: "A|B"
         case .tone: "PEQ"
-        case .loudness: "Equal-Loudness"
+        case .loudness: "Loudness"
         case .crossfeed: "Crossfeed"
         case .interpolator: "Interpolator"
         case .dspOutput: "Output"

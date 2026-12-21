@@ -333,32 +333,6 @@ int32_t quantap_pipe_mode_exec_decide_plan(
     return out->action;
 }
 
-int32_t quantap_pipe_mode_exec_decide(
-    int32_t point,
-    int32_t wantsOn,
-    uint64_t jobGeneration,
-    uint64_t currentGeneration,
-    int32_t sourceConfirmed,
-    int32_t sessionDSPOn) {
-    QuantapPipeModeActionPlan plan{};
-    return quantap_pipe_mode_exec_decide_plan(
-        point,
-        wantsOn,
-        jobGeneration,
-        currentGeneration,
-        sourceConfirmed,
-        sessionDSPOn,
-        0,
-        &plan);
-}
-
-int32_t quantap_pipe_process_hop_for_pipe(int dspOn, int hasIngressRing) {
-    if (hasIngressRing == 0) {
-        return quantapPipeProcessHopDirect;
-    }
-    return dspOn != 0 ? quantapPipeProcessHopDSP : quantapPipeProcessHopNoop;
-}
-
 int32_t quantap_pipe_mode_code_from_product(int32_t productOrdinal) {
     switch (productOrdinal) {
     case quantapPipeModeMixReady:

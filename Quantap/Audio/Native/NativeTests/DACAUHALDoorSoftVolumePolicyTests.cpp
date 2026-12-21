@@ -9,95 +9,11 @@
 namespace {
 
 void testSoftReadyPlayRateChange() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_stops_without_uninitialize_on_play_rate_change(1, 1, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_stops_without_uninitialize_on_play_rate_change(0, 1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_stops_without_uninitialize_on_play_rate_change(1, 0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_stops_without_uninitialize_on_play_rate_change(1, 1, 0), 0);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_runs_initialize_before_start_after_stream_format(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_runs_initialize_before_start_after_stream_format(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_reopens_egress_after_adopt_start(0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_reopens_egress_after_adopt_start(1), 0);
-
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_initialize_succeeded(noErr), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dac_auhal_initialize_succeeded(kAudioUnitErr_Initialized), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dac_auhal_initialize_succeeded(kAudioUnitErr_InvalidProperty), 0);
-}
-
-void testSoftReadyStopPlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_soft_ready_stop_plan(1, 0, 1, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_soft_ready_stop_plan(1, 1, 1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_soft_ready_stop_plan(0, 0, 1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_soft_ready_stop_plan(1, 0, 0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_soft_ready_stop_plan(1, 0, 1, 0), 0);
-}
-
-void testClaimPlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_claim_plan(1, 0, 0, 0, 0) & quantapDACClaimWritesClock,
-        quantapDACClaimWritesClock);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_claim_plan(1, 0, 0, 0, 0) & quantapDACClaimStopsUnit,
-        quantapDACClaimStopsUnit);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_claim_plan(0, 0, 0, 0, 0) & quantapDACClaimStopsUnit, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_claim_plan(0, 0, 0, 0, 0) & quantapDACClaimWritesClock,
-        quantapDACClaimWritesClock);
-    const int playFollow = quantap_dac_auhal_claim_plan(1, 1, 1, 0, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(playFollow & quantapDACClaimWritesClock, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(playFollow & quantapDACClaimStopsUnit, quantapDACClaimStopsUnit);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_claim_plan(1, 1, 1, 0, 0), 0);
-    const int liveRate = quantap_dac_auhal_claim_plan(1, 1, 0, 0, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(liveRate & quantapDACClaimWritesClock, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(liveRate & quantapDACClaimStopsUnit, quantapDACClaimStopsUnit);
-    const int park = quantap_dac_auhal_claim_plan(1, 1, 0, 1, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(park & quantapDACClaimWritesClock, quantapDACClaimWritesClock);
-    QUANTAP_NATIVE_EXPECT_EQ(park & quantapDACClaimStopsUnit, quantapDACClaimStopsUnit);
-}
-
-void testPostStartPlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_post_start_plan(0),
-        quantapDACPostStartRestoreGain | quantapDACPostStartReopenEgress);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_post_start_plan(1), 0);
-}
-
-void testParkSilentResumePlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_park_silent_resume_plan(0, 1, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_park_silent_resume_plan(1, 0, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_park_silent_resume_plan(1, 1, 0),
-        quantapDACParkResumeDo | quantapDACParkResumeAcceptPCM);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_park_silent_resume_plan(1, 1, 1), quantapDACParkResumeDo);
-}
-
-void testAdoptUnitStopPlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_adopt_unit_stop_plan(0, 1, 1, 0), quantapDACAdoptUnitStopSkip);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_adopt_unit_stop_plan(1, 1, 1, 0), quantapDACAdoptUnitStopSoftReady);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_adopt_unit_stop_plan(1, 1, 1, 1), quantapDACAdoptUnitStopFull);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_adopt_unit_stop_plan(1, 1, 0, 0), quantapDACAdoptUnitStopFull);
-}
-
-void testAdoptSkipStopPlan() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_adopt_skip_stop_plan(0, 1, kPCMRate44100, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_adopt_skip_stop_plan(1, 1, kPCMRate44100, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_adopt_skip_stop_plan(0, 0, kPCMRate44100, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_adopt_skip_stop_plan(0, 1, kPCMRate48000, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_adopt_skip_stop_plan(0, 1, 0.0, kPCMRate44100), 0);
 }
 
 void testSilentSwitchEnterPlan() {
@@ -123,22 +39,6 @@ void testSilentSwitchResumeGainPlan() {
         quantap_dac_silent_switch_resume_gain_plan(0, 0.5f), quantapDACSilentResumeFade);
 }
 
-void testMuteTeardownPlan() {
-    const int silent = quantap_dac_mute_teardown_plan(1, 1.0f);
-    QUANTAP_NATIVE_EXPECT_EQ(silent & quantapDACMuteTeardownFadeOut, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(silent & quantapDACMuteTeardownHold, quantapDACMuteTeardownHold);
-    QUANTAP_NATIVE_EXPECT_EQ(silent & quantapDACMuteTeardownStop, quantapDACMuteTeardownStop);
-    const int audible = quantap_dac_mute_teardown_plan(0, 1.0f);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        audible & quantapDACMuteTeardownFadeOut, quantapDACMuteTeardownFadeOut);
-    QUANTAP_NATIVE_EXPECT_EQ(audible & quantapDACMuteTeardownHold, quantapDACMuteTeardownHold);
-    QUANTAP_NATIVE_EXPECT_EQ(audible & quantapDACMuteTeardownStop, quantapDACMuteTeardownStop);
-    const int zero = quantap_dac_mute_teardown_plan(0, 0.0001f);
-    QUANTAP_NATIVE_EXPECT_EQ(zero & quantapDACMuteTeardownFadeOut, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(zero & quantapDACMuteTeardownHold, quantapDACMuteTeardownHold);
-    QUANTAP_NATIVE_EXPECT_EQ(zero & quantapDACMuteTeardownStop, quantapDACMuteTeardownStop);
-}
-
 } // namespace
 
 int runDACAUHALDoorSoftVolumePolicyTestsMore();
@@ -146,15 +46,8 @@ int runDACAUHALDoorSoftVolumePolicyTestsMore();
 QUANTAP_NATIVE_BELT(DACAUHALDoorSoftVolumePolicyTests) {
     const int start = quantap::native_test::failureCount();
     testSoftReadyPlayRateChange();
-    testSoftReadyStopPlan();
-    testClaimPlan();
-    testPostStartPlan();
-    testParkSilentResumePlan();
-    testAdoptUnitStopPlan();
-    testAdoptSkipStopPlan();
     testSilentSwitchEnterPlan();
     testSilentSwitchResumeGainPlan();
-    testMuteTeardownPlan();
     if (runDACAUHALDoorSoftVolumePolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;
 }
@@ -367,6 +260,24 @@ void testVolumeUnitGain() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_scalar_moved(dnan, 0.4), 0);
 }
 
+void testStopUninitializeKeepsUnitWhenStopFails() {
+    quantap_dac_auhal_test_enable(1);
+    AudioComponent component = nullptr;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_find_hal_output(&component), noErr);
+    AudioComponentInstance unit = nullptr;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_instance_new(component, &unit), noErr);
+    QUANTAP_NATIVE_EXPECT(unit != nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_initialize(unit), noErr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_start(unit), noErr);
+    quantap_dac_auhal_test_set_stop_fails(1);
+    QUANTAP_NATIVE_EXPECT(quantap_dac_auhal_stop_uninitialize(unit) != noErr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_test_start_count(unit), 1);
+    quantap_dac_auhal_test_set_stop_fails(0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_stop_uninitialize(unit), noErr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_auhal_dispose(unit), noErr);
+    quantap_dac_auhal_test_enable(0);
+}
+
 void testSetMaxFramesPerSliceRecordsOnFakeUnit() {
     quantap_dac_auhal_test_enable(1);
     AudioComponent component = nullptr;
@@ -394,6 +305,7 @@ int runDACAUHALDoorSoftVolumePolicyTestsMore() {
     testVolumeNudgeCap();
     testVolumeOutputSnap();
     testVolumeUnitGain();
+    testStopUninitializeKeepsUnitWhenStopFails();
     testSetMaxFramesPerSliceRecordsOnFakeUnit();
     return quantap::native_test::failureCount() - start;
 }

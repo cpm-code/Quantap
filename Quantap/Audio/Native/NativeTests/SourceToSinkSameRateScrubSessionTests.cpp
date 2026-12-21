@@ -1,6 +1,11 @@
 #include "NativeTestAssert.hpp"
 #include "AudioDeadlineShared.h"
 #include "Control.h"
+#include "DSPCrossfeed.h"
+#include "HTTPIdleRearm.h"
+#include "OutputPolicyDoor.h"
+#include "SourceToSinkControl.hpp"
+#include "SourceToSinkLiveDSP.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "GridHuntAllowanceDoor.h"
 #include "GridHuntListen.h"
@@ -108,7 +113,7 @@ void resumeFromScrub(Slot& slot, int dspOn, double hz) {
     QUANTAP_NATIVE_EXPECT_EQ(takeRingHasMark(slot.hal.egressRing, kOldMark, &primed), 0);
     QUANTAP_NATIVE_EXPECT(!primed.empty());
     (void)quantap_pcm_ring_storage_write(
-        static_cast<QuantapPCMRing*>(slot.hal.egressRing), primed.data(),
+        slot.hal.egressRing, primed.data(),
         static_cast<intptr_t>(primed.size()));
     publishCadence(slot, hz);
     halListen(&slot);
@@ -236,6 +241,71 @@ void testTapMismatchMayLeaveDSPOff() { genuineLeave(0, 1); }
 
 void testDenseHardMayLeaveDSPOn() { genuineLeave(1, 2); }
 
+void testSetCrossfeedUpdatesLiveCodeWithoutRebuild() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    LiveSessionSlot live;
+    if (!live.claimLive() || live.slot == nullptr) {
+        live.release();
+        disableHarness();
+        return;
+    }
+    initLockedSlot(*live.slot, 1, kLock44);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+    void* const runBefore = live.slot->hal.dspRun;
+    QUANTAP_NATIVE_EXPECT(runBefore != nullptr);
+
+    quantap_source_to_sink_set_crossfeed(2);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->dspLive.crossfeedCode, 2);
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.dspRun == runBefore);
+
+    quantap_source_to_sink_set_crossfeed(999);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->dspLive.crossfeedCode, quantap_crossfeed_code_clamp(999));
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.dspRun == runBefore);
+
+    quantap_source_to_sink_set_crossfeed(0);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->dspLive.crossfeedCode, 0);
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.dspRun == runBefore);
+
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(*live.slot);
+    live.release();
+    disableHarness();
+}
+
+void testSessionSettingsEndpointBitsChangeWithoutDSPWidthChangeSkipsRebuild() {
+    enableHarness();
+    quantap_http_idle_rearm_reset_facts();
+    LiveSessionSlot live;
+    if (!live.claimLive() || live.slot == nullptr) {
+        live.release();
+        disableHarness();
+        return;
+    }
+    initLockedSlot(*live.slot, 1, kLock44);
+    live.slot->settings.dspOutputBits = 32;
+    live.slot->settings.dspOutputCeilingBits = 32;
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+    void* const runBefore = live.slot->hal.dspRun;
+    QUANTAP_NATIVE_EXPECT(runBefore != nullptr);
+    live.slot->job = Job::kArmed;
+    live.slot->playing = 1;
+    quantap_http_idle_rearm_note_output(quantapOutputModeLocalDAC, 1, 0);
+
+    QuantapControlSessionPayload payload = live.slot->settings;
+    payload.op = quantapControlSessionSettings;
+    payload.endpointBits = 16;
+    onSession(&live.control->loop, payload);
+
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.dspRun == runBefore);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->settings.endpointBits, 16);
+
+    quantap_http_idle_rearm_reset_facts();
+    shutdownSlot(*live.slot);
+    live.release();
+    disableHarness();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(SourceToSinkSameRateScrubSessionTests) {
@@ -245,6 +315,8 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkSameRateScrubSessionTests) {
     testPackMismatchMayLeaveDSPOn();
     testTapMismatchMayLeaveDSPOff();
     testDenseHardMayLeaveDSPOn();
+    testSetCrossfeedUpdatesLiveCodeWithoutRebuild();
+    testSessionSettingsEndpointBitsChangeWithoutDSPWidthChangeSkipsRebuild();
 }
 
 } // namespace sub_0
@@ -274,21 +346,21 @@ void testWakeStaysClosedUntilStartClearsTheStop() {
     slot.facts.lockedHz = kPCMRate48000;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotMayOpenEgress(&slot), 1);
 
-    slot.systemAsleep.store(1);
+    slot.power.systemAsleep.store(1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotMayOpenEgress(&slot), 0);
 
     // Wake clears sleep. The Stop remains, so egress stays closed.
-    slot.systemAsleep.store(0);
-    slot.sleepStop.store(1);
+    slot.power.systemAsleep.store(0);
+    slot.power.sleepStop.store(1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotMayOpenEgress(&slot), 0);
 
     slot.cancel.store(1, std::memory_order_release);
     quantap::sourcesink::clearSleepStopForStart(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
 
     slot.cancel.store(0, std::memory_order_release);
     quantap::sourcesink::clearSleepStopForStart(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotMayOpenEgress(&slot), 1);
 }
 
@@ -362,20 +434,20 @@ void testWakeClearsSleepStopOnlyAfterTheStopRuns() {
     slot.hal.unitRunning = 1;
     slot.facts.lockedHz = kPCMRate48000;
     quantap::sourcesink::noteSystemPower(&slot, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.systemAsleep.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopPosted.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopRan.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.systemAsleep.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopPosted.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopRan.load(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotMayOpenEgress(&slot), 0);
 
     quantap::sourcesink::noteSystemPower(&slot, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.systemAsleep.load(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_sleep_blocks_egress(0, slot.sleepStop.load()), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.systemAsleep.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_sleep_blocks_egress(0, slot.power.sleepStop.load()), 1);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_control_pump(control, 1), 1u);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopRan.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopRan.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 0);
     quantap_control_destroy(control);
 }
 
@@ -385,21 +457,21 @@ void testSleepStopRetriesWhenTheFirstPostMisses() {
     quantap::sourcesink::Slot slot{};
     slot.control = control;
     quantap::sourcesink::noteSystemPower(&slot, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopPosted.load(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopPosted.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
     quantap::sourcesink::noteSystemPower(&slot, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.systemAsleep.load(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopPosted.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.systemAsleep.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopPosted.load(), 0);
 
     quantap_control_pump(control, UINT32_MAX);
     quantap::sourcesink::noteSystemPower(&slot, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopPosted.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopRan.load(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopPosted.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopRan.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_control_pump(control, 1), 1u);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStopRan.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.sleepStop.load(), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopRan.load(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStop.load(), 0);
     quantap_control_destroy(control);
 }
 

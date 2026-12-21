@@ -21,14 +21,6 @@ int hasTapData(double measuredHz, int lost) {
 
 extern "C" {
 
-int quantap_keep_notify_egress_decision(int softCrossTrackKeep, int musicFeeding) {
-    if (softCrossTrackKeep != 0) {
-        return quantapKeepNotifyFeedThrough;
-    }
-    return musicFeeding != 0 ? quantapKeepNotifyOpenAfterWipe
-                             : quantapKeepNotifyDeferUntilMusic;
-}
-
 int quantap_keep_notify_wipes_ring(int soft) {
     return ((soft == 0) ? 1 : 0);
 }
@@ -166,41 +158,6 @@ int quantap_pending_wrong_hz_should_drop(
         return 0;
     }
     return ((shieldUp != 0) ? 1 : 0);
-}
-
-int quantap_park_from_tap_action(
-    int sessionPhase,
-    int streaming,
-    int tapIOArmed,
-    int followsMusic,
-    double measuredHz,
-    int lost,
-    int silent,
-    int armed,
-    int parkTaskInFlight) {
-    if ((streaming == 0 && tapIOArmed == 0) || followsMusic == 0 || parkTaskInFlight != 0) {
-        return quantapParkFromTapNone;
-    }
-    switch (sessionPhase) {
-    case quantapKeepLeavePhaseIdle:
-        if (hasTapData(measuredHz, lost) == 0) {
-            return quantapParkFromTapNone;
-        }
-        return quantapParkFromTapParkIdle;
-    case quantapKeepLeavePhaseHeld:
-        // Same predicate as quantap_grid_hunt_is_delivering, without linking GridHunt.
-        if (silent != 0 || lost != 0 || !pcmMeasuredCadenceLive(measuredHz)) {
-            return quantapParkFromTapNone;
-        }
-        return quantapParkFromTapParkResumeHeld;
-    case quantapKeepLeavePhaseHunting:
-        return armed != 0 ? quantapParkFromTapNone
-                          : quantapParkFromTapRearmHunting;
-    case quantapKeepLeavePhaseHandingOff:
-    case quantapKeepLeavePhasePlaying:
-    default:
-        return quantapParkFromTapNone;
-    }
 }
 
 double quantap_monitoring_start_park_hz(

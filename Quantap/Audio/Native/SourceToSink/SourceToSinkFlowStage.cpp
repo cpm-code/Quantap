@@ -1,8 +1,10 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPCrossfeed.h"
 #include "DSPLoudness.h"
 #include "SourceToSinkAB.hpp"
 #include "SourceToSinkSettingsLog.hpp"
 #include "SourceToSink.h"
+#include "SourceToSinkLiveDSP.h"
 #include "DACControl.h"
 #include "DACDeadline.h"
 #include "AudioDeadlinePolicy.h"
@@ -188,7 +190,14 @@ void halRestorePlaybackGain(Slot* slot, const char* why) {
     if (slot == nullptr) {
         return;
     }
-    auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+    if (halMayAcceptEgress(slot) == 0) {
+        if (slot->hal.deadline != nullptr) {
+            quantap_dac_deadline_set_egress_accepting(
+                slot->hal.deadline, 0);
+        }
+        return;
+    }
+    auto* deadline = slot->hal.deadline;
     QuantapDACVolumeRequest req{};
     const int have = slot->control != nullptr ? quantap_control_dac_copy_last_volume(slot->control, &req) : 0;
     // USB volumeGain is bit-perfect 1; avoid full-level burst while chip is at 0 dB.
@@ -204,7 +213,7 @@ void halRestorePlaybackGain(Slot* slot, const char* why) {
 }
 
 void halApplyLiveRunCommands(Slot* slot) {
-    auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun);
+    auto* run = slot->hal.dspRun;
     if (run == nullptr) {
         return;
     }
@@ -299,8 +308,40 @@ void quantap_source_to_sink_set_loudness(uint64_t code) {
     if (Slot* slot = live()) {
         std::lock_guard<std::mutex> lock(gTapPathMu);
         slot->dspLive.loudnessCode = clamped;
-        if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+        if (auto* run = slot->hal.dspRun) {
             quantap_dsp_run_set_loudness(run, clamped);
+        }
+    }
+}
+
+void quantap_source_to_sink_set_crossfeed(int32_t code) {
+    using namespace quantap::sourcesink;
+    const int32_t clamped = quantap_crossfeed_code_clamp(code);
+    {
+        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        gStagedLiveRun.crossfeedCode = clamped;
+    }
+    if (Slot* slot = live()) {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        slot->dspLive.crossfeedCode = clamped;
+        if (auto* run = slot->hal.dspRun) {
+            quantap_dsp_run_set_crossfeed(run, clamped);
+        }
+    }
+}
+
+void quantap_source_to_sink_set_limit_ceiling(double db) {
+    using namespace quantap::sourcesink;
+    const double clamped = db > -0.5 ? db : -1.0;
+    {
+        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        gStagedLiveRun.limitCeilingDb = clamped;
+    }
+    if (Slot* slot = live()) {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        slot->dspLive.limitCeilingDb = clamped;
+        if (auto* run = slot->hal.dspRun) {
+            quantap_dsp_run_set_ceiling(run, clamped);
         }
     }
 }
@@ -317,11 +358,11 @@ int32_t quantap_source_to_sink_bind_dac_control(QuantapControl* control) {
         slot->hal.output == 0 || slot->hal.unit == nullptr) {
         return 0;
     }
-    quantap_control_dac_bind(slot->control, static_cast<QuantapDACDeadline*>(slot->hal.deadline), slot->hal.output);
+    quantap_control_dac_bind(slot->control, slot->hal.deadline, slot->hal.output);
     return 1;
 }
 
-static QuantapDACDeadline* slotDeadline(quantap::sourcesink::Slot* slot) {
+static QuantapDACDeadline* copySlotDeadline(quantap::sourcesink::Slot* slot) {
     using namespace quantap::sourcesink;
     if (slot == nullptr) {
         return nullptr;
@@ -330,30 +371,23 @@ static QuantapDACDeadline* slotDeadline(quantap::sourcesink::Slot* slot) {
     if (slot->hal.deadline == nullptr || slot->hal.unit == nullptr) {
         return nullptr;
     }
-    return static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+    auto* deadline = slot->hal.deadline;
+    quantap_dac_deadline_retain(deadline);
+    return deadline;
 }
 
-QuantapDACDeadline* quantap_source_to_sink_deadline_for(const struct QuantapControl* control) {
-    return slotDeadline(control != nullptr ? quantap::sourcesink::find(control) : nullptr);
+QuantapDACDeadline* quantap_source_to_sink_copy_deadline_for(const struct QuantapControl* control) {
+    return copySlotDeadline(control != nullptr ? quantap::sourcesink::find(control) : nullptr);
 }
 
-QuantapDACDeadline* quantap_source_to_sink_deadline(void) {
-    return slotDeadline(quantap::sourcesink::live());
+int32_t quantap_source_to_sink_may_accept_egress(void) {
+    using namespace quantap::sourcesink;
+    Slot* slot = live();
+    return slot == nullptr ? 1 : slotMayOpenEgress(slot);
 }
 
 QuantapDACDeadline* quantap_source_to_sink_copy_deadline(void) {
-    using namespace quantap::sourcesink;
-    Slot* slot = live();
-    if (slot == nullptr) {
-        return nullptr;
-    }
-    std::lock_guard<std::mutex> lock(gTapPathMu);
-    if (slot->hal.deadline == nullptr || slot->hal.unit == nullptr) {
-        return nullptr;
-    }
-    auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
-    quantap_dac_deadline_retain(deadline);
-    return deadline;
+    return copySlotDeadline(quantap::sourcesink::live());
 }
 
 void quantap_source_to_sink_set_dsp_chrome_wanted(int wanted) {
@@ -361,7 +395,7 @@ void quantap_source_to_sink_set_dsp_chrome_wanted(int wanted) {
     Slot* slot = sourceToSinkSlotForMixSet();
     if (slot == nullptr) return;
     std::lock_guard<std::mutex> lock(gTapPathMu);
-    quantap_dsp_run_set_chrome_wanted(static_cast<QuantapDSPRun*>(slot->hal.dspRun), wanted);
+    quantap_dsp_run_set_chrome_wanted(slot->hal.dspRun, wanted);
 }
 
 int32_t quantap_source_to_sink_read_spectrum(uint32_t* armed, float* dst, int32_t maxFrames, double* rate) {
@@ -376,7 +410,7 @@ int32_t quantap_source_to_sink_read_spectrum(uint32_t* armed, float* dst, int32_
     QuantapTapPath* path = nullptr;
     {
         std::lock_guard<std::mutex> lock(gTapPathMu);
-        path = static_cast<QuantapTapPath*>(slot->hal.path);
+        path = slot->hal.path;
         if (path == nullptr) {
             return 0;
         }
@@ -449,8 +483,9 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
     halKickMusicOutputGraph(slot, 1);
     halEnsureMixPark(slot, "silence-nudge");
     if (slot->hal.ioArmed != 0 && slot->parkHz >= quantap_pcm_min_rate()) {
-        halAdoptTapNominal(slot);
-        halPrepare(slot);
+        if (halAdoptTapNominal(slot) != 0) {
+            halPrepare(slot);
+        }
     }
 }
 
@@ -502,7 +537,7 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
     slot->trackStartNs = quantap_now_ns();
     slot->postLockPreSeekSec = 0.0;
     if (slot->hal.hunt != nullptr) {
-        quantap_grid_hunt_arm_post_lock_restart_grace(static_cast<QuantapGridHunt*>(slot->hal.hunt), 0.0);
+        quantap_grid_hunt_arm_post_lock_restart_grace(slot->hal.hunt, 0.0);
     }
     int mayMixPark = quantap_sourcesink_music_play_kick_may_mix_park_at(
         slot->playing,
@@ -520,7 +555,7 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
         if (confirmedTrackHz >= quantap_pcm_min_rate() &&
             quantap_hal_rate_matches(slot->facts.lockedHz, confirmedTrackHz) != 0 &&
             quantap_hunt_identity_play_kick_may_reset_fir(notifyAction, gaplessAlbumKeep) != 0) {
-            if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+            if (auto* run = slot->hal.dspRun) {
                 quantap_dsp_run_request_reset(run);
             }
             (void)halEgressNewGeneration(slot, "kick");
@@ -560,9 +595,9 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
     if (leaveLock != 0 && slot->settings.dspOn != 0 &&
         slot->parkHz >= quantap_pcm_min_rate()) {
         if (halDSPNeedsConfigure(slot) != 0) {
-            halConfigureDSP(slot);
+            (void)halConfigureDSP(slot);
         }
-        if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+        if (auto* run = slot->hal.dspRun) {
             quantap_dsp_run_set_ingest(run, 1);
             // Zero egress lead: DAC is muted, so FIR can fill immediately without prove/scrub hold.
             quantap_dsp_run_set_egress_lead(run, 0);
@@ -570,7 +605,7 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
         slotArmOpeningFillAt(slot, slot->parkHz);
         if (slot->hal.deadline != nullptr) {
             quantap_dac_deadline_set_egress_accepting(
-                static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+                slot->hal.deadline, 0);
         }
         if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
             tellMusicGoToZero(slot);
@@ -578,7 +613,7 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
     }
     if (leaveLock == 0) {
         if (slot->hal.hunt != nullptr) {
-            quantap_grid_hunt_set_tried_mask(static_cast<QuantapGridHunt*>(slot->hal.hunt), 0);
+            quantap_grid_hunt_set_tried_mask(slot->hal.hunt, 0);
         }
         halEnsureMixPark(slot, "kick");
     }
@@ -600,9 +635,10 @@ void halAllowMixParkRun(Slot* slot) {
     halEnsureMixPark(slot, "kick");
     if (slot->hal.ioArmed != 0 && slot->facts.huntArmed != 0 &&
         slot->parkHz >= quantap_pcm_min_rate()) {
-        halMix(slot, quantapMixPathGridHunt);
-        halAdoptTapNominal(slot);
-        halPrepare(slot);
+        if (halMix(slot, quantapMixPathGridHunt) == 0) {
+            quantap_rt_log_notef_at(
+                quantapLogAmountGeneral, quantapLogComponentMusic, "play allow-mix park-fail park=%.0f", slot->parkHz);
+        }
     }
 }
 
@@ -610,12 +646,12 @@ void stopStep(Slot* slot) {
     if (slot->job != Job::kStop) {
         return;
     }
-    if (slot->sub == 0 && slot->hal.deadline != nullptr && slot->hal.unitRunning != 0) {
+    if (slot->sub == JobSub::kInit && slot->hal.deadline != nullptr && slot->hal.unitRunning != 0) {
         const double rate = slot->parkHz >= quantap_pcm_min_rate() ? slot->parkHz : quantap_pcm_min_rate();
         const int fadeOut = quantap_mix_hunt_fade_out_frames();
         const int frames = fadeOut > 1 ? fadeOut : 1;
-        quantap_dac_deadline_fade(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0.f, frames);
-        slot->sub = 1;
+        quantap_dac_deadline_fade(slot->hal.deadline, 0.f, frames);
+        slot->sub = JobSub::kAdvance;
         const uint64_t waitNs = static_cast<uint64_t>(static_cast<double>(frames) / rate * 1000000000.0);
         if (armTimer(slot, waitNs > 0 ? waitNs : 1) != 0) {
             return;
@@ -629,13 +665,13 @@ void stopStep(Slot* slot) {
     halStopIngest(slot);
     slot->cancel.store(0, std::memory_order_release);
     slot->pendingMonitor = 0;
-    slot->sub = 0;
+    slot->sub = JobSub::kInit;
     if (slot->pendingKick != 0 || slot->restartAfterUnplug.exchange(0, std::memory_order_acq_rel) != 0) {
         slot->pendingKick = 0;
         slot->job = Job::kStart;
         slot->playing = 1;
         slot->opIndex = 0;
-        slot->opSub = 0;
+        slot->opSub = OpSub::kEntry;
         slot->busy.store(1, std::memory_order_release);
         (void)postStepEntryOrRollBack(slot, slot->control);
         return;
@@ -646,7 +682,7 @@ void stopStep(Slot* slot) {
 
 void halStealDefault(Slot* slot) {
 #if QUANTAP_TEST_HOOKS
-    if (testIsNativeRunner() != 0) {
+    if (testIsNativeRunner() != 0 && quantap_mix_hal_test_is_on() == 0) {
         return;
     }
 #endif
@@ -654,7 +690,10 @@ void halStealDefault(Slot* slot) {
         return;
     }
     uint32_t current = 0;
-    quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current);
+    if (quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current) !=
+        noErr) {
+        return;
+    }
     if (slot->hal.didStealDefault == 0) {
         uint32_t saved = current;
         if (saved == 0 || saved == slot->hal.mixDevice) {
@@ -670,7 +709,10 @@ void halStealDefault(Slot* slot) {
         slot->hal.output = slot->hal.savedDefaultOutput;
     }
     if (current != slot->hal.mixDevice) {
-        quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, slot->hal.mixDevice);
+        if (quantap_mix_hal_set_default_device(
+                kAudioHardwarePropertyDefaultOutputDevice, slot->hal.mixDevice) != noErr) {
+            return;
+        }
         slot->hal.mixKickAfterSteal = 1;
     }
 }
@@ -680,12 +722,19 @@ void halRestoreDefault(Slot* slot) {
         return;
     }
     const uint32_t restore = slot->hal.savedDefaultOutput;
-    slot->hal.didStealDefault = 0;
-    slot->hal.savedDefaultOutput = 0;
     if (restore == 0) {
+        slot->hal.didStealDefault = 0;
+        slot->hal.savedDefaultOutput = 0;
         return;
     }
-    quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, restore);
+    if (quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, restore) !=
+            noErr &&
+        quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, restore) !=
+            noErr) {
+        return;
+    }
+    slot->hal.didStealDefault = 0;
+    slot->hal.savedDefaultOutput = 0;
     slot->hal.output = restore;
 }
 

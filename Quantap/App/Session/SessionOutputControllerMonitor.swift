@@ -20,18 +20,13 @@ extension SessionOutputController {
         scheduleArmRendererURI()
     }
 
-    private func scheduleArmRendererURI() {
+    func scheduleArmRendererURI() {
         guard !session.isPreview, session.usesHTTPOut else { return }
-        let task = Task { [weak session, weak self] in
+        cancelBindTask()
+        armRendererURITask.run { [weak session, weak self] _ in
             guard let session, let self else { return }
-            do {
-                try await armRendererURI(play: session.isStreaming)
-            } catch {
-                guard !Task.isCancelled else { return }
-                session.log(.stream, "Renderer arm failed: \(error.localizedDescription)")
-            }
+            await armRendererURILoggingFailure(play: session.isStreaming)
         }
-        session.teardownBag.replaceTask(task, forKey: "armRendererURI")
     }
 
     func setHTTPWAVUnknownLength(_ on: Bool) {
@@ -86,6 +81,11 @@ extension SessionOutputController {
         session.devices.applyMonitorOutputSelection(session.devices.selectedMonitorID)
     }
 
+    func publishBoundMediaServerEndpoints() {
+        guard session.http.port != 0 else { return }
+        session.lan.publishLANStreamEndpoints()
+    }
+
     func bringUpServerAndRenderer() async {
         session.output.rendererConnected = false
         session.output.serverReady = false
@@ -103,21 +103,27 @@ extension SessionOutputController {
         await handshakeRendererCaps()
         session.output.rendererReady = true
         session.applyRememberedMusicChain()
+        var bringUpFailure: String?
         do {
             try await ensureMediaServerRunning(format: session.format)
         } catch {
-            session.output.serverReady = session.lan.streamURL != nil
+            session.output.serverReady = session.http.port != 0
+            bringUpFailure = error.localizedDescription
             session.log(.error, "MediaServer start: \(error.localizedDescription)")
         }
+        publishBoundMediaServerEndpoints()
         do {
             try await armRendererURI(play: false)
         } catch {
             session.output.rendererConnected = session.output.sourceToSinkExclusive
+            bringUpFailure = error.localizedDescription
             session.log(.error, "Output arm: \(error.localizedDescription)")
         }
-        let renderer = session.lan.selectedRenderer?.name ?? "Local DAC"
-        if canStartTap {
-            session.captureModel.status = "Monitoring Music — Start streams to \(renderer)"
+        if let bringUpFailure {
+            noteSinkFailure(bringUpFailure)
+            session.log(.stream, "Not ready — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) dac=\(session.devices.selectedMonitorID != 0)")
+        } else if canStartTap {
+            session.captureModel.status = monitoringStartStatus
             session.log(.stream, "Outputs ready — Music monitoring active, Start opens ingest")
         } else {
             session.lan.dlnaStatus = session.output.serverReady ? .serverOnly : .searching
@@ -167,6 +173,7 @@ extension SessionOutputController {
     func restoreRoutingOnQuit() {
         session.flushPendingTonePersist()
         session.mixHALListenerStop()
+        session.output.stopHTTPRendererTransportNow()
         quantap_dac_quit_close()
         session.isStreaming = false
         session.devices.alertOutputName = "—"
@@ -199,8 +206,12 @@ extension SessionOutputController {
             await session.adoptCppLaunchLoopbackChrome(preferred: session.devices.selectedLoopbackID)
             let name = session.devices.loopbackDeviceName
             if !name.isEmpty, name != "—" {
-                let alerts = HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)
-                session.log(.stream, "System Default → \(name). \(alerts). Restore on quit.")
+                if session.devices.systemOutputIsLoopback {
+                    let alerts = HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)
+                    session.log(.stream, "System Default → \(name). \(alerts). Restore on quit.")
+                } else {
+                    session.log(.error, "System Default did not move to \(name).")
+                }
             }
             return
         }
@@ -216,9 +227,11 @@ extension SessionOutputController {
             }
             if !isLoopbackDriver {
                 session.log(.error, "Loopback driver not found — using \(name). Install a 2-channel loopback driver.")
-            } else {
+            } else if session.devices.systemOutputIsLoopback {
                 let alerts = HALMonitorList.alertRouteCaption(deviceName: session.devices.alertOutputName)
                 session.log(.stream, "System Default → \(name). \(alerts). Restore on quit.")
+            } else {
+                session.log(.error, "System Default did not move to \(name).")
             }
         }
     }
@@ -265,15 +278,6 @@ extension SessionOutputController {
 
     private static func localDACNominalLagsPipe(_ have: Double?, pipeRate: Double) -> Bool {
         quantap_local_dac_nominal_lags_pipe(have == nil ? 0 : 1, have ?? 0, pipeRate) != 0
-    }
-
-    func localDACNominalLagsPipe(_ pipe: StreamFormat) -> Bool {
-        let device = session.devices.selectedMonitorID
-        guard device != 0 else { return false }
-        let have: Double? = HALMainSignpost.measure("currentNominalRate.dacRetarget") {
-            HALAudioDevice.currentNominalRate(device)
-        }
-        return Self.localDACNominalLagsPipe(have, pipeRate: pipe.sampleRate)
     }
 
     func localDACNominalLagsPipeAsync(_ pipe: StreamFormat) async -> Bool {

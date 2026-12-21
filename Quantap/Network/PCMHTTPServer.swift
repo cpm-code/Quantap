@@ -123,10 +123,6 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         Int(quantap_pcmhttp_server_bytes_sent(server))
     }
 
-    var connectedClients: Int {
-        http.sync { connectedClientsLocked() }
-    }
-
     var bytesSent: Int {
         http.sync { bytesSentLocked() }
     }
@@ -305,7 +301,19 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         }
         let base = "http://\(host):\(currentPort)/"
         QuantapCString.withCStrings(request.path, request.action.soap, lan ?? "", base) { pathC, soapC, lanC, baseC in
-            quantap_pcmhttp_server_handle(server, request.method.kind, pathC, soapC, lan == nil ? nil : lanC, baseC, raw)
+            request.body.withUnsafeBytes { rawBody in
+                quantap_pcmhttp_server_handle(
+                    server,
+                    request.method.kind,
+                    pathC,
+                    soapC,
+                    rawBody.bindMemory(to: UInt8.self).baseAddress,
+                    Int32(request.body.count),
+                    lan == nil ? nil : lanC,
+                    baseC,
+                    raw
+                )
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-private enum AppleMusicJSONWalk {
+enum AppleMusicJSONWalk {
     static func walk(_ value: Any, visit: (_ key: String, _ value: Any) -> Void) {
         AppleMusicJSONWalk.walkObjects(value) { object in
             for (key, child) in object {
@@ -255,19 +255,8 @@ enum AppleMusicEditorialParse {
 
 enum AppleMusicCreditsParse {
     static func fromPage(_ data: Data) -> [MusicInsightCreditLine] {
-        guard !data.isEmpty else { return [] }
-        if let root = MusicInsightJSON.object(data) {
-            return lines(fromJSON: root)
-        }
-        if let list = try? JSONSerialization.jsonObject(with: data) {
-            return lines(fromJSON: list)
-        }
-        guard let html = String(data: data, encoding: .utf8) else { return [] }
-        if let script = AppleMusicPageScript.serializedServerData(html),
-           let root = try? JSONSerialization.jsonObject(with: Data(script.utf8)) {
-            return lines(fromJSON: root)
-        }
-        return []
+        guard let root = AppleMusicPageScript.jsonRoot(from: data) else { return [] }
+        return lines(fromJSON: root)
     }
 
     static func lines(fromJSON root: Any) -> [MusicInsightCreditLine] {
@@ -321,5 +310,14 @@ enum AppleMusicPageScript {
         guard let close = html[afterOpen...].range(of: "</script>") else { return nil }
         let body = String(html[afterOpen..<close.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? nil : body
+    }
+
+    static func jsonRoot(from data: Data) -> Any? {
+        guard !data.isEmpty else { return nil }
+        if let object = MusicInsightJSON.object(data) { return object }
+        if let list = try? JSONSerialization.jsonObject(with: data) { return list }
+        guard let html = String(data: data, encoding: .utf8),
+              let script = serializedServerData(html) else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(script.utf8))
     }
 }

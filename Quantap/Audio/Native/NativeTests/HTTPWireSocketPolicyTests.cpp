@@ -28,6 +28,16 @@ void testInvalidFdHelpers() {
     quantap_ssdp_wire_close_fd(-1);
 }
 
+void testJoinGroupOnLiveNIC() {
+    QuantapLANIPv4 nics[8] = {};
+    const int n = quantap_lan_multicast_ipv4_interfaces(nics, 8);
+    if (n <= 0) return;
+    const int32_t fd = quantap_ssdp_wire_create_bound_udp(0);
+    QUANTAP_NATIVE_EXPECT(fd >= 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_wire_join_group(fd, nics[0].inAddr), 1);
+    quantap_ssdp_wire_close_fd(fd);
+}
+
 void testBoundUdpRoundTrip() {
     const int32_t fd = quantap_ssdp_wire_create_bound_udp(0);
     QUANTAP_NATIVE_EXPECT(fd >= 0);
@@ -48,6 +58,7 @@ int runHTTPWireSocketPolicyTests() {
     const int start = quantap::native_test::failureCount();
     testMulticastSockaddr();
     testInvalidFdHelpers();
+    testJoinGroupOnLiveNIC();
     testBoundUdpRoundTrip();
     return quantap::native_test::failureCount() - start;
 }

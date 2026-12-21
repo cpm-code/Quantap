@@ -29,6 +29,10 @@
 #include "MixClockWriteExecutionDoor.h"
 #include "PolicyTables.h"
 #include "GridProveApplyExecutionDoor.h"
+#include "LocalDACProgramTest.h"
+#include "MixPlaybackDoor.h"
+#include "PCMFanoutRT.h"
+#include "SourceToSinkSessionPathTestSupport.hpp"
 
 namespace sub_0 {
 namespace {
@@ -138,15 +142,12 @@ void testHuntEgressFlagsAreWorkerThreadSafe() {
     quantap_session_orch_reset();
     int32_t pendingObserved = -1;
     int32_t dspObserved = -1;
-    int32_t preserveObserved = -1;
 
     std::thread worker([&]() {
         quantap_hunt_egress_set_pending_open(1);
         quantap_hunt_egress_set_dsp_gate_flushed(1);
-        quantap_hunt_egress_set_preserve_lock_pending(1);
         pendingObserved = quantap_hunt_egress_pending_open();
         dspObserved = quantap_hunt_egress_dsp_gate_flushed();
-        preserveObserved = quantap_hunt_egress_preserve_lock_pending();
 
         QuantapSessionExecutionHuntStepGateState gate{};
         quantap_session_execution_commit_hunt_step_gate_session(&gate);
@@ -154,7 +155,6 @@ void testHuntEgressFlagsAreWorkerThreadSafe() {
         QuantapSessionExecutionKeepNotifyState keep{};
         quantap_session_keep_notify_state_init(&keep);
         keep.clearKeepEgressPending = 1;
-        keep.clearPreserveLockPending = 1;
         quantap_session_execution_commit_keep_notify_session_stamps(&keep);
         quantap_hunt_egress_set_dsp_gate_flushed(0);
     });
@@ -162,10 +162,8 @@ void testHuntEgressFlagsAreWorkerThreadSafe() {
 
     QUANTAP_NATIVE_EXPECT_EQ(pendingObserved, 1);
     QUANTAP_NATIVE_EXPECT_EQ(dspObserved, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(preserveObserved, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hunt_egress_pending_open(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hunt_egress_dsp_gate_flushed(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hunt_egress_preserve_lock_pending(), 0);
     quantap_session_orch_reset();
 }
 
@@ -200,6 +198,45 @@ void testPlayExecControlPrefersHostSessionTokenForDSPMultiplier() {
     quantap_host_pipe_commit_callbacks_register(nullptr);
 }
 
+void testReopenStartsFanoutOnlyWhenDACCanAccept() {
+    using namespace quantap::sourcesink::session_path_test;
+    for (int i = 0; i < kPCMHuntRateCount; ++i) {
+        const double locked = kPCMRates[i];
+        const double held = quantap_hal_rate_matches(locked, kPCMRate44100) != 0 ? kPCMRate48000
+                                                                                 : kPCMRate44100;
+        enableHarness();
+        LiveSessionSlot live;
+        if (!live.claimLive()) {
+            disableHarness();
+            return;
+        }
+        initLockedSlot(*live.slot, 0, locked, mixMultiplier(locked));
+        live.slot->control = live.control;
+        quantap_local_dac_program_test_set_physical_follows_nominal(0);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        QuantapFanout* fan = quantap_fanout_create(nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(fan != nullptr);
+        if (fan == nullptr) {
+            live.release();
+            disableHarness();
+            return;
+        }
+        quantap_fanout_stop(fan);
+        QuantapSessionExecutionPlayBindings bindings{};
+        bindings.fanout = fan;
+        bindings.sessionHuntPhase = quantapTrackRatePhasePlaying;
+        quantap_session_execution_reopen_downstream_play_path(&bindings, 0, "lag");
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_fanout_is_running(fan), 1);
+        quantap_local_dac_program_test_set_physical(1, locked, 24);
+        quantap_session_execution_reopen_downstream_play_path(&bindings, 0, "caught-up");
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_fanout_is_running(fan), 1);
+        quantap_fanout_stop(fan);
+        quantap_fanout_destroy(fan);
+        live.release();
+        disableHarness();
+    }
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(SessionExecutionControlStatePolicyTests) {
@@ -208,6 +245,7 @@ QUANTAP_NATIVE_BELT_VOID(SessionExecutionControlStatePolicyTests) {
     testPipeModeStepEffectResolvePointAndSnapshot();
     testHuntEgressFlagsAreWorkerThreadSafe();
     testPlayExecControlPrefersHostSessionTokenForDSPMultiplier();
+    testReopenStartsFanoutOnlyWhenDACCanAccept();
 }
 
 } // namespace sub_0

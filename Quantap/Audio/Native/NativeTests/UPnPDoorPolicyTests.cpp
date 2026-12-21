@@ -4,28 +4,22 @@
 
 #include <arpa/inet.h>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
 uint32_t ip(const char* text) { return inet_addr(text); }
 
 void testSSDPCapsAndDescription() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_max_datagram_bytes(), 4096);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_max_description_bytes(), 64 * 1024);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_max_description_fetches(), 32);
     QUANTAP_NATIVE_EXPECT(quantap_ssdp_description_resource_seconds() == 8.0);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_datagram_text_ok(0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_datagram_text_ok(4096), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_datagram_text_ok(4095), 1);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_fits(-1, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_ssdp_description_fits(64 * 1024, 64 * 1024), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_fits(64 * 1024 + 1, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_fits(-1, 64 * 1024 + 1), 0);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_should_fetch_description(1, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_should_fetch_description(0, 31), 1);
@@ -41,8 +35,6 @@ void testSSDPCapsAndDescription() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_fetch_keeps_claim(0, 200, -1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_keeps_slot(1), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_description_keeps_slot(0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_play_state(1), quantapDMRStatePlaying);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_play_state(0), quantapDMRStateStopped);
 }
 
 void testHostsMatchAndMX() {
@@ -53,8 +45,6 @@ void testHostsMatchAndMX() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_ssdp_hosts_match("[Fe80::1]", "fe80::1"), 1);
 
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_mx_min(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_mx_max(), 5);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_clamp_mx(0, 99), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_clamp_mx(1, 0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_clamp_mx(1, 9), 5);
@@ -84,7 +74,7 @@ void testReplyThrottle() {
     double window = 1.0;
     int seen = 0;
     int total = 0;
-    for (int i = 0; i < quantap_ssdp_reply_per_source(); ++i) {
+    for (int i = 0; i < 4; ++i) {
         quantap_ssdp_reply_admit_decide(&d, peer, seen, total, 1.0, window);
         QUANTAP_NATIVE_EXPECT_EQ(d.admit, 1);
         if (d.resetWindow) {
@@ -98,8 +88,7 @@ void testReplyThrottle() {
     quantap_ssdp_reply_admit_decide(&d, peer, seen, total, 1.0, window);
     QUANTAP_NATIVE_EXPECT_EQ(d.admit, 0);
 
-    quantap_ssdp_reply_admit_decide(
-        &d, peer, seen, total, 1.0 + quantap_ssdp_reply_window_seconds(), window);
+    quantap_ssdp_reply_admit_decide(&d, peer, seen, total, 1.0 + 5.0, window);
     QUANTAP_NATIVE_EXPECT_EQ(d.resetWindow, 1);
     QUANTAP_NATIVE_EXPECT_EQ(d.admit, 1);
 }
@@ -127,12 +116,15 @@ void testSOAPActionAndError() {
         quantap_soap_action_parse("X_GetFeatureList"), quantapSOAPActionOther);
     QUANTAP_NATIVE_EXPECT(std::strcmp(quantap_soap_action_wire(quantapSOAPActionPlay), "Play") == 0);
     QUANTAP_NATIVE_EXPECT(quantap_soap_action_wire(quantapSOAPActionNone) == nullptr);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_soap_action_is_av_noop(quantapSOAPActionSeek), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_soap_action_is_av_noop(quantapSOAPActionSeek), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_soap_action_parse("GetCurrentTransportActions"), quantapSOAPActionGetCurrentTransportActions);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_soap_action_is_content_directory_query(quantapSOAPActionBrowse), 1);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_code(quantapUPnPErrorInvalidAction), 401);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_code(quantapUPnPErrorInvalidInstanceID), 718);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_code(quantapUPnPErrorNoSuchObject), 701);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(quantap_upnp_error_description(quantapUPnPErrorNoSuchObject), "No such object") == 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_http_status(), 500);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_for_unknown(1), quantapUPnPErrorInvalidArgs);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_for_unknown(0), quantapUPnPErrorInvalidAction);
@@ -141,8 +133,6 @@ void testSOAPActionAndError() {
 }
 
 void testXMLAndInstanceID() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_xml_max_close_name(), 128);
-
     const char* raw = "A & B <c>";
     char esc[64];
     const int need = quantap_upnp_xml_escape(raw, (int)std::strlen(raw), esc, 64);
@@ -169,6 +159,9 @@ void testXMLAndInstanceID() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_instance_id_error("<InstanceID>0</InstanceID>", 26), quantapDMRArgOk);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_instance_id_error("<InstanceID>1</InstanceID>", 26), quantapDMRArgInvalidInstanceID);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_instance_id_error("<InstanceID>x</InstanceID>", 26), quantapDMRArgInvalidArgs);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_connection_id_error("<ConnectionID>0</ConnectionID>", 30), quantapDMRArgOk);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_connection_id_error("<ConnectionID>1</ConnectionID>", 30), quantapDMRArgInvalidArgs);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_connection_id_error("<u:GetCurrentConnectionInfo/>", 29), quantapDMRArgInvalidArgs);
 }
 
 void testXMLSOAPResponseAndFault() {
@@ -227,11 +220,22 @@ void testAVNoteDropsAURLThatDoesNotFit() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_post(av, 0), 0);
     quantap_av_transport_note(av, "http://127.0.0.1/av", ("http://127.0.0.1/" + huge).c_str(), kPCMRate44100, 16, 2, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_post(av, 0), 0);
+    quantap_av_transport_note(av, "http://127.0.0.1/av", "http://127.0.0.1/stream.wav", kPCMRate44100, 16, 2, 1);
+    quantap_av_transport_note(av, ("http://127.0.0.1/" + huge).c_str(), "http://127.0.0.1/other.wav", kPCMRate44100, 24, 2, 0);
+    double keptRate = 0;
+    int keptBits = 0;
+    int keptChannels = 0;
+    int keptWAV = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_av_transport_media_shape(av, &keptRate, &keptBits, &keptChannels, &keptWAV), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(keptBits, 16);
+    QUANTAP_NATIVE_EXPECT_EQ(keptWAV, 1);
     quantap_av_transport_destroy(av);
 }
 
 void testAVHandlesStayIsolatedAndNullSafe() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_post(nullptr, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_stop(nullptr), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_av_transport_media_shape(nullptr, nullptr, nullptr, nullptr, nullptr), 0);
     quantap_av_transport_note(nullptr, "http://127.0.0.1/av", "http://127.0.0.1/s", kPCMRate48000, 24, 2, 0);
 
@@ -287,18 +291,61 @@ namespace more_section {
 namespace {
 
 void testDMRStreamURIandLAN() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("http", "127.0.0.1", 1, 8080, "192.168.1.2", 8080), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("http", "192.168.1.2", 1, 8080, "192.168.1.2", 8080), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("http", "evil.example", 1, 8080, "192.168.1.2", 8080), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("https", "127.0.0.1", 1, 8080, "", 8080), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("http", "127.0.0.1", 1, 9, "", 8080), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dmr_stream_uri_allows("http", "127.0.0.1\nbad", 1, 8080, "", 8080), 0);
+    struct URICase {
+        const char* scheme;
+        const char* host;
+        int portValid;
+        int port;
+        const char* lan;
+        int streamPort;
+        int want;
+    };
+    const URICase cases[] = {
+        {"http", "127.0.0.1", 1, 8080, "192.168.1.2", 8080, 1},
+        {"http", "localhost", 1, 8080, "192.168.1.2", 8080, 1},
+        {"http", "::1", 1, 8080, "192.168.1.2", 8080, 1},
+        {"http", "[::1]", 1, 8080, "192.168.1.2", 8080, 1},
+        {"http", "192.168.1.2", 1, 8080, "192.168.1.2", 8080, 1},
+        {"http", "evil.example", 1, 8080, "192.168.1.2", 8080, 0},
+        {"http", "192.168.1.3", 1, 8080, "192.168.1.2", 8080, 0},
+        {"https", "127.0.0.1", 1, 8080, "", 8080, 0},
+        {"http", "127.0.0.1", 1, 9, "", 8080, 0},
+        {"http", "127.0.0.1", 0, 8080, "", 8080, 0},
+        {"http", "127.0.0.1", 1, 8080, "", 0, 0},
+        {"http", "127.0.0.1\nbad", 1, 8080, "", 8080, 0},
+        {"http", "", 1, 8080, "192.168.1.2", 8080, 0},
+        {"http", "192.168.1.2", 1, 8080, "", 8080, 0},
+        {nullptr, "127.0.0.1", 1, 8080, "192.168.1.2", 8080, 0},
+        {"http", nullptr, 1, 8080, "192.168.1.2", 8080, 0},
+    };
+    for (const URICase& c : cases) {
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr_stream_uri_allows(c.scheme, c.host, c.portValid, c.port, c.lan, c.streamPort),
+            c.want);
+    }
+    char localHost[256];
+    if (gethostname(localHost, sizeof(localHost)) == 0 && localHost[0] != '\0') {
+        localHost[sizeof(localHost) - 1] = '\0';
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr_stream_uri_allows("http", localHost, 1, 8080, "192.168.1.2", 8080), 1);
+        const std::size_t n = std::strlen(localHost);
+        const bool alreadyLocal = n > 6 && std::strcmp(localHost + n - 6, ".local") == 0;
+        char alias[280];
+        char upper[280];
+        if (alreadyLocal) {
+            std::snprintf(alias, sizeof(alias), "%.*s", static_cast<int>(n - 6), localHost);
+        } else {
+            std::snprintf(alias, sizeof(alias), "%s.local", localHost);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr_stream_uri_allows("http", alias, 1, 8080, "192.168.1.2", 8080), 1);
+        std::snprintf(upper, sizeof(upper), "%s", localHost);
+        for (char* p = upper; *p != '\0'; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p = static_cast<char>(*p - 'a' + 'A');
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr_stream_uri_allows("http", upper, 1, 8080, "192.168.1.2", 8080), 1);
+    }
 
     char path[64];
     QUANTAP_NATIVE_EXPECT_EQ(

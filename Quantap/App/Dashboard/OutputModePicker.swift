@@ -4,12 +4,20 @@ import SwiftUI
 
 struct OutputModePicker: View {
     var session: StreamSession
+    @AppStorage(AppSettingsStore.Key.showTestOutput) private var showTestOutput = false
 
     private static let buttonWidth: CGFloat = 158
 
+    private var visibleModes: [OutputMode] {
+        if showTestOutput || session.lan.outputMode == .localRenderer {
+            return [.localDAC, .remoteRenderer, .localRenderer]
+        }
+        return [.localDAC, .remoteRenderer]
+    }
+
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(OutputMode.allCases) { mode in
+            ForEach(visibleModes) { mode in
                 let on = session.lan.outputMode == mode
                 Button {
                     DashboardLayout.snap {
@@ -44,6 +52,7 @@ struct OutputModePicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Output")
+        .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
     }
 }
 

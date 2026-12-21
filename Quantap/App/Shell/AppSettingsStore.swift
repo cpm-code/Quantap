@@ -11,11 +11,13 @@ final class AppSettingsStore {
 
     enum Key {
         static let prefersGlassChrome = QuantapChrome.defaultsKey
+        static let showTestOutput = "showTestOutput"
         static let panelOrder = DashboardPanelOrder.storageKey
     }
 
     struct ExportPayload: Codable, Equatable, Sendable {
         var prefersGlassChrome: Bool
+        var showTestOutput: Bool?
         var panelOrder: [String]
     }
 
@@ -25,6 +27,10 @@ final class AppSettingsStore {
         didSet { defaults.set(prefersGlassChrome, forKey: Key.prefersGlassChrome) }
     }
 
+    var showTestOutput: Bool {
+        didSet { defaults.set(showTestOutput, forKey: Key.showTestOutput) }
+    }
+
     var panelOrder: [DashboardPanelID] {
         didSet { DashboardPanelOrder.save(panelOrder, defaults: defaults) }
     }
@@ -32,13 +38,16 @@ final class AppSettingsStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         prefersGlassChrome = defaults.object(forKey: Key.prefersGlassChrome) as? Bool ?? QuantapChrome.defaultPrefersGlass
+        showTestOutput = defaults.object(forKey: Key.showTestOutput) as? Bool ?? false
         panelOrder = DashboardPanelOrder.load(defaults: defaults)
     }
 
     func resetUIState() {
         defaults.removeObject(forKey: Key.prefersGlassChrome)
+        defaults.removeObject(forKey: Key.showTestOutput)
         DashboardPanelOrder.reset(defaults: defaults)
         prefersGlassChrome = QuantapChrome.defaultPrefersGlass
+        showTestOutput = false
         panelOrder = DashboardPanelOrder.defaultOrder
     }
 
@@ -65,6 +74,7 @@ final class AppSettingsStore {
     func exportJSON() throws -> Data {
         let payload = ExportPayload(
             prefersGlassChrome: prefersGlassChrome,
+            showTestOutput: showTestOutput,
             panelOrder: DashboardPanelOrder.encode(panelOrder)
         )
         let encoder = JSONEncoder()
@@ -75,6 +85,7 @@ final class AppSettingsStore {
     func importJSON(_ data: Data) throws {
         let payload = try JSONDecoder().decode(ExportPayload.self, from: data)
         prefersGlassChrome = payload.prefersGlassChrome
+        showTestOutput = payload.showTestOutput ?? false
         panelOrder = DashboardPanelOrder.resolve(payload.panelOrder)
     }
 

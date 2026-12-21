@@ -40,6 +40,8 @@ typedef struct QuantapGridHuntMixExecutionPlan {
     int32_t shouldFinishCase;
     int32_t finishAction;
     int32_t finishSkipped;
+    int32_t shellKind;
+    int32_t hasFinishCase;
 } QuantapGridHuntMixExecutionPlan;
 
 void quantap_grid_hunt_mix_execution_plan_park(

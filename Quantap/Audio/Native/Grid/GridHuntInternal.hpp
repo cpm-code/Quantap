@@ -106,12 +106,15 @@ inline int huntRateAtCandidate(double hz, double candidateHz) {
     return huntOn(quantap_hal_rate_matches(v, want) != 0);
 }
 
-extern std::atomic<double> gAudioLockedHz;
-extern std::atomic<int> gAudioLockedBits;
-extern std::atomic<int> gAudioLockedChannels;
-extern std::atomic<int> gAudioHuntUnproven;
-/// Set by open_egress while locked; gates scrub false-Off recovery so sticky-closed egress cannot auto-reopen.
-extern std::atomic<int> gAudioHuntEgressOpened;
+struct AudioLockBroadcast {
+    std::atomic<double> hz{0};
+    std::atomic<int> bits{0};
+    std::atomic<int> channels{0};
+    std::atomic<int> huntUnproven{1}; // 1 while egress is gated.
+    /// Set by open_egress while locked; gates scrub false-Off recovery so sticky-closed egress cannot auto-reopen.
+    std::atomic<int> egressOpened{0};
+};
+extern AudioLockBroadcast gAudioLock;
 
 void storeAudioLockedHz(double hz);
 void storeAudioLockedBits(int bits);
@@ -194,24 +197,41 @@ struct QuantapGridHunt {
     int parkLivePartialFrames = 0;
     uint64_t lastParkLiveSeq = 0;
     int parkFramesSinceClose = 0;
-    int ioDiscardLeft = quantapTapIOProcFrames;
-    int ioSinceFrames = 0;
-    int ioCleanFrames = 0;
-    int ioLookOffFrames = 0;
-    int ioPostOffFrames = 0;
-    int ioEnergyRun = 0;
-    // 1 until silence is seen: use noGapWait. After silence, 0 (huntWait) until
-    // energy is already live and a new off-grid run starts.
-    int ioOffNeedLong = 1;
-    int ioPastCadence = 0;
-    int ioEarlyReady = 0;
-    int ioLoggedCadence = 0;
-    int ioLoggedWait = 0;
-    int ioHold00 = 0;
-    int ioLogCleanUnits = -1;
-    int ioLogOffUnits = -1;
-    int ioLogVerdict = 0;
-    int ioLogScrubUnits = -1;
+    struct IOProcState {
+        int discardLeft = quantapTapIOProcFrames;
+        int sinceFrames = 0;
+        int cleanFrames = 0;
+        int lookOffFrames = 0;
+        int postOffFrames = 0;
+        int energyRun = 0;
+        // 1 until silence is seen: use noGapWait. After silence, 0 (huntWait) until
+        // energy is already live and a new off-grid run starts.
+        int offNeedLong = 1;
+        int pastCadence = 0;
+        int earlyReady = 0;
+        int loggedCadence = 0;
+        int loggedWait = 0;
+        int hold00 = 0;
+        int logCleanUnits = -1;
+        int logOffUnits = -1;
+        int logVerdict = 0;
+        int logScrubUnits = -1;
+
+        void reset(int initialDiscard) {
+            *this = IOProcState{};
+            discardLeft = initialDiscard;
+        }
+        void onCadenceReset() {
+            pastCadence = 0;
+            postOffFrames = 0;
+            loggedCadence = 0;
+            loggedWait = 0;
+            earlyReady = 0;
+            logCleanUnits = -1;
+            logOffUnits = -1;
+            logVerdict = 0;
+        }
+    } io{};
     int dedupedSameRateRepark = 0;
     int lastSlidingOn = 0;
     Seqlock<QuantapGridHuntDecision> last;
@@ -226,12 +246,33 @@ struct QuantapGridHunt {
     std::atomic<uint32_t> keepGen{0}, scrubGen{0};
     std::atomic<int> scrubWatch{0}, scrubSeekPending{0}, scrubHzRounded{0}, scrubWantBits{0};
     std::atomic<int> keepWatch{0}, keepWantBits{0}, keepHzRounded{0};
-    int keepLocalGen = 0, keepOffFrames = 0, keepCleanFrames = 0, keepSinceFrames = 0, keepLoggedLeave = 0,
-        keepLastLeaveWasWall = 0;
-    int keepSoftRide = 0, keepHasPreferred = 0, keepPreferredHzRounded = 0, keepModified24 = 0;
-    /// Snapshot of keepModified24 at arm so mid-keep shape strays do not force a cold leave.
-    int keepModifiedAtArm = 0;
-    int keepProvePostedRelease = 0, keepProvePostedLeave = 0;
+    struct KeepState {
+        int localGen = 0;
+        int offFrames = 0;
+        int cleanFrames = 0;
+        int sinceFrames = 0;
+        int loggedLeave = 0;
+        int lastLeaveWasWall = 0;
+        int softRide = 0;
+        int hasPreferred = 0;
+        int preferredHzRounded = 0;
+        int modified24 = 0;
+        /// Snapshot of modified24 at arm so mid-keep shape strays do not force a cold leave.
+        int modifiedAtArm = 0;
+        int provePostedRelease = 0;
+        int provePostedLeave = 0;
+
+        void resetForGeneration(int gen) {
+            localGen = gen;
+            offFrames = 0;
+            cleanFrames = 0;
+            sinceFrames = 0;
+            loggedLeave = 0;
+            lastLeaveWasWall = 0;
+            provePostedRelease = 0;
+            provePostedLeave = 0;
+        }
+    } keep{};
     uint32_t keepProveApplyPending = 0;
     QuantapKeepProveApply keepProveApplySlot{};
     int scrubLocalGen = 0, scrubLoggedLeave = 0;

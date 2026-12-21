@@ -196,17 +196,6 @@ QUANTAP_NATIVE_BELT_VOID(ConcurrencyMediumPolicyTests) {
 namespace sub_2 {
 namespace {
 
-void testHardLeaveCommitExecutionPlan() {
-    QuantapHardLeaveCommitExecutionPlan plan{};
-    quantap_hard_leave_commit_execution_plan(1, 512, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.clearedOnly, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.count, 4);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapHardLeaveCommitMute);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.cutFrames, 512);
-    quantap_hard_leave_commit_execution_plan(0, 0, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.clearedOnly, 1);
-}
-
 void testGridHuntPlayExecutionScrubPath() {
     QuantapGridHuntPlayExecutionPlan plan{};
     quantap_grid_hunt_play_execution_plan(
@@ -397,7 +386,6 @@ void testHardLeaveCommitApplyNullBindings() {
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DesignAExecutionPeelPolicyTests) {
-    testHardLeaveCommitExecutionPlan();
     testGridHuntPlayExecutionScrubPath();
     testGridHuntPlayExecutionKeepOpen();
     testGridHuntPlayClearsFinalWhenDSPOff();

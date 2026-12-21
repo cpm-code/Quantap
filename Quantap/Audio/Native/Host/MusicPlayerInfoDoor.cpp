@@ -140,6 +140,18 @@ int playingFromPairs(const PairList& pairs) {
     return -1;
 }
 
+int totalTimeMsFromPairs(const PairList& pairs, int64_t* outMs) {
+    if (outMs != nullptr) *outMs = 0;
+    static const char* keys[] = {"Total Time", "totalTime", "TotalTime"};
+    const char* raw = findFirst(pairs, keys, 3);
+    if (raw == nullptr || raw[0] == 0) return 0;
+    char* end = nullptr;
+    const double value = std::strtod(raw, &end);
+    if (end == raw || !std::isfinite(value) || value <= 0.0 || value >= 86400000.0) return 0;
+    if (outMs != nullptr) *outMs = static_cast<int64_t>(std::llround(value));
+    return 1;
+}
+
 } // namespace
 
 extern "C" int quantap_music_player_make_track_key(
@@ -201,6 +213,14 @@ extern "C" int quantap_music_player_info_playback_position(
     return 1;
 }
 
+extern "C" int quantap_music_player_info_total_time_ms(
+    const char* packed, int bytes, int64_t* outMs) {
+    if (outMs != nullptr) *outMs = 0;
+    PairList pairs;
+    collectPairs(packed, bytes, &pairs);
+    return totalTimeMsFromPairs(pairs, outMs);
+}
+
 extern "C" void quantap_music_player_info_fill_from_packed(
     const char* packed, int bytes, QuantapMusicPlayerInfo* out) {
     if (out == nullptr) return;
@@ -218,4 +238,9 @@ extern "C" void quantap_music_player_info_fill_from_packed(
             ? 1
             : 0;
     out->playingCode = playingFromPairs(pairs);
+    int64_t ms = 0;
+    if (totalTimeMsFromPairs(pairs, &ms) != 0) {
+        out->hasTotalTimeMs = 1;
+        out->totalTimeMs = ms;
+    }
 }

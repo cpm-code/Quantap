@@ -49,6 +49,8 @@ extension DashboardStabilityTests {
 
         #expect(SetupClearChrome.useHistoryTitle == "Use track sample-rate history"); #expect(!(SetupClearChrome.useHistoryDefault))
         #expect(SetupClearChrome.useHistoryHelp.contains("empty DB")); #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
+        #expect(SetupClearChrome.useAlbumBadgeTitle == "Hint hunt from album-page badges"); #expect(SetupClearChrome.useAlbumBadgeDefault)
+        #expect(SetupClearChrome.useAlbumBadgeHelp.contains("Default on")); #expect(!(SetupClearChrome.useAlbumBadgeHelp.contains("TAP")))
         #expect(SetupSettingsOverview.neverClearCaption.contains("Source-capture UUID"))
         #expect(!(SetupClearChrome.huntOrderHelp.contains("TAP")))
         #expect(!(SetupClearChrome.srcClearOutTitle.isEmpty)); #expect(SetupClearChrome.srcClearOutTitle == "IOProc allowances")
@@ -160,19 +162,52 @@ extension DashboardStabilityTests {
         #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: " Wi-Fi (en0 · 10.0.0.2) ") == "Searching Wi-Fi (en0 · 10.0.0.2).")
         #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: nil) == "Searching en0.")
         #expect(RemoteRendererSearchCaption.line(adapterName: "en0", missing: false, pickerLabel: "  ") == "Searching en0.")
+        #expect(RemoteRendererSearchCaption.emptyList == "No remote renderer yet. Find remote renderers searches the selected network.")
+        #expect(!RemoteRendererSearchCaption.emptyList.contains("unplugged"))
     }
 
-    @Test func volumeModePickerHelpPassesThroughWhenHardwareIsAvailable() {
-        let help = "USB chip volume on KA3. PCM stays full-scale."
-        #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: true, deviceName: "KA3", help: help) == help)
-        #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: true, deviceName: "", help: help) == help)
+    struct VolumeModeHelpCase: Sendable, CustomTestStringConvertible {
+        var hardwareAvailable: Bool
+        var deviceName: String
+        var expectedName: String?
+
+        var testDescription: String {
+            "hw=\(hardwareAvailable) name=\(deviceName.isEmpty ? "<empty>" : deviceName)"
+        }
     }
 
-    @Test func volumeModePickerHelpNamesTheDeviceWithoutVolume() {
+    private nonisolated static let volumeModeHelpCases: [VolumeModeHelpCase] = [
+        VolumeModeHelpCase(hardwareAvailable: true, deviceName: "KA3", expectedName: nil),
+        VolumeModeHelpCase(hardwareAvailable: true, deviceName: "", expectedName: nil),
+        VolumeModeHelpCase(hardwareAvailable: true, deviceName: "—", expectedName: nil),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: " AirPlay ", expectedName: "AirPlay"),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: "KA3", expectedName: "KA3"),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: "", expectedName: "This output"),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: " \n", expectedName: "This output"),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: "—", expectedName: "This output"),
+        VolumeModeHelpCase(hardwareAvailable: false, deviceName: " — ", expectedName: "This output"),
+    ]
+
+    @Test(arguments: volumeModeHelpCases)
+    func volumeModePickerHelpCoversHardwareAndUnnamedOutputs(_ c: VolumeModeHelpCase) {
         let help = "Digital gain in Quantap. The DAC stays at 0 dB."
-        #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: false, deviceName: " AirPlay ", help: help) == "AirPlay has no device volume. \(help)")
-        #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: false, deviceName: "", help: help) == "This output has no device volume. \(help)")
-        #expect(VolumeRowChrome.modePickerHelp(hardwareAvailable: false, deviceName: " \n", help: help) == "This output has no device volume. \(help)")
+        let line = VolumeRowChrome.modePickerHelp(
+            hardwareAvailable: c.hardwareAvailable,
+            deviceName: c.deviceName,
+            help: help
+        )
+        if let expectedName = c.expectedName {
+            #expect(line == "\(expectedName) has no device volume. \(help)")
+        } else {
+            #expect(line == help)
+        }
+        let usbHelp = "USB chip volume on \(c.deviceName). PCM stays full-scale."
+        let presented = VolumeRowChrome.presentedModeHelp(usbHelp, deviceName: c.deviceName)
+        if OutputSinkChrome.named(c.deviceName) == nil, !c.deviceName.isEmpty {
+            #expect(presented == "USB chip volume on This output. PCM stays full-scale.", "\(c.deviceName)")
+        } else {
+            #expect(presented == usbHelp, "\(c.deviceName)")
+        }
     }
 
     @Test func balanceHelpAndCaptionCoverBothPanStates() {
@@ -260,7 +295,7 @@ extension DashboardStabilityTests {
         facts.mic = .granted; facts.musicRunning = true; facts.tapInstalled = true; #expect(FirstRunChecklist.nextIncomplete(facts) == .systemAudioAllow)
         #expect(FirstRunChecklist.summaryLine(facts) == "4/6 — next: Allow System Audio Recording once (Start)")
         facts.tccMinted = true; #expect(FirstRunChecklist.nextIncomplete(facts) == .outputArmed)
-        #expect(FirstRunChecklist.summaryLine(facts) == "5/6 — next: Arm Local DAC or a renderer")
+        #expect(FirstRunChecklist.summaryLine(facts) == "5/6 — next: Arm a Local DAC")
     }
 }
 

@@ -3,7 +3,7 @@ import QuantapCore
 import Synchronization
 
 final class DSPParametricEQ: @unchecked Sendable {
-    private struct Gate: @unchecked Sendable {
+    private struct Gate: Sendable {
         var targetDesign: DSPToneDesign
         var currentDesign: DSPToneDesign
         var incomingDesign: DSPToneDesign?

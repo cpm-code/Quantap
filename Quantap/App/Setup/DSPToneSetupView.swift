@@ -21,7 +21,10 @@ struct DSPToneSetupView: View {
     @AppStorage(DashboardPanelID.tone.storageKey) private var toneExpanded = false
 
     var body: some View {
-        let live = session.dsp.isUpsamplingEnabled
+        let live = BitExactChrome.dspControlsLive(
+            dspOn: session.dsp.isUpsamplingEnabled,
+            diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+        )
         let liveSpectrumActive = showLiveSpectrum && live && toneExpanded && session.analyser.spectrumEnable.runsFFT
         return tonePanel(live: live, liveSpectrumActive: liveSpectrumActive)
             .onAppear {
@@ -144,7 +147,10 @@ struct DSPToneSetupView: View {
             help: DSPABCopy.peqToggleHelp,
             title: "PEQ"
         )
-        .disabled(!session.dsp.isUpsamplingEnabled)
+        .disabled(!BitExactChrome.dspControlsLive(
+            dspOn: session.dsp.isUpsamplingEnabled,
+            diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+        ))
     }
 
     var headerToolbar: some View {
@@ -154,13 +160,19 @@ struct DSPToneSetupView: View {
                 opraStore = OPRACatalogStore()
             }
             .buttonStyle(.bordered)
-            .disabled(!session.dsp.isUpsamplingEnabled)
+            .disabled(!BitExactChrome.dspControlsLive(
+                dspOn: session.dsp.isUpsamplingEnabled,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ))
             .infoHover("Search the OPRA headphone EQ catalog and apply a profile into Source-rate PEQ (before ×L).", title: "Browse headphones")
             Button("Flatten") {
                 session.flattenTone()
             }
             .buttonStyle(.bordered)
-            .disabled(!session.dsp.isUpsamplingEnabled)
+            .disabled(!BitExactChrome.dspControlsLive(
+                dspOn: session.dsp.isUpsamplingEnabled,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ))
             .infoHover(flattenHelp, title: "Flatten")
             let activeSolo = session.dsp.toneSoloBandIndex
             let soloLabel = if let activeSolo {
@@ -177,7 +189,10 @@ struct DSPToneSetupView: View {
             }
             .buttonStyle(.bordered)
             .tint(activeSolo != nil ? .orange : nil)
-            .disabled(!session.dsp.isUpsamplingEnabled || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
+            .disabled(!BitExactChrome.dspControlsLive(
+                dspOn: session.dsp.isUpsamplingEnabled,
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+            ) || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
                 || (activeSolo == nil && !session.dsp.dspTone.bands.indices.contains(selectedBand)))
             .infoHover("Hear only the selected band (linked stereo, Source-rate). Other bands mute.", title: "Solo")
         }
@@ -360,7 +375,8 @@ struct DSPToneSetupView: View {
         }
         .toggleStyle(.checkbox)
         .controlSize(.small)
-        .infoHover(UnitVolumeDACBump.help, title: UnitVolumeDACBump.title)
+        .disabled(!DACBumpChrome.toggleEnabled(showsDAC: session.showsDAC))
+        .infoHover(DACBumpChrome.help(showsDAC: session.showsDAC), title: UnitVolumeDACBump.title)
         .accessibilityLabel(UnitVolumeDACBump.title)
     }
 

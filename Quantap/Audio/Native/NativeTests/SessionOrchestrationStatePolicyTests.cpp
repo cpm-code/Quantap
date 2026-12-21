@@ -206,16 +206,13 @@ void testHardLeaveStateCommitsToOrch() {
 void testKeepNotifySessionStampsCommitToOrch() {
     quantap_session_orch_reset();
     quantap_hunt_egress_set_pending_open(1);
-    quantap_hunt_egress_set_preserve_lock_pending(1);
     QuantapSessionExecutionKeepNotifyState state{};
     quantap_session_keep_notify_state_init(&state);
     state.clearMixHuntWaitHold = 1;
     state.clearKeepEgressPending = 1;
-    state.clearPreserveLockPending = 1;
     quantap_session_execution_commit_keep_notify_session_stamps(&state);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_session_orch_hold_cause(), quantapMusicPostLockHoldNone);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hunt_egress_pending_open(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hunt_egress_preserve_lock_pending(), 0);
     quantap_session_orch_reset();
 }
 

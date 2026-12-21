@@ -80,6 +80,7 @@ constexpr WireRow kSOAPWires[] = {
     {quantapSOAPActionGetVolume, "GetVolume"},
     {quantapSOAPActionSetMute, "SetMute"},
     {quantapSOAPActionGetMute, "GetMute"},
+    {quantapSOAPActionGetCurrentTransportActions, "GetCurrentTransportActions"},
 };
 
 constexpr int kSOAPWireCount = static_cast<int>(sizeof(kSOAPWires) / sizeof(kSOAPWires[0]));
@@ -97,6 +98,7 @@ constexpr ErrorRow kUPnPErrors[] = {
     {quantapUPnPErrorTransitionNotAvailable, 701, "Transition not available"},
     {quantapUPnPErrorResourceNotFound, 716, "Resource not found"},
     {quantapUPnPErrorInvalidInstanceID, 718, "Invalid InstanceID"},
+    {quantapUPnPErrorNoSuchObject, 701, "No such object"},
 };
 
 const ErrorRow* findError(int errorKind) {
@@ -112,20 +114,13 @@ const ErrorRow* findError(int errorKind) {
 
 extern "C" {
 
-int quantap_ssdp_max_datagram_bytes(void) { return kMaxDatagram; }
 int quantap_ssdp_max_description_bytes(void) { return kMaxDescription; }
-int quantap_ssdp_max_description_fetches(void) { return kMaxFetches; }
 double quantap_ssdp_description_resource_seconds(void) {
     return kDescriptionResourceSeconds;
 }
 
 int quantap_ssdp_datagram_text_ok(int byteCount) {
     return ((byteCount > 0 && byteCount < kMaxDatagram) ? 1 : 0);
-}
-
-int quantap_ssdp_description_fits(int64_t declared, int received) {
-    if (declared > static_cast<int64_t>(kMaxDescription)) return 0;
-    return ((received <= kMaxDescription) ? 1 : 0);
 }
 
 int quantap_ssdp_should_fetch_description(int alreadyStarted, int startedCount) {
@@ -144,10 +139,6 @@ int quantap_ssdp_description_keeps_slot(int rendererAccepted) {
     return rendererAccepted != 0 ? 1 : 0;
 }
 
-int quantap_dmr_play_state(int pullArmed) {
-    return pullArmed != 0 ? quantapDMRStatePlaying : quantapDMRStateStopped;
-}
-
 int quantap_ssdp_hosts_match(const char* urlHost, const char* sourceHost) {
     char a[256];
     char b[256];
@@ -156,9 +147,6 @@ int quantap_ssdp_hosts_match(const char* urlHost, const char* sourceHost) {
     if (a[0] == '\0') return 0;
     return ((std::strcmp(a, b) == 0) ? 1 : 0);
 }
-
-int quantap_ssdp_mx_min(void) { return kMxMin; }
-int quantap_ssdp_mx_max(void) { return kMxMax; }
 
 int quantap_ssdp_clamp_mx(int rawValid, int rawValue) {
     if (rawValid == 0) return kMxMin;
@@ -177,9 +165,6 @@ double quantap_ssdp_reply_delay(int mx, double unit) {
 
 int quantap_ssdp_max_age_seconds(void) { return kMaxAge; }
 int quantap_ssdp_alive_interval_seconds(void) { return kMaxAge / 2; }
-
-double quantap_ssdp_reply_window_seconds(void) { return kReplyWindow; }
-int quantap_ssdp_reply_per_source(void) { return kReplyPerSource; }
 
 int quantap_ssdp_is_lan_source(uint32_t addr) {
     const uint32_t host = ntohl(addr);

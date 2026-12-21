@@ -1,10 +1,15 @@
 #include "MixHALDoor.h"
 #include "AudioDeadlinePolicy.h"
+#include "AudioDeadlineShared.h"
 #include "AudioHALNominal.hpp"
 #include "NativeTestAssert.hpp"
 #include <CoreAudio/AudioHardware.h>
 #include <cmath>
+#include "Control.h"
+#include "MixHALFlow.h"
+#include "MixHALInternal.hpp"
 #include "MixPlaybackDoor.h"
+#include "PolicyTables.h"
 
 namespace sub_0 {
 namespace {
@@ -47,27 +52,67 @@ void testSystemDefaultRejectsNullOut() {
 }
 
 void testScriptedNominalHook() {
-    quantap_mix_hal_test_enable(1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(41, kPCMRate44100), noErr);
-    double hz = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(41, &hz), noErr);
-    QUANTAP_NATIVE_EXPECT_NEAR(hz, kPCMRate44100);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap::hal::setNominalSampleRate(41, kPCMRate48000), noErr);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(41, &hz), noErr);
-    QUANTAP_NATIVE_EXPECT_NEAR(hz, kPCMRate48000);
-    uint32_t devs[8] = {};
-    double rates[8] = {};
-    const int n = quantap_mix_hal_test_copy_sets(devs, rates, 8);
-    QUANTAP_NATIVE_EXPECT_EQ(n, 2);
-    if (n >= 2) {
-        QUANTAP_NATIVE_EXPECT_EQ(devs[0], 41u);
-        QUANTAP_NATIVE_EXPECT_NEAR(rates[0], kPCMRate44100);
-        QUANTAP_NATIVE_EXPECT_EQ(devs[1], 41u);
-        QUANTAP_NATIVE_EXPECT_NEAR(rates[1], kPCMRate48000);
+    for (double from : kPCMRates) {
+        for (double to : kPCMRates) {
+            quantap_mix_hal_test_enable(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(41, from), noErr);
+            double hz = 0;
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(41, &hz), noErr);
+            QUANTAP_NATIVE_EXPECT_NEAR(hz, from);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap::hal::setNominalSampleRate(41, to), noErr);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(41, &hz), noErr);
+            QUANTAP_NATIVE_EXPECT_NEAR(hz, to);
+            uint32_t devs[8] = {};
+            double rates[8] = {};
+            const int n = quantap_mix_hal_test_copy_sets(devs, rates, 8);
+            QUANTAP_NATIVE_EXPECT_EQ(n, 2);
+            if (n >= 2) {
+                QUANTAP_NATIVE_EXPECT_EQ(devs[0], 41u);
+                QUANTAP_NATIVE_EXPECT_NEAR(rates[0], from);
+                QUANTAP_NATIVE_EXPECT_EQ(devs[1], 41u);
+                QUANTAP_NATIVE_EXPECT_NEAR(rates[1], to);
+            }
+            double unknown = 0;
+            QUANTAP_NATIVE_EXPECT(quantap_mix_hal_get_nominal_sample_rate(99, &unknown) != static_cast<int32_t>(noErr));
+            QUANTAP_NATIVE_EXPECT(quantap_mix_hal_get_nominal_sample_rate(41, nullptr) != static_cast<int32_t>(noErr));
+            quantap_mix_hal_test_enable(0);
+        }
     }
-    double unknown = 0;
-    QUANTAP_NATIVE_EXPECT(quantap_mix_hal_get_nominal_sample_rate(99, &unknown) != static_cast<int32_t>(noErr));
-    quantap_mix_hal_test_enable(0);
+}
+
+void testScriptedDefaultHook() {
+    static constexpr uint32_t kIds[] = {7u, 11u, 41u, 73u};
+    for (uint32_t device : kIds) {
+        quantap_mix_hal_test_enable(1);
+        quantap_mix_hal_test_set_default(device);
+        uint32_t current = 0;
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+            noErr);
+        QUANTAP_NATIVE_EXPECT_EQ(current, device);
+        quantap_mix_hal_test_set_default_fails(1);
+        QUANTAP_NATIVE_EXPECT(
+            quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, 99) !=
+            static_cast<int32_t>(noErr));
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+            noErr);
+        QUANTAP_NATIVE_EXPECT_EQ(current, device);
+        quantap_mix_hal_test_set_default_fails(0);
+        quantap_mix_hal_test_set_default_get_fails(1);
+        QUANTAP_NATIVE_EXPECT(
+            quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current) !=
+            static_cast<int32_t>(noErr));
+        QUANTAP_NATIVE_EXPECT_EQ(current, device);
+        quantap_mix_hal_test_set_default_get_fails(0);
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_mix_hal_set_default_device(kAudioHardwarePropertyDefaultOutputDevice, 41), noErr);
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &current),
+            noErr);
+        QUANTAP_NATIVE_EXPECT_EQ(current, 41u);
+        quantap_mix_hal_test_enable(0);
+    }
 }
 
 } // namespace
@@ -108,12 +153,185 @@ void testHALPropertyGetsRejectNull() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_copy_device_ids(nullptr, 1, &count), illegal);
 }
 
+void testFillClockRouteKeepsCatalogRates() {
+    static constexpr uint32_t kIds[] = {41u, 42u, 73u};
+    for (uint32_t device : kIds) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+        QuantapMixClockRoute route{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&route), 1);
+        QUANTAP_NATIVE_EXPECT(route.deviceCount >= 1);
+        int found = 0;
+        for (int i = 0; i < route.deviceCount; ++i) {
+            if (route.devices[i].id != device) {
+                continue;
+            }
+            found = 1;
+            QUANTAP_NATIVE_EXPECT_EQ(route.devices[i].isWireless, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(route.devices[i].rateCount, kPCMRateCount);
+            for (int r = 0; r < kPCMRateCount; ++r) {
+                int matched = 0;
+                for (int j = 0; j < route.devices[i].rateCount; ++j) {
+                    if (quantap_hal_rate_matches(route.devices[i].rates[j], kPCMRates[r]) != 0) {
+                        matched = 1;
+                    }
+                }
+                QUANTAP_NATIVE_EXPECT_EQ(matched, 1);
+            }
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(found, 1);
+        quantap_mix_hal_test_set_copy_device_ids_fails(1);
+        QuantapMixClockRoute failed{};
+        failed.deviceCount = 3;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&failed), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(failed.deviceCount, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(nullptr), 0);
+        quantap_mix_hal_test_set_copy_device_ids_fails(0);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
+void testFillClockRouteMarksUnknownTransportWireless() {
+    static constexpr uint32_t kIds[] = {9001u, 9002u, 9003u};
+    for (uint32_t device : kIds) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+        quantap_mix_hal_test_set_transport_get_fails(1);
+        QuantapMixClockRoute unknown{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&unknown), 1);
+        int saw = 0;
+        for (int i = 0; i < unknown.deviceCount; ++i) {
+            if (unknown.devices[i].id != device) {
+                continue;
+            }
+            saw = 1;
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].isLoopback, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].isWireless, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].looksLikeExternalDAC, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].isBuiltin, 0);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(saw, 1);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
+void testFillClockRouteMarksUnknownNameWireless() {
+    static constexpr uint32_t kIds[] = {9001u, 9002u, 9003u};
+    for (uint32_t device : kIds) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+        quantap_mix_hal_test_set_name_copy_fails(1);
+        QuantapMixClockRoute unknown{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&unknown), 1);
+        int saw = 0;
+        for (int i = 0; i < unknown.deviceCount; ++i) {
+            if (unknown.devices[i].id != device) {
+                continue;
+            }
+            saw = 1;
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].isLoopback, 0);
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].isWireless, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(unknown.devices[i].looksLikeExternalDAC, 0);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(saw, 1);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
+void testFillClockRouteSkipsUnknownChannelCounts() {
+    static constexpr uint32_t kIds[] = {9001u, 9002u, 9003u};
+    for (uint32_t device : kIds) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+        quantap_mix_hal_test_set_channel_get_fails(1);
+        QuantapMixClockRoute unknown{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&unknown), 1);
+        int saw = 0;
+        for (int i = 0; i < unknown.deviceCount; ++i) {
+            if (unknown.devices[i].id == device) {
+                saw = 1;
+            }
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(saw, 0);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
+void testFillClockRouteExpandsContinuousRange() {
+    static constexpr uint32_t kIds[] = {41u, 42u, 73u};
+    for (uint32_t device : kIds) {
+        for (int hi = 0; hi < kPCMHuntRateCount; ++hi) {
+            quantap_mix_hal_test_enable(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(device, kPCMRate48000), noErr);
+            quantap_mix_hal_test_set_rate_range(kPCMRate44100, kPCMRates[hi]);
+            QuantapMixClockRoute route{};
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_fill_clock_route_devices(&route), 1);
+            int found = 0;
+            for (int i = 0; i < route.deviceCount; ++i) {
+                if (route.devices[i].id != device) {
+                    continue;
+                }
+                found = 1;
+                QUANTAP_NATIVE_EXPECT_EQ(route.devices[i].rateCount, hi + 1);
+                for (int r = 0; r <= hi; ++r) {
+                    int matched = 0;
+                    for (int j = 0; j < route.devices[i].rateCount; ++j) {
+                        if (quantap_hal_rate_matches(route.devices[i].rates[j], kPCMRates[r]) != 0) {
+                            matched = 1;
+                        }
+                    }
+                    QUANTAP_NATIVE_EXPECT_EQ(matched, 1);
+                }
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(found, 1);
+            quantap_mix_hal_test_enable(0);
+        }
+    }
+}
+
+void testHijackAndKeepLayoutFailClosed() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_hijack_loopback(nullptr, 0, nullptr, nullptr), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_select_loopback(nullptr, 0, nullptr, nullptr), 1);
+    QuantapMixHALHijackResult missing{};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_select_loopback(nullptr, 0, nullptr, &missing), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(missing.kind, quantapMixHALHijackMissing);
+
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+    QuantapMixHALEngineIds minted{};
+    minted.tapBoundOrMinted = 1;
+    minted.tapIOStartArmed = 1;
+    minted.loopback = 41;
+    minted.processTapCapture = 1;
+    QuantapMixHALHijackResult skipped{};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_select_loopback(control, 41, &minted, &skipped), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(skipped.skippedAfterAllow, 1);
+
+    QuantapMixHALEngineIds live{};
+    live.loopback = 0xFFFFFFFEu;
+    live.outputDevice = 0xFFFFFFFEu;
+    live.processTapCapture = 1;
+    QUANTAP_NATIVE_EXPECT(mixhal::applyPhysical(0xFFFFFFFEu, kPCMRate48000, &live) != 0);
+    for (double rate : kPCMRates) {
+        QUANTAP_NATIVE_EXPECT(mixhal::applyPhysical(0xFFFFFFFEu, rate, &live) != 0);
+        QUANTAP_NATIVE_EXPECT_EQ(mixhal::applyPhysical(0, rate, &live), 0);
+    }
+    quantap_control_destroy(control);
+}
+
 QUANTAP_NATIVE_BELT_VOID(MixHALDoorPolicyTests) {
     testHopBufferRateMatchesSwiftTable();
     testGetNominalRejectsBadDevice();
     testSystemDefaultRejectsNullOut();
     testScriptedNominalHook();
+    testScriptedDefaultHook();
     testHALPropertyGetsRejectNull();
+    testFillClockRouteKeepsCatalogRates();
+    testFillClockRouteMarksUnknownTransportWireless();
+    testFillClockRouteMarksUnknownNameWireless();
+    testFillClockRouteSkipsUnknownChannelCounts();
+    testFillClockRouteExpandsContinuousRange();
+    testHijackAndKeepLayoutFailClosed();
 }
 
 } // namespace sub_0

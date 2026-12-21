@@ -6,7 +6,6 @@
 #include "HTTPStreamPaintDoor.h"
 #include "QuantapPCMWord.hpp"
 #include "UniqueHostTableDoor.h"
-#include "TrackNoteDoor.h"
 #include "FormatCoordinatorDoor.h"
 
 #include <cfloat>
@@ -48,6 +47,36 @@ void testWAVHeaderWriteFiniteAndUnknown() {
     QUANTAP_NATIVE_EXPECT(loadU32(buf + 4) != 36u + 0xFFFF'FFFFu);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_wav_header_write(nullptr, 64, 2, kPCMIntRate44100, 4, 16, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_wav_header_write(buf, 8, 2, kPCMIntRate44100, 4, 16, 0), 0);
+
+    std::memset(buf, 0, sizeof(buf));
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_wav_header_write_ieee_float(buf, 64, 2, kPCMIntRate48000, 8, 32, 0), quantapWAVHeaderBytes);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadU16(buf + 20), 3u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadU16(buf + 34), 32u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_wav_header_write(buf, 64, 2, kPCMIntRate48000, 8, 32, 0), quantapWAVHeaderBytes);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadU16(buf + 20), 1u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_wav_header_write_ieee_float(nullptr, 64, 2, kPCMIntRate44100, 8, 32, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_wav_header_write_ieee_float(buf, 8, 2, kPCMIntRate44100, 8, 32, 0), 0);
+}
+
+void testPullContentTypeAllowsAudio() {
+    struct Case {
+        const char* head;
+        int want;
+    };
+    const Case cases[] = {
+        {nullptr, 1},
+        {"HTTP/1.1 200 OK\r\n\r\n", 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n\r\n", 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: AUDIO/L16;rate=48000;channels=2\r\n\r\n", 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n", 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n", 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\n\r\n", 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n", 0},
+    };
+    for (const Case& c : cases) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_http_pull_content_type_allows_audio(c.head), c.want);
+    }
 }
 
 void testHTTPStreamPaceGuards() {
@@ -87,6 +116,30 @@ void testHTTPStreamBodyTables() {
     QUANTAP_NATIVE_EXPECT(std::strcmp(type, "audio/wav") == 0);
     quantap_http_stream_body_content_type(quantapHTTPStreamBodyLPCM, "audio/L24;rate=88200;channels=2", type, 64);
     QUANTAP_NATIVE_EXPECT(std::strcmp(type, "audio/L24;rate=88200;channels=2") == 0);
+    int lpcmBps = 0;
+    double lpcmRate = 0;
+    int lpcmChannels = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_http_lpcm_content_type_parse(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/L16;rate=48000;channels=2\r\n\r\n",
+            &lpcmBps,
+            &lpcmRate,
+            &lpcmChannels),
+        2);
+    QUANTAP_NATIVE_EXPECT_EQ(lpcmBps, 2);
+    QUANTAP_NATIVE_EXPECT(lpcmRate == 48000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(lpcmChannels, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_http_lpcm_content_type_parse("Content-Type: audio/wav\r\n", &lpcmBps, &lpcmRate, &lpcmChannels), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_http_lpcm_content_type_parse(
+            "Content-Type: audio/L16;bitrate=128000;rate=44100;channels=2\r\n",
+            &lpcmBps,
+            &lpcmRate,
+            &lpcmChannels),
+        2);
+    QUANTAP_NATIVE_EXPECT(lpcmRate == 44100.0);
+    QUANTAP_NATIVE_EXPECT_EQ(lpcmChannels, 2);
     char proto[128];
     quantap_http_stream_body_protocol_info(quantapHTTPStreamBodyWAV, "", proto, 128);
     QUANTAP_NATIVE_EXPECT(std::strstr(proto, "DLNA.ORG_PN=WAV") != nullptr);
@@ -106,6 +159,8 @@ void testHTTPStreamBodyTables() {
     QUANTAP_NATIVE_EXPECT(std::strstr(didl, "<dc:title>A &amp; B &lt;live&gt;</dc:title>") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(didl, "<upnp:artist>Someone</upnp:artist>") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(didl, "stream.wav?x=1&amp;y=2") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(didl, "id=\"1\"") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(didl, "parentID=\"0\"") != nullptr);
     char tiny[32];
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_http_stream_body_didl_lite(
@@ -136,78 +191,15 @@ void testHTTPStreamBodyTables() {
         quantapUPnPHTTPRouteConnectionManagerControl);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_upnp_http_post_service(quantapUPnPHTTPRouteConnectionManagerSCPD),
-        quantapUPnPHTTPRouteConnectionManagerControl);
+        quantapUPnPHTTPRouteOther);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_upnp_http_post_service(quantapUPnPHTTPRouteContentDirectorySCPD),
+        quantapUPnPHTTPRouteOther);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_upnp_http_post_service(quantapUPnPHTTPRouteContentDirectoryControl),
         quantapUPnPHTTPRouteContentDirectoryControl);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_http_post_service(quantapUPnPHTTPRouteStream), quantapUPnPHTTPRouteOther);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_http_post_service(quantapUPnPHTTPRouteDescription), quantapUPnPHTTPRouteOther);
-}
-
-void testTrackNoteDoor() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_timeout_interval(12), 12);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_timeout_interval(59), 59);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_timeout_interval(60), 12);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_timeout_interval(120), 12);
-
-    QuantapTrackNoteTable known{};
-    quantap_track_note_table_set(&known, "A ballad.", "", "", "", 1);
-    char text[256];
-    QUANTAP_NATIVE_EXPECT(quantap_track_note_copy_text(&known, "uncertain", text, 256) > 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(text, "A ballad.") == 0);
-    QuantapTrackNoteTable blank{};
-    quantap_track_note_table_set(&blank, "  ", "", "", "", 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_copy_text(&blank, "uncertain", text, 256), 0);
-    QUANTAP_NATIVE_EXPECT(text[0] == 0);
-    QuantapTrackNoteTable unsure{};
-    quantap_track_note_table_set(&unsure, "Invented.", "", "", "Pop", 0);
-    quantap_track_note_copy_text(&unsure, "Could not create details for this track.", text, 256);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(text, "Could not create details for this track.\n\nPop") == 0);
-
-    QuantapTrackNoteFollowState state{};
-    QuantapTrackNoteFollowState next{};
-    int32_t fetch = 0;
-    quantap_track_note_follow_step(&state, 0, nullptr, nullptr, nullptr, 1, 0, nullptr, "uncertain", &next, &fetch);
-    QUANTAP_NATIVE_EXPECT_EQ(next.hasQuery, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(fetch, 0);
-    quantap_track_note_follow_step(&state, 1, "Adele", "Hello", "25", 1, 0, nullptr, "uncertain", &next, &fetch);
-    QUANTAP_NATIVE_EXPECT_EQ(next.phase, quantapTrackNotePhaseLoading);
-    QUANTAP_NATIVE_EXPECT_EQ(fetch, 1);
-    quantap_track_note_follow_step(&next, 1, "Adele", "Hello", "25", 1, 0, nullptr, "uncertain", &state, &fetch);
-    QUANTAP_NATIVE_EXPECT_EQ(state.phase, quantapTrackNotePhaseLoading);
-    QUANTAP_NATIVE_EXPECT_EQ(fetch, 0);
-    QuantapTrackNoteFollowState empty{};
-    quantap_track_note_follow_step(&empty, 1, "Adele", "Hello", "25", 0, 1, &known, "uncertain", &next, &fetch);
-    QUANTAP_NATIVE_EXPECT_EQ(next.phase, quantapTrackNotePhaseNote);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(next.noteText, "A ballad.") == 0);
-    QUANTAP_NATIVE_EXPECT_EQ(fetch, 0);
-
-    QuantapTrackNoteFollowState loading = next;
-    loading.phase = quantapTrackNotePhaseLoading;
-    loading.noteText[0] = 0;
-    QuantapTrackNoteFollowState applied{};
-    quantap_track_note_follow_apply(&loading, "Adele", "Hello", "25", 1, &unsure,
-                                    "Could not create details for this track.", &applied);
-    QUANTAP_NATIVE_EXPECT_EQ(applied.phase, quantapTrackNotePhaseNote);
-    applied.phase = quantapTrackNotePhaseSaveFailed;
-    quantap_track_note_follow_step(&applied, 1, "Adele", "Hello", "25", 1, 0, nullptr, "uncertain", &next, &fetch);
-    QUANTAP_NATIVE_EXPECT_EQ(next.phase, quantapTrackNotePhaseSaveFailed);
-    QUANTAP_NATIVE_EXPECT_EQ(fetch, 0);
-
-    QuantapTrackNoteCache cache{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_cache_get(&cache, "missing", &known), 0);
-    quantap_track_note_cache_insert(&cache, "a", &blank);
-    quantap_track_note_cache_insert(&cache, "b", &unsure);
-    quantap_track_note_cache_insert(&cache, "a", &known);
-    QUANTAP_NATIVE_EXPECT_EQ(cache.count, 2);
-    char key[256];
-    QUANTAP_NATIVE_EXPECT(quantap_track_note_cache_order_at(&cache, 0, key, 256) > 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(key, "b") == 0);
-    QUANTAP_NATIVE_EXPECT(quantap_track_note_cache_order_at(&cache, 1, key, 256) > 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(key, "a") == 0);
-    QuantapTrackNoteTable hit{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_track_note_cache_get(&cache, "a", &hit), 1);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(hit.trackStory, "A ballad.") == 0);
 }
 
 void testFormatCoordinatorDoor() {
@@ -270,9 +262,9 @@ void testHTTPIdleRearmUsesUptimeClockDomain() {
 QUANTAP_NATIVE_BELT_VOID(HTTPStreamMathPolicyTests) {
     testWAVSizeFields();
     testWAVHeaderWriteFiniteAndUnknown();
+    testPullContentTypeAllowsAudio();
     testHTTPStreamPaceGuards();
     testHTTPStreamBodyTables();
-    testTrackNoteDoor();
     testFormatCoordinatorDoor();
     testUPnPRouteReadsWholePath();
     testHTTPIdleRearmUsesUptimeClockDomain();

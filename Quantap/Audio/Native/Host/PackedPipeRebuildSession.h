@@ -100,7 +100,7 @@ void quantap_run_rebuild_downstream_with_facts(
     const QuantapDownstreamPipeFacts* _Nullable facts,
     int32_t skipHostChrome);
 
-void quantap_packed_pipe_apply(
+int quantap_packed_pipe_apply(
     double rate, int bits, int channels, int bytesPerFrame, int contentBits);
 
 /// Null `open` reads chrome/faded only; non-null `open` returns whether Ready output should run.

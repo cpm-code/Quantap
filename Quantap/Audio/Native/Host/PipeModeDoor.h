@@ -23,8 +23,6 @@ enum {
     quantapPipeProcessHopDSP = 2
 };
 
-int32_t quantap_pipe_process_hop_for_pipe(int dspOn, int hasIngressRing);
-
 /// PipeModeReadyHandoff.Step CaseIterable order.
 enum {
     quantapPipeModeStepWaitSourceRate = 0,
@@ -94,8 +92,6 @@ int quantap_dsp_off_restamp_rebuild_usb_sets(int mixLiveAtTarget, int afterOffPr
 int quantap_dsp_off_restamp_usb_sets_per_off_toggle(int mixLiveAfterPipeReadyOff);
 
 /// generations * usbSetsPerOffToggle (generations clamped >= 0).
-int quantap_dsp_off_restamp_usb_sets_across_generations(
-    int generations, int mixLiveAfterEachPipeReadyOff);
 
 enum {
     quantapRemoteProfileDSPIntentKeep = 0,
@@ -190,13 +186,6 @@ int32_t quantap_pipe_mode_exec_next(
     int32_t* outPoint);
 
 /// Decide action for `point` using Main-turn `currentGeneration` and `sessionDSPOn`.
-int32_t quantap_pipe_mode_exec_decide(
-    int32_t point,
-    int32_t wantsOn,
-    uint64_t jobGeneration,
-    uint64_t currentGeneration,
-    int32_t sourceConfirmed,
-    int32_t sessionDSPOn);
 
 /// Populate `out` for `point`; `deferShrink` drops `DutyApplyLiveBuffer` on ConfigureOn.
 int32_t quantap_pipe_mode_exec_decide_plan(

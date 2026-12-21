@@ -18,17 +18,14 @@ mkdir -p "$(dirname "$out")"
     derived="${DERIVED_DATA:-$PWD/build/DerivedData-ci}"
     set +e
     if [[ "${QUANTAP_PERIPHERY_SKIP_BUILD:-0}" == "1" ]]; then
-      echo "periphery: --skip-build derivedDataPath=${derived}"
+      index_store="${derived}/Index.noindex/DataStore"
+      echo "periphery: --index-store-path ${index_store}"
       periphery scan \
         --project Quantap.xcodeproj \
         --schemes Quantap \
         --format xcode \
         --skip-build \
-        -- \
-        -derivedDataPath "$derived" \
-        CODE_SIGNING_ALLOWED=NO \
-        CODE_SIGNING_REQUIRED=NO \
-        CODE_SIGN_IDENTITY=-
+        --index-store-path "$index_store"
     else
       periphery scan \
         --project Quantap.xcodeproj \

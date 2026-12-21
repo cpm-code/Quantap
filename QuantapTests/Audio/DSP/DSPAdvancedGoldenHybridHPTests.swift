@@ -114,10 +114,10 @@ extension DSPAdvancedGoldenTests {
             defer { quantap_interpolator_destroy(dual) }
             defer { quantap_interpolator_destroy(a) }
             defer { quantap_interpolator_destroy(b) }
-            quantap_interpolator_load_kernel(dual, kernel, spec.taps)
-            quantap_interpolator_load_second_kernel(dual, minK, spec.taps)
-            quantap_interpolator_load_kernel(a, kernel, spec.taps)
-            quantap_interpolator_load_kernel(b, minK, spec.taps)
+            #expect(quantap_interpolator_load_kernel(dual, kernel, spec.taps) != 0)
+            #expect(quantap_interpolator_load_second_kernel(dual, minK, spec.taps) != 0)
+            #expect(quantap_interpolator_load_kernel(a, kernel, spec.taps) != 0)
+            #expect(quantap_interpolator_load_kernel(b, minK, spec.taps) != 0)
             for blockIndex in 0..<3 {
                 var xin = [Double](repeating: 0, count: spec.block)
                 xin[blockIndex == 0 ? 0 : 7] = 0.8
@@ -248,8 +248,8 @@ extension DSPAdvancedGoldenTests {
         #expect(rt.alignmentDelay < n / 2)
         #expect(rt.mixDelayLength < n / 4)
         let pair = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m)
-        quantap_interpolator_load_kernel(brickUp, pair.brick, n)
-        quantap_interpolator_load_kernel(wideUp, pair.wide, n)
+        #expect(quantap_interpolator_load_kernel(brickUp, pair.brick, n) != 0)
+        #expect(quantap_interpolator_load_kernel(wideUp, pair.wide, n) != 0)
         let delay = DSPIntegerDelay(length: rt.alignmentDelay)
         var input = [Double](repeating: 0, count: block)
         input[0] = 1

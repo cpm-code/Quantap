@@ -44,7 +44,7 @@ inline World::~World() {
     quantap_sourcesink_test_set_interleave(nullptr, nullptr);
     if (mSlot.hal.hunt != nullptr) {
         quantap_tap_path_set_grid_hunt(mPath, nullptr, nullptr, nullptr, nullptr);
-        quantap_grid_hunt_destroy(static_cast<QuantapGridHunt*>(mSlot.hal.hunt));
+        quantap_grid_hunt_destroy(mSlot.hal.hunt);
         mSlot.hal.hunt = nullptr;
     }
     if (mControl != nullptr) {
@@ -188,7 +188,7 @@ inline void World::tapEvent() {
 }
 
 inline void World::dacEvent() {
-    auto* unit = static_cast<AudioUnit>(mSlot.hal.unit);
+    auto* unit = mSlot.hal.unit;
     AudioStreamBasicDescription f{};
     OSStatus status = noErr;
     double rate = mSlot.parkHz;
@@ -232,7 +232,7 @@ inline void World::dacEvent() {
     if (accepting == 1 && mSlot.liveRateHandoff == 0 && mSlot.playing != 0 && mSlot.settings.dspOn != 0 && !mInjectIngestOff &&
         mSlot.hal.dspRun != nullptr && quantap_audio_hunt_egress_gated() == 0) {
         QuantapDSPRunPipelineDiag d{};
-        quantap_dsp_run_pipeline_diag(static_cast<QuantapDSPRun*>(mSlot.hal.dspRun), &d);
+        quantap_dsp_run_pipeline_diag(mSlot.hal.dspRun, &d);
         mAcceptNoIngest += d.ingestOn == 0 ? 1 : 0;
     }
     char line[160];
@@ -246,7 +246,7 @@ inline void World::dacEvent() {
 inline void World::checkOneRate(double client) {
     if (mRateSplit.hit) return;
     const double egress = quantap::sourcesink::halEgressRate(&mSlot);
-    const double deadline = static_cast<QuantapDACDeadline*>(mSlot.hal.deadline)->loadTransport().sampleRate;
+    const double deadline = mSlot.hal.deadline->loadTransport().sampleRate;
     const QuantapTapPathPlan plan = loadPlan(mPath);
     const double rates[] = {client, deadline, lastClock(), plan.outRate};
     for (double r : rates) {
@@ -264,7 +264,7 @@ inline void World::checkOneRate(double client) {
 inline void World::barrier() {
     quantap_tap_path_wait_side(mPath);
     runHeldHuntWakes();
-    auto* run = static_cast<QuantapDSPRun*>(mSlot.hal.dspRun);
+    auto* run = mSlot.hal.dspRun;
     if (run == nullptr) return;
     // Healthy ingress wait doesn't tick ingressStarve, so quiesce is asleep or 1 ingest-off lap.
     const auto t0 = std::chrono::steady_clock::now();

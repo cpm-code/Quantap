@@ -466,6 +466,14 @@ void dspRunApplyHandoffsRT(QuantapDSPRun* run, QuantapDSPBlock* b, bool didReset
         ToneStage* moved = rb->tone.release();
         (void)moved;
     }
+    if (run->compare.load(std::memory_order_acquire) != nullptr) {
+        run->compareBusy.store(1, std::memory_order_seq_cst);
+        QuantapDSPBlock* cmp = run->compare.load(std::memory_order_seq_cst);
+        if (cmp != nullptr && cmp != b) {
+            dspBlockApplyRateRT(cmp, rb->rate, rb->xo, RateBundle::kCrossoverTaps, rb->explicitCrossover);
+        }
+        dspRunCompareDone(run);
+    }
     run->heldRate = nullptr;
     run->rateBox.retire(rb);
 }
@@ -644,12 +652,12 @@ void quantap_dsp_run_pop_compare_chrome(QuantapDSPRun* run) {
 
 void quantap_dsp_run_set_compare_chrome(QuantapDSPRun* run, int on) {
     if (run == nullptr) return;
-    const bool off = run->compareChromeOn.load(std::memory_order_acquire) == 0;
-    if (on && off && run->block != nullptr && run->block->outFrames > 0) {
+    if (on && run->block != nullptr && run->block->outFrames > 0) {
+        const size_t frames = (size_t)run->block->outFrames;
         for (ChromeSlot& s : run->compareSlots) {
-            if (s.outL.empty()) {
-                s.outL.assign((size_t)run->block->outFrames, 0.0);
-                s.outR.assign((size_t)run->block->outFrames, 0.0);
+            if (s.outL.size() != frames) {
+                s.outL.assign(frames, 0.0);
+                s.outR.assign(frames, 0.0);
             }
         }
     }
@@ -664,14 +672,16 @@ int quantap_dsp_run_take_compare_chrome(
     if (r == w) return 0;
     ChromeSlot& s = run->compareSlots[r % (uint32_t)QuantapDSPRun::kChromeSlots];
     const int n = s.view.outFrames;
-    const int ok = n <= outCap ? 1 : 0;
-    if (ok != 0 && n > 0) {
+    if (n > outCap) {
+        return 0;
+    }
+    if (n > 0) {
         std::memcpy(outL, s.outL.data(), (size_t)n * sizeof(double));
         std::memcpy(outR, s.outR.data(), (size_t)n * sizeof(double));
-        *chrome = s.view;
-        chrome->outL = outL;
-        chrome->outR = outR;
     }
+    *chrome = s.view;
+    chrome->outL = outL;
+    chrome->outR = outR;
     run->compareRead.store(r + 1, std::memory_order_release);
-    return ok;
+    return 1;
 }

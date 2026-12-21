@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "MixPlaybackDoorDACState.h"
 #include "QuantapCBridge.h"
 
 QUANTAP_C_BRIDGE_BEGIN

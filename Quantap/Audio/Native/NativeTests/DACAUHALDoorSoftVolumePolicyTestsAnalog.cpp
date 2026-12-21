@@ -169,21 +169,6 @@ void testPEQBumpTaperAtFloorIsMonotonic() {
     QUANTAP_NATIVE_EXPECT(outMid < outFull);
 }
 
-void testClientRestartPlan() {
-    // No width → no restamp; same integer+live → none.
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_client_restart_plan(0, 0, 24, 1, 0, 0, 1, 0, kPCMRate44100, 1, 1),
-        quantapDACAUHALClientRestartNone);
-    // Want integer, have float, live → adopt.
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_client_restart_plan(0, 0, 24, 1, 0, 0, 0, 0, kPCMRate44100, 1, 1),
-        quantapDACAUHALClientRestartAdoptInPlace);
-    // Sticky decline, no restamp → skip.
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dac_auhal_client_restart_plan(0, 0, 24, 1, 1, 1, 0, kPCMRate44100, kPCMRate44100, 1, 1),
-        quantapDACAUHALClientRestartSkipDeclined);
-}
-
 } // namespace
 
 int runDACAUHALDoorSoftVolumePolicyTestsAnalog() {
@@ -195,7 +180,6 @@ int runDACAUHALDoorSoftVolumePolicyTestsAnalog() {
     testSliderZeroIsSilence();
     testKA3FloorAndOneStepBelowMute();
     testPEQBumpTaperAtFloorIsMonotonic();
-    testClientRestartPlan();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_DACAUHALDoorSoftVolumePolicyTestsAnalog

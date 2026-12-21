@@ -55,7 +55,11 @@ void testPlayPathPublishAndClear() {
 
 void testSessionExecutionRunHardLeaveCommitGateState() {
     QuantapHardLeaveCommitExecutionPlan plan{};
-    quantap_hard_leave_commit_execution_plan(1, 0, &plan);
+    plan.count = 4;
+    plan.ops[0] = quantapHardLeaveCommitMute;
+    plan.ops[1] = quantapHardLeaveCommitFanoutStop;
+    plan.ops[2] = quantapHardLeaveCommitWipe;
+    plan.ops[3] = quantapHardLeaveCommitGate;
     QuantapHardLeaveCommitBindings bindings{};
     bindings.sessionHuntPhase = quantapTrackRatePhasePlaying;
     bindings.isStreaming = 1;

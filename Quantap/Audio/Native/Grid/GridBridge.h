@@ -15,3 +15,4 @@
 #include "HuntPackEngineLive.h"
 #include "HuntPackHostControl.h"
 #include "GridHuntOrderPresetDoor.h"
+#include "AlbumBadgeHuntHintDoor.h"

@@ -18,9 +18,14 @@ enum MenuBarStatusImage {
         rate: MenuBarStatus.Rate,
         client: MenuBarStatus.Client,
         rateSymbol: String,
+        clientSymbol: String = DashboardSymbol.dac,
+        clientTone: CaptureChrome.Tone? = nil,
+        allGreen: Bool? = nil,
         darkMenu: Bool
     ) -> NSImage {
-        let border = MenuBarStatus.allGreen(grid: grid, rate: rate, client: client) ? NSColor.systemGreen : NSColor.labelColor
+        let green = allGreen ?? MenuBarStatus.allGreen(grid: grid, rate: rate, client: client)
+        let sinkTone = clientTone ?? client.tone
+        let border = green ? NSColor.systemGreen : NSColor.labelColor
         let scale: CGFloat = 2
         let pixelWidth = max(1, Int((pointSize.width * scale).rounded()))
         let pixelHeight = max(1, Int((pointSize.height * scale).rounded()))
@@ -44,7 +49,7 @@ enum MenuBarStatusImage {
                 let appearance = NSAppearance(named: darkMenu ? .darkAqua : .aqua)
                 let drawFrame = {
                     draw(
-                        symbols: [(DashboardSymbol.tap, grid.tone), (rateSymbol, rate.tone), (DashboardSymbol.dac, client.tone)],
+                        symbols: [(DashboardSymbol.tap, grid.tone), (rateSymbol, rate.tone), (clientSymbol, sinkTone)],
                         border: border,
                         in: NSRect(origin: .zero, size: pointSize)
                     )
@@ -117,10 +122,15 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
         var rate: MenuBarStatus.Rate
         var client: MenuBarStatus.Client
         var rateSymbol: String
+        var clientSymbol: String
+        var clientTone: CaptureChrome.Tone
         var sampleRate: Double
         var holdCause: LocalDACHoldCause
         var darkMenu: Bool
         var prefersGlass: Bool
+        var showsDAC: Bool
+        var rendererName: String
+        var allGreen: Bool
     }
 
     private var statusItem: NSStatusItem?
@@ -215,19 +225,39 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
         let grid = session.menuBarGrid(chrome: chrome)
         let sampleRate = session.menuBarSampleRate(chrome: chrome)
         let rate = session.menuBarRate(sampleRate: sampleRate)
+        let showsDAC = session.showsDAC
         let client = session.menuBarClient
         let rateSymbol = session.lan.outputMode.systemImage
+        let clientSymbol = OutputSinkChrome.menuBarClientSymbol(showsDAC: showsDAC)
+        let clientTone = OutputSinkChrome.menuBarClientTone(
+            showsDAC: showsDAC,
+            remoteSelected: session.outputSinkFacts.remoteSelected,
+            client: client
+        )
         let holdCause = chrome.holdCause
         let darkMenu = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let rendererName = session.lan.selectedRenderer?.name ?? ""
+        let allGreen = OutputSinkChrome.menuBarAllGreen(
+            showsDAC: showsDAC,
+            remoteSelected: session.outputSinkFacts.remoteSelected,
+            grid: grid,
+            rate: rate,
+            client: client
+        )
         let key = StatusKey(
             grid: grid,
             rate: rate,
             client: client,
             rateSymbol: rateSymbol,
+            clientSymbol: clientSymbol,
+            clientTone: clientTone,
             sampleRate: sampleRate,
             holdCause: holdCause,
             darkMenu: darkMenu,
-            prefersGlass: QuantapChrome.prefersGlass
+            prefersGlass: QuantapChrome.prefersGlass,
+            showsDAC: showsDAC,
+            rendererName: rendererName,
+            allGreen: allGreen
         )
         guard key != lastKey else { return }
         lastKey = key
@@ -236,15 +266,21 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
             rate: rate,
             client: client,
             rateSymbol: rateSymbol,
+            clientSymbol: clientSymbol,
+            clientTone: clientTone,
+            allGreen: allGreen,
             darkMenu: darkMenu
         )
         button.setAccessibilityLabel(
-            MenuBarStatus.accessibilityLabel(
+            OutputSinkChrome.menuBarAccessibility(
                 grid: grid,
                 rate: rate,
                 sampleRate: sampleRate,
-                client: client,
-                holdCause: holdCause
+                client: session.menuBarClient,
+                holdCause: holdCause,
+                showsDAC: showsDAC,
+                remoteSelected: session.outputSinkFacts.remoteSelected,
+                rendererName: rendererName
             )
         )
     }

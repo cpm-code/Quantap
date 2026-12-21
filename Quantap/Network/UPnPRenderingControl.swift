@@ -83,19 +83,27 @@ enum RemoteRendererVolumeChrome {
         false
     }
 
-    static func rowCaption(percent: Int, muted: Bool) -> String {
-        muted ? "Mute" : "\(clampCaptionPercent(percent))%"
+    static func rowCaption(percent: Int, muted: Bool, loaded: Bool = true) -> String {
+        guard loaded else { return "—" }
+        return muted ? "Mute" : "\(clampCaptionPercent(percent))%"
+    }
+
+    static func controlsEnabled(loaded: Bool) -> Bool {
+        loaded
+    }
+
+    static func commandNudgeEnabled(showsDAC: Bool, showsRemote: Bool, loaded: Bool) -> Bool {
+        if showsDAC { return true }
+        return showsRemote && loaded
     }
 
     static func help(rendererName: String) -> String {
-        let name = rendererName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = name.isEmpty ? "the selected remote renderer" : name
+        let label = OutputSinkChrome.named(rendererName) ?? "the selected remote renderer"
         return "Sets volume on \(label). HTTP PCM stays full-scale."
     }
 
     static func muteHelp(muted: Bool, rendererName: String) -> String {
-        let name = rendererName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = name.isEmpty ? "remote renderer" : name
+        let label = OutputSinkChrome.named(rendererName) ?? "remote renderer"
         return muted ? "Unmute \(label)" : "Mute \(label)"
     }
 

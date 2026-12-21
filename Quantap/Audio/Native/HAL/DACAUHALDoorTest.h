@@ -13,6 +13,10 @@
 QUANTAP_EXTERN_C_BEGIN
 
 void quantap_dac_auhal_test_enable(int on);
+void quantap_dac_auhal_test_set_stop_fails(int on);
+void quantap_dac_auhal_test_set_uninitialize_fails(int on);
+void quantap_dac_auhal_test_set_dispose_fails(int on);
+void quantap_dac_auhal_test_set_start_fails(int on);
 
 int quantap_dac_auhal_test_stop(AudioUnit unit, OSStatus* status);
 int quantap_dac_auhal_test_uninitialize(AudioUnit unit, OSStatus* status);

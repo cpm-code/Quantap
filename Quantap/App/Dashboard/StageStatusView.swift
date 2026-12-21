@@ -282,7 +282,12 @@ extension StageStatusView {
             metersOn: hop.isOn ? hopCards.isStageMeterEnabled(.dsp) : nil,
             onToggleMeters: hop.isOn ? { hopCards.toggleStageMeter(.dsp) } : nil,
             meterDot: hop.isOn ? stageMeterDot(.dsp) : nil,
-            headerAccessory: DSPHearingCardBadge.crossfeedHeader(story.chips, active: hop.isOn),
+            headerAccessory: DSPHearingCardBadge.dspHeader(
+                story.chips,
+                loudnessActive: session.dsp.dspLoudnessEnabled && session.showsDAC,
+                loudnessHelp: { DSPSetupView.loudnessStatusLine(session: session) },
+                active: hop.isOn
+            ),
             collapsed: hopCards.isHopCardLayoutCollapsed(.dsp),
             onToggleCollapsed: { hopCards.toggleHopCardCollapsed(.dsp) }
         )

@@ -130,7 +130,7 @@ void testIngestOnAfterKeepWipeIsNotTheDoorThenKeepAURecovers() {
         s.job = quantap::sourcesink::Job::kStart;
         s.playing = 1;
         quantap::sourcesink::halCloseFeed(&s, "open", true);
-        if (auto* run = static_cast<QuantapDSPRun*>(s.hal.dspRun)) {
+        if (auto* run = s.hal.dspRun) {
             quantap_dsp_run_set_ingest(run, 1);
         }
         quantap::sourcesink::halListen(&s);

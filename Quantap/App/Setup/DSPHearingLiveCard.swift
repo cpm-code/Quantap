@@ -158,10 +158,21 @@ struct DSPHearingTrace: Sendable {
 @MainActor
 enum DSPHearingCardBadge {
     @ViewBuilder
-    static func crossfeedHeader(_ chips: [String], active: Bool = true) -> some View {
-        if active, chips.contains("Crossfeed") {
-            DashboardCapsuleBadge(text: "Crossfeed", color: .blue, weight: .bold)
-                .infoHover("Headphone Crossfeed is on.", title: "Crossfeed")
+    static func dspHeader(
+        _ chips: [String],
+        loudnessActive: Bool,
+        loudnessHelp: @escaping () -> String,
+        active: Bool = true
+    ) -> some View {
+        if active {
+            if loudnessActive {
+                DashboardCapsuleBadge(text: "Loudness", color: .blue, weight: .bold)
+                    .infoHover(title: "Loudness", accessibilityHint: "Loudness compensation is on.", loudnessHelp)
+            }
+            if chips.contains("Crossfeed") {
+                DashboardCapsuleBadge(text: "Crossfeed", color: .blue, weight: .bold)
+                    .infoHover("Headphone Crossfeed is on.", title: "Crossfeed")
+            }
         }
     }
 }

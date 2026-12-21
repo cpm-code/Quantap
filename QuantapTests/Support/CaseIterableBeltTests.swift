@@ -18,6 +18,8 @@ struct CaseIterableBeltTests {
         #expect(MusicAudioQuality.allCases == [.highQuality, .lossless, .hiResLossless])
         #expect(MusicAudioQuality.allCases.map(\.rawValue) == [10, 15, 20])
         #expect(MusicAudioQuality.allCases.map(\.label) == ["High Quality", "Lossless", "Hi-Res Lossless"])
+        #expect(AlbumBadgeHint.allCases == [.none, .lossless, .hiResLossless])
+        #expect(AlbumBadgeHint.allCases.map(\.rawValue) == [0, 1, 2])
 
         #expect(MusicAtmosMode.allCases == [.automatic, .alwaysOn, .off])
         #expect(MusicAtmosMode.allCases.map(\.rawValue) == [10, 20, 30])

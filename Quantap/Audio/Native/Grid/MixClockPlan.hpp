@@ -59,7 +59,7 @@ class MixClockPlan {
     uint32_t pickMixDeviceWhenNoLoopback(const QuantapMixClockRoute& route, double want) const;
     void clearHopStamps();
     void recordVisit(double targetHz);
-    void configureTapBufferForHop(double mix, double want);
+    int32_t configureTapBufferForHop(double mix, double want);
     bool collectAndApplyMixTargets(
         const QuantapControlMixClockRequestPayload& req,
         double want,

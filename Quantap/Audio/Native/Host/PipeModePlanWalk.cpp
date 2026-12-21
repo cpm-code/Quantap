@@ -87,46 +87,41 @@ int32_t runMultiplier(
     in.depthCount = work->depthCount;
     in.allowed = work->allowedCount > 0 ? work->allowed : nullptr;
     in.allowedCount = work->allowedCount;
-    for (;;) {
-        const int32_t op = quantap_dsp_multiplier_session_step(&session);
-        if (op == quantapDSPMultiplierHostDone) {
-            break;
+    QuantapDSPMultiplierSampleEnableIn enable{};
+    enable.sessionOn = state->enabled;
+    enable.blocked = work->blocked;
+    quantap_dsp_multiplier_sample_policy_fill(quantapDSPMultiplierHostSampleEnable, &enable, nullptr, &session);
+    if (session.sessionOn == 0) {
+        return state->mult;
+    }
+    if (session.didClamp != 0) {
+        takeClamp(work, state, result);
+        return state->mult;
+    }
+    in.currentMultiplier = state->mult;
+    quantap_dsp_multiplier_sample_policy_fill(quantapDSPMultiplierHostSampleApply, nullptr, &in, &session);
+    if (session.capsUnresolved != 0) {
+        return state->mult;
+    }
+    if (session.mayEnable == 0) {
+        if (session.didClamp != 0) {
+            takeClamp(work, state, result);
         }
-        switch (op) {
-        case quantapDSPMultiplierHostSampleEnable: {
-            QuantapDSPMultiplierSampleEnableIn enable{};
-            enable.sessionOn = state->enabled;
-            enable.blocked = work->blocked;
-            quantap_dsp_multiplier_sample_policy_fill(op, &enable, nullptr, &session);
-            break;
-        }
-        case quantapDSPMultiplierHostSampleApply:
-            in.currentMultiplier = state->mult;
-            quantap_dsp_multiplier_sample_policy_fill(op, nullptr, &in, &session);
-            break;
-        case quantapDSPMultiplierHostClamp:
-            if (session.didClamp != 0) {
-                takeClamp(work, state, result);
-            }
-            break;
-        case quantapDSPMultiplierHostApply:
-            state->mult = session.liveMultiplier;
-            result->multiplierValid = 1;
-            result->upsampleMultiplier = state->mult;
-            result->ditherValid = 1;
-            result->ditherCode = quantap_dsp_last_stage_dither(state->mult);
-            pushSettings(work, result, state->enabled);
-            result->publishDelay = 1;
-            if (session.changed != 0) {
-                result->syncAB = 1;
-            }
-            break;
-        case quantapDSPMultiplierHostReconfigure:
-            quantap_host_reconfigure_capture(work->clockIntent);
-            break;
-        default:
-            break;
-        }
+        return state->mult;
+    }
+    state->mult = session.liveMultiplier;
+    result->multiplierValid = 1;
+    result->upsampleMultiplier = state->mult;
+    result->ditherValid = 1;
+    result->ditherCode = quantap_dsp_last_stage_dither(state->mult);
+    pushSettings(work, result, state->enabled);
+    result->publishDelay = 1;
+    if (session.changed != 0) {
+        result->syncAB = 1;
+    }
+    if (session.reconfigure != 0 && session.isPreview == 0 &&
+        (session.changed != 0 || session.dspLoopIsLive == 0)) {
+        quantap_host_reconfigure_capture(work->clockIntent);
     }
     return state->mult;
 }
@@ -138,8 +133,9 @@ void applyLead(const QuantapPipeModeHostWork* work, int enabled) {
     if (work->fanout != nullptr) {
         quantap_fanout_set_lead_frames(static_cast<QuantapFanout*>(work->fanout), fanoutLead);
     }
-    if (QuantapDACDeadline* deadline = quantap_source_to_sink_deadline()) {
+    if (QuantapDACDeadline* deadline = quantap_source_to_sink_copy_deadline()) {
         quantap_dac_deadline_set_egress_lead(deadline, sinkLead, 0);
+        quantap_dac_deadline_release(deadline);
     }
 }
 

@@ -57,9 +57,6 @@ void quantap_dsp_multiplier_apply(
 int quantap_dsp_multiplier_take(
     double* _Nullable hz, int* _Nullable bits, int* _Nullable channels, int* _Nullable reconfigure);
 
-int32_t quantap_dsp_multiplier_session_step(
-    QuantapDSPMultiplierSession* _Nullable session);
-
 typedef struct QuantapDSPMultiplierApplySampleIn {
     double musicHz;
     int32_t modeTyped;

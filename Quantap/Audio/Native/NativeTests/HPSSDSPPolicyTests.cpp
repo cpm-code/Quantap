@@ -213,8 +213,8 @@ void testNullPrimarySetupFailsOpenAndPassesTheMix() {
     ear.split(input, 8, harmonic, percussive, mix);
     for (int i = 0; i < 8; ++i) {
         QUANTAP_NATIVE_EXPECT_DBL(mix[i], 0.4);
-        QUANTAP_NATIVE_EXPECT_DBL(harmonic[i], 0.5);
-        QUANTAP_NATIVE_EXPECT_DBL(percussive[i], 0.75);
+        QUANTAP_NATIVE_EXPECT_DBL(harmonic[i], 0.0);
+        QUANTAP_NATIVE_EXPECT_DBL(percussive[i], 0.0);
     }
     quantap_hpss_fail_primary_setup_for_test(0);
     QuantapHPSS* ready = quantap_hpss_create(64);

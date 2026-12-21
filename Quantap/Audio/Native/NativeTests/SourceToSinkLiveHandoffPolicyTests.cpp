@@ -13,7 +13,7 @@
 #include "HostPipeCommitCallbacks.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "PipeMuteSwitchSession.h"
-#include "PlayPathDoor.h"
+#include "SessionExecutionPlayPath.h"
 
 namespace sub_0 {
 void testLiveRateHandoffDefersOnlyMidPlayRateChange() {
@@ -316,8 +316,8 @@ void testConcurrentConfigureDoesNotLeaveAWipingRun() {
     second.join();
     QUANTAP_NATIVE_EXPECT(slot.hal.dspRun != nullptr);
     QUANTAP_NATIVE_EXPECT(slot.hal.ingressRing != nullptr);
-    auto* run = static_cast<QuantapDSPRun*>(slot.hal.dspRun);
-    auto* ring = static_cast<QuantapPCMRing*>(slot.hal.ingressRing);
+    auto* run = slot.hal.dspRun;
+    auto* ring = slot.hal.ingressRing;
     quantap_dsp_run_set_ingest(run, 1);
     std::vector<uint8_t> block(4096 * 8, 0x5a);
     for (int i = 0; i < 16; ++i) {
@@ -393,7 +393,7 @@ struct WipeRig {
                         pack != nullptr && http != nullptr && renderer != nullptr && bound != nullptr;
         QUANTAP_NATIVE_EXPECT(ok);
         if (ok) {
-            QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
             fillMarker(slot->hal.ingressRing, 'I', kMarkBytes);
             fillMarker(slot->hal.egressRing, 'E', kMarkBytes);
             fillMarker(pack, 'P', kMarkBytes);
@@ -404,14 +404,14 @@ struct WipeRig {
     }
 
     int slotPreroll() const {
-        return static_cast<QuantapDACDeadline*>(slot->hal.deadline)->prerollEpoch.load(std::memory_order_acquire);
+        return slot->hal.deadline->prerollEpoch.load(std::memory_order_acquire);
     }
 
     int boundPreroll() const { return bound->prerollEpoch.load(std::memory_order_acquire); }
 
     uint64_t dspResets() const {
         QuantapDSPRunPipelineDiag diag{};
-        quantap_dsp_run_pipeline_diag(static_cast<QuantapDSPRun*>(slot->hal.dspRun), &diag);
+        quantap_dsp_run_pipeline_diag(slot->hal.dspRun, &diag);
         return diag.resetRequests;
     }
 
@@ -423,7 +423,7 @@ struct WipeRig {
         QUANTAP_NATIVE_EXPECT_EQ((int)ringAvail(renderer), 0);
     }
 
-    bool huntOpen() const { return gAudioHuntEgressOpened.load(std::memory_order_relaxed) == 1; }
+    bool huntOpen() const { return gAudioLock.egressOpened.load(std::memory_order_relaxed) == 1; }
 
     QuantapSessionExecutionPlayBindings bindings() const {
         QuantapSessionExecutionPlayBindings b{};

@@ -89,13 +89,6 @@ int quantap_play_path_finish_restore(int held);
 int quantap_restore_run(void* _Nullable ctx, int32_t op);
 int quantap_restore_run_held(void* _Nullable ctx, int32_t op, int32_t held);
 
-int32_t quantap_pipe_ready_handoff_session_step(
-    QuantapPipeReadyHandoffSession* _Nullable session);
-
-/// 1 when this op is the DAC-not-rendering close and go-live already owns the DAC.
-int quantap_pipe_ready_handoff_skip_dac_fail_close(
-    const QuantapPipeReadyHandoffSession* _Nullable session, int32_t op);
-
 #ifdef __clang__
 #pragma clang assume_nonnull end
 #endif

@@ -296,50 +296,53 @@ void quantap_track_rate_notify_decide(
 }
 
 namespace {
-std::atomic<int32_t> gNotedNotifyAction{0};
-std::atomic<int> gNotedGaplessAlbumKeep{0};
-std::atomic<int> gHasNotedNotifyAction{0};
-std::atomic<int> gTakenGaplessAlbumKeep{0};
-std::atomic<int32_t> gTakenNotifyAction{0};
+struct TrackRateNotifyMailbox {
+    std::atomic<int32_t> notedAction{0};
+    std::atomic<int> notedGaplessAlbumKeep{0};
+    std::atomic<int> hasNotedAction{0};
+    std::atomic<int> takenGaplessAlbumKeep{0};
+    std::atomic<int32_t> takenAction{0};
+};
+TrackRateNotifyMailbox gNotifyMailbox;
 } // namespace
 
 extern "C" {
 
 void quantap_hunt_identity_note_notify_action(int32_t action, int gaplessAlbumKeep) {
-    gNotedNotifyAction.store(action, std::memory_order_relaxed);
-    gNotedGaplessAlbumKeep.store(gaplessAlbumKeep != 0 ? 1 : 0, std::memory_order_relaxed);
-    gHasNotedNotifyAction.store(1, std::memory_order_release);
+    gNotifyMailbox.notedAction.store(action, std::memory_order_relaxed);
+    gNotifyMailbox.notedGaplessAlbumKeep.store(gaplessAlbumKeep != 0 ? 1 : 0, std::memory_order_relaxed);
+    gNotifyMailbox.hasNotedAction.store(1, std::memory_order_release);
 }
 
 int quantap_hunt_identity_take_notify_action(int32_t* out) {
-    if (gHasNotedNotifyAction.exchange(0, std::memory_order_acq_rel) == 0) {
+    if (gNotifyMailbox.hasNotedAction.exchange(0, std::memory_order_acq_rel) == 0) {
         return 0;
     }
-    const int32_t action = gNotedNotifyAction.load(std::memory_order_relaxed);
+    const int32_t action = gNotifyMailbox.notedAction.load(std::memory_order_relaxed);
     if (out != nullptr) {
         *out = action;
     }
-    gTakenNotifyAction.store(action, std::memory_order_relaxed);
-    gTakenGaplessAlbumKeep.store(
-        gNotedGaplessAlbumKeep.exchange(0, std::memory_order_relaxed),
+    gNotifyMailbox.takenAction.store(action, std::memory_order_relaxed);
+    gNotifyMailbox.takenGaplessAlbumKeep.store(
+        gNotifyMailbox.notedGaplessAlbumKeep.exchange(0, std::memory_order_relaxed),
         std::memory_order_relaxed);
     return 1;
 }
 
 int quantap_hunt_identity_taken_gapless_album_keep(void) {
-    return gTakenGaplessAlbumKeep.load(std::memory_order_relaxed);
+    return gNotifyMailbox.takenGaplessAlbumKeep.load(std::memory_order_relaxed);
 }
 
 int32_t quantap_hunt_identity_taken_notify_action(void) {
-    return gTakenNotifyAction.load(std::memory_order_relaxed);
+    return gNotifyMailbox.takenAction.load(std::memory_order_relaxed);
 }
 
 void quantap_hunt_identity_clear_notify_action(void) {
-    gHasNotedNotifyAction.store(0, std::memory_order_relaxed);
-    gNotedNotifyAction.store(0, std::memory_order_relaxed);
-    gNotedGaplessAlbumKeep.store(0, std::memory_order_relaxed);
-    gTakenNotifyAction.store(0, std::memory_order_relaxed);
-    gTakenGaplessAlbumKeep.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.hasNotedAction.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.notedAction.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.notedGaplessAlbumKeep.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.takenAction.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.takenGaplessAlbumKeep.store(0, std::memory_order_relaxed);
 }
 
 int quantap_hunt_identity_adjust_play_kick_may_mix_park(int mayMixPark, int32_t action) {

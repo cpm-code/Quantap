@@ -193,12 +193,14 @@ int readBuffer(double* availSeconds, double* leadSeconds) {
     }
     *availSeconds = 0;
     *leadSeconds = -1;
-    QuantapDACDeadline* deadline = quantap_source_to_sink_deadline();
+    QuantapDACDeadline* deadline = quantap_source_to_sink_copy_deadline();
     if (!deadline) {
         return 0;
     }
     QuantapDACStatus status{};
-    if (quantap_dac_deadline_status(deadline, &status) == 0) {
+    const int ok = quantap_dac_deadline_status(deadline, &status);
+    quantap_dac_deadline_release(deadline);
+    if (ok == 0) {
         return 0;
     }
     if (status.availFrames < 0 || !(status.sampleRate > 0)) {

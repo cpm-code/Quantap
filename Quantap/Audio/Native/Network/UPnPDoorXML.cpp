@@ -68,8 +68,6 @@ int findClose(const char* xml, int xmlLen, const char* localName, int nameLen, i
 
 extern "C" {
 
-int quantap_upnp_xml_max_close_name(void) { return kMaxCloseName; }
-
 struct XMLEsc {
     char ch;
     const char* lit;
@@ -273,6 +271,25 @@ int quantap_upnp_xml_soap_response(
     xml += "Response>\n";
     xml += kSOAPEnvelopeClose;
     return copyCStrNeed(xml, out, outCap);
+}
+
+int quantap_upnp_soap_body_is_fault(const char* xml, int xmlLen) {
+    if (xml == nullptr || xmlLen <= 0) return 0;
+    return quantap_upnp_xml_element(xml, xmlLen, "Fault", nullptr, 0) >= 0 ? 1 : 0;
+}
+
+int quantap_upnp_soap_fault_error_code(const char* xml, int xmlLen) {
+    if (quantap_upnp_soap_body_is_fault(xml, xmlLen) == 0) return 0;
+    char buf[16] = {};
+    const int n = quantap_upnp_xml_element(xml, xmlLen, "errorCode", buf, static_cast<int>(sizeof(buf)));
+    if (n <= 0 || n >= static_cast<int>(sizeof(buf))) return 0;
+    int code = 0;
+    for (int i = 0; i < n; ++i) {
+        if (buf[i] < '0' || buf[i] > '9') return 0;
+        code = code * 10 + (buf[i] - '0');
+        if (code > 9999) return 0;
+    }
+    return code;
 }
 
 int quantap_upnp_xml_soap_fault(int errorKind, char* out, int outCap) {

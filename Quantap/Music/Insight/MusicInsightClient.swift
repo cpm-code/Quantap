@@ -5,6 +5,7 @@ enum MusicInsightClient {
         _ query: MusicInsightQuery.Request,
         country: String,
         userAgent: String,
+        useSharedCatalog: Bool = false,
         fetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> MusicInsightLoad {
         let itunesOriginURL = MusicInsightEndpoint.itunesSearch(query, country: country)
@@ -25,9 +26,12 @@ enum MusicInsightClient {
             return await fetch(request)
         }
         async let grokipediaTask = grokipediaExtract(query: query, userAgent: userAgent, fetch: checkedFetch)
+        async let sharedSongTask: MusicInsightCoverSongLookup? = useSharedCatalog
+            ? MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: checkedFetch)
+            : nil
         guard let primary = await fetchPrimaryBodies(
             query: query,
-            itunesURL: itunesURL,
+            itunesURL: useSharedCatalog ? nil : itunesURL,
             trackURL: trackURL,
             artistURL: artistURL,
             userAgent: userAgent,
@@ -35,7 +39,24 @@ enum MusicInsightClient {
         ) else {
             return .transport(artist: query.artist, title: query.title)
         }
-        let song = await itunesSong(query: query, country: country, primaryData: primary.itunes.ok, fetch: checkedFetch)
+        let song: ITunesSong?
+        let itunesStatus: MusicInsightHTTP
+        if let sharedLookup = await sharedSongTask {
+            switch sharedLookup {
+            case .found(let found):
+                song = found
+                itunesStatus = MusicInsightHTTP(status: 200, body: Data())
+            case .missing:
+                song = nil
+                itunesStatus = MusicInsightHTTP(status: 200, body: Data())
+            case .failed:
+                song = nil
+                itunesStatus = .failed
+            }
+        } else {
+            song = await itunesSong(query: query, country: country, primaryData: primary.itunes.ok, fetch: checkedFetch)
+            itunesStatus = primary.itunes
+        }
         let audioTrack = AudioDBParse.track(from: primary.track.ok ?? Data())
         let audioArtist = AudioDBParse.artist(from: primary.artist.ok ?? Data())
         let recording = MusicBrainzParse.hit(from: primary.brain.ok ?? Data(), query: query)
@@ -46,6 +67,7 @@ enum MusicInsightClient {
             query: query,
             country: country,
             userAgent: userAgent,
+            useSharedCatalog: useSharedCatalog,
             song: song,
             audioTrack: audioTrack,
             audioArtist: audioArtist,
@@ -57,7 +79,7 @@ enum MusicInsightClient {
             return .transport(artist: query.artist, title: query.title)
         }
         if case .unavailable = merged,
-           !MusicInsightLoadDoor.cachesCompletedMiss([primary.itunes, primary.track, primary.artist]) {
+           !MusicInsightLoadDoor.cachesCompletedMiss([itunesStatus, primary.track, primary.artist]) {
             return .transport(artist: query.artist, title: query.title)
         }
         return merged
@@ -67,6 +89,7 @@ enum MusicInsightClient {
         query: MusicInsightQuery.Request,
         country: String,
         userAgent: String,
+        useSharedCatalog: Bool,
         song: ITunesSong?,
         audioTrack: AudioDBTrack?,
         audioArtist: AudioDBArtist?,
@@ -94,12 +117,23 @@ enum MusicInsightClient {
             userAgent: userAgent,
             fetch: checkedFetch
         )
-        async let editorialTask = appleMusicEditorial(
-            collectionID: song?.collectionID ?? 0,
-            country: country,
-            userAgent: userAgent,
-            fetch: checkedFetch
-        )
+        async let editorialTask: AppleMusicEditorial = {
+            let cid = song?.collectionID ?? 0
+            if useSharedCatalog {
+                return await MusicCatalogCoordinator.shared.resolveAlbumPage(
+                    collectionID: cid,
+                    country: country,
+                    userAgent: userAgent,
+                    fetch: checkedFetch
+                ).page.editorial
+            }
+            return await appleMusicEditorial(
+                collectionID: cid,
+                country: country,
+                userAgent: userAgent,
+                fetch: checkedFetch
+            )
+        }()
         async let songCreditsTask = appleMusicSongCredits(
             trackID: song?.trackID ?? 0,
             country: country,
@@ -179,13 +213,16 @@ enum MusicInsightClient {
 
     private static func fetchPrimaryBodies(
         query: MusicInsightQuery.Request,
-        itunesURL: URL,
+        itunesURL: URL?,
         trackURL: URL,
         artistURL: URL,
         userAgent: String,
         checkedFetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> (itunes: MusicInsightHTTP, track: MusicInsightHTTP, artist: MusicInsightHTTP, brain: MusicInsightHTTP)? {
-        async let itunesHTTP = checkedFetch(URLRequest(url: itunesURL))
+        async let itunesHTTP: MusicInsightHTTP = {
+            guard let itunesURL else { return .failed }
+            return await checkedFetch(URLRequest(url: itunesURL))
+        }()
         async let trackHTTP = checkedFetch(URLRequest(url: trackURL))
         async let artistHTTP = checkedFetch(URLRequest(url: artistURL))
         let brainRequest = MusicInsightEndpoint.musicBrainzRequest(query, userAgent: userAgent)

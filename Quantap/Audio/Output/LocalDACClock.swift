@@ -35,42 +35,6 @@ enum LocalDACClock {
         quantap_pcm_live_rate_or(rate, fallback)
     }
 
-    private static func tapShellWaitPlan() -> (
-        ioTimeoutSeconds: TimeInterval,
-        ioPollNanoseconds: UInt64,
-        cadencePollNanoseconds: UInt64,
-        rateWaitAttempts: Int,
-        slowLogMilliseconds: Int
-    ) {
-        var ioTimeout = 0.0
-        var ioPoll: UInt64 = 0
-        var cadencePoll: UInt64 = 0
-        var rateAttempts: Int32 = 0
-        var slowLogMs: Int32 = 0
-        quantap_tap_shell_wait_plan(&ioTimeout, &ioPoll, &cadencePoll, &rateAttempts, &slowLogMs)
-        return (ioTimeout, ioPoll, cadencePoll, Int(rateAttempts), Int(slowLogMs))
-    }
-
-    static var ioTimeoutSeconds: TimeInterval {
-        tapShellWaitPlan().ioTimeoutSeconds
-    }
-
-    static var ioPollNanoseconds: UInt64 {
-        tapShellWaitPlan().ioPollNanoseconds
-    }
-
-    static var cadencePollNanoseconds: UInt64 {
-        tapShellWaitPlan().cadencePollNanoseconds
-    }
-
-    static var rateWaitAttempts: Int {
-        tapShellWaitPlan().rateWaitAttempts
-    }
-
-    static var slowLogMilliseconds: Int {
-        tapShellWaitPlan().slowLogMilliseconds
-    }
-
     static func defersNominalSetToAfterDeviceRateWait(wrotePhysical: Bool) -> Bool {
         quantap_usb_defers_nominal_set_after_physical_write(wrotePhysical ? 1 : 0) != 0
     }

@@ -234,47 +234,8 @@ int quantap_tap_hunt_grid_path(
     return quantapTapHuntPathSkip;
 }
 
-int quantap_tap_hunt_off_rate_action(
-    double packHz, double mixHz, double measuredHz, int lost) {
-    switch (quantap_tap_hunt_grid_path(packHz, mixHz, measuredHz, lost)) {
-    case quantapTapHuntPathPackAndVote:
-        return quantapHuntOffRatePackSteady;
-    case quantapTapHuntPathHuntVoteOnly:
-        return quantapHuntOffRateHuntVoteOnly;
-    default:
-        return quantapHuntOffRateMuteDrop;
-    }
-}
-
-int quantap_tap_hunt_should_pack(int path) {
-    return path == quantapTapHuntPathPackAndVote ? 1 : 0;
-}
-
 int quantap_tap_hunt_should_reset_confirm(int previous, int next) {
     return (previous != next && next == quantapTapHuntPathHuntVoteOnly) ? 1 : 0;
-}
-
-int quantap_tap_hunt_sticky_modified(int path) {
-    switch (path) {
-    case quantapTapHuntPathPackAndVote:
-    case quantapTapHuntPathHuntVoteOnly:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-int quantap_tap_hunt_should_clear_sticky_modified(int previous, int next) {
-    return quantap_tap_hunt_should_reset_confirm(previous, next);
-}
-
-int quantap_tap_hunt_should_clear_sticky_modified_on_hunt_arm(void) {
-    return 1;
-}
-
-int quantap_tap_hunt_shape_off_grid_counts_as_modified(
-    int modified24, int floatPCMUnitDyadic) {
-    return (modified24 != 0 && floatPCMUnitDyadic == 0) ? 1 : 0;
 }
 
 } // extern "C"

@@ -187,7 +187,8 @@ void testCrossfeedChangeNeedsNoRebuild() {
     slot.settings.dspOutputCeilingBits = 32;
     slot.facts.confirmBits = 24;
     slot.parkHz = kPCMRate44100;
-    slot.hal.dspRun = &slot;
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    slot.hal.dspRun = run;
     slot.hal.dspMultiplier = 2;
     slot.hal.dspParkHz = kPCMRate44100;
     const quantap::sourcesink::DSPWidths built = quantap::sourcesink::dspWidths(&slot);
@@ -203,6 +204,7 @@ void testCrossfeedChangeNeedsNoRebuild() {
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halDSPNeedsConfigure(&slot), 0);
     }
     slot.hal.dspRun = nullptr;
+    quantap_dsp_run_destroy(run);
 }
 
 void testEndpointPatchStoresCrossfeed() {

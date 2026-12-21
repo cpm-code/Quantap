@@ -48,6 +48,7 @@ extension StageStatusView {
             rows: [
                 StageCardRow("GET", httpOutGetRow),
                 StageCardRow("TX", live: { session.lan.streamURL == nil ? "—" : session.httpTxRateLabel }),
+                StageCardRow("Renderer", OutputSinkChrome.httpOutRendererRow(session.outputSinkFacts)),
                 StageCardRow("Caps", session.dsp.remoteCapsSummary),
                 StageCardRow("MIME", session.httpContentType),
                 StageCardRow("Path", session.output.httpSinkIdle ? session.output.httpSinkIdleReason : httpGetPath),
@@ -79,7 +80,7 @@ extension StageStatusView {
             rows: [
                 StageCardRow("SOAP", session.lan.dmrState.chromeSOAPRow()),
                 StageCardRow("RX", live: { session.httpRxRateLabel }),
-                StageCardRow("Renderer", session.lan.selectedRenderer?.name ?? "None selected"),
+                StageCardRow("Renderer", OutputSinkChrome.httpInRendererRow(session.outputSinkFacts)),
                 StageCardRow("URI", httpInURIRow),
             ],
             meterKind: .httpRx
@@ -178,7 +179,7 @@ extension StageStatusView {
                 ),
             ],
             liveRows: [
-                StageCardRow("Device", session.devices.monitorOutputName),
+                StageCardRow("Device", OutputSinkChrome.displayName(session.devices.monitorOutputName)),
                 StageCardRow("Caps", session.dsp.dacCapsSummary),
                 StageCardRow("Volume", live: { session.volume.dacVolumeRow }),
             ] + session.devices.dacCardRows.map { StageCardRow($0.0, $0.1) },
@@ -211,10 +212,10 @@ extension StageStatusView {
     }
 
     private var httpOutMissingRemoteLabel: String? {
-        guard session.lan.outputMode == .remoteRenderer, session.lan.selectedRenderer?.isRemoteRenderer != true else {
-            return nil
-        }
-        return session.remoteRenderers.isEmpty ? "No remote renderer" : "Pick remote renderer"
+        OutputSinkChrome.httpOutMissingRemoteLabel(
+            facts: session.outputSinkFacts,
+            remoteListEmpty: session.remoteRenderers.isEmpty
+        )
     }
 
     var httpOutGetRow: String {

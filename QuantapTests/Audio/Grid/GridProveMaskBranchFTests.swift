@@ -58,9 +58,6 @@ extension GridProveMaskTests {
         #expect(quantap_keep_notify_wipes_ring(0) != 0, "hard keep / leave reopen cuts")
         #expect(!(quantap_keep_notify_wipes_ring(1) != 0), "soft keep skips FDL flush")
         #expect(quantap_keep_notify_wipes_ring(0) != 0, "hard keep flushes")
-        #expect(DACAUHALPolicy.mayParkSilentResume(
-            parkedSilentKeepAUHAL: true, alreadySettledAtWant: true
-        ), "Stop→Start park-silent resume (no Mute·Stop miss)")
     }
 
     @Test func beltScrubShieldHoldsOnStaleConfirmUntilFreshCleanWindow() {

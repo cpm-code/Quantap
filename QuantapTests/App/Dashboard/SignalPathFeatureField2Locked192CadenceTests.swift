@@ -10,7 +10,6 @@ extension SignalPathFeatureTests {
         #expect(!(GridSession.cadencePausesPack(phase: .hunting, cadenceAliveAtCandidate: true)))
         let path = quantap_tap_hunt_grid_path(192_000, 192_000, 0, 1)
         #expect(path == Int32(quantapTapHuntPathSkip))
-        #expect(quantap_tap_hunt_should_pack(path) == 0)
     }
 
     @Test func field2cLeaveLockOnlyOnGridDirty() {
@@ -24,8 +23,6 @@ extension SignalPathFeatureTests {
         #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1)
         let h = SignalPathFeatureHarness(layout: .streaming)
         #expect(h.usbSetsForDSPOffToggle(mixLive: false) == 1)
-        #expect(h.usbSetsForOffAcrossGenerations(3, mixLive: false) == 3, "3 Off gens → 3 Sets when the triple misses")
-        #expect(h.usbSetsForOffAcrossGenerations(3, mixLive: true) == h.usbSetsForOffAcrossGenerations(3, mixLive: false), "Off budget stays one program whether or not the triple already matched")
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
     }
 

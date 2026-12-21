@@ -86,6 +86,7 @@ struct ITunesSong: Equatable, Sendable {
     var artwork: String
     var collectionID: Int = 0
     var trackID: Int = 0
+    var durationMs: Int = 0
 }
 
 struct AudioDBArtist: Equatable, Sendable {

@@ -162,8 +162,27 @@ void testPackStereo16MatchesScalarAllModesAndContainers() {
 
 } // namespace
 
+void testBadSampleRateKeepsPreviousFormat() {
+    const double bad[] = {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity()};
+    for (double rate : kPCMRates) {
+        QuantapDSPQuantizerState* q = quantap_dsp_quantizer_create(0x12345678u);
+        QUANTAP_NATIVE_EXPECT(q != nullptr);
+        if (q == nullptr) return;
+        quantap_dsp_quantizer_state_set_format(q, 16, rate);
+        QUANTAP_NATIVE_EXPECT_NEAR(q->sampleRate, rate);
+        for (double miss : bad) {
+            quantap_dsp_quantizer_state_set_format(q, 24, miss);
+            QUANTAP_NATIVE_EXPECT_NEAR(q->sampleRate, rate);
+            QUANTAP_NATIVE_EXPECT_EQ(q->outputBits, 24);
+        }
+        quantap_dsp_quantizer_state_destroy(q);
+    }
+}
+
 QUANTAP_NATIVE_BELT_VOID(DSPQuantizerPsychoacousticTests) {
     testPsychoacoustic16Bit4410048000IsFiniteAndQuietInBand();
     testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped();
     testPackStereo16MatchesScalarAllModesAndContainers();
+    testBadSampleRateKeepsPreviousFormat();
 }

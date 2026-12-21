@@ -3,10 +3,6 @@ import Testing
 
 extension GridProveMaskTests {
     @Test func keepNotifyEgressDecisions() {
-        #expect(quantap_keep_notify_egress_decision(1, 0) == Int32(quantapKeepNotifyFeedThrough), "same-rate soft keep reopens while the join looks silent")
-        #expect(quantap_keep_notify_egress_decision(1, 1) == Int32(quantapKeepNotifyFeedThrough), "same-rate soft keep does not cut when Music is already feeding")
-        #expect(quantap_keep_notify_egress_decision(0, 1) == Int32(quantapKeepNotifyOpenAfterWipe), "a hard keep wipes, then opens when Music is feeding")
-        #expect(quantap_keep_notify_egress_decision(0, 0) == Int32(quantapKeepNotifyDeferUntilMusic), "a hard keep stays gated through pause or silence")
         #expect(!(quantap_keep_notify_wipes_ring(1) != 0), "soft join must not cut")
         #expect(quantap_keep_notify_wipes_ring(0) != 0, "hard reopen must cut")
         #expect(quantap_keep_notify_soft_release_must_reopen(1, 1) != 0, "soft release while gated must reopen before softFeed clears")
@@ -14,10 +10,6 @@ extension GridProveMaskTests {
         #expect(!(quantap_keep_notify_soft_release_must_reopen(0, 1) != 0))
         #expect(quantap_keep_notify_should_reopen_swift_downstream_after_open_egress(0, 1, 0, 0, 0, 0) != 0)
         #expect(!(quantap_keep_notify_should_reopen_swift_downstream_after_open_egress(0, 1, 1, 0, 0, 0) != 0))
-        #expect(quantap_keep_leave_should_arm_step_requeue_hard_leave(1, 1, StreamFormat.dvdRate, StreamFormat.cdRate, 1) != 0)
-        #expect(!(quantap_keep_leave_should_arm_step_requeue_hard_leave(
-            1, 1, StreamFormat.cdRate, StreamFormat.cdRate, 1
-        ) != 0), "same-rate gridOff requeue during post-lock play must not hard-leave")
     }
 
     /// soft keep leaves the join ring; C++ Control opens egress later.

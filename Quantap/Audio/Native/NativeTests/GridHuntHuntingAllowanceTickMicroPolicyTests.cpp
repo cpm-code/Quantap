@@ -95,7 +95,7 @@ void testLockedCadenceHoldIsNotAPause() {
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, dark, kLock);
     }
     QUANTAP_NATIVE_EXPECT_EQ(closed, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
     hunt->cadenceReady = 0;
     closed = 0;
     for (int i = 0; i < pauseNeed; ++i) {
@@ -146,7 +146,7 @@ void testHoverDeliveringDoesNotClosePauseGate() {
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, hover, kLock);
     }
     QUANTAP_NATIVE_EXPECT_EQ(closed, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
     QuantapGridHuntSensors paused = hover;
     paused.measuredHz = 0;
     paused.silent = 1;
@@ -194,7 +194,7 @@ void testLockedPauseGateIgnoresBriefSilentGapsAcrossRates() {
             }
             live.cadenceSeq = seq++;
             QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_apply_locked_pause_gate(hunt, live, rate), 0);
-            QUANTAP_NATIVE_EXPECT_EQ(gAudioHuntEgressOpened.load(std::memory_order_relaxed), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
         }
 
         int closed = 0;
@@ -422,10 +422,10 @@ void testProveLockedOffRecoverCleanResetsDwell() {
     constexpr double hz = kPCMRate44100;
     hunt->candidateHz = hz;
     hunt->sourceDwellFrames = pinFrames();
-    hunt->ioHold00 = 0;
+    hunt->io.hold00 = 0;
     quantap_grid_hunt_prove_locked_off_recover_clean(hunt, hz);
     QUANTAP_NATIVE_EXPECT_EQ(hunt->sourceDwellFrames, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(hunt->ioLogScrubUnits, -1);
+    QUANTAP_NATIVE_EXPECT_EQ(hunt->io.logScrubUnits, -1);
 }
 
 void testProveDecideApplyReleaseOnce() {
@@ -447,7 +447,7 @@ void testProveDecideApplySoftRideLeaveHoldSkipsArm() {
         return;
     }
     quantap_grid_hunt_keep_arm_command(hunt, kPCMRate44100, 16, 1, 0.0, 0, 0);
-    hunt->keepLastLeaveWasWall = 1;
+    hunt->keep.lastLeaveWasWall = 1;
     QuantapKeepProveApply apply{};
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_grid_hunt_prove_decide_apply(hunt, quantapKeepProveLeave, &apply), 0);

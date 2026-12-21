@@ -280,7 +280,7 @@ struct DSPLiveGoldenTests {
             return
         }
         defer { quantap_interpolator_destroy(linDSP) }
-        quantap_interpolator_load_kernel(linDSP, linK, taps)
+        #expect(quantap_interpolator_load_kernel(linDSP, linK, taps) != 0)
 
         let warmupBlocks = Int(0.25 * liveRate / Double(liveBlock)) + 2
         let settleBlocks = taps / liveBlock + 2

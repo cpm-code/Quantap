@@ -106,6 +106,15 @@ struct SettingsManagerTests {
         #expect(SetupClearChrome.useHistoryLiveLabel == "Track-rate history")
         #expect(!(SetupClearChrome.useHistoryHelp.contains("TAP")))
         #expect(!(SetupClearChrome.useHistoryTitle.contains("TAP")))
+        #expect(SettingsManager.listeningKeys.contains("useAlbumBadgeHuntHint"))
+        #expect(SetupClearChrome.useAlbumBadgeTitle == "Hint hunt from album-page badges")
+        #expect(SetupClearChrome.useAlbumBadgeDefault)
+        #expect(SetupClearChrome.useAlbumBadgeDefault == AlbumBadgeLookup.enabledDefault)
+        #expect(SetupClearChrome.useAlbumBadgeHelp.contains("hint only"))
+        #expect(SetupClearChrome.useAlbumBadgeHelp.contains("Default on"))
+        #expect(SetupClearChrome.useAlbumBadgeHelp.contains("full hunt"))
+        #expect(!(SetupClearChrome.useAlbumBadgeHelp.contains("TAP")))
+        #expect(!(SetupClearChrome.useAlbumBadgeTitle.contains("TAP")))
     }
 
     @Test func retiredGaplessLenientGridKeyIsPurgedNotWritten() throws {

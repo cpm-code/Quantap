@@ -7,7 +7,6 @@ final class SessionExecutionRun {
     private let ownedShared: UnsafeMutablePointer<QuantapSessionExecutionRunShared>?
     var playBindings = QuantapSessionExecutionPlayBindings()
     var pipeMode: PipeModeRun?
-    private(set) var planKind: Int32 = 0
 
     init() {
         handle = Self.makeHandle()
@@ -40,7 +39,6 @@ final class SessionExecutionRun {
 
     // swiftformat:disable:next opaqueGenericParameters
     func begin<Plan>(kind: Int32, plan: Plan?, jobEpoch: UInt64 = 0) -> Bool {
-        planKind = kind
         guard let handle else { return false }
         guard var copy = plan else {
             return quantap_session_execution_run_handle_begin(handle, kind, jobEpoch, nil, 0) == 1

@@ -1,7 +1,5 @@
 #include "MixPlaybackDoor.h"
-#include <atomic>
 #include <limits>
-#include <thread>
 #include "NativeTestAssert.hpp"
 
 namespace {
@@ -54,99 +52,6 @@ void testHALMonitorRefreshAction() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hal_monitor_refresh_action(0, 0, 1, 0, 1), quantapHALMonitorRefreshNone);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hal_monitor_refresh_action(0, 0, 1, 1, 0), quantapHALMonitorRefreshNone);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hal_monitor_refresh_action(0, 0, 0, 1, 1), quantapHALMonitorRefreshNone);
-}
-
-QuantapDACStateFields dacFields(double hz, int live, int inFlight) {
-    QuantapDACStateFields f{};
-    f.ringRate = hz;
-    f.clientRate = hz;
-    f.physicalRate = hz;
-    f.outputDeviceID = static_cast<uint32_t>(hz / 100.0);
-    f.ringDepth = 24;
-    f.ringChannels = 2;
-    f.live = live;
-    f.exclusive = 1;
-    f.programInFlight = inFlight;
-    return f;
-}
-
-void testDACStateSensors() {
-    QuantapDACState* state = quantap_dac_state_create();
-    QuantapDACEgressSensors s{};
-    quantap_dac_state_egress_sensors(state, 96000, 24, 2, 0, &s);
-    QUANTAP_NATIVE_EXPECT_EQ(s.live + s.ringAtWant + s.renderingOK + s.clientOK + s.physicalOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.outputDeviceID, 0u);
-    QuantapDACStateFields f = dacFields(96000, 1, 0);
-    quantap_dac_state_publish(state, &f);
-    quantap_dac_state_egress_sensors(state, 96000, 24, 2, 0, &s);
-    QUANTAP_NATIVE_EXPECT_EQ(s.ringAtWant + s.renderingOK + s.clientOK + s.physicalOK, 4);
-    QUANTAP_NATIVE_EXPECT_EQ(s.outputDeviceID, 960u);
-    quantap_dac_state_egress_sensors(state, 96000, 32, 2, 0, &s);
-    QUANTAP_NATIVE_EXPECT_EQ(s.renderingOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.ringAtWant + s.clientOK + s.physicalOK, 3);
-    f = dacFields(96000, 1, 1);
-    quantap_dac_state_publish(state, &f);
-    quantap_dac_state_egress_sensors(state, 96000, 24, 2, 0, &s);
-    QUANTAP_NATIVE_EXPECT_EQ(s.clientOK + s.physicalOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.ringAtWant + s.renderingOK, 2);
-    f = dacFields(96000, 0, 0);
-    quantap_dac_state_publish(state, &f);
-    quantap_dac_state_egress_sensors(state, 96000, 24, 2, 0, &s);
-    QUANTAP_NATIVE_EXPECT_EQ(s.ringAtWant + s.renderingOK, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(s.exclusive, 1);
-    quantap_dac_state_destroy(state);
-}
-
-void testDACStateReadIsConsistent() {
-    QuantapDACState* state = quantap_dac_state_create();
-    std::atomic<bool> stop{false};
-    std::thread writer([&] {
-        for (int i = 0; !stop.load(std::memory_order_relaxed); ++i) {
-            QuantapDACStateFields f = dacFields((i & 1) != 0 ? kPCMRate44100 : kPCMRate192000, i & 1, 0);
-            quantap_dac_state_publish(state, &f);
-        }
-    });
-    int torn = 0;
-    for (int i = 0; i < 200000; ++i) {
-        QuantapDACStateFields f{};
-        quantap_dac_state_read(state, &f);
-        if (f.ringRate == 0) continue;
-        const bool odd = f.ringRate == kPCMRate44100;
-        if (f.clientRate != f.ringRate || f.physicalRate != f.ringRate || f.live != (odd ? 1 : 0) || f.outputDeviceID != static_cast<uint32_t>(f.ringRate / 100.0)) {
-            ++torn;
-        }
-    }
-    stop.store(true);
-    writer.join();
-    QUANTAP_NATIVE_EXPECT_EQ(torn, 0);
-    quantap_dac_state_destroy(state);
-}
-
-void testDACStateLocalFields() {
-    QuantapDACState* state = quantap_dac_state_create();
-    QUANTAP_NATIVE_EXPECT(quantap_dac_state_for_ctx(state) == nullptr);
-    quantap_dac_state_bind_ctx(state, state);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_state_for_ctx(state), state);
-    quantap_dac_state_apply_local(state, quantapDACStateOpSetIntegerDecline, 0, -50, kPCMRate44100, 0);
-    QuantapDACStateFields f{};
-    quantap_dac_state_read(state, &f);
-    QUANTAP_NATIVE_EXPECT_EQ(f.integerDeclined, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(f.integerDeclineStatus, -50);
-    QUANTAP_NATIVE_EXPECT(f.integerDeclineRateHz == kPCMRate44100);
-    f.ringRate = 96000;
-    f.live = 1;
-    quantap_dac_state_publish(state, &f);
-    quantap_dac_state_apply_local(state, quantapDACStateOpResetPrerollFields, 0, 0, 0, 0);
-    quantap_dac_state_read(state, &f);
-    QUANTAP_NATIVE_EXPECT_EQ(f.preRollMet, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(f.integerDeclined, 1);
-    QUANTAP_NATIVE_EXPECT(f.ringRate == 96000);
-    quantap_dac_state_apply_local(state, quantapDACStateOpClearIntegerDecline, 0, 0, 0, 0);
-    quantap_dac_state_read(state, &f);
-    QUANTAP_NATIVE_EXPECT_EQ(f.integerDeclined, 0);
-    QUANTAP_NATIVE_EXPECT(f.ringRate == 96000);
-    quantap_dac_state_destroy(state);
-    QUANTAP_NATIVE_EXPECT(quantap_dac_state_for_ctx(state) == nullptr);
 }
 
 void expectRefreshPlan(
@@ -232,7 +137,4 @@ QUANTAP_NATIVE_BELT_VOID(MixPlaybackDoorHALMonitorPolicyTests) {
     testHALMonitorRefreshAction();
     testHALMonitorRefreshPlan();
     testDACRetargetIncomingPlan();
-    testDACStateSensors();
-    testDACStateLocalFields();
-    testDACStateReadIsConsistent();
 }

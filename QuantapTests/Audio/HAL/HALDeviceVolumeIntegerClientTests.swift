@@ -17,94 +17,8 @@ extension HALDeviceVolumeTests {
             analogScalar: 0,
             pcmGain: 0
         ), "USB + declined + mute still asks for integer; skip restart keeps a refused pin float")
-        #expect(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: false
-        ))
-        #expect(!(DACAUHALPolicy.skipsDeclinedUSBRestart(
-            analogOwned: true,
-            declined: true,
-            haveInteger: false,
-            physicalNeedsRestamp: true
-        )))
-        #expect(DACAUHALPolicy.clearsIntegerDecline(wasOwned: false, nowOwned: true))
-        #expect(DACAUHALPolicy.clearsIntegerDecline(wasOwned: true, nowOwned: false))
-        #expect(!(DACAUHALPolicy.clearsIntegerDecline(wasOwned: true, nowOwned: true)))
-        #expect(DACAUHALPolicy.clearsIntegerDeclineOnReadyCommit())
-        #expect(!(DACAUHALPolicy.forceIntegerRetryOnReady(declined: true, haveInteger: false)), "unread egress R is below the PCM floor — no Stop/Start")
-        #expect(DACAUHALPolicy.forceIntegerRetryOnReady(declined: true, haveInteger: false, currentRateHz: StreamFormat.cdRate))
-        #expect(DACAUHALPolicy.forceIntegerRetryOnReady(declined: false, haveInteger: false, currentRateHz: StreamFormat.cdRate))
-        #expect(!(DACAUHALPolicy.forceIntegerRetryOnReady(declined: false, haveInteger: true)))
-        // Matched float/declined at R: no AUHAL Stop/Start reconfig.
-        #expect(!(DACAUHALPolicy.forceIntegerRetryOnReady(
-            declined: true,
-            haveInteger: false,
-            clockMatched: true,
-            clientRateMatched: true,
-            declineRateHz: StreamFormat.cdRate,
-            currentRateHz: StreamFormat.cdRate
-        )))
-        #expect(!(DACAUHALPolicy.forceIntegerRetryOnReady(
-            declined: false,
-            haveInteger: false,
-            clockMatched: true,
-            clientRateMatched: true
-        )))
         #expect(DACAUHALPolicy.integerDeclineChromeReason(status: -10_875, rateHz: 705_600) == "integer AUHAL declined at 705600 Hz (HAL -10875)")
         #expect(DACAUHALPolicy.integerDeclineChromeReason(status: noErr, rateHz: StreamFormat.cdRate) == "integer AUHAL declined at 44100 Hz")
-        #expect(DACAUHALPolicy.volumeModeSwitch(wantInteger: true, haveInteger: true, unitLive: true) == .none)
-        #expect(DACAUHALPolicy.volumeModeSwitch(wantInteger: true, haveInteger: false, unitLive: true) == .adoptInPlace)
-    }
-
-    @Test func integerRetryPlanMatchesForceAndAlign() {
-        let refuse = DACAUHALPolicy.integerRetryPlan(
-            declined: true,
-            haveInteger: true,
-            clockMatched: false,
-            clientRateMatched: false,
-            declineRateHz: 0,
-            currentRateHz: StreamFormat.cdRate,
-            phase: .ready,
-            phaseTargetHz: StreamFormat.cdRate,
-            ringRate: StreamFormat.cdRate,
-            wantRate: StreamFormat.cdRate
-        )
-        #expect(!(refuse.forceRestart))
-        #expect(!(refuse.clearDecline))
-        #expect(!(refuse.alignRing))
-
-        let force = DACAUHALPolicy.integerRetryPlan(
-            declined: true,
-            haveInteger: false,
-            clockMatched: true,
-            clientRateMatched: false,
-            declineRateHz: 0,
-            currentRateHz: StreamFormat.cdRate,
-            phase: .ready,
-            phaseTargetHz: StreamFormat.cdRate,
-            ringRate: StreamFormat.cdRate,
-            wantRate: StreamFormat.cdRate
-        )
-        #expect(force.forceRestart)
-        #expect(force.clearDecline)
-        #expect(!(force.alignRing))
-
-        let align = DACAUHALPolicy.integerRetryPlan(
-            declined: true,
-            haveInteger: false,
-            clockMatched: true,
-            clientRateMatched: false,
-            declineRateHz: 0,
-            currentRateHz: StreamFormat.dvdRate,
-            phase: .ready,
-            phaseTargetHz: StreamFormat.dvdRate,
-            ringRate: StreamFormat.cdRate,
-            wantRate: StreamFormat.dvdRate
-        )
-        #expect(align.forceRestart)
-        #expect(align.alignRing)
     }
 }
 
@@ -153,9 +67,6 @@ extension HALDeviceVolumeTests {
         #expect(DACVolumeProfile.resolve(looksLikeBuiltin: true, hasHardwareVolumeMap: true) == .builtin)
         #expect(DACVolumeProfile.resolve().isUnknown)
         #expect(DACVolumeProfile.resolve(hasHardwareVolumeMap: true).analogStages == 1)
-        #expect(!(DACVolumeProfile.allowsAutoSelect(profile: .unknown)))
-        #expect(DACVolumeProfile.allowsAutoSelect(profile: .measured(analogStages: 2)))
-        #expect(DACVolumeProfile.allowsAutoSelect(profile: .builtin))
 
         #expect(FiiOHID.classify(usagePage: 0x0C, usage: 1, descriptor: FiiOHID.ka3ReportDescriptor) == .consumerRemote)
         #expect(FiiOHID.ka3ReportDescriptor.count == 43)

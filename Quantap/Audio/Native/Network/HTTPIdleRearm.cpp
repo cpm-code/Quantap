@@ -279,6 +279,17 @@ int quantap_http_idle_rearm_local_dac_now(void) {
     return gMode == quantapOutputModeLocalDAC ? 1 : 0;
 }
 
+int quantap_http_idle_rearm_uses_local_dac_now(void) {
+    quantap::support::UnfairLockGuard lock(gMu);
+    if (gOutputHave == 0) {
+        return 1;
+    }
+    return quantap_output_policy_router(gMode, gLANMonitor, gRemote).localMode ==
+                   quantapLocalMonitorLocalDAC
+               ? 1
+               : 0;
+}
+
 int quantap_http_idle_rearm_remote_renderer_now(void) {
     quantap::support::UnfairLockGuard lock(gMu);
     if (gOutputHave == 0) {

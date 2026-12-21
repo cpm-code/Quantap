@@ -8,6 +8,7 @@
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
 #include "SourceToSinkClockTest.h"
+#include "AlbumBadgeHuntHintDoor.h"
 
 namespace {
 
@@ -21,6 +22,7 @@ void resetProcessState() {
     quantap_source_to_sink_test_set_chrome(nullptr, nullptr);
     quantap_session_orch_reset();
     quantap_play_path_clear();
+    quantap_grid_hunt_set_album_badge_hint(quantapAlbumBadgeHintNone);
 }
 
 bool parseShard(const char* arg, size_t* outIndex, size_t* outCount) {

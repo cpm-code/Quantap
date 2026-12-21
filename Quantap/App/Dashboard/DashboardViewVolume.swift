@@ -32,9 +32,24 @@ enum VolumeRowChrome {
     static let speakerIconHeight: CGFloat = 16
 
     static func modePickerHelp(hardwareAvailable: Bool, deviceName: String, help: String) -> String {
-        guard !hardwareAvailable else { return help }
-        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(name.isEmpty ? "This output" : name) has no device volume. \(help)"
+        let presented = presentedModeHelp(help, deviceName: deviceName)
+        guard !hardwareAvailable else { return presented }
+        let name = OutputSinkChrome.named(deviceName) ?? "This output"
+        return "\(name) has no device volume. \(presented)"
+    }
+
+    static func presentedModeHelp(_ help: String, deviceName: String) -> String {
+        guard OutputSinkChrome.named(deviceName) == nil else { return help }
+        var next = help
+        for token in [deviceName, deviceName.trimmingCharacters(in: .whitespacesAndNewlines)] where !token.isEmpty {
+            next = next.replacingOccurrences(of: " on \(token)", with: " on This output")
+        }
+        return next
+    }
+
+    static func muteHelp(muted: Bool, deviceName: String) -> String {
+        let name = OutputSinkChrome.named(deviceName) ?? "Local DAC"
+        return muted ? "Unmute \(name)" : "Mute \(name)"
     }
 
     static let balanceHelp = "Device balance. PCM is unchanged."
@@ -108,7 +123,7 @@ struct LocalDACVolumeView: View {
                     .infoHover(peq.note, title: "Volume")
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Local DAC volume")
+            .accessibilityLabel(LocalMonitorChrome.volumeAccessibility(remoteMode: session.outputSinkFacts.remoteMode))
             .accessibilityValue(Text(volumeAccessibilityValue(shown, note: peq.note)))
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -122,6 +137,13 @@ struct LocalDACVolumeView: View {
                 balanceRow
             }
         }
+        .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
+        .infoHover(
+            BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
+                ? BitExactChrome.lockHelp
+                : volumeHelp,
+            title: "Volume"
+        )
         .onAppear { draft = sliderPosition }
         .onChange(of: session.volume.outputVolume) { _, _ in
             if !isEditing {
@@ -154,40 +176,33 @@ struct LocalDACVolumeView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .infoHover(session.volume.outputVolumeModeHelp, title: "Volume")
+                    .infoHover(
+                        VolumeRowChrome.presentedModeHelp(
+                            session.volume.outputVolumeModeHelp,
+                            deviceName: session.devices.monitorOutputName
+                        ),
+                        title: "Volume"
+                    )
             }
         }
     }
 
     private func muteButton(shown: Double) -> some View {
-        Button(action: session.volume.toggleOutputMute) {
-            let symbol = VolumeRowChrome.SpeakerSymbol.resolve(muted: session.volume.outputMuted, percent: shown)
-            ZStack {
-                ForEach(VolumeRowChrome.SpeakerSymbol.allCases, id: \.self) { candidate in
-                    Image(systemName: candidate.systemName)
-                        .hidden()
-                        .accessibilityHidden(true)
-                }
-                Image(systemName: symbol.systemName)
-            }
-            .frame(width: VolumeRowChrome.speakerIconWidth, height: VolumeRowChrome.speakerIconHeight)
-        }
-        .buttonStyle(.borderless)
-        .infoHover(session.volume.outputMuted ? "Unmute Local DAC" : "Mute Local DAC")
+        VolumeMuteButton(
+            muted: session.volume.outputMuted,
+            percent: shown,
+            help: VolumeRowChrome.muteHelp(
+                muted: session.volume.outputMuted,
+                deviceName: session.devices.monitorOutputName
+            ),
+            action: session.volume.toggleOutputMute
+        )
     }
 
     private func volumeNudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
-        Button {
+        VolumeNudgeButton(systemImage: systemImage, disabled: disabled, help: help) {
             nudgeVolume(delta)
-        } label: {
-            Image(systemName: systemImage)
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .controlSize(.small)
-        .disabled(disabled)
-        .infoHover(help)
     }
 
     private func volumeSlider(peq: VolumePEQCapChrome) -> some View {
@@ -236,7 +251,7 @@ struct LocalDACVolumeView: View {
                 .frame(width: 28, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Local DAC balance")
+        .accessibilityLabel(LocalMonitorChrome.balanceAccessibility(remoteMode: session.outputSinkFacts.remoteMode))
         .accessibilityValue(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
     }
 
@@ -303,7 +318,11 @@ struct LocalDACVolumeView: View {
         let whereStopped = menuBar ? "Menu stops" : "Stops"
         let step = session.volume.usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
         let db = String(format: "%.1f", step)
-        return "\(session.volume.outputVolumeModeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB."
+        let modeHelp = VolumeRowChrome.presentedModeHelp(
+            session.volume.outputVolumeModeHelp,
+            deviceName: session.devices.monitorOutputName
+        )
+        return "\(modeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB."
     }
 
     private func applyDraft(_ value: Double) {
@@ -352,6 +371,8 @@ struct RemoteRendererVolumeView: View {
     @State private var draft: Double = 100
 
     var body: some View {
+        let loaded = RemoteRendererVolumeChrome.controlsEnabled(loaded: session.volume.remoteRendererVolumeLoaded)
+            && !session.diagnostics.bitExactDiagnosticActive
         let shown = isEditing ? draft : Double(session.volume.remoteRendererVolumePercent)
         VStack(alignment: .leading, spacing: menuBar ? 6 : 4) {
             if !menuBar {
@@ -364,7 +385,7 @@ struct RemoteRendererVolumeView: View {
             }
             HStack(spacing: 8) {
                 muteButton(shown: shown)
-                nudgeButton(delta: -1, systemImage: "minus", disabled: shown <= 0, help: "Quieter")
+                nudgeButton(delta: -1, systemImage: "minus", disabled: !loaded || shown <= 0, help: "Quieter")
                 Slider(
                     value: Binding(
                         get: { isEditing ? draft : Double(session.volume.remoteRendererVolumePercent) },
@@ -381,16 +402,19 @@ struct RemoteRendererVolumeView: View {
                     }
                     applyDraft(draft)
                 }
+                .disabled(!loaded)
                 .infoHover(session.volume.remoteRendererVolumeHelp, title: "Volume")
-                nudgeButton(delta: 1, systemImage: "plus", disabled: shown >= 100, help: shown >= 100 ? "At 100%." : "Louder")
+                nudgeButton(delta: 1, systemImage: "plus", disabled: !loaded || shown >= 100, help: shown >= 100 ? "At 100%." : "Louder")
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
                     .frame(width: menuBar ? 84 : 92, alignment: .trailing)
             }
+            .disabled(!loaded)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Remote renderer volume")
             .accessibilityValue(Text(volumeCaption(shown)))
             .accessibilityAdjustableAction { direction in
+                guard loaded else { return }
                 switch direction {
                 case .increment:
                     if session.volume.remoteRendererVolumePercent < 100 {
@@ -412,11 +436,51 @@ struct RemoteRendererVolumeView: View {
     }
 
     private func muteButton(shown: Double) -> some View {
-        Button(action: session.volume.toggleRemoteRendererMute) {
-            let symbol = VolumeRowChrome.SpeakerSymbol.resolve(
+        VolumeMuteButton(
+            muted: session.volume.remoteRendererMuted,
+            percent: shown,
+            help: RemoteRendererVolumeChrome.muteHelp(
                 muted: session.volume.remoteRendererMuted,
-                percent: shown
-            )
+                rendererName: session.lan.selectedRenderer?.name ?? ""
+            ),
+            action: session.volume.toggleRemoteRendererMute
+        )
+    }
+
+    private func nudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
+        VolumeNudgeButton(systemImage: systemImage, disabled: disabled, help: help) {
+            session.volume.nudgeRemoteRendererVolume(delta)
+            draft = Double(session.volume.remoteRendererVolumePercent)
+        }
+    }
+
+    private func applyDraft(_ value: Double) {
+        guard RemoteRendererVolumeChrome.controlsEnabled(loaded: session.volume.remoteRendererVolumeLoaded) else { return }
+        let next = min(100, max(0, value))
+        let current = Double(session.volume.remoteRendererVolumePercent)
+        let hitEndpoint = (next == 0 && current > 0) || (next == 100 && current < 100)
+        guard hitEndpoint || abs(next - current) > 0.01 else { return }
+        session.volume.setRemoteRendererVolume(Int(next.rounded()))
+    }
+
+    private func volumeCaption(_ shown: Double) -> String {
+        RemoteRendererVolumeChrome.rowCaption(
+            percent: Int(shown.rounded()),
+            muted: session.volume.remoteRendererMuted,
+            loaded: session.volume.remoteRendererVolumeLoaded
+        )
+    }
+}
+
+private struct VolumeMuteButton: View {
+    let muted: Bool
+    let percent: Double
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            let symbol = VolumeRowChrome.SpeakerSymbol.resolve(muted: muted, percent: percent)
             ZStack {
                 ForEach(VolumeRowChrome.SpeakerSymbol.allCases, id: \.self) { candidate in
                     Image(systemName: candidate.systemName)
@@ -428,19 +492,18 @@ struct RemoteRendererVolumeView: View {
             .frame(width: VolumeRowChrome.speakerIconWidth, height: VolumeRowChrome.speakerIconHeight)
         }
         .buttonStyle(.borderless)
-        .infoHover(
-            RemoteRendererVolumeChrome.muteHelp(
-                muted: session.volume.remoteRendererMuted,
-                rendererName: session.lan.selectedRenderer?.name ?? ""
-            )
-        )
+        .infoHover(help)
     }
+}
 
-    private func nudgeButton(delta: Int, systemImage: String, disabled: Bool, help: String) -> some View {
-        Button {
-            session.volume.nudgeRemoteRendererVolume(delta)
-            draft = Double(session.volume.remoteRendererVolumePercent)
-        } label: {
+private struct VolumeNudgeButton: View {
+    let systemImage: String
+    let disabled: Bool
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Image(systemName: systemImage)
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
@@ -449,21 +512,6 @@ struct RemoteRendererVolumeView: View {
         .controlSize(.small)
         .disabled(disabled)
         .infoHover(help)
-    }
-
-    private func applyDraft(_ value: Double) {
-        let next = min(100, max(0, value))
-        let current = Double(session.volume.remoteRendererVolumePercent)
-        let hitEndpoint = (next == 0 && current > 0) || (next == 100 && current < 100)
-        guard hitEndpoint || abs(next - current) > 0.01 else { return }
-        session.volume.setRemoteRendererVolume(Int(next.rounded()))
-    }
-
-    private func volumeCaption(_ shown: Double) -> String {
-        RemoteRendererVolumeChrome.rowCaption(
-            percent: Int(shown.rounded()),
-            muted: session.volume.remoteRendererMuted
-        )
     }
 }
 
@@ -479,7 +527,7 @@ struct SyncOffsetView: View {
                 Text("SYNC")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .infoHover("Adds delay to Local DAC output to align audio with external displays or AirPlay/LAN speakers.", title: "Sync")
+                    .infoHover(LocalMonitorChrome.syncHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync")
                 Spacer()
                 Button("Match Music") { session.output.matchMusicTiming() }
                     .buttonStyle(.bordered)
@@ -498,7 +546,7 @@ struct SyncOffsetView: View {
                         session.output.setSyncOffsetMs(draft)
                     }
                 }
-                .infoHover("Adjusts Local DAC delay in 10 ms steps (0–2000 ms).", title: "Sync offset")
+                .infoHover(LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync offset")
                 Button("+") { session.output.setSyncOffsetMs(shown + 50) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -508,6 +556,13 @@ struct SyncOffsetView: View {
                     .frame(width: 72, alignment: .trailing)
             }
         }
+        .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
+        .infoHover(
+            BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
+                ? BitExactChrome.lockHelp
+                : LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode),
+            title: "Sync"
+        )
         .onAppear { draft = session.telemetry.syncOffsetMs }
         .onChange(of: draft) { _, newValue in
             guard isEditing else { return }

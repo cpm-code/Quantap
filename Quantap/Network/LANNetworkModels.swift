@@ -137,7 +137,42 @@ struct DLNARenderer: Identifiable, Equatable, Hashable, Sendable {
         if let udn, !udn.isEmpty {
             return "udn:\(udn.lowercased().replacingOccurrences(of: "uuid:", with: ""))"
         }
-        return "host:\((location.host ?? location.absoluteString).lowercased())|name:\(name.lowercased())"
+        let host = (location.host ?? location.absoluteString).lowercased()
+        let port = location.port.map(String.init) ?? ""
+        return "host:\(host):\(port)|name:\(name.lowercased())"
+    }
+
+    var noUDNHostName: String? {
+        guard isRemoteRenderer, udn == nil || udn?.isEmpty == true else { return nil }
+        let host = (location.host ?? "").lowercased()
+        guard !host.isEmpty else { return nil }
+        return "\(host)|\(name.lowercased())"
+    }
+
+    func matchesNoUDNProfileKey(_ key: String) -> Bool {
+        guard let hostName = noUDNHostName, key.hasPrefix("host:"),
+              let nameSep = key.range(of: "|name:") else { return false }
+        let storedName = String(key[nameSep.upperBound...])
+        guard storedName == name.lowercased() else { return false }
+        let hostPort = String(key[key.index(key.startIndex, offsetBy: 5)..<nameSep.lowerBound])
+        guard let bar = hostName.firstIndex(of: "|") else { return false }
+        let host = String(hostName[..<bar])
+        return hostPort == host || hostPort.hasPrefix(host + ":")
+    }
+
+    func matchesRemoteProfileKey(_ key: String) -> Bool {
+        profileKey == key || matchesNoUDNProfileKey(key)
+    }
+
+    func sameRemoteBox(as other: DLNARenderer) -> Bool {
+        guard isRemoteRenderer, other.isRemoteRenderer else { return false }
+        if let udn, !udn.isEmpty, let otherUDN = other.udn, !otherUDN.isEmpty {
+            return SSDPBrowser.udnKey(udn) == SSDPBrowser.udnKey(otherUDN)
+        }
+        if let hostName = noUDNHostName, hostName == other.noUDNHostName {
+            return true
+        }
+        return profileKey == other.profileKey
     }
 
     static let localDAC = DLNARenderer(
@@ -163,6 +198,8 @@ final class SSDPBrowser: @unchecked Sendable {
     private var retrySearchWhenLocalNetworkReady = false
     private let queue = DispatchQueue(label: "com.quantap.ssdp.ui")
     private let renderersLock = Mutex<[DLNARenderer]>([])
+    private var searchGeneration = 0
+    private var seenThisSearch: Set<String> = []
     var renderers: [DLNARenderer] {
         renderersLock.withLock { $0 }
     }
@@ -176,6 +213,7 @@ final class SSDPBrowser: @unchecked Sendable {
         CBridgeTokenRegistry.bind(callbackToken, to: self)
         installSearchHandler()
         installRendererHandler()
+        installByeByeHandler()
     }
 
     private func installSearchHandler() {
@@ -212,11 +250,64 @@ final class SSDPBrowser: @unchecked Sendable {
         }, ctx)
     }
 
-    private func add(_ renderer: DLNARenderer) {
+    private func installByeByeHandler() {
+        let ctx = CBridgeTokenRegistry.rawContext(callbackToken)
+        quantap_ssdp_browser_set_on_byebye(handle, { usn, ctx in
+            guard let browser = CBridgeTokenRegistry.lookup(ctx, as: SSDPBrowser.self) else { return }
+            browser.removeByeBye(String(cString: usn))
+        }, ctx)
+    }
+
+    static func udnKey(_ raw: String) -> String {
+        var key = raw
+        if let sep = key.range(of: "::") {
+            key = String(key[..<sep.lowerBound])
+        }
+        key = key.lowercased()
+        if key.hasPrefix("uuid:") {
+            key.removeFirst(5)
+        }
+        return key
+    }
+
+    private func removeByeBye(_ usn: String) {
+        let key = Self.udnKey(usn)
+        guard !key.isEmpty else { return }
         queue.async { [weak self] in
             guard let self else { return }
             let list: [DLNARenderer]? = renderersLock.withLock { current in
-                guard !current.contains(where: { $0.id == renderer.id }) else { return nil }
+                let before = current.count
+                current.removeAll { renderer in
+                    guard renderer.isRemoteRenderer else { return false }
+                    if let udn = renderer.udn, !udn.isEmpty {
+                        return Self.udnKey(udn) == key
+                    }
+                    return false
+                }
+                return current.count == before ? nil : current
+            }
+            guard let list else { return }
+            DispatchQueue.main.async { [weak self] in self?.onUpdate?(list) }
+        }
+    }
+
+    private func add(_ renderer: DLNARenderer) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            seenThisSearch.insert(renderer.id)
+            if let udn = renderer.udn, !udn.isEmpty {
+                seenThisSearch.insert(Self.udnKey(udn))
+            }
+            let list: [DLNARenderer]? = renderersLock.withLock { current in
+                if let index = current.firstIndex(where: {
+                    $0.id == renderer.id
+                        || ($0.udn != nil && renderer.udn != nil && Self.udnKey($0.udn!) == Self.udnKey(renderer.udn!))
+                        || ($0.noUDNHostName != nil && $0.noUDNHostName == renderer.noUDNHostName)
+                }) {
+                    if current[index] == renderer { return nil }
+                    current[index] = renderer
+                    return current
+                }
                 current.append(renderer)
                 return current
             }
@@ -237,6 +328,8 @@ final class SSDPBrowser: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             retrySearchWhenLocalNetworkReady = false
+            searchGeneration += 1
+            seenThisSearch = []
             bonjour?.stateUpdateHandler = nil
             bonjour?.cancel()
             bonjour = nil
@@ -250,8 +343,23 @@ final class SSDPBrowser: @unchecked Sendable {
             startBonjourProbeLocked()
             retrySearchWhenLocalNetworkReady = true
             if reset {
-                renderersLock.withLock { $0 = [] }
-                DispatchQueue.main.async { [weak self] in self?.onUpdate?([]) }
+                searchGeneration += 1
+                seenThisSearch = []
+                let generation = searchGeneration
+                queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    guard let self, searchGeneration == generation else { return }
+                    let list = renderersLock.withLock { current -> [DLNARenderer] in
+                        current.removeAll { renderer in
+                            if self.seenThisSearch.contains(renderer.id) { return false }
+                            if let udn = renderer.udn, !udn.isEmpty, self.seenThisSearch.contains(Self.udnKey(udn)) {
+                                return false
+                            }
+                            return true
+                        }
+                        return current
+                    }
+                    DispatchQueue.main.async { [weak self] in self?.onUpdate?(list) }
+                }
             }
             startSearchLocked()
         }

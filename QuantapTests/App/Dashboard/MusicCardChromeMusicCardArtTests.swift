@@ -173,6 +173,38 @@ extension MusicCardChromeMusicCardArtTests {
         )
     }
 
+    private var adeleBody: Data {
+        Data(
+            #"{"results":[{"artistName":"Adele","trackName":"Hello","collectionName":"25","artworkUrl100":"https://example.com/adele-100x100bb.jpg"}]}"#.utf8
+        )
+    }
+
+    private var daftPunkBody: Data {
+        Data(
+            #"{"results":[{"artistName":"Daft Punk","trackName":"Get Lucky","collectionName":"RAM","artworkUrl100":"https://example.com/daft-100x100bb.jpg"}]}"#.utf8
+        )
+    }
+
+    private var emptyItunesBody: Data {
+        Data(#"{"results":[]}"#.utf8)
+    }
+
+    private final class FetchGate: @unchecked Sendable {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var opened = false
+
+        func wait() async {
+            if opened { return }
+            await withCheckedContinuation { continuation = $0 }
+        }
+
+        func open() {
+            opened = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
     @Test func followFetchesCoverWhenMemoryReadyHasNilCoverURL() async throws {
         let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
         let key = MusicInsightQuery.cacheKey(query)
@@ -242,30 +274,267 @@ extension MusicCardChromeMusicCardArtTests {
         )
         MusicInsightMemory.insert(.ready(ready), key: key)
         let fetches = FetchCounter()
+        let empty = emptyItunesBody
         MusicCardArtModel.coverHTTPFetch = { _ in
             fetches.value += 1
-            return .failed
+            return MusicInsightHTTP(status: 200, body: empty)
         }
         let model = MusicCardArtModel()
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
-        try await waitUntil { fetches.value == 1 }
+        try await waitUntil { fetches.value >= 2 }
         try await Task.sleep(nanoseconds: 30_000_000)
         #expect(model.coverURL == nil)
 
-        // Live-scroll end or repeated follow for the same missed key must not trigger an HTTP retry storm.
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(fetches.value == 1)
+        #expect(fetches.value == 2)
 
-        // If Notes/MusicInsightMemory later populates a cover for the same key, follow adopts it immediately.
         let lateCover = try #require(URL(string: "https://example.com/late-cover.jpg"))
         var updated = ready
         updated.coverURL = lateCover
         MusicInsightMemory.insert(.ready(updated), key: key)
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         #expect(model.coverURL == lateCover)
-        #expect(fetches.value == 1)
+        #expect(fetches.value == 2)
+    }
+
+    @Test func followKeepsCoverWhenAlbumChangesUntilTheNewFetchLands() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let second = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
+        let firstBody = itunesBody
+        let secondBody = adeleBody
+        let gate = FetchGate()
+        MusicCardArtModel.coverHTTPFetch = { request in
+            if request.url?.absoluteString.contains("Adele") == true {
+                await gate.wait()
+                return MusicInsightHTTP(status: 200, body: secondBody)
+            }
+            return MusicInsightHTTP(status: 200, body: firstBody)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        let held = model.coverURL
+        model.follow(artist: second.artist, title: second.title, cardLine: "", album: second.album)
+        #expect(model.coverURL == held)
+        gate.open()
+        try await waitUntil { model.coverURL != held }
+        #expect(model.coverURL?.absoluteString == "https://example.com/adele-1000x1000bb.jpg")
+    }
+
+    @Test func followClearsCoverOnlyWhenTheNewTrackHasNone() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let second = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
+        let firstBody = itunesBody
+        let empty = emptyItunesBody
+        MusicCardArtModel.coverHTTPFetch = { request in
+            if request.url?.absoluteString.contains("Adele") == true {
+                return MusicInsightHTTP(status: 200, body: empty)
+            }
+            return MusicInsightHTTP(status: 200, body: firstBody)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        model.follow(artist: second.artist, title: second.title, cardLine: "", album: second.album)
+        try await waitUntil { model.coverURL == nil }
+        #expect(model.coverURL == nil)
+    }
+
+    @Test func followKeepsCoverWhenTheNewTrackFetchFails() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let second = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
+        let firstBody = itunesBody
+        MusicCardArtModel.coverHTTPFetch = { request in
+            if request.url?.absoluteString.contains("Adele") == true {
+                return .failed
+            }
+            return MusicInsightHTTP(status: 200, body: firstBody)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        let held = model.coverURL
+        model.follow(artist: second.artist, title: second.title, cardLine: "", album: second.album)
+        try await Task.sleep(nanoseconds: 80_000_000)
+        #expect(model.coverURL == held)
+    }
+
+    @Test func followRetriesAfterTransportFailureAndThenShowsCover() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let body = itunesBody
+        let fetches = FetchCounter()
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            fetches.value += 1
+            if fetches.value <= 2 { return .failed }
+            return MusicInsightHTTP(status: 200, body: body)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
+        try await waitUntil { fetches.value >= 2 }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(model.coverURL == nil)
+        model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
+        try await waitUntil { model.coverURL != nil }
+        #expect(model.coverURL?.absoluteString == "https://example.com/1000x1000bb.jpg")
+    }
+
+    @Test func followKeepsCoverWhenTitleArrivesBeforeAlbum() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let firstBody = itunesBody
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            MusicInsightHTTP(status: 200, body: firstBody)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        let held = model.coverURL
+        model.follow(artist: "Adele", title: "Hello", cardLine: "", album: first.album)
+        #expect(model.coverURL == held)
+        let secondBody = adeleBody
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            MusicInsightHTTP(status: 200, body: secondBody)
+        }
+        model.follow(artist: "Adele", title: "Hello", cardLine: "", album: "25")
+        try await waitUntil { model.coverURL != held }
+        #expect(model.coverURL?.absoluteString == "https://example.com/adele-1000x1000bb.jpg")
+    }
+
+    @Test func followKeepsCoverAcrossSameAlbumTrackChange() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let body = itunesBody
+        let fetches = FetchCounter()
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            fetches.value += 1
+            return MusicInsightHTTP(status: 200, body: body)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        let held = model.coverURL
+        let fetchesAfterFirst = fetches.value
+        model.follow(artist: first.artist, title: "The Morning", cardLine: "", album: first.album)
+        try await Task.sleep(nanoseconds: 40_000_000)
+        #expect(model.coverURL == held)
+        #expect(fetches.value == fetchesAfterFirst)
+    }
+
+    @Test func followClearsCoverWhenTheTrackQueryDisappears() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let body = itunesBody
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            MusicInsightHTTP(status: 200, body: body)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
+        try await waitUntil { model.coverURL != nil }
+        model.follow(artist: "", title: "", cardLine: "", album: "")
+        #expect(model.coverURL == nil)
+    }
+
+    @Test func staleCoverFetchDoesNotOverwriteTheCurrentTrack() async throws {
+        let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let second = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")
+        let third = MusicInsightQuery.Request(artist: "Daft Punk", title: "Get Lucky", album: "RAM")
+        let firstBody = itunesBody
+        let secondBody = adeleBody
+        let thirdBody = daftPunkBody
+        let gate = FetchGate()
+        MusicCardArtModel.coverHTTPFetch = { request in
+            let url = request.url?.absoluteString ?? ""
+            if url.contains("Adele") {
+                await gate.wait()
+                return MusicInsightHTTP(status: 200, body: secondBody)
+            }
+            if url.contains("Daft") {
+                return MusicInsightHTTP(status: 200, body: thirdBody)
+            }
+            return MusicInsightHTTP(status: 200, body: firstBody)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: first.artist, title: first.title, cardLine: "", album: first.album)
+        try await waitUntil { model.coverURL != nil }
+        model.follow(artist: second.artist, title: second.title, cardLine: "", album: second.album)
+        model.follow(artist: third.artist, title: third.title, cardLine: "", album: third.album)
+        try await waitUntil { model.coverURL?.absoluteString == "https://example.com/daft-1000x1000bb.jpg" }
+        gate.open()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(model.coverURL?.absoluteString == "https://example.com/daft-1000x1000bb.jpg")
+    }
+
+    struct CoverLookupCase: Sendable, CustomTestStringConvertible {
+        var label: String
+        var song: MusicInsightHTTP
+        var album: MusicInsightHTTP?
+        var wantFound: String?
+        var wantMissing: Bool
+        var wantFailed: Bool
+
+        var testDescription: String {
+            label
+        }
+    }
+
+    @Test(arguments: [
+        CoverLookupCase(
+            label: "found",
+            song: MusicInsightHTTP(
+                status: 200,
+                body: Data(#"{"results":[{"artistName":"The Weeknd","trackName":"Echoes of Silence","collectionName":"Trilogy","artworkUrl100":"https://example.com/100x100bb.jpg"}]}"#.utf8)
+            ),
+            album: nil,
+            wantFound: "https://example.com/1000x1000bb.jpg",
+            wantMissing: false,
+            wantFailed: false
+        ),
+        CoverLookupCase(
+            label: "missing",
+            song: MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8)),
+            album: MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8)),
+            wantFound: nil,
+            wantMissing: true,
+            wantFailed: false
+        ),
+        CoverLookupCase(
+            label: "failed", song: .failed, album: nil, wantFound: nil, wantMissing: false, wantFailed: true
+        ),
+        CoverLookupCase(
+            label: "album-failed",
+            song: MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8)),
+            album: .failed,
+            wantFound: nil,
+            wantMissing: false,
+            wantFailed: true
+        ),
+        CoverLookupCase(
+            label: "no-art",
+            song: MusicInsightHTTP(
+                status: 200,
+                body: Data(#"{"results":[{"artistName":"The Weeknd","trackName":"Echoes of Silence","collectionName":"Trilogy","artworkUrl100":""}]}"#.utf8)
+            ),
+            album: nil,
+            wantFound: nil,
+            wantMissing: true,
+            wantFailed: false
+        ),
+    ])
+    func coverLookupSeparatesFoundMissingAndFailed(_ c: CoverLookupCase) async {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let fetches = FetchCounter()
+        let lookup = await MusicInsightClient.cover(query, country: "US") { _ in
+            fetches.value += 1
+            if fetches.value == 1 { return c.song }
+            return c.album ?? .failed
+        }
+        switch lookup {
+        case .found(let url):
+            #expect(url.absoluteString == c.wantFound, "\(c.label)")
+        case .missing:
+            #expect(c.wantMissing, "\(c.label)")
+        case .failed:
+            #expect(c.wantFailed, "\(c.label)")
+        }
     }
 
     private func waitUntil(

@@ -86,6 +86,9 @@ int32_t quantap_mix_hal_listener_install(
 
 void quantap_mix_hal_listener_remove(void);
 
+/// Fills `route->devices` from live mix HAL facts. 0 if the device list cannot be copied.
+int32_t quantap_mix_hal_fill_clock_route_devices(QuantapMixClockRoute* _Nullable route);
+
 #if defined(QUANTAP_TEST_HOOKS)
 void quantap_mix_hal_listener_test_fire(double simulatedHz);
 #endif

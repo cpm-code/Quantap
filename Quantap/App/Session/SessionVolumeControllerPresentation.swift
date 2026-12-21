@@ -79,8 +79,6 @@ extension SessionVolumeController {
 
     var isRendererLive: Bool {
         if session.usesLocalDAC {
-            // Source→Sink owns the live AUHAL — LocalDAC publishedState stays idle.
-            if session.output.sourceToSinkDeadline() != nil { return true }
             return session.output.sourceToSinkLive
         }
         return session.lan.dlnaStatus == .playing
@@ -256,7 +254,9 @@ enum UnknownDACUSBWarning {
     static let dontWarnAgainDefault = false
 
     static func dontWarnAgainLabel(deviceName: String) -> String {
-        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Don't warn again for this DAC" : "Don't warn again for \(name)"
+        guard let name = OutputSinkChrome.named(deviceName) else {
+            return "Don't warn again for this DAC"
+        }
+        return "Don't warn again for \(name)"
     }
 }

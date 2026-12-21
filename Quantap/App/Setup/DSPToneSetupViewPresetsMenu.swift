@@ -47,6 +47,10 @@ extension DSPToneSetupView {
             Text(session.dsp.matchedDSPToneUserConfig?.name ?? "Curves")
         }
         .buttonStyle(.bordered)
+        .disabled(!BitExactChrome.dspControlsLive(
+            dspOn: session.dsp.isUpsamplingEnabled,
+            diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+        ))
         .infoHover("Shipped grids, your saves, and AutoEq / REW / Equalizer APO import. A name is a curve snapshot, not a quality ranking.", title: "Curves")
     }
 

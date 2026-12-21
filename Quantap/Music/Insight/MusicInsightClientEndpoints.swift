@@ -100,23 +100,87 @@ extension MusicInsightClient {
         fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> ITunesSong? {
         guard let primaryData else { return nil }
-        if let hit = ITunesSearchParse.match(ITunesSearchParse.songs(from: primaryData), query: query) {
-            return hit
+        if case .found(let song) = await resolveItunesSong(
+            query: query,
+            country: country,
+            primaryData: primaryData,
+            fetch: fetch
+        ) {
+            return song
         }
-        guard let albumURL = MusicInsightEndpoint.itunesAlbumSearch(query, country: country) else { return nil }
-        let albumHTTP = await fetch(URLRequest(url: albumURL))
-        return ITunesSearchParse.match(ITunesSearchParse.songs(from: albumHTTP.ok ?? Data()), query: query)
+        return nil
     }
 
     static func cover(
         _ query: MusicInsightQuery.Request,
         country: String,
         fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
-    ) async -> URL? {
-        guard let url = MusicInsightEndpoint.itunesSearch(query, country: country) else { return nil }
+    ) async -> MusicInsightCoverLookup {
+        guard let url = MusicInsightEndpoint.itunesSearch(query, country: country) else { return .missing }
         let body = await fetch(URLRequest(url: url))
-        let song = await itunesSong(query: query, country: country, primaryData: body.ok, fetch: fetch)
-        return song.flatMap { MusicInsightArtwork.itunesDisplayURL($0.artwork) }
+        guard let primary = body.ok else { return .failed }
+        switch await resolveItunesSong(query: query, country: country, primaryData: primary, fetch: fetch) {
+        case .found(let song):
+            return coverLookup(for: song)
+        case .missing:
+            return .missing
+        case .failed:
+            return .failed
+        }
+    }
+
+    static func resolveItunesSong(
+        query: MusicInsightQuery.Request,
+        country: String,
+        primaryData: Data,
+        fetch: @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> MusicInsightCoverSongLookup {
+        let primarySongs = ITunesSearchParse.songs(from: primaryData)
+        let primaryHit = ITunesSearchParse.match(primarySongs, query: query)
+        if let primaryHit, ITunesSearchParse.hasExactEditionMatch(primaryHit, query: query) {
+            return .found(primaryHit)
+        }
+        guard let albumURL = MusicInsightEndpoint.itunesAlbumSearch(query, country: country) else {
+            return primaryHit.map(MusicInsightCoverSongLookup.found) ?? .missing
+        }
+        let albumHTTP = await fetch(URLRequest(url: albumURL))
+        guard let albumBody = albumHTTP.ok else {
+            return primaryHit.map(MusicInsightCoverSongLookup.found) ?? .failed
+        }
+        let albumSongs = ITunesSearchParse.songs(from: albumBody)
+        if let albumHit = ITunesSearchParse.match(albumSongs, query: query) {
+            return .found(betterMatch(primaryHit, albumHit, query: query))
+        }
+        if let collectionID = ITunesSearchParse.matchingCollectionID(albumSongs + primarySongs, query: query),
+           let lookupURL = MusicInsightEndpoint.itunesAlbumLookup(collectionID: collectionID, country: country) {
+            let lookupHTTP = await fetch(URLRequest(url: lookupURL))
+            if let lookupBody = lookupHTTP.ok,
+               let lookupHit = ITunesSearchParse.match(ITunesSearchParse.songs(from: lookupBody), query: query) {
+                return .found(betterMatch(primaryHit, lookupHit, query: query))
+            }
+            if primaryHit == nil, lookupHTTP.ok == nil {
+                return .failed
+            }
+        }
+        return primaryHit.map(MusicInsightCoverSongLookup.found) ?? .missing
+    }
+
+    private static func betterMatch(
+        _ primary: ITunesSong?,
+        _ candidate: ITunesSong,
+        query: MusicInsightQuery.Request
+    ) -> ITunesSong {
+        guard let primary else { return candidate }
+        let primaryScore = ITunesSearchParse.matchScore(primary, query: query)
+        let candidateScore = ITunesSearchParse.matchScore(candidate, query: query)
+        return candidateScore > primaryScore ? candidate : primary
+    }
+
+    private static func coverLookup(for song: ITunesSong) -> MusicInsightCoverLookup {
+        if let url = MusicInsightArtwork.itunesDisplayURL(song.artwork) {
+            return .found(url)
+        }
+        return .missing
     }
 
     static func grokipediaExtract(

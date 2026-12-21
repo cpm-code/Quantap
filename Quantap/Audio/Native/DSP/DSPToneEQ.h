@@ -165,6 +165,7 @@ typedef struct QuantapToneDesignClass {
 void quantap_tone_design_classify(
     int32_t shaping,
     int32_t usesConvolution,
+    int32_t usesGraphic,
     int32_t irCount,
     int32_t sectionCount,
     double trimGain,

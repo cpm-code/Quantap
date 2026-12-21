@@ -156,8 +156,8 @@ enum DSPSectionBody: Equatable {
         autoOff: String?,
         diagnosticHold: Bool = false
     ) -> DSPSectionBody {
-        if enabled { return .controls }
         if diagnosticHold { return .notice(.diagnosticHold) }
+        if enabled { return .controls }
         if let autoOff = autoOff?.trimmingCharacters(in: .whitespacesAndNewlines), !autoOff.isEmpty {
             return .notice(.autoOff(autoOff))
         }
@@ -165,8 +165,8 @@ enum DSPSectionBody: Equatable {
         return .notice(.off)
     }
 
-    static func toggleDisabled(allowed _: Bool, enabled _: Bool) -> Bool {
-        false
+    static func toggleDisabled(allowed _: Bool, enabled _: Bool, diagnosticHold: Bool = false) -> Bool {
+        diagnosticHold
     }
 
     var notice: DSPSectionNotice? {
@@ -224,8 +224,8 @@ enum DSPAutoOffNotice: Equatable {
             let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? DSPEnableGate.reason(.pointless) : trimmed
         case .profile(let renderer):
-            let name = renderer.trimmingCharacters(in: .whitespacesAndNewlines)
-            return "\(name.isEmpty ? "This renderer" : name) profile has DSP off."
+            let name = OutputSinkChrome.named(renderer) ?? "This renderer"
+            return "\(name) profile has DSP off."
         }
     }
 }
@@ -308,6 +308,76 @@ struct WeightedHStack: Layout {
 extension View {
     func cardWeight(_ weight: CGFloat) -> some View {
         layoutValue(key: CardWeightKey.self, value: weight)
+    }
+}
+
+enum BitExactChrome {
+    static let lockHelp = "Locked while bit tests run."
+
+    static func locksInteractiveSettings(_ active: Bool) -> Bool {
+        active
+    }
+
+    static func volumeNudgeEnabled(
+        showsDAC: Bool,
+        showsRemote: Bool,
+        remoteLoaded: Bool,
+        diagnosticHold: Bool
+    ) -> Bool {
+        guard !locksInteractiveSettings(diagnosticHold) else { return false }
+        return RemoteRendererVolumeChrome.commandNudgeEnabled(
+            showsDAC: showsDAC,
+            showsRemote: showsRemote,
+            loaded: remoteLoaded
+        )
+    }
+
+    static func panicMuteEnabled(showsVolume: Bool, diagnosticHold: Bool) -> Bool {
+        showsVolume && !locksInteractiveSettings(diagnosticHold)
+    }
+
+    static func abEnabled(canAB: Bool, diagnosticHold: Bool) -> Bool {
+        canAB && !locksInteractiveSettings(diagnosticHold)
+    }
+
+    static func dspControlsLive(dspOn: Bool, diagnosticHold: Bool) -> Bool {
+        dspOn && !locksInteractiveSettings(diagnosticHold)
+    }
+}
+
+enum LoopbackPickerChrome {
+    static let lockedHelp = "Mix dump is locked after Allow."
+
+    static func enabled(usesLoopback: Bool, tapMinted: Bool, ioStartArmed: Bool) -> Bool {
+        usesLoopback || MixDumpHAL.mayRememberLoopback(tapMinted: tapMinted, ioStartArmed: ioStartArmed)
+    }
+
+    static func help(enabled: Bool, routeCaption: String) -> String {
+        enabled ? routeCaption : lockedHelp
+    }
+}
+
+enum DiagnosticsLogCopyChrome {
+    static func copyEnabled(visibleCount: Int) -> Bool {
+        visibleCount > 0
+    }
+
+    static func clearEnabled(eventCount: Int) -> Bool {
+        eventCount > 0
+    }
+}
+
+enum ListenVolumeCommandChrome {
+    static func showsRendererNudge(showsDAC: Bool, showsRemote: Bool) -> Bool {
+        showsDAC && showsRemote
+    }
+
+    static func rendererNudgeEnabled(loaded: Bool) -> Bool {
+        loaded
+    }
+
+    static func rendererLouderEnabled(loaded: Bool, percent: Int) -> Bool {
+        loaded && percent < 100
     }
 }
 

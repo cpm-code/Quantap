@@ -16,6 +16,7 @@
 #include <vector>
 #include "HostPipeCommitPerformRoute.h"
 #include "NativeTestHostPipeEnv.hpp"
+#include "SourceToSinkSessionPathTestSupport.hpp"
 
 namespace sub_PipeModeExecPerformDoorPolicyTests {
 namespace sub_PipeModeExecSampleDoorPolicyTests {
@@ -81,37 +82,6 @@ void testPipeModeExecPerformStepYieldsSwift() {
         quantap_pipe_mode_exec_perform_step_yields_swift(quantapPipeModeExecHostStepPrepareOn), 0);
 }
 
-void testPipeModeExecPerformDutyYieldsWithoutDutyStaging() {
-    HostPipeCommitTestLog log = {};
-    QuantapHostPipeCommitCallbacks cb = {};
-    cb.perform = hostPipeCommitLogPerform;
-    hostPipeCommitInstall(cb);
-    quantap_pipe_mode_exec_perform(&log, quantapPipeModeExecHostDutyHoldDownstream, nullptr);
-    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 1u);
-    if (log.actions.size() == 1) {
-        QUANTAP_NATIVE_EXPECT_EQ(log.actions[0], quantapPipeModeExecHostDutyHoldDownstream);
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(log.texts.size()), 0);
-}
-
-void testPipeModeExecPerformLogStagesThenYields() {
-    NativeTestHostPipeEnv env;
-    env.installLogPipe();
-    env.install(env.cb);
-    QuantapPipeModeExecPerformFacts facts = {};
-    facts.pipeMode = quantapPipeModeMixTimesLReady;
-    facts.reason = "commit-reason";
-    quantap_pipe_mode_exec_perform(&env.log, quantapPipeModeExecHostDutyLogCommit, &facts);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.texts.size(), 1u);
-    QUANTAP_NATIVE_EXPECT_EQ(env.log.actions.size(), 1u);
-    if (env.log.actions.size() == 1) {
-        QUANTAP_NATIVE_EXPECT_EQ(env.log.actions[0], quantapPipeModeExecHostDutyLogCommit);
-    }
-    if (!env.log.texts.empty()) {
-        QUANTAP_NATIVE_EXPECT(env.log.texts[0].find("commit-reason") != std::string::npos);
-    }
-}
-
 void testPipeModeExecPerformStepRouting() {
     HostPipeCommitTestLog log = {};
     QuantapHostPipeCommitCallbacks cb = {};
@@ -130,8 +100,6 @@ static int runPipeModeExecPerformDoorPolicyTestsBase() {
     const int start = quantap::native_test::failureCount();
     testPipeModeExecPerformIsDutyRejectsStep();
     testPipeModeExecPerformStepYieldsSwift();
-    testPipeModeExecPerformDutyYieldsWithoutDutyStaging();
-    testPipeModeExecPerformLogStagesThenYields();
     testPipeModeExecPerformStepRouting();
     return quantap::native_test::failureCount() - start;
 }
@@ -356,17 +324,26 @@ void testHopCopiesTheHeardVolumeAndPostsIt() {
     QUANTAP_NATIVE_EXPECT_EQ(result.volumeNeedsUSBGate, 0);
     expectVolume(result.volume, 1);
 
-    QuantapControl* control = quantap_control_create(
-        quantapControlModeManual, quantapControlClockVirtual);
-    QUANTAP_NATIVE_EXPECT(control != nullptr);
-    work.control = control;
+    using namespace quantap::sourcesink::session_path_test;
+    enableHarness();
+    LiveSessionSlot live;
+    QUANTAP_NATIVE_EXPECT(live.claimLive() && live.slot != nullptr);
+    initLockedSlot(*live.slot, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
+    work.control = live.control;
     quantap_pipe_mode_plan_commit_posts(&work, &result);
     QUANTAP_NATIVE_EXPECT_EQ(result.volumePosted, 1);
-    quantap_control_pump(control, UINT32_MAX);
+    quantap_control_pump(live.control, UINT32_MAX);
     QuantapDACVolumeRequest posted{};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_dac_copy_last_volume(control, &posted), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_dac_copy_last_volume(live.control, &posted), 1);
     expectVolume(posted, 1);
-    quantap_control_destroy(control);
+    live.slot->hal.unit = nullptr;
+    result.volumePosted = 0;
+    quantap_pipe_mode_plan_commit_posts(&work, &result);
+    QUANTAP_NATIVE_EXPECT_EQ(result.volumePosted, 1);
+    shutdownSlot(*live.slot);
+    live.release();
+    disableHarness();
 }
 
 void testDeferredClientKeepsRestartClosed() {
@@ -471,10 +448,14 @@ void testOnPlanRunsMuteWaitDecidePrepareRestore() {
     session.jobGeneration = 4;
     session.dspPipeGeneration = 4;
     int32_t cursor = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_exec_run_steps(&session, &cursor), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_pipe_mode_exec_run_segment(&session, &cursor, nullptr),
+        quantapSessionExecRunStopped);
     QUANTAP_NATIVE_EXPECT_EQ(cursor, 0);
     quantap_host_pipe_bind_ctx(&env);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_exec_run_steps(&session, &cursor), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_pipe_mode_exec_run_segment(&session, &cursor, nullptr),
+        quantapSessionExecRunFinished);
     quantap_host_pipe_bind_ctx(nullptr);
     quantap_pipe_mode_exec_bind_session(nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(cursor, 6);

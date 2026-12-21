@@ -254,6 +254,13 @@ extension QuantapMusicPlayerInfo {
         return ok != 0 ? seconds : nil
     }
 
+    static func totalTimeMs(userInfo: [AnyHashable: Any]) -> Int? {
+        let packed = packedUserInfo(userInfo)
+        var ms: Int64 = 0
+        let ok = quantap_music_player_info_total_time_ms(packed, Int32(packed.count), &ms)
+        return ok != 0 ? Int(clamping: ms) : nil
+    }
+
     static func notePlaybackPosition(_ seconds: Double?) {
         if let seconds, seconds.isFinite, seconds >= 0 {
             quantap_music_player_position_note(seconds)
@@ -287,6 +294,21 @@ extension QuantapMusicPlayerInfo: Equatable {
             && lhs.probedRate == rhs.probedRate
             && lhs.probedDepth == rhs.probedDepth
             && lhs.fileSeedHz == rhs.fileSeedHz
+            && lhs.hasTotalTimeMs == rhs.hasTotalTimeMs
+            && lhs.totalTimeMs == rhs.totalTimeMs
+    }
+
+    var durationMs: Int? {
+        get { hasTotalTimeMs != 0 ? Int(clamping: totalTimeMs) : nil }
+        set {
+            if let newValue, newValue > 0, newValue < 86_400_000 {
+                hasTotalTimeMs = 1
+                totalTimeMs = Int64(newValue)
+            } else {
+                hasTotalTimeMs = 0
+                totalTimeMs = 0
+            }
+        }
     }
 
     var trackKey: String? {

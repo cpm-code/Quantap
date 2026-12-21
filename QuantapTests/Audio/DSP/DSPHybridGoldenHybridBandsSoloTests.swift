@@ -38,10 +38,10 @@ extension DSPHybridGoldenTests {
         }
         defer { quantap_interpolator_destroy(splitLin) }
         defer { quantap_interpolator_destroy(splitMin) }
-        quantap_interpolator_load_kernel(splitLin, linK, taps)
+        #expect(quantap_interpolator_load_kernel(splitLin, linK, taps) != 0)
         minK.withUnsafeBufferPointer { buf in
             guard let base = buf.baseAddress else { return }
-            quantap_interpolator_load_kernel(splitMin, base, taps)
+            #expect(quantap_interpolator_load_kernel(splitMin, base, taps) != 0)
         }
         let xo = DSPCrossover(sampleRate: sr)
         xo.reserve(frames: block)
@@ -141,7 +141,7 @@ extension DSPHybridGoldenTests {
             return
         }
         defer { quantap_interpolator_destroy(linDSP) }
-        quantap_interpolator_load_kernel(linDSP, linK, taps)
+        #expect(quantap_interpolator_load_kernel(linDSP, linK, taps) != 0)
 
         let warmupBlocks = Int(0.25 * sr / Double(block)) + 2
         let settleBlocks = taps / block + 2

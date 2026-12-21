@@ -15,7 +15,7 @@ extension UpsamplerDSPTests {
             return
         }
         defer { quantap_interpolator_destroy(interp) }
-        quantap_interpolator_load_kernel(interp, taps, taps.count)
+        #expect(quantap_interpolator_load_kernel(interp, taps, taps.count) != 0)
 
         let totalIn = blockFrames * blocks
         var input = [Double](repeating: 0, count: totalIn)
@@ -61,8 +61,8 @@ extension UpsamplerDSPTests {
         }
         defer { quantap_interpolator_destroy(dirty) }
         defer { quantap_interpolator_destroy(fresh) }
-        quantap_interpolator_load_kernel(dirty, taps, taps.count)
-        quantap_interpolator_load_kernel(fresh, taps, taps.count)
+        #expect(quantap_interpolator_load_kernel(dirty, taps, taps.count) != 0)
+        #expect(quantap_interpolator_load_kernel(fresh, taps, taps.count) != 0)
 
         var warmup = [Double](repeating: 0.3, count: blockFrames)
         var scratch = [Double](repeating: 0, count: blockFrames * multiplier)

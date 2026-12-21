@@ -25,6 +25,7 @@ struct SetupView: View {
     @State private var hoveredTab: SetupSettingsTab?
     @State private var pendingClearAction: SetupClearAction?
     @AppStorage(QuantapChrome.defaultsKey) private var prefersGlassChrome = QuantapChrome.defaultPrefersGlass
+    @AppStorage(AppSettingsStore.Key.showTestOutput) private var showTestOutput = false
 
     init(session: StreamSession, initialTab: SetupSettingsTab = .checklist) {
         self.session = session
@@ -119,21 +120,15 @@ struct SetupView: View {
     }
 
     private var checklistTab: some View {
-        let outputName: String = switch session.lan.outputMode {
-        case .localDAC:
-            session.devices.monitorOutputName
-        case .localRenderer, .remoteRenderer:
-            session.lan.selectedRenderer?.name ?? ""
-        @unknown default:
-            session.lan.selectedRenderer?.name ?? ""
-        }
-        let outputMatchesLoopback = session.usesLocalDAC
-            && (session.lan.outputMode != .remoteRenderer || session.lan.lanMonitorEnabled)
-            && session.devices.selectedMonitorID != 0
-            && session.devices.selectedMonitorID == session.devices.selectedLoopbackID
+        let outputName = OutputSinkChrome.checklistOutputName(session.outputSinkFacts)
+        let outputMatchesLoopback = OutputSinkChrome.checklistMatchesLoopback(
+            usesLocalDAC: session.usesLocalDAC,
+            monitorID: session.devices.selectedMonitorID,
+            loopbackID: session.devices.selectedLoopbackID
+        )
         let summary = BitPerfectChecklist.evaluate(
             snapshot: session.music.lastMusicPlaybackSnapshot,
-            loopbackName: session.devices.loopbackDeviceName,
+            loopbackName: OutputSinkChrome.displayName(session.devices.loopbackDeviceName),
             outputName: outputName,
             outputMatchesLoopback: outputMatchesLoopback
         )
@@ -252,6 +247,17 @@ struct SetupView: View {
                         AppSettingsStore.shared.prefersGlassChrome = next
                         MenuBarStatusController.shared.sync()
                     }
+                Toggle("Show Test output", isOn: $showTestOutput)
+                    .infoHover(
+                        "Shows the Test output mode (local HTTP loopback renderer → Local DAC) in Outputs for pipeline testing and bit capture.",
+                        title: "Show Test output"
+                    )
+                    .onChange(of: showTestOutput) { _, next in
+                        AppSettingsStore.shared.showTestOutput = next
+                        if !next, session.lan.outputMode == .localRenderer {
+                            session.output.setOutputMode(.localDAC)
+                        }
+                    }
             }
             Section("Audio Engine") {
                 Toggle("Double device IO buffer", isOn: Binding(
@@ -262,19 +268,24 @@ struct SetupView: View {
                     "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next rate hop or when play starts.",
                     title: "Double device IO buffer"
                 )
-                Toggle("Join DAC audio workgroup", isOn: Binding(
+                Toggle(SetupAudioEngineChrome.workgroupTitle(showsDAC: session.showsDAC), isOn: Binding(
                     get: { session.useAudioWorkgroup },
                     set: { session.setUseAudioWorkgroup($0) }
                 ))
                 .infoHover(
-                    "Joins DSP worker threads to the Local DAC's CoreAudio workgroup so macOS keeps performance cores active even when Quantap is offscreen.",
-                    title: "Join DAC audio workgroup"
+                    SetupAudioEngineChrome.workgroupHelp(showsDAC: session.showsDAC),
+                    title: SetupAudioEngineChrome.workgroupTitle(showsDAC: session.showsDAC)
                 )
                 Toggle(SetupClearChrome.useHistoryTitle, isOn: Binding(
                     get: { session.gridHunt.useTrackSampleRateHistory },
                     set: { session.setUseTrackSampleRateHistory($0) }
                 ))
                 .infoHover(SetupClearChrome.useHistoryHelp, title: SetupClearChrome.useHistoryTitle)
+                Toggle(SetupClearChrome.useAlbumBadgeTitle, isOn: Binding(
+                    get: { session.gridHunt.useAlbumBadgeHuntHint },
+                    set: { session.setUseAlbumBadgeHuntHint($0) }
+                ))
+                .infoHover(SetupClearChrome.useAlbumBadgeHelp, title: SetupClearChrome.useAlbumBadgeTitle)
                 Toggle("Fade", isOn: Binding(
                     get: { !session.removeFade },
                     set: { session.setRemoveFade(!$0) }

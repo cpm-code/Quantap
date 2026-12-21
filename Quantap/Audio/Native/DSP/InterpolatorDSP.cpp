@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 InterpolatorDSP::InterpolatorDSP(int highRateTaps, int inputBlockSize, int multiplier)
-    : mL(std::max(1, multiplier)), mPhaseLen(std::max(1, (std::max(highRateTaps, 1) + mL - 1) / mL)), mInputBlock(std::max(1, inputBlockSize)), mFFTSetup(nullptr) {
+    : mHighRateTaps(std::max(highRateTaps, 1)), mL(std::max(1, multiplier)), mPhaseLen(std::max(1, (std::max(highRateTaps, 1) + mL - 1) / mL)), mInputBlock(std::max(1, inputBlockSize)), mFFTSetup(nullptr) {
     // Partition when the single OLS FFT would be larger than 2B. Live 4096-frame
     // 1M-tap is ~262k; partitioned is 8k. Tiny golden blocks stay on OLS.
     mPartitioned = isPow2AtLeast(mInputBlock, 64) && mPhaseLen > mInputBlock;
@@ -95,14 +95,19 @@ void InterpolatorDSP::clearPartitionState() {
 }
 
 bool InterpolatorDSP::kernelGeometryMatches(const InterpolatorDSP& other) const {
-    return mL == other.mL && mPhaseLen == other.mPhaseLen && mInputBlock == other.mInputBlock &&
+    return mHighRateTaps == other.mHighRateTaps && mL == other.mL && mPhaseLen == other.mPhaseLen &&
+           mInputBlock == other.mInputBlock &&
            mFFTSize == other.mFFTSize && mParts == other.mParts && mPartitioned == other.mPartitioned &&
            mTileSize == other.mTileSize;
 }
 
-void InterpolatorDSP::loadKernel(const double* taps, int count) {
+bool InterpolatorDSP::loadKernel(const double* taps, int count) {
+    if (taps == nullptr || count != mHighRateTaps) {
+        return false;
+    }
     mKernelBank = buildKernelBank(taps, count);
     clearPartitionState();
+    return true;
 }
 
 bool InterpolatorDSP::adoptPrimaryKernel(const InterpolatorDSP& src) {
@@ -121,11 +126,15 @@ bool InterpolatorDSP::adoptSecondKernel(const InterpolatorDSP& src) {
     return true;
 }
 
-void InterpolatorDSP::loadSecondKernel(const double* taps, int count) {
+bool InterpolatorDSP::loadSecondKernel(const double* taps, int count) {
+    if (taps == nullptr || count != mHighRateTaps) {
+        return false;
+    }
     if (mPartitioned && mOlaTailB.empty()) {
         mOlaTailB.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
     }
     mKernelBankB = buildKernelBank(taps, count);
+    return true;
 }
 
 std::shared_ptr<InterpolatorDSP::KernelBank> InterpolatorDSP::buildKernelBank(const double* taps, int count) {

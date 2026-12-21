@@ -300,10 +300,6 @@ extension StreamSession {
         }
     }
 
-    func applyImportedIR(at url: URL) -> SessionDSPModel.ToneImportOutcome {
-        applyImportedIRResult(DSPConvolutionImport.importFile(at: url))
-    }
-
     func applyImportedIRResult(
         _ imported: Swift.Result<DSPConvolutionImport.Result, DSPConvolutionImport.Failure>
     ) -> SessionDSPModel.ToneImportOutcome {

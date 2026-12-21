@@ -54,46 +54,6 @@ void testClampLongHelpKeepsNinetyFiveBytes() {
     QUANTAP_NATIVE_EXPECT(std::string(plan.logLine) == "DSP off — " + std::string(95, 'h'));
 }
 
-int32_t pullTapClock(QuantapDSPTapClockAdoptSession* session) {
-    return quantap_dsp_tap_clock_adopt_session_step(session);
-}
-
-void testTapClockNullIsDone() {
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(nullptr), quantapDSPTapClockAdoptHostDone);
-}
-
-void testTapClockSessionOffSkips() {
-    QuantapDSPTapClockAdoptSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSample);
-    session.sessionOn = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostDone);
-}
-
-void testTapClockCancelledSkips() {
-    QuantapDSPTapClockAdoptSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSample);
-    session.sessionOn = 1;
-    session.cancelled = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostDone);
-}
-
-void testTapClockWaitsWhileInFlightThenSkipsAdopt() {
-    QuantapDSPTapClockAdoptSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSample);
-    session.sessionOn = 1;
-    session.inFlight = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostWait);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSample);
-    session.sessionOn = 1;
-    session.inFlight = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostResolveTap);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        pullTapClock(&session), quantapDSPTapClockAdoptHostComputeMultiplier);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSampleAdopt);
-    session.mustAdopt = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostDone);
-}
-
 void testTapClockSampleRequestDrainClearsHasRequest() {
     QuantapDSPTapClockAdoptSampleLiveIn in{};
     in.op = quantapDSPTapClockAdoptHostSample;
@@ -128,22 +88,6 @@ void testTapClockSampleLiveAdoptGate() {
     in.ringHz = kPCMRate44100;
     quantap_dsp_tap_clock_adopt_sample_host(&in, &out, &scratch);
     QUANTAP_NATIVE_EXPECT_EQ(out.mustAdopt, 1);
-}
-
-void testTapClockAdoptsWhenGateSaysSo() {
-    QuantapDSPTapClockAdoptSession session{};
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSample);
-    session.sessionOn = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostResolveTap);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        pullTapClock(&session), quantapDSPTapClockAdoptHostComputeMultiplier);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostSampleAdopt);
-    session.mustAdopt = 1;
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostMarkInFlight);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostLog);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostReconfigure);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostClearInFlight);
-    QUANTAP_NATIVE_EXPECT_EQ(pullTapClock(&session), quantapDSPTapClockAdoptHostDone);
 }
 
 struct TapClockFlowEnv {
@@ -319,13 +263,8 @@ QUANTAP_NATIVE_BELT_VOID(DSPClampTapClockAdoptSessionPolicyTests) {
     testClampBlockedSessionOnClampsAndLogs();
     testClampEmptyHelpClampsWithoutLog();
     testClampLongHelpKeepsNinetyFiveBytes();
-    testTapClockNullIsDone();
-    testTapClockSessionOffSkips();
-    testTapClockCancelledSkips();
-    testTapClockWaitsWhileInFlightThenSkipsAdopt();
     testTapClockSampleRequestDrainClearsHasRequest();
     testTapClockSampleLiveAdoptGate();
-    testTapClockAdoptsWhenGateSaysSo();
     testTapClockFlowManagesInFlightAndLogsInCpp();
     testTapClockAdoptPrefersLockedBitsAndSkipsWithoutThem();
 }

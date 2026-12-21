@@ -94,8 +94,6 @@ enum PackedPipe {
 
     static let always32Name = "Always-32"
 
-    static let always32Help = QuantapCString.decode(quantap_always32_help())
-
     static func always32Help(dspOn: Bool) -> String {
         QuantapCString.decode(quantap_always32_help_for_dsp(dspOn ? 1 : 0))
     }
@@ -145,62 +143,4 @@ struct MixClockSessionSnapshot: Equatable, Sendable {
     var holdCause: LocalDACHoldCause
     var playingMode: GridPlayingMode
     var huntCadence: MixHuntCadenceSnapshot
-}
-
-extension StreamSession {
-    func noteMusicPaused(_ paused: Bool) {
-        music.tapMusicPaused = paused
-    }
-}
-
-extension StreamSession {
-    private func huntEgressDSPGateFlushedRead() -> Bool {
-        quantap_hunt_egress_dsp_gate_flushed() != 0
-    }
-
-    private func huntEgressDSPGateFlushedWrite(_ value: Bool) {
-        quantap_hunt_egress_set_dsp_gate_flushed(value ? 1 : 0)
-    }
-
-    private func huntEgressPendingOpenRead() -> Bool {
-        quantap_hunt_egress_pending_open() != 0
-    }
-
-    private func huntEgressPendingOpenWrite(_ value: Bool) {
-        quantap_hunt_egress_set_pending_open(value ? 1 : 0)
-    }
-
-    private func huntEgressPreserveLockPendingRead() -> Bool {
-        quantap_hunt_egress_preserve_lock_pending() != 0
-    }
-
-    private func huntEgressPreserveLockPendingWrite(_ value: Bool) {
-        quantap_hunt_egress_set_preserve_lock_pending(value ? 1 : 0)
-    }
-
-    var gridDSPEgressGateFlushed: Bool {
-        get { huntEgressDSPGateFlushedRead() }
-        set { huntEgressDSPGateFlushedWrite(newValue) }
-    }
-
-    var gridKeepEgressPendingOpen: Bool {
-        get { huntEgressPendingOpenRead() }
-        set { huntEgressPendingOpenWrite(newValue) }
-    }
-
-    var gridPreserveLockEgressPending: Bool {
-        get { huntEgressPreserveLockPendingRead() }
-        set { huntEgressPreserveLockPendingWrite(newValue) }
-    }
-}
-
-extension StreamSession {
-    func softRideLeavePreferredHz() -> Double? {
-        TrackRateRace.softRideLeavePreferredHz(
-            parkSeedHz: gridHunt.parkSeedHz,
-            track: music.track,
-            historyEnabled: gridHunt.useTrackSampleRateHistory,
-            identity: gridHunt.trackIdentity
-        )
-    }
 }

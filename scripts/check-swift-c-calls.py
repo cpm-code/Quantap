@@ -799,7 +799,7 @@ def self_test() -> int:
         ("HTTPWireDoor.h" not in bridge, "HTTP doors stay off the audio bridge list"),
         ("UPnPDoor.h" not in bridge, "UPnP stays off the audio bridge list"),
         ("quantap_http_read_limits" in net, "network umbrella still exports HTTP read limits"),
-        ("quantap_ssdp_max_datagram_bytes" in net, "network umbrella still exports SSDP limits"),
+        ("quantap_ssdp_max_description_bytes" in net, "network umbrella still exports SSDP limits"),
     ):
         expect(ok, msg)
 

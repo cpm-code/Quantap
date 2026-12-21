@@ -9,18 +9,7 @@
 #include "GridHuntListen.h"
 
 #include <cstring>
-
-#include "Control.h"
-#include "DACControl.h"
-#include "DSPBlock.h"
-#include "DSPBlockInternal.hpp"
-#include "NativeTestAssert.hpp"
-#include "SourceToSink.h"
-#include "SourceToSinkInternal.hpp"
-#include "SourceToSinkAB.hpp"
-#include "GridHuntListen.h"
-
-#include <cstring>
+#include <vector>
 
 namespace SourceToSinkLiveRunPolicyTestsSupport {
 using quantap::sourcesink::Slot;
@@ -106,7 +95,7 @@ void testOutputPickChangeNeedsRebuild() {
     Slot slot{};
     setDSPSlot(slot, 24, 32);
     slot.parkHz = kPCMRate44100;
-    slot.hal.dspRun = &slot;
+    slot.hal.dspRun = reinterpret_cast<QuantapDSPRun*>(&slot);
     slot.hal.dspMultiplier = 2;
     slot.hal.dspParkHz = kPCMRate44100;
     const quantap::sourcesink::DSPWidths built = quantap::sourcesink::dspWidths(&slot);
@@ -176,8 +165,8 @@ void testFilterOnlyRebuildKeepsAU() {
     slot.parkHz = kPCMRate44100;
     const auto widths = quantap::sourcesink::dspWidths(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
-    slot.hal.dspRun = &slot;
-    slot.hal.unit = &slot;
+    slot.hal.dspRun = reinterpret_cast<QuantapDSPRun*>(&slot);
+    slot.hal.unit = reinterpret_cast<AudioUnit>(&slot);
     slot.hal.unitRunning = 1;
     slot.hal.dspParkHz = kPCMRate44100;
     slot.hal.dspMultiplier = 2;
@@ -396,7 +385,113 @@ void testDSPChromeRingPreservesStrictFIFOOnInterleavedTake() {
     QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{300});
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 0);
+    pushStamp(400);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 1, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dsp_run_take_chrome(run, &got, outL, outR, 4, nullptr, 0, nullptr, 0, nullptr, 0, packed, 32), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{400});
     quantap_dsp_run_destroy(run);
+}
+
+void testDSPChromeUndersizedTakeKeepsTheSlot() {
+    const int frames[] = {1, 4, 16, 64};
+    const int bits[] = {16, 24, 32};
+    for (int n : frames) {
+        for (int outputBits : bits) {
+            QuantapDSPRun* run = quantap_dsp_run_create();
+            QUANTAP_NATIVE_EXPECT(run != nullptr);
+            if (run == nullptr) return;
+            const int stereo = n * 2;
+            const int packedN = n * (outputBits >= 32 ? 8 : 6);
+            for (int i = 0; i < QuantapDSPRun::kChromeSlots; ++i) {
+                run->slots[i].outL.assign((size_t)n, 0.0);
+                run->slots[i].outR.assign((size_t)n, 0.0);
+                run->slots[i].tone.assign((size_t)stereo, 0.0f);
+                run->slots[i].hold.assign((size_t)stereo, 0.0f);
+                run->slots[i].dry.assign((size_t)stereo, 0.0f);
+                run->slots[i].packed.assign((size_t)packedN, 0);
+            }
+            const uint32_t w = run->chromeWrite.load(std::memory_order_relaxed);
+            auto& slot = run->slots[w % (uint32_t)QuantapDSPRun::kChromeSlots];
+            slot.view = {};
+            slot.view.outFrames = n;
+            slot.view.toneFrames = n;
+            slot.view.holdFrames = n;
+            slot.view.dryFrames = n;
+            slot.view.outputBits = outputBits;
+            slot.view.tapFrames = 400;
+            run->chromeWrite.store(w + 1, std::memory_order_release);
+            std::vector<double> outL((size_t)n, 0.0);
+            std::vector<double> outR((size_t)n, 0.0);
+            std::vector<float> tone((size_t)stereo, 0.0f);
+            std::vector<float> hold((size_t)stereo, 0.0f);
+            std::vector<float> dry((size_t)stereo, 0.0f);
+            std::vector<uint8_t> packed((size_t)packedN, 0);
+            QuantapDSPChrome got{};
+            struct CapRow {
+                double* left;
+                int outCap;
+                int toneCap;
+                int holdCap;
+                float* dryPtr;
+                int dryCap;
+                int packedCap;
+            };
+            const CapRow rows[] = {
+                {nullptr, n, stereo, stereo, dry.data(), stereo, packedN},
+                {outL.data(), 0, stereo, stereo, dry.data(), stereo, packedN},
+                {outL.data(), n > 1 ? n - 1 : 0, stereo, stereo, dry.data(), stereo, packedN},
+                {outL.data(), n, 0, stereo, dry.data(), stereo, packedN},
+                {outL.data(), n, stereo > 1 ? stereo - 1 : 0, stereo, dry.data(), stereo, packedN},
+                {outL.data(), n, stereo, 0, dry.data(), stereo, packedN},
+                {outL.data(), n, stereo, stereo > 1 ? stereo - 1 : 0, dry.data(), stereo, packedN},
+                {outL.data(), n, stereo, stereo, dry.data(), 0, packedN},
+                {outL.data(), n, stereo, stereo, dry.data(), stereo > 1 ? stereo - 1 : 0, packedN},
+                {outL.data(), n, stereo, stereo, dry.data(), stereo, 0},
+                {outL.data(), n, stereo, stereo, dry.data(), stereo, packedN > 1 ? packedN - 1 : 0},
+            };
+            for (const CapRow& row : rows) {
+                QUANTAP_NATIVE_EXPECT_EQ(
+                    quantap_dsp_run_take_chrome(
+                        run, &got, row.left, outR.data(), row.outCap, tone.data(), row.toneCap, hold.data(),
+                        row.holdCap, row.dryPtr, row.dryCap, packed.data(), row.packedCap),
+                    0);
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, outL.data(), nullptr, n, tone.data(), stereo, hold.data(), stereo, dry.data(),
+                    stereo, packed.data(), packedN),
+                0);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, nullptr, outR.data(), n, tone.data(), stereo, hold.data(), stereo, dry.data(),
+                    stereo, packed.data(), packedN),
+                0);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, outL.data(), outR.data(), n, nullptr, stereo, hold.data(), stereo, dry.data(),
+                    stereo, packed.data(), packedN),
+                0);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, outL.data(), outR.data(), n, tone.data(), stereo, nullptr, stereo, dry.data(),
+                    stereo, packed.data(), packedN),
+                0);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, outL.data(), outR.data(), n, tone.data(), stereo, hold.data(), stereo, dry.data(),
+                    stereo, nullptr, packedN),
+                0);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_dsp_run_take_chrome(
+                    run, &got, outL.data(), outR.data(), n, tone.data(), stereo, hold.data(), stereo, dry.data(),
+                    stereo, packed.data(), packedN),
+                1);
+            QUANTAP_NATIVE_EXPECT_EQ(got.tapFrames, uint64_t{400});
+            quantap_dsp_run_destroy(run);
+        }
+    }
 }
 
 void testEgressStaysSilentUntilHoldDelay() {
@@ -571,6 +666,7 @@ int runSourceToSinkLiveRunPolicyTestsMore() {
     testMidPlayRebuildResumesIngest();
     testLiveGraphPeakIndexTracksAutoMultiplierAndConfiguresHoldDelay();
     testDSPChromeRingPreservesStrictFIFOOnInterleavedTake();
+    testDSPChromeUndersizedTakeKeepsTheSlot();
     testEgressStaysSilentUntilHoldDelay();
     testRestorePlaybackGainUsesSoftwareEquivalent();
     testABDualPathsKeepSeparateQuantizerAndOneXTransparency();

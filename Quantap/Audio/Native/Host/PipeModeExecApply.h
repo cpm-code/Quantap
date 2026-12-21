@@ -64,10 +64,6 @@ void quantap_pipe_mode_exec_bind_session(QuantapPipeModeExecStepSession* _Nullab
 
 struct QuantapSessionExecutionPipeModeStepEffect;
 
-/// Run remaining On/Off steps; returns 1 when done, 0 if no host context is bound.
-int32_t quantap_pipe_mode_exec_run_steps(
-    QuantapPipeModeExecStepSession* _Nullable session, int32_t* _Nullable cursor);
-
 /// Run synchronous steps until WaitSourceRate/RestoreReady (or Mute/Prepare/Decide when `deferPlanApply` is set).
 int32_t quantap_pipe_mode_exec_run_segment(
     QuantapPipeModeExecStepSession* _Nullable session,
@@ -141,9 +137,6 @@ typedef struct QuantapPipeModeExecPerformFacts {
 } QuantapPipeModeExecPerformFacts;
 
 int32_t quantap_pipe_mode_exec_perform_is_duty(int32_t op);
-
-void quantap_pipe_mode_exec_perform(
-    void* _Nullable ctx, int32_t op, const QuantapPipeModeExecPerformFacts* _Nullable facts);
 
 /// Route a plan step perform: hostAwait steps and MuteDone only.
 void quantap_pipe_mode_exec_perform_step(void* _Nullable ctx, int32_t op);

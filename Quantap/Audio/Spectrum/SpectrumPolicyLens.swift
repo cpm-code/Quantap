@@ -190,7 +190,7 @@ extension QuantapSpectrumLastStageView: SpectrumPaintableEnum, BridgedParseableE
 
 enum DACSilentSwitchTransaction: Equatable, Sendable {
     static var settlesDeviceRateBeforeResume: Bool {
-        quantap_dac_silent_switch_settles_device_rate_before_resume() != 0
+        true
     }
 
     static func includesPipeRestamp(dacIOLive: Bool) -> Bool {

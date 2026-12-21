@@ -5,6 +5,8 @@
 #include "UPnPDoor.h"
 #include "UPnPXMLInternal.hpp"
 
+#include <arpa/inet.h>
+
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -78,6 +80,48 @@ bool splitURL(std::string_view url, URLParts* out) {
     }
     out->host = quantap::textOps::lower(auth.substr(0, colon));
     return !out->host.empty();
+}
+
+int pinAbsoluteURLToLocationHost(const char* raw, const char* location, char* out, int cap) {
+    fill(out, cap, {});
+    URLParts base;
+    if (raw == nullptr || location == nullptr || !splitURL(location, &base)) return 0;
+    std::string_view ref(raw);
+    while (!ref.empty() && (ref.front() == ' ' || ref.front() == '\t')) ref.remove_prefix(1);
+    while (!ref.empty() && (ref.back() == ' ' || ref.back() == '\t')) ref.remove_suffix(1);
+    if (ref.find("://") == std::string_view::npos) return 0;
+    URLParts got;
+    if (!splitURL(ref, &got) || (got.scheme != "http" && got.scheme != "https")) return 0;
+    std::string port;
+    if (got.authority.size() > got.host.size() && got.authority[got.host.size()] == ':') {
+        port = got.authority.substr(got.host.size());
+    }
+    const std::string pinned = got.scheme + "://" + base.host + port + got.path;
+    URLParts pinnedParts;
+    if (!splitURL(pinned, &pinnedParts) || pinnedParts.host != base.host) return 0;
+    fill(out, cap, pinned);
+    return 1;
+}
+
+bool hostIsIPLiteral(const std::string& host) {
+    std::string text = host;
+    if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
+        text = text.substr(1, text.size() - 2);
+    }
+    in_addr v4{};
+    in6_addr v6{};
+    return inet_pton(AF_INET, text.c_str(), &v4) == 1 || inet_pton(AF_INET6, text.c_str(), &v6) == 1;
+}
+
+int pinHostnameURLToLocationHost(const char* raw, const char* location, char* out, int cap) {
+    fill(out, cap, {});
+    if (raw == nullptr) return 0;
+    std::string_view ref(raw);
+    while (!ref.empty() && (ref.front() == ' ' || ref.front() == '\t')) ref.remove_prefix(1);
+    while (!ref.empty() && (ref.back() == ' ' || ref.back() == '\t')) ref.remove_suffix(1);
+    URLParts got;
+    if (!splitURL(ref, &got) || hostIsIPLiteral(got.host)) return 0;
+    return pinAbsoluteURLToLocationHost(raw, location, out, cap);
 }
 
 } // namespace
@@ -201,11 +245,20 @@ int quantap_upnp_device_renderer(
     if (quantap_upnp_device_parse_renderer(
             xml, xmlLen, ownUUID, name, rawControl.data(), rawCM.data(), rawRC.data(), udn, cap) == 0)
         return 0;
-    if (quantap_upnp_device_resolve_url(rawControl.c_str(), location, control, cap) == 0) return 0;
-    if (rawCM[0] == '\0' || quantap_upnp_device_resolve_url(rawCM.c_str(), location, connectionManager, cap) == 0)
+    if (quantap_upnp_device_resolve_url(rawControl.c_str(), location, control, cap) == 0 &&
+        pinAbsoluteURLToLocationHost(rawControl.c_str(), location, control, cap) == 0) {
+        return 0;
+    }
+    if (rawCM[0] == '\0' ||
+        (quantap_upnp_device_resolve_url(rawCM.c_str(), location, connectionManager, cap) == 0 &&
+         pinHostnameURLToLocationHost(rawCM.c_str(), location, connectionManager, cap) == 0)) {
         fill(connectionManager, cap, {});
-    if (rawRC[0] == '\0' || quantap_upnp_device_resolve_url(rawRC.c_str(), location, renderingControl, cap) == 0)
+    }
+    if (rawRC[0] == '\0' ||
+        (quantap_upnp_device_resolve_url(rawRC.c_str(), location, renderingControl, cap) == 0 &&
+         pinHostnameURLToLocationHost(rawRC.c_str(), location, renderingControl, cap) == 0)) {
         fill(renderingControl, cap, {});
+    }
     return 1;
 }
 

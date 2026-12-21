@@ -39,9 +39,7 @@ extern "C" int quantap_sourcesink_device_change_should_resume(uint32_t device, i
         return 0;
     }
     const int pending = slot->resumeAfterDeviceChange.load(std::memory_order_acquire);
-    const int sleepBlocks = quantap_sourcesink_sleep_blocks_egress(
-        slot->systemAsleep.load(std::memory_order_acquire),
-        slot->sleepStop.load(std::memory_order_acquire));
+    const int sleepBlocks = slot->power.blocksEgress();
     return quantap_sourcesink_device_change_may_resume(pending, device, outputIsUnsafe, sleepBlocks);
 }
 
@@ -84,7 +82,9 @@ uint32_t firstSafeOutput() {
             continue;
         }
         uint32_t transport = 0;
-        (void)quantap_mix_hal_get_transport_type(ids[i], &transport);
+        if (quantap_mix_hal_get_transport_type(ids[i], &transport) != noErr) {
+            continue;
+        }
         if (quantap_hal_monitor_output_is_unsafe(name, transport) != 0) continue;
         return ids[i];
     }
@@ -134,9 +134,8 @@ extern "C" void quantap_sourcesink_silence_bound_output_if_missing(void) {
         quantap_dac_deadline_set_egress_accepting(path.deadline, 0);
         quantap_dac_deadline_snap_gain(path.deadline, 0.f);
     }
-    if (slot->hal.unit != nullptr && slot->hal.unitRunning != 0) {
-        (void)quantap_dac_auhal_stop(static_cast<AudioUnit>(slot->hal.unit));
-        slot->hal.unitRunning = 0;
+    if (halStopRunningAU(slot) == 0) {
+        return;
     }
     quantap::sourcesink::device::recoverMissingOutput(slot);
 }
@@ -158,7 +157,7 @@ static int slotIsPlaying(quantap::sourcesink::Slot* slot) {
                        ? slot->plan.ops[slot->opIndex]
                        : 0;
     const int heldOffDAC = slot->job == quantap::sourcesink::Job::kStart && slot->hal.unitRunning == 0 &&
-                           slot->opSub != 0 &&
+                           slot->opSub != quantap::sourcesink::OpSub::kEntry &&
                            (op == quantapStartIngestOpStartRenderer || op == quantapStartIngestOpWaitTapDSP);
     // A lock pause sets opSub. The later rate-settle pause is still Opening.
     const int rateSettle = slot->rateWaits > 0 && op == quantapStartIngestOpStartRenderer &&
@@ -256,6 +255,9 @@ int quantap_local_dac_open_nominal_while_hunt_holds(
             static_cast<QuantapDMRRenderer*>(path.dmrRenderer), (depth / 8) * count, 0);
     }
     const int exclusive = quantap::dacprog::hogOutput(device);
+    if (exclusive < 0) {
+        return 0;
+    }
     if (slot != nullptr && (slot->hal.output == 0 || slot->hal.output == device)) {
         slot->hal.exclusive = exclusive;
     }
@@ -300,23 +302,26 @@ void quantap_packed_pipe_abort_restore(void* ctx) {
     QuantapControl* control = playControl(path, slot);
     QuantapDACVolumeRequest req{};
     const int haveReq = control != nullptr ? quantap_control_dac_copy_last_volume(control, &req) : 0;
-    if (haveReq != 0) {
-        quantap_control_dac_set_volume(control, &req);
+    if (control == nullptr) {
+        return;
+    }
+    if (haveReq != 0 && quantap_control_dac_set_volume(control, &req) == 0) {
+        return;
     }
     if (quantap_grid_session_may_program_pipe_ready_usb(phase, streaming) == 0) {
-        if (control != nullptr) {
-            quantap_control_dac_snap_gain(control, 0);
-        }
+        quantap_control_dac_snap_gain(control, 0);
         quantap_play_path_hold_downstream();
         return;
     }
-    if (control != nullptr) {
-        quantap_control_dac_resume(control, haveReq != 0 ? req.pcmGain : 1.f);
-        QuantapDACControlSnapshot snap{};
-        quantap_control_dac_snapshot(control, &snap);
-        const float gain = snap.volumeGainValid != 0 ? snap.volumeGain : snap.gainTarget;
-        const int held = quantap_session_orch_hold_cause() != quantapMusicPostLockHoldNone ? 1 : 0;
-        quantap_control_dac_fade_frames(control, gain, quantap_mix_hunt_fade_in_for_hold(held));
+    if (quantap_control_dac_resume(control, haveReq != 0 ? req.pcmGain : 1.f) == 0) {
+        return;
+    }
+    QuantapDACControlSnapshot snap{};
+    quantap_control_dac_snapshot(control, &snap);
+    const float gain = snap.volumeGainValid != 0 ? snap.volumeGain : snap.gainTarget;
+    const int held = quantap_session_orch_hold_cause() != quantapMusicPostLockHoldNone ? 1 : 0;
+    if (quantap_control_dac_fade_frames(control, gain, quantap_mix_hunt_fade_in_for_hold(held)) == 0) {
+        return;
     }
     quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
     quantap_http_idle_rearm_after_abort(ctx);
@@ -327,7 +332,9 @@ uint64_t quantap_control_dac_volume_mode_switch(
     if (control == nullptr || req == nullptr) {
         return 0;
     }
-    quantap_control_dac_enter_silent(control, 0);
+    if (quantap_control_dac_enter_silent(control, 0) == 0) {
+        return 0;
+    }
     QuantapSourceToSinkDACChrome chrome{};
     quantap_source_to_sink_copy_dac_chrome(&chrome);
     const int action = quantap_dac_volume_switch_restamp_action(
@@ -356,7 +363,12 @@ uint64_t quantap_control_dac_volume_mode_switch(
         }
     }
     const uint64_t token = quantap_control_dac_handoff(control, req);
-    quantap_control_dac_resume(control, req->pcmGain);
+    if (token == 0) {
+        return 0;
+    }
+    if (quantap_control_dac_resume(control, req->pcmGain) == 0) {
+        return 0;
+    }
     return token;
 }
 

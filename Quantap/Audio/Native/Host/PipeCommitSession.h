@@ -97,8 +97,6 @@ typedef struct QuantapPipeCommitSession {
 void quantap_pipe_commit_flow(void* _Nullable ctx);
 void quantap_pipe_commit_arm(int32_t kind, double mixHz, uint64_t jobGeneration);
 
-int32_t quantap_pipe_commit_session_step(QuantapPipeCommitSession* _Nullable session);
-
 #ifdef __clang__
 #pragma clang assume_nonnull end
 #endif

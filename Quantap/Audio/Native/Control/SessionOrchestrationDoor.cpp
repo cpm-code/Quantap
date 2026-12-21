@@ -220,31 +220,6 @@ int quantap_tap_sliding_feed_skip_off_vote(int huntArmed, int cadenceGood) {
 
 extern "C" {
 
-int quantap_keep_leave_should_arm_step_requeue_hard_leave(
-    int ownsLockRate,
-    int whyGridOff,
-    double candidateHz,
-    double lockedHz,
-    int huntTaskInFlight) {
-    if (huntTaskInFlight == 0) {
-        return 1;
-    }
-    if (ownsLockRate == 0) {
-        return 1;
-    }
-    if (whyGridOff == 0) {
-        return 1;
-    }
-    if (ratesMatch(candidateHz, lockedHz) == 0) {
-        return 1;
-    }
-    return 0;
-}
-
-} // extern "C"
-
-extern "C" {
-
 int quantap_grid_hunt_pack_match_early_go_applies(int sessionPhase) {
     return sessionPhase == quantapKeepLeavePhaseHunting ? 1 : 0;
 }
@@ -284,7 +259,6 @@ namespace {
 
 std::atomic<int> gPendingOpen{0};
 std::atomic<int> gDSPGateFlushed{0};
-std::atomic<int> gPreserveLockPending{0};
 
 } // namespace
 
@@ -304,14 +278,6 @@ int quantap_hunt_egress_dsp_gate_flushed(void) {
 
 void quantap_hunt_egress_set_dsp_gate_flushed(int on) {
     gDSPGateFlushed.store(on != 0 ? 1 : 0, std::memory_order_release);
-}
-
-int quantap_hunt_egress_preserve_lock_pending(void) {
-    return gPreserveLockPending.load(std::memory_order_acquire);
-}
-
-void quantap_hunt_egress_set_preserve_lock_pending(int on) {
-    gPreserveLockPending.store(on != 0 ? 1 : 0, std::memory_order_release);
 }
 
 } // extern "C"

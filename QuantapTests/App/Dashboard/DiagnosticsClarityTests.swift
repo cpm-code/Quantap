@@ -34,6 +34,10 @@ struct DiagnosticsClarityTests {
         let dacBadge = DiagnosticsHeaderAlert.current(hal: hal, dsp: dsp, bitTestActive: false)
         #expect(dacBadge?.label == "DAC underrun")
         #expect(dacBadge?.help.contains("3") == true)
+        let rendererBadge = DiagnosticsHeaderAlert.current(hal: hal, dsp: dsp, bitTestActive: false, showsDAC: false)
+        #expect(rendererBadge?.label == "Output underrun")
+        #expect(rendererBadge?.help.contains("3") == true)
+        #expect(rendererBadge?.help.contains("DAC") == false)
 
         // Capture handoff drops (singular and plural).
         hal.renderUnderruns = 0
@@ -92,6 +96,14 @@ struct DiagnosticsClarityTests {
         #expect(DiagnosticsEventFilter.all.filtered(events, search: "stream").map(\.message) == ["Streaming"])
         #expect(DiagnosticsEventFilter.alerts.filtered(events, search: "load").map(\.message) == ["Load high"])
         #expect(DiagnosticsEventFilter.all.filtered(events, search: "   ").count == 5)
+        #expect(DiagnosticsEventFilter.all.count(in: events, search: "stream") == 1)
+        #expect(DiagnosticsEventFilter.alerts.count(in: events, search: "load") == 1)
+        #expect(DiagnosticsEventFilter.audio.count(in: events, search: "load") == 0)
+        #expect(DiagnosticsEventFilter.all.count(in: events, search: "   ") == 5)
+        #expect(DiagnosticsLogCopyChrome.copyEnabled(visibleCount: 0) == false)
+        #expect(DiagnosticsLogCopyChrome.copyEnabled(visibleCount: 1) == true)
+        #expect(DiagnosticsLogCopyChrome.clearEnabled(eventCount: 0) == false)
+        #expect(DiagnosticsLogCopyChrome.clearEnabled(eventCount: 2) == true)
     }
 
     @Test func tapPCMTracePresentationCoversAllStates() {

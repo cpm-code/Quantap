@@ -8,6 +8,8 @@
 #include "HostPipeSamplePolicyDoor.h"
 #include "PolicyTables.h"
 #include "HostPipeCommitCallbacks.h"
+#include "PCMRingDoor.h"
+#include "SessionExecutionPlayPath.h"
 
 namespace sub_PackedPipeRebuildSampleDoorPolicyTests {
 void testPackedPipeRebuildSampleBindTargetRate() {
@@ -51,6 +53,33 @@ void testPackedPipeRebuildSampleBindDACEngaged() {
     QUANTAP_NATIVE_EXPECT_EQ(session.targetRateOK, 1);
 }
 
+void testPackedPipeApplyPublishesCatalogFormats() {
+    quantap_play_path_clear();
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_packed_pipe_apply(kPCMRate48000, 24, 2, 6, 24), 0);
+    QuantapPCMRing* ring = quantap_pcm_ring_storage_create(1 << 26);
+    QUANTAP_NATIVE_EXPECT(ring != nullptr);
+    if (ring == nullptr) return;
+    QuantapSessionExecutionPlayBindings path{};
+    path.packRing = ring;
+    int hostTag = 3;
+    path.hostSession = &hostTag;
+    quantap_play_path_publish(&path);
+    const int bits[] = {16, 24, 32};
+    for (double hz : kPCMRates) {
+        for (int depth : bits) {
+            const int width = depth / 8;
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_packed_pipe_apply(hz, depth, 2, width * 2, depth), 1);
+            const QuantapPCMRingFormat got = quantap_pcm_ring_load_format(ring);
+            QUANTAP_NATIVE_EXPECT_NEAR(got.sampleRate, hz);
+            QUANTAP_NATIVE_EXPECT_EQ(got.bitDepth, depth);
+            QUANTAP_NATIVE_EXPECT_EQ(got.channels, 2);
+        }
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_packed_pipe_apply(0.0, 24, 2, 6, 24), 0);
+    quantap_play_path_clear();
+    quantap_pcm_ring_storage_destroy(ring);
+}
+
 void testPackedPipeRebuildMixLiveSampleBind() {
     QuantapPackedPipeRebuildMixLiveSampleIn in{};
     in.sourceToSinkLive = 1;
@@ -72,6 +101,7 @@ int runPackedPipeRebuildSampleDoorPolicyTests() {
     testPackedPipeRebuildSampleBindReasonPins();
     testPackedPipeRebuildSampleBindDACEngaged();
     testPackedPipeRebuildMixLiveSampleBind();
+    testPackedPipeApplyPublishesCatalogFormats();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_PackedPipeRebuildSampleDoorPolicyTests

@@ -15,6 +15,8 @@
 #include "MixPlaybackDoor.h"
 #include "PolicyTables.h"
 #include "StartIngestExecutionDoor.h"
+#include "MixHALDoor.h"
+#include "SourceToSinkInternalHAL.hpp"
 
 namespace {
 
@@ -371,7 +373,7 @@ void testPauseHoldReopensAtSameLockOnly() {
     slot.playing = 1;
     slot.job = Job::kArmed;
     slot.hal.unitRunning = 1;
-    slot.hal.deadline = &deadlineTag;
+    slot.hal.deadline = reinterpret_cast<QuantapDACDeadline*>(&deadlineTag);
     slot.facts.lockedHz = kPCMRate44100;
     QuantapGridHuntDecision last{};
     last.action = quantapGridHuntActionWait;
@@ -419,7 +421,7 @@ void testPauseHoldReopensAtSameLockOnly() {
     quantap::sourcesink::Slot spliceSlot{};
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), false);
-    spliceSlot.hal.unit = &fakeUnit;
+    spliceSlot.hal.unit = reinterpret_cast<AudioUnit>(&fakeUnit);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap::sourcesink::halPostLockSpliceNeedsBringUp(&spliceSlot, kPCMRate705600), true);
     spliceSlot.hal.unitRunning = 1;
@@ -460,7 +462,7 @@ void testPauseHoldReopensAtSameLockOnly() {
 void testDACChromePlayingClearsOnStopWhileUnitRemains() {
     quantap::sourcesink::Slot slot{};
     slot.playing = 1;
-    slot.hal.unit = reinterpret_cast<void*>(1);
+    slot.hal.unit = reinterpret_cast<AudioUnit>(1);
     slot.hal.output = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeUnitAttached(slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeSessionPlaying(slot), 1);
@@ -469,12 +471,32 @@ void testDACChromePlayingClearsOnStopWhileUnitRemains() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeSessionPlaying(slot), 0);
 }
 
+void testRefreshDoesNotBindMixToTheDAC() {
+    static constexpr uint32_t kSpeakers[] = {9001u, 9002u, 9003u};
+    for (uint32_t speaker : kSpeakers) {
+        for (double held : kPCMRates) {
+            quantap_mix_hal_test_enable(1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(speaker, held), noErr);
+            quantap_mix_hal_test_set_name(speaker, "MacBook Speakers");
+            quantap::sourcesink::Slot slot{};
+            slot.settings.outputDevice = speaker;
+            slot.hal.output = speaker;
+            slot.hal.mixDevice = 41;
+            slot.hal.mixHz = held;
+            quantap::sourcesink::halRefresh(&slot);
+            QUANTAP_NATIVE_EXPECT_EQ(slot.hal.mixDevice, 0u);
+            QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.mixHz, 0.0);
+            quantap_mix_hal_test_enable(0);
+        }
+    }
+}
+
 void testHandleScopedQueriesReturnZeroWhenNullOrUnclaimed() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(nullptr), 0);
-    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_deadline_for(nullptr) == nullptr);
+    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_copy_deadline_for(nullptr) == nullptr);
     QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(control), 0);
-    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_deadline_for(control) == nullptr);
+    QUANTAP_NATIVE_EXPECT(quantap_source_to_sink_copy_deadline_for(control) == nullptr);
     quantap_control_destroy(control);
 }
 
@@ -488,6 +510,7 @@ int runSourceToSinkPolicyTestsMore() {
     testPauseHoldReopensAtSameLockOnly();
     testDACChromePlayingClearsOnStopWhileUnitRemains();
     testHandleScopedQueriesReturnZeroWhenNullOrUnclaimed();
+    testRefreshDoesNotBindMixToTheDAC();
     return quantap::native_test::failureCount() - start;
 }
 

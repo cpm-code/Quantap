@@ -41,17 +41,32 @@ extern "C" {
 
 int32_t quantap_grid_hunt_mix_plan_contains_finish_op(
     const QuantapGridHuntMixExecutionPlan* plan) {
+    if (plan == nullptr) {
+        return 0;
+    }
+    if (plan->hasFinishCase != 0) {
+        return 1;
+    }
     return planHasOp(plan, quantapGridHuntMixOpFinishMixClockCase);
 }
 
 int32_t quantap_grid_hunt_mix_plan_is_step_shell(
     const QuantapGridHuntMixExecutionPlan* plan) {
+    if (plan == nullptr) {
+        return 0;
+    }
+    if (plan->shellKind != 0) {
+        return plan->shellKind == 2 ? 1 : 0;
+    }
     return planHasOp(plan, quantapGridHuntMixOpGateDownstreamStep);
 }
 
 int32_t quantap_grid_hunt_mix_plan_is_park_shell(const QuantapGridHuntMixExecutionPlan* plan) {
     if (plan == nullptr) {
         return 0;
+    }
+    if (plan->shellKind != 0) {
+        return plan->shellKind == 1 ? 1 : 0;
     }
     if (planHasOp(plan, quantapGridHuntMixOpGateDownstreamStep) != 0) {
         return 0;
@@ -82,6 +97,7 @@ void quantap_grid_hunt_mix_execution_plan_park(
     double candidateHz,
     QuantapGridHuntMixExecutionPlan* outPlan) {
     resetPlan(outPlan, candidateHz);
+    outPlan->shellKind = 1;
     outPlan->armListenTriedMask = 0;
     if (skipsFade != 0) {
         push(outPlan, quantapGridHuntMixOpHoldDownstreamDedup);
@@ -101,6 +117,7 @@ void quantap_grid_hunt_mix_execution_plan_step(
     double candidateHz,
     QuantapGridHuntMixExecutionPlan* outPlan) {
     resetPlan(outPlan, candidateHz);
+    outPlan->shellKind = 2;
     outPlan->armListenTriedMask = -1; // host reads tried_mask from hunt at arm time
     push(outPlan, quantapGridHuntMixOpMuteFadeHold);
     push(outPlan, quantapGridHuntMixOpHoldDownstream);
@@ -177,11 +194,11 @@ void quantap_grid_hunt_mix_execution_plan_push_finish_case(
     plan->shouldFinishCase = 1;
     plan->finishAction = action;
     plan->finishSkipped = skipped != 0 ? 1 : 0;
-    for (int32_t index = 0; index < plan->count; ++index) {
-        if (plan->ops[index] == quantapGridHuntMixOpFinishMixClockCase) {
-            return;
-        }
+    if (plan->hasFinishCase != 0 || planHasOp(plan, quantapGridHuntMixOpFinishMixClockCase) != 0) {
+        plan->hasFinishCase = 1;
+        return;
     }
+    plan->hasFinishCase = 1;
     push(plan, quantapGridHuntMixOpFinishMixClockCase);
 }
 

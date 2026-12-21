@@ -89,9 +89,7 @@ QuantapPhysicalASBD picked(uint32_t stream, double rate, int depth, int* has) {
         *has = 1;
         return current;
     }
-    current.sampleRate = rate;
-    *has = 1;
-    return current;
+    return chosen;
 }
 
 struct ResolvedClockTarget {
@@ -157,7 +155,6 @@ int clockAlreadyImpl(
         if (!hasPick || getStreamPhysical(streams[i], &have) != noErr) return 0;
         if (quantap_usb_physical_clock_matches(&have, &want) == 0) return 0;
     }
-    remember(device, rate, bitDepth, matchPipe, hasWant, wantBits, target, depth);
     return 1;
 }
 
@@ -175,8 +172,11 @@ int setOutputSampleRate(
         // The clock is already the rate sent to the DAC. The IO period still follows that rate.
         if (mixDump == 0) {
             double nominal = 0;
-            if (readNominal(device, &nominal) == 0) nominal = rate;
-            setOutputBuffer(device, nominal);
+            if (readNominal(device, &nominal) == 0) return 0;
+            if (setOutputBuffer(device, nominal) == 0) return 0;
+        }
+        if (resolved.mHasTarget && resolved.mHasDepth) {
+            remember(device, rate, bitDepth, matchPipe, hasWant, wantBits, resolved.mTarget, resolved.mDepth);
         }
         return 1;
     }
@@ -189,13 +189,19 @@ int setOutputSampleRate(
         return 1;
     }
     int wrotePhysical = 0;
+    int physicalSetFailed = 0;
     if (!loopbackDriver(device)) {
         uint32_t streams[8];
         const int streamsN = copyOutputStreams(device, streams, 8);
+        if (streamsN < 0) {
+            return 0;
+        }
         for (int i = 0; i < streamsN; ++i) {
             int hasPick = 0;
             const QuantapPhysicalASBD format = picked(streams[i], target, depth, &hasPick);
-            if (!hasPick) continue;
+            if (!hasPick) {
+                return 0;
+            }
             QuantapPhysicalASBD current{};
             if (getStreamPhysical(streams[i], &current) == noErr &&
                 quantap_usb_physical_clock_matches(&current, &format) != 0) {
@@ -204,25 +210,55 @@ int setOutputSampleRate(
             if (setStreamPhysical(streams[i], &format) == noErr) {
                 wrotePhysical = 1;
                 noteReadBack(streams[i], format);
+            } else {
+                physicalSetFailed = 1;
             }
+        }
+        if (physicalSetFailed) {
+            return 0;
         }
         if (wrotePhysical) {
             char line[96];
             (void)formatInto(line, "localDAC-clock physical {:.0f} Hz", target);
             logMix(1, line);
+        } else {
+            uint32_t check[8];
+            const int checkN = copyOutputStreams(device, check, 8);
+            if (checkN < 0) {
+                return 0;
+            }
+            for (int i = 0; i < checkN; ++i) {
+                int hasPick = 0;
+                const QuantapPhysicalASBD want = picked(check[i], target, depth, &hasPick);
+                if (!hasPick) {
+                    continue;
+                }
+                QuantapPhysicalASBD have{};
+                if (getStreamPhysical(check[i], &have) != noErr ||
+                    quantap_usb_physical_clock_matches(&have, &want) == 0) {
+                    return 0;
+                }
+            }
         }
     }
     if (!wrotePhysical) {
         double nominal = 0;
         const int hasNominal = readNominal(device, &nominal);
         if (quantap_usb_nominal_clock_matches(hasNominal, nominal, target) == 0) {
-            setNominalRate(device, target);
+            if (setNominalRate(device, target) != noErr) {
+                return 0;
+            }
+            double landed = 0;
+            if (readNominal(device, &landed) == 0 ||
+                quantap_usb_nominal_clock_matches(1, landed, target) == 0) {
+                return 0;
+            }
             char line[96];
             (void)formatInto(line, "localDAC-clock Nominal {:.0f} Hz", target);
             logMix(1, line);
         }
     }
-    setOutputBuffer(device, target);
+    if (setOutputBuffer(device, target) == 0) return 0;
     remember(device, rate, bitDepth, matchPipe, hasWant, wantBits, target, depth);
     return 1;
 }

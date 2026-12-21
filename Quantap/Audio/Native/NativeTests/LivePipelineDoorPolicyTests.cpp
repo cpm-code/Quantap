@@ -1,9 +1,12 @@
 #include "LivePipelineDoor.h"
 #include "AudioDeadlinePolicy.h"
+#include "DSPBlockInternal.hpp"
+#include "DSPBlockX.h"
 #include "DSPKernelDoor.h"
 #include "DSPPolicyDoor.h"
 #include "HPSSDSP.h"
 #include "InterpolatorDSP.h"
+#include "MixPlaybackDoor.h"
 #include "NativeTestAssert.hpp"
 #include "SpectrumFFT.h"
 
@@ -260,6 +263,90 @@ void expectSameOutput(QuantapInterpolator* adopted, QuantapInterpolator* designe
     }
 }
 
+void testLoadDesignedRejectsBadGeometry() {
+    const int taps[] = {0, 1, 2, 63};
+    const int multipliers[] = {0, 1, 2, 4};
+    for (int length : taps) {
+        for (int multiplier : multipliers) {
+            QuantapInterpolator* dsp = quantap_interpolator_create(63, 32, 2);
+            QUANTAP_NATIVE_EXPECT(dsp != nullptr);
+            const int ok = (length >= 3 && multiplier >= 1) ? 1 : 0;
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_interpolator_load_designed(
+                    dsp, length, multiplier, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+                ok);
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_interpolator_load_designed(
+                    nullptr, 63, 2, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+                0);
+            quantap_interpolator_destroy(dsp);
+        }
+    }
+}
+
+void testLoadKernelRejectsWrongCount() {
+    const int lengths[] = {31, 63, 127, 255};
+    const int multipliers[] = {1, 2, 4};
+    for (int length : lengths) {
+        for (int multiplier : multipliers) {
+            QuantapInterpolator* dsp = quantap_interpolator_create(length, 32, multiplier);
+            QUANTAP_NATIVE_EXPECT(dsp != nullptr);
+            std::vector<double> kernel(static_cast<size_t>(length), 0.0);
+            kernel[static_cast<size_t>(length / 2)] = 1.0;
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_interpolator_load_kernel(dsp, kernel.data(), length), 1);
+            const int outCount = 32 * multiplier;
+            std::vector<double> before(static_cast<size_t>(outCount), 0.0);
+            std::vector<double> in(32, 0.0);
+            in[0] = 1.0;
+            quantap_interpolator_process(dsp, in.data(), before.data());
+            const int badCounts[] = {0, 1, length - 1, length + 1};
+            for (int bad : badCounts) {
+                QUANTAP_NATIVE_EXPECT_EQ(
+                    quantap_interpolator_load_kernel(dsp, kernel.data(), bad), 0);
+                QUANTAP_NATIVE_EXPECT_EQ(
+                    quantap_interpolator_load_second_kernel(dsp, kernel.data(), bad), 0);
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(nullptr, kernel.data(), length), 0);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_load_kernel(dsp, nullptr, length), 0);
+            quantap_interpolator_reset(dsp);
+            std::vector<double> after(static_cast<size_t>(outCount), 0.0);
+            quantap_interpolator_process(dsp, in.data(), after.data());
+            for (int i = 0; i < outCount; ++i) {
+                QUANTAP_NATIVE_EXPECT(before[static_cast<size_t>(i)] == after[static_cast<size_t>(i)]);
+            }
+            QUANTAP_NATIVE_EXPECT_EQ(
+                quantap_interpolator_load_second_kernel(dsp, kernel.data(), length), 1);
+            quantap_interpolator_destroy(dsp);
+        }
+    }
+}
+
+void testHybridCrossoverKeepsRateWhenReloadFails() {
+    for (double held : kPCMRates) {
+        for (double want : kPCMRates) {
+            if (quantap_hal_rate_matches(held, want) != 0) {
+                continue;
+            }
+            QuantapHybrid* hybrid = quantap_hybrid_assemble(
+                0, 64, 2, held, 31, 0, 0, 0, 0, 0, nullptr);
+            QUANTAP_NATIVE_EXPECT(hybrid != nullptr);
+            if (hybrid == nullptr) {
+                return;
+            }
+            QUANTAP_NATIVE_EXPECT_NEAR(hybrid->sampleRate, held);
+            double bad[8] = {};
+            quantapHybridLoadCrossoverRT(hybrid, bad, 8, want);
+            QUANTAP_NATIVE_EXPECT_NEAR(hybrid->sampleRate, held);
+            double xo[255] = {};
+            quantap_crossover_design(xo, 255, want, 5000.0);
+            quantapHybridLoadCrossoverRT(hybrid, xo, 255, want);
+            QUANTAP_NATIVE_EXPECT_NEAR(hybrid->sampleRate, want);
+            quantap_hybrid_destroy(hybrid);
+        }
+    }
+}
+
 void testAdoptedPrimaryKernelMatchesASecondDesign() {
     const int taps = 63;
     const int block = 32;
@@ -269,15 +356,19 @@ void testAdoptedPrimaryKernelMatchesASecondDesign() {
     QuantapInterpolator* again = quantap_interpolator_create(taps, block, mult);
     QuantapInterpolator* wider = quantap_interpolator_create(taps, block, 4);
     QUANTAP_NATIVE_EXPECT(left != nullptr && copy != nullptr && again != nullptr && wider != nullptr);
-    quantap_interpolator_load_designed(
-        left, taps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_interpolator_load_designed(
+            left, taps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+        1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(nullptr, left), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(copy, nullptr), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(copy, copy), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(wider, left), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(copy, left), 1);
-    quantap_interpolator_load_designed(
-        again, taps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_interpolator_load_designed(
+            again, taps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+        1);
     expectSameOutput(copy, again, block, mult);
 
     const int partTaps = 200;
@@ -286,11 +377,15 @@ void testAdoptedPrimaryKernelMatchesASecondDesign() {
     QuantapInterpolator* partR = quantap_interpolator_create(partTaps, partBlock, mult);
     QuantapInterpolator* partAgain = quantap_interpolator_create(partTaps, partBlock, mult);
     QUANTAP_NATIVE_EXPECT(partL != nullptr && partR != nullptr && partAgain != nullptr);
-    quantap_interpolator_load_designed(
-        partL, partTaps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_interpolator_load_designed(
+            partL, partTaps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+        1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_interpolator_adopt_primary(partR, partL), 1);
-    quantap_interpolator_load_designed(
-        partAgain, partTaps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_interpolator_load_designed(
+            partAgain, partTaps, mult, quantapDSPPhaseLinear, 0, 0, 0, quantapDSPPhaseMathSoxLerp),
+        1);
     expectSameOutput(partR, partAgain, partBlock, mult);
 
     quantap_interpolator_destroy(left);
@@ -311,6 +406,9 @@ QUANTAP_NATIVE_BELT_VOID(LivePipelineDoorPolicyTests) {
     testBudgetTapRate();
     testBlockBudgetNs();
     testLiveAssembleResetDestroy();
+    testLoadDesignedRejectsBadGeometry();
+    testLoadKernelRejectsWrongCount();
+    testHybridCrossoverKeepsRateWhenReloadFails();
     testAdoptedPrimaryKernelMatchesASecondDesign();
     testHPSSCrossoverAndSpectrumOpen();
 }

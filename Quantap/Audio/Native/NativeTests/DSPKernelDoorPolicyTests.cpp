@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include "DSPAttachCatalogDoor.h"
+#include "AudioDeadlineShared.h"
 #include "TapHALDoor.h"
 #include <cstdint>
 #include <cstring>
@@ -88,6 +89,21 @@ void testMakeAllStaging() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_sos_make_all(0, 0, 1, 1000.0, 3.0, 1.0, 36, kPCMRate48000, out, 8), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_sos_make_all(4, 0, 1, 8000.0, 0.0, 0.707, 24, kPCMRate44100, nullptr, 8), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_sos_make_all(4, 0, 1, 8000.0, 0.0, 0.707, 24, kPCMRate44100, out, 0), 0);
+    const int slopes[] = {6, 12, 18, 24, 30, 36};
+    const int kinds[] = {3, 4};
+    for (double rate : kPCMRates) {
+        for (int kind : kinds) {
+            for (int slope : slopes) {
+                const int need = (slope / 12) + (((slope % 12) == 6) ? 1 : 0);
+                QUANTAP_NATIVE_EXPECT_EQ(
+                    quantap_tone_sos_make_all(kind, 0, 1, 8000.0, 0.0, 0.707, slope, rate, out, 8), need);
+                if (need > 1) {
+                    QUANTAP_NATIVE_EXPECT_EQ(
+                        quantap_tone_sos_make_all(kind, 0, 1, 8000.0, 0.0, 0.707, slope, rate, out, need - 1), 0);
+                }
+            }
+        }
+    }
 }
 
 void testDesignMagnitudeDb() {
@@ -287,28 +303,49 @@ void testVolumeBumpAlignsWithFIRHold() {
 }
 
 void testToneDesignClassify() {
+    struct Row {
+        int shaping;
+        int convolution;
+        int graphic;
+        int irCount;
+        int sections;
+        double trim;
+        int bypass;
+        const char* kind;
+    };
+    const Row rows[] = {
+        {0, 1, 0, 2048, 3, 2.0, 1, "bypass"},
+        {0, 0, 1, 2048, 0, 1.0, 1, "bypass"},
+        {1, 1, 0, 0, 0, 1.0, 1, "bypass"},
+        {1, 0, 1, 0, 0, 1.0, 1, "bypass"},
+        {1, 1, 1, 0, 0, 1.0, 1, "bypass"},
+        {1, 1, 0, 2048, 0, 1.0, 0, "convolution 2048"},
+        {1, 1, 0, 512, 0, 1.0, 0, "convolution 512"},
+        {1, 0, 1, 2048, 1, 1.0, 0, "graphic 2048"},
+        {1, 0, 1, 128, 0, 1.0, 0, "graphic 128"},
+        {1, 0, 0, 2048, 1, 1.0, 0, "sos 1"},
+        {1, 0, 0, 0, 0, 1.0, 0, "bypass"},
+        {1, 0, 0, 0, 0, 1.0 + 1e-12, 0, "trim"},
+        {1, 0, 0, 0, 0, 1.0 + 0.5e-12, 0, "bypass"},
+        {1, 0, 0, 0, 3, 1.0, 0, "sos 3"},
+        {1, 0, 0, 0, 1, 1.0, 0, "sos 1"},
+        {0, 0, 1, 128, 1, 1.0, 1, "bypass"},
+        {0, 1, 0, 512, 0, 1.0, 1, "bypass"},
+        {1, 0, 1, 0, 1, 1.0, 1, "bypass"},
+        {1, 1, 0, 0, 3, 1.0, 1, "bypass"},
+        {1, 0, 1, 64, 0, 1.0, 0, "graphic 64"},
+        {1, 1, 1, 256, 0, 1.0, 0, "convolution 256"},
+        {1, 0, 0, 0, 2, 1.0, 0, "sos 2"},
+        {1, 0, 0, 0, 0, 0.5, 0, "trim"},
+    };
     QuantapToneDesignClass got{};
-    quantap_tone_design_classify(0, 1, 2048, 3, 2.0, &got);
-    QUANTAP_NATIVE_EXPECT_EQ(got.bypass, 1);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "bypass") == 0);
-    quantap_tone_design_classify(1, 1, 0, 0, 1.0, &got);
-    QUANTAP_NATIVE_EXPECT_EQ(got.bypass, 1);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "bypass") == 0);
-    quantap_tone_design_classify(1, 1, 2048, 0, 1.0, &got);
-    QUANTAP_NATIVE_EXPECT_EQ(got.bypass, 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "convolution 2048") == 0);
-    quantap_tone_design_classify(1, 0, 2048, 1, 1.0, &got);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "graphic 2048") == 0);
-    quantap_tone_design_classify(1, 0, 0, 0, 1.0, &got);
-    QUANTAP_NATIVE_EXPECT_EQ(got.bypass, 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "bypass") == 0);
-    quantap_tone_design_classify(1, 0, 0, 0, 1.0 + 1e-12, &got);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "trim") == 0);
-    quantap_tone_design_classify(1, 0, 0, 0, 1.0 + 0.5e-12, &got);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "bypass") == 0);
-    quantap_tone_design_classify(1, 0, 0, 3, 1.0, &got);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, "sos 3") == 0);
-    quantap_tone_design_classify(1, 0, 0, 1, 1.0, nullptr);
+    for (const Row& row : rows) {
+        quantap_tone_design_classify(
+            row.shaping, row.convolution, row.graphic, row.irCount, row.sections, row.trim, &got);
+        QUANTAP_NATIVE_EXPECT_EQ(got.bypass, row.bypass);
+        QUANTAP_NATIVE_EXPECT(std::strcmp(got.kind, row.kind) == 0);
+    }
+    quantap_tone_design_classify(1, 0, 0, 0, 1, 1.0, nullptr);
 }
 
 static int runDSPKernelDoorPolicyTestsBase() {

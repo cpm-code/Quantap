@@ -222,7 +222,7 @@ void holdForSwitch(World& w, const char* label) {
 void restartOn(World& w, uint32_t device, const char* what, float gain = kVolume) {
     w.act("stop", [](Slot& s) {
         s.job = quantap::sourcesink::Job::kStop;
-        s.sub = 0;
+        s.sub = quantap::sourcesink::JobSub::kInit;
         quantap::sourcesink::stopStep(&s);
     });
     w.runUntil(w.now() + 100 * kMs);
@@ -318,7 +318,7 @@ void runReopenThenSoftwareSwitch(const char* what, Reopen reopen) {
 
 void testHuntReopenThenSoftwareSwitch() {
     runReopenThenSoftwareSwitch("hunt reopen", [](Slot& s) {
-        quantap_dac_deadline_snap_gain(static_cast<QuantapDACDeadline*>(s.hal.deadline), quantap::sourcesink::halVolumeGain(&s));
+        quantap_dac_deadline_snap_gain(s.hal.deadline, quantap::sourcesink::halVolumeGain(&s));
         quantap::sourcesink::halReopenEgress(&s);
     });
 }
@@ -326,7 +326,7 @@ void testHuntReopenThenSoftwareSwitch() {
 void testPipeReadyRestoreThenSoftwareSwitch() {
     runReopenThenSoftwareSwitch("pipe-ready restore", [](Slot& s) {
         QuantapSessionExecutionPlayBindings path{};
-        path.deadline = static_cast<QuantapDACDeadline*>(s.hal.deadline);
+        path.deadline = s.hal.deadline;
         quantap_play_path_publish(&path);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_finish_restore(0), 1);
         quantap_play_path_publish(nullptr);

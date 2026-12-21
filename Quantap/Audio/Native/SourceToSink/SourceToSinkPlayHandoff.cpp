@@ -23,17 +23,17 @@ int halRetargetAU(Slot* slot) {
     if (slot->hal.unit == nullptr) {
         return 0;
     }
-    auto* unit = static_cast<AudioUnit>(slot->hal.unit);
+    auto* unit = slot->hal.unit;
     const int wasRunning = slot->hal.unitRunning;
-    if (wasRunning != 0) {
-        quantap_dac_auhal_stop(unit);
-        slot->hal.unitRunning = 0;
-        quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
+    if (halStopRunningAU(slot) == 0) {
+        return 1;
     }
-    quantap_dac_auhal_uninitialize(unit);
+    if (halUninitAU(unit) == 0) {
+        return 1;
+    }
     const double egress = halEgressRate(slot);
-    if (slot->rateWaits == 0) {
-        halSetOutputClock(slot, egress);
+    if (slot->rateWaits == 0 && halSetOutputClock(slot, egress) == 0) {
+        return 1;
     }
     const int lag = integerClientRateStillLags(slot, egress);
     if (lag > 0) {
@@ -59,7 +59,7 @@ int halRetargetAU(Slot* slot) {
 void setLockedGridPhase(Slot* slot, int phase) {
     if (slot == nullptr) return;
     slot->facts.gridPhase = phase;
-    if (auto* hunt = static_cast<QuantapGridHunt*>(slot->hal.hunt)) {
+    if (auto* hunt = slot->hal.hunt) {
         quantap_grid_hunt_set_session_phase(hunt, phase);
     }
 }
@@ -81,7 +81,7 @@ int handoffBpf(const Slot* slot) {
     }
     if (slot->hal.dspRun != nullptr) {
         QuantapDSPRunPipelineDiag dsp{};
-        quantap_dsp_run_pipeline_diag(static_cast<QuantapDSPRun*>(slot->hal.dspRun), &dsp);
+        quantap_dsp_run_pipeline_diag(slot->hal.dspRun, &dsp);
         if (dsp.packedBpf > 0) {
             return dsp.packedBpf;
         }
@@ -100,7 +100,7 @@ int handoffHave(const Slot* slot) {
         return 0;
     }
     const size_t n = quantap_pcm_ring_storage_available(
-        static_cast<QuantapPCMRing*>(slot->hal.egressRing));
+        slot->hal.egressRing);
     return n > static_cast<size_t>(0x7fffffff) ? 0x7fffffff : static_cast<int>(n);
 }
 
@@ -129,10 +129,16 @@ int integerClientRateStillLags(Slot* slot, double egress) {
 
 void setHandoffLockHold(Slot* slot, int hold) {
     if (slot == nullptr || slot->hal.hunt == nullptr) return;
-    quantap_grid_hunt_set_lock_hold(static_cast<QuantapGridHunt*>(slot->hal.hunt), hold);
+    quantap_grid_hunt_set_lock_hold(slot->hal.hunt, hold);
 }
 
 namespace {
+
+void handoffRetryLater(Slot* slot, const char* why) {
+    if (armListenEgressWait(slot) == 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff %s arm-fail", why);
+    }
+}
 
 void completeLiveRateHandoff(Slot* slot) {
     const double egress = halEgressRate(slot);
@@ -149,14 +155,19 @@ void completeLiveRateHandoff(Slot* slot) {
                                   slot->hal.auClientIsFloat,
                                   wantInteger);
     if (restart != 0) {
-        auto* unit = static_cast<AudioUnit>(slot->hal.unit);
-        if (slot->hal.unitRunning != 0) {
-            quantap_dac_auhal_stop(unit);
-            slot->hal.unitRunning = 0;
-            quantap_dac_deadline_unbind_timing(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
+        auto* unit = slot->hal.unit;
+        if (halStopRunningAU(slot) == 0) {
+            handoffRetryLater(slot, "stop-fail");
+            return;
         }
-        quantap_dac_auhal_uninitialize(unit);
-        handoffProgramClockIfNeeded(slot);
+        if (halUninitAU(unit) == 0) {
+            handoffRetryLater(slot, "uninit-fail");
+            return;
+        }
+        if (handoffProgramClockIfNeeded(slot) == 0) {
+            handoffRetryLater(slot, "clock-fail");
+            return;
+        }
         // Wait until a later poll sees the rate so one early physical read doesn't fail integer client.
         const int lag = integerClientRateStillLags(slot, egress);
         if (lag > 0) {
@@ -188,9 +199,14 @@ void completeLiveRateHandoff(Slot* slot) {
         }
         if (halBringUpAU(slot, unit, egress, slot->playing != 0 ? 1 : 0) != 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff au-fail egress=%.0f", egress);
+            handoffRetryLater(slot, "au-fail");
+            return;
         }
     } else if (slot->hal.unit == nullptr) {
-        handoffProgramClockIfNeeded(slot);
+        if (handoffProgramClockIfNeeded(slot) == 0) {
+            handoffRetryLater(slot, "clock-fail");
+            return;
+        }
     } else {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff keep-client egress=%.0f", egress);
     }
@@ -216,7 +232,7 @@ void halBeginLiveRateHandoff(Slot* slot) {
     }
     const int holdLock = (slot->playing != 0 && slot->facts.lockedHz >= quantap_pcm_min_rate()) ? 1 : 0;
     setHandoffLockHold(slot, holdLock);
-    if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+    if (auto* deadline = slot->hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     slot->liveRateHandoff = 1;
@@ -235,16 +251,16 @@ void halBeginLiveRateHandoff(Slot* slot) {
     const int wipeIngress = keepFill == 0 ? 1 : 0;
     const int wiped = wipeEgress != 0 || wipeIngress != 0 ? handoffHave(slot) : 0;
     if (wipeEgress != 0 && slot->hal.egressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(static_cast<QuantapPCMRing*>(slot->hal.egressRing));
+        quantap_pcm_ring_storage_wipe(slot->hal.egressRing);
     }
     if (wipeIngress != 0 && slot->hal.ingressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
+        quantap_pcm_ring_storage_wipe(slot->hal.ingressRing);
     }
     if (wipeIngress != 0 && slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_request_reset(static_cast<QuantapDSPRun*>(slot->hal.dspRun));
+        quantap_dsp_run_request_reset(slot->hal.dspRun);
     }
     if (slot->playing != 0 && slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 1);
+        quantap_dsp_run_set_ingest(slot->hal.dspRun, 1);
     }
     if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
         halRestartTrackFromZeroAfterHunt(slot);
@@ -276,7 +292,7 @@ void halStepLiveRateHandoff(Slot* slot) {
         return;
     }
     const int polls = slot->listenEgressPolls;
-    if (auto* path = static_cast<QuantapTapPath*>(slot->hal.path)) {
+    if (auto* path = slot->hal.path) {
         if (quantap_tap_path_egress_hold_state(path) != 0 && polls >= 12) {
             quantap_tap_path_disarm_egress_hold(path);
         }
@@ -294,7 +310,7 @@ void halStepLiveRateHandoff(Slot* slot) {
          slotKeepsOpeningFill(slot) == 0) ||
         quantap_sourcesink_live_rate_handoff_may_go_live(primed, slot->facts.lockedHz) == 0) {
         slot->listenEgressPolls = polls + 1;
-        if (auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline)) {
+        if (auto* deadline = slot->hal.deadline) {
             quantap_dac_deadline_set_egress_accepting(deadline, 0);
         }
         quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDAC,

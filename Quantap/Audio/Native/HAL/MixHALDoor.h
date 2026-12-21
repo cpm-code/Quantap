@@ -45,9 +45,21 @@ int32_t quantap_mix_hal_copy_available_nominal_rate_ranges(
 int32_t quantap_mix_hal_copy_device_ids(
     uint32_t* _Nullable out, uint32_t cap, uint32_t* out_count);
 
+int32_t quantap_mix_hal_device_channel_count(uint32_t device, uint32_t scope, int32_t* out_count);
+
 #if QUANTAP_TEST_HOOKS
 void quantap_mix_hal_test_enable(int on);
+int quantap_mix_hal_test_is_on(void);
+void quantap_mix_hal_test_set_default(uint32_t device);
+void quantap_mix_hal_test_set_default_fails(int on);
+void quantap_mix_hal_test_set_default_get_fails(int on);
+void quantap_mix_hal_test_set_copy_device_ids_fails(int on);
+void quantap_mix_hal_test_set_rate_range(double lo, double hi);
+void quantap_mix_hal_test_set_transport_get_fails(int on);
+void quantap_mix_hal_test_set_name_copy_fails(int on);
+void quantap_mix_hal_test_set_channel_get_fails(int on);
 int32_t quantap_mix_hal_test_set(uint32_t device, double rate);
+void quantap_mix_hal_test_set_name(uint32_t device, const char* name);
 int quantap_mix_hal_test_copy_sets(uint32_t* devs, double* rates, int cap);
 #endif
 

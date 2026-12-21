@@ -4,7 +4,8 @@ extension SessionVolumeController {
     var remoteRendererVolumeRow: String {
         RemoteRendererVolumeChrome.rowCaption(
             percent: remoteRendererVolumePercent,
-            muted: remoteRendererMuted
+            muted: remoteRendererMuted,
+            loaded: remoteRendererVolumeLoaded
         )
     }
 
@@ -13,18 +14,17 @@ extension SessionVolumeController {
     }
 
     func syncRemoteRendererVolumeFromSelection() {
-        teardownBag.cancelTask(forKey: "remoteRendererVolumeRead")
-        teardownBag.cancelTask(forKey: "remoteRendererVolumeWrite")
-        teardownBag.cancelTask(forKey: "remoteRendererMuteWrite")
+        remoteVolumeReadTask.cancel()
+        remoteVolumeWriteTask.cancel()
+        desiredRemoteVolume = RemoteVolumeDesired()
         remoteRendererVolumePercent = 100
         remoteRendererMuted = false
         remoteRendererVolumeLoaded = session?.isPreview == true
         guard let session, session.showsRemoteRendererVolume, !session.isPreview else { return }
-        let task = Task { @MainActor [weak self] in
+        remoteVolumeReadTask.run { [weak self] _ in
             guard let self else { return }
             await refreshRemoteRendererVolume()
         }
-        teardownBag.replaceTask(task, forKey: "remoteRendererVolumeRead")
     }
 
     func setRemoteRendererVolume(_ percent: Int) {
@@ -34,11 +34,13 @@ extension SessionVolumeController {
         if remoteRendererVolumePercent != next {
             remoteRendererVolumePercent = next
         }
-        if next > 0, remoteRendererMuted {
+        let unmute = next > 0 && remoteRendererMuted
+        desiredRemoteVolume.percent = next
+        if unmute {
             remoteRendererMuted = false
-            sendRemoteRendererMute(false)
+            desiredRemoteVolume.muted = false
         }
-        scheduleRemoteRendererVolumeWrite(next)
+        scheduleRemoteRendererWrite(debounce: true)
     }
 
     func nudgeRemoteRendererVolume(_ steps: Int) {
@@ -47,19 +49,22 @@ extension SessionVolumeController {
     }
 
     func toggleRemoteRendererMute() {
-        guard session?.showsRemoteRendererVolume == true else { return }
+        guard session?.showsRemoteRendererVolume == true, remoteRendererVolumeLoaded else { return }
         remoteRendererMuted.toggle()
-        sendRemoteRendererMute(remoteRendererMuted)
+        desiredRemoteVolume.muted = remoteRendererMuted
+        scheduleRemoteRendererWrite(debounce: false)
     }
 
     func panicMuteRemoteRenderer() {
         guard session?.showsRemoteRendererVolume == true else { return }
         remoteRendererMuted = true
-        sendRemoteRendererMute(true)
+        desiredRemoteVolume.muted = true
+        scheduleRemoteRendererWrite(debounce: false)
     }
 
-    func refreshRemoteRendererVolume() async {
-        guard let url = selectedRemoteRenderingControlURL() else { return }
+    @discardableResult
+    func refreshRemoteRendererVolume() async -> Bool {
+        guard let url = selectedRemoteRenderingControlURL() else { return false }
         let targetID = session.lan.selectedRenderer?.id
         async let volumeResult: Result<Int, Error> = {
             do {
@@ -76,11 +81,13 @@ extension SessionVolumeController {
             }
         }()
         let (volume, muted) = await (volumeResult, muteResult)
-        guard !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return }
+        guard !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return false }
+        var volumeOK = false
+        var muteOK = false
         switch volume {
         case .success(let nextVolume):
             remoteRendererVolumePercent = nextVolume
-            remoteRendererVolumeLoaded = true
+            volumeOK = true
         case .failure(let error):
             if !AVTransport.isCancellationError(error) {
                 session.log(.stream, "Renderer volume read failed: \(error.localizedDescription)")
@@ -89,11 +96,14 @@ extension SessionVolumeController {
         switch muted {
         case .success(let nextMuted):
             remoteRendererMuted = nextMuted
+            muteOK = true
         case .failure(let error):
             if !AVTransport.isCancellationError(error) {
                 session.log(.stream, "Renderer mute read failed: \(error.localizedDescription)")
             }
         }
+        remoteRendererVolumeLoaded = volumeOK && muteOK
+        return volumeOK && muteOK
     }
 
     private func selectedRemoteRenderingControlURL() -> URL? {
@@ -103,14 +113,24 @@ extension SessionVolumeController {
         return url
     }
 
-    private func scheduleRemoteRendererVolumeWrite(_ percent: Int) {
-        guard !session.isPreview else { return }
-        let task = Task { @MainActor [weak self] in
-            let result = await SessionExecutionControl.active.wait(timeout: 80_000_000)
-            guard result != .cancelled, let self else { return }
-            await writeRemoteRendererVolume(percent)
+    private func scheduleRemoteRendererWrite(debounce: Bool) {
+        guard !session.isPreview, selectedRemoteRenderingControlURL() != nil else { return }
+        remoteVolumeWriteTask.run { [weak self] token in
+            if debounce {
+                let result = await SessionExecutionControl.active.wait(timeout: 80_000_000)
+                guard result != .cancelled else { return }
+            }
+            guard let self, remoteVolumeWriteTask.isCurrent(token) else { return }
+            let desired = desiredRemoteVolume
+            desiredRemoteVolume = RemoteVolumeDesired()
+            if let muted = desired.muted {
+                await writeRemoteRendererMute(muted, refresh: desired.percent == nil)
+                guard remoteVolumeWriteTask.isCurrent(token) else { return }
+            }
+            if let percent = desired.percent {
+                await writeRemoteRendererVolume(percent)
+            }
         }
-        teardownBag.replaceTask(task, forKey: "remoteRendererVolumeWrite")
     }
 
     private func writeRemoteRendererVolume(_ percent: Int) async {
@@ -123,25 +143,25 @@ extension SessionVolumeController {
         } catch {
             if AVTransport.isCancellationError(error) { return }
             session.log(.stream, "Renderer volume set failed: \(error.localizedDescription)")
-            await refreshRemoteRendererVolume()
+            if await refreshRemoteRendererVolume() == false {
+                remoteRendererVolumeLoaded = false
+            }
         }
     }
 
-    private func sendRemoteRendererMute(_ muted: Bool) {
-        guard !session.isPreview, let url = selectedRemoteRenderingControlURL() else { return }
+    private func writeRemoteRendererMute(_ muted: Bool, refresh: Bool = true) async {
+        guard let url = selectedRemoteRenderingControlURL() else { return }
         let targetID = session.lan.selectedRenderer?.id
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await RenderingControl.setMute(controlURL: url, muted: muted)
-                guard !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return }
-                await refreshRemoteRendererVolume()
-            } catch {
-                if AVTransport.isCancellationError(error) { return }
-                session.log(.stream, "Renderer mute set failed: \(error.localizedDescription)")
-                await refreshRemoteRendererVolume()
+        do {
+            try await RenderingControl.setMute(controlURL: url, muted: muted)
+            guard refresh, !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return }
+            await refreshRemoteRendererVolume()
+        } catch {
+            if AVTransport.isCancellationError(error) { return }
+            session.log(.stream, "Renderer mute set failed: \(error.localizedDescription)")
+            if await refreshRemoteRendererVolume() == false {
+                remoteRendererVolumeLoaded = false
             }
         }
-        teardownBag.replaceTask(task, forKey: "remoteRendererMuteWrite")
     }
 }

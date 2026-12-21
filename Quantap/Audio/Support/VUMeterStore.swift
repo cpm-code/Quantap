@@ -145,7 +145,7 @@ final nonisolated class VUMeterStore: Sendable {
         quantap_dac_deadline_retain(deadline)
     }
 
-    private static func releaseDeadline(_ deadline: OpaquePointer?) {
+    static func releaseDeadline(_ deadline: OpaquePointer?) {
         quantap_dac_deadline_release(deadline)
     }
 

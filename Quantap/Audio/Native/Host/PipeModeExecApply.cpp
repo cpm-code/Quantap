@@ -130,12 +130,6 @@ static int32_t applyPipeModeExecStep(
     }
 }
 
-int32_t quantap_pipe_mode_exec_run_steps(QuantapPipeModeExecStepSession* session, int32_t* cursor) {
-    return quantap_pipe_mode_exec_run_segment(session, cursor, nullptr) == quantapSessionExecRunFinished
-               ? 1
-               : 0;
-}
-
 int32_t quantap_pipe_mode_exec_run_segment(
     QuantapPipeModeExecStepSession* session,
     int32_t* stepIndex,
@@ -292,26 +286,6 @@ extern "C" void quantap_pipe_mode_exec_prepare_sample_bind(
     }
 }
 
-namespace {
-
-void stageCommitLog(
-    void* ctx,
-    const QuantapPipeModeExecPerformFacts* facts) {
-    if (ctx == nullptr || facts == nullptr) {
-        return;
-    }
-    char buf[128] = {};
-    const char* reason = facts->reason != nullptr ? facts->reason : "";
-    const int32_t wrote = quantap_pipe_mode_exec_commit_log_format(
-        facts->pipeMode, reason, buf, static_cast<int32_t>(sizeof(buf)));
-    if (wrote == 0) {
-        return;
-    }
-    quantap_host_set_text(ctx, quantapHostTextFormatLog, buf);
-}
-
-} // namespace
-
 extern "C" {
 
 int32_t quantap_pipe_mode_exec_perform_is_duty(int32_t op) {
@@ -323,20 +297,6 @@ int32_t quantap_pipe_mode_exec_perform_step_yields_swift(int32_t op) {
         return 1;
     }
     return quantap_pipe_mode_exec_host_step_needs_host_await(op);
-}
-
-void quantap_pipe_mode_exec_perform(
-    void* ctx, int32_t op, const QuantapPipeModeExecPerformFacts* facts) {
-    if (ctx == nullptr) {
-        return;
-    }
-    if (quantap_pipe_mode_exec_perform_is_duty(op) == 0) {
-        return;
-    }
-    if (op == quantapPipeModeExecHostDutyLogCommit) {
-        stageCommitLog(ctx, facts);
-    }
-    quantap_host_perform(ctx, op);
 }
 
 void quantap_pipe_mode_exec_perform_step(void* ctx, int32_t op) {

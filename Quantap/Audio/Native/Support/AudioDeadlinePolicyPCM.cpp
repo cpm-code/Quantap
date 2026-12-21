@@ -129,8 +129,6 @@ const char* quantap_always24_help_for_dsp(int dspOn) {
     return dspOn ? kAlways24HelpDSP : kAlways24Help;
 }
 
-const char* quantap_always32_help(void) { return kAlways32Help; }
-
 const char* quantap_always32_help_for_dsp(int dspOn) {
     return dspOn ? kAlways32HelpDSP : kAlways32Help;
 }

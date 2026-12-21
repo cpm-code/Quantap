@@ -254,14 +254,14 @@ struct OutputModePaintRow {
 
 constexpr auto kOutputModeRows = std::to_array<OutputModePaintRow>({
     {.code = quantapOutputModeLocalDAC, .persist = "localDAC", .alias = "directDAC", .title = "Local DAC", .systemImage = "memorychip", .caption = "Packed PCM straight to the Local DAC. No HTTP hop."},
-    {.code = quantapOutputModeLocalRenderer, .persist = "localRenderer", .alias = "testDLNA", .title = "Local renderer", .systemImage = "dot.radiowaves.left.and.right", .caption = "This Mac GETs Quantap\xe2\x80\x99s stream, then drives the same DAC."},
-    {.code = quantapOutputModeRemoteRenderer, .persist = "remoteRenderer", .alias = "lan", .title = "Remote renderer", .systemImage = "dot.radiowaves.up.forward", .caption = "HTTP to a box on this network. The Local DAC can monitor locally."},
+    {.code = quantapOutputModeLocalRenderer, .persist = "localRenderer", .alias = "testDLNA", .title = "Test", .systemImage = "dot.radiowaves.left.and.right", .caption = "Local HTTP loopback renderer feeding the Local DAC for pipeline testing."},
+    {.code = quantapOutputModeRemoteRenderer, .persist = "remoteRenderer", .alias = "lan", .title = "Renderer", .systemImage = "dot.radiowaves.up.forward", .caption = "HTTP stream to a UPnP/DLNA renderer on this network. Local DAC can monitor locally."},
 });
 
 constexpr auto kLocalMonitorRows = std::to_array<OutputModePaintRow>({
     {.code = quantapLocalMonitorOff, .persist = "off", .title = "Off"},
     {.code = quantapLocalMonitorLocalDAC, .persist = "localDAC", .alias = "directDAC", .title = "Local DAC"},
-    {.code = quantapLocalMonitorLocalRenderer, .persist = "localRenderer", .alias = "testDLNA", .title = "Local renderer"},
+    {.code = quantapLocalMonitorLocalRenderer, .persist = "localRenderer", .alias = "testDLNA", .title = "Test"},
 });
 
 QUANTAP_PAINT_PARSE_TABLE_DOOR(quantap_output_mode, QuantapOutputModePaint, kOutputModeRows)

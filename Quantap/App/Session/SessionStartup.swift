@@ -65,7 +65,9 @@ extension StreamSession {
         }
         localRenderer.onError = { [weak self] message in
             Task { @MainActor [weak self] in
-                self?.log(.error, message)
+                guard let self else { return }
+                log(.error, message)
+                output.noteLocalRendererHopError(message)
             }
         }
         let pcmServer = http
@@ -272,6 +274,7 @@ extension StreamSession {
     static let always24BitPipeKey = "always24BitPipe"
     static let always32BitPipeKey = "always32BitPipe"
     static let useTrackSampleRateHistoryKey = "useTrackSampleRateHistory"
+    static let useAlbumBadgeHuntHintKey = "useAlbumBadgeHuntHint"
     static let gridHuntOrderPresetKey = "gridHuntOrderPreset"
     static let gridHuntOrderCustomKey = "gridHuntOrderCustom"
     static let srcClearOutWindowsKey = IOProcAllowance.defaultsKey
@@ -281,6 +284,7 @@ extension StreamSession {
     static let dspLoudnessRefDbKey = "dspLoudnessRefDb"
     static let dspLoudnessStrengthKey = "dspLoudnessStrength"
     static let dacPhysicalBitsKey = "dacPhysicalBits"
+    static let localDACEndpointByUIDKey = "localDACEndpointByUID"
     static let httpStreamBodyKey = "httpStreamBody"
     static let httpWAVUnknownLengthKey = "httpWavUnknownLength"
     static let tapIOBufferDoublePeriodKey = "tapIOBufferDoublePeriod"

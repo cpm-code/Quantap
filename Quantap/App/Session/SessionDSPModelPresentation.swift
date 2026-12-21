@@ -11,32 +11,25 @@ extension SessionDSPModel {
     }
 
     var dspEndpointName: String {
-        // Published ceiling owner, including "DAC ∩ remote" when both are armed.
-        if session.output.pipeCeiling.generation > 0, session.output.pipeCeiling.owners != .unknown {
-            return session.output.pipeCeiling.ownerLabel
-        }
-        if session.usesRemoteHTTP {
-            return session.lan.selectedRenderer?.name ?? "Remote renderer"
-        }
-        if session.usesLocalRenderer {
-            return "Local renderer / \(session.devices.monitorOutputName)"
-        }
-        return session.devices.monitorOutputName
+        DSPEndpointChrome.title(
+            facts: session.outputSinkFacts,
+            ownerLabel: session.output.pipeCeiling.ownerLabel,
+            generation: session.output.pipeCeiling.generation,
+            ownersUnknown: session.output.pipeCeiling.owners == .unknown
+        )
     }
 
     var dspEndpointCaption: String {
         let caps = session.analyser.endpointCaps()
-        let name = dspEndpointName
-        if session.usesRemoteHTTP, caps.isUnknown {
-            return "\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the Local DAC."
-        }
-        if !session.isDSPAllowed {
-            return "\(name) · \(caps.detailLabel). DSP needs 24-bit at the source rate."
-        }
-        if caps.rates.isEmpty || caps.pcmRateOpen {
-            return "\(name) · \(caps.detailLabel). Set max PCM rate; Auto stays 1× until then."
-        }
-        return ""
+        return DSPEndpointChrome.caption(
+            facts: session.outputSinkFacts,
+            name: dspEndpointName,
+            capsUnknown: caps.isUnknown,
+            dspAllowed: session.isDSPAllowed,
+            capsDetail: caps.detailLabel,
+            ratesEmpty: caps.rates.isEmpty,
+            pcmRateOpen: caps.pcmRateOpen
+        )
     }
 
     var dacCapsSummary: String {
@@ -84,18 +77,17 @@ extension SessionDSPModel {
     }
 
     var dspToggleHelp: String {
-        if session.dspEnableBlock() != nil {
-            let caps = session.analyser.endpointCaps()
-            if !caps.accepts24 {
-                return "Needs 24-bit at the source rate. \(dspEndpointName) is 16-bit only."
-            }
-            let maxHz = caps.rates.max() ?? 0
-            let cap = maxHz >= StreamFormat.minRate
-                ? StreamFormat.rateLabel(for: maxHz)
-                : caps.summary
-            return "Needs 24-bit at the source rate on \(dspEndpointName). Max \(cap) cannot take that."
-        }
-        return "Integer-L upsample to 24- or 32-bit. Off leaves packed bits."
+        let caps = session.analyser.endpointCaps()
+        let maxHz = caps.rates.max() ?? 0
+        let cap = maxHz >= StreamFormat.minRate
+            ? StreamFormat.rateLabel(for: maxHz)
+            : caps.summary
+        return DSPEndpointChrome.toggleHelp(
+            blocked: session.dspEnableBlock() != nil,
+            accepts24: caps.accepts24,
+            name: dspEndpointName,
+            maxRateLabel: cap
+        )
     }
 
     /// DAC HAL caps for the local monitor card only.
@@ -484,8 +476,6 @@ extension RendererCapabilities {
         var summary: String
         var hopCapsLabel: String
         var capsHover: String
-        var hopDepthToken: String
-        var hopRateToken: String?
         var detailLabel: String
     }
 
@@ -519,8 +509,6 @@ extension RendererCapabilities {
             summary: quantapBridgedFixedCString(paint.summary),
             hopCapsLabel: quantapBridgedFixedCString(paint.hopCapsLabel),
             capsHover: quantapBridgedFixedCString(paint.capsHover),
-            hopDepthToken: quantapBridgedFixedCString(paint.hopDepthToken),
-            hopRateToken: paint.hasHopRateToken != 0 ? quantapBridgedFixedCString(paint.hopRateToken) : nil,
             detailLabel: quantapBridgedFixedCString(paint.detailLabel)
         )
         Self.capsLabelsCache.withLock { cache in
@@ -542,14 +530,6 @@ extension RendererCapabilities {
 
     var capsHover: String {
         resolvedLabels().capsHover
-    }
-
-    var hopDepthToken: String {
-        resolvedLabels().hopDepthToken
-    }
-
-    var hopRateToken: String? {
-        resolvedLabels().hopRateToken
     }
 
     var detailLabel: String {

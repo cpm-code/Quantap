@@ -14,7 +14,9 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -40,6 +42,39 @@ constexpr int kLoopbackFrameChunk = 1024;
 
 int clampPositive(int value, int floor) {
     return std::max(value, floor);
+}
+
+int writeWAVHeader(
+    uint8_t* out,
+    int outCap,
+    int channels,
+    int framesPerSecond,
+    int bytesPerFrame,
+    int bitDepth,
+    int unknownLength,
+    uint16_t formatTag) {
+    if (out == nullptr || outCap < quantapWAVHeaderBytes) {
+        return 0;
+    }
+    return quantap::wav::storePCMHeader(
+        out,
+        outCap,
+        channels,
+        framesPerSecond,
+        bytesPerFrame,
+        bitDepth,
+        quantap_wav_data_size(unknownLength),
+        quantap_wav_riff_size(unknownLength),
+        formatTag);
+}
+
+std::string loweredContentTypeLine(const char* head) {
+    if (head == nullptr) return {};
+    const std::string lower = quantap::textOps::lower(head);
+    const size_t ct = lower.find("content-type:");
+    if (ct == std::string::npos) return {};
+    const size_t lineEnd = lower.find('\n', ct);
+    return lower.substr(ct, lineEnd == std::string::npos ? std::string::npos : lineEnd - ct);
 }
 
 } // namespace
@@ -74,18 +109,27 @@ int quantap_wav_header_write(
     int bytesPerFrame,
     int bitDepth,
     int unknownLength) {
-    if (out == nullptr || outCap < quantapWAVHeaderBytes) {
-        return 0;
-    }
-    return quantap::wav::storePCMHeader(
+    return writeWAVHeader(
+        out, outCap, channels, framesPerSecond, bytesPerFrame, bitDepth, unknownLength, quantap::wav::kPCMFormat);
+}
+
+int quantap_wav_header_write_ieee_float(
+    uint8_t* out,
+    int outCap,
+    int channels,
+    int framesPerSecond,
+    int bytesPerFrame,
+    int bitDepth,
+    int unknownLength) {
+    return writeWAVHeader(
         out,
         outCap,
         channels,
         framesPerSecond,
         bytesPerFrame,
         bitDepth,
-        quantap_wav_data_size(unknownLength),
-        quantap_wav_riff_size(unknownLength));
+        unknownLength,
+        quantap::wav::kIEEEFloatFormat);
 }
 
 double quantap_http_pace_loopback_lead_seconds(void) { return 0.16; }
@@ -436,16 +480,14 @@ int32_t quantap_upnp_http_route_parse(const char* path) {
 }
 
 int32_t quantap_upnp_http_route_is_content_directory_soap(int32_t code) {
-    return (code == quantapUPnPHTTPRouteContentDirectoryControl || code == quantapUPnPHTTPRouteContentDirectorySCPD)
-               ? 1
-               : 0;
+    return code == quantapUPnPHTTPRouteContentDirectoryControl ? 1 : 0;
 }
 
 int32_t quantap_upnp_http_post_service(int32_t route) {
     if (quantap_upnp_http_route_is_content_directory_soap(route) != 0) {
         return quantapUPnPHTTPRouteContentDirectoryControl;
     }
-    if (route == quantapUPnPHTTPRouteConnectionManagerControl || route == quantapUPnPHTTPRouteConnectionManagerSCPD) {
+    if (route == quantapUPnPHTTPRouteConnectionManagerControl) {
         return quantapUPnPHTTPRouteConnectionManagerControl;
     }
     return quantapUPnPHTTPRouteOther;
@@ -471,6 +513,52 @@ int quantap_upnp_connection_info_soap(int directionInput, char* out, int cap) {
 int32_t quantap_http_header_fields_should_write(int32_t duplicates, int32_t alreadyHasKey) {
     if (duplicates == quantapHTTPHeaderKeepFirst && alreadyHasKey != 0) return 0;
     return 1;
+}
+
+int quantap_http_lpcm_content_type_parse(
+    const char* head, int* outBps, double* outRate, int* outChannels) {
+    if (outBps != nullptr) *outBps = 0;
+    if (outRate != nullptr) *outRate = 0;
+    if (outChannels != nullptr) *outChannels = 0;
+    if (head == nullptr) return 0;
+    const std::string line = loweredContentTypeLine(head);
+    if (line.empty()) return 0;
+    int bps = 0;
+    if (line.find("audio/l16") != std::string::npos)
+        bps = 2;
+    else if (line.find("audio/l24") != std::string::npos)
+        bps = 3;
+    else if (line.find("audio/l32") != std::string::npos)
+        bps = 4;
+    if (bps == 0) return 0;
+    if (outBps != nullptr) *outBps = bps;
+    const auto tokenAt = [&line](const char* key) -> size_t {
+        size_t at = 0;
+        const size_t keyLen = std::strlen(key);
+        while ((at = line.find(key, at)) != std::string::npos) {
+            if (at == 0) return at;
+            const char prev = line[at - 1];
+            if (prev == ';' || prev == ' ' || prev == ':' || prev == ',') return at;
+            at += keyLen;
+        }
+        return std::string::npos;
+    };
+    const size_t rateAt = tokenAt("rate=");
+    if (rateAt != std::string::npos && outRate != nullptr) {
+        *outRate = std::strtod(line.c_str() + rateAt + 5, nullptr);
+    }
+    const size_t chAt = tokenAt("channels=");
+    if (chAt != std::string::npos && outChannels != nullptr) {
+        *outChannels = static_cast<int>(std::strtol(line.c_str() + chAt + 9, nullptr, 10));
+    }
+    return bps;
+}
+
+int quantap_http_pull_content_type_allows_audio(const char* head) {
+    if (head == nullptr) return 1;
+    const std::string line = loweredContentTypeLine(head);
+    if (line.empty()) return 1;
+    return line.find("audio/") != std::string::npos ? 1 : 0;
 }
 
 } // extern "C"

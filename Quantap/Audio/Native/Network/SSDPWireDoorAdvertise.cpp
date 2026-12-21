@@ -134,7 +134,14 @@ static void advertiserOpenLocked(QuantapSSDPAdvertiser* a) {
     if (fd < 0) return;
     QuantapLANIPv4 nics[32];
     const int n = copyActiveNics(a->prefer.c_str(), nics, 32);
-    for (int i = 0; i < n; ++i) quantap_ssdp_wire_join_group(fd, nics[i].inAddr);
+    int joined = 0;
+    for (int i = 0; i < n; ++i) {
+        if (quantap_ssdp_wire_join_group(fd, nics[i].inAddr) != 0) joined += 1;
+    }
+    if (joined == 0) {
+        quantap_ssdp_wire_close_fd(fd);
+        return;
+    }
     quantap_ssdp_wire_set_multicast_ttl(fd, 4);
     if (!a->readSource.start(a->queue, fd, advertiserReadFired, a, quantap_ssdp_wire_close_fd)) {
         return;

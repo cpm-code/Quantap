@@ -35,19 +35,19 @@ namespace sourcesink {
 
 int32_t halEgressNewGeneration(Slot* slot, const char* why) {
     int32_t wiped = 0;
-    const uint32_t gen = quantap_tap_path_new_generation(static_cast<QuantapTapPath*>(slot->hal.path), why, &wiped);
+    const uint32_t gen = quantap_tap_path_new_generation(slot->hal.path, why, &wiped);
     if (gen != 0 && slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_set_egress_gen(static_cast<QuantapDSPRun*>(slot->hal.dspRun), gen);
+        quantap_dsp_run_set_egress_gen(slot->hal.dspRun, gen);
     }
     // Restart from preroll so DAC refills its lead instead of treating wipe as a TAP starve.
     if (slot->hal.deadline != nullptr) {
-        quantap_dac_deadline_reset_preroll(static_cast<QuantapDACDeadline*>(slot->hal.deadline));
+        quantap_dac_deadline_reset_preroll(slot->hal.deadline);
     }
     if (slot->hal.egressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(static_cast<QuantapPCMRing*>(slot->hal.egressRing));
+        quantap_pcm_ring_storage_wipe(slot->hal.egressRing);
     }
     if (slot->hal.ingressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(static_cast<QuantapPCMRing*>(slot->hal.ingressRing));
+        quantap_pcm_ring_storage_wipe(slot->hal.ingressRing);
     }
     halWipeHTTPFeed();
     return wiped;
@@ -55,12 +55,12 @@ int32_t halEgressNewGeneration(Slot* slot, const char* why) {
 
 void halCloseFeed(Slot* slot, const char* why, bool dspIngestOff) {
     if (slot->hal.deadline != nullptr) {
-        quantap_dac_deadline_set_egress_accepting(static_cast<QuantapDACDeadline*>(slot->hal.deadline), 0);
+        quantap_dac_deadline_set_egress_accepting(slot->hal.deadline, 0);
     }
     if (slotKeepsOpeningFill(slot) != 0) {
         return;
     }
-    if (auto* run = static_cast<QuantapDSPRun*>(slot->hal.dspRun)) {
+    if (auto* run = slot->hal.dspRun) {
         if (dspIngestOff) {
             quantap_dsp_run_set_ingest(run, 0);
         }
@@ -89,7 +89,7 @@ void halMuteKeptFillForSeek(Slot* slot) {
 }
 
 void halReopenEgress(Slot* slot) {
-    auto* deadline = static_cast<QuantapDACDeadline*>(slot->hal.deadline);
+    auto* deadline = slot->hal.deadline;
     if (deadline != nullptr) {
         quantap_dac_deadline_reset_preroll(deadline);
     }
@@ -97,16 +97,18 @@ void halReopenEgress(Slot* slot) {
         return;
     }
     if (slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_set_ingest(static_cast<QuantapDSPRun*>(slot->hal.dspRun), 1);
+        quantap_dsp_run_set_ingest(slot->hal.dspRun, 1);
     }
-    if (slotMayOpenEgress(slot) == 0) {
+    if (halMayAcceptEgress(slot) == 0) {
         if (deadline != nullptr) {
             quantap_dac_deadline_set_egress_accepting(deadline, 0);
         }
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "play reopen-hold asleep=%d stopped=%d",
-                                slot->systemAsleep.load(std::memory_order_acquire),
-                                slot->sleepStop.load(std::memory_order_acquire));
+                                "play reopen-hold asleep=%d stopped=%d physical=%.0f egress=%.0f",
+                                slot->power.asleep(),
+                                slot->power.stopped(),
+                                slot->hal.physicalHz,
+                                halEgressRate(slot));
         return;
     }
     if (deadline != nullptr) {
@@ -117,7 +119,7 @@ void halReopenEgress(Slot* slot) {
 }
 
 void halPublish(Slot* slot) {
-    auto* path = static_cast<QuantapTapPath*>(slot->hal.path);
+    auto* path = slot->hal.path;
     if (path == nullptr) {
         return;
     }
@@ -149,7 +151,10 @@ void halPublish(Slot* slot) {
             : slot->parkHz;
     double tapHz = synthetic ? synthHz : slot->parkHz;
     QuantapPhysicalASBD tapFmt{};
-    if (!synthetic && slot->hal.tap != 0 && quantap_tap_get_format(slot->hal.tap, &tapFmt) == noErr) {
+    if (!synthetic && slot->hal.tap != 0) {
+        if (quantap_tap_get_format(slot->hal.tap, &tapFmt) != noErr) {
+            return;
+        }
         planar = (tapFmt.formatFlags & kAudioFormatFlagIsNonInterleaved) != 0 ? 1 : 0;
         isFloat = (tapFmt.formatFlags & kAudioFormatFlagIsFloat) != 0 ? 1 : 0;
         alignedHigh = (tapFmt.formatFlags & kAudioFormatFlagIsAlignedHigh) != 0 ? 1 : 0;
@@ -165,9 +170,8 @@ void halPublish(Slot* slot) {
     }
     const double baseHz = synthetic ? synthHz : slot->parkHz;
     QuantapTapPathPlan plan{};
-    plan.egressRing = quantap_pcm_ring_storage_raw(static_cast<QuantapPCMRing*>(slot->hal.egressRing));
-    plan.ingressRing = quantap_pcm_ring_storage_raw(static_cast<QuantapPCMRing*>(
-        slot->hal.ingressRing != nullptr ? slot->hal.ingressRing : slot->hal.egressRing));
+    plan.egressRing = quantap_pcm_ring_storage_raw(slot->hal.egressRing);
+    plan.ingressRing = quantap_pcm_ring_storage_raw(slot->hal.ingressRing != nullptr ? slot->hal.ingressRing : slot->hal.egressRing);
     plan.mixRate = baseHz;
     plan.tapRate = tapHz >= quantap_pcm_min_rate() ? tapHz : baseHz;
     plan.outRate = dsp != 0 ? baseHz * appliedMultiplier(slot) : baseHz;
@@ -200,7 +204,7 @@ void halPublish(Slot* slot) {
     plan.cadenceWord = synthetic ? nullptr : &slot->hal.cadenceWord;
     quantap_tap_path_set_plan(path, &plan);
     if (dsp != 0) {
-        quantap_dsp_run_set_egress_gen(static_cast<QuantapDSPRun*>(slot->hal.dspRun), quantap_tap_path_generation(path));
+        quantap_dsp_run_set_egress_gen(slot->hal.dspRun, quantap_tap_path_generation(path));
     }
     quantap_tap_path_set_hunt_tap_native_hz(path, plan.tapRate);
     if (slot->loop != nullptr) {
@@ -224,46 +228,67 @@ void halReadCadence(Slot* slot) {
 }
 
 void halRefresh(Slot* slot) {
-    if (slot->hal.pid <= 0) {
+    if (pidStillMusic(slot->hal.pid) == 0) {
         slot->hal.pid = musicPID();
     }
     uint32_t output = 0;
-    quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &output);
+    const int haveDefault =
+        quantap_mix_hal_get_default_device(kAudioHardwarePropertyDefaultOutputDevice, &output) == noErr
+            ? 1
+            : 0;
     if (slot->settings.outputDevice != 0) {
         slot->hal.output = slot->settings.outputDevice;
     } else if (slot->hal.didStealDefault != 0 && slot->hal.savedDefaultOutput != 0) {
         slot->hal.output = slot->hal.savedDefaultOutput;
-    } else if (output != 0) {
+    } else if (haveDefault != 0 && output != 0) {
         slot->hal.output = output;
     }
     uint32_t ids[64];
     uint32_t count = 0;
-    quantap_mix_hal_copy_device_ids(ids, 64, &count);
-    if (count > 64) {
-        count = 64;
+    if (quantap_mix_hal_copy_device_ids(ids, 64, &count) == 0) {
+        if (count > 64) {
+            count = 64;
+        }
+    } else {
+        count = 0;
     }
+    int foundLoopback = 0;
+    int identified = 0;
     for (uint32_t i = 0; i < count; ++i) {
         char name[128];
         char uid[256];
         name[0] = 0;
         uid[0] = 0;
-        quantap_mix_hal_copy_device_name(ids[i], name, sizeof(name));
-        (void)quantap::hal::copyCFString(ids[i], kAudioDevicePropertyDeviceUID, uid, sizeof(uid));
+        const int haveName =
+            quantap_mix_hal_copy_device_name(ids[i], name, sizeof(name)) == noErr ? 1 : 0;
+        const int haveUID =
+            quantap::hal::copyCFString(ids[i], kAudioDevicePropertyDeviceUID, uid, sizeof(uid)) ==
+                    noErr
+                ? 1
+                : 0;
+        if (haveName == 0 && haveUID == 0) {
+            continue;
+        }
+        identified = 1;
         if (quantap_hal_name_is_loopback_driver(name, uid) != 0) {
             slot->hal.mixDevice = ids[i];
+            foundLoopback = 1;
             break;
         }
     }
-    if (slot->hal.mixDevice == 0) {
-        slot->hal.mixDevice = slot->hal.output;
+    if (foundLoopback == 0 && identified != 0) {
+        slot->hal.mixDevice = 0;
+        slot->hal.mixHz = 0;
     }
     double hz = 0;
     if (slot->hal.mixDevice != 0 && quantap_mix_hal_get_nominal_sample_rate(slot->hal.mixDevice, &hz) == 0) {
         slot->hal.mixHz = hz;
     }
     uint32_t running = 0;
-    if (slot->hal.aggregate != 0) {
-        quantap_tap_get_device_is_running(slot->hal.aggregate, &running);
+    int haveRunning = 0;
+    if (slot->hal.aggregate != 0 &&
+        quantap_tap_get_device_is_running(slot->hal.aggregate, &running) == noErr) {
+        haveRunning = 1;
     }
     const double keepLocked = slot->facts.lockedHz;
     const double keepCandidate = slot->facts.candidateHz;
@@ -271,11 +296,12 @@ void halRefresh(Slot* slot) {
     const int32_t keepArmed = slot->facts.huntArmed;
     const int32_t keepBits = slot->facts.sourceBits;
     const int32_t keepAlive = slot->facts.aliveWindows;
+    const int32_t keepIORunning = slot->facts.ioRunning;
     Facts& facts = slot->facts;
     facts = {};
     facts.tapInstalled = slot->hal.tap != 0 ? 1 : 0;
     facts.processTapInstalled = facts.tapInstalled;
-    facts.ioRunning = running != 0 ? 1 : 0;
+    facts.ioRunning = haveRunning != 0 ? (running != 0 ? 1 : 0) : keepIORunning;
     facts.ioStartArmed = slot->hal.ioArmed;
     facts.tccMinted = slot->hal.ioArmed;
     facts.micGranted = 1;
@@ -342,7 +368,7 @@ int32_t quantap_source_to_sink_copy_dac_chrome(QuantapSourceToSinkDACChrome* out
         deadline = quantap::sourcesink::retainFrom<
             QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(slot->hal.deadline);
         musicIO = quantap_grid_hunt_last_decision(
-                      static_cast<const QuantapGridHunt*>(slot->hal.hunt))
+                      slot->hal.hunt)
                       .musicIO;
     }
     float fadeTo = 0;

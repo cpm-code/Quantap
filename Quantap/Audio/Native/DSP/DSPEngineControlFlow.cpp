@@ -494,53 +494,6 @@ int quantap_dsp_last_stage_dither(int multiplier) {
 
 int quantap_dsp_diagnostic_hold_stride(void) { return 8; }
 
-int quantap_dsp_load_may_change_l(void) {
-    return 0;
-}
-
-int quantap_dsp_load_may_shorten_taps(void) {
-    return 0;
-}
-
-int quantap_dsp_load_may_degrade_last_stage(void) {
-    return 0;
-}
-
-int quantap_dsp_load_may_demote_qos(void) {
-    return 0;
-}
-
-int quantap_dsp_load_may_use_time_constraint(void) {
-    return 0;
-}
-
-int quantap_dsp_load_may_pack_diagnostic_hold(
-    int hearingHold,
-    int leavingHold,
-    int compareActive,
-    int tapInOverflowing,
-    uint64_t block) {
-    if (leavingHold) return 1;
-    if (compareActive) return 0;
-    if (hearingHold) return 1;
-    if (tapInOverflowing) return 0;
-    int stride = quantap_dsp_diagnostic_hold_stride();
-    if (stride < 1) stride = 1;
-    return on((block % (uint64_t)stride) == 0);
-}
-
-int quantap_dsp_load_dither(int multiplier) {
-    return quantap_dsp_last_stage_dither(multiplier);
-}
-
-int quantap_dsp_load_tap_length(int filterLength) {
-    return filterLength;
-}
-
-int quantap_dsp_silence_reset_action(void) {
-    return 0;
-}
-
 } // extern "C"
 
 extern "C" {

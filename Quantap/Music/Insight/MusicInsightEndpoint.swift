@@ -50,13 +50,25 @@ enum MusicInsightEndpoint {
     }
 
     static func itunesAlbumSearch(_ query: MusicInsightQuery.Request, country: String) -> URL? {
-        guard !query.lookupAlbum.isEmpty else { return nil }
-        let term = "\(trimASCII(query.artist)) \(trimASCII(query.lookupTitle)) \(trimASCII(query.lookupAlbum))"
+        let rawAlbum = trimASCII(query.album)
+        guard !rawAlbum.isEmpty || !query.lookupAlbum.isEmpty else { return nil }
+        let titlePart = trimASCII(query.title).isEmpty ? query.lookupTitle : trimASCII(query.title)
+        let albumPart = rawAlbum.isEmpty ? query.lookupAlbum : rawAlbum
+        let term = "\(trimASCII(query.artist)) \(titlePart) \(albumPart)"
         let url = "https://itunes.apple.com/search"
             + q("term", term, first: true)
             + q("entity", "song", first: false)
             + q("media", "music", first: false)
             + q("limit", "15", first: false)
+            + q("country", countryCode(country), first: false)
+        return URL(string: url)
+    }
+
+    static func itunesAlbumLookup(collectionID: Int, country: String) -> URL? {
+        guard AppleMusicEditorialParse.acceptsCollectionID(collectionID) else { return nil }
+        let url = "https://itunes.apple.com/lookup"
+            + q("id", String(collectionID), first: true)
+            + q("entity", "song", first: false)
             + q("country", countryCode(country), first: false)
         return URL(string: url)
     }
@@ -227,6 +239,18 @@ enum MusicInsightEndpoint {
         }
         return "\"\(escaped)\""
     }
+}
+
+enum MusicInsightCoverLookup: Equatable, Sendable {
+    case found(URL)
+    case missing
+    case failed
+}
+
+enum MusicInsightCoverSongLookup: Equatable, Sendable {
+    case found(ITunesSong)
+    case missing
+    case failed
 }
 
 struct MusicInsightHTTP: Equatable, Sendable {

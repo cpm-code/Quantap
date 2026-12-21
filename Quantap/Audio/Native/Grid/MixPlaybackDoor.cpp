@@ -1,6 +1,8 @@
 #include "MixPlaybackDoor.h"
 
 #include "AudioDeadlinePolicy.h"
+#include "EgressRateDoor.h"
+#include "GridHuntListen.h"
 #include "PaintTable.hpp"
 
 #include <array>
@@ -380,5 +382,56 @@ int quantap_local_dac_pcm_release_max_attempts(void) { return 16; }
 double quantap_local_dac_pcm_release_retry_seconds(void) { return 0.05; }
 
 double quantap_local_dac_physical_settle_poll_seconds(void) { return 0.02; }
+
+void quantap_local_dac_dsp_off_gated_rate(
+    double wantHz, int dspOn, double mixHz, double* outRate, int* outBlockedOversampled) {
+    const double minR = quantap_pcm_min_rate();
+    if (!(wantHz >= minR) || dspOn != 0 || isHuntRate(wantHz) != 0) {
+        if (outRate) *outRate = wantHz;
+        if (outBlockedOversampled) *outBlockedOversampled = 0;
+        return;
+    }
+    const double mix = mixHz >= minR ? quantap_sanitized_rate(mixHz, minR) : 0.0;
+    if (outRate) *outRate = (mix >= minR && isHuntRate(mix) != 0) ? mix : wantHz;
+    if (outBlockedOversampled) *outBlockedOversampled = 1;
+}
+
+void quantap_local_dac_dsp_off_follow_pack_rate(
+    double wantHz, double packHz, int dspOn, double* outRate, int* outFollowed) {
+    const double minR = quantap_pcm_min_rate();
+    if (!(wantHz >= minR) || dspOn != 0 || !(packHz >= minR) || isHuntRate(packHz) == 0 || isHuntRate(wantHz) != 0) {
+        if (outRate) *outRate = wantHz;
+        if (outFollowed) *outFollowed = 0;
+        return;
+    }
+    if (outRate) *outRate = quantap_sanitized_rate(packHz, minR);
+    if (outFollowed) *outFollowed = 1;
+}
+
+void quantap_local_dac_dsp_off_refuse_plan(
+    int followed, int changes, int blockedOversampled, int* outMayEmit, int* outEmitBlockLine) {
+    if (outMayEmit) *outMayEmit = (followed != 0 || changes != 0 || blockedOversampled != 0) ? 1 : 0;
+    if (outEmitBlockLine) *outEmitBlockLine = (changes != 0 || blockedOversampled != 0) ? 1 : 0;
+}
+
+int quantap_idle_local_dac_arm_should_claim(int usesLocalDAC, int isExclusive, int isLive) {
+    return (usesLocalDAC != 0 || isExclusive != 0 || isLive != 0) ? 1 : 0;
+}
+
+int quantap_idle_local_dac_arm_may_write_clock(int holdsUnproven) {
+    return holdsUnproven == 0 ? 1 : 0;
+}
+
+int quantap_dsp_pipe_may_commit_prepare(uint64_t jobGeneration, uint64_t currentGeneration, int sessionDSPOn) {
+    return c(sessionDSPOn == 0 && jobGeneration == currentGeneration);
+}
+
+int quantap_dsp_pipe_may_commit_on(uint64_t jobGeneration, uint64_t currentGeneration, int sessionDSPOn) {
+    return c(sessionDSPOn != 0 && jobGeneration == currentGeneration);
+}
+
+int quantap_dsp_toggle_live_buffer_should_defer_shrink(int streaming, int togglingOff, int willRebuild) {
+    return (streaming != 0 && togglingOff != 0 && willRebuild != 0) ? 1 : 0;
+}
 
 } // extern "C"

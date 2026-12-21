@@ -11,7 +11,8 @@ enum DiagnosticsHeaderAlert {
     static func current(
         hal: HALHealth,
         dsp: DSPLoopHealth,
-        bitTestActive: Bool
+        bitTestActive: Bool,
+        showsDAC: Bool = true
     ) -> Badge? {
         if bitTestActive {
             return Badge(label: "Bit test", help: "0 dBFS bit-exact diagnostic signal is currently playing to the DAC.")
@@ -24,8 +25,10 @@ enum DiagnosticsHeaderAlert {
         }
         if hal.renderUnderruns > 0 {
             return Badge(
-                label: "DAC underrun",
-                help: "The DAC ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). A one or two callback kiss does not count. Expand Audio path below."
+                label: showsDAC ? "DAC underrun" : "Output underrun",
+                help: showsDAC
+                    ? "The DAC ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). A one or two callback kiss does not count. Expand Audio path below."
+                    : "The output ran out of buffered samples for a run of callbacks (\(hal.renderUnderruns)). A one or two callback kiss does not count. Expand Audio path below."
             )
         }
         if hal.droppedIngests > 0 {
@@ -85,9 +88,12 @@ enum DiagnosticsEventFilter: String, CaseIterable, Identifiable {
         }.prefix(limit))
     }
 
-    func count(in events: [SessionEvent]) -> Int {
-        events.reduce(into: 0) { count, event in
-            if matches(event.kind) { count += 1 }
+    func count(in events: [SessionEvent], search: String = "") -> Int {
+        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return events.reduce(into: 0) { count, event in
+            if matches(event.kind), needle.isEmpty || event.message.localizedCaseInsensitiveContains(needle) {
+                count += 1
+            }
         }
     }
 }
@@ -256,15 +262,19 @@ enum DiagnosticsSummaryReport {
         let appVersion = QuantapVersion.current()?.markedVersion ?? "dev"
         let macOS = ProcessInfo.processInfo.operatingSystemVersionString
         lines.append("Version: Quantap \(appVersion) · macOS \(macOS)")
-        lines.append("Status: \(TapProbeFileStatus.redactHomePath(session.captureModel.status))")
+        let status = DashboardStatusLine.presented(
+            session.captureModel.status,
+            facts: session.outputSinkFacts
+        ) ?? session.captureModel.status
+        lines.append("Status: \(TapProbeFileStatus.redactHomePath(status))")
         let srcLabel = session.inputFormat?.shortLabel ?? "—"
         lines.append("State: \(session.isStreaming ? "Streaming" : "Idle") · Source \(srcLabel) → Pipe \(session.format.shortLabel)")
         let t = session.telemetry
-        let lb = session.devices.loopbackDeviceName.isEmpty ? "none" : session.devices.loopbackDeviceName
+        let lb = OutputSinkChrome.diagnosticsLoopbackLabel(session.devices.loopbackDeviceName)
         let cadMeas = Int(t.tapCadenceMeasuredHz.rounded())
         let cadExp = Int(t.tapCadenceExpectedHz.rounded())
         let s2sLive = session.output.sourceToSinkLive ? 1 : 0
-        let deadline = session.output.sourceToSinkDeadline() != nil ? 1 : 0
+        let deadline = session.output.hasSourceToSinkDeadline() ? 1 : 0
         lines.append(
             "Tap: \(captureStateLabel(session.captureModel.captureState)) · hunt=\(session.gridHuntState) · loopback=\(lb) · noData=\(t.tapNoData ? 1 : 0) · zero=\(t.tapZeroData ? 1 : 0) · silent=\(t.tapSilent ? 1 : 0) · cadenceLost=\(t.tapCadenceLost ? 1 : 0) · cadence=\(cadMeas)/\(cadExp) Hz · ioproc=\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget) · sweeps=\(t.tapHuntSweeps) · s2sLive=\(s2sLive) · deadline=\(deadline)"
         )
@@ -276,14 +286,14 @@ enum DiagnosticsSummaryReport {
         lines.append(
             "Music: vol=\(musicVol) · eq=\(musicEQ) · verified=\(snap?.controlsVerified == true ? 1 : 0) · conflicts=\(conflictText)"
         )
-        if session.usesLocalDAC {
-            lines.append(
-                "Output: \(session.devices.monitorOutputName) · \(session.devices.dacHALClientKind.isInteger ? "Integer AUHAL" : "Float32 AUHAL") · \(session.volume.usesHardwareVolume ? "USB hardware volume" : "Software volume") · \(session.devices.dacExclusive ? "Exclusive" : "Shared")"
+        lines.append(
+            OutputSinkChrome.diagnosticsOutputLine(
+                facts: session.outputSinkFacts,
+                integerClient: session.devices.dacHALClientKind.isInteger,
+                hardwareVolume: session.volume.usesHardwareVolume,
+                exclusive: session.devices.dacExclusive
             )
-        } else {
-            let renderer = session.lan.selectedRenderer?.name ?? "None"
-            lines.append("Output: \(session.lan.outputMode.title) · Renderer: \(renderer)")
-        }
+        )
         lines.append(
             "DSP: \(t.dspHealth.loadLabel) · Capture: \(t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
         )
@@ -366,7 +376,12 @@ struct AudioHealthSummaryStrip: View {
         if session.dsp.isUpsamplingEnabled { hops.append("DSP") }
         if session.showsHTTPOut { hops.append("HTTP→ \(session.httpTxRateLabel)") }
         if session.showsHTTPIn { hops.append("HTTP← \(session.lan.dmrState.soap) \(session.httpRxRateLabel)") }
-        if session.showsDAC { hops.append(session.devices.dacExclusive ? "DAC exclusive" : "DAC shared") }
+        if let sink = OutputSinkChrome.diagnosticsPathSink(
+            facts: session.outputSinkFacts,
+            dacExclusive: session.devices.dacExclusive
+        ) {
+            hops.append(sink)
+        }
         var parts = [hops.joined(separator: " → ")]
         if session.isStreaming, session.telemetry.pipelineLatencyMs > 0 {
             parts.append(String(format: "delay %.0f ms", session.telemetry.pipelineLatencyMs))
@@ -424,7 +439,7 @@ struct UnknownDACUSBWarningSheet: View {
 
     private var message: String {
         let prompt = session.volume.unknownDACPrompt
-        let name = prompt?.name ?? "This output"
+        let name = OutputSinkChrome.named(prompt?.name ?? "") ?? "This output"
         var parts = [
             "\(name) is not a measured Local DAC. USB Feature Unit volume can jump to full scale. Unplug headphones.",
         ]

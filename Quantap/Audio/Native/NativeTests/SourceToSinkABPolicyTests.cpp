@@ -79,7 +79,7 @@ void testHALApplyABRoutesDualHoldAndDropCompare() {
     QUANTAP_NATIVE_EXPECT(slot.hal.dspCompareGraph != nullptr);
     if (slot.hal.dspCompareGraph != nullptr) {
         QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_dsp_live_graph_block(static_cast<QuantapDSPLiveGraph*>(slot.hal.dspCompareGraph))->zohHold, 1);
+            quantap_dsp_live_graph_block(slot.hal.dspCompareGraph)->zohHold, 1);
     }
     QUANTAP_NATIVE_EXPECT_EQ(run->abHold.load(std::memory_order_acquire), 0);
     QUANTAP_NATIVE_EXPECT_EQ(run->hearCompare.load(std::memory_order_acquire), 1);

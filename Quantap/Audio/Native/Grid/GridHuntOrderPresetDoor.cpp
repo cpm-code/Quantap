@@ -1,4 +1,5 @@
 #include "GridHuntOrderPresetDoor.h"
+#include "AlbumBadgeHuntHintDoor.h"
 #include "PaintTable.hpp"
 #include "GridSessionDoor.h"
 #include "TrackRateNotify.h"
@@ -440,7 +441,7 @@ uint32_t quantap_grid_hunt_mask_insert(uint32_t mask, double hz) {
 }
 
 /// Fill remaining untried canonical rates after `currentHz` (step up, then wrap ascending or walk down from top); returns count written.
-int quantap_grid_hunt_fill_candidate_queue(
+static int fillCandidateQueueRaw(
     double currentHz,
     uint32_t triedMask,
     double* out,
@@ -499,6 +500,16 @@ int quantap_grid_hunt_fill_candidate_queue(
             if (n >= cap) return n;
         }
     }
+    return n;
+}
+
+int quantap_grid_hunt_fill_candidate_queue(
+    double currentHz,
+    uint32_t triedMask,
+    double* out,
+    int maxOut) {
+    const int n = fillCandidateQueueRaw(currentHz, triedMask, out, maxOut);
+    quantap_grid_hunt_album_badge_prioritize_queue(out, n);
     return n;
 }
 

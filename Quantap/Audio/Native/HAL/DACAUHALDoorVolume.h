@@ -59,7 +59,6 @@ int quantap_unknown_dac_should_warn(int isUnknown, int hasUID, int uidIgnored);
 int quantap_unknown_dac_should_quiet_start(int hasUID, int uidInQuietList);
 int quantap_unknown_dac_can_dont_warn_again(int hasUID, int uidAcked);
 int quantap_unknown_dac_should_remember(int hasUID, int dontWarnAgain, int allowed);
-int quantap_dac_volume_profile_allows_auto_select(int isUnknown);
 enum {
     quantapDACVolumeProfileMeasured = 0,
     quantapDACVolumeProfileBuiltin = 1,

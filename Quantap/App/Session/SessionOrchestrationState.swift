@@ -227,11 +227,6 @@ extension StreamSession {
         set { gridHardLeave.armedEpoch = newValue }
     }
 
-    var gridHardLeaveCommitTicksRemaining: Int {
-        get { Int(gridHardLeave.commitTicksRemaining) }
-        set { gridHardLeave.commitTicksRemaining = Int32(newValue) }
-    }
-
     func syncSessionOrchestrationChrome() {
         var snap = QuantapSessionExecutionSnapshot()
         quantap_session_orch_read_snapshot(&snap)
@@ -244,5 +239,44 @@ extension StreamSession {
         if phase != next {
             phase = next
         }
+    }
+
+    func noteMusicPaused(_ paused: Bool) {
+        music.tapMusicPaused = paused
+    }
+
+    private func huntEgressDSPGateFlushedRead() -> Bool {
+        quantap_hunt_egress_dsp_gate_flushed() != 0
+    }
+
+    private func huntEgressDSPGateFlushedWrite(_ value: Bool) {
+        quantap_hunt_egress_set_dsp_gate_flushed(value ? 1 : 0)
+    }
+
+    private func huntEgressPendingOpenRead() -> Bool {
+        quantap_hunt_egress_pending_open() != 0
+    }
+
+    private func huntEgressPendingOpenWrite(_ value: Bool) {
+        quantap_hunt_egress_set_pending_open(value ? 1 : 0)
+    }
+
+    var gridDSPEgressGateFlushed: Bool {
+        get { huntEgressDSPGateFlushedRead() }
+        set { huntEgressDSPGateFlushedWrite(newValue) }
+    }
+
+    var gridKeepEgressPendingOpen: Bool {
+        get { huntEgressPendingOpenRead() }
+        set { huntEgressPendingOpenWrite(newValue) }
+    }
+
+    func softRideLeavePreferredHz() -> Double? {
+        TrackRateRace.softRideLeavePreferredHz(
+            parkSeedHz: gridHunt.parkSeedHz,
+            track: music.track,
+            historyEnabled: gridHunt.useTrackSampleRateHistory,
+            identity: gridHunt.trackIdentity
+        )
     }
 }

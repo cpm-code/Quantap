@@ -16,6 +16,8 @@
 #include "UPnPControlDoor.h"
 #include <cstring>
 #include "HostPipeDSPChromeDoor.h"
+#include "PCMRingDoor.h"
+#include "AudioDeadlineShared.h"
 
 namespace sub_PipeCommitSampleDoorPolicyTests {
 namespace {
@@ -227,16 +229,24 @@ void testBoundDirectPeelPathsRunInCppWithoutSwiftPerform() {
             auto* r = static_cast<QuantapRestoreFacts*>(raw);
             r->gain = 0.75f;
         }
+        if (kind == quantapHostSampleEgress) {
+            auto* e = static_cast<QuantapEgressSession*>(raw);
+            e->reason = quantapEgressReasonReadyOutput;
+            e->isLocalDACMode = 1;
+            e->monitorLive = 0;
+            e->wantHz = 192000.0;
+            e->wantBits = 24;
+            e->wantChannels = 2;
+            e->readyR = 192000.0;
+            e->mixHz = 192000.0;
+            e->pipeReady = 1;
+            e->multiplier = 1;
+            e->device = 42;
+        }
     };
     hostPipeCommitInstall(cb);
 
-    QuantapEgressSession egress{};
-    egress.playHz = 192000.0;
-    egress.playBits = 24;
-    egress.playChannels = 2;
-    egress.device = 42;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(&log, &egress, quantapEgressHostHint), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_egress_host_op(&log, &egress, quantapEgressHostGate), 1);
+    quantap_egress_flow(&log);
     quantap_dmr_renderer_format_hint(dmr, &hintRate, &hintBits, &hintCh);
     QUANTAP_NATIVE_EXPECT(hintRate == 192000.0);
     QUANTAP_NATIVE_EXPECT_EQ(hintBits, 24);
@@ -362,12 +372,134 @@ void testBoundDirectPeelPathsRunInCppWithoutSwiftPerform() {
 
 } // namespace
 
-int runPipeCommitPerformDoorPolicyTestsMore() {
+int gPipeCommitSampleBits = 0;
+
+void samplePipeCommitBits(void*, int32_t kind, void* raw) {
+    if (kind != quantapHostSamplePipeCommit || raw == nullptr) {
+        return;
+    }
+    auto* session = static_cast<QuantapPipeCommitSession*>(raw);
+    session->mixHz = session->initialMixHz;
+    session->pipeBits = gPipeCommitSampleBits;
+    session->pipeChannels = 2;
+    session->upsampling = 1;
+}
+
+void testPackedApplySkipsUnsetBitsThenWritesCatalogFormats() {
+    QuantapPCMRing* ring = quantap_pcm_ring_storage_create(1 << 16);
+    QUANTAP_NATIVE_EXPECT(ring != nullptr);
+    if (ring == nullptr) return;
+    QuantapPCMRingFormat seed{};
+    seed.sampleRate = kPCMRate44100;
+    seed.bitDepth = 16;
+    seed.channels = 2;
+    QuantapSessionExecutionPlayBindings bindings{};
+    bindings.packRing = ring;
+    int hostTag = 3;
+    bindings.hostSession = &hostTag;
+    quantap_play_path_publish(&bindings);
+
+    HostPipeCommitTestLog log = {};
+    QuantapHostPipeCommitCallbacks cb = {};
+    cb.sessionHostBound = 1;
+    cb.perform = hostPipeCommitLogPerform;
+    cb.sample = samplePipeCommitBits;
+    hostPipeCommitInstall(cb);
+
+    const int badBits[] = {0, 8, 20};
+    const int goodBits[] = {16, 24, 32};
+    for (double hz : kPCMRates) {
+        for (int bits : badBits) {
+            quantap_pcm_ring_set_format(ring, seed);
+            gPipeCommitSampleBits = bits;
+            quantap_pipe_commit_arm(quantapPipeCommitKindOff, hz, 1);
+            quantap_pipe_commit_flow(&log);
+            const QuantapPCMRingFormat got = quantap_pcm_ring_load_format(ring);
+            QUANTAP_NATIVE_EXPECT_EQ(got.bitDepth, 16);
+            QUANTAP_NATIVE_EXPECT_NEAR(got.sampleRate, kPCMRate44100);
+        }
+        for (int bits : goodBits) {
+            quantap_pcm_ring_set_format(ring, seed);
+            gPipeCommitSampleBits = bits;
+            quantap_pipe_commit_arm(quantapPipeCommitKindOff, hz, 1);
+            quantap_pipe_commit_flow(&log);
+            const QuantapPCMRingFormat got = quantap_pcm_ring_load_format(ring);
+            QUANTAP_NATIVE_EXPECT_EQ(got.bitDepth, bits);
+            QUANTAP_NATIVE_EXPECT_NEAR(got.sampleRate, hz);
+        }
+    }
+
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+    quantap_play_path_clear();
+    quantap_pcm_ring_storage_destroy(ring);
+}
+
+void sampleOffMixReady(QuantapPipeModeHopSession* session) {
+    session->diagnosticPersist = 0;
+    session->persist = 1;
+    session->wantOn = 0;
+    session->sessionOn = 0;
+    session->pipeMode = quantapPipeModeMixReady;
+    session->blocked = 0;
+    session->streaming = 0;
+    session->isPreview = 0;
+    session->holdIsHolding = 0;
+    session->holdsReadyUSB = 1;
+}
+
+void sampleOnFromOff(QuantapPipeModeHopSession* session) {
+    sampleOffMixReady(session);
+    session->wantOn = 1;
+}
+
+void testCollectEffectCoalescesPreviewAndOffAndDuplicateNoOp() {
+    QuantapPipeModeHopSession preview{};
+    sampleOnFromOff(&preview);
+    preview.persist = 0;
+    preview.isPreview = 1;
+    quantap_pipe_mode_hop_bind_reason(&preview, "preview-test");
+    QuantapPipeModeHopEffect effect{};
+    quantap_pipe_mode_hop_collect_effect(&preview, &effect);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutySetPipeMode) != 0);
+    QUANTAP_NATIVE_EXPECT_EQ(effect.pipeMode, quantapPipeModeMixTimesLReady);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutyBumpOnGen) != 0);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutyApplyBuffer) != 0);
+    QUANTAP_NATIVE_EXPECT(std::strstr(effect.transitionLog, "preview-test") != nullptr);
+    QUANTAP_NATIVE_EXPECT(std::strstr(effect.readyLog, "preview-test") != nullptr);
+
+    QuantapPipeModeHopSession off{};
+    sampleOffMixReady(&off);
+    off.wantOn = 0;
+    off.sessionOn = 1;
+    off.pipeMode = quantapPipeModeMixTimesLReady;
+    quantap_pipe_mode_hop_collect_effect(&off, &effect);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutyBumpOffGen) != 0);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutyWriteLocalDACPrefs) != 0);
+    QUANTAP_NATIVE_EXPECT((effect.duties & quantapPipeModeHopDutySpawnOffPlan) != 0);
+
+    QuantapPipeModeHopSession dup{};
+    sampleOnFromOff(&dup);
+    dup.sessionOn = 1;
+    dup.engineOn = 1;
+    dup.pipeMode = quantapPipeModeMixTimesLReady;
+    quantap_pipe_mode_hop_collect_effect(&dup, &effect);
+    QUANTAP_NATIVE_EXPECT_EQ(effect.duties, static_cast<uint32_t>(quantapPipeModeHopDutyNone));
+    QUANTAP_NATIVE_EXPECT_EQ(effect.transitionLog[0], '\0');
+    QUANTAP_NATIVE_EXPECT_EQ(effect.readyLog[0], '\0');
+}
+
+int runMore() {
     const int start = quantap::native_test::failureCount();
     testBoundDirectPeelPathsRunInCppWithoutSwiftPerform();
+    testPackedApplySkipsUnsetBitsThenWritesCatalogFormats();
+    testCollectEffectCoalescesPreviewAndOffAndDuplicateNoOp();
     return quantap::native_test::failureCount() - start;
 }
 
 } // namespace more_section
 
-int runPipeCommitPerformDoorPolicyTestsMore() { return more_section::runPipeCommitPerformDoorPolicyTestsMore(); }
+int runPipeCommitPerformDoorPolicyTestsMore() {
+    const int start = quantap::native_test::failureCount();
+    if (more_section::runMore() != 0) return 1;
+    return quantap::native_test::failureCount() - start;
+}

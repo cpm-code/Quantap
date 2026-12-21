@@ -16,6 +16,8 @@
 #include "MixPlaybackDoor.h"
 #include "TapPath.h"
 #include "UnfairLock.hpp"
+#include "AlbumBadgeHuntHintDoor.h"
+#include "QuantapRTLog.h"
 #include <cmath>
 
 extern "C" void quantap_hunt_pack_park_state_init(QuantapHuntPackParkState* state) {
@@ -34,6 +36,25 @@ extern "C" int quantap_hunt_pack_park_state_has_seed(const QuantapHuntPackParkSt
     return state->hasParkSeed != 0 ? 1 : 0;
 }
 
+namespace {
+
+double hintedColdParkHz(double coldHz) {
+    const double hinted = quantap_grid_hunt_album_badge_hint_park_hz();
+    if (hinted >= quantap_pcm_min_rate()) {
+        quantap_rt_log_notef_at(
+            quantapLogAmountGeneral,
+            quantapLogComponentHunt,
+            "album-badge cold-park hint=%s hz=%d (was %d)",
+            quantap_grid_hunt_album_badge_hint_label(),
+            static_cast<int>(std::lround(hinted)),
+            static_cast<int>(std::lround(coldHz)));
+        return hinted;
+    }
+    return coldHz;
+}
+
+} // namespace
+
 extern "C" void quantap_hunt_pack_park_state_resolve_seed(
     QuantapHuntPackParkState* state,
     int force_cold,
@@ -47,7 +68,7 @@ extern "C" void quantap_hunt_pack_park_state_resolve_seed(
         state->hasParkSeed = 0;
         state->parkSeedHz = 0;
         state->adoptTrackSeedIdentity = 0;
-        const double hz = quantap_grid_hunt_park_candidate_hz(0, 0, 1, 0, 0);
+        const double hz = hintedColdParkHz(quantap_grid_hunt_park_candidate_hz(0, 0, 1, 0, 0));
         if (out_hz != nullptr) *out_hz = hz;
         quantap_music_note_park_seed_origin(quantapCaptureRateOriginDiscovered, 0);
         return;
@@ -78,9 +99,12 @@ extern "C" void quantap_hunt_pack_park_state_resolve_seed(
     state->parkSeedHz = has != 0 ? seed : 0;
     state->adoptTrackSeedIdentity = has != 0 ? 1 : 0;
     const double filePlay = origin == quantapCaptureRateOriginFile ? quantap_file_play_rate_hz(seed) : 0;
-    const double hz = (filePlay > 0 && quantap_grid_hunt_rate_mask_bit(filePlay) < 0)
-                          ? filePlay
-                          : quantap_grid_hunt_park_candidate_hz(0, 0, 0, seed, has);
+    double hz = (filePlay > 0 && quantap_grid_hunt_rate_mask_bit(filePlay) < 0)
+                    ? filePlay
+                    : quantap_grid_hunt_park_candidate_hz(0, 0, 0, seed, has);
+    if (has == 0) {
+        hz = hintedColdParkHz(hz);
+    }
     if (out_hz != nullptr) *out_hz = hz;
     if (out_seeded != nullptr) {
         *out_seeded = has != 0 ? origin : 0;

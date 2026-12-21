@@ -16,7 +16,19 @@ final class SessionLANController {
     var selectedRenderer: DLNARenderer? {
         didSet {
             noteHTTPIdleRearmOutput()
-            if oldValue?.id != selectedRenderer?.id
+            let sameBox: Bool = if let previous = oldValue, let next = selectedRenderer {
+                previous.sameRemoteBox(as: next)
+            } else {
+                false
+            }
+            if !sameBox {
+                session?.output.remoteHTTPSawGet = false
+                if oldValue?.isRemoteRenderer == true,
+                   !(outputMode == .remoteRenderer && lanMonitorEnabled) {
+                    session?.output.monitorLive = false
+                }
+            }
+            if !sameBox
                 || oldValue?.renderingControlURL != selectedRenderer?.renderingControlURL {
                 session?.volume.syncRemoteRendererVolumeFromSelection()
             }
@@ -167,17 +179,13 @@ final class SessionLANController {
             let result = await SessionExecutionControl.active.wait(timeout: 400_000_000)
             guard result != .cancelled, let self else { return }
             teardownBag.storeTask(nil, forKey: "lanPathRebind")
-            ssdp.refreshMembership()
-            ssdp.setServer(location: session.http.descriptionURL)
-            ssdp.setRenderer(location: session.localRenderer.lanLocation)
-            session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL)
-            session.setIfChanged(\.lan.serverDescriptionURL, session.http.descriptionURL)
-            session.setIfChanged(\.lan.serverLANURL, session.http.lanStreamURL)
+            let previousURL = streamURL
+            publishLANStreamEndpoints()
             if outputMode == .remoteRenderer || pinnedAdapterChanged {
                 browser.search(reset: pinnedAdapterChanged)
             }
-            if session.isStreaming, session.usesRemoteHTTP, ipChanged {
-                try? await session.output.armRendererURI(play: true)
+            if ipChanged || streamURL != previousURL {
+                await rearmRemoteRendererIfStreaming()
             }
         }
         teardownBag.replaceTask(task, forKey: "lanPathRebind")
@@ -201,39 +209,52 @@ final class SessionLANController {
             }
         case .remoteRenderer:
             if let selected = selectedRenderer, selected.isRemoteRenderer,
-               let match = filtered.first(where: { $0.id == selected.id })
-               ?? filtered.first(where: { $0.profileKey == selected.profileKey }) {
-                if selectedRenderer != match {
-                    selectedRenderer = match
-                }
-                loadRemoteRendererCeilingChoices()
+               let match = remoteRendererMatch(in: filtered, selected: selected) {
+                keepRemoteRendererMatch(match, previous: selected, logOutput: false)
             } else if let stored = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey),
-                      let match = filtered.first(where: { $0.profileKey == stored }) {
-                let pickedNew = selectedRenderer?.profileKey != match.profileKey
+                      let match = filtered.last(where: { $0.matchesRemoteProfileKey(stored) }) {
+                retargetRemoteRendererProfile(fromKey: stored, to: match)
+                let pickedNew = selectedRenderer?.sameRemoteBox(as: match) != true
                 if pickedNew {
                     adoptRemoteRenderer(match, previous: selectedRenderer, logOutput: true)
                 } else {
-                    if selectedRenderer != match {
-                        selectedRenderer = match
-                    }
-                    loadRemoteRendererCeilingChoices()
+                    keepRemoteRendererMatch(match, previous: selectedRenderer, logOutput: false)
                 }
-            } else if let first = filtered.first {
-                let pickedNew = selectedRenderer?.id != first.id
-                if pickedNew {
-                    adoptRemoteRenderer(first, previous: selectedRenderer, logOutput: true)
-                } else {
-                    if selectedRenderer != first {
-                        selectedRenderer = first
-                    }
-                    loadRemoteRendererCeilingChoices()
-                }
-            } else if selectedRenderer?.isRemoteRenderer != true {
+            } else if !keepsLiveRemoteSelection {
                 selectedRenderer = nil
             }
         @unknown default:
             break
         }
+    }
+
+    private var keepsLiveRemoteSelection: Bool {
+        session?.isPreview != true
+            && session?.isStreaming == true
+            && selectedRenderer?.isRemoteRenderer == true
+    }
+
+    private func remoteRendererMatch(in filtered: [DLNARenderer], selected: DLNARenderer) -> DLNARenderer? {
+        if selected.noUDNHostName != nil {
+            return filtered.last(where: { $0.noUDNHostName == selected.noUDNHostName })
+                ?? filtered.first(where: { $0.id == selected.id })
+        }
+        return filtered.last(where: { $0.profileKey == selected.profileKey })
+            ?? filtered.first(where: { $0.id == selected.id })
+    }
+
+    private func keepRemoteRendererMatch(_ match: DLNARenderer, previous: DLNARenderer?, logOutput: Bool) {
+        if let previous, previous.profileKey != match.profileKey {
+            retargetRemoteRendererProfile(fromKey: previous.profileKey, to: match)
+        }
+        if previous?.controlURL != match.controlURL {
+            adoptRemoteRenderer(match, previous: previous, logOutput: logOutput)
+            return
+        }
+        if selectedRenderer != match {
+            selectedRenderer = match
+        }
+        loadRemoteRendererCeilingChoices()
     }
 
     func setLANAdapter(_ name: String) {
@@ -252,12 +273,35 @@ final class SessionLANController {
         updateSelectedRemoteRendererProfile { $0.adapterBSDName = next }
     }
 
-    func retargetLANOnAdapter() {
+    func publishLANStreamEndpoints() {
         ssdp.refreshMembership()
         ssdp.setServer(location: session.http.descriptionURL)
         ssdp.setRenderer(location: session.localRenderer.lanLocation)
+        session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL)
+        session.setIfChanged(\.lan.serverDescriptionURL, session.http.descriptionURL)
+        session.setIfChanged(\.lan.serverLANURL, session.http.lanStreamURL)
+    }
+
+    func rearmRemoteRendererIfStreaming() async {
+        guard session.isStreaming, session.usesRemoteHTTP else { return }
+        session.output.cancelBindTask()
+        await session.output.armRendererURILoggingFailure(play: true)
+    }
+
+    func rearmRemoteRendererIfStreamURLChanged(from previous: URL?) {
+        guard !applyingRendererProfile, streamURL != previous else { return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await rearmRemoteRendererIfStreaming()
+        }
+        teardownBag.replaceTask(task, forKey: "lanStreamURLRearm")
+    }
+
+    func retargetLANOnAdapter() {
+        let previousURL = streamURL
+        publishLANStreamEndpoints()
+        rearmRemoteRendererIfStreamURLChanged(from: previousURL)
         browser.search(reset: true)
-        mergeRenderers([], localDevice: session.localRenderer.device)
         if selectedLANAdapterName.isEmpty {
             session.log(.stream, "Network → all attached (\(lanAdapters.count) IPv4). Find remote renderers.")
         } else if session.isLANAdapterMissing {
@@ -272,12 +316,9 @@ final class SessionLANController {
     func handleSystemDidWake() {
         guard session.bringUpStarted else { return }
         refreshLANAdapters()
-        ssdp.refreshMembership()
-        ssdp.setServer(location: session.http.descriptionURL)
-        ssdp.setRenderer(location: session.localRenderer.lanLocation)
-        session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? session.http.lanStreamURL : session.http.loopbackStreamURL)
-        session.setIfChanged(\.lan.serverDescriptionURL, session.http.descriptionURL)
-        session.setIfChanged(\.lan.serverLANURL, session.http.lanStreamURL)
+        let previousURL = streamURL
+        publishLANStreamEndpoints()
+        rearmRemoteRendererIfStreamURLChanged(from: previousURL)
         if outputMode == .remoteRenderer {
             browser.search(reset: false)
         }

@@ -1,3 +1,4 @@
+#include "AudioDeadlineShared.h"
 #include "NativeTestAssert.hpp"
 #include "PCMRateConverter.h"
 #include "PCMRateConverterInternal.hpp"
@@ -124,27 +125,36 @@ void testSyntheticTapFeedGuardBranches() {
     SynthPackFixture fx;
     QUANTAP_NATIVE_EXPECT(fx.open(2, 32, 16));
     const float sample = 0.25f;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, kPCMRate48000, 16, 1), 0);
+    for (double rate : kPCMRates) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, rate, 16, 1), 0);
+    }
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(nullptr, &sample, &sample, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(fx.feed, nullptr, &sample, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(fx.feed, &sample, nullptr, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(fx.feed, &sample, &sample, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(fx.feed, &sample, &sample, 33), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_load(fx.feed, &sample, &sample, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(nullptr, fx.path, kPCMRate48000, 16, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, nullptr, kPCMRate48000, 16, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, 22050.0, 16, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, NAN, 16, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, kPCMRate48000, 0, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, kPCMRate48000, 17, 1), 0);
-
-    quantap_source_to_sink_test_clear_slots();
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(nullptr, &sample, 1, kPCMRate48000), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, nullptr, 1, kPCMRate48000), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 0, kPCMRate48000), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 1, 8000.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 1, kPCMRate48000), 0);
-    quantap_source_to_sink_end_synthetic_tap();
+    const double badRates[] = {22050.0, 8000.0, 0.0, -1.0, NAN, INFINITY, -INFINITY};
+    for (double rate : kPCMRates) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, rate, 16, 1), 1);
+        quantap_synthetic_tap_feed_stop(fx.feed);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(nullptr, fx.path, rate, 16, 1), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, nullptr, rate, 16, 1), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, rate, 0, 1), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, rate, 17, 1), 0);
+        quantap_source_to_sink_test_clear_slots();
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(nullptr, &sample, 1, rate), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, nullptr, 1, rate), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 0, rate), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 1, rate), 0);
+        quantap_source_to_sink_end_synthetic_tap();
+    }
+    for (double rate : badRates) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_tap_feed_start(fx.feed, fx.path, rate, 16, 1), 0);
+        quantap_source_to_sink_test_clear_slots();
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_begin_synthetic_tap(&sample, &sample, 1, rate), 0);
+        quantap_source_to_sink_end_synthetic_tap();
+    }
 }
 
 } // namespace

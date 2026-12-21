@@ -83,7 +83,7 @@ enum HTTPFetchDoor {
         }
     }
 
-    private final class AsyncFetchBox: @unchecked Sendable {
+    private final class AsyncFetchBox: Sendable {
         struct State {
             var taskID: Int64 = 0
             var cancelled = false
@@ -204,10 +204,11 @@ enum HTTPFetchDoor {
 enum UPnPSOAP {
     private static let ioQueue = DispatchQueue(label: "com.quantap.upnp.soap", qos: .userInitiated, attributes: .concurrent)
 
-    enum SOAPError: LocalizedError {
+    enum SOAPError: LocalizedError, Equatable {
         case http(Int)
         case transport(Int32)
         case unreadable
+        case fault(Int)
         var errorDescription: String? {
             switch self {
             case .http(let code):
@@ -216,6 +217,8 @@ enum UPnPSOAP {
                 "UPnP SOAP transport error \(code)"
             case .unreadable:
                 "UPnP SOAP reply was unreadable"
+            case .fault(let code):
+                code > 0 ? "UPnP SOAP fault \(code)" : "UPnP SOAP fault"
             }
         }
     }
@@ -228,67 +231,34 @@ enum UPnPSOAP {
         quantap_upnp_soap_protocol_info_timeout()
     }
 
-    private final class AsyncState<T: Sendable>: @unchecked Sendable {
-        var continuation: CheckedContinuation<T, Error>?
-        var cancelled = false
-    }
-
-    static func runAsync<T: Sendable>(
-        on queue: DispatchQueue = ioQueue,
-        _ work: @escaping @Sendable () throws -> T
-    ) async throws -> T {
-        let state = Mutex(AsyncState<T>())
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let alreadyCancelled = state.withLock { s -> Bool in
-                    if s.cancelled || Task.isCancelled {
-                        s.cancelled = true
-                        return true
-                    }
-                    s.continuation = continuation
-                    return false
-                }
-                if alreadyCancelled {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                queue.async {
-                    let isCancelled = state.withLock { $0.cancelled }
-                    if isCancelled { return }
-                    let result = Result { try work() }
-                    let pending = state.withLock { s -> CheckedContinuation<T, Error>? in
-                        let c = s.continuation
-                        s.continuation = nil
-                        return c
-                    }
-                    pending?.resume(with: result)
-                }
-            }
-        } onCancel: {
-            let pending = state.withLock { s -> CheckedContinuation<T, Error>? in
-                s.cancelled = true
-                let c = s.continuation
-                s.continuation = nil
-                return c
-            }
-            pending?.resume(throwing: CancellationError())
-        }
-    }
+    private static let envelopeOpen =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+            + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
+            + "  <s:Body>\n"
+    private static let envelopeClose = "  </s:Body>\n</s:Envelope>\n"
 
     static func invoke(
         controlURL: URL,
         service: String,
         action: UPnPSOAPAction,
         body: String = "",
-        timeout: TimeInterval = defaultTimeout
+        timeout: TimeInterval = defaultTimeout,
+        queue: DispatchQueue = ioQueue
     ) async throws -> String {
-        try await runAsync {
-            var out = QuantapHTTPFetchResult()
-            QuantapCString.withCStrings(controlURL.absoluteString, service, action.soap, body) { u, s, a, b in
-                quantap_upnp_soap_invoke(u, s, a, b, timeout, &out)
-            }
-            return try reply(out)
-        }
+        let act = action.soap
+        let envelope = envelopeOpen + "    <u:\(act) xmlns:u=\"\(service)\">\(body)</u:\(act)>\n" + envelopeClose
+        let headers = "Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPACTION: \"\(service)#\(act)\"\r\n"
+        let result = await HTTPFetchDoor.post(
+            url: controlURL,
+            headers: headers,
+            body: Data(envelope.utf8),
+            timeout: timeout,
+            maxBytes: Int(quantap_http_read_max_body_bytes()),
+            noRedirect: true,
+            queue: queue
+        )
+        return try reply(status: result.status, text: String(decoding: result.body, as: UTF8.self), error: result.error)
     }
 
     static func reply(_ out: QuantapHTTPFetchResult) throws -> String {
@@ -296,48 +266,88 @@ enum UPnPSOAP {
             String(decoding: UnsafeBufferPointer(start: $0, count: Int(out.bodyLen)), as: UTF8.self)
         } ?? ""
         free(out.body)
-        if out.error != 0 {
-            throw SOAPError.transport(out.error)
+        return try reply(status: Int(out.status), text: text, error: out.error)
+    }
+
+    static func reply(status: Int, text: String, error: Int32) throws -> String {
+        if error == Int32(NSURLErrorCancelled) {
+            throw CancellationError()
         }
-        guard (200..<300).contains(Int(out.status)) else {
-            throw SOAPError.http(Int(out.status))
+        if error != 0, status == 0 || error != Int32(status) {
+            throw SOAPError.transport(error)
+        }
+        let fault = text.withCString { xml in
+            quantap_upnp_soap_body_is_fault(xml, Int32(text.utf8.count))
+        }
+        if fault != 0 {
+            throw SOAPError.fault(faultCode(text))
+        }
+        guard (200..<300).contains(status) else {
+            throw SOAPError.http(status)
         }
         return text
+    }
+
+    static func faultCode(_ text: String) -> Int {
+        text.withCString { xml in
+            Int(quantap_upnp_soap_fault_error_code(xml, Int32(text.utf8.count)))
+        }
     }
 }
 
 enum AVTransport {
+    private static let service = "urn:schemas-upnp-org:service:AVTransport:1"
     private static let transportQueue = DispatchQueue(label: "com.quantap.upnp.avtransport", qos: .userInitiated)
 
     static func setURI(controlURL: URL, streamURL: URL, format: StreamFormat, body: HTTPStreamBody = .default, title: String? = nil, artist: String? = nil) async throws {
         let didl = body.didlLite(streamURL: streamURL, format: format, title: title, artist: artist)
+        guard !didl.isEmpty else { throw UPnPSOAP.SOAPError.unreadable }
         try await sendAsync(controlURL, .setAVTransportURI, streamURL.absoluteString, didl)
-    }
-
-    static func setURINow(controlURL: URL, streamURL: URL, format: StreamFormat, body: HTTPStreamBody = .default, title: String? = nil, artist: String? = nil) throws {
-        try send(controlURL, .setAVTransportURI, streamURL.absoluteString, body.didlLite(streamURL: streamURL, format: format, title: title, artist: artist))
     }
 
     static func play(controlURL: URL) async throws {
         try await sendAsync(controlURL, .play)
     }
 
-    static func playNow(controlURL: URL) throws {
-        try send(controlURL, .play)
-    }
-
     static func stop(controlURL: URL) async throws {
         try await sendAsync(controlURL, .stop)
+    }
+
+    static func stopNow(controlURL: URL) throws {
+        try send(controlURL, .stop)
     }
 
     static func isCancellationError(_ error: Error) -> Bool {
         Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
+    private static func escapeXML(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+    }
+
     private static func sendAsync(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") async throws {
-        try await UPnPSOAP.runAsync(on: transportQueue) {
-            try send(control, action, stream, didl)
+        var inner = "<InstanceID>0</InstanceID>"
+        switch action {
+        case .play:
+            inner += "<Speed>1</Speed>"
+        case .setAVTransportURI:
+            inner += "<CurrentURI>\(escapeXML(stream))</CurrentURI><CurrentURIMetaData>\(escapeXML(didl))</CurrentURIMetaData>"
+        default:
+            break
         }
+        _ = try await UPnPSOAP.invoke(
+            controlURL: control,
+            service: service,
+            action: action,
+            body: inner,
+            timeout: UPnPSOAP.defaultTimeout,
+            queue: transportQueue
+        )
     }
 
     private static func send(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") throws {
@@ -499,6 +509,7 @@ enum UPnPSOAPAction: Equatable, Hashable, Sendable {
     case getVolume
     case setMute
     case getMute
+    case getCurrentTransportActions
     case other(String)
 
     /// Spec tokens. `none` / `other` are parse-only.
@@ -510,6 +521,7 @@ enum UPnPSOAPAction: Equatable, Hashable, Sendable {
         .getDeviceCapabilities, .getTransportSettings, .getMediaInfo,
         .seek, .next, .previous,
         .setVolume, .getVolume, .setMute, .getMute,
+        .getCurrentTransportActions,
     ]
 
     var wireName: String? {
@@ -558,6 +570,7 @@ enum UPnPSOAPAction: Equatable, Hashable, Sendable {
         case .getVolume: Int32(quantapSOAPActionGetVolume)
         case .setMute: Int32(quantapSOAPActionSetMute)
         case .getMute: Int32(quantapSOAPActionGetMute)
+        case .getCurrentTransportActions: Int32(quantapSOAPActionGetCurrentTransportActions)
         case .other: Int32(quantapSOAPActionOther)
         }
     }
@@ -589,6 +602,7 @@ enum UPnPSOAPAction: Equatable, Hashable, Sendable {
         case Int32(quantapSOAPActionGetVolume): .getVolume
         case Int32(quantapSOAPActionSetMute): .setMute
         case Int32(quantapSOAPActionGetMute): .getMute
+        case Int32(quantapSOAPActionGetCurrentTransportActions): .getCurrentTransportActions
         default: .none
         }
     }

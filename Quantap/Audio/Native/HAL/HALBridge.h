@@ -14,7 +14,6 @@
 #include "DeviceWatchDoor.h"
 #include "DACAUHALDoor.h"
 #include "PlayPathFacts.h"
-#include "PlayPathDoor.h"
 #include "MixHALFlow.h"
 #include "OutputPolicyDoor.h"
 #include "DACClockIntent.h"
