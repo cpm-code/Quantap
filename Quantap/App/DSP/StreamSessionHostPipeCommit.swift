@@ -28,30 +28,66 @@ final class UPnPAVTransportHandle {
     }
 }
 
-final class HostPipeCommitScratch {
+final class HostPipeCommitScratch: @unchecked Sendable {
     let upnpAV = UPnPAVTransportHandle()
-    var rebuild = HostPipeCommitRebuildPending()
-    private var flowFrames: [HostFlowScratch] = [HostFlowScratch()]
+    let rebuild = HostPipeCommitRebuildPending()
+    private let flowFrames = Mutex<[HostFlowScratch]>([HostFlowScratch()])
     let cancel = HostCancelFlag()
 
     var flow: HostFlowScratch {
-        flowFrames[flowFrames.count - 1]
+        flowFrames.withLock { $0[$0.count - 1] }
+    }
+
+    var flowFrameCount: Int {
+        flowFrames.withLock { $0.count }
+    }
+
+    var rebuildReason: String {
+        rebuild.reason
+    }
+
+    func setRebuildReason(_ text: String) {
+        rebuild.reason = text
     }
 
     func pushFlowFrame() {
-        flowFrames.append(flow.makingChild())
+        flowFrames.withLock { frames in
+            frames.append(frames[frames.count - 1].makingChild())
+        }
     }
 
     func popFlowFrame() {
-        guard flowFrames.count > 1 else { return }
-        let child = flowFrames.removeLast()
-        flowFrames[flowFrames.count - 1].absorb(child)
+        flowFrames.withLock { frames in
+            guard frames.count > 1 else { return }
+            let child = frames.removeLast()
+            frames[frames.count - 1].absorb(child)
+        }
+    }
+
+    func adoptMultiplierMusic(_ music: StreamFormat, reconfigure: Int32) {
+        let scratch = flow
+        scratch.multiplierMusic = music
+        scratch.multiplierReconfigure = reconfigure
     }
 }
 
-final class HostPipeCommitRebuildPending {
-    var reason = ""
-    var target = StreamFormat.fallback
+final class HostPipeCommitRebuildPending: @unchecked Sendable {
+    private struct State: Sendable {
+        var reason = ""
+        var target = StreamFormat.fallback
+    }
+
+    private let state = Mutex(State())
+
+    var reason: String {
+        get { state.withLock { $0.reason } }
+        set { state.withLock { $0.reason = newValue } }
+    }
+
+    var target: StreamFormat {
+        get { state.withLock { $0.target } }
+        set { state.withLock { $0.target = newValue } }
+    }
 }
 
 extension StreamSession {
@@ -86,6 +122,12 @@ extension StreamSession {
         } onCancel: {
             cancel.mark(true)
         }
+        applyPendingHostPipePerforms()
+    }
+
+    func applyPendingHostPipePerforms() {
+        quantap_host_pipe_drain_pending_performs()
+        publishHostPipeOffMainFacts()
     }
 
     func hostPrefsWrite(key: String, intValue: Int32) {
@@ -100,10 +142,19 @@ extension StreamSession {
         defaults.set(Int(intValue), forKey: key)
     }
 
-    func hostPipeCommitHandleSetText(slot: Int32, text: String) {
+    nonisolated func hostPipeCommitHandleSetText(slot: Int32, text: String) {
         if slot == Int32(quantapHostTextRebuildReason) {
-            hostPipeCommitScratch.rebuild.reason = text
+            hostPipeCommitScratch.setRebuildReason(text)
         }
+    }
+
+    nonisolated func hostPipeCommitPushFlowFrame() {
+        hostPipeCommitScratch.pushFlowFrame()
+    }
+
+    nonisolated func hostPipeCommitPopFlowFrame() {
+        hostPipeCommitScratch.popFlowFrame()
+        adoptPublishedDSPMultiplierMusic()
     }
 }
 
@@ -135,22 +186,16 @@ private enum HostPipeCommitTrampolines {
     static let setText:
         @convention(c) (UnsafeMutableRawPointer, Int32, UnsafePointer<CChar>) -> Void = { ctx, slot, text in
             let decoded = QuantapCString.decode(text)
-            hostPipeOnMainSession(ctx) { session in
-                session.hostPipeCommitHandleSetText(slot: slot, text: decoded)
-            }
+            CBridgeTokenRegistry.lookup(ctx, as: StreamSession.self)?
+                .hostPipeCommitHandleSetText(slot: slot, text: decoded)
         }
 
     static let flowPush: @convention(c) (UnsafeMutableRawPointer) -> Void = { ctx in
-        hostPipeOnMainSession(ctx) { session in
-            session.hostPipeCommitScratch.pushFlowFrame()
-        }
+        CBridgeTokenRegistry.lookup(ctx, as: StreamSession.self)?.hostPipeCommitPushFlowFrame()
     }
 
     static let flowPop: @convention(c) (UnsafeMutableRawPointer) -> Void = { ctx in
-        hostPipeOnMainSession(ctx) { session in
-            session.hostPipeCommitScratch.popFlowFrame()
-            session.adoptPublishedDSPMultiplierMusic()
-        }
+        CBridgeTokenRegistry.lookup(ctx, as: StreamSession.self)?.hostPipeCommitPopFlowFrame()
     }
 }
 

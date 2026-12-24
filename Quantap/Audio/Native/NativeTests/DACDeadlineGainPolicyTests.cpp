@@ -4,10 +4,12 @@
 #include "DACControl.h"
 #include "DACDeadline.h"
 #include "GridHuntListen.h"
+#include "PCMFanoutRT.h"
 #include "PolicyTables.h"
 #include "LockFreePCMRingBuffer.h"
 
 #include <AudioToolbox/AudioToolbox.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -435,6 +437,70 @@ void testUnderrunRecoveryRequiresCushionBeforeReopeningPreroll() {
     quantap_dac_deadline_destroy(deadline);
     quantap_pcm_ring_storage_destroy(ring);
 }
+
+void testGapFadeZeroMsSnapsWithoutBufferRamp() {
+    openHuntEgressForDACRender();
+    const int prevRemove = quantap_pcm_splice_fade_remove_get();
+    const int prevIn = quantap_pcm_output_fade_in_ms_get();
+    const int prevOut = quantap_pcm_output_fade_out_ms_get();
+    quantap_pcm_splice_fade_remove_set(0);
+    quantap_pcm_output_fade_in_ms_set(0);
+    quantap_pcm_output_fade_out_ms_set(0);
+
+    QuantapPCMRing* ring = quantap_pcm_ring_storage_create(65536);
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
+    constexpr int kFrames = 16;
+    constexpr int kBpf = 8;
+    quantap_dac_deadline_set_transport(
+        deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate48000, 2, kBpf, 1, 4, 32, 1, 1, 1, 0);
+    quantap_dac_deadline_set_egress_accepting(deadline, 1);
+    quantap_dac_deadline_set_egress_lead(deadline, 0, 0);
+    quantap_dac_deadline_snap_gain(deadline, 1.f);
+
+    std::vector<int32_t> unitFrame(static_cast<size_t>(kFrames) * 2, 0x40000000);
+    std::vector<float> outBuf(static_cast<size_t>(kFrames) * 2, 0.f);
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = static_cast<UInt32>(outBuf.size() * sizeof(float));
+    abl.mBuffers[0].mData = outBuf.data();
+
+    // Open preroll with 1 slice + cushion, then starve 3 callbacks to trigger 0 ms gap fade-out.
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_pcm_ring_storage_write(ring, unitFrame.data(), unitFrame.size() * sizeof(int32_t)),
+        unitFrame.size() * sizeof(int32_t));
+    writeDACCushion(ring, kBpf);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl)), 0);
+    for (int i = 0; i < 3; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl)), 0);
+    }
+    float gain = -1.f;
+    int32_t left = -1;
+    quantap_dac_deadline_gain_snapshot(deadline, &gain, nullptr, nullptr, nullptr, &left);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(gain, 0.f);
+    QUANTAP_NATIVE_EXPECT_EQ(left, 0);
+
+    // Feed non-silent audio to recover: 0 ms gap fade-in must snap gainStart to 1.0 (sample 0 > 0, not 0 from a 1-buffer ramp).
+    std::fill(outBuf.begin(), outBuf.end(), 0.f);
+    quantap_pcm_ring_storage_wipe(ring);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_pcm_ring_storage_write(ring, unitFrame.data(), unitFrame.size() * sizeof(int32_t)),
+        unitFrame.size() * sizeof(int32_t));
+    writeDACCushion(ring, kBpf);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kFrames, &abl)), 0);
+    quantap_dac_deadline_gain_snapshot(deadline, &gain, nullptr, nullptr, nullptr, &left);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(gain, 1.f);
+    QUANTAP_NATIVE_EXPECT_EQ(left, 0);
+    QUANTAP_NATIVE_EXPECT(outBuf[0] > 0.01f);
+    QUANTAP_NATIVE_EXPECT(outBuf[1] > 0.01f);
+
+    quantap_dac_deadline_destroy(deadline);
+    quantap_pcm_ring_storage_destroy(ring);
+    quantap_pcm_splice_fade_remove_set(prevRemove);
+    quantap_pcm_output_fade_in_ms_set(prevIn);
+    quantap_pcm_output_fade_out_ms_set(prevOut);
+}
 } // namespace
 
 int runDACDeadlineGainPolicyTestsMore() {
@@ -443,6 +509,7 @@ int runDACDeadlineGainPolicyTestsMore() {
     testRingPlacesInDeviceOnlyWhenTheIntegerFrameMatches();
     testSafetyCeilingClampsGainAndLeavesUnityUntouchedAtOne();
     testUnderrunRecoveryRequiresCushionBeforeReopeningPreroll();
+    testGapFadeZeroMsSnapsWithoutBufferRamp();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_DACDeadlineGainPolicyTestsMore

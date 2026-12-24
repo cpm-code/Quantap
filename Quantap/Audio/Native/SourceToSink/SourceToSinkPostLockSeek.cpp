@@ -26,6 +26,7 @@
 #include "TrackRateNotify.h"
 #include "SourceToSinkControl.hpp"
 #include <cmath>
+#include <sched.h>
 #include <time.h>
 #include "AudioDeadlineShared.h"
 #include "PCMFanoutRT.h"
@@ -102,18 +103,27 @@ namespace quantap {
 namespace sourcesink {
 
 int postSleepStop(Slot* slot) {
-    if (slot == nullptr || slot->control == nullptr) {
-        return 0;
-    }
-    if (slot->power.stopPosted() != 0) {
-        return 1;
-    }
-    for (int attempt = 0; attempt < 8; ++attempt) {
+    if (slot == nullptr || slot->control == nullptr) return 0;
+    if (slot->power.stopPosted() != 0) return 1;
+    const bool canBackoff = slot->loop != nullptr &&
+                            slot->loop->mode() == quantap::control::ControlLoop::Mode::kThreaded &&
+                            !slot->loop->isLoopThread();
+    const int maxAttempts = canBackoff ? 32 : 8;
+    for (int attempt = 0; attempt < maxAttempts; ++attempt) {
         if (quantap_control_post_run_detached(slot->control, quantap_sourcesink_sleep_stop_entry, slot) != 0) {
             slot->power.markStopPosted();
             return 1;
         }
+        if (canBackoff) {
+            if (attempt < 16) {
+                sched_yield();
+            } else {
+                const timespec ts{0, 250000};
+                nanosleep(&ts, nullptr);
+            }
+        }
     }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic, "play sleep-stop dropped: queue full");
     return 0;
 }
 
@@ -165,6 +175,15 @@ extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw) {
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                             "play sleep-stop asleep=%d stopped=1",
                             slot->power.asleep());
+    if (quantap::sourcesink::slotUpstreamSource(slot) == quantap::sourcesink::UpstreamSource::kFile) {
+        quantap::sourcesink::halStopFileForPowerSleep(slot);
+        slot->power.markStopRan();
+        if (slot->power.asleep() == 0 &&
+            quantap_sourcesink_sleep_wake_clears_stop(1) != 0) {
+            slot->power.clearSleepStop();
+        }
+        return 0;
+    }
     if (quantap::sourcesink::postStop(slot) == 0) {
         slot->power.clearStopPosted();
         return 0;
@@ -454,14 +473,15 @@ void quantap_source_to_sink_wipe_live_slot(const char* why) {
         return;
     }
     const int keepFill = quantap::sourcesink::slotKeepsOpeningFill(slot);
-    if (auto* run = slot->hal.dspRun) {
+    quantap::sourcesink::RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    {
+        std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
         if (keepFill == 0) {
-            quantap_dsp_run_request_reset(run);
+            run = quantap::sourcesink::retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot->hal.dspRun);
         }
+        if (slot->hal.hunt != nullptr) quantap_grid_hunt_silence_egress(slot->hal.hunt);
     }
-    if (auto* hunt = slot->hal.hunt) {
-        quantap_grid_hunt_silence_egress(hunt);
-    }
+    if (run) quantap_dsp_run_request_reset(run.get());
     if (keepFill == 0) {
         (void)quantap::sourcesink::halEgressNewGeneration(slot, why != nullptr ? why : "wipe");
     }
@@ -510,16 +530,29 @@ static bool stopAndDestroySyntheticFeed(quantap::sourcesink::Slot* slot) {
     return true;
 }
 
+static void restorePreSyntheticUpstreamSource(quantap::sourcesink::Slot* slot) {
+    using namespace quantap::sourcesink;
+    if (slot == nullptr || slotUpstreamSource(slot) != UpstreamSource::kSyntheticTest) {
+        return;
+    }
+    const auto prev = slot->preSyntheticUpstreamSource.load(std::memory_order_acquire);
+    const auto restore = prev == static_cast<int32_t>(UpstreamSource::kFile)
+                             ? UpstreamSource::kFile
+                             : UpstreamSource::kMusicTap;
+    halSetUpstreamSource(slot, restore);
+}
+
 int32_t quantap_source_to_sink_begin_synthetic_tap(
     const float* left,
     const float* right,
     int32_t frames,
     double sampleRate) {
+    using namespace quantap::sourcesink;
     if (left == nullptr || right == nullptr || frames <= 0 ||
         !std::isfinite(sampleRate) || sampleRate < quantap_pcm_min_rate()) {
         return 0;
     }
-    quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
+    Slot* slot = live();
     if (slot == nullptr) {
         slot = sourceToSinkSlotForMixSet();
     }
@@ -536,6 +569,10 @@ int32_t quantap_source_to_sink_begin_synthetic_tap(
         return 0;
     }
     (void)stopAndDestroySyntheticFeed(slot);
+    if (const auto prev = slotUpstreamSource(slot); prev != UpstreamSource::kSyntheticTest) {
+        slot->preSyntheticUpstreamSource.store(static_cast<int32_t>(prev), std::memory_order_release);
+    }
+    halSetUpstreamSource(slot, UpstreamSource::kSyntheticTest);
     auto* path = slot->hal.path;
     slot->hal.syntheticFeed = feed;
     slot->hal.syntheticSampleRate = sampleRate;
@@ -543,6 +580,7 @@ int32_t quantap_source_to_sink_begin_synthetic_tap(
         slot->hal.syntheticFeed = nullptr;
         slot->hal.syntheticSampleRate = 0;
         quantap_synthetic_tap_feed_destroy(feed);
+        restorePreSyntheticUpstreamSource(slot);
         return 0;
     }
     quantap_tap_path_disarm_egress_hold(path);
@@ -569,6 +607,7 @@ int32_t quantap_source_to_sink_begin_synthetic_tap(
         }
         quantap::sourcesink::halPublish(slot);
         quantap_synthetic_tap_feed_destroy(feed);
+        restorePreSyntheticUpstreamSource(slot);
         return 0;
     }
     return 1;
@@ -583,6 +622,7 @@ void quantap_source_to_sink_end_synthetic_tap(void) {
         return;
     }
     (void)stopAndDestroySyntheticFeed(slot);
+    restorePreSyntheticUpstreamSource(slot);
     if (auto* path = slot->hal.path) {
         (void)quantap_tap_path_set_input_source(path, 0);
         (void)quantap::sourcesink::halEgressNewGeneration(slot, "synthetic-tap-end");
@@ -592,6 +632,10 @@ void quantap_source_to_sink_end_synthetic_tap(void) {
 
 namespace quantap {
 namespace sourcesink {
+
+void halStopSyntheticFeed(Slot* slot) {
+    (void)stopAndDestroySyntheticFeed(slot);
+}
 
 void muteHoldBeforeStop(Slot* slot) {
     if (slot->hal.deadline != nullptr) {
@@ -642,8 +686,10 @@ int halStopTapIO(Slot* slot) {
     return 1;
 }
 
-void halRelease(Slot* slot) {
-    halStopIngest(slot);
+bool halTeardownMusicTapUpstream(Slot* slot) {
+    if (slot == nullptr) {
+        return true;
+    }
     quantap_timing_bind_handoff(nullptr);
     bool tapStopped = true;
     if (slot->hal.proc != nullptr && slot->hal.aggregate != 0) {
@@ -664,6 +710,63 @@ void halRelease(Slot* slot) {
             quantap_tap_handoff_finish_destroy(handoff);
         }
     }
+    if (!tapStopped) {
+        halRestoreDefault(slot);
+        return false;
+    }
+    if (slot->hal.path != nullptr) {
+        quantap_tap_path_set_grid_hunt(
+            slot->hal.path, nullptr, nullptr, nullptr, nullptr);
+        QuantapTapPath* path = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(gTapPathMu);
+            path = slot->hal.path;
+            slot->hal.path = nullptr;
+            slot->spectrumArmedPath = nullptr;
+        }
+        quantap_tap_path_destroy(path);
+    }
+    QuantapGridHunt* hunt = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        hunt = slot->hal.hunt;
+        slot->hal.hunt = nullptr;
+    }
+    quantap_grid_hunt_destroy(hunt);
+    if (slot->hal.aggregateDict != nullptr) {
+        CFRelease(slot->hal.aggregateDict);
+        slot->hal.aggregateDict = nullptr;
+    }
+    if (slot->hal.description != nullptr) {
+        CFRelease(slot->hal.description);
+        slot->hal.description = nullptr;
+    }
+    if (slot->hal.aggregate != 0) {
+        quantap_tap_destroy_aggregate(slot->hal.aggregate);
+    }
+    if (slot->hal.tap != 0) {
+        quantap_tap_destroy_process_tap(slot->hal.tap);
+    }
+    slot->hal.tap = 0;
+    slot->hal.aggregate = 0;
+    slot->hal.ioArmed = 0;
+    slot->hal.pid = 0;
+    slot->hal.process = 0;
+    slot->hal.monitorMixParked = 0;
+    slot->hal.musicGraphKicked = 0;
+    slot->facts.lockedHz = 0;
+    slot->facts.gridPhase = 0;
+    slot->facts.confirmBits = 0;
+    slot->pubLockedHz.store(0, std::memory_order_release);
+    slot->pubGridPhase.store(0, std::memory_order_release);
+    halRestoreDefault(slot);
+    return true;
+}
+
+void halRelease(Slot* slot) {
+    halStopFileFeeder();
+    halStopIngest(slot);
+    const bool tapStopped = halTeardownMusicTapUpstream(slot);
     // Always tear down DSP, unhog/destroy Local DAC, and restore default output even if tap IO stop failed.
     if (tapStopped) {
         halTeardownDSP(slot);
@@ -673,68 +776,19 @@ void halRelease(Slot* slot) {
         halRestoreDefault(slot);
         return;
     }
-    if (slot->hal.path != nullptr) {
-        quantap_tap_path_set_grid_hunt(
-            slot->hal.path, nullptr, nullptr, nullptr, nullptr);
-        QuantapTapPath* path = nullptr;
-        {
-            // Clear pointer under lock; spectrum read retains path under this lock.
-            std::lock_guard<std::mutex> lock(gTapPathMu);
-            path = slot->hal.path;
-            slot->hal.path = nullptr;
-            slot->spectrumArmedPath = nullptr;
-        }
-        quantap_tap_path_destroy(path);
-    }
-    QuantapGridHunt* hunt = nullptr;
     QuantapPCMRing* egressRing = nullptr;
     QuantapPCMRing* ingressRing = nullptr;
     {
         std::lock_guard<std::mutex> lock(gTapPathMu);
-        hunt = slot->hal.hunt;
-        slot->hal.hunt = nullptr;
         egressRing = slot->hal.egressRing;
         slot->hal.egressRing = nullptr;
         ingressRing = slot->hal.ingressRing;
         slot->hal.ingressRing = nullptr;
     }
-    quantap_grid_hunt_destroy(hunt);
     quantap_pcm_ring_storage_destroy(egressRing);
     quantap_pcm_ring_storage_destroy(ingressRing);
-    if (slot->hal.aggregateDict != nullptr) {
-        CFRelease(slot->hal.aggregateDict);
-        slot->hal.aggregateDict = nullptr;
-    }
-    if (slot->hal.description != nullptr) {
-        CFRelease(slot->hal.description);
-        slot->hal.description = nullptr;
-    }
     // After mute, IO stop, and unhog — not while DAC is still live.
     halRestoreDefault(slot);
-}
-
-extern "C" void quantap_dac_quit_close(void) {
-    static std::atomic<int> once{0};
-    if (once.exchange(1) != 0) {
-        return;
-    }
-    Slot* slot = live();
-    QuantapControl* control = slot != nullptr ? slot->control : nullptr;
-    if (control != nullptr) {
-        quantap_control_stop(control);
-    }
-    if (slot != nullptr) {
-        QuantapDACQuitCloseState state{};
-        (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepMute);
-        (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepStop);
-        halRelease(slot);
-        (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepRestore);
-    }
-    if (control != nullptr) {
-        quantap_control_system_output_restore_now(control);
-    }
-    quantap_rt_log_notef_at(
-        quantapLogAmountGeneral, quantapLogComponentDAC, "play quit-close muted=1 stopped=1 restored=1");
 }
 
 } // namespace sourcesink

@@ -3,10 +3,12 @@
 #include "TextOps.hpp"
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <cctype>
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -46,6 +48,12 @@ long parsePort(const std::string& text) {
         port = port * 10 + (c - '0');
     }
     return port;
+}
+
+bool isLoopbackAlias(std::string_view host) {
+    return quantap::textOps::asciiIeq(host, "localhost") ||
+           quantap::textOps::asciiIeq(host, "::1") ||
+           quantap::textOps::asciiIeq(host, "[::1]");
 }
 
 } // namespace
@@ -104,6 +112,13 @@ int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, UR
             lanIPv4,
             streamPort(r)) == 0)
         return 1;
+    if (isLoopbackAlias(parts->host)) {
+        parts->host = "127.0.0.1";
+    }
+    in_addr ipv4{};
+    if (inet_pton(AF_INET, parts->host.c_str(), &ipv4) != 1) {
+        return 1;
+    }
     std::vector<char> buf(std::max<size_t>(parts->path.size(), 16) + 16, '\0');
     if (quantap_dmr_stream_uri_request_path(
             parts->path.c_str(), parts->encodedLower.c_str(), buf.data(), static_cast<int>(buf.size())) == 0)

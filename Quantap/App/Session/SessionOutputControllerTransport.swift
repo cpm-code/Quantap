@@ -36,7 +36,7 @@ extension SessionOutputController {
             return
         }
         // Never AVTransport Play Mix*L while the rate is unproven.
-        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+        if session.playbackEngine.holdsEgressUntilProven {
             QuantapLog.mixClock(.general, "renderer Play hunt hold — no AVTransport Play", component: .http)
             return
         }
@@ -126,7 +126,7 @@ extension SessionOutputController {
 
     func playRemoteHTTP() async {
         await joinChromeListenStop()
-        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+        if session.playbackEngine.holdsEgressUntilProven {
             QuantapLog.mixClock(.general, "remote SetURI hunt hold — no SetURI+Play", component: .http)
             return
         }
@@ -141,11 +141,19 @@ extension SessionOutputController {
             return
         }
         do {
-            session.music.applyDIDLFromKnownTrack()
+            session.playbackEngine.applyDIDLFromActiveSource()
             do {
                 try await AVTransport.stop(controlURL: control)
             } catch {
                 if AVTransport.isCancellationError(error) { return }
+                if case UPnPSOAP.SOAPError.fault(701) = error {
+                    // Renderers commonly return 701 ("Transition not available") when already stopped.
+                } else {
+                    guard session.lan.selectedRenderer?.id == selected.id else { return }
+                    noteSinkFailure(error.localizedDescription)
+                    session.log(.error, "AVTransport Stop failed: \(error.localizedDescription)")
+                    return
+                }
             }
             guard !Task.isCancelled else { return }
             try await AVTransport.setURI(
@@ -202,7 +210,11 @@ extension SessionOutputController {
         out.pointee.streaming = session.enginePlaying ? 1 : 0
         out.pointee.needsRearm = session.http.streamNeedsRearm(pcmWaiting: httpPCMWaiting) ? 1 : 0
         out.pointee.localDAC = session.isLocalDACMode ? 1 : 0
-        out.pointee.huntPhase = TrackRateRace.sessionPhase(session.gridHuntState)
+        out.pointee.huntPhase = session.playbackEngine.activeSource.usesMixerRateFeedback
+            ? TrackRateRace.sessionPhase(session.gridHuntState)
+            : (session.playbackEngine.activeSource.isRateProven
+                ? Int32(quantapTrackRatePhasePlaying)
+                : Int32(quantapTrackRatePhaseIdle))
         out.pointee.av = scratch.upnpAV.raw
         out.pointee.httpServer = session.http.http.serverRaw
     }
@@ -212,12 +224,12 @@ extension SessionOutputController {
     }
 
     func noteHTTPIdleRearmMusic() {
-        let music = session.music.lastMusicFormat
-        quantap_http_idle_rearm_note_music(music.sampleRate, Int32(music.bitDepth), Int32(music.channels), music.isFloat ? 1 : 0)
+        let src = session.playbackEngine.effectiveSourceFormat
+        quantap_http_idle_rearm_note_music(src.sampleRate, Int32(src.bitDepth), Int32(src.channels), src.isFloat ? 1 : 0)
     }
 
     func refreshHTTPIdleRearmFacts() {
-        _ = session.analyser.remoteHTTPIdleFacts(for: session.music.lastMusicFormat)
+        _ = session.analyser.remoteHTTPIdleFacts(for: session.playbackEngine.effectiveSourceFormat)
     }
 
     func bindHTTPIdleRearmPack() {

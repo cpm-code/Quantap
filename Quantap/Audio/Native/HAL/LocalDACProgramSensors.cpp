@@ -49,6 +49,7 @@ struct Script {
     int streamFormatMiss = 0;
     int nominalGets = 0;
     int nominalGetFailAfter = -1;
+    int channelGetFails = 0;
 };
 
 Script gScript{};
@@ -143,18 +144,37 @@ int unhogOutput(uint32_t device) {
     return hogSet(device, -1) == noErr ? 1 : 0;
 }
 
+int loopbackDriverFromProbe(
+    int channelGetFailed,
+    int32_t inCh,
+    int32_t outCh,
+    int haveName,
+    int haveUID,
+    const char* name,
+    const char* uid) {
+    if (channelGetFailed != 0) return 0;
+    if (inCh == 0 && outCh == 0) return 0;
+    if (haveName == 0 && haveUID == 0) return 0;
+    return containsBlackhole(name) || containsBlackhole(uid);
+}
+
 int loopbackDriver(uint32_t device) {
-    if (gScript.enabled) return gScript.loopback;
+    if (gScript.enabled) {
+        if (gScript.channelGetFails != 0) {
+            return loopbackDriverFromProbe(1, 0, 0, 1, 1, "USB DAC", "usb-dac");
+        }
+        return gScript.loopback;
+    }
     if (device == 0) return 0;
     int32_t inCh = 0;
     int32_t outCh = 0;
-    if (quantap_hal_device_stream_channel_count(device, kAudioDevicePropertyScopeInput, &inCh) !=
-            noErr ||
-        quantap_hal_device_stream_channel_count(device, kAudioDevicePropertyScopeOutput, &outCh) !=
-            noErr) {
-        return 1;
-    }
-    if (inCh == 0 && outCh == 0) return 0;
+    const int channelGetFailed =
+        (quantap_hal_device_stream_channel_count(device, kAudioDevicePropertyScopeInput, &inCh) !=
+             noErr ||
+         quantap_hal_device_stream_channel_count(device, kAudioDevicePropertyScopeOutput, &outCh) !=
+             noErr)
+            ? 1
+            : 0;
     char name[256];
     char uid[256];
     name[0] = '\0';
@@ -164,10 +184,7 @@ int loopbackDriver(uint32_t device) {
         quantap::hal::copyCFString(device, kAudioDevicePropertyDeviceUID, uid, sizeof uid) == noErr
             ? 1
             : 0;
-    if (haveName == 0 && haveUID == 0) {
-        return 1;
-    }
-    return containsBlackhole(name) || containsBlackhole(uid);
+    return loopbackDriverFromProbe(channelGetFailed, inCh, outCh, haveName, haveUID, name, uid);
 }
 
 int copyOutputStreams(uint32_t device, uint32_t* out, int cap) {
@@ -349,6 +366,10 @@ int copyNominalRates(uint32_t device, double* out, int cap) {
 void quantap_local_dac_program_test_reset(void) {
     quantap::dacprog::gScript = {};
     quantap_local_dac_program_test_reset_skip();
+}
+
+void quantap_local_dac_program_test_set_channel_get_fails(int on) {
+    quantap::dacprog::gScript.channelGetFails = on ? 1 : 0;
 }
 
 void quantap_local_dac_program_test_enable(int on) {

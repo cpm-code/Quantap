@@ -267,4 +267,5 @@ QUANTAP_NATIVE_BELT_VOID(DSPClampTapClockAdoptSessionPolicyTests) {
     testTapClockSampleLiveAdoptGate();
     testTapClockFlowManagesInFlightAndLogsInCpp();
     testTapClockAdoptPrefersLockedBitsAndSkipsWithoutThem();
+    quantap_host_pipe_commit_callbacks_register(nullptr);
 }

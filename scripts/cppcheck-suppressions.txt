@@ -7,3 +7,5 @@
 normalCheckLevelMaxBranches
 uninitMemberVarNoCtor
 unknownMacro
+# Vendored single-header third-party code (dr_flac.h).
+*:*ThirdParty/*

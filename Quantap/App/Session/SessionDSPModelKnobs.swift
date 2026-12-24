@@ -1,12 +1,13 @@
 import Foundation
 
 extension SessionDSPModel {
-    func restoreDiagnosticSnapshot(
+    @discardableResult
+    func applyDiagnosticSnapshotImmediately(
         _ snapshot: EngineDiagnosticSnapshot,
-        rebuildPipe: Bool
-    ) async {
+        forceMuted: Bool = false
+    ) -> (dspChanged: Bool, always24Changed: Bool, always32Changed: Bool) {
         session.volume.outputVolume = snapshot.outputVolume
-        session.volume.outputMuted = snapshot.outputMuted
+        session.volume.outputMuted = forceMuted ? true : snapshot.outputMuted
         session.volume.applyOutputVolume()
         session.dspAB.dspToneABBypass = snapshot.toneABBypass
         let always24Changed = session.dsp.always24BitPipe != snapshot.always24BitPipe
@@ -19,25 +20,46 @@ extension SessionDSPModel {
         }
         let dspChanged = session.dsp.isUpsamplingEnabled != snapshot.dspEnabled
         if dspChanged {
-            session.applyPipeMode(snapshot.dspEnabled ? .mixTimesL : .mix, reason: "diagnostic restore", persist: false)
+            session.playbackEngine.applyPipeModeChange(
+                dspOn: snapshot.dspEnabled,
+                reason: "diagnostic restore",
+                persist: false
+            )
         }
         if always24Changed || always32Changed, !dspChanged {
-            session.applyRememberedMusicChain()
+            session.playbackEngine.syncFormatChain(
+                reason: "diagnostic restore",
+                rebuildPackedPipe: false,
+                rebuildKernel: false,
+                postControlSettings: false
+            )
         }
         if snapshot.dspEnabled {
             session.applyDSPABSlots()
         }
+        return (dspChanged, always24Changed, always32Changed)
+    }
+
+    func restoreDiagnosticSnapshot(
+        _ snapshot: EngineDiagnosticSnapshot,
+        rebuildPipe: Bool
+    ) async {
+        let (dspChanged, always24Changed, always32Changed) = applyDiagnosticSnapshotImmediately(snapshot)
         guard rebuildPipe, dspChanged || always24Changed || always32Changed, !session.isPreview else { return }
-        await session.rebuildPackedPipeNow(
-            reason: "Bit tests diagnostic restore",
-            rebuildKernel: dspChanged
-        )
+        if session.isMusicSource {
+            await session.rebuildPackedPipeNow(
+                reason: "Bit tests diagnostic restore",
+                rebuildKernel: dspChanged
+            )
+        } else if !dspChanged {
+            session.playbackEngine.applyDownstreamChange(reason: "diagnostic restore", dspOn: snapshot.dspEnabled)
+        }
     }
 
     func restoreDiagnosticPipeFormat(rebuild: Bool) async {
         guard let saved = session.diagnostics.bitExactDiagnosticPipeFormat else { return }
         session.diagnostics.bitExactDiagnosticPipeFormat = nil
-        guard rebuild, !session.isPreview else { return }
+        guard rebuild, !session.isPreview, session.isMusicSource else { return }
         if !LocalDACClock.rateMatches(session.format.sampleRate, saved.sampleRate)
             || session.format.bitDepth != saved.bitDepth
             || session.format.channels != saved.channels {
@@ -86,11 +108,14 @@ extension SessionDSPModel {
     private func runDSPKnob(_ kind: Int32, _ build: (inout QuantapDSPKnobStage) -> Void) {
         var stage = QuantapDSPKnobStage()
         build(&stage)
-        applyDSPKnobStep(kind: kind, stage: stage)
-        session.postSourceToSinkControlSettingsIfOwned()
+        let changed = applyDSPKnobStep(kind: kind, stage: stage)
+        if changed || session.isMusicSource {
+            session.playbackEngine.applyDownstreamChange(reason: "DSP knob")
+        }
     }
 
-    private func applyDSPKnobStep(kind: Int32, stage: QuantapDSPKnobStage) {
+    @discardableResult
+    private func applyDSPKnobStep(kind: Int32, stage: QuantapDSPKnobStage) -> Bool {
         var work = QuantapDSPKnobSampleWork()
         work.kind = kind
         work.isPreview = session.isPreview ? 1 : 0
@@ -110,21 +135,21 @@ extension SessionDSPModel {
         )
         fillDSPKnobPolicy(&work)
         if kind == Int32(quantapDSPKnobKindSoloGuide) {
+            var didChange = false
             if work.wantOn != 0, work.phaseChanged != 0 {
                 var phaseStage = QuantapDSPKnobStage()
                 phaseStage.hasPhase = 1
                 phaseStage.phase = work.nextPhase
-                applyDSPKnobStep(kind: Int32(quantapDSPKnobKindPhase), stage: phaseStage)
+                didChange = applyDSPKnobStep(kind: Int32(quantapDSPKnobKindPhase), stage: phaseStage) || didChange
             }
             var soloStage = QuantapDSPKnobStage()
             soloStage.hasSolo = 1
             soloStage.solo = work.nextSolo
-            applyDSPKnobStep(kind: Int32(quantapDSPKnobKindSoloDelta), stage: soloStage)
-            return
+            didChange = applyDSPKnobStep(kind: Int32(quantapDSPKnobKindSoloDelta), stage: soloStage) || didChange
+            return didChange
         }
-        guard work.applies != 0, work.changed != 0 else { return }
+        guard work.applies != 0, work.changed != 0 else { return false }
         applyKnobWork(work, persist: false)
-        session.postSourceToSinkControlSettingsIfOwned()
         if work.writesPrefsEarly != 0 {
             applyKnobWork(work, persist: true)
         }
@@ -135,11 +160,13 @@ extension SessionDSPModel {
         if work.publishesDelay != 0 {
             session.analyser.publishDSPDelayVisual()
         }
-        guard work.syncsAB != 0 else { return }
-        session.syncDSPABCompareAfterLiveChange()
-        if work.writesPrefsLate != 0 {
-            applyKnobWork(work, persist: true)
+        if work.syncsAB != 0 {
+            session.syncDSPABCompareAfterLiveChange()
+            if work.writesPrefsLate != 0 {
+                applyKnobWork(work, persist: true)
+            }
         }
+        return true
     }
 
     private func fillDSPKnobPolicy(_ work: inout QuantapDSPKnobSampleWork) {
@@ -195,9 +222,11 @@ extension SessionDSPModel {
 
 extension SessionDSPModel {
     func applyDSPUserConfig(_ config: DSPUserConfig) {
-        defer { session.postSourceToSinkControlSettingsIfOwned() }
         let plan = decideDSPUserConfig(config)
-        guard plan.matches == 0 else { return }
+        guard plan.matches == 0 else {
+            if session.isMusicSource { session.postSourceToSinkControlSettingsIfOwned() }
+            return
+        }
         if plan.configOn == 0 {
             session.clearDSPAB()
         } else if session.dspAB.dspABInterpPresetID == config.id {
@@ -207,6 +236,38 @@ extension SessionDSPModel {
             session.dspAB.dspABInterpPresetID = nil
         }
         var applied = DSPSettings(knobs: plan.nextKnobs, upsampleMultiplier: session.dsp.upsampleMultiplier, limitCeiling: session.dsp.dspLimitCeiling).clamped()
+        if !session.isMusicSource {
+            applied.isUpsamplingEnabled = plan.enableChanged != 0 ? (plan.wantOn != 0) : session.dsp.isUpsamplingEnabled
+            session.adoptClampedDSPSettings(applied, push: false)
+            if !applied.isUpsamplingEnabled {
+                session.captureModel.signalPathDSPLiveAttached = false
+            }
+            if plan.isPreview == 0 {
+                persistDSPKnobPrefs(applied.knobs, includeEnabledAndSolo: true)
+                session.persistPresetMultiplierMode(applied.upsampleMultiplierMode)
+                if plan.enableChanged != 0 {
+                    AppSettingsStore.defaults.set(applied.isUpsamplingEnabled, forKey: StreamSession.isUpsamplingEnabledKey)
+                    session.persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspEnabled: applied.isUpsamplingEnabled))
+                }
+            }
+            let logLine = quantapBridgedFixedCString(plan.logLine)
+            if !logLine.isEmpty {
+                session.log(.format, logLine)
+            }
+            let cfg = session.playbackEngine.resolveFilePlaybackConfig(
+                forSampleRate: session.playbackEngine.activeSource.sourceFormat?.sampleRate
+            )
+            session.dsp.upsampleMultiplier = Int(cfg.multiplier)
+            session.adoptDSPLastStage(multiplier: Int(cfg.multiplier))
+            if applied.isUpsamplingEnabled {
+                session.applyDSPABSlots()
+            }
+            session.output.applyLiveBufferTarget()
+            session.analyser.publishDSPDelayVisual()
+            session.playbackEngine.applyDownstreamChange(reason: "DSP preset", dspOn: applied.isUpsamplingEnabled)
+            return
+        }
+        defer { session.postSourceToSinkControlSettingsIfOwned() }
         if plan.enableChanged != 0 {
             applied.isUpsamplingEnabled = session.dsp.isUpsamplingEnabled
             session.adoptClampedDSPSettings(applied, push: false)
@@ -319,9 +380,13 @@ extension SessionDSPModel {
     func applyDSPClamp() -> Int32 {
         let plan = decideDSPClamp()
         guard plan.didClamp != 0 else { return 0 }
-        session.applyPipeMode(.mix, reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
-            Int32(quantapPipeModeApplyReasonClampNo24AtSource2)
-        ), persist: false)
+        session.playbackEngine.applyPipeModeChange(
+            dspOn: false,
+            reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
+                Int32(quantapPipeModeApplyReasonClampNo24AtSource2)
+            ),
+            persist: false
+        )
         session.dsp.dspAutoOffNotice = DSPAutoOffNotice.endpoint(reason: dspToggleHelp).text
         let line = quantapBridgedFixedCString(plan.logLine)
         if !line.isEmpty { session.log(.format, line) }

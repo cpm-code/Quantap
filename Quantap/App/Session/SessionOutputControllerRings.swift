@@ -14,7 +14,10 @@ extension SessionOutputController {
 
     /// DSP emits ~93 ms bursts at 44.1 kHz, so the 50 ms Match-Music floor underruns without a wider target.
     func liveBufferTargetSeconds() -> Double {
-        let tapRate = LocalDACClock.liveRate(session.devices.tapSampleRate, or: session.music.lastMusicFormat.sampleRate)
+        let tapRate = LocalDACClock.liveRate(
+            session.playbackEngine.activeSource.sourceFormat?.sampleRate ?? 0,
+            or: StreamFormat.cdRate
+        )
         return quantap_pcm_ring_live_target_seconds(
             Self.clampedSyncMs(session.telemetry.syncOffsetMs),
             session.dsp.isUpsamplingEnabled ? 1 : 0,
@@ -74,7 +77,7 @@ extension SessionOutputController {
 
     func startPlayBind(reason: String) {
         guard session.output.playBindNeeded else { return }
-        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) { return }
+        if session.playbackEngine.holdsEgressUntilProven { return }
         if session.bindInProgress { return }
         if let until = session.bindCooldownUntil, Date() < until { return }
         session.bindGeneration &+= 1
@@ -161,7 +164,7 @@ extension SessionOutputController {
             }
             return
         }
-        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+        if session.playbackEngine.holdsEgressUntilProven {
             session.bindCooldownUntil = Date().addingTimeInterval(0.8)
             return
         }
@@ -171,7 +174,7 @@ extension SessionOutputController {
         session.output.monitorLive = session.volume.isRendererLive
         if !session.output.monitorLive {
             session.bindCooldownUntil = Date().addingTimeInterval(0.8)
-            if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+            if session.playbackEngine.holdsEgressUntilProven {
                 return
             }
             session.captureModel.status = "\(Self.localDACFailedPrefix)\(session.devices.monitorOutputName) — check Local DAC"
@@ -198,12 +201,7 @@ extension SessionOutputController {
         if session.usesLoopback {
             return "Streaming — Music → \(session.devices.loopbackDeviceName) → \(sinkName)"
         }
-        if session.isMusicSource {
-            return session.music.musicOutputMuted
-                ? "Streaming \(session.format.shortLabel) — Music muted → \(sinkName)"
-                : "Streaming \(session.format.shortLabel) → \(sinkName)"
-        }
-        return "Streaming — \(session.captureSourceName) → \(sinkName)"
+        return session.playbackEngine.activeSource.liveStatusLine(sinkName: sinkName, in: session.playbackEngine)
     }
 
     var sourceToSinkWaitingStatus: String {
@@ -276,12 +274,13 @@ extension SessionOutputController {
         session.localRenderer.outputDeviceID = device
         // Never claim/set DAC at an unproven Mix*L rate while hunting; Play owns the first program.
         session.lan.dlnaFormat = playFormat
-        if session.openLocalDACAtNominalWhileHuntHolds(
-            device: device,
-            bits: playFormat.bitDepth,
-            channels: playFormat.channels,
-            onlyWhileHeld: true
-        ) {
+        if session.playbackEngine.activeSource.usesMixerRateFeedback,
+           session.openLocalDACAtNominalWhileHuntHolds(
+               device: device,
+               bits: playFormat.bitDepth,
+               channels: playFormat.channels,
+               onlyWhileHeld: true
+           ) {
             return
         }
         session.localRenderer.formatHint = playFormat

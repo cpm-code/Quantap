@@ -26,6 +26,11 @@ void toneEQAdoptBlockFrames(QuantapToneEQ* eq, int blockFrames) {
     eq->blockHint = frames;
 }
 
+static int computeToneStageGroupDelay(const ToneStage* stage) {
+    if (stage == nullptr || stage->bypass || stage->ir.empty()) return 0;
+    return static_cast<int>(quantap_dsp_peak_index(stage->ir.data(), static_cast<long>(stage->ir.size())));
+}
+
 ToneStage* toneStageBuild(const QuantapToneBlob& blob, bool wantFFT, int blockHint) {
     quantap_dsp_tone_eq_sos_prepare();
     quantap_dsp_tone_eq_graphic_prepare();
@@ -33,6 +38,7 @@ ToneStage* toneStageBuild(const QuantapToneBlob& blob, bool wantFFT, int blockHi
     stage->wantFFT = wantFFT;
     stage->reservePlayCaps(blockHint);
     stage->load(blob, blockHint);
+    stage->groupDelayFrames = computeToneStageGroupDelay(stage.get());
     return stage.release();
 }
 
@@ -248,8 +254,7 @@ static void collectRetired(QuantapToneEQ* eq) {
 }
 
 static int toneStageGroupDelay(const ToneStage* stage) {
-    if (stage == nullptr || stage->bypass || stage->ir.empty()) return 0;
-    return static_cast<int>(quantap_dsp_peak_index(stage->ir.data(), static_cast<long>(stage->ir.size())));
+    return stage != nullptr ? stage->groupDelayFrames : 0;
 }
 
 static void notePosted(QuantapToneEQ* eq, const ToneCommand& c) {
@@ -397,6 +402,11 @@ void quantap_tone_eq_status(const QuantapToneEQ* eq, QuantapToneStatus* out) {
         memcpy(out->kind, eq->postedKind, sizeof(out->kind));
         out->kind[sizeof(out->kind) - 1] = 0;
     }
+}
+
+int toneEQCurrentGroupDelayRT(const QuantapToneEQ* eq) QUANTAP_RT {
+    if (eq == nullptr || eq->current == nullptr) return 0;
+    return eq->current->groupDelayFrames;
 }
 
 int quantap_tone_eq_group_delay_tap_frames(const QuantapToneEQ* eq) {

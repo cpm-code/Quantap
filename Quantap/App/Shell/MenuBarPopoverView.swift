@@ -40,34 +40,47 @@ struct MenuBarPopoverView: View {
                 .buttonStyle(.bordered)
                 .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
                 .accessibilityLabel("Refresh audio devices")
-                Button {
-                    out.toggleStreaming()
-                } label: {
-                    Label {
-                        ReservedWidthText(
-                            ListenButtonTitle.title(streaming: session.isStreaming),
-                            reserving: ListenButtonTitle.all
-                        )
-                    } icon: {
-                        Image(systemName: session.isStreaming ? DashboardSymbol.stop : DashboardSymbol.start)
+                if session.playbackEngine.usesDirectPlaybackToggle {
+                    let control = session.playbackEngine.primaryTransportControl
+                    Button {
+                        session.playbackEngine.performPrimaryTransport()
+                    } label: {
+                        Label(control.title, systemImage: control.systemImage)
+                            .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(session.isStreaming ? .red : .accentColor)
-                .disabled(!session.isStreaming && !out.isStartingStreaming && !out.canStartTap)
-                .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
-                .infoHover(
-                    title: ListenButtonTitle.title(streaming: session.isStreaming),
-                    accessibilityHint: ListenButtonTitle.title(streaming: session.isStreaming)
-                ) {
-                    ListenButtonChrome.hover(
-                        streaming: session.isStreaming,
-                        canStart: out.canStartTap,
-                        liveChain: session.liveChainBoringFacts,
-                        firstRun: session.firstRunFacts,
-                        blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
-                    )
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!control.isEnabled)
+                    .accessibilityLabel(control.accessibilityLabel)
+                } else {
+                    Button {
+                        out.toggleStreaming()
+                    } label: {
+                        Label {
+                            ReservedWidthText(
+                                ListenButtonTitle.title(streaming: session.isStreaming),
+                                reserving: ListenButtonTitle.all
+                            )
+                        } icon: {
+                            Image(systemName: session.isStreaming ? DashboardSymbol.stop : DashboardSymbol.start)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(session.isStreaming ? .red : .accentColor)
+                    .disabled(!session.isStreaming && !out.isStartingStreaming && !out.canStartTap)
+                    .accessibilityLabel(ListenButtonTitle.title(streaming: session.isStreaming))
+                    .infoHover(
+                        title: ListenButtonTitle.title(streaming: session.isStreaming),
+                        accessibilityHint: ListenButtonTitle.title(streaming: session.isStreaming)
+                    ) {
+                        ListenButtonChrome.hover(
+                            streaming: session.isStreaming,
+                            canStart: out.canStartTap,
+                            liveChain: session.liveChainBoringFacts,
+                            firstRun: session.firstRunFacts,
+                            blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
+                        )
+                    }
                 }
 
                 let panicMuted = OutputSinkChrome.panicMuteEngaged(
@@ -88,12 +101,10 @@ struct MenuBarPopoverView: View {
                     diagnosticHold: session.diagnostics.bitExactDiagnosticActive
                 ))
                 .infoHover(
-                    session.diagnostics.bitExactDiagnosticActive
-                        ? BitExactChrome.lockHelp
-                        : PanicMuteChrome.help(
-                            showsDAC: session.showsDAC,
-                            showsRemote: session.showsRemoteRendererVolume
-                        )
+                    PanicMuteChrome.help(
+                        showsDAC: session.showsDAC,
+                        showsRemote: session.showsRemoteRendererVolume
+                    )
                 )
                 .accessibilityLabel(
                     PanicMuteChrome.menuTitle(

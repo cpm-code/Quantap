@@ -246,3 +246,35 @@ class InterpolatorDSP {
     std::vector<double> mTempIm;
     DSPDoubleSplitComplex mFFTTemp{};
 };
+
+extern "C" InterpolatorDSP* quantap_interpolator_backing(void* wrapper);
+extern "C" void quantap_interpolator_reset_dsp(InterpolatorDSP* dsp);
+extern "C" void quantap_fir_stereo(
+    InterpolatorDSP* left,
+    InterpolatorDSP* right,
+    const double* inL,
+    const double* inR,
+    double* outL,
+    double* outR);
+extern "C" void quantap_fir_quad(
+    InterpolatorDSP* a,
+    InterpolatorDSP* b,
+    InterpolatorDSP* c,
+    InterpolatorDSP* d,
+    const double* inA,
+    const double* inB,
+    const double* inC,
+    const double* inD,
+    double* outA,
+    double* outB,
+    double* outC,
+    double* outD);
+extern "C" void quantap_fir_dual(
+    InterpolatorDSP* left,
+    InterpolatorDSP* right,
+    const double* inL,
+    const double* inR,
+    double* outLinL,
+    double* outMinL,
+    double* outLinR,
+    double* outMinR);

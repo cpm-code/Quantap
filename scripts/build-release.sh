@@ -75,13 +75,46 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
   exit 1
 fi
 
+next_version="$(python3 - "Quantap/Version.xcconfig" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+vals = {}
+for name in ("QUANTAP_MAJOR", "QUANTAP_MINOR", "QUANTAP_REVISION"):
+    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
+    if len(found) != 1:
+        sys.exit(f"{name} must appear once as an integer assignment")
+    vals[name] = int(found[0])
+print(f"{vals['QUANTAP_MAJOR']}.{vals['QUANTAP_MINOR']}.{vals['QUANTAP_REVISION'] + 1}")
+PY
+)"
+if [[ -e "build/Quantap/${next_version}" ]]; then
+  echo "build/Quantap/${next_version}/Quantap.app already exists" >&2
+  exit 1
+fi
+
+version_backup="$(mktemp "${TMPDIR:-/tmp}/QuantapVersion.XXXXXX")"
+cp Quantap/Version.xcconfig "$version_backup"
+version_bumped=0
+release_committed=0
+derived=""
+cleanup() {
+  if [[ "$version_bumped" -eq 1 && "$release_committed" -eq 0 && -f "$version_backup" ]]; then
+    git reset -q HEAD -- Quantap/Version.xcconfig >/dev/null 2>&1 || true
+    cp "$version_backup" Quantap/Version.xcconfig
+  fi
+  rm -f "$version_backup"
+  if [[ -n "$derived" ]]; then
+    rm -rf "$derived"
+  fi
+}
+trap cleanup EXIT
+
 # Stamp phase sets QUANTAP_HOLD_REVISION=YES (Debug-style). Release must bump
 # REVISION here so the Archive matches the signed commit on main.
 "$script_dir/bump-version.sh" build
+version_bumped=1
 
 derived="$(mktemp -d "${TMPDIR:-/tmp}/QuantapRelease.XXXXXX")"
-cleanup() { rm -rf "$derived"; }
-trap cleanup EXIT
 
 # Private DerivedData so this does not replace a live Xcode Debug Quantap.app.
 # Ad-hoc identity "-" has no certificate name and no Team ID.
@@ -194,6 +227,7 @@ export GIT_COMMITTER_EMAIL='162544069+cpm-code@users.noreply.github.com'
 # Explicit -S: do not rely on ambient commit.gpgsign alone after hooksPath override.
 git -c core.hooksPath=/dev/null -c commit.gpgsign=true -c gpg.format=ssh \
   commit -S -m "Quantap ${version}"
+release_committed=1
 identity="$(git log -1 --format='%an <%ae>|%cn <%ce>')"
 if [[ "$identity" != 'cpm <162544069+cpm-code@users.noreply.github.com>|cpm <162544069+cpm-code@users.noreply.github.com>' ]]; then
   echo "Release commit author/committer must be cpm / cpm-code noreply." >&2

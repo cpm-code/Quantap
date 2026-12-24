@@ -581,5 +581,3 @@ void quantap_dsp_tone_eq_process_graphic(
     }
     std::memcpy(hist, work + frames, static_cast<size_t>(histN) * sizeof(double));
 }
-
-extern "C" void quantap_dsp_make_minimum_phase(double* taps, long count);

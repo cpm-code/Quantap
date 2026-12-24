@@ -332,8 +332,8 @@ enum BitExactChrome {
         )
     }
 
-    static func panicMuteEnabled(showsVolume: Bool, diagnosticHold: Bool) -> Bool {
-        showsVolume && !locksInteractiveSettings(diagnosticHold)
+    static func panicMuteEnabled(showsVolume: Bool, diagnosticHold _: Bool) -> Bool {
+        showsVolume
     }
 
     static func abEnabled(canAB: Bool, diagnosticHold: Bool) -> Bool {

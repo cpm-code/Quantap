@@ -14,6 +14,10 @@ enum QuantapAbout {
     static let opraLinkLabel = String(localized: "OPRA")
     static let opraLicenseLabel = String(localized: "CC BY-SA 4.0")
     static let opraRepoURL = URL(string: "https://github.com/opra-project/OPRA")!
+    static let drFlacCreditLine = String(localized: "FLAC decoding via dr_flac (MIT-0 / Public Domain)")
+    static let drFlacLinkLabel = String(localized: "dr_flac")
+    static let drFlacLicenseLabel = String(localized: "MIT-0 / Public Domain")
+    static let drFlacRepoURL = URL(string: "https://github.com/mackron/dr_libs")!
     static let acknowledgementsLabel = String(localized: "Acknowledgements\u{2026}")
     static let unreadableNote = String(localized: "Version could not be read from the app.")
     static let textEditBundleID = "com.apple.TextEdit"
@@ -29,7 +33,7 @@ enum QuantapAbout {
     }
 
     static var copyrightParagraph: String {
-        "\(copyrightLine) \(licenseSummary) \(opraCreditLine)."
+        "\(copyrightLine) \(licenseSummary) \(opraCreditLine). \(drFlacCreditLine)."
     }
 
     static func isLicenseActionURL(_ url: URL) -> Bool {
@@ -117,6 +121,7 @@ enum QuantapAbout {
         [
             Link(title: licenseLinkLabel, detail: String(localized: "Quantap license"), url: licenseCreditsLinkURL(bundle: bundle)),
             Link(title: opraLinkLabel, detail: String(localized: "Headphone profiles, \(opraLicenseLabel)"), url: opraRepoURL),
+            Link(title: drFlacLinkLabel, detail: String(localized: "FLAC decoder by David Reid, \(drFlacLicenseLabel)"), url: drFlacRepoURL),
         ]
     }
 

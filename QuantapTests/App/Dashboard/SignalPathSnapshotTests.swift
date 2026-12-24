@@ -99,11 +99,12 @@ struct SignalPathSnapshotTests {
         ] {
             let ids = snap.hopsList.map(\.hopID)
             let hasDSP = snap.hopsList.contains(where: { $0.hopID == .dsp })
+            let musicHops = SignalPathHopID.allCases.filter { $0 != .library }
             // DSP hop only when on (mockN); off mocks omit it.
             if hasDSP {
-                #expect(ids == SignalPathHopID.allCases)
+                #expect(ids == musicHops)
             } else {
-                #expect(ids == SignalPathHopID.allCases.filter { $0 != .dsp })
+                #expect(ids == musicHops.filter { $0 != .dsp })
             }
             for hop in snap.hopsList {
                 #expect(!(hop.label.localizedCaseInsensitiveContains("PEQ")), "\(hop.label)")
@@ -210,5 +211,34 @@ struct SignalPathSnapshotTests {
             let mix = session.signalPathSnapshot.hopsList.first { $0.hopID == .mix }
             #expect(mix?.detailText != "Cadence", "stopped \(phase) is parked")
         }
+    }
+
+    @MainActor @Test func localLibrarySignalPathPaintsDownstreamGreenWhilePlaying() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 60, codec: "FLAC")
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.flac"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.isPlaying = true
+        session.localLibrary.isPaused = false
+        session.isStreaming = true
+        session.dsp.isUpsamplingEnabled = true
+        session.captureModel.signalPathDSPLiveAttached = true
+        session.format = StreamFormat(sampleRate: 705_600, bitDepth: 32, channels: 2)
+        session.lan.outputMode = .localDAC
+        session.devices.selectedMonitorID = 2
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 705_600
+        dac.egressAccepting = 1
+        dac.live = 1
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        for hopID: SignalPathHopID in [.library, .source, .egress, .sink, .volume] {
+            let hop = snap.hopsList.first { $0.hopID == hopID }
+            #expect(hop?.tone == Int32(quantapSignalPathToneGreen), "\(hopID) detail=\(hop?.detailText ?? "nil") tone=\(hop?.tone ?? -1)")
+        }
+        let dspHop = snap.hopsList.first { $0.hopID == .dsp }
+        #expect(dspHop?.tone == Int32(quantapSignalPathToneBlue), "dsp detail=\(dspHop?.detailText ?? "nil") tone=\(dspHop?.tone ?? -1)")
     }
 }

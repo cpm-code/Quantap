@@ -289,6 +289,48 @@ void testFillClockRouteExpandsContinuousRange() {
     }
 }
 
+void testPreferredLoopbackRejectsFailedChannelProbe() {
+    static constexpr uint32_t kPreferred[] = {9001u, 9002u, 9003u};
+    for (uint32_t preferred : kPreferred) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(preferred, kPCMRate48000), noErr);
+        quantap_mix_hal_test_set_name(preferred, "USB DAC");
+        quantap_mix_hal_test_set_channel_get_fails(1);
+        QuantapMixHALHijackResult out{};
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_control_mix_hal_hijack_loopback(nullptr, preferred, nullptr, &out), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(out.kind, quantapMixHALHijackMissing);
+        QUANTAP_NATIVE_EXPECT_EQ(out.loopback, 0u);
+        quantap_mix_hal_test_set_copy_device_ids_fails(1);
+        QuantapMixHALHijackResult copyFailed{};
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_control_mix_hal_hijack_loopback(nullptr, preferred, nullptr, &copyFailed), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(copyFailed.kind, quantapMixHALHijackMissing);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
+void testPreferredLoopbackFallsBackWhenChannelProbeFails() {
+    static constexpr uint32_t kPreferred[] = {9001u, 9002u, 9003u};
+    static constexpr uint32_t kFallback[] = {41u, 42u, 73u};
+    for (int i = 0; i < 3; ++i) {
+        quantap_mix_hal_test_enable(1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(kPreferred[i], kPCMRate48000), noErr);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_test_set(kFallback[i], kPCMRate48000), noErr);
+        quantap_mix_hal_test_set_name(kPreferred[i], "BlackHole 2ch");
+        quantap_mix_hal_test_set_name(kFallback[i], "BlackHole 2ch");
+        quantap_mix_hal_test_set_channels(kPreferred[i], 2, 2);
+        quantap_mix_hal_test_set_channels(kFallback[i], 2, 2);
+        quantap_mix_hal_test_set_channel_get_fails_for(kPreferred[i], 1);
+        QuantapMixHALHijackResult out{};
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_control_mix_hal_hijack_loopback(nullptr, kPreferred[i], nullptr, &out), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(out.kind, quantapMixHALHijackOk);
+        QUANTAP_NATIVE_EXPECT_EQ(out.loopback, kFallback[i]);
+        quantap_mix_hal_test_enable(0);
+    }
+}
+
 void testHijackAndKeepLayoutFailClosed() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_hijack_loopback(nullptr, 0, nullptr, nullptr), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_control_mix_hal_select_loopback(nullptr, 0, nullptr, nullptr), 1);
@@ -331,6 +373,8 @@ QUANTAP_NATIVE_BELT_VOID(MixHALDoorPolicyTests) {
     testFillClockRouteMarksUnknownNameWireless();
     testFillClockRouteSkipsUnknownChannelCounts();
     testFillClockRouteExpandsContinuousRange();
+    testPreferredLoopbackRejectsFailedChannelProbe();
+    testPreferredLoopbackFallsBackWhenChannelProbeFails();
     testHijackAndKeepLayoutFailClosed();
 }
 

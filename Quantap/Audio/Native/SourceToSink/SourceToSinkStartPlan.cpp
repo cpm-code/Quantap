@@ -275,17 +275,7 @@ static Yield runMusicVolumeForceOp(Slot* slot) {
                 "music volume force outcome=%d vol=%d didWrite=%d before=%d wasMuted=%d",
                 (int)outcome, (int)volume, (int)didWrite, (int)beforeVol, (int)wasMuted);
             if (outcome == quantapMusicVolumeOutcomeAlreadyMax || outcome == quantapMusicVolumeOutcomeSetConfirmed) {
-                QuantapControl* ctrl = nullptr;
-                {
-                    std::lock_guard<std::mutex> lock(gTapPathMu);
-                    if (s->occupied && s->control != nullptr) {
-                        s->musicControlsSeq.fetch_add(1, std::memory_order_relaxed);
-                        ctrl = s->control;
-                    }
-                }
-                if (ctrl != nullptr) {
-                    quantap_control_nudge_main(ctrl);
-                }
+                nudgeSlotForMusicVolumeForce(s);
             }
             flag->store(0, std::memory_order_release);
         });
@@ -523,15 +513,18 @@ void halBindHunt(Slot* slot) {
     if (path == nullptr) {
         return;
     }
-    if (slot->hal.hunt == nullptr) {
-        slot->hal.hunt = quantap_grid_hunt_create();
-    }
-    if (slot->hal.hunt == nullptr) {
-        return;
+    QuantapGridHunt* hunt = slot->hal.hunt;
+    if (hunt == nullptr) {
+        hunt = quantap_grid_hunt_create();
+        if (hunt == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        slot->hal.hunt = hunt;
     }
     quantap_tap_path_set_grid_hunt(
         path,
-        slot->hal.hunt,
+        hunt,
         &slot->hal.cadenceWindowSeq,
         huntWake,
         slot);

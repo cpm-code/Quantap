@@ -123,15 +123,6 @@ QuantapSRC* quantap_src_converter_create(void) {
     return converterOwned.release();
 }
 
-static void destroyRetiredChain(QuantapSRCStream* head) {
-    while (head != nullptr) {
-        QuantapSRCStream* next = head->nextRetired;
-        head->nextRetired = nullptr;
-        destroyStream(head);
-        head = next;
-    }
-}
-
 void quantap_src_converter_destroy(QuantapSRC* converter) {
     if (converter == nullptr) return;
     {
@@ -149,6 +140,8 @@ void quantap_src_converter_destroy(QuantapSRC* converter) {
         retiredToFree = std::exchange(converter->retired, nullptr);
         readyToFree = std::exchange(converter->ready, nullptr);
         streamToFree = std::exchange(converter->stream, nullptr);
+        converter->hasCurrentStream.store(false, std::memory_order_release);
+        converter->currentHalfWidth.store(0, std::memory_order_release);
     }
     destroyRetiredChain(retiredToFree);
     destroyStream(readyToFree);
@@ -231,12 +224,11 @@ int quantap_src_converter_design_waits(const QuantapSRC* converter) {
 }
 
 int quantap_src_converter_latency(const QuantapSRC* converter) {
-    if (converter == nullptr || converter->stream == nullptr || converter->stream->table == nullptr) return 0;
-    return converter->stream->table->halfWidth;
+    return converter != nullptr ? converter->currentHalfWidth.load(std::memory_order_acquire) : 0;
 }
 
 int quantap_src_converter_has_current(const QuantapSRC* converter) {
-    return converter != nullptr && converter->stream != nullptr;
+    return converter != nullptr && converter->hasCurrentStream.load(std::memory_order_acquire) ? 1 : 0;
 }
 
 } // extern "C"

@@ -155,7 +155,9 @@ extension StreamSession {
             dsp.dspPipeGeneration = result.dspPipeGeneration
         }
         if result.pipeModeValid != 0 {
-            pipeMode = PipeModeState(nativePipeModeCode: result.pipeMode)
+            pipeMode = isMusicSource
+                ? PipeModeState(nativePipeModeCode: result.pipeMode)
+                : (dsp.isUpsamplingEnabled ? .mixTimesLReady : .mixReady)
         }
         if result.userChoseOff == 1 {
             dsp.dspUserChoseOff = true
@@ -202,6 +204,13 @@ extension StreamSession {
         if pan { volume.applyPanAndPublishDecibels() }
         if result.publishDelay != 0 { analyser.publishDSPDelayVisual() }
         if result.syncAB != 0 { syncDSPABCompareAfterLiveChange() }
+        if !isMusicSource {
+            pipeMode = dsp.isUpsamplingEnabled ? .mixTimesLReady : .mixReady
+            if result.spawn != 0 {
+                _ = playbackEngine.handleControlSession(op: Int32(quantapControlSessionSettings))
+            }
+            return
+        }
         if result.spawn == 1 {
             spawnPipeModeHopPlan(
                 wantsOn: true,

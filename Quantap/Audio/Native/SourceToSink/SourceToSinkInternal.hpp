@@ -174,6 +174,12 @@ struct HAL {
     double integerDeclineRateHz = 0;
 };
 
+enum class UpstreamSource : int32_t {
+    kMusicTap = 0,
+    kFile = 1,
+    kSyntheticTest = 2,
+};
+
 inline constexpr int kSourceVUEmptyHoldTicks = 6;
 
 inline float sourceVUHeldPeak(float current, float* peak, int* emptyTicks, int emptyBudget) {
@@ -237,9 +243,12 @@ struct Slot {
     std::atomic<int32_t> pauseHoldPhase{static_cast<int32_t>(PauseHoldPhase::kIdle)};
     int32_t pauseHoldFIRFrozen = 0;
     std::atomic<int32_t> pubOccupied{0};
+    std::atomic<int32_t> upstreamSource{static_cast<int32_t>(UpstreamSource::kMusicTap)};
+    std::atomic<int32_t> preSyntheticUpstreamSource{static_cast<int32_t>(UpstreamSource::kMusicTap)};
     std::atomic<int32_t> pubGridPhase{0};
     std::atomic<double> pubLockedHz{0};
     std::atomic<int32_t> pubPlaying{0};
+    std::atomic<uint32_t> pubOutput{0};
     std::atomic<int32_t> huntWaitAudio{0};
     int32_t huntSweeps = 0;
     std::atomic<uint32_t> musicControlsSeq{0};
@@ -308,6 +317,7 @@ inline void publishHuntLock(Slot* slot) {
     slot->pubGridPhase.store(slot->facts.gridPhase, std::memory_order_release);
     slot->pubLockedHz.store(slot->facts.lockedHz, std::memory_order_release);
     slot->pubPlaying.store(slot->playing, std::memory_order_release);
+    slot->pubOutput.store(slot->hal.output, std::memory_order_release);
     slot->pubOccupied.store(slot->occupied ? 1 : 0, std::memory_order_release);
 }
 

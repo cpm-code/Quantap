@@ -1,8 +1,10 @@
 #include "DSPMultiplierSession.h"
+#include "HostPipeCommitCallbacks.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "NativeTestAssert.hpp"
 #include "NativeTestHostPipeEnv.hpp"
 #include <string>
+#include <thread>
 
 namespace sub_DSPMultiplierSampleDoorPolicyTests {
 void testMultiplierSamplePreambleBindsReconfigure() {
@@ -239,12 +241,51 @@ void testMultiplierFlowBoundCoalescesClampAndApplyEffects() {
     }
 }
 
+void testBoundOffMainClampKeepsSampledDecisionUntilDrain() {
+    QuantapDSPMultiplierSampleEnableIn enable{};
+    enable.sessionOn = 1;
+    enable.blocked = 1;
+    QuantapDSPMultiplierApplySampleIn apply{};
+    apply.musicHz = 48'000.0;
+    apply.modeTyped = 1;
+    apply.currentMultiplier = 2;
+    quantap_host_pipe_publish_multiplier(0, 48'000.0, 24, 2, &enable, &apply);
+
+    HostPipeCommitTestLog log;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.sample = [](void*, int32_t, void*) {};
+    cb.perform = [](void* ctx, int32_t action) {
+        hostPipeCommitLogPerform(ctx, action);
+        const QuantapHostEffect* effect = quantap_host_pipe_bound_effect();
+        if (effect != nullptr && (effect->duties & quantapDSPMultiplierDutyClamp) != 0) {
+            quantap_host_pipe_note_effect_clamped(1);
+        }
+    };
+    hostPipeCommitInstall(cb);
+
+    std::thread worker([&] { quantap_dsp_multiplier_flow(&log); });
+    worker.join();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 0u);
+
+    quantap_host_pipe_drain_pending_performs();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 1u);
+    if (!log.actions.empty()) {
+        QUANTAP_NATIVE_EXPECT_EQ(
+            log.actions[0], static_cast<int32_t>(quantapDSPMultiplierHostApplyEffect));
+    }
+
+    quantap_host_pipe_publish_multiplier(0, 0, 0, 0, nullptr, nullptr);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
+
 static int runDSPMultiplierPerformDoorPolicyTestsBase() {
     const int start = quantap::native_test::failureCount();
     testMultiplierPerformSampleOpsNoOp();
     testMultiplierFlowStopsAfterFirstClampWhenGateBlocks();
     testMultiplierFlowContinuesWhenGateAllows();
     testMultiplierFlowBoundCoalescesClampAndApplyEffects();
+    testBoundOffMainClampKeepsSampledDecisionUntilDrain();
     testMultiplierPerformYieldRoutes();
     testMultiplierPerformLogStagesThenYields();
     testMultiplierApplySampleFillMatrix();

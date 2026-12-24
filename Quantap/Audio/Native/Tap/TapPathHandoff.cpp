@@ -54,10 +54,11 @@ void handoffFreeBody(QuantapTapHandoff* handoff) {
         const int left = path->packThreadsLive.fetch_sub(1, std::memory_order_seq_cst) - 1;
         if (left == 0) {
             quantap_timing_unbind(kTThTapPack, &path->timingPack);
-            if (path->gridHunt != nullptr &&
+            if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+                hunt != nullptr &&
                 path->sideThreadLive.load(std::memory_order_seq_cst) == 0 &&
                 path->gridHuntLeaseHeld.exchange(0, std::memory_order_acq_rel) == 1) {
-                quantap_grid_hunt_lease(path->gridHunt, 0);
+                quantap_grid_hunt_lease(hunt, 0);
             }
         }
     }
@@ -172,9 +173,10 @@ QuantapTapHandoff* quantap_tap_handoff_create(QuantapTapIngestFn fn, void* ctx) 
             path->timingPack.reset();
             quantap_timing_bind(kTThTapPack, &path->timingPack);
         }
-        if (path->gridHunt != nullptr &&
+        if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+            hunt != nullptr &&
             path->gridHuntLeaseHeld.exchange(1, std::memory_order_acq_rel) == 0) {
-            quantap_grid_hunt_lease(path->gridHunt, 1);
+            quantap_grid_hunt_lease(hunt, 1);
         }
     }
     return handoffOwned.release();

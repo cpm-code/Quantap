@@ -23,6 +23,7 @@
 #include "HostPipeCommitCallbacks.h"
 #include "HuntPackEngineLive.h"
 #include "SourceToSink.h"
+#include "FilePlaybackDoor.h"
 #include "PolicyTablesSourceToSink.h"
 #include "PipeModeDoor.h"
 #include "TapSlidingGrid.h"
@@ -34,9 +35,6 @@
 #include <utility>
 #include <vector>
 #include "FixedText.hpp"
-
-extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
-    const QuantapSessionExecutionPlayBindings* path);
 
 namespace {
 
@@ -292,6 +290,13 @@ const char* quantap_session_execution_hunt_step_gate_reason(int32_t gateExec) {
 }
 
 int quantap_pipe_mode_source_confirmed_now(void) {
+    if (quantap_source_to_sink_upstream_source() != quantapUpstreamSourceMusicTap) {
+        double locked = 0;
+        if (quantap_sourcesink_copy_hunt_lock(nullptr, &locked, nullptr) != 0) {
+            return locked >= quantap_pcm_min_rate() ? 1 : 0;
+        }
+        return 1;
+    }
     int32_t phase = 0;
     double locked = 0;
     if (quantap_sourcesink_copy_hunt_lock(&phase, &locked, nullptr) != 0) {
@@ -307,6 +312,9 @@ int quantap_pipe_mode_source_confirmed_now(void) {
 }
 
 int quantap_grid_session_may_program_pipe_ready_usb_now(void) {
+    if (quantap_source_to_sink_upstream_source() != quantapUpstreamSourceMusicTap) {
+        return 1;
+    }
     int32_t phase = 0;
     int32_t streaming = 0;
     if (quantap_sourcesink_copy_hunt_lock(&phase, nullptr, &streaming) != 0) {

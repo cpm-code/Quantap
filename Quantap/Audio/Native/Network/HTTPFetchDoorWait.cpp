@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <netdb.h>
+#include <string>
+#include <sys/socket.h>
 #include <vector>
 
 #import <Foundation/Foundation.h>
@@ -192,56 +195,7 @@ void enqueueFetchCallback(
         completionHandler(nil);
         return;
     }
-    NSURL* fromURL = task.originalRequest.URL;
-    NSURL* toURL = request.URL;
-    NSString* toScheme = toURL.scheme.lowercaseString;
-    if (!([toScheme isEqualToString:@"http"] || [toScheme isEqualToString:@"https"])) {
-        completionHandler(nil);
-        return;
-    }
-    auto isPrivateOrLoopback = [](NSString* host) -> bool {
-        if (host.length == 0) return true;
-        NSString* lower = host.lowercaseString;
-        if ([lower isEqualToString:@"localhost"] || [lower hasSuffix:@".localhost"]) return true;
-        const char* raw = lower.UTF8String;
-        if (raw == nullptr) return true;
-        struct in_addr v4{};
-        if (inet_pton(AF_INET, raw, &v4) == 1) {
-            const uint32_t ip = ntohl(v4.s_addr);
-            if ((ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 24) == 0) return true;
-            if ((ip >> 20) == ((172u << 4) | 1u)) return true;   // 172.16.0.0/12
-            if ((ip >> 16) == ((192u << 8) | 168u)) return true; // 192.168.0.0/16
-            if ((ip >> 16) == ((169u << 8) | 254u)) return true; // 169.254.0.0/16
-            return false;
-        }
-        struct in6_addr v6{};
-        if (inet_pton(AF_INET6, raw, &v6) == 1) {
-            const uint8_t* b = v6.s6_addr;
-            bool isLoopback = true;
-            for (int i = 0; i < 15; ++i) {
-                if (b[i] != 0) isLoopback = false;
-            }
-            if (isLoopback && (b[15] == 0 || b[15] == 1)) return true;
-            if ((b[0] & 0xfe) == 0xfc) return true;                 // fc00::/7
-            if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
-            if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 &&
-                b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0 &&
-                b[8] == 0 && b[9] == 0 && b[10] == 0xff && b[11] == 0xff) {
-                const uint32_t ip = (static_cast<uint32_t>(b[12]) << 24) |
-                                    (static_cast<uint32_t>(b[13]) << 16) |
-                                    (static_cast<uint32_t>(b[14]) << 8) |
-                                    static_cast<uint32_t>(b[15]);
-                if ((ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 24) == 0 ||
-                    (ip >> 20) == ((172u << 4) | 1u) ||
-                    (ip >> 16) == ((192u << 8) | 168u) ||
-                    (ip >> 16) == ((169u << 8) | 254u)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    if (!isPrivateOrLoopback(fromURL.host) && isPrivateOrLoopback(toURL.host)) {
+    if (quantap_http_fetch_redirect_target_allowed(fromC, toC) == 0) {
         completionHandler(nil);
         return;
     }
@@ -348,6 +302,118 @@ NSString* safeUTF8(const char* s) {
     return s != nullptr ? [NSString stringWithUTF8String:s] : nil;
 }
 
+bool isPrivateOrLoopbackIPv4(uint32_t ip) {
+    if ((ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 24) == 0) return true;
+    if ((ip & 0xffc00000u) == 0x64400000u) return true;  // 100.64.0.0/10
+    if ((ip >> 20) == ((172u << 4) | 1u)) return true;   // 172.16.0.0/12
+    if ((ip >> 16) == ((192u << 8) | 168u)) return true; // 192.168.0.0/16
+    if ((ip >> 16) == ((169u << 8) | 254u)) return true; // 169.254.0.0/16
+    if ((ip >> 28) >= 14u) return true;                  // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
+    return false;
+}
+
+bool isPrivateOrLoopbackIPv6(const struct in6_addr& v6) {
+    const uint8_t* b = v6.s6_addr;
+    bool isLoopback = true;
+    for (int i = 0; i < 15; ++i) {
+        if (b[i] != 0) isLoopback = false;
+    }
+    if (isLoopback && (b[15] == 0 || b[15] == 1)) return true;
+    if ((b[0] & 0xfe) == 0xfc) return true;                 // fc00::/7
+    if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
+    if (b[0] == 0xff) return true;                          // ff00::/8 multicast
+    if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 &&
+        b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0 &&
+        b[8] == 0 && b[9] == 0 && b[10] == 0xff && b[11] == 0xff) {
+        const uint32_t ip = (static_cast<uint32_t>(b[12]) << 24) |
+                            (static_cast<uint32_t>(b[13]) << 16) |
+                            (static_cast<uint32_t>(b[14]) << 8) |
+                            static_cast<uint32_t>(b[15]);
+        return isPrivateOrLoopbackIPv4(ip);
+    }
+    return false;
+}
+
+std::string normalizeHost(NSString* host) {
+    if (host.length == 0) return {};
+    const char* raw = host.lowercaseString.UTF8String;
+    if (raw == nullptr) return {};
+    std::string s(raw);
+    if (s.size() >= 2 && s.front() == '[' && s.back() == ']') {
+        s = s.substr(1, s.size() - 2);
+    }
+    const size_t pct = s.find('%');
+    if (pct != std::string::npos) {
+        s.resize(pct);
+    }
+    while (!s.empty() && s.back() == '.') {
+        s.pop_back();
+    }
+    return s;
+}
+
+bool hasLocalHostnameSuffix(const std::string& host) {
+    if (host.empty()) return true;
+    if (host == "localhost") return true;
+    auto endsWith = [&](const char* suffix) {
+        const size_t n = std::strlen(suffix);
+        return host.size() >= n && host.compare(host.size() - n, n, suffix) == 0;
+    };
+    return endsWith(".localhost") || endsWith(".local") || endsWith(".internal");
+}
+
+bool hostHasPrivateAddress(NSString* host, bool failClosedOnUnresolved) {
+    const std::string norm = normalizeHost(host);
+    if (norm.empty()) return true;
+    if (hasLocalHostnameSuffix(norm)) return true;
+    struct in_addr v4Pton{};
+    struct in_addr v4Aton{};
+    const bool hasPton = inet_pton(AF_INET, norm.c_str(), &v4Pton) == 1;
+    const bool hasAton = inet_aton(norm.c_str(), &v4Aton) == 1;
+    if (hasPton || hasAton) {
+        if (hasPton && isPrivateOrLoopbackIPv4(ntohl(v4Pton.s_addr))) return true;
+        if (hasAton && isPrivateOrLoopbackIPv4(ntohl(v4Aton.s_addr))) return true;
+        // Ambiguous octal/decimal IPv4 literal (macOS inet_pton vs inet_aton differential).
+        if (hasPton && hasAton && v4Pton.s_addr != v4Aton.s_addr) return true;
+        return false;
+    }
+    struct in6_addr v6{};
+    if (inet_pton(AF_INET6, norm.c_str(), &v6) == 1) {
+        return isPrivateOrLoopbackIPv6(v6);
+    }
+    struct addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = nullptr;
+    if (getaddrinfo(norm.c_str(), nullptr, &hints, &res) != 0 || res == nullptr) {
+        return failClosedOnUnresolved;
+    }
+    bool blocked = false;
+    bool sawAny = false;
+    for (struct addrinfo* it = res; it != nullptr; it = it->ai_next) {
+        sawAny = true;
+        if (it->ai_family == AF_INET && it->ai_addrlen >= sizeof(struct sockaddr_in)) {
+            const auto* sin = reinterpret_cast<const struct sockaddr_in*>(it->ai_addr);
+            if (isPrivateOrLoopbackIPv4(ntohl(sin->sin_addr.s_addr))) {
+                blocked = true;
+                break;
+            }
+        } else if (it->ai_family == AF_INET6 && it->ai_addrlen >= sizeof(struct sockaddr_in6)) {
+            const auto* sin6 = reinterpret_cast<const struct sockaddr_in6*>(it->ai_addr);
+            if (isPrivateOrLoopbackIPv6(sin6->sin6_addr)) {
+                blocked = true;
+                break;
+            }
+        } else {
+            blocked = true;
+            break;
+        }
+    }
+    freeaddrinfo(res);
+    if (!sawAny) return failClosedOnUnresolved;
+    return blocked;
+}
+
 int hostsDiffer(const char* fromURL, const char* toURL) {
     NSString* fromStr = safeUTF8(fromURL);
     NSString* toStr = safeUTF8(toURL);
@@ -442,6 +508,26 @@ extern "C" int quantap_http_fetch_redirect_keeps_header(
     if ([header caseInsensitiveCompare:@"Proxy-Authorization"] == NSOrderedSame) return 0;
     return 1;
 }
+extern "C" int quantap_http_fetch_redirect_target_allowed(
+    const char* from_url, const char* to_url) {
+    NSString* fromStr = safeUTF8(from_url);
+    NSString* toStr = safeUTF8(to_url);
+    NSURL* fromURL = fromStr != nil ? [NSURL URLWithString:fromStr] : nil;
+    NSURL* toURL = toStr != nil ? [NSURL URLWithString:toStr] : nil;
+    if (fromURL == nil || toURL == nil) return 0;
+    NSString* toScheme = toURL.scheme.lowercaseString;
+    if (!([toScheme isEqualToString:@"http"] || [toScheme isEqualToString:@"https"])) {
+        return 0;
+    }
+    if (hostsDiffer(from_url, to_url) == 0) {
+        return 1;
+    }
+    if (!hostHasPrivateAddress(fromURL.host, false) && hostHasPrivateAddress(toURL.host, true)) {
+        return 0;
+    }
+    return 1;
+}
+
 extern "C" int quantap_http_fetch_redirect_url(
     const char* from_url, const char* to_url, char* out, int32_t cap) {
     if (out == nullptr || cap <= 1 || to_url == nullptr) return 0;

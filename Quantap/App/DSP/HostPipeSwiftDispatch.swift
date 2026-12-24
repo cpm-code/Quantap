@@ -1,7 +1,7 @@
 import Foundation
 
 /// Runs `body` on `@MainActor` synchronously: inline when already on the main thread, or via `DispatchQueue.main.sync` from off-main worker threads.
-/// Reserved strictly for synchronous C++ out-pointer and scratch callbacks (`sample`, `perform`, `setText`, `flowPush`, `flowPop`).
+/// Bound host-pipe sample, perform, setText, flowPush, and flowPop do not use this hop.
 func hostPipeRunOnMain<T: Sendable>(_ body: @MainActor () -> T) -> T {
     if Thread.isMainThread {
         return MainActor.assumeIsolated(body)
@@ -129,11 +129,7 @@ extension StreamSession {
     ) {
         registerHostPipeCommitCallbacksIfNeeded()
         let flow = hostPipeCommitScratch.flow
-        let callerValues = flow.hopActive ? flow.values : nil
-        flow.hopTarget = target
-        flow.hopReason = reason
-        flow.hopPersist = persist
-        flow.hopActive = true
+        let callerValues = flow.beginHop(target: target, reason: reason, persist: persist)
         let slot = PipeModePlanMemory()
         fillPipeModeHostWork(slot.work)
         PipeModePlanStack.slots.append(slot)
@@ -141,26 +137,25 @@ extension StreamSession {
             PipeModePlanStack.slots.removeLast()
             bindTopPipeModePlan()
         }
+        applyPendingHostPipePerforms()
         quantap_pipe_mode_hop_flow(hostPipeCommitCtx())
+        applyPendingHostPipePerforms()
         finishPipeModePlan(slot, reason: reason)
-        if let callerValues {
-            flow.values = callerValues
-        } else {
-            flow.hopActive = false
-        }
+        flow.endHop(callerValues: callerValues)
     }
 
-    func samplePipeModeHop(_ session: UnsafeMutablePointer<QuantapPipeModeHopSession>) {
-        bindTopPipeModePlan()
+    func pipeModeHopLiveSample(bindPlan: Bool = true) -> (QuantapPipeModeHopLiveSampleIn, String) {
+        if bindPlan {
+            bindTopPipeModePlan()
+        }
         let flow = hostPipeCommitScratch.flow
-        let target = flow.hopTarget
         let gate = dspEnableGateSample()
         var chrome = QuantapSourceToSinkDSPChrome()
         _ = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome)
-        var live = QuantapPipeModeHopLiveSampleIn(
+        let live = QuantapPipeModeHopLiveSampleIn(
             bitExactDiagnostic: diagnostics.bitExactDiagnosticActive ? 1 : 0,
             persistIntent: flow.hopPersist ? 1 : 0,
-            wantOn: target.wantsDSPOn ? 1 : 0,
+            wantOn: flow.hopTarget.wantsDSPOn ? 1 : 0,
             sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
             engineOn: chrome.dspLive != 0 ? 1 : 0,
             pipeMode: pipeMode.nativePipeModeCode,
@@ -171,6 +166,11 @@ extension StreamSession {
             holdIsHolding: mixLocalDACHoldCause.isHolding ? 1 : 0,
             huntPhase: gridHuntState.trackRatePhaseCode
         )
+        return (live, flow.hopReason)
+    }
+
+    func samplePipeModeHop(_ session: UnsafeMutablePointer<QuantapPipeModeHopSession>) {
+        var live = pipeModeHopLiveSample().0
         quantap_pipe_mode_hop_live_sample_fill(&live, session)
         bindPipeModeHopReason(session)
     }

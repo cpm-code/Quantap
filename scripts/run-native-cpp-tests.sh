@@ -215,8 +215,8 @@ MAKEFILE_TMP="$OUT_DIR/Makefile.tmp.$$"
   cat <<'MAKE_RULES'
 DEPS := $(OBJS:.o=.d)
 
-vpath %.cpp $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
-vpath %.c $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
+vpath %.cpp $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/File $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
+vpath %.c $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/File $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
 
 $(OUT_DIR)/HTTPFetchDoor.o: $(NATIVE)/Network/HTTPFetchDoor.cpp
 	$(CLANGXX_CMD) $(CXXFLAGS) -x objective-c++ -fobjc-arc -c $< -o $@

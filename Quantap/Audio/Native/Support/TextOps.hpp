@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-extern "C" int quantap_upnp_xml_escape(const char* raw, int len, char* out, int outCap);
+#include "UPnPDoor.h"
 
 namespace quantap::textOps {
 

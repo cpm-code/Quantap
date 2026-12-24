@@ -193,6 +193,7 @@ void quantap_audio_locked_format(double* _Nonnull hz, int* _Nonnull bits);
 int quantap_audio_locked_channels(void);
 void quantap_audio_locked_seed(double* _Nonnull hz, int* _Nonnull bits, int* _Nonnull channels);
 int quantap_audio_hunt_egress_gated(void);
+void quantap_audio_publish_direct_lock(double hz, int bits, int channels, int active);
 int quantap_grid_hunt_locked_pause_close_windows(void);
 int quantap_grid_hunt_alive_windows(const QuantapGridHunt* _Nullable hunt);
 uint32_t quantap_grid_hunt_tried_mask(const QuantapGridHunt* _Nullable hunt);
@@ -200,6 +201,16 @@ uint32_t quantap_grid_hunt_tried_mask(const QuantapGridHunt* _Nullable hunt);
 void quantap_grid_hunt_set_tried_mask(QuantapGridHunt* _Nullable hunt, uint32_t mask);
 
 int quantap_grid_hunt_seen_cadence_gap(const QuantapGridHunt* _Nullable hunt);
+
+struct QuantapSlidingGrid;
+
+int quantap_grid_hunt_on_tap(
+    QuantapGridHunt* _Nullable hunt,
+    const struct QuantapSlidingGrid* _Nullable grid,
+    int frames,
+    int packBits,
+    double packHz,
+    const uint64_t* _Nullable cadenceWord);
 
 QuantapGridHuntDecision quantap_grid_hunt_on_window(
     QuantapGridHunt* _Nullable hunt,

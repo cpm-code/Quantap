@@ -266,9 +266,9 @@ extern "C" void quantap_tap_path_set_spectrum(
     void* ctx,
     uint32_t* armed) {
     if (path == nullptr) return;
-    path->spectrumFn = fn;
-    path->spectrumCtx = ctx;
-    path->spectrumArmed = armed;
+    path->spectrumCtx.store(ctx, std::memory_order_relaxed);
+    path->spectrumFn.store(fn, std::memory_order_release);
+    path->spectrumArmed.store(armed, std::memory_order_release);
 }
 
 extern "C" void quantap_tap_path_set_grid_hunt(
@@ -278,13 +278,13 @@ extern "C" void quantap_tap_path_set_grid_hunt(
     QuantapGridHuntWakeFn wake,
     void* wakeCtx) {
     if (path == nullptr) return;
-    QuantapGridHunt* prev = path->gridHunt;
+    QuantapGridHunt* prev = path->gridHunt.load(std::memory_order_acquire);
     if (prev != nullptr && prev != hunt &&
         path->gridHuntLeaseHeld.exchange(0, std::memory_order_acq_rel) == 1) {
         quantap_grid_hunt_lease(prev, 0);
     }
-    path->gridHunt = hunt;
-    path->cadenceWindowSeq = cadenceWindowSeq;
+    path->cadenceWindowSeq.store(cadenceWindowSeq, std::memory_order_release);
+    path->gridHunt.store(hunt, std::memory_order_release);
     path->huntWakeCtx.store(wakeCtx, std::memory_order_relaxed);
     path->huntWake.store(wake, std::memory_order_release);
     if (hunt != nullptr &&

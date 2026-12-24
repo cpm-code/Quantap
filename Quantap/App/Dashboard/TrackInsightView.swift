@@ -38,6 +38,8 @@ struct TrackInsightView: View {
         .onChange(of: session.music.musicTrackTitle) { _, _ in follow() }
         .onChange(of: session.music.musicAlbumName) { _, _ in follow() }
         .onChange(of: session.music.track) { _, _ in follow() }
+        .onChange(of: session.inputSource) { _, _ in follow() }
+        .onChange(of: session.localLibrary.currentTrack?.id) { _, _ in follow() }
         .onChange(of: model.phase) { _, phase in
             if case .ready(let insight) = phase {
                 selectedURL = TrackInsightAlbumChrome.initialSelection(in: TrackInsightAlbumChrome.images(for: insight))

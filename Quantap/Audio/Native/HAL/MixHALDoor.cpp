@@ -32,6 +32,9 @@ struct MapSlot {
     uint32_t device = 0;
     double rate = 0;
     int used = 0;
+    int channelGetFails = 0;
+    int32_t inChannels = -1;
+    int32_t outChannels = -1;
     char name[128] = {};
 };
 
@@ -241,12 +244,22 @@ extern "C" int32_t quantap_mix_hal_device_channel_count(
     if (gMixHALTestOn != 0 && gTestChannelGetFails != 0) {
         return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
     }
-    if (gMixHALTestOn != 0 && findSlot(device) != nullptr) {
-        const int32_t live = quantap_hal_device_stream_channel_count(device, scope, out_count);
-        if (live != noErr) {
-            *out_count = 0;
+    if (gMixHALTestOn != 0) {
+        if (MapSlot* slot = findSlot(device); slot != nullptr) {
+            if (slot->channelGetFails != 0) {
+                return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
+            }
+            if (slot->inChannels >= 0 && slot->outChannels >= 0) {
+                *out_count = scope == kAudioObjectPropertyScopeInput ? slot->inChannels
+                                                                     : slot->outChannels;
+                return noErr;
+            }
+            const int32_t live = quantap_hal_device_stream_channel_count(device, scope, out_count);
+            if (live != noErr) {
+                *out_count = 0;
+            }
+            return noErr;
         }
-        return noErr;
     }
 #endif
     return quantap_hal_device_stream_channel_count(device, scope, out_count);
@@ -380,6 +393,29 @@ extern "C" void quantap_mix_hal_test_set_name_copy_fails(int on) {
 
 extern "C" void quantap_mix_hal_test_set_channel_get_fails(int on) {
     gTestChannelGetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_channel_get_fails_for(uint32_t device, int on) {
+    if (gMixHALTestOn == 0) {
+        quantap_mix_hal_test_enable(1);
+    }
+    MapSlot* slot = claimSlot(device);
+    if (slot == nullptr) {
+        return;
+    }
+    slot->channelGetFails = on != 0 ? 1 : 0;
+}
+
+extern "C" void quantap_mix_hal_test_set_channels(uint32_t device, int32_t inChannels, int32_t outChannels) {
+    if (gMixHALTestOn == 0) {
+        quantap_mix_hal_test_enable(1);
+    }
+    MapSlot* slot = claimSlot(device);
+    if (slot == nullptr) {
+        return;
+    }
+    slot->inChannels = inChannels;
+    slot->outChannels = outChannels;
 }
 
 extern "C" int32_t quantap_mix_hal_test_set(uint32_t device, double rate) {

@@ -1,6 +1,7 @@
 #include "ReadyOutputSession.h"
 
 #include "GridSessionDoor.h"
+#include "FilePlaybackDoor.h"
 #include "HTTPWireDoor.h"
 #include "HostPipeCommitCallbacks.h"
 #include "UPnPDoor.h"
@@ -185,6 +186,16 @@ void testPipeReadyUSBGateNowFailsClosedWithoutStores() {
     clearReadyOutputStores();
 }
 
+void testPipeReadyUSBGateNowOpensForNonMusicUpstreamWithoutGridPhaseSpoofing() {
+    clearReadyOutputStores();
+    quantap_source_to_sink_set_upstream_source(quantapUpstreamSourceFile);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_session_may_program_pipe_ready_usb_now(), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_source_confirmed_now(), 1);
+    quantap_source_to_sink_set_upstream_source(quantapUpstreamSourceMusicTap);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_session_may_program_pipe_ready_usb_now(), 0);
+    clearReadyOutputStores();
+}
+
 void testPipeReadyUSBGateNowBoundHuntingClosesDespiteStreamingPath() {
     clearReadyOutputStores();
     int owner = 0;
@@ -292,6 +303,7 @@ void testPipelineEnsureMediaPreservesLiveHTTPPipeNote() {
 
 QUANTAP_NATIVE_BELT_VOID(ReadyOutputFlowPolicyTests) {
     testPipeReadyUSBGateNowFailsClosedWithoutStores();
+    testPipeReadyUSBGateNowOpensForNonMusicUpstreamWithoutGridPhaseSpoofing();
     testPipeReadyUSBGateNowBoundHuntingClosesDespiteStreamingPath();
     testPipeReadyUSBGateNowBoundPlayingAndStreamingPathOpens();
     testPipeReadyUSBGateNowPathPlayingStreamingOpensWithoutBind();

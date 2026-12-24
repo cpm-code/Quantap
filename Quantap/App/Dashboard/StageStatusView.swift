@@ -88,6 +88,8 @@ struct StageStatusView: View {
     }
 
     private var musicCardBody: some View {
+        // PlaybackEngine is non-@Observable; reading inputSource tracks source switches here.
+        _ = session.inputSource
         let controlsVerified = music.lastMusicPlaybackSnapshot?.controlsVerified ?? false
         let card = MusicCardBody.make(
             musicPlaying: music.musicPlaying,
@@ -97,22 +99,33 @@ struct StageStatusView: View {
         )
         let status = card.status
         let settings = card.settings
+        let engine = session.playbackEngine
+        let statusTone = engine.sourceStatusTone
+        let resolvedStatusColor: Color = switch statusTone {
+        case .fallback: musicColor(for: status)
+        case .active: .green
+        case .paused: .orange
+        case .idle: .gray
+        }
         return StageCard(
-            title: session.captureSourceName,
-            systemImage: DashboardSymbol.music,
-            status: status.label,
-            statusColor: musicColor(for: status),
+            title: engine.sourceCardTitle,
+            systemImage: engine.sourceCardSystemImage,
+            status: engine.sourceStatusLabel(fallback: status.label),
+            statusColor: resolvedStatusColor,
             statusHelp: status.help,
             format: card.format,
             showsRateDepth: card.showsRateDepth,
             rows: card.rows,
             rateOriginBadge: card.rateOriginBadge,
-            extraBadge: settings.badge,
+            extraBadge: engine.showsSettingsConflictBadge ? settings.badge : nil,
             extraBadgeColor: settings.usesClearTone ? .green : .orange,
             extraBadgeHelp: MusicCardSettingsChrome.help(
                 conflicts: music.musicPlaybackConflicts,
                 controlsVerified: controlsVerified
             ),
+            accessory: engine.showsLocalTransportAccessory
+                ? LocalFileTransportBar(library: session.localLibrary)
+                : nil,
             artwork: MusicCardCover(session: session),
             collapsed: hopCards.isHopCardLayoutCollapsed(.music),
             onToggleCollapsed: { hopCards.toggleHopCardCollapsed(.music) }

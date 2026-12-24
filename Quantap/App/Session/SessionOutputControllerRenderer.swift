@@ -95,17 +95,7 @@ extension SessionOutputController {
         // Single reconcile after caps: prefs first, then intent transition, then L pick.
         let sessionOnBeforeReconcile = session.dsp.isUpsamplingEnabled
         session.reconcileDSPWithEndpoint()
-        if session.dsp.isUpsamplingEnabled {
-            let reconfigure = quantap_dsp_cold_should_reconfigure_after_reconcile(
-                sessionOnBeforeReconcile ? 1 : 0,
-                session.dsp.isUpsamplingEnabled ? 1 : 0
-            ) != 0
-            session.computeAndApplyDSPMultiplier(for: session.analyser.tapClockFormat(), reconfigure: reconfigure)
-            // Control resolves Auto L from mode + dacMaxRateHz; same-L Source->Sink skips DSP rebuild.
-            session.postControlSession(op: Int32(quantapControlSessionSettings))
-        } else if !session.usesLocalDAC {
-            session.postControlSession(op: Int32(quantapControlSessionSettings))
-        }
+        session.playbackEngine.applyEndpointCapsReconciled(sessionOnBeforeReconcile: sessionOnBeforeReconcile)
         if httpSinkIdle {
             session.log(.stream, httpSinkIdleReason)
         }
@@ -287,7 +277,7 @@ extension SessionOutputController {
             return
         }
         // Never SetURI+Play Mix*L chrome while the rate is unproven.
-        if GridSession.holdsEgressUntilProven(phase: session.gridHuntState) {
+        if session.playbackEngine.holdsEgressUntilProven {
             QuantapLog.mixClock(.general, "local renderer SetURI hunt hold — no SetURI+Play", component: .http)
             session.output.rendererConnected = session.output.sourceToSinkExclusive
             if !play {
@@ -297,7 +287,7 @@ extension SessionOutputController {
             return
         }
         session.lan.dlnaStatus = .settingURI
-        session.music.applyDIDLFromKnownTrack()
+        session.playbackEngine.applyDIDLFromActiveSource()
         try await AVTransport.setURI(
             controlURL: control,
             streamURL: url,

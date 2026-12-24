@@ -9,8 +9,6 @@
 #include <span>
 #include "VUMeterPeakDelay.h"
 
-extern "C" void quantap_vu_meter_gpu_tone_color(double db, int32_t peak, QuantapMeterColor* out);
-
 // Meshes and ballistics must match the Swift they replaced bit for bit, so no fused multiply-add.
 #pragma clang fp contract(off)
 

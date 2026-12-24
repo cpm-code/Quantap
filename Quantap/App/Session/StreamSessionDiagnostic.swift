@@ -30,7 +30,7 @@ extension StreamSession {
     }
 
     var bitExactExportSampleRate: Double {
-        LocalDACClock.liveRate(LocalDACClock.liveRate(format.sampleRate, or: music.lastMusicFormat.sampleRate), or: StreamFormat.cdRate)
+        LocalDACClock.liveRate(LocalDACClock.liveRate(format.sampleRate, or: playbackEngine.effectiveSourceFormat.sampleRate), or: StreamFormat.cdRate)
     }
 
     private var bitExactSourceRateLabel: String {
@@ -142,7 +142,7 @@ extension StreamSession {
         }
         let rate = LocalDACClock.liveRate(
             format.sampleRate,
-            or: LocalDACClock.liveRate(music.lastMusicFormat.sampleRate, or: StreamFormat.cdRate)
+            or: LocalDACClock.liveRate(playbackEngine.effectiveSourceFormat.sampleRate, or: StreamFormat.cdRate)
         )
         do {
             try beginSyntheticTapIngest(makeSource(rate))
@@ -204,6 +204,7 @@ extension StreamSession {
         targetPipe: StreamFormat?,
         gen: UInt64
     ) async -> Bool {
+        guard isMusicSource else { return true }
         if EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot) {
             await rebuildPackedPipeNow(
                 reason: "Bit tests diagnostic",
@@ -240,7 +241,7 @@ extension StreamSession {
         diagnostics.bitExactDiagnosticGeneration &+= 1
         diagnostics.teardownBag.cancelTask(forKey: "bitExactDiagnostic")
         guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
-        SourceToSinkDeadlineDoor.endSyntheticTap()
+        playbackEngine.endSyntheticTest()
         let snap = bitExactPathSnapshot
         diagnostics.bitExactDiagnosticActive = false
         diagnostics.bitExactDiagnosticEndsAt = nil
@@ -255,17 +256,35 @@ extension StreamSession {
         log(.stream, "Bit tests ended (\(reason)) — DSP, Always-24/32, and volume restored")
     }
 
+    func abortBitExactDiagnosticForPanicMute(forceMuted: Bool) {
+        diagnostics.bitExactDiagnosticGeneration &+= 1
+        diagnostics.teardownBag.cancelTask(forKey: "bitExactDiagnostic")
+        guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
+        playbackEngine.endSyntheticTest()
+        let snap = bitExactPathSnapshot
+        diagnostics.bitExactDiagnosticActive = false
+        diagnostics.bitExactDiagnosticEndsAt = nil
+        diagnostics.bitExactDiagnosticLastResult = "\(snap.quantapVerdictSummary()). Ended (panic mute)."
+        let snapshot = diagnostics.bitExactDiagnosticSnapshot
+        diagnostics.bitExactDiagnosticSnapshot = nil
+        diagnostics.bitExactDiagnosticPipeFormat = nil
+        if let snapshot {
+            _ = dsp.applyDiagnosticSnapshotImmediately(snapshot, forceMuted: forceMuted)
+        }
+        log(.stream, "Bit tests ended (panic mute) — DSP, Always-24/32, and volume restored")
+    }
+
     /// In-memory only. Do not persist UserDefaults / LAN — Stop restores.
     private func parkAlways24ForDiagnostic(_ snapshot: EngineDiagnosticSnapshot) {
         guard snapshot.always24BitPipe else { return }
         dsp.always24BitPipe = false
-        applyRememberedMusicChain()
+        playbackEngine.syncFormatChain(reason: "diagnostic park 24")
     }
 
     private func parkAlways32ForDiagnostic(_ snapshot: EngineDiagnosticSnapshot) {
         guard snapshot.always32BitPipe else { return }
         dsp.always32BitPipe = false
-        applyRememberedMusicChain()
+        playbackEngine.syncFormatChain(reason: "diagnostic park 32")
     }
 
     private func applyDiagnosticLock(_ lock: EngineDiagnosticLock) {
@@ -273,7 +292,11 @@ extension StreamSession {
         volume.outputMuted = lock.outputMuted
         volume.applyOutputVolume()
         if dsp.isUpsamplingEnabled != lock.dspEnabled {
-            applyPipeMode(lock.dspEnabled ? .mixTimesL : .mix, reason: "diagnostic lock", persist: false)
+            playbackEngine.applyPipeModeChange(
+                dspOn: lock.dspEnabled,
+                reason: "diagnostic lock",
+                persist: false
+            )
             if !lock.dspEnabled {
                 parkDSPABHearing()
             }
@@ -286,7 +309,7 @@ extension StreamSession {
 
 extension StreamSession {
     func beginSyntheticTapIngest(_ clip: SyntheticTapClip) throws {
-        guard SourceToSinkDeadlineDoor.beginSyntheticTap(
+        guard playbackEngine.beginSyntheticTest(
             left: clip.left,
             right: clip.right,
             sampleRate: clip.format.mSampleRate

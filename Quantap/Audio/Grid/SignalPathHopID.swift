@@ -1,7 +1,10 @@
 import Foundation
 
 enum SignalPathHopID: String, Equatable, Sendable, CaseIterable {
+    static let libraryPolicyCode: Int32 = 99
+
     case music
+    case library
     case mix
     case source
     case dsp
@@ -12,6 +15,7 @@ enum SignalPathHopID: String, Equatable, Sendable, CaseIterable {
     var title: String {
         switch self {
         case .music: "Music"
+        case .library: "Library"
         case .mix: "Mix"
         case .source: "Source"
         case .dsp: "DSP"
@@ -24,6 +28,7 @@ enum SignalPathHopID: String, Equatable, Sendable, CaseIterable {
     var policyCode: Int32 {
         switch self {
         case .music: Int32(quantapSignalPathHopMusic)
+        case .library: Self.libraryPolicyCode
         case .mix: Int32(quantapSignalPathHopMix)
         case .source: Int32(quantapSignalPathHopSource)
         case .dsp: Int32(quantapSignalPathHopDSP)
@@ -35,6 +40,7 @@ enum SignalPathHopID: String, Equatable, Sendable, CaseIterable {
 
     init(policyCode: Int32) {
         switch policyCode {
+        case Self.libraryPolicyCode: self = .library
         case Int32(quantapSignalPathHopMix): self = .mix
         case Int32(quantapSignalPathHopSource): self = .source
         case Int32(quantapSignalPathHopDSP): self = .dsp
@@ -110,6 +116,55 @@ extension QuantapSignalPathPaint: Equatable {
                     if let tone {
                         buf[index].tone = tone
                     }
+                }
+            }
+        }
+    }
+
+    mutating func applyLocalLibraryPath(
+        playing: Bool,
+        paused: Bool,
+        codec: String,
+        sampleRate: Double,
+        bitsPerSample: Int
+    ) {
+        let count = Int(hopCount)
+        var kept: [QuantapSignalPathHopPaint] = []
+        kept.reserveCapacity(count)
+        let active = playing && !paused
+        let sourceDetail: String = {
+            if sampleRate >= StreamFormat.minRate {
+                let rate = StreamFormat.rateLabel(for: sampleRate)
+                let head = bitsPerSample > 0 ? "\(bitsPerSample)-bit \(codec)" : codec
+                return "\(head) · \(rate)"
+            }
+            return paused ? "paused" : "idle"
+        }()
+        withUnsafePointer(to: hops) { ptr in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+                for index in 0..<count {
+                    var hop = buf[index]
+                    let hopID = SignalPathHopID(policyCode: hop.id)
+                    if hopID == .mix {
+                        continue
+                    }
+                    if hopID == .music {
+                        hop.id = SignalPathHopID.library.policyCode
+                        quantapBridgedCopyFixedCString(&hop.detail, "")
+                        hop.tone = active ? Int32(quantapSignalPathToneGreen) : Int32(quantapSignalPathToneNeutral)
+                    } else if hopID == .source {
+                        quantapBridgedCopyFixedCString(&hop.detail, sourceDetail)
+                        hop.tone = active ? Int32(quantapSignalPathToneGreen) : Int32(quantapSignalPathToneNeutral)
+                    }
+                    kept.append(hop)
+                }
+            }
+        }
+        hopCount = Int32(kept.count)
+        withUnsafeMutablePointer(to: &hops) { ptr in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+                for index in 0..<kept.count {
+                    buf[index] = kept[index]
                 }
             }
         }

@@ -170,7 +170,8 @@ final class MusicCardArtModel {
         if cacheKey == followKey {
             if coverURL != nil, coverOwnerKey == coverCacheKey { return }
             if adoptCachedCover(query: query, coverCacheKey: coverCacheKey) { return }
-            if inFlightKey == cacheKey || missedKey == cacheKey { return }
+            if missedKey == cacheKey { return }
+            if inFlightKey == cacheKey { return }
         } else {
             let nextAlbumKey = MusicInsightQuery.normalized(query.album)
             let albumChanged = nextAlbumKey != albumKey || followKey.isEmpty
@@ -231,16 +232,10 @@ final class MusicCardArtModel {
             let customFetch = Self.coverHTTPFetch
             let fetch = customFetch ?? { await MusicInsightURLFetch.data(for: $0) }
             let lookup: MusicInsightCoverLookup
-            if customFetch == nil {
-                let songLookup = await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch)
-                switch songLookup {
-                case .found(let song):
-                    lookup = MusicInsightArtwork.itunesDisplayURL(song.artwork).map(MusicInsightCoverLookup.found) ?? .missing
-                case .missing:
-                    lookup = .missing
-                case .failed:
-                    lookup = .failed
-                }
+            if customFetch == nil,
+               case .found(let song) = await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch),
+               let url = MusicInsightArtwork.itunesDisplayURL(song.artwork) {
+                lookup = .found(url)
             } else {
                 var attempt = await MusicInsightClient.cover(query, country: country, fetch: fetch)
                 if case .failed = attempt, let self, coverFetchTask.isCurrent(token) {
@@ -276,24 +271,37 @@ struct MusicCardCover: View {
         Button {
             openWindow(id: MusicInsightWindow.id)
         } label: {
-            AsyncImage(url: model.coverURL) { phase in
-                switch phase {
-                case .success(let image):
-                    coverImage(image)
-                default:
+            if session.playbackEngine.usesEmbeddedCoverArt {
+                if let localCover = session.playbackEngine.embeddedCoverImage {
+                    coverImage(Image(nsImage: localCover))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                } else {
                     RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
                         .fill(.quaternary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            } else {
+                AsyncImage(url: model.coverURL) { phase in
+                    switch phase {
+                    case .success(let image):
+                        coverImage(image)
+                    default:
+                        RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
+                            .fill(.quaternary)
+                    }
+                }
+                .id(model.coverURL?.absoluteString ?? "empty")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
-            .id(model.coverURL?.absoluteString ?? "empty")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Album art")
         .accessibilityHint(MusicInsightWindow.openHint)
         .infoHover(artHover, title: MusicInsightWindow.artHoverTitle)
         .onAppear(perform: follow)
+        .onChange(of: session.inputSource) { _, _ in follow() }
         .onChange(of: session.musicCardTrackName) { _, _ in follow() }
         .onChange(of: session.music.musicAlbumName) { _, _ in follow() }
         .onReceive(NotificationCenter.default.publisher(for: LiveScroll.didChange)) { _ in
@@ -319,6 +327,11 @@ struct MusicCardCover: View {
     }
 
     private func follow() {
+        if session.playbackEngine.usesEmbeddedCoverArt {
+            pendingFollow = false
+            model.coverURL = nil
+            return
+        }
         guard LiveScroll.allowsLayout else {
             pendingFollow = true
             return

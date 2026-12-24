@@ -481,6 +481,156 @@ void testDMRNonChunkedPullEndIsCleanWhenTheBodyFinished() {
     }
 }
 
+void testDMRStopPullCancelsInFlightConnectImmediately() {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 4) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-pull-cancel", DISPATCH_QUEUE_SERIAL);
+    auto state = std::make_shared<QuantapDMRState>();
+    dispatch_retain(q);
+    state->queue = q;
+    state->eventFn = [](int32_t kind, const QuantapDMREvent*, void* ctx) -> int32_t {
+        if (kind == quantapDMREventStreamPort) return *static_cast<int32_t*>(ctx);
+        if (kind == quantapDMREventReset) return 4;
+        return 0;
+    };
+    state->ctx = &streamPort;
+
+    const std::string uri = "http://127.0.0.1:" + std::to_string(streamPort) + "/stream.wav";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::startPull(state, uri, "127.0.0.1"), 0);
+    {
+        std::lock_guard<std::mutex> guard(state->lock);
+        QUANTAP_NATIVE_EXPECT(state->pull != nullptr);
+    }
+    quantap_dmr::stopPull(state.get());
+    {
+        std::lock_guard<std::mutex> guard(state->lock);
+        QUANTAP_NATIVE_EXPECT(state->pull == nullptr);
+    }
+    // Rapid overlap of startPull + stopPull must never leave a stale pull registered.
+    for (int i = 0; i < 6; ++i) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::startPull(state, uri, "127.0.0.1"), 0);
+        quantap_dmr::stopPull(state.get());
+    }
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    {
+        std::lock_guard<std::mutex> guard(state->lock);
+        QUANTAP_NATIVE_EXPECT(state->pull == nullptr);
+    }
+    state->alive.store(false, std::memory_order_release);
+    quantap_dmr::stopPull(state.get());
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    close(listenFd);
+}
+
+void testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts() {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 4) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-uri-canon", DISPATCH_QUEUE_SERIAL);
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* ctx) -> int32_t {
+            if (kind == quantapDMREventStreamPort) return *static_cast<int32_t*>(ctx);
+            if (kind == quantapDMREventReset) return 4;
+            return 0;
+        },
+        &streamPort);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+
+    quantap_dmr::URIParts parts;
+    std::string path;
+    int checkedPort = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dmr::uriCheck(
+            dmr->state.get(), "http://localhost:" + std::to_string(streamPort) + "/stream.wav", "192.168.1.2", &parts,
+            &path, &checkedPort),
+        0);
+    QUANTAP_NATIVE_EXPECT(parts.host == "127.0.0.1");
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_dmr::uriCheck(
+            dmr->state.get(), "http://[::1]:" + std::to_string(streamPort) + "/stream.wav", "192.168.1.2", &parts,
+            &path, &checkedPort),
+        0);
+    QUANTAP_NATIVE_EXPECT(parts.host == "127.0.0.1");
+
+    char localHost[256]{};
+    if (gethostname(localHost, sizeof(localHost)) == 0 && localHost[0] != '\0') {
+        localHost[sizeof(localHost) - 1] = '\0';
+        const std::string hostURI =
+            "http://" + std::string(localHost) + ":" + std::to_string(streamPort) + "/stream.wav";
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr::uriCheck(dmr->state.get(), hostURI, "192.168.1.2", &parts, &path, &checkedPort), 1);
+
+        QuantapHTTPTcpServer* tcp = quantap_http_tcp_server_create(q);
+        const uint16_t port = quantap_http_tcp_server_start(
+            tcp, 0,
+            [](QuantapHTTPTcpConnection* conn, int32_t methodKind, const char*, const char* reqPath,
+               const char* headerPairs, const uint8_t* body, int32_t bodyLen, void* raw) {
+                auto* renderer = static_cast<QuantapDMRRenderer*>(raw);
+                quantap_dmr_renderer_handle(
+                    renderer, methodKind, reqPath, extractSOAPAction(headerPairs).c_str(), body, bodyLen, "192.168.1.2",
+                    "http://192.168.1.2", "uuid:dmr-uri-canon", conn);
+                quantap_http_tcp_connection_release(conn);
+            },
+            nullptr, dmr);
+        QUANTAP_NATIVE_EXPECT(port > 0);
+        const std::string badSetURI = "<InstanceID>0</InstanceID><CurrentURI>" + hostURI + "</CurrentURI>";
+        const std::string badResp = httpExchange(
+            port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", badSetURI));
+        QUANTAP_NATIVE_EXPECT(badResp.find("200 OK") == std::string::npos);
+        QUANTAP_NATIVE_EXPECT(badResp.find("716") != std::string::npos);
+
+        const std::string localhostSetURI = "<InstanceID>0</InstanceID><CurrentURI>http://localhost:" +
+                                            std::to_string(streamPort) + "/stream.wav</CurrentURI>";
+        QUANTAP_NATIVE_EXPECT(
+            httpExchange(
+                port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", localhostSetURI))
+                .find("200 OK") != std::string::npos);
+        QUANTAP_NATIVE_EXPECT(
+            httpExchange(
+                port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Play",
+                               "<InstanceID>0</InstanceID><Speed>1</Speed>"))
+                .find("200 OK") != std::string::npos);
+        pollfd wait{};
+        wait.fd = listenFd;
+        wait.events = POLLIN;
+        QUANTAP_NATIVE_EXPECT(poll(&wait, 1, 2000) > 0);
+        const int accepted = accept(listenFd, nullptr, nullptr);
+        if (accepted >= 0) close(accepted);
+        QUANTAP_NATIVE_EXPECT(
+            httpExchange(port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#Stop", "<InstanceID>0</InstanceID>"))
+                .find("200 OK") != std::string::npos);
+        quantap_http_tcp_server_destroy(tcp);
+    }
+
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    close(listenFd);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(UPnPDMRRendererURIPolicyTests) {
@@ -489,4 +639,6 @@ QUANTAP_NATIVE_BELT_VOID(UPnPDMRRendererURIPolicyTests) {
     testDMRPauseAndPlayDuringTransitioningKeepsOnePull();
     testDMRSetURIDuringTransitioningEmitsStop();
     testDMRNonChunkedPullEndIsCleanWhenTheBodyFinished();
+    testDMRStopPullCancelsInFlightConnectImmediately();
+    testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts();
 }

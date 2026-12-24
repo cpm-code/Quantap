@@ -243,7 +243,10 @@ static void processPlanar(
     int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR, uint64_t t0) {
     double abTarget = toneABBypass ? 1 : 0;
     int keepDry = toneABBypass || b->toneABPhase > 0;
-    const int toneDelay = b->tone ? std::max(0, quantap_tone_eq_group_delay_tap_frames(b->tone)) : 0;
+    if (b->tone && b->tone->owners.load(std::memory_order_acquire) > 0) {
+        toneEQServiceRT(b->tone);
+    }
+    const int toneDelay = b->tone ? std::max(0, toneEQCurrentGroupDelayRT(b->tone)) : 0;
     if (toneDelay != b->toneABDelayFrames) {
         b->toneABDryDelayL.rewind(toneDelay);
         b->toneABDryDelayR.rewind(toneDelay);

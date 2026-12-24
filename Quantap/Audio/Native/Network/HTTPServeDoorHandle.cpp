@@ -170,29 +170,32 @@ void liveDLNAMIME(const QuantapPCMHTTPServer* server, char* mime, int cap) {
     quantap_stream_dlna_mime(bits, quantap_stream_frames_per_second(rate), channels, mime, cap);
 }
 
-void handleConnectionManager(
-    QuantapPCMHTTPServer* server, int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
+void handleConnectionManagerSOAP(
+    QuantapHTTPTcpConnection* conn,
+    const char* service,
+    int action,
+    const std::string& xml,
+    const char* protocolInfo,
+    int isSink) {
     switch (action) {
     case quantapSOAPActionGetProtocolInfo: {
-        const char* src = server->sourceProtocol;
-        char fallback[320];
-        if (src == nullptr || src[0] == '\0') {
-            char mime[128];
-            liveDLNAMIME(server, mime, 128);
-            snprintf(fallback, sizeof(fallback), "http-get:*:audio/wav:*,http-get:*:%s:*", mime);
-            src = fallback;
-        }
-        const std::string escaped = quantap::textOps::escapeXML(src);
+        const std::string escaped = quantap::textOps::escapeXML(protocolInfo != nullptr ? protocolInfo : "");
         std::string inner;
         inner.reserve(escaped.size() + 32);
-        inner += "<Source>";
-        inner += escaped;
-        inner += "</Source><Sink></Sink>";
-        sendSOAP(conn, kCM, action, inner.c_str());
+        if (isSink != 0) {
+            inner += "<Source></Source><Sink>";
+            inner += escaped;
+            inner += "</Sink>";
+        } else {
+            inner += "<Source>";
+            inner += escaped;
+            inner += "</Source><Sink></Sink>";
+        }
+        sendSOAP(conn, service, action, inner.c_str());
         return;
     }
     case quantapSOAPActionGetCurrentConnectionIDs:
-        sendSOAP(conn, kCM, action, "<ConnectionIDs>0</ConnectionIDs>");
+        sendSOAP(conn, service, action, "<ConnectionIDs>0</ConnectionIDs>");
         return;
     case quantapSOAPActionGetCurrentConnectionInfo: {
         const int arg = quantap_dmr_connection_id_error(xml.c_str(), static_cast<int>(xml.size()));
@@ -201,16 +204,29 @@ void handleConnectionManager(
             return;
         }
         char inner[512];
-        if (quantap_upnp_connection_info_soap(0, inner, static_cast<int>(sizeof inner)) <= 0) {
+        if (quantap_upnp_connection_info_soap(isSink, inner, static_cast<int>(sizeof inner)) <= 0) {
             sendFaultKind(conn, quantapUPnPErrorActionFailed);
             return;
         }
-        sendSOAP(conn, kCM, action, inner);
+        sendSOAP(conn, service, action, inner);
         return;
     }
     default:
         sendFaultFor(conn, action);
     }
+}
+
+void handleConnectionManager(
+    QuantapPCMHTTPServer* server, int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
+    const char* src = server->sourceProtocol;
+    char fallback[320];
+    if (action == quantapSOAPActionGetProtocolInfo && (src == nullptr || src[0] == '\0')) {
+        char mime[128];
+        liveDLNAMIME(server, mime, 128);
+        snprintf(fallback, sizeof(fallback), "http-get:*:audio/wav:*,http-get:*:%s:*", mime);
+        src = fallback;
+    }
+    handleConnectionManagerSOAP(conn, kCM, action, xml, src, 0);
 }
 
 void sendBrowseResult(

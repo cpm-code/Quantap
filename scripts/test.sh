@@ -37,9 +37,14 @@ source "$(dirname "$0")/test-load-schedule.sh"
 
 _BG_PIDS=()
 _BG_FILES=()
+kill_bg_tree() {
+  local pid="$1"
+  pkill -P "$pid" 2>/dev/null || true
+  kill "$pid" 2>/dev/null || true
+}
 cleanup_bg() {
   for pid in "${_BG_PIDS[@]+"${_BG_PIDS[@]}"}"; do
-    kill "$pid" 2>/dev/null || true
+    kill_bg_tree "$pid"
     wait "$pid" 2>/dev/null || true
   done
   for f in "${_BG_FILES[@]+"${_BG_FILES[@]}"}"; do
@@ -494,7 +499,8 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   if [[ "$_xcode_jobs" -gt 0 ]]; then
     QUANTAP_XCODEBUILD_JOBS="$_xcode_jobs" run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
     if [[ "$STAGE_FAILED" -ne 0 ]]; then
-      kill "$_native_pid" "$_cxx_pid" 2>/dev/null || true
+      kill_bg_tree "$_native_pid"
+      kill_bg_tree "$_cxx_pid"
       wait "$_native_pid" 2>/dev/null || true
       wait "$_cxx_pid" 2>/dev/null || true
       rm -f "$_native_log" "$_native_meta" "$_cxx_log" "$_cxx_meta"
@@ -505,7 +511,7 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     native_fail_fast_if_done
     run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
     if [[ "$STAGE_FAILED" -ne 0 ]]; then
-      kill "$_cxx_pid" 2>/dev/null || true
+      kill_bg_tree "$_cxx_pid"
       wait "$_cxx_pid" 2>/dev/null || true
       rm -f "$_cxx_log" "$_cxx_meta"
       fail_fast_exit

@@ -123,6 +123,16 @@ extension CaptureChromeTests {
         #expect(seen == ["Waiting for Source", "Reclocking", "Matching", nil])
     }
 
+    @Test(arguments: AlbumBadgeHint.allCases)
+    func albumBadgeHuntHintLineEveryHint(_ hint: AlbumBadgeHint) {
+        let got = CaptureChrome.albumBadgeHuntHintLine(hint)
+        switch hint {
+        case .none: #expect(got == nil)
+        case .lossless: #expect(got == "Lossless")
+        case .hiResLossless: #expect(got == "Hi-Res Lossless")
+        }
+    }
+
     @Test func statusEveryStateHuntPressureStreamingAndTapAllowed() {
         var seen = Set<String>()
         for stream in [false, true] {

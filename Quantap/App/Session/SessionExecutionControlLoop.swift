@@ -159,7 +159,8 @@ extension StreamSession {
         if pipe.bitDepth < 32 {
             return pipe.bitDepth
         }
-        let musicBits = PackedPipe.packedNativeBits(musicBits: min(24, music.lastMusicFormat.bitDepth), tapBits: tapNativeBits)
+        let srcBits = playbackEngine.effectiveSourceFormat.bitDepth
+        let musicBits = PackedPipe.packedNativeBits(musicBits: min(24, srcBits), tapBits: tapNativeBits)
         return PackedPipe.sinkContentDepth(
             musicBits: musicBits,
             dspOn: dsp.isUpsamplingEnabled,
@@ -200,6 +201,10 @@ extension StreamSession {
     /// Re-checks that the Source rate is still proven after an `await` that could span a hunt repark.
     @discardableResult
     func reenterPipeReadyUSBGate(label: String) -> Bool {
+        let active = playbackEngine.activeSource
+        if !active.usesMixerRateFeedback {
+            return active.isRateProven
+        }
         let may = quantap_grid_session_may_program_pipe_ready_usb_now() != 0
         if !may {
             QuantapLog.mixClock(.general, "\(label) held after await — rate unproven", component: .hunt)
@@ -210,6 +215,10 @@ extension StreamSession {
     /// Re-checks that egress is still proven (even when not streaming) after an `await`.
     @discardableResult
     func reenterEgressProvenGate(label: String) -> Bool {
+        let active = playbackEngine.activeSource
+        if !active.usesMixerRateFeedback {
+            return active.isRateProven
+        }
         let may = quantap_grid_session_may_egress_proven_gate(policyCode(gridHuntState)) != 0
         if !may {
             QuantapLog.mixClock(.general, "\(label) held after await — rate unproven phase=\(gridHuntState)", component: .hunt)

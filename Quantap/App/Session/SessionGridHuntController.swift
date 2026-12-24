@@ -18,6 +18,7 @@ final class SessionGridHuntController {
 
     var useTrackSampleRateHistory = TrackRateRace.historyEnabledDefault
     var useAlbumBadgeHuntHint = AlbumBadgeLookup.enabledDefault
+    var albumBadgeHint: AlbumBadgeHint = .none
     var orderPreset: GridHuntOrderPreset = .production
     var orderCustom: [GridHuntRate] = GridHuntOrder.productionRates
     var srcClearOutWindows: [String: Int] = [:]
@@ -54,6 +55,7 @@ final class SessionGridHuntController {
         useTrackSampleRateHistory = TrackRateRace.historyEnabledDefault
         useAlbumBadgeHuntHint = AlbumBadgeLookup.enabledDefault
         AlbumBadgeHuntHint.clear()
+        albumBadgeHint = .none
         teardownBag.cancelTask(forKey: "albumBadge")
         orderPreset = .production
         orderCustom = GridHuntOrder.productionRates
@@ -211,6 +213,7 @@ final class SessionGridHuntController {
     func refreshAlbumBadgeHuntHint(trackKey: String? = nil, album: String? = nil, durationMs: Int = 0) {
         teardownBag.cancelTask(forKey: "albumBadge")
         AlbumBadgeHuntHint.clear()
+        albumBadgeHint = .none
         guard useAlbumBadgeHuntHint, let session else { return }
         if session.music.track?.hasLocalFile == true { return }
         let fields = Self.resolveBadgeQueryFields(
@@ -226,7 +229,7 @@ final class SessionGridHuntController {
         )
         let identity = trackIdentity
         let task = Task { [weak self] in
-            let hint = await AlbumBadgeLookup.lookup(
+            let outcome = await AlbumBadgeLookup.lookupOutcome(
                 artist: fields.artist,
                 title: fields.title,
                 album: fields.album,
@@ -235,13 +238,24 @@ final class SessionGridHuntController {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.useAlbumBadgeHuntHint, self.trackIdentity == identity else { return }
-                AlbumBadgeHuntHint.apply(hint)
-                let label = switch hint {
-                case .lossless: "lossless"
-                case .hiResLossless: "hi-res"
-                case .none: "none"
+                switch outcome {
+                case .failed:
+                    AlbumBadgeHuntHint.apply(.none)
+                    self.albumBadgeHint = .none
+                    self.session?.log(
+                        .info,
+                        "album-badge lookup failed track=\(fields.artist) — \(fields.title)"
+                    )
+                case .hint(let hint):
+                    AlbumBadgeHuntHint.apply(hint)
+                    self.albumBadgeHint = hint
+                    let label = switch hint {
+                    case .lossless: "lossless"
+                    case .hiResLossless: "hi-res"
+                    case .none: "none"
+                    }
+                    self.session?.log(.info, "album-badge lookup hint=\(label) track=\(fields.artist) — \(fields.title)")
                 }
-                self.session?.log(.info, "album-badge lookup hint=\(label) track=\(fields.artist) — \(fields.title)")
             }
         }
         teardownBag.storeTask(task, forKey: "albumBadge")

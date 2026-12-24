@@ -191,7 +191,7 @@ struct DashboardInteractiveGateTests {
             BitExactChrome.panicMuteEnabled(
                 showsVolume: c.showsDAC || c.showsRemote,
                 diagnosticHold: c.diagnosticHold
-            ) == ((c.showsDAC || c.showsRemote) && !c.diagnosticHold)
+            ) == (c.showsDAC || c.showsRemote)
         )
     }
 

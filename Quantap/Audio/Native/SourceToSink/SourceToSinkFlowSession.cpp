@@ -42,6 +42,9 @@ void armStart(QuantapControl* control, const QuantapControlSessionPayload& paylo
     if (slot == nullptr) {
         return;
     }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        return;
+    }
     if (payload.op == quantapControlSessionStart) {
         slot->cancel.store(0, std::memory_order_release);
         slot->pendingKick = 1;
@@ -50,7 +53,7 @@ void armStart(QuantapControl* control, const QuantapControlSessionPayload& paylo
     }
 }
 
-int postStepEntryOrRollBack(Slot* slot, QuantapControl* control) {
+int postStepEntryOrRunInline(Slot* slot, QuantapControl* control) {
     if (slot == nullptr) {
         return 0;
     }
@@ -60,13 +63,11 @@ int postStepEntryOrRollBack(Slot* slot, QuantapControl* control) {
             return 1;
         }
     }
-    slot->busy.store(0, std::memory_order_release);
-    slot->playing = 0;
-    slot->job = slot->hal.tap != 0 ? Job::kArmed : Job::kIdle;
-    return 0;
+    (void)stepEntry(slot);
+    return 1;
 }
 
-int postStop(Slot* slot) {
+int postStop(Slot* slot, int pendingKick) {
     if (slot == nullptr) {
         return 0;
     }
@@ -74,13 +75,13 @@ int postStop(Slot* slot) {
     slot->sub = JobSub::kInit;
     slot->playing = 0;
     slot->huntSweeps = 0;
-    slot->pendingKick = 0;
+    slot->pendingKick = pendingKick;
     slot->cancel.store(1, std::memory_order_release);
     if (slot->waitToken != 0) {
         quantap_control_cancel_wait(slot->control, slot->waitToken);
         return 1;
     }
-    return postStepEntryOrRollBack(slot, slot->control);
+    return postStepEntryOrRunInline(slot, slot->control);
 }
 
 void markDeviceChangeResumeIfPlaying(Slot* slot) {
@@ -99,18 +100,33 @@ void noteDeviceChangeStop(Slot* slot) {
     if (slot == nullptr) {
         return;
     }
+    if (slotUpstreamSource(slot) == UpstreamSource::kFile) {
+        if (slot->playing != 0 || isFilePlaybackActive() != 0) {
+            slot->resumeAfterDeviceChange.store(1, std::memory_order_release);
+        }
+        halStopFileOnDeviceChange(slot);
+        return;
+    }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        return;
+    }
     if (slot->playing != 0) {
         markDeviceChangeResumeIfPlaying(slot);
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                                 "play device-change from=%u stop=resume-when-ready",
                                 (unsigned)slot->hal.unitDevice);
-        postStop(slot);
+        (void)postStop(slot);
     }
 }
 
 namespace {
 
 void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) {
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        applyStagedDSPSettings(slot);
+        halApplyLiveRunCommands(slot);
+        return;
+    }
     const int usesLocalDAC = quantap_http_idle_rearm_uses_local_dac_now();
     if (usesLocalDAC == 0 && (slot->hal.deadline != nullptr || slot->hal.unit != nullptr)) {
         halTeardownDACOutput(slot, true);
@@ -135,7 +151,7 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
             markDeviceChangeResumeIfPlaying(slot);
             slot->settings = payload;
             applyStagedDSPSettings(slot);
-            postStop(slot);
+            (void)postStop(slot);
             return;
         }
         if (needOpenLocalDAC) {
@@ -144,9 +160,7 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
                                     (unsigned)payload.outputDevice);
             slot->settings = payload;
             applyStagedDSPSettings(slot);
-            if (postStop(slot) != 0) {
-                slot->pendingKick = 1;
-            }
+            (void)postStop(slot, 1);
             return;
         }
     }
@@ -186,7 +200,7 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
     slot->sub = JobSub::kInit;
     slot->playing = 0;
     slot->cancel.store(0, std::memory_order_release);
-    (void)postStepEntryOrRollBack(slot, slot->control);
+    (void)postStepEntryOrRunInline(slot, slot->control);
 }
 
 } // namespace
@@ -200,9 +214,12 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
         onSessionSettings(slot, payload);
         return;
     }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        return;
+    }
     if (payload.op == quantapControlSessionStop) {
         clearDeviceChangeResumeOnStop(slot);
-        postStop(slot);
+        (void)postStop(slot);
         return;
     }
     if (payload.op != quantapControlSessionStart || slot->pendingKick == 0) {
@@ -226,7 +243,7 @@ void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionP
         quantap_control_cancel_wait(slot->control, slot->waitToken);
         return;
     }
-    (void)postStepEntryOrRollBack(slot, slot->control);
+    (void)postStepEntryOrRunInline(slot, slot->control);
 }
 
 } // namespace sourcesink
@@ -382,6 +399,11 @@ int halLaunchRoute(Slot* slot) {
 
 void monitorStep(Slot* slot) {
     if (slot->job != Job::kMonitor) {
+        return;
+    }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        slot->job = Job::kIdle;
+        slot->pendingMonitor = 0;
         return;
     }
     if (slot->control != nullptr && slot->control->isVirtual()) {

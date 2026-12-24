@@ -42,6 +42,9 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
     if (slot == nullptr || slot->control == nullptr || slot->control->isVirtual()) {
         return;
     }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
+        return;
+    }
     if (slot->job != Job::kArmed && slot->job != Job::kMonitor) {
         return;
     }
@@ -91,6 +94,9 @@ void halMaybeSilentSourceNudge(Slot* slot, float tapPeak) {
 
 void halMusicPlayKick(Slot* slot) {
     if (slot == nullptr || slot->control == nullptr || slot->control->isVirtual()) {
+        return;
+    }
+    if (slotUpstreamSource(slot) != UpstreamSource::kMusicTap) {
         return;
     }
     if (slot->hal.tap == 0) {
@@ -298,7 +304,7 @@ void stopStep(Slot* slot) {
         slot->opIndex = 0;
         slot->opSub = OpSub::kEntry;
         slot->busy.store(1, std::memory_order_release);
-        (void)postStepEntryOrRollBack(slot, slot->control);
+        (void)postStepEntryOrRunInline(slot, slot->control);
         return;
     }
     slot->busy.store(0, std::memory_order_release);

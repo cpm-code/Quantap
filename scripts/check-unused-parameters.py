@@ -164,8 +164,10 @@ def scan() -> list[str]:
         suffixes=frozenset({".c", ".cpp", ".h", ".hpp", ".m", ".mm"}),
         skip_dot_components=True,
     ):
-        text = path.read_text(encoding="utf-8", errors="replace")
         rel = rel_posix(path)
+        if rel.startswith("Quantap/Audio/Native/ThirdParty/"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
         for line, name in violations(text):
             rows.append(f"{rel}:{line}: unused parameter '{name}' silenced with (void); remove it")
     return rows

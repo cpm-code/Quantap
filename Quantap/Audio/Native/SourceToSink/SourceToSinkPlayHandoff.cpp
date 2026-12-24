@@ -31,6 +31,7 @@ int halRetargetAU(Slot* slot) {
     if (halUninitAU(unit) == 0) {
         return 1;
     }
+    slot->hal.unitUninitialized = 1;
     const double egress = halEgressRate(slot);
     if (slot->rateWaits == 0 && halSetOutputClock(slot, egress) == 0) {
         return 1;

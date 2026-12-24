@@ -1,4 +1,5 @@
 #include "SourceToSinkInternal.hpp"
+#include "FilePlaybackDoor.h"
 #include "Control.h"
 #include "ControlLoop.hpp"
 #include "DACAUHALDoor.h"
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <sched.h>
 #include "AudioDeadlineShared.h"
 
 namespace {
@@ -46,16 +48,39 @@ int deviceChangeStopEntry(void* ctx) {
     return 0;
 }
 
+int postDetachedOrInline(quantap::sourcesink::Slot* slot, int (*fn)(void*)) {
+    if (slot == nullptr || fn == nullptr) {
+        return 0;
+    }
+    if (runInlineOnSlot(slot)) {
+        return fn(slot);
+    }
+    const bool manualLoop =
+        slot->loop->mode() == quantap::control::ControlLoop::Mode::kManual;
+    const int maxAttempts = manualLoop ? 8 : 64;
+    for (int attempt = 0; attempt < maxAttempts; ++attempt) {
+        if (quantap_control_post_run_detached(slot->control, fn, slot) != 0) {
+            return 1;
+        }
+        if (!manualLoop) {
+            sched_yield();
+        }
+    }
+    // Never mutate ControlLoop-owned Slot state concurrently with a live threaded loop.
+    if (manualLoop) {
+        return fn(slot);
+    }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                            "control-queue full; dropped detached stop to avoid cross-thread Slot race");
+    return 0;
+}
+
 } // namespace
 
 extern "C" void quantap_sourcesink_note_device_change_stop(void) {
     quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
     if (slot == nullptr) return;
-    if (runInlineOnSlot(slot)) {
-        quantap::sourcesink::noteDeviceChangeStop(slot);
-        return;
-    }
-    (void)quantap_control_post_run_detached(slot->control, deviceChangeStopEntry, slot);
+    (void)postDetachedOrInline(slot, deviceChangeStopEntry);
 }
 
 extern "C" int quantap_sourcesink_device_change_should_resume(uint32_t device, int outputIsUnsafe) {
@@ -128,6 +153,7 @@ void recoverMissingOutput(Slot* slot) {
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play replug device=%u playing=%d", (unsigned)id, slot->playing != 0 ? 1 : 0);
     slot->settings.outputDevice = id;
     slot->hal.output = id;
+    slot->pubOutput.store(id, std::memory_order_release);
     slot->unplugRecoveryDevice.store(id, std::memory_order_release);
     if (slot->playing != 0) {
         slot->restartAfterUnplug.store(1, std::memory_order_release);
@@ -144,26 +170,7 @@ extern "C" int quantap_sourcesink_should_silence_missing_output(
     return (playing != 0 && bound != 0 && boundListed == 0) ? 1 : 0;
 }
 
-static int silenceMissingOutputEntry(void* ctx) {
-    auto* slot = static_cast<quantap::sourcesink::Slot*>(ctx);
-    if (slot == nullptr) return 0;
-    if (quantap::sourcesink::halStopRunningAU(slot) == 0) {
-        return 0;
-    }
-    quantap::sourcesink::device::recoverMissingOutput(slot);
-    return 0;
-}
-
-extern "C" void quantap_sourcesink_silence_bound_output_if_missing(void) {
-    quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
-    if (slot == nullptr) return;
-    const int playing = slot->playing != 0 ? 1 : 0;
-    const uint32_t bound = slot->hal.output;
-    if (quantap_sourcesink_should_silence_missing_output(
-            playing, bound, quantap::sourcesink::device::outputIDListed(bound)) == 0) {
-        return;
-    }
-    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play unplug device=%u", (unsigned)bound);
+static void silenceDeadline(quantap::sourcesink::Slot* slot) {
     quantap::sourcesink::RetainedRef<QuantapDACDeadline, quantap_dac_deadline_release> deadline;
     {
         std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
@@ -174,11 +181,36 @@ extern "C" void quantap_sourcesink_silence_bound_output_if_missing(void) {
         quantap_dac_deadline_set_egress_accepting(deadline.get(), 0);
         quantap_dac_deadline_snap_gain(deadline.get(), 0.f);
     }
-    if (runInlineOnSlot(slot)) {
-        silenceMissingOutputEntry(slot);
-        return;
+}
+
+static int silenceMissingOutputEntry(void* ctx) {
+    auto* slot = static_cast<quantap::sourcesink::Slot*>(ctx);
+    if (slot == nullptr) return 0;
+    const int playing = slot->playing != 0 ? 1 : 0;
+    const uint32_t bound = slot->hal.output;
+    if (quantap_sourcesink_should_silence_missing_output(
+            playing, bound, quantap::sourcesink::device::outputIDListed(bound)) == 0) {
+        return 0;
     }
-    (void)quantap_control_post_run_detached(slot->control, silenceMissingOutputEntry, slot);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play unplug device=%u", (unsigned)bound);
+    silenceDeadline(slot);
+    // Proceed with teardown and recovery even when AudioOutputUnitStop fails on a vanished USB DAC.
+    (void)quantap::sourcesink::halStopRunningAU(slot);
+    quantap::sourcesink::halTeardownDACOutput(slot, false);
+    quantap::sourcesink::device::recoverMissingOutput(slot);
+    return 0;
+}
+
+extern "C" void quantap_sourcesink_silence_bound_output_if_missing(void) {
+    quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
+    if (slot == nullptr) return;
+    const int pubPlaying = slot->pubPlaying.load(std::memory_order_acquire) != 0 ? 1 : 0;
+    const uint32_t pubBound = slot->pubOutput.load(std::memory_order_acquire);
+    if (quantap_sourcesink_should_silence_missing_output(
+            pubPlaying, pubBound, quantap::sourcesink::device::outputIDListed(pubBound)) != 0) {
+        silenceDeadline(slot);
+    }
+    (void)postDetachedOrInline(slot, silenceMissingOutputEntry);
 }
 
 extern "C" uint32_t quantap_sourcesink_unplug_recovery_device(void) {
@@ -336,7 +368,8 @@ void quantap_packed_pipe_abort_restore(void* ctx) {
     if (reclockPhase != quantapReclockReady) {
         return;
     }
-    if (quantap_grid_session_may_egress_proven_gate(phase) == 0) {
+    const bool isMusicTap = quantap_source_to_sink_upstream_source() == quantapUpstreamSourceMusicTap;
+    if (isMusicTap && quantap_grid_session_may_egress_proven_gate(phase) == 0) {
         return;
     }
     quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
@@ -349,7 +382,7 @@ void quantap_packed_pipe_abort_restore(void* ctx) {
     if (haveReq != 0 && quantap_control_dac_set_volume(control, &req) == 0) {
         return;
     }
-    if (quantap_grid_session_may_program_pipe_ready_usb(phase, streaming) == 0) {
+    if (isMusicTap && quantap_grid_session_may_program_pipe_ready_usb(phase, streaming) == 0) {
         quantap_control_dac_snap_gain(control, 0);
         quantap_play_path_hold_downstream();
         return;

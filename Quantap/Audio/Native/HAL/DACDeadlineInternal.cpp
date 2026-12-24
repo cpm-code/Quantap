@@ -30,9 +30,6 @@ int fadeFrameCount(double seconds, double sampleRate) {
     return quantap_clock_domain_fade_frames(seconds, sampleRate);
 }
 
-int fadeOutFrameCount() { return quantap_mix_hunt_fade_out_frames(); }
-int fadeInFrameCount() { return quantap_mix_hunt_fade_in_frames(); }
-
 int dacPrerollFrames(double sampleRate, int ioFrames) {
     return quantap_clock_domain_dac_frames(sampleRate, ioFrames);
 }

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <mutex>
 #include <thread>
 
 #include "Control.h"
@@ -47,6 +48,8 @@ class ControlLoop {
 
     void wake();
 
+    static dispatch_time_t wakeDispatchTime(uint64_t wakeDue, uint64_t now);
+
     static ControlLoop* applying();
 
     void applySession(const QuantapControlCommand& command);
@@ -73,6 +76,7 @@ class ControlLoop {
 
   private:
     void run();
+    void releaseQueuedCommands();
     uint32_t drain(uint32_t maxSteps);
     void apply(const QuantapControlCommand& command);
     void complete(const QuantapControlCommand& command, int32_t status, double rate, int32_t didSet);
@@ -116,6 +120,8 @@ class ControlLoop {
     bool mCompletedInDrain = false;
     std::array<PendingWait, quantapControlWaitSlots> mWaits{};
     dispatch_semaphore_t mWake = nullptr;
+    quantap::support::UnfairLock mPostLock;
+    std::mutex mStopLock;
     std::atomic<bool> mStop{false};
     std::thread mThread;
 };

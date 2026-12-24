@@ -108,7 +108,12 @@ uint32_t pickLoopback(uint32_t preferred) {
     uint32_t devs[kMaxDevices];
     uint32_t n = 0;
     if (quantap_mix_hal_copy_device_ids(devs, kMaxDevices, &n) != noErr) {
-        return preferred != 0 ? preferred : 0;
+        if (preferred == 0) {
+            return 0;
+        }
+        const int inCh = channels(preferred, kAudioObjectPropertyScopeInput);
+        const int outCh = channels(preferred, kAudioObjectPropertyScopeOutput);
+        return (inCh > 0 && outCh > 0) ? preferred : 0;
     }
     uint32_t prefID = 0;
     uint32_t driverID = 0;
@@ -116,7 +121,7 @@ uint32_t pickLoopback(uint32_t preferred) {
     if (preferred != 0) {
         const int inCh = channels(preferred, kAudioObjectPropertyScopeInput);
         const int outCh = channels(preferred, kAudioObjectPropertyScopeOutput);
-        if (inCh < 0 || outCh < 0 || (inCh > 0 && outCh > 0)) {
+        if (inCh > 0 && outCh > 0) {
             return preferred;
         }
     }

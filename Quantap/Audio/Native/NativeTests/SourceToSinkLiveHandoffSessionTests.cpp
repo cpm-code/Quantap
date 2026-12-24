@@ -5,12 +5,9 @@
 #include "HTTPIdleRearm.h"
 #include "HTTPWireDoor.h"
 #include "OutputPolicyDoor.h"
+#include "SourceToSink.h"
 #include "SourceToSinkControl.hpp"
 #include "TrackRateNotify.h"
-
-extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
-    const QuantapSessionExecutionPlayBindings* path);
-extern "C" void quantap_source_to_sink_disarm_http_feed(void);
 
 namespace {
 

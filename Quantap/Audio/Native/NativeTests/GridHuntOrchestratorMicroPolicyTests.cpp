@@ -6,7 +6,9 @@
 #include "GridHuntListenState.h"
 #include "TapGridBins.h"
 
+#include <atomic>
 #include <cmath>
+#include <thread>
 
 namespace {
 
@@ -374,6 +376,56 @@ void testLockedPackMismatchStillLeaves() {
     QUANTAP_NATIVE_EXPECT(hunt->sourceOffRunFrames >= depth);
 }
 
+void testConcurrentDrainUnleaseAndGettersStaySafe() {
+    GridHuntScope hunt;
+    if (!hunt) {
+        return;
+    }
+    quantap_grid_hunt_arm(hunt, quantapGridHuntStateHunting, kPCMRate44100, kPCMRate44100, 0, 0, 0, 24);
+    quantap_grid_hunt_lease(hunt, 1);
+
+    std::atomic<bool> stop{false};
+    std::thread packThread([&] {
+        while (!stop.load(std::memory_order_acquire)) {
+            HuntPackWindowGate gate(hunt);
+            hunt->aliveWindows += 1;
+            hunt->cadenceReady = (hunt->aliveWindows & 1);
+        }
+    });
+    std::thread readerThread([&] {
+        while (!stop.load(std::memory_order_acquire)) {
+            const double hz = quantap_grid_hunt_candidate_hz(hunt);
+            const int state = quantap_grid_hunt_state(hunt);
+            const int bits = quantap_grid_hunt_candidate_bits(hunt);
+            (void)quantap_grid_hunt_tried_mask(hunt);
+            (void)quantap_grid_hunt_alive_windows(hunt);
+            (void)quantap_grid_hunt_cadence_ready(hunt);
+            (void)quantap_grid_hunt_is_armed(hunt);
+            QUANTAP_NATIVE_EXPECT(hz >= kPCMRate44100);
+            QUANTAP_NATIVE_EXPECT(state >= quantapGridHuntStateIdle);
+            QUANTAP_NATIVE_EXPECT(bits == 0 || bits == 16 || bits == 24);
+        }
+    });
+
+    for (int i = 0; i < 64; ++i) {
+        const double hz = (i & 1) ? kPCMRate96000 : kPCMRate48000;
+        quantap_grid_hunt_arm(hunt, quantapGridHuntStateHunting, hz, hz, static_cast<uint32_t>(i & 7), 0, 0, 24);
+        quantap_grid_hunt_set_tried_mask(hunt, static_cast<uint32_t>(i & 15));
+        if ((i & 7) == 0) {
+            quantap_grid_hunt_lease(hunt, 0);
+            quantap_grid_hunt_lease(hunt, 1);
+        }
+    }
+    stop.store(true, std::memory_order_release);
+    packThread.join();
+    readerThread.join();
+    quantap_grid_hunt_lease(hunt, 0);
+    quantap_grid_hunt_arm(hunt, quantapGridHuntStateHunting, kPCMRate96000, kPCMRate96000, 3u, 0, 0, 24);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap_grid_hunt_candidate_hz(hunt), kPCMRate96000);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_tried_mask(hunt), 3u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_candidate_bits(hunt), 24);
+}
+
 } // namespace
 
 int runGridHuntOrchestratorMicroPolicyTestsMore() {
@@ -382,6 +434,7 @@ int runGridHuntOrchestratorMicroPolicyTestsMore() {
     testLockedBitsClearWithTheLock();
     testLockedTapStampDisagreementStaysOnTheAllowance();
     testLockedPackMismatchStillLeaves();
+    testConcurrentDrainUnleaseAndGettersStaySafe();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_GridHuntOrchestratorMicroPolicyTestsMore

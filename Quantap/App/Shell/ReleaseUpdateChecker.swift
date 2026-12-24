@@ -64,24 +64,27 @@ final class ReleaseUpdateChecker {
     }
 
     nonisolated static func parseRelease(from data: Data, currentVersion: String) -> ReleaseUpdateInfo? {
-        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let currentTuple = parseVersionTuple(currentVersion) else {
             return nil
         }
+        var best: (tuple: (Int, Int, Int), info: ReleaseUpdateInfo)?
         for item in list {
             if (item["draft"] as? Bool) == true { continue }
             guard let tag = item["tag_name"] as? String,
                   let urlText = item["html_url"] as? String,
                   urlText.hasPrefix(allowedURLPrefix),
                   let url = URL(string: urlText),
-                  let tuple = parseVersionTuple(tag) else {
+                  let tuple = parseVersionTuple(tag),
+                  tuple > currentTuple else {
+                continue
+            }
+            if let existing = best, tuple <= existing.tuple {
                 continue
             }
             let version = "\(tuple.0).\(tuple.1).\(tuple.2)"
-            guard isNewer(candidate: version, than: currentVersion) else {
-                return nil
-            }
-            return ReleaseUpdateInfo(version: version, tag: tag, pageURL: url)
+            best = (tuple, ReleaseUpdateInfo(version: version, tag: tag, pageURL: url))
         }
-        return nil
+        return best?.info
     }
 }

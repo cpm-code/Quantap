@@ -1,4 +1,5 @@
 #include "GridHuntInternal.hpp"
+#include <sched.h>
 
 static bool isArmStateCmd(uint32_t kind) {
     return kind == kHuntCmdArm || kind == kHuntCmdDisarm || kind == kHuntCmdProven || kind == kHuntCmdHeld;
@@ -48,6 +49,7 @@ static void drainLocked(QuantapGridHunt* hunt) {
         if (c.armTicket != 0) hunt->appliedArmTicket.store(c.armTicket, std::memory_order_release);
     }
     applyOverflowLocked(hunt);
+    publishHuntState(hunt);
 }
 
 static void stashOverflow(QuantapGridHunt* hunt, const QuantapGridHunt::HuntCmd& c) {
@@ -186,23 +188,18 @@ static void applyHuntCmdBody(QuantapGridHunt* hunt, const QuantapGridHunt::HuntC
     }
 }
 
+void drainHuntCmdsLocked(QuantapGridHunt* hunt) {
+    if (hunt == nullptr) return;
+    if (hunt->leased.load(std::memory_order_acquire) != 0) {
+        hunt->owner.store(pthread_self(), std::memory_order_release);
+    }
+    drainLocked(hunt);
+}
+
 void drainHuntCmds(QuantapGridHunt* hunt) {
     if (hunt == nullptr) return;
-    if (hunt->leased.load(std::memory_order_acquire) == 0) {
-        if (hunt->cmdApplyGate.test_and_set(std::memory_order_seq_cst)) return;
-        drainLocked(hunt);
-        hunt->cmdApplyGate.clear(std::memory_order_release);
-        return;
-    }
-    pthread_t self = pthread_self();
-    pthread_t owner = hunt->owner.load(std::memory_order_acquire);
-    if (owner == self) {
-        drainLocked(hunt);
-        return;
-    }
     if (hunt->cmdApplyGate.test_and_set(std::memory_order_seq_cst)) return;
-    hunt->owner.store(self, std::memory_order_seq_cst);
-    drainLocked(hunt);
+    drainHuntCmdsLocked(hunt);
     hunt->cmdApplyGate.clear(std::memory_order_release);
 }
 
@@ -215,8 +212,11 @@ void tryDrainHuntCmds(QuantapGridHunt* hunt) {
         hunt->cmdApplyGate.clear(std::memory_order_release);
         return;
     }
-    // Leased: only owning window thread applies; others leave queued for next window or release.
-    if (hunt->owner.load(std::memory_order_acquire) == pthread_self()) drainLocked(hunt);
+    if (hunt->owner.load(std::memory_order_acquire) == pthread_self()) {
+        if (hunt->cmdApplyGate.test_and_set(std::memory_order_seq_cst)) return;
+        drainLocked(hunt);
+        hunt->cmdApplyGate.clear(std::memory_order_release);
+    }
 }
 
 extern "C" void quantap_grid_hunt_lease(QuantapGridHunt* hunt, int on) {
@@ -227,7 +227,12 @@ extern "C" void quantap_grid_hunt_lease(QuantapGridHunt* hunt, int on) {
     }
     hunt->leased.store(0, std::memory_order_release);
     hunt->owner.store(nullptr, std::memory_order_seq_cst);
+    while (hunt->packInWindow.load(std::memory_order_acquire) != 0) {
+        sched_yield();
+    }
     if (hunt->cmdApplyGate.test_and_set(std::memory_order_seq_cst)) return;
-    drainLocked(hunt);
+    if (hunt->packInWindow.load(std::memory_order_seq_cst) == 0) {
+        drainLocked(hunt);
+    }
     hunt->cmdApplyGate.clear(std::memory_order_release);
 }

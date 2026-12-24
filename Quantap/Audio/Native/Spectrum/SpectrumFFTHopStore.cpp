@@ -93,7 +93,7 @@ void quantap_spectrum_hop_state_lane(
     out->secondaryCount = quantap_spectrum_hop_state_secondary_count(hop);
 }
 
-extern "C" double quantap_pcm_min_rate(void);
+#include "AudioDeadlinePolicy.h"
 
 extern "C" {
 

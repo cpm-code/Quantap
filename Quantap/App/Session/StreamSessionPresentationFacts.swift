@@ -7,22 +7,7 @@ import Observation
 extension StreamSession {
     /// Reads session mirrors only (`capture` is `@ObservationIgnored`).
     var firstRunFacts: FirstRunFacts {
-        let music = devices.captureSources.first(where: \.isMusic) ?? .music
-        return FirstRunFacts(
-            hasLoopbackDriver: devices.loopbackDevices.contains(where: \.isLoopbackDriver),
-            systemOutputIsLoopback: devices.systemOutputIsLoopback,
-            mic: CaptureMicrophoneGate.permission(),
-            musicRunning: music.resolvedPID() != nil,
-            tccMinted: captureModel.tapTCCClientMinted,
-            tapInstalled: captureModel.isTapAllowed,
-            canStart: output.canStartTap,
-            isStreaming: isStreaming,
-            usesProcessTap: !usesLoopback,
-            isPreview: isPreview,
-            usesLocalDAC: usesLocalDAC,
-            usesLocalRenderer: usesLocalRenderer,
-            remoteMode: lan.outputMode == .remoteRenderer
-        )
+        playbackEngine.firstRunFacts()
     }
 
     var hasCurrentTrackRateIdentity: Bool {
@@ -111,7 +96,11 @@ extension StreamSession {
     }
 
     var isMusicSource: Bool {
-        true
+        playbackEngine.activeSourceKind == .appleMusic
+    }
+
+    var supportsOffGridMeasurement: Bool {
+        playbackEngine.activeSource.supportsOffGridMeasurement
     }
 
     var captureSourceName: String {
@@ -170,7 +159,7 @@ extension StreamSession {
         let sourceProven = signalPathSourceProven(chrome, hunting: hunting)
         let mixDetail = signalPathMixDetail(chrome: chrome, hunting: hunting)
         let sourceDetail = signalPathSourceDetail(chrome: chrome, hunting: hunting)
-        let egressDetail = signalPathEgressDetail(hunting: hunting)
+        let egressDetail = signalPathEgressDetail(hunting: hunting, dacChrome: dacChrome)
         let sinkFacts = outputSinkFacts
         let sinkArmed = OutputSinkChrome.sinkArmed(sinkFacts)
         let volumeIsDAC = DACVolumeMode.isLive(mode: volume.outputVolumeMode, hardwareAvailable: volume.hardwareVolumeAvailable)
@@ -211,6 +200,7 @@ extension StreamSession {
                 : current
             painted.replaceHop(.volume, detail: volumeDetail, tone: tone)
         }
+        playbackEngine.applySignalPathOverlay(&painted)
         return painted
     }
 
@@ -225,11 +215,15 @@ extension StreamSession {
     }
 
     private func signalPathIsHunting(_ chrome: CaptureChrome) -> Bool {
-        quantap_signal_path_is_hunting(chrome.streaming ? 1 : 0, signalPathPhaseCode(chrome.gridPhase)) != 0
+        guard playbackEngine.activeSource.usesMixerRateFeedback else { return false }
+        return quantap_signal_path_is_hunting(chrome.streaming ? 1 : 0, signalPathPhaseCode(chrome.gridPhase)) != 0
     }
 
     private func signalPathSourceProven(_ chrome: CaptureChrome, hunting: Bool) -> Bool {
-        quantap_signal_path_source_proven(
+        if !playbackEngine.activeSource.usesMixerRateFeedback {
+            return chrome.streaming && playbackEngine.activeSource.isRateProven
+        }
+        return quantap_signal_path_source_proven(
             hunting ? 1 : 0,
             chrome.showsBitPerfect ? 1 : 0,
             chrome.streaming ? 1 : 0,
@@ -257,6 +251,8 @@ extension StreamSession {
     ) -> UInt64 {
         var hasher = Hasher()
         hasher.combine(chrome.streaming)
+        hasher.combine(localLibrary.isPlaying)
+        hasher.combine(localLibrary.isPaused)
         hasher.combine(chrome.gridPhase)
         hasher.combine(chrome.slidingOn)
         hasher.combine(chrome.silent)
@@ -308,6 +304,12 @@ extension StreamSession {
         hasher.combine(dsp.dspTone.convolution?.id)
         hasher.combine(dsp.dspTone.convolution?.name ?? "")
         hasher.combine(dsp.dspTone.on)
+        hasher.combine(inputSource.rawValue)
+        hasher.combine(localLibrary.isPlaying)
+        hasher.combine(localLibrary.isPaused)
+        hasher.combine(localLibrary.activeCodecLabel)
+        hasher.combine(Int((localLibrary.currentTrack?.info?.sampleRate ?? 0).rounded()))
+        hasher.combine(localLibrary.currentTrack?.info?.bitsPerSample ?? 0)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
@@ -347,13 +349,17 @@ extension StreamSession {
         }
     }
 
-    private func signalPathEgressDetail(hunting: Bool) -> String {
+    private func signalPathEgressDetail(
+        hunting: Bool,
+        dacChrome: QuantapSourceToSinkDACChrome? = nil
+    ) -> String {
         let io = snapshotSourceToSinkIOPhase()
-        let phys = output.sourceToSinkPhysicalHz
+        let phys = dacChrome?.physicalHz ?? output.sourceToSinkPhysicalHz
         let physicalHz: Double? = phys >= StreamFormat.minRate ? phys : nil
+        let logicalHz = playbackEngine.activeSource.usesMixerRateFeedback ? pipeModeEgressRate() : format.sampleRate
         return StreamFormat.egressDetail(
             hunting: hunting,
-            logicalHz: pipeModeEgressRate(),
+            logicalHz: logicalHz,
             physicalHz: physicalHz,
             phase: io.phase,
             targetHz: io.targetHz,

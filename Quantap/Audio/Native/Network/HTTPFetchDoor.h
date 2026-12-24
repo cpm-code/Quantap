@@ -46,6 +46,11 @@ int quantap_http_fetch_redirect_url(
     char* _Nonnull out,
     int32_t cap);
 
+/// 1 when following a redirect from `from_url` to `to_url` passes SSRF validation.
+int quantap_http_fetch_redirect_target_allowed(
+    const char* _Nullable from_url,
+    const char* _Nullable to_url);
+
 /// `headers` optional multiline "Name: value\\r\\n" block (UTF-8).
 void quantap_http_fetch_post(
     const char* _Nonnull url_cstr,

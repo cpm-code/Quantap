@@ -49,6 +49,8 @@ OSStatus quantap_tap_set_ioproc_output_enabled(
 
 OSStatus quantap_tap_device_stop(AudioObjectID device, AudioDeviceIOProcID procID);
 OSStatus quantap_tap_destroy_io_proc(AudioObjectID device, AudioDeviceIOProcID procID);
+void quantap_tap_destroy_aggregate(AudioObjectID device);
+void quantap_tap_destroy_process_tap(AudioObjectID tap);
 
 #if QUANTAP_TEST_HOOKS
 void quantap_tap_hal_test_enable(int on);

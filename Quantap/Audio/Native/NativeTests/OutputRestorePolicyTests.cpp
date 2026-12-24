@@ -4,6 +4,7 @@
 #include "NativeTestAssert.hpp"
 #include <CoreAudio/CoreAudio.h>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <unistd.h>
 #include "ControlLoop.hpp"
@@ -298,6 +299,26 @@ void testJunkSelectorLinesAreIgnored() {
     std::remove(path.c_str());
 }
 
+void testSetRecordPathCopiesTransientCString() {
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+    if (control == nullptr) {
+        return;
+    }
+    const std::string expected = tempPath("copied-record-path");
+    {
+        auto transient = std::make_unique<std::string>(expected);
+        quantap_control_system_output_set_record_path(control, transient->c_str());
+        transient->assign(expected.size(), 'X');
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_pump(control, 8), 1U);
+    quantap_control_system_output_set_record_path(control, nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_pump(control, 8), 1U);
+    // Unapplied queued record-path command must be freed on destroy without leaking.
+    quantap_control_system_output_set_record_path(control, expected.c_str());
+    quantap_control_destroy(control);
+}
+
 } // namespace
 
 static int runOutputRestorePolicyTestsBase() {
@@ -315,6 +336,7 @@ static int runOutputRestorePolicyTestsBase() {
     testCleanStopAndNoRecordDoNothing();
     testUnknownDevicesAreNotRecorded();
     testJunkSelectorLinesAreIgnored();
+    testSetRecordPathCopiesTransientCString();
     return quantap::native_test::failureCount() - before;
 }
 

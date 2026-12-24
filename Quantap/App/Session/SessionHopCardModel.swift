@@ -83,6 +83,11 @@ extension SessionOutputController {
         isStartingStreaming = false
         cancelBindTask()
         session.output.playRemoteHTTPTask.cancel()
+        if session.playbackEngine.stopActivePlaybackIfOwned() {
+            session.phase = .monitoring
+            await session.output.stopHTTPRendererTransportJoiningChrome()
+            return
+        }
         if session.isPreview {
             session.isStreaming = false
             session.phase = .monitoring
@@ -96,11 +101,12 @@ extension SessionOutputController {
         session.output.noteStreamingStopped()
         await session.output.stopHTTPRendererTransportJoiningChrome()
         if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
-            session.captureModel.status = session.output.monitoringStartStatus
+            session.captureModel.status = session.playbackEngine.activeSource.idleStatusLine
         }
     }
 
     func startStreaming() async {
+        guard session.isMusicSource else { return }
         if session.isPreview {
             session.isStreaming = true
             session.phase = .playing
@@ -119,7 +125,7 @@ extension SessionOutputController {
     }
 
     func startMusicTapStreaming() async {
-        guard !isStartingStreaming else { return }
+        guard session.isMusicSource, !isStartingStreaming else { return }
         guard canStartTap else {
             session.captureModel.status = OutputSinkChrome.startBlockedLine
             session.log(.stream, "Start blocked — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady)")
@@ -130,8 +136,7 @@ extension SessionOutputController {
         await joinChromeListenStop()
         guard !Task.isCancelled else { return }
         session.devices.captureKind = .processTap
-        // Refresh DAC capabilities before Start so Control resolves Auto L against the selected device's max rate.
-        if session.usesLocalDAC {
+        if session.usesLocalDAC || session.usesRemoteHTTP {
             await handshakeRendererCaps()
             guard !Task.isCancelled, canStartTap, !session.isStreaming else { return }
         }
@@ -409,11 +414,8 @@ extension SessionOutputController {
         state.device = device
         state.monitorLive = session.output.monitorLive ? 1 : 0
         state.isLocalDACMode = session.isLocalDACMode ? 1 : 0
-        state.holdsPipeReady = GridSession.holdsPipeReadyUSB(
-            phase: session.gridHuntState,
-            streaming: session.enginePlaying
-        ) ? 1 : 0
-        state.holdsUntilProven = GridSession.holdsEgressUntilProven(phase: session.gridHuntState) ? 1 : 0
+        state.holdsPipeReady = session.playbackEngine.holdsPipeReadyUSB ? 1 : 0
+        state.holdsUntilProven = session.playbackEngine.holdsEgressUntilProven ? 1 : 0
         state.intendedFinalHz = intendedFinalEgressHz()
         state.offEpoch = offEpoch
         state.phase = 0
@@ -465,7 +467,7 @@ extension SessionOutputController {
         return quantap_intended_final_egress_hz(
             session.mixHzForDSPOff(),
             session.format.sampleRate,
-            session.music.lastMusicFormat.sampleRate,
+            session.playbackEngine.effectiveSourceFormat.sampleRate,
             session.sourceToSinkDSPOffMixHz,
             session.dsp.isUpsamplingEnabled ? 1 : 0,
             Int32(session.dsp.upsampleMultiplier),

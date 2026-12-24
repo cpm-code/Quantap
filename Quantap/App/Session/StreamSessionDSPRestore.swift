@@ -166,7 +166,9 @@ extension StreamSession {
         registerHostPipeCommitCallbacksIfNeeded()
         hostPipeCommitScratch.flow.multiplierMusic = music
         hostPipeCommitScratch.flow.multiplierReconfigure = reconfigure ? 1 : 0
+        applyPendingHostPipePerforms()
         quantap_dsp_multiplier_flow(hostPipeCommitCtx())
+        applyPendingHostPipePerforms()
     }
 
     func publishDSPMultiplierOffMainFacts() {
@@ -243,19 +245,20 @@ extension StreamSession {
         fillDSPMultiplierSamplePolicy(session.pointee.op, &enableIn, nil, session)
     }
 
-    func adoptPublishedDSPMultiplierMusic() {
+    nonisolated func adoptPublishedDSPMultiplierMusic() {
         var hz = 0.0
         var bits: Int32 = 0
         var channels: Int32 = 0
         var reconfigure: Int32 = 0
         guard quantap_host_pipe_copy_multiplier_music(&hz, &bits, &channels, &reconfigure) != 0, hz >= StreamFormat.minRate, bits > 0, channels > 0 else { return }
-        let scratch = hostPipeCommitScratch.flow
-        scratch.multiplierMusic = StreamFormat(
-            sampleRate: hz,
-            bitDepth: Int(bits),
-            channels: Int(channels)
+        hostPipeCommitScratch.adoptMultiplierMusic(
+            StreamFormat(
+                sampleRate: hz,
+                bitDepth: Int(bits),
+                channels: Int(channels)
+            ),
+            reconfigure: reconfigure
         )
-        scratch.multiplierReconfigure = reconfigure
     }
 
     private func bindDSPMultiplierSamplePreamble(
@@ -348,10 +351,20 @@ extension StreamSession {
             }
             persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspMultiplierMode: Int(next.rawValue)))
             lan.updateSelectedRemoteRendererProfile { $0.dspMultiplierMode = next }
+            if !isMusicSource {
+                let cfg = playbackEngine.resolveFilePlaybackConfig(forSampleRate: playbackEngine.activeSource.sourceFormat?.sampleRate)
+                dsp.upsampleMultiplier = Int(cfg.multiplier)
+                adoptDSPLastStage(multiplier: Int(cfg.multiplier))
+                analyser.publishDSPDelayVisual()
+                playbackEngine.applyDownstreamChange(reason: "multiplier mode", multiplierMode: clamped)
+                return
+            }
             if let fmt = analyser.musicFormatForDSPHop() {
                 computeAndApplyDSPMultiplier(for: fmt)
             }
             applyRememberedMusicChain()
+        } else if !isMusicSource {
+            return
         }
         postSourceToSinkControlSettingsIfOwned(forcedMultiplierMode: clamped)
     }

@@ -52,9 +52,6 @@ QuantapFanout* _Nullable quantap_fanout_create(void* _Nullable source, void* _Nu
 void quantap_fanout_set_format(
     QuantapFanout* fan,
     int bytesPerFrame,
-    int channels,
-    int bits,
-    int isFloat,
     int chunkFrames,
     double emptySeconds);
 void quantap_fanout_set_lead_frames(QuantapFanout* fan, int frames);
@@ -69,5 +66,10 @@ void quantap_fanout_destroy(QuantapFanout* _Nullable fan);
 /// 1 removes the ~1.5 ms splice declick and decay. 0 keeps the current fade.
 void quantap_pcm_splice_fade_remove_set(int remove);
 int quantap_pcm_splice_fade_remove_get(void);
+void quantap_pcm_output_fade_in_ms_set(int ms);
+int quantap_pcm_output_fade_in_ms_get(void);
+void quantap_pcm_output_fade_out_ms_set(int ms);
+int quantap_pcm_output_fade_out_ms_get(void);
+int quantap_pcm_output_fade_frames_for_ms(int ms, double sampleRate);
 
 QUANTAP_C_BRIDGE_END

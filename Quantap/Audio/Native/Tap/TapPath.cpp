@@ -80,23 +80,8 @@ bool ringWrite(LockFreePCMRingBuffer* ring, const void* bytes, int length, int b
     return !refused;
 }
 
-bool healthEmpty(const QuantapTapPath* path) {
-    return path->healthRead.load(std::memory_order_acquire) == path->healthWrite.load(std::memory_order_acquire);
-}
-
 static void drainSide(QuantapTapPath* path) {
     for (;;) {
-        for (;;) {
-            int r = path->healthRead.load(std::memory_order_relaxed);
-            int w = path->healthWrite.load(std::memory_order_acquire);
-            if (r == w) break;
-            QuantapTapPath::HealthSample sample = path->healthSlots[r];
-            path->healthRead.store((r + 1) % QuantapTapPath::kHealthSlots, std::memory_order_release);
-            QuantapTapIOHealthFn fn = path->ioHealthFn.load(std::memory_order_acquire);
-            if (fn != nullptr && sample.frames > 0) {
-                fn(path->ioHealthCtx.load(std::memory_order_relaxed), sample.frames, sample.rate, sample.totalNs, sample.gridNs, sample.huntNs, sample.ingestOn);
-            }
-        }
         int bits = path->sidePending.exchange(0, std::memory_order_acq_rel);
 #if QUANTAP_TEST_HOOKS
         if (bits & 1) path->testSideParkWakes.fetch_add(1, std::memory_order_relaxed);
@@ -109,9 +94,9 @@ static void drainSide(QuantapTapPath* path) {
             if (bits & 2) wake(ctx, 1);
         }
         uint64_t seq = path->sideSeq.load(std::memory_order_acquire);
-        if (healthEmpty(path) && path->sidePending.load(std::memory_order_acquire) == 0) {
+        if (path->sidePending.load(std::memory_order_acquire) == 0) {
             path->sideSeen.store(seq, std::memory_order_release);
-            if (path->sideSeq.load(std::memory_order_acquire) == seq && healthEmpty(path) && path->sidePending.load(std::memory_order_acquire) == 0) {
+            if (path->sideSeq.load(std::memory_order_acquire) == seq && path->sidePending.load(std::memory_order_acquire) == 0) {
                 return;
             }
         }
@@ -142,24 +127,25 @@ void startSide(QuantapTapPath* path) {
         path->sideWake.close();
         return;
     }
-    if (path->gridHunt != nullptr && path->gridHuntLeaseHeld.exchange(1, std::memory_order_acq_rel) == 0) {
-        quantap_grid_hunt_lease(path->gridHunt, 1);
+    if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+        hunt != nullptr && path->gridHuntLeaseHeld.exchange(1, std::memory_order_acq_rel) == 0) {
+        quantap_grid_hunt_lease(hunt, 1);
     }
 }
 
 void stopSide(QuantapTapPath* path) {
     path->huntWake.store(nullptr, std::memory_order_release);
-    path->ioHealthFn.store(nullptr, std::memory_order_release);
     if (path->sideThreadLive.load(std::memory_order_acquire) == 0) return;
     path->sideRunning.store(0, std::memory_order_release);
     path->sideWake.signal();
     pthread_join(path->sideThread, nullptr);
     path->sideThreadLive.store(0, std::memory_order_seq_cst);
     // Keep sideWake open while pack threads may still signal it; quantap_tap_path_destroy closes it after readers drain.
-    if (path->gridHunt != nullptr &&
+    if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+        hunt != nullptr &&
         path->packThreadsLive.load(std::memory_order_seq_cst) == 0 &&
         path->gridHuntLeaseHeld.exchange(0, std::memory_order_acq_rel) == 1) {
-        quantap_grid_hunt_lease(path->gridHunt, 0);
+        quantap_grid_hunt_lease(hunt, 0);
     }
 }
 
@@ -262,28 +248,6 @@ void postSideHealth(
     uint64_t nowNs) {
     if (path == nullptr || frames <= 0) return;
     noteIOHealth(path, frames, rate, stages, ingestOn, nowNs != 0 ? nowNs : quantap_now_ns());
-    if (path->sideRunning.load(std::memory_order_acquire) == 0 ||
-        path->ioHealthFn.load(std::memory_order_acquire) == nullptr) return;
-    int w = path->healthWrite.load(std::memory_order_relaxed);
-    int next = (w + 1) % QuantapTapPath::kHealthSlots;
-    if (next == path->healthRead.load(std::memory_order_acquire)) {
-        path->sideWake.signal();
-        return;
-    }
-    QuantapTapPath::HealthSample sample;
-    sample.frames = frames;
-    sample.rate = rate;
-    sample.totalNs = stages.totalNs;
-    sample.gridNs = stages.gridNs;
-    sample.huntNs = stages.huntNs;
-    sample.convertNs = stages.convertNs;
-    sample.stereoNs = stages.stereoNs;
-    sample.writeNs = stages.writeNs;
-    sample.ingestOn = ingestOn;
-    path->healthSlots[w] = sample;
-    path->healthWrite.store(next, std::memory_order_release);
-    path->sideSeq.fetch_add(1, std::memory_order_release);
-    path->sideWake.signal();
 }
 
 void markIngestDiscontinuity(const QuantapTapPathPlan& plan) {
@@ -301,12 +265,6 @@ QuantapTapPathPlan loadPlan(QuantapTapPath* path) QUANTAP_RT {
 
 extern "C" void quantap_tap_path_cadence_decode(uint64_t word, double* hz, int* lost) {
     decodeCadenceWord(word, hz, lost);
-}
-
-/// Depth of the source word: 16, 24, 32, or 0 for float / unsupported.
-
-extern "C" int quantap_tap_health_slots(void) {
-    return QuantapTapPath::kHealthSlots;
 }
 
 extern "C" int quantap_tap_write_skip_reason(

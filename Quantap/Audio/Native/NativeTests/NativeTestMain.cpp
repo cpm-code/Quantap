@@ -9,6 +9,7 @@
 #include "SourceToSink.h"
 #include "SourceToSinkClockTest.h"
 #include "AlbumBadgeHuntHintDoor.h"
+#include "HostPipeCommitCallbacks.h"
 
 namespace {
 
@@ -23,6 +24,8 @@ void resetProcessState() {
     quantap_session_orch_reset();
     quantap_play_path_clear();
     quantap_grid_hunt_set_album_badge_hint(quantapAlbumBadgeHintNone);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+    quantap_host_pipe_drain_pending_performs();
 }
 
 bool parseShard(const char* arg, size_t* outIndex, size_t* outCount) {

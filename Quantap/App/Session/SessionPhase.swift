@@ -65,6 +65,7 @@ enum SessionStatus: Equatable, Sendable {
     case localDACConnected(String)
     case startingMediaServer(String)
     case preview(String)
+    case library(String)
     case startBlocked(String)
     case localDACFailed
     case sinkFailed(String)
@@ -90,6 +91,7 @@ enum SessionStatus: Equatable, Sendable {
         }
         if text.hasPrefix("Starting MediaServer") { return .startingMediaServer(text) }
         if text.hasPrefix("Preview") { return .preview(text) }
+        if text.hasPrefix("Library — ") || text == "Open Library (⌘L)" { return .library(text) }
         switch text {
         case TapLifecycleStartChrome.preMintNativeLog,
              TapLifecycleStartChrome.postMintArmIO,
@@ -111,7 +113,7 @@ enum SessionStatus: Equatable, Sendable {
 
     var isRoutine: Bool {
         switch self {
-        case .empty, .idle, .monitoring, .streaming, .localDACConnected, .startingMediaServer, .preview:
+        case .empty, .idle, .monitoring, .streaming, .localDACConnected, .startingMediaServer, .preview, .library:
             true
         case .opening, .switchingOutput, .waitingForOutput, .waitingForSource, .startBlocked,
              .localDACFailed, .sinkFailed, .other:

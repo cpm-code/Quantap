@@ -13,7 +13,7 @@ are not behind this barrier.
 | `PCMFanout.resetPlayPathWithBarrier` | Swift: same, but reset the rings to a new format |
 | `quantap_fanout_begin_wipe_barrier` | Raise `wipeBarrier` (seq_cst); wait until the feeder publishes `wipeIdle` |
 | `quantap_fanout_end_wipe_barrier` | Clear barrier so feeder may copy again |
-| `quantap_fanout_set_format` | Publish bpf / channels / depth / float / empty-poll to the RT feeder |
+| `quantap_fanout_set_format` | Publish bpf / chunk-frames / empty-poll to the RT feeder |
 
 The feeder skips copy while the barrier is raised (`PCMFanoutRT.cpp`). The
 barrier is taken in C++ and in Swift:

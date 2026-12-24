@@ -59,7 +59,7 @@ else
   if [[ "$mode" == all || "$mode" == cxx ]]; then
     while IFS= read -r -d '' path; do
       cxx_files+=("$path")
-    done < <(find Quantap/Audio/Native -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0)
+    done < <(find Quantap/Audio/Native -path Quantap/Audio/Native/ThirdParty -prune -o -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print0)
   fi
   if [[ "$mode" == all || "$mode" == swift ]]; then
     while IFS= read -r -d '' path; do

@@ -42,10 +42,14 @@ final class StreamSession {
     @ObservationIgnored let output = SessionOutputController()
     @ObservationIgnored let captureModel = SessionCaptureChromeModel()
     @ObservationIgnored let gridHunt = SessionGridHuntController()
-    @ObservationIgnored let hostPipeCommitScratch = HostPipeCommitScratch()
+    @ObservationIgnored let localLibrary = LocalLibraryController()
+    @ObservationIgnored let playbackEngine = PlaybackEngine()
+    @ObservationIgnored nonisolated let hostPipeCommitScratch = HostPipeCommitScratch()
     @ObservationIgnored nonisolated let hostPipeToken: UInt
 
     let isPreview: Bool
+
+    var inputSource: InputSourceMode = .appleMusic
 
     var format: StreamFormat = .fallback
     var inputFormat: StreamFormat?
@@ -54,6 +58,8 @@ final class StreamSession {
     var tapIOBufferDoublePeriod = true
     var useAudioWorkgroup = true
     var removeFade = true
+    var outputFadeInMs = StreamSession.outputFadeDefaultInMs
+    var outputFadeOutMs = StreamSession.outputFadeDefaultOutMs
     var allowLossyIntro = false
     var isStreaming = false {
         didSet {
@@ -216,6 +222,14 @@ final class StreamSession {
         output.session = self
         captureModel.session = self
         gridHunt.session = self
+        localLibrary.session = self
+        playbackEngine.session = self
+        if !forPreview,
+           !QuantapLog.isRunningUnderXCTest,
+           let raw = AppSettingsStore.defaults.string(forKey: Self.inputSourceKey),
+           let saved = InputSourceMode(rawValue: raw) {
+            playbackEngine.restoreSavedSource(saved)
+        }
         CBridgeTokenRegistry.bind(token, to: self)
         output.bindHTTPIdleRearmPack()
         if forPreview {

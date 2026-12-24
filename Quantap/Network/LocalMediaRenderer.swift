@@ -21,11 +21,18 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
         var value: String?
     }
 
+    private struct CallbackSlots: Sendable {
+        var onError: (@Sendable (String) -> Void)?
+        var onState: (@Sendable (String) -> Void)?
+        var streamPort: @Sendable () -> UInt16 = { 0 }
+    }
+
     let http = TinyHTTPServer(label: "com.quantap.http.renderer")
     let playRing = PCMRingBuffer(capacitySeconds: 1.0, format: .fallback)
     private let callbackToken: UInt
     private let loopbackCache = Mutex(LoopbackURLCache())
     private let cachedURI = Mutex(CachedURIState())
+    private let callbacks = Mutex(CallbackSlots())
     private(set) var raw: OpaquePointer!
 
     var outputDeviceID: AudioDeviceID {
@@ -38,10 +45,21 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
         set { writeFormatHint(newValue) }
     }
 
-    var onError: (@Sendable (String) -> Void)?
-    var onState: (@Sendable (String) -> Void)?
+    var onError: (@Sendable (String) -> Void)? {
+        get { callbacks.withLock { $0.onError } }
+        set { callbacks.withLock { $0.onError = newValue } }
+    }
+
+    var onState: (@Sendable (String) -> Void)? {
+        get { callbacks.withLock { $0.onState } }
+        set { callbacks.withLock { $0.onState = newValue } }
+    }
+
     /// Port of Quantap's PCM server, the only stream this renderer pulls.
-    var streamPort: @Sendable () -> UInt16 = { 0 }
+    var streamPort: @Sendable () -> UInt16 {
+        get { callbacks.withLock { $0.streamPort } }
+        set { callbacks.withLock { $0.streamPort = newValue } }
+    }
 
     init() {
         callbackToken = CBridgeTokenRegistry.allocate()

@@ -718,6 +718,41 @@ void testIntegerClientWaitGivesUpWhenPhysicalStaysBehind() {
     disableHarness();
 }
 
+void testOpenDACKeepUnitRetargetsWhenClientRateOrRetargetWaitMismatches() {
+    enableHarness();
+    Slot slot{};
+    initLockedSlot(slot, 1, kPCMRate48000, 16);
+    QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.clientHz, 768000.0);
+
+    slot.parkHz = kPCMRate44100;
+    slot.facts.lockedHz = kPCMRate44100;
+    slot.settings.dspOn = 1;
+    slot.settings.multiplier = 8;
+    slot.retargetClockWait = 1;
+    slot.hal.physicalHz = 352800.0;
+    quantap_local_dac_program_test_set_physical(1, 352800.0, 24);
+
+    QUANTAP_NATIVE_EXPECT_EQ(halOpenDAC(&slot), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.clientHz, 352800.0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.retargetClockWait, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 1);
+
+    halTeardownDSP(&slot, true);
+    slot.settings.dspOn = 0;
+    slot.settings.multiplier = 1;
+    slot.hal.physicalHz = kPCMRate44100;
+    quantap_local_dac_program_test_set_physical(1, kPCMRate44100, 24);
+
+    QUANTAP_NATIVE_EXPECT_EQ(halOpenDAC(&slot), 0);
+    QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.clientHz, kPCMRate44100);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.unitRunning, 1);
+
+    quantap_local_dac_program_test_set_physical(0, 0.0, 0);
+    shutdownSlot(slot);
+    disableHarness();
+}
+
 } // namespace
 
 static int runSourceToSinkStartClockSessionTestsBase() {
@@ -738,6 +773,7 @@ static int runSourceToSinkStartClockSessionTestsBase() {
         }
     }
     testIntegerClientWaitGivesUpWhenPhysicalStaysBehind();
+    testOpenDACKeepUnitRetargetsWhenClientRateOrRetargetWaitMismatches();
     testFailedStartClearsSessionStreaming();
     testBringUpFailsWhenPhysicalLagsEgress();
     testReleaseKeepsTapWhenStopOrDestroyFails();

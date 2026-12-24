@@ -181,7 +181,7 @@ struct VUMeterGPUMeshTests {
         pending?.redraw()
         #expect(redrawn.withLock { $0 } == 1)
 
-        // Reset clears epoch and returns any queued redraw for recycling.
+        // Reset advances epoch monotonically (ABA protection) and returns any queued redraw for recycling.
         let redraw2 = MetalDrawableRedraw(
             epoch: ledger.epoch(of: id),
             recycle: { recycled.withLock { $0 += 1 } },
@@ -190,9 +190,14 @@ struct VUMeterGPUMeshTests {
         #expect(ledger.setPending(id: id, redraw: redraw2) == nil)
         let dropped = ledger.reset(layerIDs: [id])
         #expect(dropped.count == 1)
-        #expect(ledger.epoch(of: id) == 0)
+        let postResetEpoch = ledger.epoch(of: id)
+        #expect(postResetEpoch == pendingEpoch &+ 1)
+        #expect(postResetEpoch > pendingEpoch)
         dropped.forEach { $0.recycle() }
         #expect(recycled.withLock { $0 } == 1)
         _ = try ledger.end(id: id, ticket: #require(t2), retry: true, maximumDrawableCount: 3)
+        let t3 = ledger.tryBegin(id: id, maximumDrawableCount: 3)
+        #expect(t3 != nil)
+        #expect(ledger.epoch(of: id) == postResetEpoch &+ 1)
     }
 }

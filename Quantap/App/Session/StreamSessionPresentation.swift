@@ -7,11 +7,12 @@ import Observation
 extension StreamSession {
     var endpointLimitsTapRate: Bool {
         let caps = analyser.endpointCaps()
-        let wanted = music.lastMusicFormat.sampleRate
+        let src = playbackEngine.effectiveSourceFormat
+        let wanted = src.sampleRate
         let capped = StreamFormat(
             sampleRate: wanted,
-            bitDepth: min(24, music.lastMusicFormat.bitDepth),
-            channels: music.lastMusicFormat.channels
+            bitDepth: min(24, src.bitDepth),
+            channels: src.channels
         ).capped(to: caps)
         return quantap_endpoint_limits_tap_rate(
             caps.isUnknown ? 1 : 0,
@@ -23,7 +24,10 @@ extension StreamSession {
     }
 
     var resolvedTapHz: Double {
-        LocalDACClock.liveRate(analyser.tapClockFormat().sampleRate, or: StreamFormat.cdRate)
+        if playbackEngine.activeSource.usesMixerRateFeedback {
+            return LocalDACClock.liveRate(analyser.tapClockFormat().sampleRate, or: StreamFormat.cdRate)
+        }
+        return LocalDACClock.liveRate(playbackEngine.activeSource.sourceFormat?.sampleRate ?? 0, or: StreamFormat.cdRate)
     }
 
     var isTapDepthConfirmed: Bool {
@@ -66,11 +70,13 @@ extension StreamSession {
         return CaptureChrome(
             usesLoopback: usesLoopback,
             tapIOFormat: tapIOFormat,
-            tapSampleRate: devices.tapSampleRate,
+            tapSampleRate: playbackEngine.activeSource.usesMixerRateFeedback
+                ? devices.tapSampleRate
+                : (playbackEngine.activeSource.sourceFormat?.sampleRate ?? 0),
             loopbackSampleRate: devices.loopbackSampleRate,
             inputFormat: inputFormat,
-            lastMusicFormat: music.lastMusicFormat,
-            clockHz: analyser.tapClockFormat().sampleRate,
+            lastMusicFormat: playbackEngine.effectiveSourceFormat,
+            clockHz: resolvedTapHz,
             payloadKind: captureModel.tapPayloadKind,
             silent: telemetry.tapSilent || telemetry.tapZeroData,
             modified24: telemetry.tapModified24,
@@ -107,6 +113,9 @@ extension StreamSession {
     }
 
     var dspOutputFormat: StreamFormat {
+        if !playbackEngine.activeSource.usesMixerRateFeedback {
+            return format
+        }
         // Source->Sink owns Mix*L egress; avoid Auto max-L pipeFormat here.
         if dsp.isUpsamplingEnabled,
            output.hasSourceToSinkDeadline(),
@@ -141,6 +150,14 @@ extension StreamSession {
     }
 
     var isBitPerfect: Bool {
+        let active = playbackEngine.activeSource
+        if !active.usesMixerRateFeedback {
+            guard active.isRateProven, isStreaming, phase == .playing, let dlna = lan.dlnaFormat else { return false }
+            let pipe = format
+            if let src = active.sourceFormat, !analyser.formatsAligned(src, pipe) { return false }
+            guard pipe == dlna else { return false }
+            return active.isPlaying(in: playbackEngine, dacChrome: QuantapSourceToSinkDACChrome())
+        }
         // Require C++ lock so leftover slidingOn while hunting does not report Play.
         guard GridSession.mayProgressAfterLock(phase: gridHuntState), isStreaming, phase == .playing, !captureModel.mixLocalDACHolding, let dlna = lan.dlnaFormat else { return false }
         let pipe = format
@@ -256,7 +273,7 @@ extension StreamSession {
     }
 
     var packedSourceBits: Int {
-        PackedPipe.packedNativeBits(musicBits: (inputFormat ?? music.lastMusicFormat).bitDepth, tapBits: tapNativeBits)
+        PackedPipe.packedNativeBits(musicBits: (inputFormat ?? playbackEngine.effectiveSourceFormat).bitDepth, tapBits: tapNativeBits)
     }
 
     var musicHandoff: StageHandoff {

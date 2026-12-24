@@ -217,8 +217,14 @@ extension SessionLANController {
             }
             await session.output.handshakeRendererCaps()
             guard session.output.armRendererURITask.isCurrent(token) else { return }
-            session.applyRememberedMusicChain()
-            await session.output.armRendererURILoggingFailure(play: session.isStreaming)
+            if session.isMusicSource {
+                session.applyRememberedMusicChain()
+            } else {
+                session.playbackEngine.applyDownstreamChange(reason: "remote renderer unpicked")
+            }
+            if session.isMusicSource || !session.localLibrary.isPlaying {
+                await session.output.armRendererURILoggingFailure(play: session.isStreaming)
+            }
         }
     }
 
@@ -226,7 +232,9 @@ extension SessionLANController {
         session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
         session.localRenderer.wipePlayRing()
         session.output.monitorLive = false
-        session.postControlSession(op: Int32(quantapControlSessionSettings))
+        if session.isMusicSource {
+            session.postControlSession(op: Int32(quantapControlSessionSettings))
+        }
     }
 
     private func previousHTTPStopControlURL(previous: DLNARenderer?, next: DLNARenderer) -> URL? {
@@ -265,8 +273,15 @@ extension SessionLANController {
             if applyProfileIntent {
                 session.applyProfileDSPIntent()
             }
-            session.applyRememberedMusicChain()
-            await armRendererLogging()
+            if session.isMusicSource {
+                session.applyRememberedMusicChain()
+                await armRendererLogging()
+            } else {
+                session.playbackEngine.applyDownstreamChange(reason: "output mode switch")
+                if !session.localLibrary.isPlaying {
+                    await armRendererLogging()
+                }
+            }
         }
     }
 

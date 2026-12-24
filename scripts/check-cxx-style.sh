@@ -71,7 +71,7 @@ CXX_FILES=()
 while IFS= read -r f; do
   CXX_FILES+=("$f")
 done <<EOF_FIND
-$(find "$NATIVE" \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) | LC_ALL=C sort)
+$(find "$NATIVE" -path "$NATIVE/ThirdParty" -prune -o \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -print | LC_ALL=C sort)
 EOF_FIND
 if [[ "${#CXX_FILES[@]}" -eq 0 ]]; then
   echo "error: no Native C/C++ sources under $NATIVE" >&2
@@ -349,7 +349,7 @@ else
       while IFS= read -r f; do
         TU_FILES+=("$f")
       done <<EOF_TU
-$(find "$NATIVE" \( -name '*.c' -o -name '*.cpp' \) | LC_ALL=C sort)
+$(find "$NATIVE" -path "$NATIVE/ThirdParty" -prune -o \( -name '*.c' -o -name '*.cpp' \) -print | LC_ALL=C sort)
 EOF_TU
     fi
     printf '%s\0' "${TU_FILES[@]}" | xargs -0 -n 1 -P "$TIDY_JOBS" \

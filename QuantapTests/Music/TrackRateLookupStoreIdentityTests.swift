@@ -99,6 +99,25 @@ extension TrackRateLookupTests {
         #expect(!(missing.remove(nil)), "nil stays invalid even when file missing")
     }
 
+    @Test func storeClearAllAndRemoveSerializeBehindRememberAsyncIfChanged() throws {
+        let a = try #require(TrackRateIdentity.make(persistentID: "async-A", trackKey: nil))
+        let b = try #require(TrackRateIdentity.make(persistentID: "async-B", trackKey: nil))
+        for _ in 0..<20 {
+            store.rememberAsyncIfChanged(a, rateHz: 96_000)
+            #expect(store.clearAll())
+            store.flushAsyncWrites()
+            #expect(store.lookup(a) == nil)
+        }
+        for _ in 0..<20 {
+            store.rememberAsyncIfChanged(a, rateHz: 96_000)
+            store.rememberAsyncIfChanged(b, rateHz: 48_000)
+            #expect(store.remove(a))
+            store.flushAsyncWrites()
+            #expect(store.lookup(a) == nil)
+            #expect(store.lookup(b) == .hz48000)
+        }
+    }
+
     @Test func storeConcurrentRememberLookup() throws {
         let id = try #require(TrackRateIdentity.make(persistentID: "race", trackKey: nil))
         let store: TrackRateStore = store

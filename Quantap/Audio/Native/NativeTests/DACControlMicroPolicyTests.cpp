@@ -1,6 +1,9 @@
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 
 #include "ControlClock.hpp"
 #include "ControlLoop.hpp"
@@ -729,6 +732,42 @@ void testUSBToSoftwareAfterEnterSilentDefersUnityUntilRendered() {
     quantap_dac_deadline_release(deadline);
 }
 
+void testThreadedVolumeAndDACPostsBackoffWhenQueueBusy() {
+    QuantapControl* control = quantap_control_create(quantapControlModeThreaded, quantapControlClockSteady);
+    struct Gate {
+        std::atomic<int> entered{0};
+        std::atomic<int> release{0};
+    } gate;
+    auto blocker = [](void* raw) -> int32_t {
+        auto* g = static_cast<Gate*>(raw);
+        g->entered.store(1, std::memory_order_release);
+        while (g->release.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+        return 0;
+    };
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_post_run_detached(control, blocker, &gate), 1);
+    while (gate.entered.load(std::memory_order_acquire) == 0) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+    QuantapControlCommand ping{};
+    ping.kind = quantapControlCommandPing;
+    while (quantap_control_post(control, &ping) != 0) {
+    }
+    std::thread releaser([&gate] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        gate.release.store(1, std::memory_order_release);
+    });
+    QuantapDACVolumeRequest req{};
+    req.mode = quantapDACVolumeSoftware;
+    req.pcmGain = 0.5f;
+    req.stages = 1;
+    QUANTAP_NATIVE_EXPECT(quantap_control_dac_set_volume(control, &req) != 0u);
+    QUANTAP_NATIVE_EXPECT(quantap_control_dac_snap_gain(control, 0.5f) != 0u);
+    releaser.join();
+    quantap_control_destroy(control);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(DACControlMicroPolicyTests) {
@@ -748,4 +787,5 @@ QUANTAP_NATIVE_BELT_VOID(DACControlMicroPolicyTests) {
     testSoftwareToUSBHandoffAfterEnterSilentStaysSilentThenFadesToUnity();
     testQuietHoldPCMReleaseFadesToUnity();
     testUSBToSoftwareAfterEnterSilentDefersUnityUntilRendered();
+    testThreadedVolumeAndDACPostsBackoffWhenQueueBusy();
 }

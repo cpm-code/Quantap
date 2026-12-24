@@ -16,6 +16,7 @@ INC=(
   -IQuantap/Audio/Native
   -IQuantap/Audio/Native/Control
   -IQuantap/Audio/Native/DSP
+  -IQuantap/Audio/Native/File
   -IQuantap/Audio/Native/Grid
   -IQuantap/Audio/Native/HAL
   -IQuantap/Audio/Native/Host
@@ -24,6 +25,7 @@ INC=(
   -IQuantap/Audio/Native/Spectrum
   -IQuantap/Audio/Native/Support
   -IQuantap/Audio/Native/Tap
+  -IQuantap/Audio/Native/ThirdParty
 )
 
 MANIFEST_OUT="$(python3 -c '

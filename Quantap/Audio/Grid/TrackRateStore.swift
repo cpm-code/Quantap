@@ -2,7 +2,8 @@ import Foundation
 import Synchronization
 
 final class TrackRateStore: Sendable {
-    static let fileName = "track-rate.sqlite"
+    static let fileName = "quantap.sqlite"
+    static let legacyFileName = "track-rate.sqlite"
     static let lookupLatencyP99BudgetMs: Double = 5.0
     private static let asyncWriteQueue = DispatchQueue(label: "com.quantap.track-rate-store.write", qos: .utility)
     private let lastRemembered = Mutex<(key: Int64, raw: Int64)?>(nil)
@@ -19,8 +20,23 @@ final class TrackRateStore: Sendable {
     }
 
     static func defaultURL() -> URL {
-        QuantapPaths.applicationSupportDirectory()
-            .appendingPathComponent(fileName, isDirectory: false)
+        let dir = QuantapPaths.applicationSupportDirectory()
+        migrateLegacyDatabaseIfNeeded(in: dir)
+        return dir.appendingPathComponent(fileName, isDirectory: false)
+    }
+
+    static func migrateLegacyDatabaseIfNeeded(in directory: URL) {
+        let fm = FileManager.default
+        let target = directory.appendingPathComponent(fileName, isDirectory: false)
+        let legacy = directory.appendingPathComponent(legacyFileName, isDirectory: false)
+        guard !fm.fileExists(atPath: target.path), fm.fileExists(atPath: legacy.path) else { return }
+        for suffix in ["", "-wal", "-shm"] {
+            let src = directory.appendingPathComponent(legacyFileName + suffix, isDirectory: false)
+            let dst = directory.appendingPathComponent(fileName + suffix, isDirectory: false)
+            if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) {
+                try? fm.moveItem(at: src, to: dst)
+            }
+        }
     }
 
     init(url: URL) {
@@ -92,18 +108,22 @@ final class TrackRateStore: Sendable {
 
     @discardableResult
     func clearAll() -> Bool {
-        lastRemembered.withLock { $0 = nil }
-        return quantap_track_rate_store_clear_all(handle) != 0
+        Self.asyncWriteQueue.sync {
+            lastRemembered.withLock { $0 = nil }
+            return quantap_track_rate_store_clear_all(handle) != 0
+        }
     }
 
     @discardableResult
     func remove(_ identity: TrackRateIdentity?) -> Bool {
         guard let identity else { return false }
         let key = identity.integerKey
-        lastRemembered.withLock { prev in
-            if prev?.key == key { prev = nil }
+        return Self.asyncWriteQueue.sync {
+            lastRemembered.withLock { prev in
+                if prev?.key == key { prev = nil }
+            }
+            return quantap_track_rate_store_remove(handle, key) != 0
         }
-        return quantap_track_rate_store_remove(handle, key) != 0
     }
 
     static func recreatesAfterOpenFailure(_ code: Int32) -> Bool {

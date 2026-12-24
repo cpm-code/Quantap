@@ -90,8 +90,7 @@ extension SessionOutputController {
         session.output.rendererConnected = false
         session.output.serverReady = false
         applyListedMonitorSelection()
-        await hijackLoopbackAtLaunch()
-        await session.captureModel.preflightMicrophoneAccess()
+        await session.playbackEngine.activeSource.prepareCaptureIfNeeded(in: session.playbackEngine)
         if let device = await session.localRenderer.waitUntilListening() {
             session.lan.ssdp.setRenderer(location: session.localRenderer.lanLocation)
             session.lan.mergeRenderers(session.lan.browser.renderers)
@@ -102,7 +101,7 @@ extension SessionOutputController {
         }
         await handshakeRendererCaps()
         session.output.rendererReady = true
-        session.applyRememberedMusicChain()
+        session.playbackEngine.syncFormatChain(reason: "bring up")
         var bringUpFailure: String?
         do {
             try await ensureMediaServerRunning(format: session.format)
@@ -123,8 +122,8 @@ extension SessionOutputController {
             noteSinkFailure(bringUpFailure)
             session.log(.stream, "Not ready — serverReady=\(session.output.serverReady) rendererReady=\(session.output.rendererReady) rendererConnected=\(session.output.rendererConnected) dac=\(session.devices.selectedMonitorID != 0)")
         } else if canStartTap {
-            session.captureModel.status = monitoringStartStatus
-            session.log(.stream, "Outputs ready — Music monitoring active, Start opens ingest")
+            session.captureModel.status = session.playbackEngine.activeSource.idleStatusLine
+            session.log(.stream, session.playbackEngine.activeSource.readyLogMessage(in: session.playbackEngine))
         } else {
             session.lan.dlnaStatus = session.output.serverReady ? .serverOnly : .searching
             session.captureModel.status = "Waiting for Media Renderer or DAC…"
@@ -132,14 +131,37 @@ extension SessionOutputController {
         }
     }
 
+    func markAppleMusicCapturePrepared() {
+        appleMusicCapturePrepared = true
+    }
+
+    func resetAppleMusicCapturePrepared() {
+        appleMusicCapturePrepared = false
+    }
+
+    func ensureAppleMusicCaptureReady() {
+        guard !appleMusicCapturePrepared, !session.isPreview else { return }
+        appleMusicCapturePrepared = true
+        let task = Task { [weak session, weak self] in
+            guard let session, let self else { return }
+            await hijackLoopbackAtLaunch()
+            await session.captureModel.preflightMicrophoneAccess()
+            if session.isMusicSource {
+                session.postControlSession(op: Int32(quantapControlSessionSettings))
+            }
+        }
+        session.teardownBag.storeTask(task, forKey: "appleMusicCapturePrepare")
+    }
+
     func noteAppBecameActive() {
         guard !session.isPreview else { return }
         session.lan.refreshLANAdapters()
         // Plist only — never Apple Events on focus (mix-rate Automation re-prompt).
-        session.music.refreshMusicPlaybackSettings()
+        session.playbackEngine.activeSource.noteAppBecameActive(in: session.playbackEngine)
     }
 
     func armTap(force: Bool = false) {
+        guard session.isMusicSource else { return }
         if force, session.devices.monitorDevices.isEmpty, session.devices.loopbackDevices.isEmpty {
             session.devices.refreshAudioDevices()
         }
@@ -171,6 +193,10 @@ extension SessionOutputController {
     }
 
     func restoreRoutingOnQuit() {
+        guard !didRestoreRoutingOnQuit else { return }
+        didRestoreRoutingOnQuit = true
+        session.localLibrary.stop()
+        session.localLibrary.stopAllSecurityScope()
         session.flushPendingTonePersist()
         session.mixHALListenerStop()
         session.output.stopHTTPRendererTransportNow()
@@ -297,7 +323,7 @@ extension SessionOutputController {
     func reopenLocalDACIfNominalLagsPipe(_ pipe: StreamFormat) async {
         let device = session.devices.selectedMonitorID
         guard session.usesLocalDAC, device != 0, await localDACNominalLagsPipeAsync(pipe, device: device) else { return }
-        let holdsUSB = GridSession.holdsPipeReadyUSB(phase: session.gridHuntState, streaming: session.enginePlaying)
+        let holdsUSB = session.playbackEngine.holdsPipeReadyUSB
         let live = session.output.sourceToSinkLive
         QuantapLog.mixClock(
             .general,
@@ -310,12 +336,13 @@ extension SessionOutputController {
             ),
             component: .dac
         )
-        if session.openLocalDACAtNominalWhileHuntHolds(
-            device: device,
-            bits: pipe.bitDepth,
-            channels: pipe.channels,
-            onlyWhileHeld: true
-        ) {
+        if session.playbackEngine.activeSource.usesMixerRateFeedback,
+           session.openLocalDACAtNominalWhileHuntHolds(
+               device: device,
+               bits: pipe.bitDepth,
+               channels: pipe.channels,
+               onlyWhileHeld: true
+           ) {
             return
         }
         if quantap_local_dac_may_reopen_clock_only(live ? 1 : 0) != 0 {

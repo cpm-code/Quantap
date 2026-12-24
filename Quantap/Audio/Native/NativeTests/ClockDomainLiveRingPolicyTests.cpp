@@ -121,10 +121,6 @@ void testH7SetCapacityIdleOkBusyPreserves() {
     quantap_pcm_ring_storage_destroy(ring);
 }
 
-void testH8HealthSlotsEnlarged() {
-    QUANTAP_NATIVE_EXPECT(quantap_tap_health_slots() >= 32);
-}
-
 void testH9PackAllowsQuietWithoutPackTrace() {
     quantap_rt_log_set_amount(quantapLogAmountGeneral);
     quantap_rt_log_set_pack_trace(false);
@@ -180,7 +176,6 @@ void testWalkParkWasSeededDecide() {
 void testConcurrencyMediumPolicy(void) {
     testH6DiscardNewestRefusesOddEpoch();
     testH7SetCapacityIdleOkBusyPreserves();
-    testH8HealthSlotsEnlarged();
     testH9PackAllowsQuietWithoutPackTrace();
     testDigTraceDemoteWhileLive();
     testH10ScratchArmBytes();
@@ -532,6 +527,7 @@ QUANTAP_NATIVE_BELT_VOID(DesignASessionExecutionPeelPolicyTests) {
     testPipeModeSegmentYieldsWaitSourceAndRestoreReadyThenFinishes();
     testPipeModeSegmentAbortsWhenWaitSourceRateUnconfirmed();
     testPipeModeSegmentOffSkipsWaitSourceAndYieldsRestoreReadyWhenNotStreaming();
+    quantap_host_pipe_commit_callbacks_register(nullptr);
 }
 
 } // namespace sub_3

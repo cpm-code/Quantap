@@ -257,6 +257,30 @@ extern "C" OSStatus quantap_tap_set_ioproc_output_enabled(
     return status;
 }
 
+extern "C" void quantap_tap_destroy_aggregate(AudioObjectID device) {
+    if (device == kAudioObjectUnknown) {
+        return;
+    }
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        return;
+    }
+#endif
+    (void)AudioHardwareDestroyAggregateDevice(device);
+}
+
+extern "C" void quantap_tap_destroy_process_tap(AudioObjectID tap) {
+    if (tap == kAudioObjectUnknown) {
+        return;
+    }
+#if QUANTAP_TEST_HOOKS
+    if (gTapHALTestOn != 0) {
+        return;
+    }
+#endif
+    (void)AudioHardwareDestroyProcessTap(tap);
+}
+
 #if QUANTAP_TEST_HOOKS
 int gTapHALTestOn = 0;
 int gTapHALStopFails = 0;

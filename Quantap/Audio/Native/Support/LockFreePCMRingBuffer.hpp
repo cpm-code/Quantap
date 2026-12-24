@@ -159,7 +159,7 @@ class LockFreePCMRingBuffer {
         const size_t cap = mCapacity.load(std::memory_order_acquire);
         const uint64_t w = mWrite.load(std::memory_order_acquire);
         const uint64_t c = mConsumed.load(std::memory_order_acquire);
-        const uint64_t used = w - c;
+        const uint64_t used = w >= c ? w - c : 0;
         return used >= cap ? 0 : static_cast<size_t>(cap - used);
     }
 

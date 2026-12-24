@@ -22,6 +22,8 @@ final class SessionOutputController {
     var rendererConnected = false
     var monitorLive = false
     var remoteHTTPSawGet = false
+    @ObservationIgnored var appleMusicCapturePrepared = false
+    @ObservationIgnored var didRestoreRoutingOnQuit = false
 
     func canStartTap(
         selectedMonitorID: AudioObjectID,
@@ -112,11 +114,11 @@ extension SessionOutputController {
     }
 
     var httpSinkIdle: Bool {
-        session.analyser.httpIdleCause(for: session.music.lastMusicFormat).isIdle
+        session.analyser.httpIdleCause(for: session.playbackEngine.effectiveSourceFormat).isIdle
     }
 
     var httpSinkIdleReason: String {
-        RemoteHTTPIdleGate.chrome(session.analyser.remoteHTTPIdleFacts(for: session.music.lastMusicFormat)) ?? ""
+        RemoteHTTPIdleGate.chrome(session.analyser.remoteHTTPIdleFacts(for: session.playbackEngine.effectiveSourceFormat)) ?? ""
     }
 
     var armedSinkChrome: OutputSinkChrome.Armed {

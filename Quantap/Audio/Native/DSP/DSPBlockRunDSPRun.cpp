@@ -39,7 +39,7 @@ int quantap_dsp_run_egress_silent_until_hold(uint64_t tapFrames, int holdDelay) 
     return (holdDelay > 0 && tapFrames < static_cast<uint64_t>(holdDelay)) ? 1 : 0;
 }
 
-extern "C" int quantap_audio_hunt_egress_gated(void);
+#include "GridHuntListen.h"
 
 int dspRunRingWrite(
     QuantapDSPRun* run,
@@ -111,6 +111,12 @@ void quantap_dsp_run_start(QuantapDSPRun* run, QuantapDSPBlock* block, void* ing
         prefault(s.hold.data(), s.hold.size() * sizeof(float));
         prefault(s.dry.data(), s.dry.size() * sizeof(float));
         prefault(s.packed.data(), s.packed.size());
+
+        ChromeSlot& cs = run->compareSlots[i];
+        cs.outL.assign((size_t)outFrames, 0.0);
+        cs.outR.assign((size_t)outFrames, 0.0);
+        prefault(cs.outL.data(), cs.outL.size() * sizeof(double));
+        prefault(cs.outR.data(), cs.outR.size() * sizeof(double));
     }
     run->timing.reset();
     quantap_timing_bind(kTThDSP, &run->timing);

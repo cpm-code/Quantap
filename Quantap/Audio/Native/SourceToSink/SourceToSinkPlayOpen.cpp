@@ -146,7 +146,12 @@ static int halOpenDACKeepExistingUnit(Slot* slot) {
         (useLiveHAL && dacprog::readNominal(slot->hal.output, &liveNominal) != 0 && pcmRateLive(liveNominal))
             ? liveNominal
             : (slot->hal.physicalHz >= quantap_pcm_min_rate() ? slot->hal.physicalHz : slot->hal.clientHz);
+    const bool clientRateMismatch =
+        !(slot->hal.clientHz >= quantap_pcm_min_rate()) ||
+        quantap_hal_rate_matches(slot->hal.clientHz, keepEgress) == 0;
     if (slot->hal.unitUninitialized != 0 ||
+        slot->retargetClockWait != 0 ||
+        clientRateMismatch ||
         quantap_sourcesink_live_rate_handoff_should_set_nominal(keepCurrent, keepEgress) != 0) {
         auto* keepUnit = slot->hal.unit;
         if (halStopRunningAU(slot) == 0) {
@@ -167,6 +172,7 @@ static int halOpenDACKeepExistingUnit(Slot* slot) {
         }
         if (keepLag < 0) {
             slot->rateWaits = 0;
+            slot->retargetClockWait = 0;
             return halFailOpenDAC(slot);
         }
         if (keepLag > 0) {
@@ -176,8 +182,10 @@ static int halOpenDACKeepExistingUnit(Slot* slot) {
             return halFailOpenDAC(slot);
         }
         if (halBringUpAU(slot, keepUnit, keepEgress, 1) != 0) {
+            slot->retargetClockWait = 0;
             return halFailOpenDAC(slot);
         }
+        slot->retargetClockWait = 0;
     } else if (slot->hal.unitRunning == 0) {
         auto* keepDeadline = slot->hal.deadline;
         quantap_dac_deadline_bind_timing(keepDeadline, slot->hal.output, halEgressRate(slot));
@@ -265,6 +273,7 @@ int halOpenDAC(Slot* slot) {
     if (slot->settings.outputDevice != 0) {
         slot->hal.output = slot->settings.outputDevice;
     }
+    slot->pubOutput.store(slot->hal.output, std::memory_order_release);
     slot->hal.liveDACMaxHz = halReadLiveDACMaxHz(slot->hal.output);
     if (slot->hal.unit != nullptr) {
         if (slot->hal.output != 0 && slot->hal.unitDevice != 0 && slot->hal.unitDevice != slot->hal.output) {
@@ -432,8 +441,8 @@ void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
     const uint32_t prevUnitDevice = slot->hal.unitDevice;
     if (slot->hal.unit != nullptr) {
         auto* unit = slot->hal.unit;
-        if (slot->hal.unitRunning != 0) {
-            (void)halStopRunningAU(slot);
+        if (slot->hal.unitRunning != 0 && halStopRunningAU(slot) == 0) {
+            quantap_dac_deadline_unbind_timing(slot->hal.deadline);
         }
         (void)halUninitAU(unit);
         (void)halDisposeAU(unit);

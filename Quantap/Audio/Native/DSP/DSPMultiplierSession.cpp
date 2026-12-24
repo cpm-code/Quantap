@@ -7,6 +7,7 @@
 #include "HostPipeCommitCallbacks.h"
 #include "HostPostLockInternal.hpp"
 #include "UnfairLock.hpp"
+#include <pthread.h>
 
 namespace {
 
@@ -227,7 +228,9 @@ void quantap_dsp_multiplier_flow(void* ctx) {
                 effect.duties = quantapDSPMultiplierDutyClamp;
                 effect.didClamp = session.didClamp;
                 quantap_host_perform_effect(ctx, quantapDSPMultiplierHostApplyEffect, &effect);
-                session.didClamp = effect.didClamp;
+                if (pthread_main_np() != 0) {
+                    session.didClamp = effect.didClamp;
+                }
             }
         } else {
             quantap_host_perform(ctx, quantapDSPMultiplierHostClamp);

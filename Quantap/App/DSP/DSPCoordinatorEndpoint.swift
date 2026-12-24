@@ -24,11 +24,19 @@ extension StreamSession {
 
 extension StreamSession {
     /// A local output starts on its saved crossfeed, else Off (never auto-on for headphones).
-    func restoreDSPCrossfeedForOutput() {
-        guard !isPreview, usesLocalDAC else { return }
+    func restoreDSPCrossfeedForOutput(
+        pushLive: (Int32) -> Void = quantap_source_to_sink_set_crossfeed
+    ) {
+        guard !isPreview else { return }
+        guard usesLocalDAC else {
+            dsp.dspCrossfeed = 0
+            pushLive(0)
+            return
+        }
         let records = LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
         let saved = LocalDACEndpointRecord.record(in: records, uid: devices.monitorUID(for: devices.selectedMonitorID))?.crossfeedCode
         dsp.dspCrossfeed = quantap_crossfeed_restore_code(saved == nil ? 0 : 1, Int32(saved ?? 0))
+        pushLive(dsp.dspCrossfeed)
     }
 }
 
@@ -98,8 +106,9 @@ extension StreamSession {
                 dsp.dspOutputBits = DSPOutputPick.clamped(Int(plan.storedBits), rendererMax: ceiling)
             }
             dsp.dspAutoOffNotice = nil
-            applyPipeMode(
-                .mixTimesL,
+            dsp.dspUserChoseOff = false
+            playbackEngine.applyPipeModeChange(
+                dspOn: true,
                 reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
                     Int32(quantapPipeModeApplyReasonRestoreOnFromStore)
                 ),
@@ -209,7 +218,6 @@ extension StreamSession {
     }
 
     private func runDSPOutputBitsFlow(_ kind: Int32, _ bits: Int) {
-        defer { postSourceToSinkControlSettingsIfOwned() }
         var policyIn = QuantapDSPOutputBitsSamplePolicyIn(
             kind: kind,
             isPreview: isPreview ? 1 : 0,
@@ -224,15 +232,20 @@ extension StreamSession {
             currentBits: Int32(clamping: dsp.dspOutputBits.storedInt)
         )
         let plan = decideDSPOutputBits(&policyIn)
-        guard plan.noop == 0 else { return }
+        guard plan.noop == 0 else {
+            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
+            return
+        }
         let rebuilds = plan.rebuilds != 0
         let rebuildReason = quantapBridgedFixedCString(plan.rebuildReason)
         if plan.handoffOnly != 0 {
             volume.applyOutputVolume(allowClientRestart: !defersClientRestartForPipeRebuild(rebuilds))
-            applyRememberedMusicChain()
-            if rebuilds {
-                runPackedPipeRebuildSync(reason: rebuildReason, rebuildKernel: false)
-            }
+            playbackEngine.syncFormatChain(
+                reason: rebuildReason,
+                rebuildPackedPipe: rebuilds,
+                rebuildKernel: false,
+                postControlSettings: true
+            )
             return
         }
         let next = DSPOutputPick.clamped(Int(plan.nextBits))
@@ -253,10 +266,12 @@ extension StreamSession {
             log(.format, logLine)
         }
         volume.applyOutputVolume(allowClientRestart: !defersClientRestartForPipeRebuild(rebuilds))
-        applyRememberedMusicChain()
-        if rebuilds {
-            runPackedPipeRebuildSync(reason: rebuildReason, rebuildKernel: false)
-        }
+        playbackEngine.syncFormatChain(
+            reason: rebuildReason,
+            rebuildPackedPipe: rebuilds,
+            rebuildKernel: false,
+            postControlSettings: true
+        )
     }
 
     private func decideDSPOutputBits(
@@ -322,11 +337,13 @@ extension StreamSession {
         }
         let mainLog = quantapBridgedFixedCString(plan.mainLog)
         if !mainLog.isEmpty { log(.format, mainLog) }
-        applyRememberedMusicChain()
-        if plan.rebuilds != 0 {
-            let reason = quantapBridgedFixedCString(plan.rebuildReason)
-            runPackedPipeRebuildSync(reason: reason, rebuildKernel: false)
-        }
+        let reason = quantapBridgedFixedCString(plan.rebuildReason)
+        playbackEngine.syncFormatChain(
+            reason: reason.isEmpty ? (is24 ? "always 24-bit pipe" : "always 32-bit pipe") : reason,
+            rebuildPackedPipe: plan.rebuilds != 0,
+            rebuildKernel: false,
+            postControlSettings: true
+        )
     }
 
     private func decideDSPAlwaysBitPipe(

@@ -84,15 +84,6 @@ void quantap_tap_path_set_spectrum(
 /// Grid-hunt wake after a closed cadence window (`kind`: 0 = park/re-arm, 1 = apply).
 typedef void (*QuantapGridHuntWakeFn)(void* _Nullable ctx, int kind);
 
-typedef void (*QuantapTapIOHealthFn)(
-    void* _Nullable ctx,
-    int frames,
-    double sampleRate,
-    uint64_t totalNanoseconds,
-    uint64_t gridNanoseconds,
-    uint64_t huntNanoseconds,
-    int ingestOn);
-
 void quantap_tap_path_wait_side(QuantapTapPath* _Nullable path);
 
 void quantap_tap_path_set_grid_hunt(
@@ -262,9 +253,6 @@ int32_t quantap_tap_path_copy_io_health(
 
 void quantap_tap_path_bind_timing_io(QuantapTapPath* _Nullable path);
 void quantap_tap_path_unbind_timing_io(QuantapTapPath* _Nullable path);
-
-/// Drop-newest when full is intentional.
-int quantap_tap_health_slots(void);
 
 #ifdef __cplusplus
 }

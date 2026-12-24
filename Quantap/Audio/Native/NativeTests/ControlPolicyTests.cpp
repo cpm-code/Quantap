@@ -10,9 +10,11 @@
 #include "ControlLoop.hpp"
 #include "ControlSnapshot.hpp"
 #include "ControlTestHelpers.hpp"
+#include "DACQuitClose.h"
 #include "GridHuntPlayExecutionDoor.h"
 #include "MusicPostLockDoor.h"
 #include "NativeTestAssert.hpp"
+#include "SourceToSinkInternal.hpp"
 #include "TrackRateNotify.h"
 
 namespace {
@@ -318,6 +320,57 @@ void testHeldCompletionSurvivesAFullQueue() {
     QUANTAP_NATIVE_EXPECT_EQ(loop.snapshot().completionsDropped, 1u);
 }
 
+void testConcurrentStopThreadAndQuitCloseDoNotRace() {
+    for (int round = 0; round < 8; ++round) {
+        QuantapControl* control = quantap_control_create(quantapControlModeThreaded, quantapControlClockSteady);
+        QUANTAP_NATIVE_EXPECT(control != nullptr);
+        if (control == nullptr) {
+            return;
+        }
+        std::atomic<int> ready{0};
+        std::thread t1([&] {
+            ready.fetch_add(1, std::memory_order_release);
+            while (ready.load(std::memory_order_acquire) < 2) {
+            }
+            quantap_control_stop(control);
+        });
+        std::thread t2([&] {
+            ready.fetch_add(1, std::memory_order_release);
+            while (ready.load(std::memory_order_acquire) < 2) {
+            }
+            quantap_control_stop(control);
+        });
+        t1.join();
+        t2.join();
+        quantap_control_destroy(control);
+    }
+
+    quantap::sourcesink::testClearSlots();
+    quantap::sourcesink::gQuitCloseStarted.store(0, std::memory_order_release);
+    QuantapControl* control = quantap_control_create(quantapControlModeThreaded, quantapControlClockSteady);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+    if (control != nullptr) {
+        QUANTAP_NATIVE_EXPECT(quantap::sourcesink::claim(control) != nullptr);
+        std::atomic<int> ready{0};
+        std::thread quitThread([&] {
+            ready.fetch_add(1, std::memory_order_release);
+            while (ready.load(std::memory_order_acquire) < 2) {
+            }
+            quantap_dac_quit_close();
+        });
+        std::thread destroyThread([&] {
+            ready.fetch_add(1, std::memory_order_release);
+            while (ready.load(std::memory_order_acquire) < 2) {
+            }
+            quantap_control_destroy(control);
+        });
+        quitThread.join();
+        destroyThread.join();
+    }
+    quantap::sourcesink::gQuitCloseStarted.store(0, std::memory_order_release);
+    quantap::sourcesink::testClearSlots();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(ControlPolicyTests) {
@@ -332,4 +385,5 @@ QUANTAP_NATIVE_BELT_VOID(ControlPolicyTests) {
     testCAPIManualVirtual();
     testDetachedRunHasNoCompletionAndKnowsItsThread();
     testHeldCompletionSurvivesAFullQueue();
+    testConcurrentStopThreadAndQuitCloseDoNotRace();
 }

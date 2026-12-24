@@ -285,6 +285,36 @@ void testLoopbackIsNominalOnly() {
     }
 }
 
+void testLoopbackDriverFromProbe() {
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(1, 2, 2, 1, 1, "BlackHole 2ch", "blackhole"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(0, 0, 0, 1, 1, "BlackHole 2ch", "blackhole"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(0, 2, 2, 0, 0, "BlackHole 2ch", "blackhole"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(0, 2, 2, 1, 0, "BlackHole 2ch", ""), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(0, 0, 2, 0, 1, "", "BlackHole2ch_UID"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::dacprog::loopbackDriverFromProbe(0, 0, 2, 1, 1, "USB DAC", "usb-dac"), 0);
+}
+
+void testFailedChannelGetStillProgramsPhysical() {
+    for (double want : kPCMRates) {
+        reset();
+        const double held = heldAwayFrom(want);
+        quantap_local_dac_program_test_set_physical(1, held, 24);
+        quantap_local_dac_program_test_set_nominal(1, held);
+        quantap_local_dac_program_test_set_loopback(1);
+        quantap_local_dac_program_test_set_channel_get_fails(1);
+        QUANTAP_NATIVE_EXPECT_EQ(setRate(5, want), 1);
+        QUANTAP_NATIVE_EXPECT(ops() == "P");
+        expectPhysicalNote(want);
+        expectEntry(5, want, want);
+    }
+}
+
 void testAlreadySetRemembersWithoutLog() {
     for (double rate : kPCMRates) {
         reset();
@@ -514,6 +544,8 @@ QUANTAP_NATIVE_BELT_VOID(LocalDACProgramPolicyTests) {
     testPhysicalWriteLogsAndRemembers();
     testNominalWriteLogsAndRemembers();
     testLoopbackIsNominalOnly();
+    testLoopbackDriverFromProbe();
+    testFailedChannelGetStillProgramsPhysical();
     testAlreadySetRemembersWithoutLog();
     testCheapHitUntilReset();
     testMixDumpSkipsSet();

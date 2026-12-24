@@ -421,7 +421,7 @@ void releaseResume(void* raw) {
     if (control == nullptr) {
         return;
     }
-    (void)postStepEntryOrRollBack(slot, control);
+    (void)postStepEntryOrRunInline(slot, control);
 }
 
 } // namespace
@@ -468,6 +468,9 @@ Slot* claim(QuantapControl* control) {
             slot.occupied = true;
             slot.control = control;
             slot.loop = &control->loop;
+            slot.upstreamSource.store(
+                static_cast<int32_t>(halPreferredUpstreamSource()),
+                std::memory_order_release);
             publishHuntLock(&slot);
             return &slot;
         }
@@ -531,7 +534,7 @@ void finish(Slot* slot) {
         slot->opSub = OpSub::kEntry;
         slot->playing = 1;
         slot->cancel.store(0, std::memory_order_release);
-        (void)postStepEntryOrRollBack(slot, slot->control);
+        (void)postStepEntryOrRunInline(slot, slot->control);
         return;
     }
     // Start must not leave job=kStart (blocks later Start arm).
@@ -602,6 +605,17 @@ void resetSlotLocked(Slot* slot) {
     slot->depthPromoteQueued.store(0, std::memory_order_release);
     slot->occupied = false;
     publishHuntLock(slot);
+}
+
+void nudgeSlotForMusicVolumeForce(Slot* slot) {
+    if (slot == nullptr) {
+        return;
+    }
+    quantap::support::UnfairLockGuard lock(gSlotTableMu);
+    if (slot->occupied && slot->control != nullptr) {
+        slot->musicControlsSeq.fetch_add(1, std::memory_order_relaxed);
+        quantap_control_nudge_main(slot->control);
+    }
 }
 
 void unbindSlot(QuantapControl* control) {

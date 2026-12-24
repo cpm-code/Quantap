@@ -13,9 +13,9 @@
 #include "QuantapNow.h"
 #include "QuantapTestHooks.h"
 #include "QuantapPCMGather.hpp"
+#include "DSPBlock.h"
+#include "GridHuntInternal.hpp"
 #include "MixPlaybackDoor.h"
-
-extern "C" void quantap_dsp_run_kick_ingress(void* ring);
 
 extern "C" int quantap_tap_path_read_spectrum(QuantapTapPath* path, float* dst, int maxFrames, double* rate) {
     if (rate) *rate = 0;
@@ -69,7 +69,7 @@ static void feedTapSpectrum(
     int frames,
     bool alreadyWidened) {
     if (path->spectrumPCM == nullptr || path->spectrumRing == nullptr || plan == nullptr) return;
-    if (quantap_tap_spectrum_feed_is_due(path->spectrumArmed) == 0) return;
+    if (quantap_tap_spectrum_feed_is_due(path->spectrumArmed.load(std::memory_order_acquire)) == 0) return;
     if (frames <= 0 || frames > kPathFrames) return;
     const int channels = std::max((int)plan->channels, 1);
     path->spectrumGridBits.store(plan->sourceOutBits == 16 ? 16 : 24, std::memory_order_relaxed);
@@ -116,15 +116,14 @@ static void feedTapSpectrum(
     path->spectrumRate.store(rate, std::memory_order_relaxed);
 }
 
-extern "C++" void quantap_grid_ioproc_note(QuantapGridHunt*, const QuantapGridHuntSensors&, int);
-extern "C" int quantap_grid_hunt_on_tap(QuantapGridHunt*, const QuantapSlidingGrid*, int, int, double, const uint64_t*);
 static void noteOpenHuntIOProc(QuantapTapPath* path, const QuantapTapPathPlan& plan, int frames, double measuredHz, int lost, uint64_t hostNs) {
-    if (path->gridHunt == nullptr || path->huntListenDone || quantap_grid_hunt_state(path->gridHunt) != quantapGridHuntStateHunting) return;
-    if (quantap_grid_hunt_cadence_ready(path->gridHunt) == 0) {
-        quantap_grid_ioproc_note(path->gridHunt, gatherHuntSensors(path, plan, path->gridHunt, measuredHz, lost, 0, hostNs, frames), 0);
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+    if (hunt == nullptr || path->huntListenDone || quantap_grid_hunt_state(hunt) != quantapGridHuntStateHunting) return;
+    if (quantap_grid_hunt_cadence_ready(hunt) == 0) {
+        quantap_grid_ioproc_note(hunt, gatherHuntSensors(path, plan, hunt, measuredHz, lost, 0, hostNs, frames), 0);
         return;
     }
-    double want = quantap_grid_hunt_candidate_hz(path->gridHunt);
+    double want = quantap_grid_hunt_candidate_hz(hunt);
     if (!(want >= kPCMMinRate)) want = huntPackHz(plan);
     if (cadenceAllows(measuredHz, want, lost) || gaplessKeepMatches(huntPackHz(plan))) huntListenOnCadenceWindow(path, plan, measuredHz, lost, hostNs, frames, 0);
 }
@@ -158,14 +157,14 @@ bool isRawCopyEligible(
            abl->mBuffers[0].mData != nullptr;
 }
 
-bool checkPrerollOffCut(QuantapTapPath* path, int cutBefore, int* frames) QUANTAP_RT {
+bool checkPrerollOffCut(QuantapTapPath* path, QuantapGridHunt* hunt, int cutBefore, int* frames) QUANTAP_RT {
     const int off = path->slidingGrid != nullptr && quantap_sliding_grid_ioproc_votes_step(path->slidingGrid) != 0;
-    const int prerollOpen = quantap_grid_hunt_pre_roll_open(path->gridHunt) != 0;
+    const int prerollOpen = quantap_grid_hunt_pre_roll_open(hunt) != 0;
     const int softRide = quantap_grid_hunt_soft_riding(
-        path->gridHunt, path->huntSoftFeed.load(std::memory_order_relaxed));
-    int cutNamed = quantap_grid_hunt_cut_frames(path->gridHunt) > cutBefore;
-    if (!cutNamed && off && path->gridHunt != nullptr) {
-        const QuantapGridHuntDecision last = quantap_grid_hunt_last_decision(path->gridHunt);
+        hunt, path->huntSoftFeed.load(std::memory_order_relaxed));
+    int cutNamed = quantap_grid_hunt_cut_frames(hunt) > cutBefore;
+    if (!cutNamed && off && hunt != nullptr) {
+        const QuantapGridHuntDecision last = quantap_grid_hunt_last_decision(hunt);
         if (last.cutFrames > cutBefore) cutNamed = 1;
     }
     if (off && !cutNamed && prerollOpen && !softRide) {
@@ -324,20 +323,21 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
     ablPeaks(abl, plan, frames, &vuL, &vuR);
     noteIngress(path, vuL, vuR);
     noteZeroRun(path, vuL, vuR, frames);
-    const int cutBefore = quantap_grid_hunt_cut_frames(path->gridHunt);
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+    const int cutBefore = quantap_grid_hunt_cut_frames(hunt);
     const uint64_t gridStart = quantap_now_ns();
     const bool widenedToGridScratch = feedSlidingGrid(path, abl, plan, frames, measuredHz, cadenceLost, bufStart);
     noteOpenHuntIOProc(path, plan, frames, measuredHz, cadenceLost, bufStart);
     ioHealth.gridNs = quantap_now_ns() - gridStart;
     noteCadence(path, plan, frames, bufStart);
-    if (path->gridHunt != nullptr) {
-        quantap_grid_hunt_keep_sync_modified(path->gridHunt, path->huntModified24.load(std::memory_order_relaxed));
+    if (hunt != nullptr) {
+        quantap_grid_hunt_keep_sync_modified(hunt, path->huntModified24.load(std::memory_order_relaxed));
     }
-    if (quantap_grid_hunt_on_tap(path->gridHunt, path->slidingGrid, frames, plan.bits, huntPackHz(plan), plan.cadenceWord)) {
+    if (quantap_grid_hunt_on_tap(hunt, path->slidingGrid, frames, plan.bits, huntPackHz(plan), plan.cadenceWord)) {
         postSideHunt(path, 1);
-    } else if (path->gridHunt != nullptr &&
+    } else if (hunt != nullptr &&
                quantap_audio_hunt_egress_gated() != 0 &&
-               quantap_grid_hunt_last_decision(path->gridHunt).mayPlay != 0) {
+               quantap_grid_hunt_last_decision(hunt).mayPlay != 0) {
         postSideHunt(path, 1);
     }
     copyProbe(path, abl, plan);
@@ -348,7 +348,7 @@ extern "C" void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBuff
         return;
     }
     // While locked pre-roll is open, refuse/truncate unnamed Off IOProcs so ingest and wipe own the same tail.
-    if (!checkPrerollOffCut(path, cutBefore, &frames)) {
+    if (!checkPrerollOffCut(path, hunt, cutBefore, &frames)) {
         ioHealth.writeSkip = quantap_tap_write_skip_reason(1, 1, 1, 0, 0, 0);
         return;
     }

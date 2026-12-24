@@ -231,15 +231,18 @@ extension StreamSession {
 extension StreamSession {
     @discardableResult
     func paintSourceToSinkSourceChrome(anyWindowVisible: Bool? = nil) -> QuantapSourceToSinkSourceChrome? {
+        playbackEngine.paintActiveSourceChrome(anyWindowVisible: anyWindowVisible)
+    }
+
+    @discardableResult
+    func paintAppleMusicTapSourceChrome(anyWindowVisible: Bool? = nil) -> QuantapSourceToSinkSourceChrome? {
         var chrome = QuantapSourceToSinkSourceChrome()
         if !output.copySourceToSinkSourceChrome(&chrome) {
-            meterPump.store.syncSourceToSinkDeadline()
             telemetry.resetSourceSlidingTelemetry()
             return nil
         }
         telemetry.applySourceSlidingTelemetry(chrome)
         if chrome.paintSlidingOnly != 0 { return chrome }
-        meterPump.store.syncSourceToSinkDeadline()
         paintSourceTapAndFormats(chrome: chrome, anyWindowVisible: anyWindowVisible)
         let phase = paintSourceGridAndStore(chrome: chrome)
         let adoptsMultiplier = quantap_dsp_chrome_adopts_multiplier(Int32(chrome.multiplier), chrome.dspLive) != 0

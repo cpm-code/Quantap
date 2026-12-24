@@ -174,7 +174,6 @@ struct DashboardHeader: View {
                     .accessibilityLabel("Update \(update.version) available")
                 }
                 SetupHeaderButton(session: session, openWindow: openWindow)
-                ListenHeaderButton(session: session)
                 Button {
                     session.devices.refreshAudioDevices()
                 } label: {
@@ -209,9 +208,59 @@ struct DashboardHeader: View {
     }
 
     private var captureRow: some View {
-        HStack(alignment: .center, spacing: 12) {
-            HStack(alignment: .center, spacing: 6) {
-                DashboardIcon(name: DashboardSymbol.loopback, size: 16)
+        HStack(alignment: .center, spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(InputSourceMode.allCases) { mode in
+                    let enabled = mode.isEnabled(musicAppRunning: session.music.isMusicAppRunning)
+                    let on = session.inputSource == mode && enabled
+                    Button {
+                        session.setInputSource(mode)
+                        if mode == .localFiles {
+                            openWindow(id: LocalLibraryWindow.id)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if mode == .appleMusic {
+                                if enabled, let appIcon = session.music.musicAppIcon {
+                                    Image(nsImage: appIcon)
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 14, height: 14)
+                                } else {
+                                    Color.clear
+                                        .frame(width: 14, height: 14)
+                                }
+                            } else {
+                                Image(systemName: mode.systemImage)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .symbolRenderingMode(.hierarchical)
+                            }
+                            Text(mode.label)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(on ? Color.accentColor.opacity(0.18) : Color.primary.opacity(enabled ? 0.05 : 0.03))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(on ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1)
+                        )
+                        .foregroundStyle(on ? Color.accentColor : Color.secondary.opacity(enabled ? 1 : 0.45))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!enabled)
+                    .accessibilityLabel(mode.label)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .infoHover("Switch between Apple Music and Library playback (FLAC, ALAC, WAV, AIFF). Clicking Library opens the Library window (⌘L).", title: "Input source")
+
+            if session.inputSource == .appleMusic {
                 Picker("Loopback", selection: .mainActor(
                     get: { session.devices.selectedLoopbackID },
                     set: { session.devices.setSelectedLoopback($0) }
@@ -220,29 +269,31 @@ struct DashboardHeader: View {
                         listedEmpty: session.devices.loopbackDevices.isEmpty,
                         selectedID: session.devices.selectedLoopbackID
                     ) {
-                        Text(placeholder).tag(AudioObjectID(0))
+                        Label(placeholder, systemImage: DashboardSymbol.loopback).tag(AudioObjectID(0))
                     }
                     ForEach(session.devices.loopbackDevices) { device in
-                        Text(OutputSinkChrome.displayName(device.name)).tag(device.id)
+                        Label(OutputSinkChrome.displayName(device.name), systemImage: DashboardSymbol.loopback)
+                            .tag(device.id)
                     }
                     if DevicePickerChrome.keepsUnlistedSelection(
                         selectedID: session.devices.selectedLoopbackID,
                         listedIDs: session.devices.loopbackDevices.map(\.id)
                     ) {
-                        Text(OutputSinkChrome.displayName(session.devices.loopbackDeviceName)).tag(session.devices.selectedLoopbackID)
+                        Label(OutputSinkChrome.displayName(session.devices.loopbackDeviceName), systemImage: DashboardSymbol.loopback)
+                            .tag(session.devices.selectedLoopbackID)
                     }
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize(horizontal: true, vertical: false)
                 .disabled(!loopbackPickerEnabled)
+                .infoHover(
+                    LoopbackPickerChrome.help(enabled: loopbackPickerEnabled, routeCaption: sourceCaption),
+                    title: "Loopback"
+                )
+                .accessibilityLabel("Loopback")
+                ListenHeaderButton(session: session)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .infoHover(
-                LoopbackPickerChrome.help(enabled: loopbackPickerEnabled, routeCaption: sourceCaption),
-                title: "Loopback"
-            )
-            .accessibilityLabel("Loopback")
         }
     }
 

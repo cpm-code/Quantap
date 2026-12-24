@@ -94,7 +94,63 @@ extension StageStatusView {
     }
 
     var tapCard: some View {
-        StageCardScope { self.tapCardBody }
+        StageCardScope {
+            if session.playbackEngine.usesDirectSourceCard {
+                self.localSourceCardBody
+            } else {
+                self.tapCardBody
+            }
+        }
+    }
+
+    private var localSourceCardBody: some View {
+        let library = session.localLibrary
+        let info = library.currentTrack?.info
+        let status: String = if library.isPlaying {
+            library.isPaused ? "Paused" : "Direct"
+        } else {
+            "Idle"
+        }
+        let statusColor: Color = if library.isPlaying {
+            library.isPaused ? .orange : .green
+        } else {
+            .gray
+        }
+        let format: StreamFormat? = info.map {
+            StreamFormat(
+                sampleRate: $0.sampleRate,
+                bitDepth: $0.bitsPerSample,
+                channels: $0.channels,
+                isFloat: false
+            )
+        }
+        let codecText: String = if let codec = info?.codec, !codec.isEmpty {
+            codec.uppercased()
+        } else {
+            "—"
+        }
+        let trackText = library.currentTrack?.displayTitle ?? "No track loaded"
+        return StageCard(
+            title: "Source",
+            systemImage: DashboardSymbol.tap,
+            status: status,
+            statusColor: statusColor,
+            statusHelp: "Direct file decode into Quantap's DSP/DAC pipeline (bypasses Apple Music and loopback).",
+            iconColor: statusColor,
+            format: format,
+            rows: [
+                ("Mode", "Direct PCM"),
+                ("Codec", codecText),
+                ("Track", trackText),
+            ],
+            accessory: alwaysWidenPicker,
+            meter: stageMeter(.tap),
+            metersOn: session.hopCards.isStageMeterEnabled(.tap),
+            onToggleMeters: { session.hopCards.toggleStageMeter(.tap) },
+            meterDot: stageMeterDot(.tap),
+            collapsed: session.hopCards.isHopCardLayoutCollapsed(.tap),
+            onToggleCollapsed: { session.hopCards.toggleHopCardCollapsed(.tap) }
+        )
     }
 
     private var tapCardBody: some View {
@@ -133,7 +189,7 @@ extension StageStatusView {
                         lost: session.telemetry.tapCadenceLost
                     )
                 }),
-            ],
+            ] + albumBadgeHuntRows,
             rowHelps: [
                 "Buffer": TapBufferLine.help,
                 SourceIoprocRow.label: SourceIoprocRow.help,
@@ -173,6 +229,14 @@ extension StageStatusView {
             queuedSeconds: session.telemetry.bufferSeconds,
             targetSeconds: syncBufferTargetSeconds
         )
+    }
+
+    var albumBadgeHuntRows: [StageCardRow] {
+        guard session.gridHunt.useAlbumBadgeHuntHint,
+              let line = CaptureChrome.albumBadgeHuntHintLine(session.gridHunt.albumBadgeHint) else {
+            return []
+        }
+        return [StageCardRow("Hunt hint", line)]
     }
 
     var tapStatus: String {

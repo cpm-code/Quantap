@@ -292,9 +292,58 @@ struct SetupView: View {
                     set: { session.setRemoveFade(!$0) }
                 ))
                 .infoHover(
-                    "Off leaves splice samples bit-exact unchanged. On applies a short splice ramp to avoid clicks when audio starts or jumps.",
+                    "Off leaves samples bit-exact unchanged. On applies short clickless ramps on Local DAC output starts, pauses, seeks, stops, source/format switches, and splices. Remote Renderers without volume control do not apply output fades.",
                     title: "Fade"
                 )
+                LabeledContent("Fade-in") {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(session.outputFadeInMs) },
+                                set: { session.setOutputFadeInMs(Int($0.rounded())) }
+                            ),
+                            in: Double(StreamSession.outputFadeMinMs)...Double(StreamSession.outputFadeMaxMs),
+                            step: 1
+                        )
+                        .controlSize(.small)
+                        .frame(maxWidth: 180)
+                        Text("\(session.outputFadeInMs) ms")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 48, alignment: .trailing)
+                    }
+                }
+                .disabled(session.removeFade)
+                .infoHover(
+                    "Ramp-up duration on Local DAC output starts, resumes, seeks, and gap recovery (0 ms snaps immediately). Does not apply to Remote Renderers without volume control.",
+                    title: "Fade-in"
+                )
+                LabeledContent("Fade-out") {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(session.outputFadeOutMs) },
+                                set: { session.setOutputFadeOutMs(Int($0.rounded())) }
+                            ),
+                            in: Double(StreamSession.outputFadeMinMs)...Double(StreamSession.outputFadeMaxMs),
+                            step: 1
+                        )
+                        .controlSize(.small)
+                        .frame(maxWidth: 180)
+                        Text("\(session.outputFadeOutMs) ms")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 48, alignment: .trailing)
+                    }
+                }
+                .disabled(session.removeFade)
+                .infoHover(
+                    "Ramp-down duration on Local DAC output pauses, seeks, stops, and source/format switches (0 ms snaps immediately). Does not apply to Remote Renderers without volume control.",
+                    title: "Fade-out"
+                )
+                Text("Applies to Local DAC output only (Remote Renderers without volume control cannot fade).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Allow lossy intro", isOn: Binding(
                     get: { session.allowLossyIntro },
                     set: { session.setAllowLossyIntro($0) }

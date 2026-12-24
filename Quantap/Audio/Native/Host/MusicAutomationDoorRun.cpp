@@ -1,9 +1,29 @@
 #import "MusicAutomationDoor.h"
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #include <cstring>
 #include <mutex>
+#include <signal.h>
+
+namespace {
+
+bool isAppleMusicRunning() {
+    NSArray<NSRunningApplication*>* apps =
+        [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Music"];
+    for (NSRunningApplication* app in apps) {
+        if (!app.isTerminated &&
+            app.activationPolicy == NSApplicationActivationPolicyRegular &&
+            app.processIdentifier > 0 &&
+            kill(app.processIdentifier, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
 
 QuantapMusicAutomationScriptRun quantap_music_automation_run(
     const char* source,
@@ -26,6 +46,11 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
         NSString* src = [NSString stringWithUTF8String:source];
         if (src == nil) {
             ran.errorNumber = -1;
+            return ran;
+        }
+        // Prevent NSAppleScript from relaunching Apple Music after quit.
+        if ([src rangeOfString:@"\"Music\""].location != NSNotFound && !isAppleMusicRunning()) {
+            ran.errorNumber = -600;
             return ran;
         }
         if ([src rangeOfString:@"with timeout" options:NSCaseInsensitiveSearch].location == NSNotFound) {

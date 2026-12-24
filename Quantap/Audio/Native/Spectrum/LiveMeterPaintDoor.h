@@ -154,6 +154,7 @@ void quantap_meter_scale_preset_paint(int32_t code, QuantapMeterScalePaint* _Nul
 void quantap_level_meter_zoom_span_paint(int32_t code, QuantapMeterScalePaint* _Nullable out);
 int32_t quantap_vu_meter_gpu_tone_from_db(double db);
 void quantap_vu_meter_gpu_tone_paint(int32_t code, QuantapVUMeterGPUTonePaint* _Nullable out);
+void quantap_vu_meter_gpu_tone_color(double db, int32_t peak, QuantapMeterColor* _Nullable out);
 
 QUANTAP_C_BRIDGE_END
 

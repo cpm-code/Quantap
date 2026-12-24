@@ -2,6 +2,7 @@
 
 #include "GridSessionDoor.h"
 #include "HTTPIdleRearm.h"
+#include "FilePlaybackDoor.h"
 #include "HTTPWireDoor.h"
 #include "HostPipeCommitCallbacks.h"
 #include "PipeReadyHandoffSession.h"
@@ -83,12 +84,16 @@ void quantap_pipeline_rearm_http(void* ctx, int32_t op) {
     int32_t phase = 0;
     int32_t streaming = 0;
     quantap_http_idle_rearm_copy_gate(&phase, &streaming);
+    const int holdsUntilProven =
+        quantap_source_to_sink_upstream_source() == quantapUpstreamSourceMusicTap
+            ? quantap_grid_session_holds_egress_until_proven(phase)
+            : 0;
     const int action = quantap_pipeline_http_rearm_action(
         streaming,
         quantap_http_idle_rearm_http_out_now(),
         quantap_http_idle_rearm_sink_idle_now(),
         quantap_http_idle_rearm_needs_now(),
-        quantap_grid_session_holds_egress_until_proven(phase),
+        holdsUntilProven,
         quantap_http_idle_rearm_local_dac_now());
     if (action == quantapPipelineHTTPRearmSkip) {
         return;
@@ -107,7 +112,11 @@ void quantap_pipeline_rearm_http(void* ctx, int32_t op) {
         return;
     }
     quantap_http_idle_rearm_copy_gate(&phase, &streaming);
-    if (quantap_grid_session_holds_egress_until_proven(phase) == 0) {
+    const int stillHeld =
+        quantap_source_to_sink_upstream_source() == quantapUpstreamSourceMusicTap
+            ? quantap_grid_session_holds_egress_until_proven(phase)
+            : 0;
+    if (stillHeld == 0) {
         (void)quantap_av_transport_post(facts.av, 1);
     }
 }
@@ -219,9 +228,6 @@ extern "C" int quantap_ready_play_op(void*, QuantapReadyOutputSession* session, 
             quantap_fanout_set_format(
                 path.fanout,
                 bpf,
-                channels,
-                session->readyBits,
-                0,
                 quantap_fanout_max_chunk_frames(),
                 quantap_fanout_empty_poll_seconds(session->readyHz));
             quantap_fanout_start(path.fanout);

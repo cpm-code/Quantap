@@ -62,6 +62,10 @@ void quantap_pcm_ring_storage_wipe(QuantapPCMRing* ring) {
     if (ring) asCpp(ring)->wipe();
 }
 
+void quantap_pcm_ring_storage_reset_generation(QuantapPCMRing* ring) {
+    if (ring) (void)asCpp(ring)->admitGeneration(0);
+}
+
 size_t quantap_pcm_ring_storage_available(const QuantapPCMRing* ring) {
     return ring ? asCppC(ring)->availableBytes() : 0;
 }
@@ -193,7 +197,7 @@ size_t LockFreePCMRingBuffer::copyCommit(
     if (size == 0 || cap == 0 || data == nullptr || mStorage == nullptr) return 0;
     const uint64_t w = mWrite.load(std::memory_order_relaxed);
     const uint64_t c = mConsumed.load(std::memory_order_acquire);
-    const uint64_t used = w - c;
+    const uint64_t used = w >= c ? w - c : 0;
     const size_t freeBytes = used >= cap ? 0 : static_cast<size_t>(cap - used);
     const size_t toWrite = std::min(size, freeBytes);
     if (toWrite == 0) return 0;
@@ -244,21 +248,30 @@ size_t LockFreePCMRingBuffer::drop(size_t size) {
 
 size_t LockFreePCMRingBuffer::discardNewest(size_t size) {
     if (size == 0) return 0;
-    const uint64_t epoch = mProducerEpoch.load(std::memory_order_acquire);
-    if ((epoch & 1ull) != 0ull) return 0;
+    bool expected = false;
+    if (!mResizing.compare_exchange_strong(expected, true, std::memory_order_seq_cst)) {
+        return 0;
+    }
+    // Dekker pair with writeBytes/writeDropOldestGen (mProducerEpoch) and claimRead (mReading).
+    const uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+    const bool reading = mReading.load(std::memory_order_seq_cst);
+    if ((epoch & 1ull) != 0ull || reading) {
+        mResizing.store(false, std::memory_order_release);
+        return 0;
+    }
     clearOrigin();
+    size_t dropped = 0;
     uint64_t write = mWrite.load(std::memory_order_acquire);
     for (;;) {
         const uint64_t claim = mClaim.load(std::memory_order_acquire);
-        if (write <= claim) return 0;
+        if (write <= claim) break;
         const uint64_t available = write - claim;
         const size_t n = static_cast<size_t>(std::min<uint64_t>(size, available));
-        if (n == 0) return 0;
+        if (n == 0) break;
         const uint64_t target = write - n;
         if (mWrite.compare_exchange_weak(write, target,
                                          std::memory_order_acq_rel,
                                          std::memory_order_acquire)) {
-            // Bump write back up if a concurrent read claimed past `target` so claim <= write.
             uint64_t claimAfter = mClaim.load(std::memory_order_acquire);
             uint64_t published = target;
             while (claimAfter > published) {
@@ -271,10 +284,12 @@ size_t LockFreePCMRingBuffer::discardNewest(size_t size) {
                 claimAfter = mClaim.load(std::memory_order_acquire);
             }
             const uint64_t kept = published > target ? published - target : 0;
-            const size_t dropped = n > kept ? static_cast<size_t>(n - kept) : 0;
-            return dropped;
+            dropped = n > kept ? static_cast<size_t>(n - kept) : 0;
+            break;
         }
     }
+    mResizing.store(false, std::memory_order_release);
+    return dropped;
 }
 
 void LockFreePCMRingBuffer::wipe() {
@@ -283,7 +298,7 @@ void LockFreePCMRingBuffer::wipe() {
     const uint64_t claim = mClaim.load(std::memory_order_acquire);
     if (w > claim) {
         drop(static_cast<size_t>(w - claim));
-    } else if (!mReading.load(std::memory_order_acquire)) {
+    } else if (w >= claim && !mReading.load(std::memory_order_acquire)) {
         advanceConsumed(claim);
     }
 }
@@ -404,7 +419,7 @@ size_t LockFreePCMRingBuffer::writeDropOldestGen(
         const uint64_t w = mWrite.load(std::memory_order_relaxed);
         uint64_t c = mConsumed.load(std::memory_order_acquire);
         const auto freeFrom = [ringCap, w](uint64_t consumed) {
-            const uint64_t used = w - consumed;
+            const uint64_t used = w >= consumed ? w - consumed : 0;
             return used >= ringCap ? size_t{0} : static_cast<size_t>(ringCap - used);
         };
         const size_t freeFrames = (freeFrom(c) / bpf) * bpf;

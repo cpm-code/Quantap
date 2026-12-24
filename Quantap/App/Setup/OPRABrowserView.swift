@@ -6,7 +6,7 @@ struct OPRABrowserView: View {
     var sampleRate: Double = 48_000
     var nyquist: Double = 24_000
     var onApply: (DSPToneUserConfig) -> Void
-    var onRevert: ((Int) -> Void)?
+    var onRevert: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
@@ -69,7 +69,7 @@ struct OPRABrowserView: View {
                 Spacer()
                 Button("Cancel") {
                     if appliedCount > 0 {
-                        onRevert?(appliedCount)
+                        onRevert?()
                     }
                     dismiss()
                 }
@@ -247,6 +247,7 @@ struct OPRABrowserView: View {
         guard OPRABrowserChrome.keptSelection(selectedID: selectedProduct?.id, visibleIDs: ids) == nil else { return }
         selectedProduct = nil
         selectedVendor = nil
+        selectedEQID = nil
     }
 
     private func apply(

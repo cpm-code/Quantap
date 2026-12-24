@@ -1,4 +1,5 @@
 #include "HTTPIdleRearm.h"
+#include "FilePlaybackDoor.h"
 #include "HTTPServeDoorInternal.hpp"
 #include "HTTPStreamPump.h"
 #include "GridSessionDoor.h"
@@ -132,7 +133,8 @@ static int timerEligible() {
     if (huntStreaming(&phase) == 0) {
         return 0;
     }
-    if (quantap_grid_session_holds_egress_until_proven(phase) != 0) {
+    if (quantap_source_to_sink_upstream_source() == quantapUpstreamSourceMusicTap &&
+        quantap_grid_session_holds_egress_until_proven(phase) != 0) {
         return 0;
     }
     if (reclockReady() == 0) {

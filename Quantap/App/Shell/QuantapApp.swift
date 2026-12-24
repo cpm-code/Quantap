@@ -40,6 +40,11 @@ struct QuantapApp: App {
                 .keyboardShortcut(",", modifiers: [.command])
             }
             CommandGroup(after: .windowList) {
+                Button(LocalLibraryWindow.title) {
+                    session.setInputSource(.localFiles)
+                    openWindow(id: LocalLibraryWindow.id)
+                }
+                .keyboardShortcut("l", modifiers: [.command])
                 Button(MusicInsightWindow.title) {
                     openWindow(id: MusicInsightWindow.id)
                 }
@@ -47,6 +52,12 @@ struct QuantapApp: App {
             }
             ListenCommands(session: session)
         }
+
+        Window(LocalLibraryWindow.title, id: LocalLibraryWindow.id) {
+            LocalLibraryView(session: session)
+                .quantapSessionEnvironment(session, settings: settings)
+        }
+        .defaultSize(width: 920, height: 620)
 
         Window(MusicInsightWindow.title, id: MusicInsightWindow.id) {
             TrackInsightView(session: session)
@@ -72,18 +83,21 @@ private struct ListenCommands: Commands {
             let typing = TextEntryFocus.shared.isTyping
             let volumeWindow = VolumeArrowKeyFocus.shared.window
             let diagnosticHold = session.diagnostics.bitExactDiagnosticActive
-            let volumeArrows = VolumeArrowKeyGate.binds(
-                showsDAC: session.showsDAC,
-                showsRemote: session.showsRemoteRendererVolume,
-                remoteLoaded: session.volume.remoteRendererVolumeLoaded,
-                diagnosticHold: diagnosticHold,
-                window: volumeWindow
-            )
-            Button(session.isStreaming ? "Stop Listen" : "Start Listen") {
-                session.output.toggleStreaming()
+            let volumeArrows = !VolumeArrowKeyFocus.shared.stepperFocused
+                && !VolumeArrowKeyFocus.shared.menuTracking
+                && VolumeArrowKeyGate.binds(
+                    showsDAC: session.showsDAC,
+                    showsRemote: session.showsRemoteRendererVolume,
+                    remoteLoaded: session.volume.remoteRendererVolumeLoaded,
+                    diagnosticHold: diagnosticHold,
+                    window: volumeWindow
+                )
+            let primaryControl = session.playbackEngine.primaryTransportControl
+            Button(primaryControl.title) {
+                session.playbackEngine.performPrimaryTransport()
             }
             .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!session.isStreaming && !session.output.isStartingStreaming && !session.output.canStartTap)
+            .disabled(!primaryControl.isEnabled)
             Button(PanicMuteChrome.menuTitle(
                 showsDAC: session.showsDAC,
                 showsRemote: session.showsRemoteRendererVolume
@@ -93,7 +107,7 @@ private struct ListenCommands: Commands {
             .keyboardShortcut(".", modifiers: [.command])
             .disabled(!BitExactChrome.panicMuteEnabled(
                 showsVolume: session.showsVolumeControls,
-                diagnosticHold: diagnosticHold
+                diagnosticHold: false
             ))
             Button("Refresh Audio Devices") {
                 session.devices.refreshAudioDevices()

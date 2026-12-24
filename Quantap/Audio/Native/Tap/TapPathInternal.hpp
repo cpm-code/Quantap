@@ -141,11 +141,11 @@ struct QuantapTapPath {
     int cadenceCallbacks = 0;
     int cadenceRateKey = 0;
     std::atomic<int> clockStampedFromMix{0};
-    QuantapSpectrumTapFn spectrumFn = nullptr;
-    void* spectrumCtx = nullptr;
-    uint32_t* spectrumArmed = nullptr;
-    QuantapGridHunt* gridHunt = nullptr;
-    uint64_t* cadenceWindowSeq = nullptr;
+    std::atomic<QuantapSpectrumTapFn> spectrumFn{nullptr};
+    std::atomic<void*> spectrumCtx{nullptr};
+    std::atomic<uint32_t*> spectrumArmed{nullptr};
+    std::atomic<QuantapGridHunt*> gridHunt{nullptr};
+    std::atomic<uint64_t*> cadenceWindowSeq{nullptr};
     /// Ctx stored before fn (release) and read after fn (acquire).
     std::atomic<QuantapGridHuntWakeFn> huntWake{nullptr};
     std::atomic<void*> huntWakeCtx{nullptr};
@@ -162,21 +162,6 @@ struct QuantapTapPath {
     std::atomic<int> testSideParkWakes{0};
     std::atomic<int> testSideApplyWakes{0};
 #endif
-    static constexpr int kHealthSlots = 32; // Drop-newest when full.
-    struct HealthSample {
-        int frames = 0;
-        double rate = 0;
-        uint64_t totalNs = 0;
-        uint64_t gridNs = 0;
-        uint64_t huntNs = 0;
-        uint64_t convertNs = 0;
-        uint64_t stereoNs = 0;
-        uint64_t writeNs = 0;
-        int ingestOn = 0;
-    };
-    HealthSample healthSlots[kHealthSlots]{};
-    alignas(kQuantapCacheLineBytes) std::atomic<int> healthWrite{0};
-    alignas(kQuantapCacheLineBytes) std::atomic<int> healthRead{0};
     std::atomic<int> huntModified24{0};
     std::atomic<int> huntSilent{0};
     std::atomic<float> huntMessyRate{0.f};
@@ -206,8 +191,6 @@ struct QuantapTapPath {
     int packHandoffSlot = -1;
     int huntListenDone = 0;
     uint64_t huntNsThisBuffer = 0;
-    std::atomic<QuantapTapIOHealthFn> ioHealthFn{nullptr};
-    std::atomic<void*> ioHealthCtx{nullptr};
     int slideProbeValid = 0;
     int slideProbeToken = 0; // 0 build, 1 on, 2 off
     int slideProbeGoodRun = 0;
@@ -256,7 +239,7 @@ double huntPackHz(const QuantapTapPathPlan& plan);
 bool cadenceAllows(double measured, double packHz, int lost);
 bool ringWrite(LockFreePCMRingBuffer* ring, const void* bytes, int length, int bpf, int ceiling, uint32_t gen);
 void markIngestDiscontinuity(const QuantapTapPathPlan& plan);
-bool healthEmpty(const QuantapTapPath* path);
+extern "C" QuantapSlidingGrid* tapPathSlidingGrid(const QuantapTapPath* path);
 void startSide(QuantapTapPath* path);
 void stopSide(QuantapTapPath* path);
 void postSideHunt(QuantapTapPath* path, int kind);

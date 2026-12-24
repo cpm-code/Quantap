@@ -17,6 +17,8 @@
 #include "SessionExecutionPlayPath.h"
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <pthread.h>
 #include <sched.h>
 
 extern "C" void quantap_packed_pipe_rebuild_sample_bind(
@@ -189,6 +191,7 @@ struct DownstreamRebuildHostState {
     uint64_t generation = 0;
 };
 
+std::mutex gRebuildMu;
 DownstreamRebuildHostState gRebuild;
 
 int ringBytes(const QuantapDownstreamPipeFacts* facts) {
@@ -267,9 +270,6 @@ int resetPackedRings(const QuantapSessionExecutionPlayBindings* path, const Quan
         quantap_fanout_set_format(
             path->fanout,
             ringBytes(facts),
-            facts->targetChannels > 0 ? facts->targetChannels : 2,
-            facts->targetBits,
-            facts->isFloat,
             quantap_fanout_max_chunk_frames(),
             quantap_fanout_empty_poll_seconds(facts->targetRate));
         quantap_fanout_end_wipe_barrier(path->fanout);
@@ -413,26 +413,32 @@ void quantap_downstream_host(
     uint64_t* generation,
     int32_t* packNoted,
     int32_t* httpNoted) {
+    std::lock_guard<std::mutex> lock(gRebuildMu);
     if (chromeOnly != nullptr) {
         *chromeOnly = gRebuild.chromeOnly;
+        gRebuild.chromeOnly = 0;
     }
     if (faded != nullptr) {
         *faded = gRebuild.faded;
+        gRebuild.faded = 0;
     }
     if (open != nullptr) {
         gRebuild.open = *open;
     }
     if (audioDone != nullptr) {
         *audioDone = gRebuild.audioDone;
+        gRebuild.audioDone = 0;
     }
     if (generation != nullptr) {
         *generation = gRebuild.generation;
     }
     if (packNoted != nullptr) {
         *packNoted = gRebuild.packNoted;
+        gRebuild.packNoted = 0;
     }
     if (httpNoted != nullptr) {
         *httpNoted = gRebuild.httpNoted;
+        gRebuild.httpNoted = 0;
     }
 }
 
@@ -450,30 +456,51 @@ void quantap_run_rebuild_downstream_with_facts(
     QuantapDownstreamPipeFacts facts = *factsIn;
     QuantapSessionExecutionPlayBindings path{};
     const int havePath = quantap_play_path_copy(&path);
-    gRebuild.faded = 0;
-    gRebuild.generation = 0;
-    gRebuild.audioDone = 0;
-    gRebuild.packNoted = 0;
-    gRebuild.httpNoted = 0;
+    uint64_t gen = 0;
     if (havePath != 0 && path.reclockBox != nullptr) {
-        gRebuild.generation = quantap_reclock_box_begin_pipe(
+        gen = quantap_reclock_box_begin_pipe(
             static_cast<QuantapReclockBox*>(path.reclockBox), facts.tapRate, quantap_pcm_min_rate());
     }
+    int didReset = 0;
     if (havePath != 0 && facts.targetRate > 0.0 && resetPackedRings(&path, &facts) != 0) {
         const int contentBits = facts.contentBits > 0 ? facts.contentBits : facts.targetBits;
         quantap_http_packed_pipe_note(
             facts.targetRate, contentBits, facts.targetChannels, facts.bytesPerFrame);
-        gRebuild.httpNoted = 1;
-        gRebuild.audioDone = 1;
+        didReset = 1;
     }
-    gRebuild.open = 0;
-    if (skipHostChrome == 0) {
-        gRebuild.chromeOnly = 1;
-        quantap_packed_pipe_rebuild_perform(ctx, quantapPackedPipeRebuildHostRebuildDownstream, nullptr);
-        gRebuild.chromeOnly = 0;
+    {
+        std::lock_guard<std::mutex> lock(gRebuildMu);
         gRebuild.faded = 0;
-        gRebuild.audioDone = 0;
-        if (gRebuild.open != 0) {
+        gRebuild.generation = gen;
+        gRebuild.audioDone = didReset;
+        gRebuild.packNoted = 0;
+        gRebuild.httpNoted = didReset;
+        gRebuild.open = 0;
+        if (skipHostChrome == 0) {
+            gRebuild.chromeOnly = 1;
+        }
+    }
+    if (skipHostChrome == 0) {
+        const int queuedOffMain =
+            quantap_host_session_bound(ctx) != 0 && pthread_main_np() == 0 ? 1 : 0;
+        quantap_packed_pipe_rebuild_perform(ctx, quantapPackedPipeRebuildHostRebuildDownstream, nullptr);
+        int shouldOpen = 0;
+        {
+            std::lock_guard<std::mutex> lock(gRebuildMu);
+            // Off Main, RebuildDownstream is queued, so Swift cannot set open before this check.
+            if (queuedOffMain != 0 && gRebuild.audioDone != 0) {
+                gRebuild.open = 1;
+            }
+            shouldOpen = gRebuild.open;
+            if (queuedOffMain == 0) {
+                gRebuild.chromeOnly = 0;
+                gRebuild.faded = 0;
+                gRebuild.audioDone = 0;
+                gRebuild.packNoted = 0;
+                gRebuild.httpNoted = 0;
+            }
+        }
+        if (shouldOpen != 0) {
             quantap_ready_output_flow(ctx);
         }
     }

@@ -58,6 +58,8 @@ void quantap_mix_hal_test_set_rate_range(double lo, double hi);
 void quantap_mix_hal_test_set_transport_get_fails(int on);
 void quantap_mix_hal_test_set_name_copy_fails(int on);
 void quantap_mix_hal_test_set_channel_get_fails(int on);
+void quantap_mix_hal_test_set_channel_get_fails_for(uint32_t device, int on);
+void quantap_mix_hal_test_set_channels(uint32_t device, int32_t inChannels, int32_t outChannels);
 int32_t quantap_mix_hal_test_set(uint32_t device, double rate);
 void quantap_mix_hal_test_set_name(uint32_t device, const char* name);
 int quantap_mix_hal_test_copy_sets(uint32_t* devs, double* rates, int cap);

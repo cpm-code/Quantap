@@ -378,12 +378,16 @@ bool sliceIsSilent(
     return silentSpans;
 }
 
-void startGapFadeInRT(QuantapDACDeadline& d, int frames, float gainStart, float& gainEnd) QUANTAP_RT {
-    if (d.beginGapFadeIn()) {
-        d.outputGain = gainStart;
-        d.fadeFrom = gainStart;
-        d.fadeFramesLeft = d.fadeFramesTotal;
-        d.applyFadeSlice(frames);
+void startGapFadeInRT(QuantapDACDeadline& d, double sampleRate, int frames, float& gainStart, float& gainEnd) QUANTAP_RT {
+    if (d.beginGapFadeIn(sampleRate)) {
+        if (d.fadeFramesTotal > 0) {
+            d.outputGain = gainStart;
+            d.fadeFrom = gainStart;
+            d.fadeFramesLeft = d.fadeFramesTotal;
+            d.applyFadeSlice(frames);
+        } else {
+            gainStart = d.outputGain;
+        }
         gainEnd = d.outputGain;
         d.gapFullFrames = 0;
     }
@@ -402,7 +406,7 @@ int renderPrerollRT(
     int avail,
     uint64_t outNs,
     bool& spliced,
-    float gainStart,
+    float& gainStart,
     float& gainEnd) QUANTAP_RT {
     // Leave lead unread; require armPlayable cushion past lead before opening preroll.
     int armPlayable = want;
@@ -430,7 +434,7 @@ int renderPrerollRT(
     spliced = false;
     if (d.gapFading && !t.usbPassthrough && want > 0 && got >= want && t.egressAccepting &&
         !sliceIsSilent(place, packed, claimGuard, got)) {
-        startGapFadeInRT(d, frames, gainStart, gainEnd);
+        startGapFadeInRT(d, t.sampleRate, frames, gainStart, gainEnd);
     }
     return got;
 }
@@ -447,7 +451,7 @@ int renderSteadyReadRT(
     int openLead,
     int avail,
     uint64_t outNs,
-    float gainStart,
+    float& gainStart,
     float& gainEnd) QUANTAP_RT {
     const int readable = avail - openLead * bpf;
     int got = 0;
@@ -476,8 +480,8 @@ int renderSteadyReadRT(
     // Fade on live TAP starve; short hitches stay under kUnderrunStreak (3).
     if (actionFade && !t.usbPassthrough) {
         const int taper = gotFrames > 0 && gotFrames < frames;
-        const int started = d.beginGapFadeOut() ? 1 : 0;
-        if (taper) {
+        const int started = d.beginGapFadeOut(t.sampleRate) ? 1 : 0;
+        if (taper && d.fadeFramesTotal > 0) {
             d.outputGain = gainStart;
             d.fadeFrom = gainStart;
             d.fadeTo = 0;
@@ -487,10 +491,14 @@ int renderSteadyReadRT(
             d.applyFadeSlice(apply);
             gainEnd = d.outputGain;
         } else if (started) {
-            d.outputGain = gainStart;
-            d.fadeFrom = gainStart;
-            d.fadeFramesLeft = d.fadeFramesTotal;
-            d.applyFadeSlice(frames);
+            if (d.fadeFramesTotal > 0) {
+                d.outputGain = gainStart;
+                d.fadeFrom = gainStart;
+                d.fadeFramesLeft = d.fadeFramesTotal;
+                d.applyFadeSlice(frames);
+            } else {
+                gainStart = d.outputGain;
+            }
             gainEnd = d.outputGain;
         }
     }
@@ -501,7 +509,7 @@ int renderSteadyReadRT(
         d.underrunStreak = 0;
     }
     if (!t.usbPassthrough && fullSlice && !packedSilent && t.egressAccepting && d.gapFading && d.gapFullFrames >= 1) {
-        startGapFadeInRT(d, frames, gainStart, gainEnd);
+        startGapFadeInRT(d, t.sampleRate, frames, gainStart, gainEnd);
     }
     return got;
 }

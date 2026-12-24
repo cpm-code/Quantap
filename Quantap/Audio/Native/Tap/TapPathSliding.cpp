@@ -15,8 +15,6 @@
 #include "QuantapAtomic.h"
 #include "QuantapPCMWord.hpp"
 
-extern "C" QuantapSlidingGrid* tapPathSlidingGrid(const QuantapTapPath* path);
-
 extern "C" {
 
 int quantap_tap_path_sliding_is_on(const QuantapTapPath* path) {
@@ -227,9 +225,10 @@ bool feedSlidingGrid(
     quantap_sliding_grid_begin_ioproc(path->slidingGrid);
     quantap_sliding_grid_presented_ioproc(path->slidingGrid);
     const int channels = std::max(feedPlan.channels, 1);
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
     double want = 0;
-    if (path->gridHunt != nullptr && quantap_grid_hunt_is_armed(path->gridHunt)) {
-        want = quantap_grid_hunt_candidate_hz(path->gridHunt);
+    if (hunt != nullptr && quantap_grid_hunt_is_armed(hunt)) {
+        want = quantap_grid_hunt_candidate_hz(hunt);
     }
     if (!(want >= kPCMMinRate)) {
         want = huntPackHz(feedPlan);
@@ -240,11 +239,11 @@ bool feedSlidingGrid(
     int cadenceGood = cadenceAllows(measuredHz, want, lost);
     if (gaplessKeepMatches(huntPackHz(feedPlan))) cadenceGood = 1;
     const int huntingStepOff =
-        path->gridHunt != nullptr && quantap_grid_hunt_state(path->gridHunt) == quantapGridHuntStateHunting;
+        hunt != nullptr && quantap_grid_hunt_state(hunt) == quantapGridHuntStateHunting;
     // On cadence mismatch, keep feeding the grid without voting Off so `cadenceReady` is not reset between cadence windows.
     int skipOffVote = 0;
     int feedCadenceGood = cadenceGood;
-    const int huntArmed = path->gridHunt != nullptr && quantap_grid_hunt_is_armed(path->gridHunt);
+    const int huntArmed = hunt != nullptr && quantap_grid_hunt_is_armed(hunt);
     if (quantap_tap_sliding_feed_skip_off_vote(huntArmed ? 1 : 0, cadenceGood ? 1 : 0) != 0) {
         quantap_sliding_grid_set_budget_ioproc_used(path->slidingGrid, 0);
         skipOffVote = 1;

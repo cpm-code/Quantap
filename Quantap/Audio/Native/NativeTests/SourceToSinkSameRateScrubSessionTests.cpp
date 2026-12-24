@@ -374,7 +374,7 @@ void fillControl(QuantapControl* control) {
     }
 }
 
-void testFailedPostRollsTheJobBack() {
+void testFailedPostStopsInline() {
     QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
     quantap::sourcesink::Slot slot{};
     slot.control = control;
@@ -383,7 +383,7 @@ void testFailedPostRollsTheJobBack() {
     slot.playing = 1;
     slot.job = quantap::sourcesink::Job::kStart;
     fillControl(control);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::postStop(&slot), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::postStop(&slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(slot.busy.load(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slot.job), static_cast<int>(quantap::sourcesink::Job::kArmed));
@@ -475,17 +475,50 @@ void testSleepStopRetriesWhenTheFirstPostMisses() {
     quantap_control_destroy(control);
 }
 
+void testThreadedSleepStopPostsUnderQueuePressure() {
+    QuantapControl* control = quantap_control_create(quantapControlModeThreaded, quantapControlClockSteady);
+    struct Gate {
+        std::atomic<int> entered{0};
+        std::atomic<int> release{0};
+    } gate;
+    auto blocker = [](void* raw) -> int32_t {
+        auto* g = static_cast<Gate*>(raw);
+        g->entered.store(1, std::memory_order_release);
+        while (g->release.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+        return 0;
+    };
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_control_post_run_detached(control, blocker, &gate), 1);
+    while (gate.entered.load(std::memory_order_acquire) == 0) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+    fillControl(control);
+    quantap::sourcesink::Slot slot{};
+    slot.control = control;
+    slot.loop = &control->loop;
+    std::thread releaser([&gate] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        gate.release.store(1, std::memory_order_release);
+    });
+    quantap::sourcesink::noteSystemPower(&slot, 1);
+    releaser.join();
+    QUANTAP_NATIVE_EXPECT_EQ(slot.power.sleepStopPosted.load(), 1);
+    quantap_control_destroy(control);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_BELT_VOID(SourceToSinkSleepWakePolicyTests) {
     testSleepBlocksEgressUntilUserStart();
     testPlayLogEmitsTheFirstLineThenEveryEighth();
     testWakeStaysClosedUntilStartClearsTheStop();
-    testFailedPostRollsTheJobBack();
+    testFailedPostStopsInline();
     testPowerNotifyKeepRequiresBothHalves();
     testPowerNotifyRetriesAfterRegisterFail();
     testWakeClearsSleepStopOnlyAfterTheStopRuns();
     testSleepStopRetriesWhenTheFirstPostMisses();
+    testThreadedSleepStopPostsUnderQueuePressure();
 }
 
 } // namespace sub_1

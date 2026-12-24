@@ -21,7 +21,7 @@ if grep -q '^TeamIdentifier=' <<<"$sig" \
   exit 1
 fi
 
-forbidden=( '/Users/' '/private/var/folders/' )
+forbidden=( '/Users/' '/private/var/folders/' '/Volumes/' )
 if [[ -n "${HOME:-}" && "$HOME" != "/" ]]; then
   forbidden+=( "$HOME" )
 fi

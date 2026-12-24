@@ -68,6 +68,7 @@ enum OutputSinkChrome {
     }
 
     static let startBlockedLine = "Waiting for an output sink"
+    static let sleepStoppedLine = "Sleep stopped capture — Start to resume"
 
     static func monitoringLine(sinkName: String) -> String {
         "Monitoring Music — Start streams to \(sinkName)"
@@ -369,7 +370,7 @@ enum OutputSinkChrome {
     ) -> String {
         if facts.usesLocalDAC {
             let dac = named(facts.monitorName) ?? "—"
-            let client = integerClient ? "Integer AUHAL" : "Float32 AUHAL"
+            let client = integerClient ? "Integer mode" : "Float32 mode"
             let volume = hardwareVolume ? "USB hardware volume" : "Software volume"
             let hog = exclusive ? "Exclusive" : "Shared"
             if facts.remoteMode {

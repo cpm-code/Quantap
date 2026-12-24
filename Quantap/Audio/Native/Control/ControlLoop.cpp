@@ -2,6 +2,7 @@
 
 #include <pthread.h>
 
+#include <cstdlib>
 #include <cstring>
 
 struct QuantapTapPath;
@@ -48,18 +49,7 @@ ControlLoop::ControlLoop(Mode mode, HALPort& hal, Clock& clock, int32_t threadPo
     }
 }
 
-void ControlLoop::stopThread() {
-    if (mThread.joinable()) {
-        mStop.store(true, std::memory_order_release);
-        dispatch_semaphore_signal(mWake);
-        mThread.join();
-    }
-    mDAC.unwatchHAL();
-    mDAC.setServiceWake(nullptr, nullptr);
-}
-
-ControlLoop::~ControlLoop() {
-    stopThread();
+void ControlLoop::releaseQueuedCommands() {
     QuantapControlCommand unapplied{};
     while (mQueue.pop(unapplied)) {
         if (unapplied.kind == quantapControlCommandWait) {
@@ -77,8 +67,34 @@ ControlLoop::~ControlLoop() {
             QuantapDACDeadline* dl = nullptr;
             std::memcpy(&dl, unapplied.payload, sizeof(QuantapDACDeadline*));
             quantap_dac_deadline_release(dl);
+        } else if (unapplied.kind == quantapControlCommandSystemOutputRecordPath) {
+            char* path = nullptr;
+            std::memcpy(&path, unapplied.payload, sizeof(path));
+            std::free(path);
         }
     }
+}
+
+void ControlLoop::stopThread() {
+    std::lock_guard<std::mutex> stopGuard(mStopLock);
+    if (mMode == Mode::kThreaded) {
+        {
+            quantap::support::UnfairLockGuard lock(mPostLock);
+            mStop.store(true, std::memory_order_release);
+        }
+        if (mThread.joinable() && mThread.get_id() != std::this_thread::get_id()) {
+            dispatch_semaphore_signal(mWake);
+            mThread.join();
+        }
+        releaseQueuedCommands();
+    }
+    mDAC.unwatchHAL();
+    mDAC.setServiceWake(nullptr, nullptr);
+}
+
+ControlLoop::~ControlLoop() {
+    stopThread();
+    releaseQueuedCommands();
     for (PendingWait& wait : mWaits) {
         if (wait.mUsed && wait.mPayload.release != nullptr) {
             wait.mPayload.release(wait.mPayload.ctx);
@@ -95,8 +111,14 @@ void ControlLoop::wake() {
 }
 
 bool ControlLoop::post(const QuantapControlCommand& command) {
-    if (!mQueue.push(command)) {
-        return false;
+    {
+        quantap::support::UnfairLockGuard lock(mPostLock);
+        if (mMode == Mode::kThreaded && mStop.load(std::memory_order_acquire)) {
+            return false;
+        }
+        if (!mQueue.push(command)) {
+            return false;
+        }
     }
     wake();
     return true;
@@ -107,6 +129,19 @@ uint32_t ControlLoop::pump(uint32_t maxSteps) {
         return 0;
     }
     return drain(maxSteps);
+}
+
+dispatch_time_t ControlLoop::wakeDispatchTime(uint64_t wakeDue, uint64_t now) {
+    if (wakeDue >= UINT64_MAX - 1) {
+        return DISPATCH_TIME_FOREVER;
+    }
+    if (wakeDue <= now) {
+        return DISPATCH_TIME_NOW;
+    }
+    const uint64_t delta = wakeDue - now;
+    const int64_t clamped =
+        delta > static_cast<uint64_t>(INT64_MAX) ? INT64_MAX : static_cast<int64_t>(delta);
+    return dispatch_time(DISPATCH_TIME_NOW, clamped);
 }
 
 void ControlLoop::run() {
@@ -124,12 +159,8 @@ void ControlLoop::run() {
         const uint64_t due = nextWaitDueNs();
         const uint64_t dacDue = mDAC.nextDueNs();
         const uint64_t wakeDue = due < dacDue ? due : dacDue;
-        dispatch_time_t until = DISPATCH_TIME_FOREVER;
-        if (wakeDue != UINT64_MAX) {
-            const uint64_t now = mClock.nowNs();
-            until = wakeDue > now ? dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(wakeDue - now))
-                                  : DISPATCH_TIME_NOW;
-        }
+        const dispatch_time_t until =
+            wakeDue >= UINT64_MAX - 1 ? DISPATCH_TIME_FOREVER : wakeDispatchTime(wakeDue, mClock.nowNs());
         dispatch_semaphore_wait(mWake, until);
     }
     drain(UINT32_MAX);

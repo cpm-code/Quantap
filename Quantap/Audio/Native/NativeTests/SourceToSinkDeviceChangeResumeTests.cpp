@@ -1,6 +1,11 @@
 #include "NativeTestAssert.hpp"
 #include "AudioDeadlineShared.h"
 #include "PolicyTablesSourceToSink.h"
+#include "FilePlaybackDoor.h"
+#include "GridSessionDoor.h"
+#include "TrackRateNotify.h"
+
+extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw);
 #include "SourceToSinkInternal.hpp"
 #include "SourceToSink.h"
 #include "Control.h"
@@ -89,7 +94,7 @@ void testSleepBlocksResumeEvenIfPending() {
         1);
 }
 
-void testUnplugKeepsUnitWhenAUHALStopFails(double locked) {
+void testUnplugTearsDownWhenAUHALStopFails(double locked) {
     using namespace quantap::sourcesink::session_path_test;
     enableHarness();
     LiveSessionSlot live;
@@ -102,17 +107,56 @@ void testUnplugKeepsUnitWhenAUHALStopFails(double locked) {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
     live.slot->playing = 1;
     live.slot->hal.output = kOut;
+    quantap::sourcesink::publishHuntLock(live.slot);
     QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 1);
     quantap_dac_auhal_test_set_stop_fails(1);
     quantap_sourcesink_silence_bound_output_if_missing();
-    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.output, kOut);
-    quantap_dac_auhal_test_set_stop_fails(0);
-    quantap_sourcesink_silence_bound_output_if_missing();
     QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 0);
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.unit == nullptr);
+    QUANTAP_NATIVE_EXPECT(live.slot->hal.deadline == nullptr);
+    quantap_dac_auhal_test_set_stop_fails(0);
     shutdownSlot(*live.slot);
     live.release();
     disableHarness();
+}
+
+void fillControlQueue(QuantapControl* control) {
+    for (;;) {
+        QuantapControlCommand ping{};
+        ping.kind = quantapControlCommandPing;
+        if (quantap_control_post(control, &ping) == 0) {
+            return;
+        }
+    }
+}
+
+void testRejectedDeviceChangePostStillStops() {
+    using namespace quantap::sourcesink;
+    quantap_source_to_sink_test_clear_slots();
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockSteady);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+    if (control == nullptr) {
+        return;
+    }
+    Slot* slot = claim(control);
+    QUANTAP_NATIVE_EXPECT(slot != nullptr);
+    if (slot == nullptr) {
+        quantap_control_destroy(control);
+        quantap_source_to_sink_test_clear_slots();
+        return;
+    }
+    slot->playing = 1;
+    slot->busy.store(1);
+    slot->job = Job::kStart;
+    slot->hal.tap = 4;
+    slot->hal.unitRunning = 1;
+    fillControlQueue(control);
+    quantap_sourcesink_note_device_change_stop();
+    QUANTAP_NATIVE_EXPECT_EQ(slot->playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slot->job), static_cast<int>(Job::kArmed));
+    QUANTAP_NATIVE_EXPECT_EQ(slot->resumeAfterDeviceChange.load(), 1);
+    quantap_control_destroy(control);
+    quantap_source_to_sink_test_clear_slots();
 }
 
 void testIsPlayingFollowsLiveSlotAndQueuedStart() {
@@ -179,9 +223,10 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkDeviceChangeResumeTests) {
     testUserOrSleepStopClearsResume();
     testStartClearsResumeUnlessCancel();
     testSleepBlocksResumeEvenIfPending();
+    testRejectedDeviceChangePostStillStops();
     testIsPlayingFollowsLiveSlotAndQueuedStart();
     for (int i = 0; i < kPCMHuntRateCount; ++i) {
-        testUnplugKeepsUnitWhenAUHALStopFails(kPCMRates[i]);
+        testUnplugTearsDownWhenAUHALStopFails(kPCMRates[i]);
     }
 }
 
@@ -692,6 +737,42 @@ void testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor() {
     live.release();
 }
 
+void testFileUpstreamDeviceChangeMarksResumeAndSleepStopsWithoutMusicJob() {
+    LiveSessionSlot live;
+    QUANTAP_NATIVE_EXPECT(live.claimLive());
+    if (live.slot == nullptr || live.control == nullptr) {
+        live.release();
+        return;
+    }
+    live.slot->upstreamSource.store(static_cast<int32_t>(UpstreamSource::kFile), std::memory_order_release);
+    live.slot->facts.gridPhase = quantapTrackRatePhaseIdle;
+    live.slot->pubGridPhase.store(quantapTrackRatePhaseIdle, std::memory_order_release);
+    live.slot->playing = 1;
+    live.slot->pubPlaying.store(1, std::memory_order_release);
+    live.slot->job = Job::kIdle;
+
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_session_may_program_pipe_ready_usb_now(), 1);
+
+    noteDeviceChangeStop(live.slot);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->resumeAfterDeviceChange.load(std::memory_order_acquire), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_device_change_should_resume(117u, 0), 1);
+
+    live.slot->playing = 1;
+    live.slot->pubPlaying.store(1, std::memory_order_release);
+    live.slot->job = Job::kIdle;
+    live.slot->power.enterSleep();
+    (void)quantap_sourcesink_sleep_stop_entry(live.slot);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(live.slot->resumeAfterDeviceChange.load(std::memory_order_acquire), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(live.slot->job), static_cast<int>(Job::kIdle));
+    live.slot->power.beginWake();
+    live.slot->power.clearSleepStop();
+
+    live.slot->upstreamSource.store(static_cast<int32_t>(UpstreamSource::kMusicTap), std::memory_order_release);
+    live.release();
+}
+
 } // namespace listen_post_lock_restart_test
 
 QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
@@ -701,6 +782,7 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
     listen_post_lock_restart_test::testListenStaysLiveForKeptFillWithoutSplice();
     listen_post_lock_restart_test::testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume();
     listen_post_lock_restart_test::testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor();
+    listen_post_lock_restart_test::testFileUpstreamDeviceChangeMarksResumeAndSleepStopsWithoutMusicJob();
 }
 
 } // namespace sub_3

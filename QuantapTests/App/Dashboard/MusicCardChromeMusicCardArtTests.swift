@@ -299,6 +299,24 @@ extension MusicCardChromeMusicCardArtTests {
         #expect(fetches.value == 2)
     }
 
+    @Test func followRetriesCoverAfterLookupFailure() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let fetches = FetchCounter()
+        let body = itunesBody
+        MusicCardArtModel.coverHTTPFetch = { _ in
+            fetches.value += 1
+            if fetches.value <= 2 { return .failed }
+            return MusicInsightHTTP(status: 200, body: body)
+        }
+        let model = MusicCardArtModel()
+        model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
+        try await waitUntil { fetches.value >= 2 }
+        #expect(model.coverURL == nil)
+        model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
+        try await waitUntil { model.coverURL != nil }
+        #expect(fetches.value >= 3)
+    }
+
     @Test func followKeepsCoverWhenAlbumChangesUntilTheNewFetchLands() async throws {
         let first = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
         let second = MusicInsightQuery.Request(artist: "Adele", title: "Hello", album: "25")

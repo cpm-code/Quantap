@@ -34,6 +34,10 @@ extension StreamSession {
         willRebuild: Bool,
         reason: String
     ) {
+        guard isMusicSource else {
+            pipeModeTask?.cancel()
+            return
+        }
         let run = PipeModeRun(
             wantsOn: wantsOn,
             jobGeneration: jobGeneration,
@@ -79,6 +83,7 @@ extension StreamSession {
     }
 
     func rebuildDownstreamDepthNow(_ target: StreamFormat, reason: String) {
+        guard isMusicSource else { return }
         var chrome: Int32 = 0
         var faded: Int32 = 0
         var audioDone: Int32 = 0
@@ -86,6 +91,7 @@ extension StreamSession {
         var packNoted: Int32 = 0
         var httpNoted: Int32 = 0
         quantap_downstream_host(&chrome, &faded, nil, &audioDone, &generation, &packNoted, &httpNoted)
+        guard isStreaming || audioDone == 0 else { return }
         let tapNative = analyser.nativeFormat(for: analyser.tapClockFormat())
         let gen: UInt64
         if audioDone != 0 {
@@ -143,13 +149,16 @@ extension StreamSession {
         rebuildKernel: Bool,
         afterOffProgram: Bool = false
     ) {
+        guard isMusicSource else { return }
         registerHostPipeCommitCallbacksIfNeeded()
         preparePackedPipeRebuildScratch(reason: reason)
+        applyPendingHostPipePerforms()
         packedPipeRebuildFlowNow(reason: reason, rebuildKernel: rebuildKernel, afterOffProgram: afterOffProgram)
+        applyPendingHostPipePerforms()
     }
 
     private func preparePackedPipeRebuildScratch(reason: String) {
-        hostPipeCommitScratch.rebuild.reason = reason
+        hostPipeCommitScratch.setRebuildReason(reason)
     }
 
     func rebuildPackedPipeNow(
@@ -167,7 +176,7 @@ extension StreamSession {
         let tapNative = analyser.nativeFormat(for: analyser.tapClockFormat())
         scratch.target = analyser.pipeFormat(for: analyser.tapClockFormat())
         tapIOFormat = tapNative
-        let reasonText = scratch.reason
+        let reasonText = hostPipeCommitScratch.rebuildReason
         let labelText = scratch.target.shortLabel
         var bind = QuantapPackedPipeRebuildSampleBindOut()
         reasonText.withCString { reasonC in
@@ -244,7 +253,7 @@ extension StreamSession {
             lan.dlnaFormat = scratch.target
         }
         if (duties & quantapPackedPipeRebuildDutyRebuildDownstream) != 0 {
-            rebuildDownstreamDepthNow(scratch.target, reason: scratch.reason)
+            rebuildDownstreamDepthNow(scratch.target, reason: hostPipeCommitScratch.rebuildReason)
         }
         if (duties & quantapPackedPipeRebuildDutyAdoptNoRestamp) != 0 {
             adoptPackedPipeRebuildNoRestamp(scratch)

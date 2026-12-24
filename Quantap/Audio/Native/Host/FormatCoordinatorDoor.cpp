@@ -153,7 +153,8 @@ void handlePlayerInfo(const std::shared_ptr<CoordinatorState>& state, CFDictiona
     const int probedLocal =
         extractLocalFileLocation(userInfo, locPath, sizeof(locPath)) != 0 &&
         quantap_music_player_info_attach_file_rate_from_location(&info, locPath) != 0;
-    if (probedLocal == 0 && quantap_music_file_rate_query_on_player_info(quantap_sourcesink_is_playing()) != 0) {
+    if (probedLocal == 0 && info.playingCode == 1 &&
+        quantap_music_file_rate_query_on_player_info(quantap_sourcesink_is_playing()) != 0) {
         quantap_music_player_info_attach_file_rate(&info);
     }
     double seconds = 0;

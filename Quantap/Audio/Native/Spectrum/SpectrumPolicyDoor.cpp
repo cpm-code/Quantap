@@ -1,11 +1,8 @@
 #include "SpectrumPolicyDoor.h"
 
+#include "AudioDeadlinePolicy.h"
 #include "AudioDeadlineShared.h"
-
-extern "C" double quantap_pcm_min_rate(void);
-extern "C" int quantap_spectrum_hop_should(uint64_t last, uint64_t seq, int hopFrames);
-extern "C" int quantap_spectrum_hop_cursor(
-    uint64_t last, uint64_t seq, int hopFrames, uint64_t* out);
+#include "MeterSyntheticDoor.h"
 
 #include <algorithm>
 #include <cmath>

@@ -474,10 +474,10 @@ struct DashboardOutputSinkChromeTests {
         DiagnosticsCase(label: "local integer USB exclusive", facts: facts(usesLocalDAC: true), integerClient: true, hardwareVolume: true, exclusive: true, expected: "Output: KA3 · Integer mode · USB hardware volume · Exclusive"),
         DiagnosticsCase(label: "local integer software shared", facts: facts(usesLocalDAC: true), integerClient: true, hardwareVolume: false, exclusive: false, expected: "Output: KA3 · Integer mode · Software volume · Shared"),
         DiagnosticsCase(label: "local integer software exclusive", facts: facts(usesLocalDAC: true), integerClient: true, hardwareVolume: false, exclusive: true, expected: "Output: KA3 · Integer mode · Software volume · Exclusive"),
-        DiagnosticsCase(label: "local float USB shared", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: true, exclusive: false, expected: "Output: KA3 · Float32 AUHAL · USB hardware volume · Shared"),
-        DiagnosticsCase(label: "local float USB exclusive", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: true, exclusive: true, expected: "Output: KA3 · Float32 AUHAL · USB hardware volume · Exclusive"),
-        DiagnosticsCase(label: "local float software shared", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: false, exclusive: false, expected: "Output: KA3 · Float32 AUHAL · Software volume · Shared"),
-        DiagnosticsCase(label: "local float software exclusive", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: false, exclusive: true, expected: "Output: KA3 · Float32 AUHAL · Software volume · Exclusive"),
+        DiagnosticsCase(label: "local float USB shared", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: true, exclusive: false, expected: "Output: KA3 · Float32 mode · USB hardware volume · Shared"),
+        DiagnosticsCase(label: "local float USB exclusive", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: true, exclusive: true, expected: "Output: KA3 · Float32 mode · USB hardware volume · Exclusive"),
+        DiagnosticsCase(label: "local float software shared", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: false, exclusive: false, expected: "Output: KA3 · Float32 mode · Software volume · Shared"),
+        DiagnosticsCase(label: "local float software exclusive", facts: facts(usesLocalDAC: true), integerClient: false, hardwareVolume: false, exclusive: true, expected: "Output: KA3 · Float32 mode · Software volume · Exclusive"),
         DiagnosticsCase(label: "local unnamed DAC", facts: facts(usesLocalDAC: true, monitorName: "—"), integerClient: true, hardwareVolume: true, exclusive: false, expected: "Output: — · Integer mode · USB hardware volume · Shared"),
         DiagnosticsCase(
             label: "monitor named renderer",
@@ -485,7 +485,7 @@ struct DashboardOutputSinkChromeTests {
             integerClient: false,
             hardwareVolume: false,
             exclusive: true,
-            expected: "Output: LSX · KA3 · Float32 AUHAL · Software volume · Exclusive"
+            expected: "Output: LSX · KA3 · Float32 mode · Software volume · Exclusive"
         ),
         DiagnosticsCase(
             label: "monitor unnamed renderer",
@@ -493,7 +493,7 @@ struct DashboardOutputSinkChromeTests {
             integerClient: false,
             hardwareVolume: false,
             exclusive: true,
-            expected: "Output: Remote renderer · KA3 · Float32 AUHAL · Software volume · Exclusive"
+            expected: "Output: Remote renderer · KA3 · Float32 mode · Software volume · Exclusive"
         ),
         DiagnosticsCase(
             label: "monitor leftover Local DAC",
@@ -501,7 +501,7 @@ struct DashboardOutputSinkChromeTests {
             integerClient: false,
             hardwareVolume: false,
             exclusive: true,
-            expected: "Output: Remote renderer · KA3 · Float32 AUHAL · Software volume · Exclusive"
+            expected: "Output: Remote renderer · KA3 · Float32 mode · Software volume · Exclusive"
         ),
         DiagnosticsCase(
             label: "renderer only named",
@@ -576,6 +576,7 @@ struct DashboardOutputSinkChromeTests {
 
     @Test func startBlockedLineIsStable() {
         #expect(OutputSinkChrome.startBlockedLine == "Waiting for an output sink")
+        #expect(OutputSinkChrome.sleepStoppedLine == "Sleep stopped capture — Start to resume")
     }
 
     @Test(arguments: namedCases)

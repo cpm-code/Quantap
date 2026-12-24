@@ -124,6 +124,21 @@ int quantap_audio_hunt_egress_gated(void) {
     return gAudioLock.huntUnproven.load(std::memory_order_relaxed);
 }
 
+void quantap_audio_publish_direct_lock(double hz, int bits, int channels, int active) {
+    if (active != 0) {
+        storeAudioLockedHz(hz);
+        const int storedBits = (bits == 16 || bits == 24 || bits == 32) ? bits : 24;
+        gAudioLock.bits.store(storedBits, std::memory_order_relaxed);
+        storeAudioLockedChannels(channels);
+        storeAudioHuntUnproven(0);
+        storeAudioHuntEgressOpened(1);
+    } else {
+        storeAudioHuntUnproven(1);
+        storeAudioHuntEgressOpened(0);
+        storeAudioLockedHz(0);
+    }
+}
+
 int quantap_grid_hunt_ioproc_vote_open(
     QuantapGridHunt* hunt,
     int cadenceGood) {
@@ -132,6 +147,7 @@ int quantap_grid_hunt_ioproc_vote_open(
     if (hunt->state != quantapGridHuntStateHunting) return 0;
     if (!cadenceGood) {
         resetCadenceTight(hunt);
+        publishHuntState(hunt);
         return 0;
     }
     if (!hunt->cadenceReady) return 0;
@@ -141,7 +157,7 @@ int quantap_grid_hunt_ioproc_vote_open(
 int quantap_grid_hunt_cadence_ready(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->cadenceReady ? 1 : 0;
+    return hunt->pub.cadenceReady.load(std::memory_order_acquire) ? 1 : 0;
 }
 
 int quantap_grid_hunt_hunting_off_grace_remaining(
@@ -149,15 +165,18 @@ int quantap_grid_hunt_hunting_off_grace_remaining(
     double candidateHz) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    if (!hunt->huntingOffGraceArmed) return 0;
-    if (alreadyLockedAtCandidate(hunt, candidateHz)) return 0;
+    if (!hunt->pub.huntingOffGraceArmed.load(std::memory_order_acquire)) return 0;
+    const double locked = hunt->pub.lockedHz.load(std::memory_order_acquire);
+    if (locked >= huntPCMMin() && quantap_hal_rate_matches(huntSanitize(candidateHz), huntSanitize(locked)) != 0) {
+        return 0;
+    }
     const int depthFrames = quantap_grid_depth_window_frames(candidateHz);
     const int graceDepths = quantap_grid_hunt_lock_confirm_needed(candidateHz);
     const int graceNeedFrames = (depthFrames > 0 && graceDepths > 0)
                                     ? depthFrames * graceDepths
                                     : depthFrames;
     if (graceNeedFrames <= 0) return 0;
-    const int have = hunt->liveAfterCadenceFrames;
+    const int have = hunt->pub.liveAfterCadenceFrames.load(std::memory_order_acquire);
     if (have >= graceNeedFrames) return 0;
     return graceNeedFrames - have;
 }
@@ -165,8 +184,8 @@ int quantap_grid_hunt_hunting_off_grace_remaining(
 int quantap_grid_hunt_budget_ioproc_used(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    if (!hunt->cadenceReady) return 0;
-    return hunt->budgetIoprocUsed;
+    if (!hunt->pub.cadenceReady.load(std::memory_order_acquire)) return 0;
+    return hunt->pub.budgetIoprocUsed.load(std::memory_order_acquire);
 }
 
 void quantap_grid_hunt_set_deduped_same_rate_repark(QuantapGridHunt* hunt, int onFlag) {
@@ -258,7 +277,7 @@ int quantap_grid_hunt_session_phase(const QuantapGridHunt* hunt) {
 
 void quantap_grid_hunt_open_egress(QuantapGridHunt* hunt) {
     if (hunt == nullptr) return;
-    double locked = hunt->lockedHz;
+    double locked = hunt->pub.lockedHz.load(std::memory_order_acquire);
     if (locked < huntPCMMin())
         locked = gAudioLock.hz.load(std::memory_order_relaxed);
     if (locked >= huntPCMMin()) {
@@ -304,19 +323,20 @@ int quantap_grid_hunt_is_armed(const QuantapGridHunt* hunt) {
         if (kind == kHuntCmdArm || kind == kHuntCmdProven || kind == kHuntCmdHeld) return 1;
         if (kind == kHuntCmdDisarm) return 0;
     }
-    return hunt->armed ? 1 : 0;
+    return hunt->pub.armed.load(std::memory_order_acquire) ? 1 : 0;
 }
 
 int quantap_grid_hunt_pre_roll_open(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return huntOn(hunt->badSamples != 0 || hunt->srcBlock);
+    return huntOn(hunt->pub.badSamples.load(std::memory_order_acquire) != 0 ||
+                  hunt->pub.srcBlock.load(std::memory_order_acquire));
 }
 
 int quantap_grid_hunt_cut_frames(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->cutFrames;
+    return hunt->pub.cutFrames.load(std::memory_order_acquire);
 }
 
 void quantap_grid_hunt_credit_clean_ioproc(QuantapGridHunt* hunt, int frames) {
@@ -335,24 +355,24 @@ int quantap_grid_hunt_apply_pending(const QuantapGridHunt* hunt) {
 int quantap_grid_hunt_state(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return quantapGridHuntStateIdle;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->state;
+    return hunt->pub.state.load(std::memory_order_acquire);
 }
 
 double quantap_grid_hunt_candidate_hz(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return kColdStartHz;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->candidateHz;
+    return hunt->pub.candidateHz.load(std::memory_order_acquire);
 }
 
 int quantap_grid_hunt_alive_windows(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
-    return hunt->aliveWindows;
+    return hunt->pub.aliveWindows.load(std::memory_order_acquire);
 }
 
 uint32_t quantap_grid_hunt_tried_mask(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->triedMask;
+    return hunt->pub.triedMask.load(std::memory_order_acquire);
 }
 
 void quantap_grid_hunt_set_tried_mask(QuantapGridHunt* hunt, uint32_t mask) {
@@ -366,13 +386,13 @@ void quantap_grid_hunt_set_tried_mask(QuantapGridHunt* hunt, uint32_t mask) {
 
 int quantap_grid_hunt_seen_cadence_gap(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
-    return hunt->seenCadenceGap ? 1 : 0;
+    return hunt->pub.seenCadenceGap.load(std::memory_order_acquire) ? 1 : 0;
 }
 
 int quantap_grid_hunt_candidate_bits(const QuantapGridHunt* hunt) {
     if (hunt == nullptr) return 0;
     tryDrainHuntCmds(const_cast<QuantapGridHunt*>(hunt));
-    return hunt->candidateBits;
+    return hunt->pub.candidateBits.load(std::memory_order_acquire);
 }
 
 } // extern "C"

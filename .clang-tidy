@@ -69,4 +69,5 @@ Checks: >
   readability-static-definition-in-anonymous-namespace
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'Quantap/Audio/Native/.*'
+ExcludeHeaderFilterRegex: '.*ThirdParty.*'
 FormatStyle: file

@@ -171,6 +171,53 @@ extension StreamSession {
         quantap_pcm_splice_fade_remove_set(on ? 1 : 0)
     }
 
+    nonisolated static func clampedOutputFadeMs(_ ms: Int) -> Int {
+        min(max(ms, outputFadeMinMs), outputFadeMaxMs)
+    }
+
+    func pushOutputFadeInMs() {
+        quantap_pcm_output_fade_in_ms_set(Int32(outputFadeInMs))
+    }
+
+    func pushOutputFadeOutMs() {
+        quantap_pcm_output_fade_out_ms_set(Int32(outputFadeOutMs))
+    }
+
+    func restoreOutputFadeDurations(from defaults: UserDefaults) {
+        if let stored = defaults.object(forKey: StreamSession.outputFadeInMsKey) as? Int {
+            outputFadeInMs = StreamSession.clampedOutputFadeMs(stored)
+        } else {
+            outputFadeInMs = StreamSession.outputFadeDefaultInMs
+        }
+        pushOutputFadeInMs()
+        if let stored = defaults.object(forKey: StreamSession.outputFadeOutMsKey) as? Int {
+            outputFadeOutMs = StreamSession.clampedOutputFadeMs(stored)
+        } else {
+            outputFadeOutMs = StreamSession.outputFadeDefaultOutMs
+        }
+        pushOutputFadeOutMs()
+    }
+
+    func setOutputFadeInMs(_ ms: Int) {
+        let clamped = StreamSession.clampedOutputFadeMs(ms)
+        guard outputFadeInMs != clamped else { return }
+        outputFadeInMs = clamped
+        if !isPreview {
+            AppSettingsStore.defaults.set(clamped, forKey: StreamSession.outputFadeInMsKey)
+        }
+        pushOutputFadeInMs()
+    }
+
+    func setOutputFadeOutMs(_ ms: Int) {
+        let clamped = StreamSession.clampedOutputFadeMs(ms)
+        guard outputFadeOutMs != clamped else { return }
+        outputFadeOutMs = clamped
+        if !isPreview {
+            AppSettingsStore.defaults.set(clamped, forKey: StreamSession.outputFadeOutMsKey)
+        }
+        pushOutputFadeOutMs()
+    }
+
     var lossyIntroWitnessActive: Bool {
         quantap_grid_hunt_lossy_intro_active() != 0
     }
@@ -205,7 +252,7 @@ extension StreamSession {
         log(
             .info,
             on
-                ? "Track sample-rate history on (seed/write track-rate.sqlite)"
+                ? "Track sample-rate history on (seed/write quantap.sqlite)"
                 : "Track sample-rate history off (cold park like empty DB)"
         )
     }
@@ -268,6 +315,10 @@ extension StreamSession {
         HALIOPeriod.setAudioWorkgroup(true)
         removeFade = true
         quantap_pcm_splice_fade_remove_set(1)
+        outputFadeInMs = StreamSession.outputFadeDefaultInMs
+        pushOutputFadeInMs()
+        outputFadeOutMs = StreamSession.outputFadeDefaultOutMs
+        pushOutputFadeOutMs()
         allowLossyIntro = false
         pushAllowLossyIntro()
         applyDigTraceBudget()
@@ -356,7 +407,28 @@ extension StreamSession {
         analyser.screensAsleep = false
         devices.scheduleHardwareDeviceRefresh()
         lan.handleSystemDidWake()
+        let wasStreaming = isStreaming || playbackEngine.activeSource.isActivePlayback
         analyser.syncMeterPump()
         analyser.refreshSessionChrome()
+        guard wasStreaming else { return }
+        if !restoreSessionAfterSleep() {
+            isStreaming = false
+            phase = .monitoring
+            output.noteStreamingStopped()
+            log(.stream, OutputSinkChrome.sleepStoppedLine)
+        }
+        captureModel.status = OutputSinkChrome.sleepStoppedLine
+    }
+
+    @discardableResult
+    func restoreSessionAfterSleep() -> Bool {
+        guard isStreaming || playbackEngine.activeSource.isActivePlayback else { return false }
+        isStreaming = false
+        phase = .monitoring
+        postControlSession(op: Int32(quantapControlSessionStop))
+        output.beginChromeListenStop()
+        captureModel.status = OutputSinkChrome.sleepStoppedLine
+        log(.stream, OutputSinkChrome.sleepStoppedLine)
+        return true
     }
 }

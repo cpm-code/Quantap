@@ -90,6 +90,13 @@ void sendSCPD(
     const char* const* state,
     int stateCount,
     int head_only);
+void handleConnectionManagerSOAP(
+    QuantapHTTPTcpConnection* conn,
+    const char* service,
+    int action,
+    const std::string& xml,
+    const char* protocolInfo,
+    int isSink);
 void handleConnectionManager(
     QuantapPCMHTTPServer* server, int action, const std::string& xml, QuantapHTTPTcpConnection* conn);
 

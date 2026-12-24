@@ -119,9 +119,19 @@ extension SessionDeviceController {
                 session.volume.refreshHardwareVolumeSupport()
             }
             await session.output.handshakeRendererCaps()
-            session.applyRememberedMusicChain()
-            if session.format.sampleRate >= StreamFormat.minRate {
-                session.httpAdoptPackedPipe(session.format)
+            if session.isMusicSource {
+                session.applyRememberedMusicChain()
+                if session.format.sampleRate >= StreamFormat.minRate {
+                    session.httpAdoptPackedPipe(session.format)
+                }
+            } else if session.playbackEngine.activeSourceKind == .localFiles {
+                if shouldResumeAfterDeviceChange(), session.localLibrary.wasPlayingBeforeDeviceChange {
+                    session.localLibrary.resumeAfterDeviceChange()
+                } else {
+                    session.playbackEngine.applyDownstreamChange(reason: "DAC unplug recovery")
+                }
+            } else {
+                session.playbackEngine.applyDownstreamChange(reason: "DAC unplug recovery")
             }
             session.syncCaptureUI()
             return
@@ -186,6 +196,9 @@ extension SessionDeviceController {
     func stopStreamingForDACChange() async {
         session.output.cancelBindTask()
         if session.isPreview {
+            if session.playbackEngine.activeSourceKind == .localFiles {
+                session.localLibrary.noteStoppedForDeviceChange()
+            }
             guard session.isStreaming else { return }
             session.isStreaming = false
             session.phase = .monitoring
@@ -194,6 +207,9 @@ extension SessionDeviceController {
             return
         }
         quantap_sourcesink_note_device_change_stop()
+        if session.playbackEngine.activeSourceKind == .localFiles {
+            session.localLibrary.noteStoppedForDeviceChange()
+        }
         guard session.isStreaming else { return }
         session.isStreaming = false
         session.phase = .monitoring
@@ -221,6 +237,15 @@ extension SessionDeviceController {
     /// After the shared retarget head, Start only when C++ still wants the resume.
     private func finishLocalDACRetarget(job: UInt64, reason: String) async {
         let resume = shouldResumeAfterDeviceChange()
+        if session.playbackEngine.activeSourceKind == .localFiles {
+            if resume {
+                session.localLibrary.resumeAfterDeviceChange()
+            } else if session.localLibrary.isPlaying {
+                session.playbackEngine.applyDownstreamChange(reason: reason)
+            }
+            return
+        }
+        guard session.isMusicSource else { return }
         if !resume, !session.enginePlaying {
             session.output.prepareLocalDACSink(format: session.format)
             return
@@ -296,9 +321,11 @@ extension SessionDeviceController {
         guard !localDACRetargetJobShouldAbort(job) else { return false }
         await session.output.handshakeRendererCaps()
         guard !localDACRetargetJobShouldAbort(job) else { return false }
-        session.applyRememberedMusicChain()
-        if session.format.sampleRate >= StreamFormat.minRate {
-            session.httpAdoptPackedPipe(session.format)
+        if session.isMusicSource {
+            session.applyRememberedMusicChain()
+            if session.format.sampleRate >= StreamFormat.minRate {
+                session.httpAdoptPackedPipe(session.format)
+            }
         }
         return true
     }

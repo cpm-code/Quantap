@@ -74,6 +74,14 @@ extension CaptureChrome {
         return TapCardHuntLabel.resolve(streaming: streaming, phase: phase, holdCause: .none)?.rawValue
     }
 
+    static func albumBadgeHuntHintLine(_ hint: AlbumBadgeHint) -> String? {
+        switch hint {
+        case .none: nil
+        case .lossless: "Lossless"
+        case .hiResLossless: "Hi-Res Lossless"
+        }
+    }
+
     var huntLabel: String? {
         Self.huntLabel(streaming: streaming, phase: reclockPhase, holdCause: holdCause)
     }

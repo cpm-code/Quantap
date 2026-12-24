@@ -46,7 +46,7 @@ int quantap_music_loopback_drive_rate(
     int hasProbedRate, double probedRate,
     double* outHz);
 
-/// Pref gate for every seed / flush / remember into track-rate.sqlite.
+/// Pref gate for every seed / flush / remember into quantap.sqlite.
 int quantap_music_may_use_store(int historyEnabled);
 
 /// DB seed only when history is on, identity known, and trusted.
@@ -95,7 +95,7 @@ int quantap_music_lock_action(
 
 int quantap_music_may_write_store(int historyEnabled, int hasMusicFile);
 
-/// Gate for track-rate.sqlite writes (lock remember + bit-perfect grid + notify guards).
+/// Gate for quantap.sqlite writes (lock remember + bit-perfect grid + notify guards).
 int quantap_music_should_write_store_rate(
     int historyEnabled,
     int hasIdentity,
@@ -109,7 +109,7 @@ int quantap_music_should_write_store_rate(
     int sessionPlaying,
     int isNewTrack);
 
-/// Gate for track-rate.sqlite lookups (disabled for files or when history is off).
+/// Gate for quantap.sqlite lookups (disabled for files or when history is off).
 int quantap_music_should_lookup_store(int hasFile, int historyEnabled, int hasIdentity);
 
 /// Drop→rehunt: never trust lagging previous-track id.

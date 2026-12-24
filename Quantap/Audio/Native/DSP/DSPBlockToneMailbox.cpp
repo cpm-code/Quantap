@@ -652,7 +652,8 @@ void quantap_dsp_run_pop_compare_chrome(QuantapDSPRun* run) {
 
 void quantap_dsp_run_set_compare_chrome(QuantapDSPRun* run, int on) {
     if (run == nullptr) return;
-    if (on && run->block != nullptr && run->block->outFrames > 0) {
+    // Pre-allocated in quantap_dsp_run_start; never reallocate while Quantap.DSP is live.
+    if (!run->started && on && run->block != nullptr && run->block->outFrames > 0) {
         const size_t frames = (size_t)run->block->outFrames;
         for (ChromeSlot& s : run->compareSlots) {
             if (s.outL.size() != frames) {

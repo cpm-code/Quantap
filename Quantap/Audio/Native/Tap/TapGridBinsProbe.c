@@ -1,4 +1,5 @@
 #include "TapGridBins.h"
+#include "AudioDeadlinePolicy.h"
 #include "QuantapRTLog.h"
 
 #include <Accelerate/Accelerate.h>
@@ -7,7 +8,6 @@
 #include <string.h>
 #include <time.h>
 
-extern double quantap_pcm_min_rate(void);
 void quantap_grid_probe(
     const float* buffer,
     int stride,

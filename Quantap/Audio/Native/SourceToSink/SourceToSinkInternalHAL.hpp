@@ -3,6 +3,7 @@
 Slot* find(const QuantapControl* control);
 Slot* live();
 void unbindSlot(QuantapControl* control);
+void nudgeSlotForMusicVolumeForce(Slot* slot);
 void testClearSlots();
 Slot* findLoop(const quantap::control::ControlLoop* loop);
 Slot* claim(QuantapControl* control);
@@ -24,9 +25,9 @@ void clearDeviceChangeResumeForStart(Slot* slot);
 void markDeviceChangeResumeIfPlaying(Slot* slot);
 void clearDeviceChangeResumeOnStop(Slot* slot);
 void noteDeviceChangeStop(Slot* slot);
-int postStop(Slot* slot);
-/// Rolls back busy/playing/job if queue is full so Start/Stop isn't stranded without a runner.
-int postStepEntryOrRollBack(Slot* slot, QuantapControl* control);
+int postStop(Slot* slot, int pendingKick = 0);
+/// Retries the step post, then runs the step inline if the queue stays full.
+int postStepEntryOrRunInline(Slot* slot, QuantapControl* control);
 void noteSystemPower(Slot* slot, int asleep);
 void monitorStep(Slot* slot);
 void stopStep(Slot* slot);
@@ -34,6 +35,7 @@ int32_t stepEntry(void* raw);
 QuantapPCMRing* halEnsureRing(QuantapPCMRing* existing);
 void halPublish(Slot* slot);
 void halWipeHTTPFeed();
+void halOutputFadeOut(Slot* slot, bool waitBriefly);
 int32_t halEgressNewGeneration(Slot* slot, const char* why);
 void halCloseFeed(Slot* slot, const char* why, bool dspIngestOff);
 void halReopenEgress(Slot* slot);
@@ -53,6 +55,8 @@ void halQueueSameRateDepthPromote(Slot* slot);
 int32_t musicPID();
 int pidStillMusic(int32_t pid);
 int halInstall(Slot* slot);
+void cleanupPartialTapInstall(Slot* slot, bool destroyEgressRing);
+int createAndBindTap(Slot* slot, AudioObjectID process, const char* tapUUID, const char* aggregateUUID, const char* mixDumpUID, int hasLoopback);
 int halArm(Slot* slot);
 void halPrepare(Slot* slot);
 int halPark(Slot* slot);
@@ -112,7 +116,21 @@ void halDetachTone(QuantapToneEQ*& eq);
 void halApplyLiveRunCommands(Slot* slot);
 float halVolumeGain(const Slot* slot);
 /// Snap deadline to last software-equivalent gain so reopen cannot play unity PCM before chip is confirmed.
+struct DownstreamConfigRequest {
+    double sampleRate = 0;
+    int32_t sourceBits = 24;
+    int32_t channels = 2;
+    uint32_t outputDevice = 0;
+    int32_t endpointBits = 24;
+    int32_t dspOn = 0;
+    int32_t multiplier = 1;
+    bool restoreGain = true;
+    bool publishDirectLock = true;
+    const char* why = "downstream";
+};
+bool halConfigureDownstream(Slot* slot, const DownstreamConfigRequest& req);
 void halRestorePlaybackGain(Slot* slot, const char* why);
+void halOutputRestoreGain(Slot* slot, const char* why);
 void applyStagedDSPSettings(Slot* slot);
 /// Capture-parity Mix Hz (monitor may have stamped Mix×L).
 void halPublishDSPMixRate(Slot* slot);
@@ -120,6 +138,18 @@ int halDSPNeedsConfigure(const Slot* slot);
 void halListen(Slot* slot, int retryPass = 0);
 void halStopIngest(Slot* slot);
 int halStopTapIO(Slot* slot);
+bool halTeardownMusicTapUpstream(Slot* slot);
+void halStopSyntheticFeed(Slot* slot);
+void halStopFileFeeder();
+int isFilePlaybackActive();
+void halStopFileOnDeviceChange(Slot* slot);
+void halStopFileForPowerSleep(Slot* slot);
+inline std::atomic<int> gQuitCloseStarted{0};
+inline bool halQuitCloseStarted() { return gQuitCloseStarted.load(std::memory_order_acquire) != 0; }
+void halResetDownstreamBoundary(Slot* slot);
+UpstreamSource halPreferredUpstreamSource();
+UpstreamSource slotUpstreamSource(const Slot* slot);
+void halSetUpstreamSource(Slot* slot, UpstreamSource next);
 void halRelease(Slot* slot);
 void halStealDefault(Slot* slot);
 void halRestoreDefault(Slot* slot);

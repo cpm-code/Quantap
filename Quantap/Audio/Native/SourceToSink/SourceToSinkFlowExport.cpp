@@ -70,6 +70,23 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     if (slot == nullptr) {
         return 0;
     }
+    if (quantap::sourcesink::slotUpstreamSource(slot) == quantap::sourcesink::UpstreamSource::kFile) {
+        *out = {};
+        const double rate = slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : 0.0;
+        out->rate = rate;
+        out->lockedHz = rate;
+        out->bits = slot->facts.sourceBits >= 16 ? slot->facts.sourceBits : 24;
+        out->playing = slot->playing;
+        out->gridPhase = slot->playing != 0 ? quantapTrackRatePhasePlaying : quantapTrackRatePhaseIdle;
+        out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
+        {
+            std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
+            out->dspLive = slot->hal.dspRun != nullptr ? 1 : 0;
+        }
+        out->egressHz = quantap::sourcesink::halEgressRate(slot);
+        out->multiplier = quantap::sourcesink::appliedMultiplier(slot);
+        return 1;
+    }
     quantap::sourcesink::halPublishSourceFacts(slot);
     *out = {};
     const double park = slot->parkHz;
@@ -252,6 +269,10 @@ static void logDACStatusTransitionAndHealth(
                             (unsigned long long)dIoff, dInW, dInX);
 }
 
+namespace quantap::sourcesink {
+int takeFilePlaybackVUPeaks(float* tapL, float* tapR, float* dspL, float* dspR, int32_t* dspOn);
+} // namespace quantap::sourcesink
+
 int32_t quantap_source_to_sink_take_vu_peaks(
     float* tapL,
     float* tapR,
@@ -259,6 +280,17 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     float* dspR,
     int32_t* dspOn) {
     quantap::sourcesink::Slot* slot = sourceToSinkSlotForMixSet();
+    if (quantap::sourcesink::slotUpstreamSource(slot) == quantap::sourcesink::UpstreamSource::kFile) {
+        if (quantap::sourcesink::takeFilePlaybackVUPeaks(tapL, tapR, dspL, dspR, dspOn) != 0) {
+            return 1;
+        }
+        if (tapL != nullptr) *tapL = 0.f;
+        if (tapR != nullptr) *tapR = 0.f;
+        if (dspL != nullptr) *dspL = 0.f;
+        if (dspR != nullptr) *dspR = 0.f;
+        if (dspOn != nullptr) *dspOn = 0;
+        return 0;
+    }
     if (slot == nullptr) {
         return 0;
     }

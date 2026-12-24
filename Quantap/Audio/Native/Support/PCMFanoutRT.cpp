@@ -31,9 +31,6 @@ struct QuantapFanout {
     LockFreePCMRingBuffer* source = nullptr;
     LockFreePCMRingBuffer* http = nullptr;
     std::atomic<int> bpf{4};
-    std::atomic<int> channels{2};
-    std::atomic<int> bits{16};
-    std::atomic<int> isFloat{0};
     std::atomic<int> chunkFrames{quantap_fanout_max_chunk_frames()};
     std::atomic<int> leadFrames{0};
     alignas(kQuantapCacheLineBytes) std::atomic<int> running{0};
@@ -200,16 +197,10 @@ void quantap_fanout_set_lead_frames(QuantapFanout* fan, int frames) {
 void quantap_fanout_set_format(
     QuantapFanout* fan,
     int bytesPerFrame,
-    int channels,
-    int bits,
-    int isFloat,
     int chunkFrames,
     double emptySeconds) {
     if (fan == nullptr) return;
     fan->bpf.store(std::max(bytesPerFrame, 1), std::memory_order_release);
-    fan->channels.store(std::max(channels, 1), std::memory_order_release);
-    fan->bits.store(bits, std::memory_order_release);
-    fan->isFloat.store(isFloat ? 1 : 0, std::memory_order_release);
     fan->chunkFrames.store(std::max(chunkFrames, 1), std::memory_order_release);
     fan->emptySeconds.store(
         emptySeconds > 0 ? emptySeconds : quantap_fanout_empty_poll_floor_seconds(), std::memory_order_relaxed);
@@ -515,4 +506,24 @@ extern "C" void quantap_pcm_splice_fade_remove_set(int remove) {
 
 extern "C" int quantap_pcm_splice_fade_remove_get(void) {
     return quantap::pcm::spliceFadeRemoved() ? 1 : 0;
+}
+
+extern "C" void quantap_pcm_output_fade_in_ms_set(int ms) {
+    quantap::pcm::setOutputFadeInMs(ms);
+}
+
+extern "C" int quantap_pcm_output_fade_in_ms_get(void) {
+    return quantap::pcm::outputFadeInMs();
+}
+
+extern "C" void quantap_pcm_output_fade_out_ms_set(int ms) {
+    quantap::pcm::setOutputFadeOutMs(ms);
+}
+
+extern "C" int quantap_pcm_output_fade_out_ms_get(void) {
+    return quantap::pcm::outputFadeOutMs();
+}
+
+extern "C" int quantap_pcm_output_fade_frames_for_ms(int ms, double sampleRate) {
+    return quantap::pcm::outputFadeFramesForMs(ms, sampleRate);
 }

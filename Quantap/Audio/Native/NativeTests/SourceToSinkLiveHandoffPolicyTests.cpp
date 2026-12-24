@@ -562,6 +562,7 @@ QUANTAP_NATIVE_BELT_VOID(SourceToSinkPlayPathWipeDoorPolicyTests) {
     testHuntEgressWipeClearsRendererRing();
     testMuteSwitchWipeStartsNewGeneration();
     testMixFollowMuteClosesEgressThenWipes();
+    quantap_host_pipe_commit_callbacks_register(nullptr);
 }
 
 } // namespace sub_2

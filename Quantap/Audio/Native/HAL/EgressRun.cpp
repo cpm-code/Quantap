@@ -6,6 +6,7 @@
 #include "HostPostLockInternal.hpp"
 #include "PipeModeDoor.h"
 #include "SourceToSink.h"
+#include "FilePlaybackDoor.h"
 #include "PCMRingDoor.h"
 #include "SessionExecutionPlayPath.h"
 #include "UPnPControlDoor.h"
@@ -35,10 +36,11 @@ void fillSession(QuantapEgressSession* session, int reason, double hz, int bits,
     session->mixHz = mix;
     session->dspOn = have != 0 ? path.dspUpsampling : 0;
     session->multiplier = 1;
-    session->holdsPipeReady = have != 0
+    const bool isMusicTap = quantap_source_to_sink_upstream_source() == quantapUpstreamSourceMusicTap;
+    session->holdsPipeReady = (have != 0 && isMusicTap)
                                   ? quantap_grid_session_holds_pipe_ready_usb(path.sessionHuntPhase, path.isStreaming)
                                   : 0;
-    session->holdsUntilProven = have != 0
+    session->holdsUntilProven = (have != 0 && isMusicTap)
                                     ? quantap_grid_session_holds_egress_until_proven(path.sessionHuntPhase)
                                     : 0;
     session->offEpoch = offEpoch;

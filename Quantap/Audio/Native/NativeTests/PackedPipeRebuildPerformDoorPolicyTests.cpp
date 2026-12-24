@@ -10,6 +10,8 @@
 #include "HostPipeCommitCallbacks.h"
 #include "PCMRingDoor.h"
 #include "SessionExecutionPlayPath.h"
+#include "ReadyOutputSession.h"
+#include <thread>
 
 namespace sub_PackedPipeRebuildSampleDoorPolicyTests {
 void testPackedPipeRebuildSampleBindTargetRate() {
@@ -212,6 +214,56 @@ void testBoundRebuildCoalescesAssignAndSyncIntoSingleEffect() {
             quantapPackedPipeRebuildDutyAssignFormat | quantapPackedPipeRebuildDutySyncUI));
 }
 
+void testBoundOffMainRebuildOpensReadyWithoutWaitingForSwift() {
+    quantap_play_path_clear();
+    QuantapSessionExecutionPlayBindings path{};
+    int hostTag = 3;
+    path.hostSession = &hostTag;
+    quantap_play_path_publish(&path);
+
+    QuantapDownstreamPipeFacts facts{};
+    facts.targetRate = kPCMRate48000;
+    facts.targetBits = 24;
+    facts.targetChannels = 2;
+    facts.bytesPerFrame = 6;
+    facts.contentBits = 24;
+    quantap_host_pipe_publish_downstream(&facts);
+
+    HostPipeCommitTestLog log;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.sample = [](void*, int32_t, void*) {};
+    cb.perform = hostPipeCommitLogPerform;
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    std::thread worker([&] { quantap_run_rebuild_downstream(&log); });
+    worker.join();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 0u);
+    int32_t audioDone = 0;
+    quantap_downstream_host(nullptr, nullptr, nullptr, &audioDone, nullptr, nullptr, nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(audioDone, 1);
+
+    quantap_host_pipe_drain_pending_performs();
+    QUANTAP_NATIVE_EXPECT(log.actions.size() >= 2u);
+    if (!log.actions.empty()) {
+        QUANTAP_NATIVE_EXPECT_EQ(
+            log.actions[0], static_cast<int32_t>(quantapPackedPipeRebuildHostApplyEffect));
+    }
+    int sawReady = 0;
+    for (int32_t action : log.actions) {
+        if (action >= quantapReadyOutputHostDisableIngest &&
+            action <= quantapReadyOutputHostLogFormat) {
+            sawReady = 1;
+            break;
+        }
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(sawReady, 1);
+
+    quantap_host_pipe_publish_downstream(nullptr);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+    quantap_play_path_clear();
+}
+
 } // namespace
 
 int runPackedPipeRebuildSessionPolicyTests() {
@@ -221,6 +273,7 @@ int runPackedPipeRebuildSessionPolicyTests() {
     testLifecycleBlocksLowRateSyncsOnly();
     testStreamingMismatchRebuildsDownstream();
     testBoundRebuildCoalescesAssignAndSyncIntoSingleEffect();
+    testBoundOffMainRebuildOpensReadyWithoutWaitingForSwift();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_PackedPipeRebuildSessionPolicyTests
@@ -309,8 +362,18 @@ static int runPackedPipeRebuildPerformDoorPolicyTestsBase() {
 }
 
 QUANTAP_NATIVE_BELT(PackedPipeRebuildPerformDoorPolicyTests) {
-    if (runPackedPipeRebuildPerformDoorPolicyTestsBase() != 0) return 1;
-    if (sub_PackedPipeRebuildSampleDoorPolicyTests::runPackedPipeRebuildSampleDoorPolicyTests() != 0) return 1;
-    if (sub_PackedPipeRebuildSessionPolicyTests::runPackedPipeRebuildSessionPolicyTests() != 0) return 1;
+    if (runPackedPipeRebuildPerformDoorPolicyTestsBase() != 0) {
+        quantap_host_pipe_commit_callbacks_register(nullptr);
+        return 1;
+    }
+    if (sub_PackedPipeRebuildSampleDoorPolicyTests::runPackedPipeRebuildSampleDoorPolicyTests() != 0) {
+        quantap_host_pipe_commit_callbacks_register(nullptr);
+        return 1;
+    }
+    if (sub_PackedPipeRebuildSessionPolicyTests::runPackedPipeRebuildSessionPolicyTests() != 0) {
+        quantap_host_pipe_commit_callbacks_register(nullptr);
+        return 1;
+    }
+    quantap_host_pipe_commit_callbacks_register(nullptr);
     return 0;
 }

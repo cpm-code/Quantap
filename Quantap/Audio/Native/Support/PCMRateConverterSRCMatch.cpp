@@ -10,7 +10,9 @@
 extern "C" {
 
 int quantap_src_converter_current_matches(const QuantapSRC* converter, double inRate, double outRate) {
-    if (!quantap_src_converter_has_current(converter)) return 0;
+    if (converter == nullptr) return 0;
+    quantap::support::UnfairLockGuard guard(converter->lock);
+    if (converter->stream == nullptr || converter->stream->table == nullptr) return 0;
     return quantap_src_table_kernel_matches(converter->stream->table, inRate, outRate);
 }
 

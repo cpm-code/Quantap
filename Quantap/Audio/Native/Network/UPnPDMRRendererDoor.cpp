@@ -348,37 +348,14 @@ void handleRenderingControl(
 
 void handleConnectionManager(
     QuantapDMRRenderer* r, int action, const std::string& xml, QuantapHTTPTcpConnection* conn) {
-    switch (action) {
-    case quantapSOAPActionGetProtocolInfo: {
-        char sink[2048] = {};
+    char sink[2048] = {};
+    if (action == quantapSOAPActionGetProtocolInfo) {
         QuantapDMREvent ev{};
         ev.out = sink;
         ev.cap = static_cast<int32_t>(sizeof sink);
         quantap_dmr::emit(r->state.get(), quantapDMREventSinkProtocol, ev);
-        const std::string inner = "<Source></Source><Sink>" + escaped(sink) + "</Sink>";
-        sendSOAP(conn, kCMS, action, inner.c_str());
-        return;
     }
-    case quantapSOAPActionGetCurrentConnectionIDs:
-        sendSOAP(conn, kCMS, action, "<ConnectionIDs>0</ConnectionIDs>");
-        return;
-    case quantapSOAPActionGetCurrentConnectionInfo: {
-        const int arg = quantap_dmr_connection_id_error(xml.c_str(), static_cast<int>(xml.size()));
-        if (arg != quantapDMRArgOk) {
-            sendFaultKind(conn, arg);
-            return;
-        }
-        char inner[512];
-        if (quantap_upnp_connection_info_soap(1, inner, static_cast<int>(sizeof inner)) <= 0) {
-            sendFaultKind(conn, quantapUPnPErrorActionFailed);
-            return;
-        }
-        sendSOAP(conn, kCMS, action, inner);
-        return;
-    }
-    default:
-        sendFaultFor(conn, action);
-    }
+    quantap_serve::handleConnectionManagerSOAP(conn, kCMS, action, xml, sink, 1);
 }
 
 void sendDescription(const char* base, const char* uuid, QuantapHTTPTcpConnection* conn, int headOnly) {

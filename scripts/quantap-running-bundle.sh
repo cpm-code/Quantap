@@ -14,7 +14,7 @@ quantap_running_pids() {
 quantap_bundle_path_for_pid() {
   local pid="$1"
   local exe
-  exe="$(lsof -a -p "$pid" -d txt 2>/dev/null | awk 'NR==2 {print $9; exit}')"
+  exe="$(lsof -Fn -a -p "$pid" -d txt 2>/dev/null | awk '/^n/ && !found {print substr($0, 2); found=1}')"
   [[ -z "$exe" ]] && return 0
   case "$exe" in
     */Quantap.app/Contents/MacOS/Quantap) ;;

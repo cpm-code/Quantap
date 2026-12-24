@@ -34,7 +34,7 @@ actor AlbumBadgeFetchStub {
         if url.contains("music.apple.com") { return page }
         if url.contains("itunes.apple.com") {
             if url.contains("limit=15") {
-                return albumSearch.ok != nil || albumSearch.status != 0 ? albumSearch : songSearch
+                return albumSearch
             }
             return songSearch
         }
@@ -191,7 +191,7 @@ struct AlbumBadgeLookupTests {
         LookupCase(
             artist: "Pink Floyd", title: "Comfortably Numb", album: "The Wall", country: "US",
             songSearch: itunesEmpty, albumSearch: .failed, page: hiResJSON,
-            expected: .none, pageFetches: 0, albumFetches: 1
+            expected: .none, pageFetches: 0, albumFetches: 2
         ),
         LookupCase(
             artist: "Pink Floyd", title: "Comfortably Numb", album: "The Wall", country: "US",
@@ -201,7 +201,7 @@ struct AlbumBadgeLookupTests {
         LookupCase(
             artist: "Pink Floyd", title: "Comfortably Numb", album: "The Wall", country: "US",
             songSearch: itunesHit, albumSearch: .failed, page: .failed,
-            expected: .none, pageFetches: 1, albumFetches: 0
+            expected: .none, pageFetches: 2, albumFetches: 0
         ),
         LookupCase(
             artist: "Pink Floyd", title: "Comfortably Numb", album: "The Wall", country: "US",
@@ -289,6 +289,16 @@ struct AlbumBadgeLookupTests {
         await stub.setSongSearch(.failed)
         await stub.setPage(Self.hiResJSON)
         #expect(await lookup(stub, title: "Comfortably Numb") == .none)
+        #expect(
+            await AlbumBadgeLookup.lookupOutcome(
+                artist: "Pink Floyd",
+                title: "Comfortably Numb",
+                album: "The Wall",
+                country: "US",
+                userAgent: "Quantap/test",
+                fetch: { await stub.fetch($0) }
+            ) == .failed
+        )
         await stub.setSongSearch(Self.itunesHit)
         #expect(await lookup(stub, title: "Comfortably Numb") == .hiResLossless)
         await AlbumBadgeLookup.resetForTests()
@@ -296,6 +306,16 @@ struct AlbumBadgeLookupTests {
         await stub.setSongSearch(Self.itunesHit)
         await stub.setPage(.failed)
         #expect(await lookup(stub, title: "Comfortably Numb") == .none)
+        #expect(
+            await AlbumBadgeLookup.lookupOutcome(
+                artist: "Pink Floyd",
+                title: "Comfortably Numb",
+                album: "The Wall",
+                country: "US",
+                userAgent: "Quantap/test",
+                fetch: { await stub.fetch($0) }
+            ) == .failed
+        )
         await stub.setPage(Self.losslessJSON)
         #expect(await lookup(stub, title: "Comfortably Numb") == .lossless)
         await AlbumBadgeLookup.resetForTests()

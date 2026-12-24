@@ -170,12 +170,13 @@ extension QuantapVersionTests {
         #expect(content.copyrightParagraph.hasPrefix(QuantapAbout.copyrightLine), sourceLocation: sourceLocation)
         #expect(content.copyrightParagraph.contains("2026 cpm-code"), sourceLocation: sourceLocation)
         #expect(content.copyrightParagraph.contains(QuantapAbout.opraCreditLine), sourceLocation: sourceLocation)
+        #expect(content.copyrightParagraph.contains(QuantapAbout.drFlacCreditLine), sourceLocation: sourceLocation)
         #expect(content.copyrightParagraph.contains("GNU General Public License v3"), sourceLocation: sourceLocation)
-        #expect(content.acknowledgements.map(\.title) == [QuantapAbout.licenseLinkLabel, QuantapAbout.opraLinkLabel], sourceLocation: sourceLocation)
+        #expect(content.acknowledgements.map(\.title) == [QuantapAbout.licenseLinkLabel, QuantapAbout.opraLinkLabel, QuantapAbout.drFlacLinkLabel], sourceLocation: sourceLocation)
         for link in content.acknowledgements {
             #expect(link.url.scheme?.lowercased() != "quantap", sourceLocation: sourceLocation)
         }
-        #expect(content.acknowledgements.map(\.url) == [QuantapAbout.licenseCreditsLinkURL(), QuantapAbout.opraRepoURL], sourceLocation: sourceLocation)
+        #expect(content.acknowledgements.map(\.url) == [QuantapAbout.licenseCreditsLinkURL(), QuantapAbout.opraRepoURL, QuantapAbout.drFlacRepoURL], sourceLocation: sourceLocation)
         #expect(content.fundingURL == QuantapAbout.buyMeACoffeeURL, sourceLocation: sourceLocation)
     }
 

@@ -10,6 +10,7 @@ NATIVE_BUILD_MANIFEST = {
     "subdirs": [
         "Control",
         "DSP",
+        "File",
         "Grid",
         "HAL",
         "Host",
@@ -35,6 +36,7 @@ NATIVE_BUILD_MANIFEST = {
     ],
     "frameworks": [
         "Accelerate",
+        "AppKit",
         "AudioToolbox",
         "CoreAudio",
         "CoreFoundation",

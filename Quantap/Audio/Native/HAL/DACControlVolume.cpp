@@ -7,7 +7,9 @@
 #include "DACControl.h"
 #include "DACDeadline.h"
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <sched.h>
 #include <thread>
 
 namespace quantap {
@@ -261,6 +263,23 @@ void DACControl::servicePCMRelease() {
 
 namespace {
 
+bool postThreadedWithBackoff(quantap::control::ControlLoop& loop, const QuantapControlCommand& command) {
+    if (loop.mode() != quantap::control::ControlLoop::Mode::kThreaded || loop.isLoopThread()) {
+        return false;
+    }
+    for (int attempt = 0; attempt < 32; ++attempt) {
+        if (attempt < 16) {
+            sched_yield();
+        } else {
+            std::this_thread::sleep_for(std::chrono::microseconds(250));
+        }
+        if (loop.post(command)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 uint64_t postDACCommand(quantap::control::ControlLoop& loop, QuantapControlCommand& command) {
     if (loop.post(command)) {
         return command.token;
@@ -270,7 +289,13 @@ uint64_t postDACCommand(quantap::control::ControlLoop& loop, QuantapControlComma
         if (loop.post(command)) {
             return command.token;
         }
+    } else if (postThreadedWithBackoff(loop, command)) {
+        return command.token;
     }
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                            "dac-control command dropped: kind=%d token=%llu",
+                            static_cast<int>(command.kind),
+                            static_cast<unsigned long long>(command.token));
     return 0;
 }
 
@@ -299,10 +324,14 @@ static uint64_t postVolumeCommand(quantap::control::ControlLoop& loop, int32_t k
     command.token = loop.dac().allocateTicket();
     static_assert(sizeof(req) <= sizeof(command.payload), "volume request fits the command");
     std::memcpy(command.payload, &req, sizeof(req));
-    if (!loop.post(command)) {
-        return 0;
+    if (loop.post(command) || postThreadedWithBackoff(loop, command)) {
+        return command.token;
     }
-    return command.token;
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                            "dac-volume command dropped: kind=%d token=%llu",
+                            static_cast<int>(command.kind),
+                            static_cast<unsigned long long>(command.token));
+    return 0;
 }
 
 uint64_t quantap_control_dac_set_volume(QuantapControl* control, const QuantapDACVolumeRequest* req) {
@@ -440,11 +469,22 @@ void quantap_control_system_output_set_record_path(QuantapControl* control, cons
     if (control == nullptr) {
         return;
     }
+    char* copy = nullptr;
+    if (path != nullptr) {
+        const size_t len = std::strlen(path) + 1;
+        copy = static_cast<char*>(std::malloc(len));
+        if (copy == nullptr) {
+            return;
+        }
+        std::memcpy(copy, path, len);
+    }
     QuantapControlCommand command{};
     command.kind = quantapControlCommandSystemOutputRecordPath;
     command.token = control->loop.dac().allocateTicket();
-    std::memcpy(command.payload, &path, sizeof(path));
-    postDACCommand(control->loop, command);
+    std::memcpy(command.payload, &copy, sizeof(copy));
+    if (postDACCommand(control->loop, command) == 0) {
+        std::free(copy);
+    }
 }
 
 namespace quantap {
@@ -528,9 +568,10 @@ void DACControl::apply(const QuantapControlCommand& command) {
         completeTicket(command.token);
         break;
     case quantapControlCommandSystemOutputRecordPath: {
-        const char* path = nullptr;
+        char* path = nullptr;
         std::memcpy(&path, command.payload, sizeof(path));
         mSystemOutput.setRecordPath(path);
+        std::free(path);
         completeTicket(command.token);
         break;
     }

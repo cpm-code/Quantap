@@ -1,5 +1,7 @@
 #pragma once
 
+#include <mutex>
+
 #include "Control.h"
 #include "ControlLoop.hpp"
 
@@ -10,6 +12,7 @@ void armStart(QuantapControl* control, const QuantapControlSessionPayload& paylo
 void dropArm(QuantapControl* control);
 void onSession(quantap::control::ControlLoop* loop, const QuantapControlSessionPayload& payload);
 void unbind(QuantapControl* control);
+std::mutex& quitCloseMutex();
 
 } // namespace sourcesink
 } // namespace quantap

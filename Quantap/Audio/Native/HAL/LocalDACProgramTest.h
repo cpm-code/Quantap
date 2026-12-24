@@ -17,6 +17,7 @@ void quantap_local_dac_program_test_set_nominal(int has, double hz);
 void quantap_local_dac_program_test_set_physical(int has, double hz, int bits);
 void quantap_local_dac_program_test_set_rates(const double* _Nullable rates, int count);
 void quantap_local_dac_program_test_set_loopback(int on);
+void quantap_local_dac_program_test_set_channel_get_fails(int on);
 void quantap_local_dac_program_test_copy_ops(char* _Nullable out, int cap);
 void quantap_local_dac_program_test_set_physical_follows_nominal(int on);
 void quantap_local_dac_program_test_set_physical_accepts_set(int on);

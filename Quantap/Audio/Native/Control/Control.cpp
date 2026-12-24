@@ -137,6 +137,7 @@ void quantap_control_destroy(QuantapControl* control) {
     if (control == nullptr) {
         return;
     }
+    std::lock_guard<std::mutex> quitGuard(quantap::sourcesink::quitCloseMutex());
     if (control->mainNotify) {
         control->mainNotify->alive.store(false, std::memory_order_release);
         quantap::support::UnfairLockGuard guard(control->mainNotify->lock);
@@ -362,7 +363,8 @@ void ControlLoop::startWait(const QuantapControlCommand& command) {
             const uint64_t timeout = wait.mPayload.timeoutNs;
             wait.mDeadlineNs = timeout > UINT64_MAX - now ? UINT64_MAX - 1 : now + timeout;
             const uint64_t period = wait.mPayload.poll != nullptr ? wait.mPayload.periodNs : 0;
-            wait.mDueNs = period != 0 && period < timeout ? now + period : wait.mDeadlineNs;
+            const uint64_t remaining = wait.mDeadlineNs > now ? wait.mDeadlineNs - now : 0;
+            wait.mDueNs = period != 0 && period < remaining ? now + period : wait.mDeadlineNs;
             slot = wait;
             mState.waitsPending += 1;
             return;

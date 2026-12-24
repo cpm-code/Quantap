@@ -313,7 +313,11 @@ def check_repo(base: str | None) -> int:
         print(f"filesplit: {exc}")
         return 1
     assert default is not None
-    work_lines = source_rel_line_counts()
+    work_lines = {
+        path: count
+        for path, count in source_rel_line_counts().items()
+        if not path.startswith("Quantap/Audio/Native/ThirdParty/")
+    }
     base_caps: dict[str, int] | None = None
     base_paths: set[str] | None = None
     base_default: int | None = None

@@ -15,8 +15,14 @@ namespace quantap::pcm {
 
 inline constexpr int kSpliceMaxChannels = 8;
 inline constexpr double kSpliceSeconds = 0.0015;
+inline constexpr int kOutputFadeMinMs = 0;
+inline constexpr int kOutputFadeMaxMs = 200;
+inline constexpr int kOutputFadeDefaultInMs = 12;
+inline constexpr int kOutputFadeDefaultOutMs = 12;
 
 inline std::atomic<int> gSpliceFadeRemoved{0};
+inline std::atomic<int> gOutputFadeInMs{kOutputFadeDefaultInMs};
+inline std::atomic<int> gOutputFadeOutMs{kOutputFadeDefaultOutMs};
 
 inline bool spliceFadeRemoved() QUANTAP_RT {
     return gSpliceFadeRemoved.load(std::memory_order_relaxed) != 0;
@@ -24,6 +30,34 @@ inline bool spliceFadeRemoved() QUANTAP_RT {
 
 inline void setSpliceFadeRemoved(int remove) {
     gSpliceFadeRemoved.store(remove != 0 ? 1 : 0, std::memory_order_relaxed);
+}
+
+inline int clampOutputFadeMs(int ms) QUANTAP_RT {
+    return std::max(kOutputFadeMinMs, std::min(ms, kOutputFadeMaxMs));
+}
+
+inline int outputFadeInMs() QUANTAP_RT {
+    return gOutputFadeInMs.load(std::memory_order_relaxed);
+}
+
+inline int outputFadeOutMs() QUANTAP_RT {
+    return gOutputFadeOutMs.load(std::memory_order_relaxed);
+}
+
+inline void setOutputFadeInMs(int ms) {
+    gOutputFadeInMs.store(clampOutputFadeMs(ms), std::memory_order_relaxed);
+}
+
+inline void setOutputFadeOutMs(int ms) {
+    gOutputFadeOutMs.store(clampOutputFadeMs(ms), std::memory_order_relaxed);
+}
+
+inline int outputFadeFramesForMs(int ms, double sampleRate) QUANTAP_RT {
+    const int clamped = clampOutputFadeMs(ms);
+    if (clamped <= 0) return 0;
+    const double rate = std::isfinite(sampleRate) && sampleRate > 0.0 ? sampleRate : kPCMRate48000;
+    const long long frames = std::llround(rate * (static_cast<double>(clamped) * 0.001));
+    return static_cast<int>(std::max<long long>(1, std::min<long long>(frames, 384000)));
 }
 
 struct SpliceFormat {

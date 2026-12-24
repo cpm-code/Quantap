@@ -264,9 +264,6 @@ final nonisolated class PCMFanout: @unchecked Sendable {
         quantap_fanout_set_format(
             fan,
             Int32(max(format.bytesPerFrame, 1)),
-            Int32(max(format.channels, 1)),
-            Int32(format.bitDepth),
-            format.isFloat ? 1 : 0,
             Int32(FanoutPump.maxChunkFrames),
             FanoutPump.emptyPollSeconds(sampleRate: format.sampleRate)
         )

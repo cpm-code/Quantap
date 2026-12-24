@@ -16,8 +16,6 @@ inline constexpr int kSnapRampFrames = 64;
 inline constexpr float kGainSilent = 0.0005f;
 
 int fadeFrameCount(double seconds, double sampleRate);
-int fadeOutFrameCount();
-int fadeInFrameCount();
 
 enum GainKind : int { kGainNone = 0,
                       kGainSnap = 1,
@@ -170,7 +168,7 @@ struct DACGainState {
         return true;
     }
 
-    bool beginGapFadeOut() QUANTAP_RT {
+    bool beginGapFadeOut(double sampleRate = kPCMRate48000) QUANTAP_RT {
         if (gapFading && fadeTo < kGainSilent) return false;
         if (!gapFading && fadeTo < kGainSilent && fadeFramesTotal > 0) return false;
         float restore = (fadeFramesTotal > 0 && fadeTo > kGainSilent) ? fadeTo : outputGain;
@@ -180,19 +178,35 @@ struct DACGainState {
         gapFullFrames = 0;
         fadeFrom = outputGain;
         fadeTo = 0;
-        int count = fadeOutFrameCount();
+        const int count = quantap::pcm::spliceFadeRemoved()
+                              ? 0
+                              : quantap::pcm::outputFadeFramesForMs(quantap::pcm::outputFadeOutMs(), sampleRate);
+        if (count <= 0) {
+            outputGain = 0;
+            fadeFramesTotal = 0;
+            fadeFramesLeft = 0;
+            return true;
+        }
         fadeFramesTotal = count;
         fadeFramesLeft = count;
         return true;
     }
 
-    bool beginGapFadeIn() QUANTAP_RT {
+    bool beginGapFadeIn(double sampleRate = kPCMRate48000) QUANTAP_RT {
         if (!gapFading || !(gapRestoreGain > kGainSilent)) return false;
         fadeFrom = outputGain;
         fadeTo = gapRestoreGain;
-        int count = fadeInFrameCount();
-        fadeFramesTotal = count;
-        fadeFramesLeft = count;
+        const int count = quantap::pcm::spliceFadeRemoved()
+                              ? 0
+                              : quantap::pcm::outputFadeFramesForMs(quantap::pcm::outputFadeInMs(), sampleRate);
+        if (count <= 0) {
+            outputGain = gapRestoreGain;
+            fadeFramesTotal = 0;
+            fadeFramesLeft = 0;
+        } else {
+            fadeFramesTotal = count;
+            fadeFramesLeft = count;
+        }
         gapFading = 0;
         gapRestoreGain = 0;
         return true;

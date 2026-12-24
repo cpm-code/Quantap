@@ -45,17 +45,21 @@ void testListeningAndNeverClearCatalogs() {
         buf,
         quantapSettingsManagerKeyCap,
         quantapSettingsManagerKeyLen);
-    QUANTAP_NATIVE_EXPECT_EQ(listening, 69);
+    QUANTAP_NATIVE_EXPECT_EQ(listening, 71);
     bool foundVolume = false;
     bool foundSafety = false;
     bool foundHistory = false;
     bool foundAlbumBadge = false;
+    bool foundFadeIn = false;
+    bool foundFadeOut = false;
     for (int32_t i = 0; i < listening; ++i) {
         const char* key = buf + i * quantapSettingsManagerKeyLen;
         if (std::strcmp(key, "outputVolume") == 0) foundVolume = true;
         if (std::strcmp(key, "outputVolumeSafetyPercent") == 0) foundSafety = true;
         if (std::strcmp(key, "useTrackSampleRateHistory") == 0) foundHistory = true;
         if (std::strcmp(key, "useAlbumBadgeHuntHint") == 0) foundAlbumBadge = true;
+        if (std::strcmp(key, "outputFadeInMs") == 0) foundFadeIn = true;
+        if (std::strcmp(key, "outputFadeOutMs") == 0) foundFadeOut = true;
         QUANTAP_NATIVE_EXPECT(std::strcmp(key, "gaplessSameRateLenientGrid") != 0);
         QUANTAP_NATIVE_EXPECT(std::strcmp(key, "outputVolumeAllowAboveSafety") != 0);
         QUANTAP_NATIVE_EXPECT(std::strcmp(key, "spectrumComparePair") != 0);
@@ -67,6 +71,8 @@ void testListeningAndNeverClearCatalogs() {
     QUANTAP_NATIVE_EXPECT(foundSafety);
     QUANTAP_NATIVE_EXPECT(foundHistory);
     QUANTAP_NATIVE_EXPECT(foundAlbumBadge);
+    QUANTAP_NATIVE_EXPECT(foundFadeIn);
+    QUANTAP_NATIVE_EXPECT(foundFadeOut);
 
     const int32_t neverClear = quantap_settings_manager_copy_keys(
         quantapSettingsManagerKeysNeverClear,

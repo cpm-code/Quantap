@@ -1,6 +1,8 @@
 #include "EgressRateDoor.h"
 #include "HardLeaveDoor.h"
 #include "HostPipeCommitCallbacks.h"
+#include "DSPMultiplierSession.h"
+#include <pthread.h>
 #include "HostPostLockCallbacks.h"
 #include "KeepLeaveDoor.h"
 #include "MusicPostLockDoor.h"
@@ -19,6 +21,9 @@
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
 #include "TrackRateNotify.h"
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include "HuntPackParkState.h"
 #include "GridHuntJobSpawnExecutionDoor.h"
@@ -33,9 +38,137 @@
 #include "MixPlaybackDoor.h"
 #include "PCMFanoutRT.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
+#include "HostPipeCommitTestSupport.hpp"
+#include "PipeCommitSession.h"
+#include "PipeModeHopSession.h"
+#include <cstring>
 
 namespace sub_0 {
 namespace {
+
+void testBoundOffMainHopSampleUsesPublishedFacts() {
+    QuantapPipeModeHopLiveSampleIn live{};
+    live.wantOn = 1;
+    live.sessionOn = 0;
+    live.pipeMode = 2;
+    live.streaming = 1;
+    quantap_host_pipe_publish_pipe_mode_hop(&live, "off-main hop");
+
+    HostPipeCommitTestLog log;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.sample = [](void* ctx, int32_t kind, void*) {
+        static_cast<HostPipeCommitTestLog*>(ctx)->samples.push_back(kind);
+    };
+    cb.perform = hostPipeCommitLogPerform;
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    QuantapPipeModeHopSession session{};
+    std::thread worker([&] { quantap_host_sample(&log, quantapHostSamplePipeModeHop, &session); });
+    worker.join();
+    QUANTAP_NATIVE_EXPECT_EQ(log.samples.size(), 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(session.wantOn, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(session.sessionOn, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(session.pipeMode, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(session.streaming, 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(session.reason, "off-main hop") == 0);
+
+    quantap_host_pipe_publish_pipe_mode_hop(nullptr, nullptr);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
+
+void testBoundOffMainPerformWaitsForMainDrain() {
+    HostPipeCommitTestLog log;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.perform = hostPipeCommitLogPerform;
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    const int32_t actions[] = {
+        quantapPipeCommitHostApplyEffect,
+        quantapDSPMultiplierHostApplyEffect,
+    };
+    std::thread worker([&] {
+        for (int32_t action : actions) {
+            quantap_host_perform(&log, action);
+        }
+    });
+    worker.join();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 0u);
+
+    quantap_host_pipe_drain_pending_performs();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 2u);
+    if (log.actions.size() == 2u) {
+        QUANTAP_NATIVE_EXPECT_EQ(log.actions[0], actions[0]);
+        QUANTAP_NATIVE_EXPECT_EQ(log.actions[1], actions[1]);
+    }
+
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
+
+void testMainDrainKeepsWorkerBoundEffect() {
+    struct Overlap {
+        std::mutex mu;
+        std::condition_variable cv;
+        std::atomic<int> mainBound{0};
+        std::atomic<int> workerQueued{0};
+        uint32_t mainSeen = 0;
+        uint32_t drained = 0;
+    };
+    static Overlap overlap;
+    overlap.mainBound.store(0, std::memory_order_relaxed);
+    overlap.workerQueued.store(0, std::memory_order_relaxed);
+    overlap.mainSeen = 0;
+    overlap.drained = 0;
+
+    HostPipeCommitTestLog log;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.perform = [](void* ctx, int32_t action) {
+        hostPipeCommitLogPerform(ctx, action);
+        const QuantapHostEffect* effect = quantap_host_pipe_bound_effect();
+        if (pthread_main_np() != 0 && overlap.mainBound.load(std::memory_order_acquire) == 0) {
+            overlap.mainBound.store(1, std::memory_order_release);
+            overlap.cv.notify_all();
+            std::unique_lock<std::mutex> lock(overlap.mu);
+            overlap.cv.wait(lock, [] {
+                return overlap.workerQueued.load(std::memory_order_acquire) != 0;
+            });
+            effect = quantap_host_pipe_bound_effect();
+            overlap.mainSeen = effect != nullptr ? effect->duties : 0;
+            return;
+        }
+        overlap.drained = effect != nullptr ? effect->duties : 0;
+    };
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    std::thread worker([&] {
+        {
+            std::unique_lock<std::mutex> lock(overlap.mu);
+            overlap.cv.wait(lock, [] {
+                return overlap.mainBound.load(std::memory_order_acquire) != 0;
+            });
+        }
+        QuantapHostEffect workerEffect{};
+        workerEffect.duties = 22;
+        quantap_host_perform_effect(&log, quantapDSPMultiplierHostApplyEffect, &workerEffect);
+        overlap.workerQueued.store(1, std::memory_order_release);
+        overlap.cv.notify_all();
+    });
+
+    QuantapHostEffect mainEffect{};
+    mainEffect.duties = 11;
+    quantap_host_perform_effect(&log, quantapPipeCommitHostApplyEffect, &mainEffect);
+    QUANTAP_NATIVE_EXPECT_EQ(overlap.mainSeen, 11u);
+
+    worker.join();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 1u);
+    quantap_host_pipe_drain_pending_performs();
+    QUANTAP_NATIVE_EXPECT_EQ(log.actions.size(), 2u);
+    QUANTAP_NATIVE_EXPECT_EQ(overlap.drained, 22u);
+
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
 
 void testPostLockSenseDACAndPresampledFlows() {
     quantap_host_post_lock_register(nullptr);
@@ -60,7 +193,7 @@ void testPostLockSenseDACAndPresampledFlows() {
     QuantapPipeReadyHandoffSession handoff{};
     handoff.present = 0;
     QuantapRestoreFacts restore{};
-    int dummyCtx = 1;
+    HostPipeCommitTestLog dummyCtx{};
     quantap_pipe_ready_handoff_flow_presampled(&dummyCtx, &handoff, &restore, &restored);
     QUANTAP_NATIVE_EXPECT_EQ(restored, 0);
 
@@ -241,6 +374,9 @@ void testReopenStartsFanoutOnlyWhenDACCanAccept() {
 
 QUANTAP_NATIVE_BELT_VOID(SessionExecutionControlStatePolicyTests) {
     testPostLockSenseDACAndPresampledFlows();
+    testBoundOffMainHopSampleUsesPublishedFacts();
+    testBoundOffMainPerformWaitsForMainDrain();
+    testMainDrainKeepsWorkerBoundEffect();
     testControlStateInitializersResetSentinels();
     testPipeModeStepEffectResolvePointAndSnapshot();
     testHuntEgressFlagsAreWorkerThreadSafe();

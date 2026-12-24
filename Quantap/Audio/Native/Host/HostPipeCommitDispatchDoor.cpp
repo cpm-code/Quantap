@@ -252,18 +252,6 @@ namespace {
 quantap::support::UnfairLock gCallbacksMu;
 QuantapHostPipeCommitCallbacks gCallbacks = {};
 std::atomic<void*> gHostPipeCtx{nullptr};
-std::atomic<QuantapHostEffect*> gBoundHostEffect{nullptr};
-
-struct BoundHostEffectScope {
-    QuantapHostEffect* prev;
-    explicit BoundHostEffectScope(QuantapHostEffect* next)
-        : prev(gBoundHostEffect.exchange(next, std::memory_order_acq_rel)) {}
-    ~BoundHostEffectScope() {
-        gBoundHostEffect.store(prev, std::memory_order_release);
-    }
-    BoundHostEffectScope(const BoundHostEffectScope&) = delete;
-    BoundHostEffectScope& operator=(const BoundHostEffectScope&) = delete;
-};
 
 QuantapHostPipeCommitCallbacks loadCallbacks() {
     quantap::support::UnfairLockGuard lock(gCallbacksMu);
@@ -308,8 +296,8 @@ void quantap_host_sample(void* ctx, int32_t kind, void* facts) {
     if (quantap_host_pipe_sample_routed(kind) == 0) {
         return;
     }
-    if (cb.sessionHostBound != 0 && pthread_main_np() == 0 &&
-        quantap_host_pipe_sample_from_published(ctx, kind, facts) != 0) {
+    if (cb.sessionHostBound != 0 && pthread_main_np() == 0) {
+        (void)quantap_host_pipe_sample_from_published(ctx, kind, facts);
         return;
     }
     cb.sample(ctx, kind, facts);
@@ -329,6 +317,22 @@ void quantap_host_perform(void* ctx, int32_t action) {
     cb.perform(ctx, action);
 }
 
+// Per-thread: Main drain and a worker flow can bind effects at the same time.
+thread_local QuantapHostEffect* tBoundHostEffect = nullptr;
+
+struct BoundHostEffectScope {
+    QuantapHostEffect* prev;
+    explicit BoundHostEffectScope(QuantapHostEffect* next)
+        : prev(tBoundHostEffect) {
+        tBoundHostEffect = next;
+    }
+    ~BoundHostEffectScope() {
+        tBoundHostEffect = prev;
+    }
+    BoundHostEffectScope(const BoundHostEffectScope&) = delete;
+    BoundHostEffectScope& operator=(const BoundHostEffectScope&) = delete;
+};
+
 void quantap_host_perform_effect(void* ctx, int32_t action, QuantapHostEffect* effect) {
     effect->action = action;
     const BoundHostEffectScope bound(effect);
@@ -336,12 +340,12 @@ void quantap_host_perform_effect(void* ctx, int32_t action, QuantapHostEffect* e
 }
 
 const QuantapHostEffect* quantap_host_pipe_bound_effect(void) {
-    return gBoundHostEffect.load(std::memory_order_acquire);
+    return tBoundHostEffect;
 }
 
 void quantap_host_pipe_note_effect_clamped(int32_t didClamp) {
-    if (QuantapHostEffect* effect = gBoundHostEffect.load(std::memory_order_acquire)) {
-        effect->didClamp = didClamp;
+    if (tBoundHostEffect != nullptr) {
+        tBoundHostEffect->didClamp = didClamp;
     }
 }
 
@@ -363,7 +367,6 @@ void quantap_host_set_text(void* ctx, int32_t slot, const char* text) {
 }
 
 void quantap_host_flow_push(void* ctx) {
-    quantap_host_pipe_note_flow_push();
     const QuantapHostPipeCommitCallbacks cb = loadCallbacks();
     if (cb.flowPush != nullptr && ctx != nullptr) {
         cb.flowPush(ctx);
@@ -375,8 +378,6 @@ void quantap_host_flow_pop(void* ctx) {
     if (cb.flowPop != nullptr && ctx != nullptr) {
         cb.flowPop(ctx);
     }
-    quantap_host_pipe_note_flow_pop();
-    quantap_host_pipe_drain_pending_performs();
 }
 
 int32_t quantap_host_session_bound(const void* ctx) {

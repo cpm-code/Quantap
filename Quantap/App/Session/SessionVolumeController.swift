@@ -325,7 +325,9 @@ extension SessionVolumeController {
     }
 
     func triggerPanicMute() {
-        guard !session.diagnostics.bitExactDiagnosticActive else { return }
+        if session.diagnostics.bitExactDiagnosticActive || session.diagnostics.bitExactDiagnosticSnapshot != nil {
+            session.abortBitExactDiagnosticForPanicMute(forceMuted: session.showsDAC)
+        }
         if session.showsDAC {
             session.volume.outputMuted = true
             applyOutputVolume()

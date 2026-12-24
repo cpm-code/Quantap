@@ -8,8 +8,10 @@
 #include "QuantapTestHooks.h"
 
 #include <AudioToolbox/AudioToolbox.h>
+#include <atomic>
 #include <cstring>
 #include <functional>
+#include <thread>
 #include <vector>
 
 namespace TapPathEgressHoldPolicyTestsSupport {
@@ -382,6 +384,43 @@ void testSourcePeaksFromAnyTapLayout() {
     QUANTAP_NATIVE_EXPECT_FLOAT6(r, 0.5f);
 }
 
+void testConcurrentSetSpectrumAndGridHuntWithOnBuffer() {
+    FloatTapFixture fx;
+    if (!fx.open(kPCMRate48000, 64)) {
+        QUANTAP_NATIVE_EXPECT(false);
+        return;
+    }
+    uint32_t armedA = 1;
+    uint32_t armedB = 0;
+    uint64_t seqA = 0;
+    uint64_t seqB = 0;
+    QuantapGridHunt* hunt = quantap_grid_hunt_create();
+    QUANTAP_NATIVE_EXPECT(hunt != nullptr);
+
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        for (int i = 0; !stop.load(std::memory_order_acquire) && i < 2000; ++i) {
+            quantap_tap_path_set_spectrum(fx.path, nullptr, nullptr, (i & 1) ? &armedA : &armedB);
+            quantap_tap_path_set_grid_hunt(fx.path, (i & 1) ? hunt : nullptr, (i & 1) ? &seqA : &seqB, nullptr, nullptr);
+        }
+    });
+
+    float pcm[128]{};
+    for (int i = 0; i < 128; ++i) pcm[i] = 0.25f;
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0] = {2, sizeof(pcm), pcm};
+    for (int i = 0; i < 500; ++i) {
+        quantap_tap_path_on_buffer(fx.path, &abl, 1);
+    }
+
+    stop.store(true, std::memory_order_release);
+    writer.join();
+    quantap_tap_path_set_spectrum(fx.path, nullptr, nullptr, nullptr);
+    quantap_tap_path_set_grid_hunt(fx.path, nullptr, nullptr, nullptr, nullptr);
+    quantap_grid_hunt_destroy(hunt);
+}
+
 } // namespace
 
 int runTapPathEgressHoldPolicyTestsMore() {
@@ -392,6 +431,7 @@ int runTapPathEgressHoldPolicyTestsMore() {
     testWaitPackIdle();
     testHuntPackHzPrefersMixOverMixLDSPRate();
     testSourcePeaksFromAnyTapLayout();
+    testConcurrentSetSpectrumAndGridHuntWithOnBuffer();
     return quantap::native_test::failureCount() - start;
 }
 

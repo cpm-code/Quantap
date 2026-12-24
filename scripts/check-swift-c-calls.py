@@ -40,7 +40,10 @@ from pathlib import Path
 
 from gate_lib import (
     ROOT,
+    Tok,
     baseline_rows_skip_line_comments,
+    brace_delta,
+    lex_swift,
     prod_swift_paths,
     rel_posix,
     strip_c_blank_literals,
@@ -77,12 +80,6 @@ MEMBER_KW = {"let", "var"}
 FUNC_KW = {"func", "init", "subscript", "deinit"}
 
 @dataclass
-class Tok:
-    kind: str  # id, op, nl
-    text: str
-    line: int
-
-@dataclass
 class OwnerCalls:
     path: str
     owner: str
@@ -93,178 +90,6 @@ class OwnerCalls:
         if not self.symbols:
             self.line = line
         self.symbols.add(symbol)
-
-class SwiftLexer:
-    """Code tokens only. Comments and string text are skipped; `\\(` stays code."""
-    def __init__(self, text: str) -> None:
-        self.text = text
-        self.n = len(text)
-        self.i = 0
-        self.line = 1
-        self.tokens: list[Tok] = []
-    def lex(self) -> list[Tok]:
-        self.lex_code(interp=False)
-        return self.tokens
-    def emit(self, kind: str, text: str, line: int) -> None:
-        self.tokens.append(Tok(kind, text, line))
-    def lex_code(self, interp: bool) -> None:
-        depth = 1 if interp else 0
-        while self.i < self.n:
-            c = self.text[self.i]
-            if c == "\n":
-                self.emit("nl", "\n", self.line)
-                self.line += 1
-                self.i += 1
-                continue
-            if c in " \t\r":
-                self.i += 1
-                continue
-            if c == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "/":
-                self.i += 2
-                while self.i < self.n and self.text[self.i] != "\n":
-                    self.i += 1
-                continue
-            if c == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "*":
-                self._block_comment()
-                continue
-            opened = self._string_open()
-            if opened is not None:
-                kind, hashes, content = opened
-                self._string(kind, hashes, content)
-                continue
-            if c == "`":
-                j = self.text.find("`", self.i + 1)
-                if j < 0:
-                    self.i += 1
-                    continue
-                self.emit("id", self.text[self.i + 1 : j], self.line)
-                self.i = j + 1
-                continue
-            if c.isalpha() or c == "_":
-                j = self.i + 1
-                while j < self.n and (self.text[j].isalnum() or self.text[j] == "_"):
-                    j += 1
-                self.emit("id", self.text[self.i : j], self.line)
-                self.i = j
-                continue
-            if c == "(":
-                if interp:
-                    depth += 1
-                self.emit("op", "(", self.line)
-                self.i += 1
-                continue
-            if c == ")":
-                if interp:
-                    depth -= 1
-                    self.i += 1
-                    if depth == 0:
-                        return
-                    self.emit("op", ")", self.line)
-                    continue
-                self.emit("op", ")", self.line)
-                self.i += 1
-                continue
-            if c in "{}[]:,=<>@":
-                self.emit("op", c, self.line)
-                self.i += 1
-                continue
-            self.i += 1
-    def _block_comment(self) -> None:
-        self.i += 2
-        depth = 1
-        while self.i < self.n and depth:
-            if self.text[self.i] == "\n":
-                self.line += 1
-                self.i += 1
-            elif self.text.startswith("/*", self.i):
-                depth += 1
-                self.i += 2
-            elif self.text.startswith("*/", self.i):
-                depth -= 1
-                self.i += 2
-            else:
-                self.i += 1
-    def _string_open(self) -> tuple[str, int, int] | None:
-        h = 0
-        j = self.i
-        while j < self.n and self.text[j] == "#":
-            h += 1
-            j += 1
-        if self.text.startswith('"""', j):
-            return ("multi", h, j + 3)
-        if j < self.n and self.text[j] == '"':
-            return ("single", h, j + 1)
-        return None
-
-    def _escape(self, hashes: int) -> tuple[str, int]:
-        """Classify a backslash at self.i. Returns (kind, index after it)."""
-        j = self.i + 1
-        if hashes:
-            if self.text[j : j + hashes] != "#" * hashes:
-                return ("literal", self.i + 1)
-            j += hashes
-        if j < self.n and self.text[j] == "(":
-            return ("interp", j + 1)
-        if j < self.n:
-            return ("skip", j + 1)
-        return ("skip", j)
-    def _string(self, kind: str, hashes: int, content: int) -> None:
-        self.i = content
-        if kind == "multi":
-            while self.i < self.n and self.text[self.i] in " \t":
-                self.i += 1
-            if self.i >= self.n or self.text[self.i] != "\n":
-                return
-            self.line += 1
-            self.i += 1
-        end_single = '"' + "#" * hashes
-        end_multi = '"""' + "#" * hashes
-        while self.i < self.n:
-            if kind == "multi" and self.text[self.i] == "\n":
-                j = self.i + 1
-                while j < self.n and self.text[j] in " \t":
-                    j += 1
-                if self.text.startswith(end_multi, j):
-                    self.line += 1
-                    self.i = j + len(end_multi)
-                    return
-                self.line += 1
-                self.i += 1
-                continue
-            if kind == "single" and self.text[self.i] == "\n":
-                return
-            if self.text[self.i] == "\\":
-                kind_esc, nxt = self._escape(hashes)
-                if kind_esc == "interp":
-                    self.i = nxt
-                    self.lex_code(interp=True)
-                    continue
-                if kind_esc == "skip":
-                    while self.i < nxt:
-                        if self.text[self.i] == "\n":
-                            self.line += 1
-                        self.i += 1
-                    continue
-                self.i += 1
-                continue
-            if kind == "single" and self.text.startswith(end_single, self.i):
-                self.i += len(end_single)
-                return
-            self.i += 1
-
-def lex_swift(text: str) -> list[Tok]:
-    return SwiftLexer(text).lex()
-
-def brace_delta(tokens: list[Tok]) -> int:
-    depth = 0
-    for tok in tokens:
-        if tok.kind == "op" and tok.text == "{":
-            depth += 1
-        elif tok.kind == "op" and tok.text == "}":
-            depth -= 1
-            if depth < 0:
-                return depth
-    return depth
 
 def _solid(tokens: list[Tok], index: int) -> int:
     while index < len(tokens) and tokens[index].kind == "nl":

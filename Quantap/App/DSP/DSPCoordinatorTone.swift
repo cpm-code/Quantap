@@ -565,8 +565,16 @@ extension StreamSession {
         multiplierMode: DSPMultiplierMode? = nil
     ) {
         let on = dspOn ?? dsp.isUpsamplingEnabled
+        if op == Int32(quantapControlSessionSettings) {
+            stageSourceToSinkControlDSPIfOwned(dspOn: on)
+        }
+        if playbackEngine.handleControlSession(op: op) {
+            return
+        }
         let modeOnWire = multiplierMode ?? dsp.upsampleMultiplierMode
-        stageSourceToSinkControlDSPIfOwned(dspOn: on)
+        if op != Int32(quantapControlSessionSettings) {
+            stageSourceToSinkControlDSPIfOwned(dspOn: on)
+        }
         let payload = makeControlSessionPayload(op: op, dspOn: on, multiplierMode: modeOnWire)
         logSourceToSinkControlWire(op: op, dspOn: on, modeOnWire: modeOnWire, forcedMode: multiplierMode != nil)
         _ = SessionExecutionControl.active.loop.postSession(payload)
@@ -627,7 +635,15 @@ extension StreamSession {
                 persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspEnabled: on))
             }
         }
-        postControlSession(op: Int32(quantapControlSessionSettings), dspOn: on)
-        applyPipeMode(on ? .mixTimesL : .mix, reason: on ? "setUpsamplingEnabled on" : "setUpsamplingEnabled off", persist: persist)
+        if !isMusicSource {
+            dsp.dspUserChoseOff = !on
+            if on { dsp.dspAutoOffNotice = nil }
+        }
+        playbackEngine.applyPipeModeChange(
+            dspOn: on,
+            reason: on ? "setUpsamplingEnabled on" : "setUpsamplingEnabled off",
+            persist: persist,
+            postControlSettings: true
+        )
     }
 }

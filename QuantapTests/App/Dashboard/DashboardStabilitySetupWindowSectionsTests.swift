@@ -550,6 +550,19 @@ extension DashboardStabilityTests {
         [{"tag_name":"v0.9.0","draft":false,"html_url":"https://evil.example/release"}]
         """#.utf8)
         #expect(ReleaseUpdateChecker.parseRelease(from: badHost, currentVersion: "0.1.347") == nil)
+
+        let outOfOrder = Data(#"""
+        [
+          {"tag_name":"v0.1.347","draft":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.1.347"},
+          {"tag_name":"v0.1.348","draft":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.1.348"},
+          {"tag_name":"v0.2.0","draft":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.0"},
+          {"tag_name":"v0.1.349","draft":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.1.349"}
+        ]
+        """#.utf8)
+        let highest = ReleaseUpdateChecker.parseRelease(from: outOfOrder, currentVersion: "0.1.347")
+        #expect(highest?.version == "0.2.0")
+        #expect(highest?.tag == "v0.2.0")
+        #expect(ReleaseUpdateChecker.parseRelease(from: outOfOrder, currentVersion: "invalid") == nil)
     }
 
     @Test func bitPerfectChecklistAllBranches() {

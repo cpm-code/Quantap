@@ -69,8 +69,8 @@ extension QuantapVersionTests {
         #expect(QuantapAbout.licenseCreditsLinkURL(bundle: emptyBundle) == QuantapAbout.licenseFallbackURL)
         #expect(QuantapAbout.licenseCreditsLinkURL(bundle: licensedBundle) == licenseFile)
 
-        #expect(QuantapAbout.acknowledgements(bundle: licensedBundle).map(\.url) == [licenseFile, QuantapAbout.opraRepoURL])
-        #expect(QuantapAbout.acknowledgements(bundle: emptyBundle).map(\.url) == [QuantapAbout.licenseFallbackURL, QuantapAbout.opraRepoURL])
+        #expect(QuantapAbout.acknowledgements(bundle: licensedBundle).map(\.url) == [licenseFile, QuantapAbout.opraRepoURL, QuantapAbout.drFlacRepoURL])
+        #expect(QuantapAbout.acknowledgements(bundle: emptyBundle).map(\.url) == [QuantapAbout.licenseFallbackURL, QuantapAbout.opraRepoURL, QuantapAbout.drFlacRepoURL])
     }
 
     @Test func bumpScriptMatchesTheSwiftRules() throws {

@@ -20,6 +20,7 @@ size_t quantap_pcm_ring_storage_read(QuantapPCMRing* _Nullable ring, void* _Null
 size_t quantap_pcm_ring_storage_drop(QuantapPCMRing* _Nullable ring, intptr_t length);
 size_t quantap_pcm_ring_storage_discard_newest(QuantapPCMRing* _Nullable ring, intptr_t length);
 void quantap_pcm_ring_storage_wipe(QuantapPCMRing* _Nullable ring);
+void quantap_pcm_ring_storage_reset_generation(QuantapPCMRing* _Nullable ring);
 
 size_t quantap_pcm_ring_storage_available(const QuantapPCMRing* _Nullable ring);
 size_t quantap_pcm_ring_storage_published(const QuantapPCMRing* _Nullable ring);

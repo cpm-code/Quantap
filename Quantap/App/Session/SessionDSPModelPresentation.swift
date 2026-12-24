@@ -3,7 +3,7 @@ import CoreAudio
 import Foundation
 import Network
 import Observation
-import os
+import Synchronization
 
 extension SessionDSPModel {
     var dspSectionBody: DSPSectionBody {
@@ -479,7 +479,7 @@ extension RendererCapabilities {
         var detailLabel: String
     }
 
-    private static let capsLabelsCache = OSAllocatedUnfairLock<[RendererCapabilities: CapsLabels]>(initialState: [:])
+    private static let capsLabelsCache = Mutex<[RendererCapabilities: CapsLabels]>([:])
 
     func capsLabelPaint() -> QuantapRendererCapsLabelPaint {
         formatArrays { ratesPtr, rateCount, _, modeDepths, modeCount, depths, depthCount in

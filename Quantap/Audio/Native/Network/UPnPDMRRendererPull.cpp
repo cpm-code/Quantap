@@ -519,9 +519,10 @@ void onConnect(int32_t ready, void* ctx) {
     }
     {
         std::lock_guard<std::mutex> guard(r->lock);
-        quantap_http_tcp_connection_release(r->pull);
-        quantap_http_tcp_connection_retain(job->conn);
-        r->pull = job->conn;
+        if (!r->alive.load(std::memory_order_acquire) || job->token != r->generation ||
+            r->pull != job->conn) {
+            return;
+        }
     }
     auto send = std::make_unique<SendJob>();
     send->state = job->state;
@@ -656,6 +657,25 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
             job->host.c_str(), static_cast<uint16_t>(port), r->queue, onConnect, job.get());
         connected = job->conn;
         if (connected != nullptr) {
+            QuantapHTTPTcpConnection* prevPull = nullptr;
+            bool shouldCancel = false;
+            {
+                std::lock_guard<std::mutex> guard(r->lock);
+                if (r->alive.load(std::memory_order_acquire) && job->token == r->generation) {
+                    prevPull = r->pull;
+                    quantap_http_tcp_connection_retain(connected);
+                    r->pull = connected;
+                } else {
+                    shouldCancel = true;
+                }
+            }
+            if (prevPull != nullptr) {
+                quantap_http_tcp_connection_cancel(prevPull);
+                quantap_http_tcp_connection_release(prevPull);
+            }
+            if (shouldCancel) {
+                quantap_http_tcp_connection_cancel(connected);
+            }
             PullJob* armed = job.release();
             (void)armed;
         }

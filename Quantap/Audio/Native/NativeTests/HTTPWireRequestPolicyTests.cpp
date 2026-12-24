@@ -328,6 +328,44 @@ void testRejectNonUTF8InputsWithoutCrashing() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header("http://127.0.0.1/", bad, "\xFF"), 0);
 }
 
+void testRedirectSSRFValidationBlocksPrivateAndNonCanonicalTargets() {
+    const char* pub = "https://example.com/start";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "https://example.com/next"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed("http://127.0.0.1:8080/a", "http://127.0.0.1:8080/b"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed("http://192.168.1.10:8080/a", "http://192.168.1.10:8081/b"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "http://1.1.1.1/ok"), 1);
+
+    const char* blocked[] = {
+        "http://127.0.0.1/",
+        "http://10.0.0.1/",
+        "http://172.16.0.1/",
+        "http://192.168.1.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/",
+        "http://0.0.0.0/",
+        "http://224.0.0.1/",
+        "http://[::1]/",
+        "http://[fc00::1]/",
+        "http://[fe80::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://[::ffff:100.64.0.1]/",
+        "http://2130706433/",
+        "http://0x7f000001/",
+        "http://0177.0.0.1/",
+        "http://127.1/",
+        "http://localhost/",
+        "http://sub.localhost/",
+        "http://localhost./",
+        "http://printer.local/",
+        "http://nonexistent.invalid/",
+        "file:///etc/passwd",
+        "ftp://1.1.1.1/file",
+    };
+    for (const char* target : blocked) {
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, target), 0);
+    }
+}
+
 } // namespace
 
 int runHTTPWireRequestPolicyTests() {
@@ -341,5 +379,6 @@ int runHTTPWireRequestPolicyTests() {
     testRejectInvalidMaxBytes();
     testReadVerdictSplitHeadersUTF8AndNulHeader();
     testRejectNonUTF8InputsWithoutCrashing();
+    testRedirectSSRFValidationBlocksPrivateAndNonCanonicalTargets();
     return quantap::native_test::failureCount() - start;
 }

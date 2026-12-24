@@ -276,7 +276,43 @@ struct QuantapGridHunt {
     uint32_t keepProveApplyPending = 0;
     QuantapKeepProveApply keepProveApplySlot{};
     int scrubLocalGen = 0, scrubLoggedLeave = 0;
+    struct PublishedAtomics {
+        std::atomic<int> armed{0};
+        std::atomic<int> state{quantapGridHuntStateIdle};
+        std::atomic<double> candidateHz{kColdStartHz};
+        std::atomic<double> lockedHz{0};
+        std::atomic<int> candidateBits{0};
+        std::atomic<uint32_t> triedMask{0};
+        std::atomic<int> aliveWindows{0};
+        std::atomic<int> seenCadenceGap{0};
+        std::atomic<int> cadenceReady{0};
+        std::atomic<int> huntingOffGraceArmed{0};
+        std::atomic<int> liveAfterCadenceFrames{0};
+        std::atomic<int> budgetIoprocUsed{0};
+        std::atomic<int> badSamples{0};
+        std::atomic<int> srcBlock{0};
+        std::atomic<int> cutFrames{0};
+    } pub{};
 };
+
+inline void publishHuntState(QuantapGridHunt* hunt) {
+    if (hunt == nullptr) return;
+    hunt->pub.armed.store(hunt->armed, std::memory_order_release);
+    hunt->pub.state.store(hunt->state, std::memory_order_release);
+    hunt->pub.candidateHz.store(hunt->candidateHz, std::memory_order_release);
+    hunt->pub.lockedHz.store(hunt->lockedHz, std::memory_order_release);
+    hunt->pub.candidateBits.store(hunt->candidateBits, std::memory_order_release);
+    hunt->pub.triedMask.store(hunt->triedMask, std::memory_order_release);
+    hunt->pub.aliveWindows.store(hunt->aliveWindows, std::memory_order_release);
+    hunt->pub.seenCadenceGap.store(hunt->seenCadenceGap, std::memory_order_release);
+    hunt->pub.cadenceReady.store(hunt->cadenceReady, std::memory_order_release);
+    hunt->pub.huntingOffGraceArmed.store(hunt->huntingOffGraceArmed, std::memory_order_release);
+    hunt->pub.liveAfterCadenceFrames.store(hunt->liveAfterCadenceFrames, std::memory_order_release);
+    hunt->pub.budgetIoprocUsed.store(hunt->budgetIoprocUsed, std::memory_order_release);
+    hunt->pub.badSamples.store(hunt->badSamples, std::memory_order_release);
+    hunt->pub.srcBlock.store(hunt->srcBlock, std::memory_order_release);
+    hunt->pub.cutFrames.store(hunt->cutFrames, std::memory_order_release);
+}
 
 enum : uint32_t {
     kHuntCmdNone = 0,
@@ -292,6 +328,7 @@ enum : uint32_t {
 
 void postHuntCmd(QuantapGridHunt* hunt, const QuantapGridHunt::HuntCmd& c);
 void drainHuntCmds(QuantapGridHunt* hunt);
+void drainHuntCmdsLocked(QuantapGridHunt* hunt);
 /// Drains queued commands without blocking only when unowned or called on the owner thread.
 void tryDrainHuntCmds(QuantapGridHunt* hunt);
 
@@ -299,14 +336,19 @@ struct HuntPackWindowGate {
     QuantapGridHunt* h;
     explicit HuntPackWindowGate(QuantapGridHunt* hunt) : h(hunt) {
         if (h) {
-            h->packInWindow.store(1, std::memory_order_release);
-            drainHuntCmds(h);
+            h->packInWindow.store(1, std::memory_order_seq_cst);
+            while (h->cmdApplyGate.test_and_set(std::memory_order_acquire)) {
+                // Bounded by tiny non-blocking drainLocked() on control/getter threads.
+            }
+            drainHuntCmdsLocked(h);
         }
     }
     ~HuntPackWindowGate() {
         if (h) {
-            drainHuntCmds(h);
+            drainHuntCmdsLocked(h);
+            publishHuntState(h);
             h->packInWindow.store(0, std::memory_order_release);
+            h->cmdApplyGate.clear(std::memory_order_release);
         }
     }
     HuntPackWindowGate(const HuntPackWindowGate&) = delete;

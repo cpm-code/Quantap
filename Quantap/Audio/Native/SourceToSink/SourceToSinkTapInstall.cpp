@@ -392,6 +392,57 @@ int resolveTapLoopbackUID(AudioObjectID mixDevice, char (&mixDumpUID)[256]) {
     return 0;
 }
 
+void cleanupPartialTapInstall(Slot* slot, bool destroyEgressRing) {
+    if (slot == nullptr) {
+        return;
+    }
+    quantap_timing_bind_handoff(nullptr);
+    QuantapTapHandoff* handoff = nullptr;
+    QuantapTapPath* path = nullptr;
+    QuantapPCMRing* ring = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        handoff = slot->hal.handoff;
+        slot->hal.handoff = nullptr;
+        path = slot->hal.path;
+        slot->hal.path = nullptr;
+        if (slot->spectrumArmedPath == path) {
+            slot->spectrumArmedPath = nullptr;
+        }
+        if (destroyEgressRing) {
+            ring = slot->hal.egressRing;
+            slot->hal.egressRing = nullptr;
+        }
+    }
+    if (handoff != nullptr) {
+        quantap_tap_handoff_retire(handoff);
+        quantap_tap_handoff_finish_destroy(handoff);
+    }
+    if (path != nullptr) {
+        quantap_tap_path_destroy(path);
+    }
+    if (ring != nullptr) {
+        quantap_pcm_ring_storage_destroy(ring);
+    }
+    if (slot->hal.aggregate != 0) {
+        quantap_tap_destroy_aggregate(slot->hal.aggregate);
+        slot->hal.aggregate = 0;
+    }
+    if (slot->hal.tap != 0) {
+        quantap_tap_destroy_process_tap(slot->hal.tap);
+        slot->hal.tap = 0;
+    }
+    if (slot->hal.aggregateDict != nullptr) {
+        CFRelease(slot->hal.aggregateDict);
+        slot->hal.aggregateDict = nullptr;
+    }
+    if (slot->hal.description != nullptr) {
+        quantap_tap_install_release_description(slot->hal.description);
+        slot->hal.description = nullptr;
+    }
+    slot->hal.process = 0;
+}
+
 int createAndBindTap(Slot* slot, AudioObjectID process, const char* tapUUID, const char* aggregateUUID, const char* mixDumpUID, int hasLoopback) {
     QuantapTapLifeSnap snap{};
     const int permitBind = quantap_allow_once_permits(
@@ -419,21 +470,26 @@ int createAndBindTap(Slot* slot, AudioObjectID process, const char* tapUUID, con
     quantap_tap_install_create(description, aggregate, &created);
     slot->hal.description = description;
     slot->hal.aggregateDict = (void*)aggregate;
+    if (created.tapStatus == noErr && created.tap != kAudioObjectUnknown) {
+        slot->hal.tap = created.tap;
+    }
+    if (created.aggregateStatus == noErr && created.aggregate != kAudioObjectUnknown) {
+        slot->hal.aggregate = created.aggregate;
+    }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
                             "create-tap status=%d tapID=%u mixBind=%d mute=%d mixDev=%u mixUid=%s musicIO=%d",
                             (int)created.tapStatus, (unsigned)created.tap, facts.stream0, facts.muteBehavior,
                             (unsigned)slot->hal.mixDevice, mixDumpUID, halProbeMusicIsRunningOutput(slot));
-    if (created.tapStatus != noErr || created.tap == kAudioObjectUnknown) return 1;
-    slot->hal.tap = created.tap;
+    if (slot->hal.tap == 0 || slot->hal.aggregate == 0) {
+        cleanupPartialTapInstall(slot, false);
+        return 1;
+    }
     QuantapPhysicalASBD tapFmt{};
     if (quantap_tap_get_format(slot->hal.tap, &tapFmt) == noErr) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource,
                                 "tap-format %.0f Hz float=%d bits=%u mixdown=%d",
                                 tapFmt.sampleRate, (tapFmt.formatFlags & kAudioFormatFlagIsFloat) != 0 ? 1 : 0,
                                 (unsigned)tapFmt.bitsPerChannel, facts.isMixdown);
-    }
-    if (created.aggregateStatus == noErr && created.aggregate != kAudioObjectUnknown) {
-        slot->hal.aggregate = created.aggregate;
     }
     return 0;
 }
@@ -467,9 +523,11 @@ int halInstall(Slot* slot) {
     if (createAndBindTap(slot, process, tapUUID, aggregateUUID, mixDumpUID, hasLoopback) != 0) {
         return 1;
     }
+    const bool hadEgressRing = slot->hal.egressRing != nullptr;
     {
         auto* path = quantap_tap_path_create();
         if (path == nullptr) {
+            cleanupPartialTapInstall(slot, false);
             return 1;
         }
         std::lock_guard<std::mutex> lock(gTapPathMu);
@@ -482,10 +540,12 @@ int halInstall(Slot* slot) {
     }
     slot->hal.egressRing = halEnsureRing(slot->hal.egressRing);
     if (slot->hal.egressRing == nullptr) {
+        cleanupPartialTapInstall(slot, false);
         return 1;
     }
     slot->hal.handoff = quantap_tap_handoff_create(quantapTapPathConsume, slot->hal.path);
     if (slot->hal.aggregate == 0 || slot->hal.handoff == nullptr) {
+        cleanupPartialTapInstall(slot, !hadEgressRing);
         return 1;
     }
     quantap_timing_bind_handoff(slot->hal.handoff);

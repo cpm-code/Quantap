@@ -403,6 +403,62 @@ void testPeriodZeroEarlySignalReschedulesToDeadline() {
     QUANTAP_NATIVE_EXPECT_EQ(probe.mPolls, pollsAfterSignal);
 }
 
+void testWakeDispatchTimeClampsLargeDeltas() {
+    QUANTAP_NATIVE_EXPECT_EQ(ControlLoop::wakeDispatchTime(UINT64_MAX, 100), DISPATCH_TIME_FOREVER);
+    QUANTAP_NATIVE_EXPECT_EQ(ControlLoop::wakeDispatchTime(UINT64_MAX - 1, 100), DISPATCH_TIME_FOREVER);
+    QUANTAP_NATIVE_EXPECT_EQ(ControlLoop::wakeDispatchTime(100, 100), DISPATCH_TIME_NOW);
+    QUANTAP_NATIVE_EXPECT_EQ(ControlLoop::wakeDispatchTime(50, 100), DISPATCH_TIME_NOW);
+    const uint64_t hugeDue = 1000ull + static_cast<uint64_t>(INT64_MAX) + 12345ull;
+    const dispatch_time_t clamped = ControlLoop::wakeDispatchTime(hugeDue, 1000ull);
+    QUANTAP_NATIVE_EXPECT(clamped != DISPATCH_TIME_NOW);
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    std::thread waker([sem] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        dispatch_semaphore_signal(sem);
+    });
+    QUANTAP_NATIVE_EXPECT_EQ(dispatch_semaphore_wait(sem, clamped), 0);
+    waker.join();
+    dispatch_release(sem);
+}
+
+void testLargeTimeoutDoesNotBusySpinOrOverflowPeriod() {
+    {
+        FakeHALPort hal;
+        VirtualClock clock;
+        clock.advance(1000ull);
+        Probe probe;
+        ControlLoop loop(ControlLoop::Mode::kManual, hal, clock);
+        QUANTAP_NATIVE_EXPECT(loop.post(waitCommand(&probe, true, UINT64_MAX - 1, UINT64_MAX, 80)));
+        loop.pump(8);
+        QUANTAP_NATIVE_EXPECT_EQ(probe.mPolls, 1);
+        clock.advance(10 * kMs);
+        loop.pump(8);
+        QUANTAP_NATIVE_EXPECT_EQ(probe.mPolls, 1);
+    }
+    {
+        FakeHALPort hal;
+        SteadyClock clock;
+        Probe p1;
+        Probe p2;
+        ControlLoop loop(ControlLoop::Mode::kThreaded, hal, clock);
+        QUANTAP_NATIVE_EXPECT(loop.post(waitCommand(&p1, true, 0, UINT64_MAX, 81)));
+        QUANTAP_NATIVE_EXPECT(
+            loop.post(waitCommand(&p2, true, 0, static_cast<uint64_t>(INT64_MAX) + 1000000ull, 82)));
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        QUANTAP_NATIVE_EXPECT(loop.post(cancelCommand(81)));
+        QUANTAP_NATIVE_EXPECT(loop.post(cancelCommand(82)));
+        QuantapControlCompletion done{};
+        int cancelled = 0;
+        for (int i = 0; i < 2; ++i) {
+            QUANTAP_NATIVE_EXPECT(takeWithin(loop, done, std::chrono::seconds(2)));
+            cancelled += done.status == quantapControlWaitCancelled ? 1 : 0;
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(cancelled, 2);
+        QUANTAP_NATIVE_EXPECT_EQ(p1.mPolls, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(p2.mPolls, 1);
+    }
+}
+
 } // namespace
 
 int runControlWaitTestsMore() {
@@ -414,6 +470,8 @@ int runControlWaitTestsMore() {
     testDestroyReleasesPendingWaits();
     testLoopNotifyRunsOnTheLoopThread();
     testPeriodZeroEarlySignalReschedulesToDeadline();
+    testWakeDispatchTimeClampsLargeDeltas();
+    testLargeTimeoutDoesNotBusySpinOrOverflowPeriod();
     return quantap::native_test::failureCount() - start;
 }
 

@@ -15,6 +15,7 @@
 #include <mutex>
 #include <pthread.h>
 #include <pthread/qos.h>
+#include <utility>
 #include <vector>
 
 inline constexpr double kStopbandDB = 180;
@@ -92,10 +93,12 @@ struct QuantapSRCStream {
 };
 
 struct QuantapSRC {
-    quantap::support::UnfairLock lock;
+    mutable quantap::support::UnfairLock lock;
     QuantapSRCStream* ready = nullptr;
     QuantapSRCStream* stream = nullptr;
     QuantapSRCStream* retired = nullptr;
+    std::atomic<int> currentHalfWidth{0};
+    std::atomic<bool> hasCurrentStream{false};
     bool hasDesignPair = false;
     double designIn = 0;
     double designOut = 0;
@@ -126,9 +129,7 @@ inline void retireStreamLocked(QuantapSRC* converter, QuantapSRCStream* stream) 
     converter->retired = stream;
 }
 
-inline void freeRetiredLocked(QuantapSRC* converter) {
-    QuantapSRCStream* head = converter->retired;
-    converter->retired = nullptr;
+inline void destroyRetiredChain(QuantapSRCStream* head) {
     while (head != nullptr) {
         QuantapSRCStream* next = head->nextRetired;
         head->nextRetired = nullptr;
@@ -143,17 +144,22 @@ inline void runDesignJob(void* ctx) {
         double inRate = 0;
         double outRate = 0;
         int gen = 0;
+        QuantapSRCStream* retiredToFree = nullptr;
+        bool stop = false;
         {
             quantap::support::UnfairLockGuard guard(converter->lock);
-            freeRetiredLocked(converter);
+            retiredToFree = std::exchange(converter->retired, nullptr);
             if (!converter->alive || !converter->hasDesignPair) {
                 converter->designBusy.store(false, std::memory_order_release);
-                return;
+                stop = true;
+            } else {
+                inRate = converter->designIn;
+                outRate = converter->designOut;
+                gen = converter->generation;
             }
-            inRate = converter->designIn;
-            outRate = converter->designOut;
-            gen = converter->generation;
         }
+        destroyRetiredChain(retiredToFree);
+        if (stop) return;
 
         QuantapSRCTable* table = quantap_src_kernel_table_create(inRate, outRate);
         QuantapSRCStream* built = quantap_src_table_stream_create(table);
@@ -163,18 +169,22 @@ inline void runDesignJob(void* ctx) {
             quantap_src_table_kernel_table_destroy(table);
 
         bool again = false;
+        retiredToFree = nullptr;
+        QuantapSRCStream* discardBuilt = nullptr;
         {
             quantap::support::UnfairLockGuard guard(converter->lock);
-            freeRetiredLocked(converter);
             if (converter->alive && converter->generation == gen && built != nullptr) {
                 retireStreamLocked(converter, converter->ready);
                 converter->ready = built;
             } else {
-                destroyStream(built);
+                discardBuilt = built;
             }
+            retiredToFree = std::exchange(converter->retired, nullptr);
             again = converter->alive && converter->hasDesignPair && converter->generation != gen;
             if (!again) converter->designBusy.store(false, std::memory_order_release);
         }
+        destroyRetiredChain(retiredToFree);
+        destroyStream(discardBuilt);
         if (!again) return;
     }
 }
@@ -236,6 +246,8 @@ inline QuantapSRCStream* checkoutStream(QuantapSRC* converter, double inRate, do
     if (converter->resetRequested) {
         retireStreamLocked(converter, converter->stream);
         converter->stream = nullptr;
+        converter->hasCurrentStream.store(false, std::memory_order_release);
+        converter->currentHalfWidth.store(0, std::memory_order_release);
         converter->resetRequested = false;
     }
     bool needKick = false;
@@ -244,6 +256,10 @@ inline QuantapSRCStream* checkoutStream(QuantapSRC* converter, double inRate, do
         converter->stream = converter->ready;
         converter->ready = nullptr;
         converter->hasDesignPair = false;
+        converter->currentHalfWidth.store(
+            converter->stream->table != nullptr ? converter->stream->table->halfWidth : 0,
+            std::memory_order_release);
+        converter->hasCurrentStream.store(true, std::memory_order_release);
         needKick = true;
     }
     QuantapSRCStream* stream = converter->stream;
@@ -255,6 +271,8 @@ inline QuantapSRCStream* checkoutStream(QuantapSRC* converter, double inRate, do
     if (stream != nullptr) {
         retireStreamLocked(converter, converter->stream);
         converter->stream = nullptr;
+        converter->hasCurrentStream.store(false, std::memory_order_release);
+        converter->currentHalfWidth.store(0, std::memory_order_release);
     }
     if (!converter->hasDesignPair || !quantap_src_same_rate(converter->designIn, inRate) ||
         !quantap_src_same_rate(converter->designOut, outRate)) {

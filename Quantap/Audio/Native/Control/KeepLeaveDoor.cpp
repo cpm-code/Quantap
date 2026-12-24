@@ -2,11 +2,10 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "AudioDeadlineShared.h"
+#include "GridHuntListenState.h"
 #include "MixPlaybackDoor.h"
 
 #include <cmath>
-
-extern "C" double quantap_grid_hunt_cold_start_hz(void);
 
 namespace {
 

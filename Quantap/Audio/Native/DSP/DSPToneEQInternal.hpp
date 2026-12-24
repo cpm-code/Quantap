@@ -3,13 +3,12 @@
 #include "DSPToneEQ.h"
 #include "QuantapDbLin.hpp"
 #include "AudioDeadlineShared.h"
+#include "UpsamplerDSP.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
-
-extern "C" void quantap_dsp_make_minimum_phase(double* taps, long count);
 
 inline constexpr double kPi = 3.14159265358979323846264338327950288;
 inline constexpr double kGainEps = 0.05;

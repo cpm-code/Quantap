@@ -1,5 +1,8 @@
 #include "PolicyTables.h"
+#include "SourceToSinkInternal.hpp"
 #include "TapInstallDescription.h"
+#include "TapPath.h"
+#include "TapPathHandoff.h"
 #include "NativeTestAssert.hpp"
 #include <initializer_list>
 #include <tuple>
@@ -107,6 +110,51 @@ void testAllowOnceBindMatchesIdleInstallBeforeMint() {
         0);
 }
 
+void testPartialTapInstallCleanupResetsAllOwnedResources() {
+    quantap::sourcesink::Slot slot{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::sourcesink::createAndBindTap(
+            &slot, 42, "00000000-0000-0000-0000-000000000001", "", "", 0),
+        1);
+    QUANTAP_NATIVE_EXPECT(slot.hal.description == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.aggregateDict == nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.tap, 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.aggregate, 0u);
+
+    QuantapTapInstallDescriptionInput descIn{};
+    descIn.process = 42;
+    descIn.tapUUIDUtf8 = "00000000-0000-0000-0000-000000000004";
+    descIn.displayName = "Quantap Test";
+    descIn.hasLoopbackUID = 1;
+    descIn.permitBindStream0 = 1;
+    descIn.mixDumpDeviceUID = "loopback-uid";
+    descIn.muteMixdownWhenNoStream0 = 1;
+    slot.hal.process = 42;
+    slot.hal.description = quantap_tap_install_create_description(&descIn);
+    slot.hal.aggregateDict = (void*)quantap_tap_install_create_aggregate_dict(
+        "00000000-0000-0000-0000-000000000004", "00000000-0000-0000-0000-000000000005");
+    slot.hal.path = quantap_tap_path_create();
+    slot.spectrumArmedPath = slot.hal.path;
+    slot.hal.egressRing = quantap::sourcesink::halEnsureRing(nullptr);
+    slot.hal.handoff = quantap_tap_handoff_create(quantapTapPathConsume, slot.hal.path);
+    QUANTAP_NATIVE_EXPECT(slot.hal.description != nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.aggregateDict != nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.path != nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.egressRing != nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.handoff != nullptr);
+
+    quantap::sourcesink::cleanupPartialTapInstall(&slot, true);
+    QUANTAP_NATIVE_EXPECT(slot.hal.description == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.aggregateDict == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.path == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.spectrumArmedPath == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.egressRing == nullptr);
+    QUANTAP_NATIVE_EXPECT(slot.hal.handoff == nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.tap, 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.aggregate, 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.hal.process, 0u);
+}
+
 } // namespace
 
 static int runTapInstallDescriptionPolicyTestsBase() {
@@ -117,6 +165,7 @@ static int runTapInstallDescriptionPolicyTestsBase() {
     testDescriptionFactsNoStream0WhenPermitDenied();
     testDescriptionFactsEmptyUIDDoesNotBind();
     testAllowOnceBindMatchesIdleInstallBeforeMint();
+    testPartialTapInstallCleanupResetsAllOwnedResources();
     return quantap::native_test::failureCount() - before;
 }
 

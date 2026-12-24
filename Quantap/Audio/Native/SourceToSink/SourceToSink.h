@@ -13,6 +13,7 @@ QUANTAP_EXTERN_C_BEGIN
 struct QuantapControl;
 struct QuantapMixFollowFacts;
 struct QuantapDACDeadline;
+struct QuantapHardLeaveCommitBindings;
 
 typedef struct QuantapSourceToSinkSourceChrome {
     double rate;
@@ -236,6 +237,8 @@ struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline(void);
 struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline_for(const struct QuantapControl* _Nullable control);
 
 void quantap_source_to_sink_arm_http_feed(void);
+void quantap_source_to_sink_arm_http_feed_from_path(
+    const struct QuantapHardLeaveCommitBindings* _Nullable path);
 void quantap_source_to_sink_disarm_http_feed(void);
 
 /// Redirects the live DAC deadline to `ring` while preserving the integer AUHAL client.

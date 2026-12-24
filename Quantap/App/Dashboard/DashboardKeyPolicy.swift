@@ -43,6 +43,7 @@ enum VolumeArrowKeyWindow: Equatable, Sendable, CaseIterable {
 
     static func classify(title: String, identifier: String?, titled: Bool) -> Self {
         if identifier == MusicInsightWindow.id || title == MusicInsightWindow.title { return .notes }
+        if identifier == LocalLibraryWindow.id || title == LocalLibraryWindow.title { return .other }
         if identifier == QuantapSetupWindow.id || title == QuantapSetupWindow.title { return .setup }
         if MusicInsightWindow.isDashboard(title: title, identifier: identifier) { return .dashboard }
         return titled ? .other : .menuBar

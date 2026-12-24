@@ -192,6 +192,7 @@ void toneEQDetach(QuantapToneEQ* eq);
 void toneEQServiceRT(QuantapToneEQ* eq) QUANTAP_RT;
 void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames) QUANTAP_RT;
 void toneEQResetRT(QuantapToneEQ* eq) QUANTAP_RT;
+int toneEQCurrentGroupDelayRT(const QuantapToneEQ* eq) QUANTAP_RT;
 /// Returns false when `retired` lacks capacity so the caller retains `stage` for retry.
 bool toneEQMoveRateRT(QuantapToneEQ* eq, double sampleRate, ToneStage* stage) QUANTAP_RT;
 /// Control, holding `control`: folds `c` into the overflow mailbox.

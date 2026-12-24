@@ -172,10 +172,8 @@ struct StageCard<
 
     var hugsCoverWidth: Bool {
         hasArtwork
-            && MusicCardArtChrome.hugsCoverColumn(
-                rowsEmpty: rows.isEmpty,
-                hasAccessory: hasAccessory
-            )
+            && !showsRateDepth
+            && rows.isEmpty
     }
 
     var musicCoverPlacement: MusicCardArtChrome.CoverPlacement {
@@ -242,6 +240,9 @@ struct StageCard<
             cardHeader
             coverAloneBodySlot
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if hasAccessory {
+                accessory
+            }
         }
         .padding(StageCardMetrics.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -294,7 +295,7 @@ struct StageCard<
                 .frame(
                     width: geo.size.width,
                     height: geo.size.height,
-                    alignment: musicCoverPlacement.alignment
+                    alignment: .center
                 )
         }
     }

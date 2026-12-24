@@ -97,7 +97,9 @@ extension StreamSession {
                 bindSessionExecutionHostPipeCtx(nil)
             }
         }
-        return await SessionExecutionControl.active.step(run)
+        let status = await SessionExecutionControl.active.step(run)
+        applyPendingHostPipePerforms()
+        return status
     }
 
     private func sessionExecutionRunUntilIdle(_ run: SessionExecutionRun) async -> Int32 {

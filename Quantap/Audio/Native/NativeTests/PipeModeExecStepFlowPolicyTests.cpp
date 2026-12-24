@@ -501,7 +501,14 @@ int runPipeModeExecStepFlowPolicyTestsBase() {
 }
 
 QUANTAP_NATIVE_BELT(PipeModeExecStepFlowPolicyTests) {
-    if (runPipeModeExecStepFlowPolicyTestsBase() != 0) return 1;
-    if (sub_PipeModeExecPerformDoorPolicyTests::runPipeModeExecPerformDoorPolicyTests() != 0) return 1;
+    if (runPipeModeExecStepFlowPolicyTestsBase() != 0) {
+        quantap_host_pipe_commit_callbacks_register(nullptr);
+        return 1;
+    }
+    if (sub_PipeModeExecPerformDoorPolicyTests::runPipeModeExecPerformDoorPolicyTests() != 0) {
+        quantap_host_pipe_commit_callbacks_register(nullptr);
+        return 1;
+    }
+    quantap_host_pipe_commit_callbacks_register(nullptr);
     return 0;
 }

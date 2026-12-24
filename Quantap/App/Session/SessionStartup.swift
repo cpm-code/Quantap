@@ -29,13 +29,9 @@ extension StreamSession {
         QuantapLogAmount.apply(diagnostics.logAmount)
         QuantapLogComponent.apply(diagnostics.logComponents)
         applyDigTraceBudget()
-        if dsp.isUpsamplingEnabled, let fmt = analyser.musicFormatForDSPHop() {
-            computeAndApplyDSPMultiplier(for: fmt, reconfigure: false)
-        }
-        music.watchMusicLifecycle()
+        playbackEngine.startLifecycleWatchers()
         _ = makeSessionExecutionPlayBindings()
         log(.info, "Quantap ready")
-        music.refreshMusicPlaybackSettings(force: true)
         output.startMonitoring()
         devices.startHardwareDeviceWatcher()
     }
@@ -127,6 +123,7 @@ extension StreamSession {
         HALIOPeriod.setAudioWorkgroup(useAudioWorkgroup)
         defaults.restore(&removeFade, forKey: StreamSession.removeFadeKey)
         quantap_pcm_splice_fade_remove_set(removeFade ? 1 : 0)
+        restoreOutputFadeDurations(from: defaults)
         defaults.restore(&allowLossyIntro, forKey: StreamSession.allowLossyIntroKey)
         pushAllowLossyIntro()
         defaults.restore(&diagnostics.tapPCMTraceEnabled, forKey: StreamSession.tapPCMTraceKey)
@@ -290,6 +287,12 @@ extension StreamSession {
     static let tapIOBufferDoublePeriodKey = "tapIOBufferDoublePeriod"
     static let useAudioWorkgroupKey = "useAudioWorkgroup"
     static let removeFadeKey = "removeFade"
+    nonisolated static let outputFadeMinMs = 0
+    nonisolated static let outputFadeMaxMs = 200
+    nonisolated static let outputFadeDefaultInMs = 12
+    nonisolated static let outputFadeDefaultOutMs = 12
+    static let outputFadeInMsKey = "outputFadeInMs"
+    static let outputFadeOutMsKey = "outputFadeOutMs"
     static let allowLossyIntroKey = "allowLossyIntro"
     static let tapPCMTraceKey = "tapPCMTraceEnabled"
     static let tapPackTraceKey = "tapPackTraceEnabled"

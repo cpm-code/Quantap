@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 import Observation
-import os
+import Synchronization
 
 @MainActor
 @Observable
@@ -46,9 +46,17 @@ final class SessionDeviceController {
     var dacPhysicalBits: DACWirePick = .follow
     var dacCaps = RendererCapabilities.unknown
 
+    private final class DACCardRefreshBox: Sendable {
+        struct State: Sendable {
+            var inFlight = false
+            var cached: (deviceID: AudioObjectID, lines: QuantapDACCardLines)?
+        }
+
+        let state = Mutex(State())
+    }
+
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
-    @ObservationIgnored private let dacCardRefreshInFlight = OSAllocatedUnfairLock(initialState: false)
-    @ObservationIgnored private let dacCardLinesCache = OSAllocatedUnfairLock<(deviceID: AudioObjectID, lines: QuantapDACCardLines)?>(initialState: nil)
+    @ObservationIgnored private let dacCardRefresh = DACCardRefreshBox()
     @ObservationIgnored private var availableRatesCache: (id: AudioObjectID, rates: [Double], label: String)?
     @ObservationIgnored private static let halCardQueue = DispatchQueue(label: "com.quantap.dac-card-hal", qos: .utility)
     @ObservationIgnored var deviceListGeneration: UInt64 = 0
@@ -170,27 +178,26 @@ final class SessionDeviceController {
             if !dacCardDriftText.isEmpty { dacCardDriftText = "" }
             if !dacCardBufferText.isEmpty { dacCardBufferText = "" }
             if dacCardSyncWarn { dacCardSyncWarn = false }
-            dacCardLinesCache.withLock { $0 = nil }
+            dacCardRefresh.state.withLock { $0.cached = nil }
             return
         }
-        let started = dacCardRefreshInFlight.withLock { busy in
-            if busy { return false }
-            busy = true
+        let started = dacCardRefresh.state.withLock { state in
+            if state.inFlight { return false }
+            state.inFlight = true
             return true
         }
         guard started else { return }
         let deviceID = selectedMonitorID
         let uid = monitorUID(for: deviceID)
-        let inFlight = dacCardRefreshInFlight
-        let cache = dacCardLinesCache
+        let refresh = dacCardRefresh
         Self.halCardQueue.async { [weak self] in
             var lines = QuantapDACCardLines()
             _ = uid.withCString { uidPtr in
                 quantap_dac_card_copy(deviceID, uidPtr, &lines)
             }
             let snapshot = lines
-            let unchanged = cache.withLock { cached in
-                if let cached, cached.deviceID == deviceID {
+            let unchanged = refresh.state.withLock { state in
+                if let cached = state.cached, cached.deviceID == deviceID {
                     var lhs = cached.lines
                     var rhs = snapshot
                     let same = withUnsafeBytes(of: &lhs) { lRaw in
@@ -198,13 +205,15 @@ final class SessionDeviceController {
                             lRaw.count == rRaw.count && memcmp(lRaw.baseAddress!, rRaw.baseAddress!, lRaw.count) == 0
                         }
                     }
-                    if same { return true }
+                    if same {
+                        state.inFlight = false
+                        return true
+                    }
                 }
-                cached = (deviceID, snapshot)
+                state.cached = (deviceID, snapshot)
                 return false
             }
             if unchanged {
-                inFlight.withLock { $0 = false }
                 return
             }
             let mode = quantapBridgedFixedCString(lines.mode)
@@ -212,7 +221,7 @@ final class SessionDeviceController {
             let buffer = quantapBridgedFixedCString(lines.buffer)
             let warn = lines.warnSync != 0
             Task { @MainActor [weak self] in
-                inFlight.withLock { $0 = false }
+                refresh.state.withLock { $0.inFlight = false }
                 guard let self, selectedMonitorID == deviceID else { return }
                 if dacCardModeText != mode { dacCardModeText = mode }
                 if dacCardDriftText != drift { dacCardDriftText = drift }

@@ -11,3 +11,4 @@
 #include "Audio/Native/Control/ControlBridge.h"
 #include "Audio/Native/SourceToSink/SourceToSinkBridge.h"
 #include "Audio/Native/Host/HostBridge.h"
+#include "Audio/Native/File/FileBridge.h"

@@ -31,12 +31,13 @@ final class TrackInsightModel {
     }
 
     func follow(session: StreamSession) {
+        let input = session.playbackEngine.trackInsightInput
         follow(
-            artist: session.music.track?.artist ?? "",
-            title: session.music.track?.name ?? "",
-            cardLine: session.musicCardTrackName,
-            album: session.music.musicAlbumName,
-            durationMs: session.music.lastTrackDurationMs
+            artist: input.artist,
+            title: input.title,
+            cardLine: input.cardLine,
+            album: input.album,
+            durationMs: input.durationMs
         )
     }
 

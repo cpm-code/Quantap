@@ -25,6 +25,8 @@ extension DashboardStabilityTests {
         StatusBadgeCase(status: "Starting MediaServer and outputs…", label: nil, failure: false),
         StatusBadgeCase(status: "Preview streaming — no HAL", label: nil, failure: false),
         StatusBadgeCase(status: "Preview idle — no HAL", label: nil, failure: false),
+        StatusBadgeCase(status: "Library — Symphony No.6 (1st movement)", label: nil, failure: false),
+        StatusBadgeCase(status: "Open Library (⌘L)", label: nil, failure: false),
     ]
 
     private nonisolated static let waitStatusCases: [StatusBadgeCase] = [

@@ -57,7 +57,7 @@ extension SessionAnalyserModel {
     func startDisplayTimer() {
         if !session.isPreview {
             SessionExecutionControl.active.onMainNudge = { [weak self] in
-                self?.session?.publishHostPipeOffMainFacts()
+                self?.session?.applyPendingHostPipePerforms()
                 self?.session?.paintSourceToSinkSourceChrome()
             }
         }
@@ -140,10 +140,7 @@ extension SessionAnalyserModel {
     }
 
     func isDisplayChromeLive() -> Bool {
-        if session.isStreaming { return true }
-        var openChrome = QuantapSourceToSinkSourceChrome()
-        return session.output.copySourceToSinkSourceChrome(&openChrome)
-            && (openChrome.tapInstalled != 0 || openChrome.ioArmed != 0 || openChrome.playing != 0)
+        session.playbackEngine.isDisplayChromeLive()
     }
 
     /// C++ `playing` is the Listen session; `live` is only AUHAL attachment. Do not gate this on paint.
@@ -151,32 +148,18 @@ extension SessionAnalyserModel {
         dacChrome preloaded: QuantapSourceToSinkDACChrome? = nil,
         syncMenuBar: Bool = true
     ) {
-        guard !session.isPreview else { return }
-        let dacChrome = preloaded ?? session.output.currentSourceToSinkDACChrome()
-        if dacChrome.playing != 0 {
-            session.setIfChanged(\.isStreaming, true)
-            session.setIfChanged(\.phase, .playing)
-            session.output.applyListenStatus(dacLive: dacChrome.live != 0)
-        } else if session.isStreaming {
-            session.setIfChanged(\.isStreaming, false)
-            session.setIfChanged(\.phase, .monitoring)
-            session.output.beginChromeListenStop()
-            if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
-                session.setIfChanged(\.captureModel.status, session.output.monitoringStartStatus)
-            }
-        } else if !session.enginePlaying, session.captureModel.status.hasPrefix("Opening ") {
-            session.setIfChanged(\.captureModel.status, session.output.monitoringStartStatus)
-        }
-        if syncMenuBar {
-            MenuBarStatusController.shared.sync()
-        }
+        session.playbackEngine.applyDownstreamOpeningChrome(dacChrome: preloaded, syncMenuBar: syncMenuBar)
     }
 
     /// Reads lock-free/cached snapshots only; never call `AudioObjectGet`/`Set` here because they contend with the HAL IOProc workloop lock.
     func refreshSessionChrome(anyWindowVisible: Bool? = nil) {
+        session.playbackEngine.pollActiveSource()
         let windowVisible = anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible()
         let dacChrome = session.output.currentSourceToSinkDACChrome()
         applySourceToSinkOpeningChrome(dacChrome: dacChrome, syncMenuBar: false)
+        if session.usesLocalDAC {
+            session.output.monitorLive = dacChrome.live != 0
+        }
         let capChrome = session.captureChromeSnapshot(musicIO: dacChrome.musicIO != 0)
         MenuBarStatusController.shared.sync(chrome: capChrome)
         guard LiveScroll.allowsPaint,
@@ -278,10 +261,8 @@ extension SessionAnalyserModel {
         session.setIfChanged(\.lan.rendererLocation, session.localRenderer.location)
         session.setIfChanged(\.lan.rendererControlURL, session.localRenderer.controlURL)
         session.setIfChanged(\.lan.dmrURI, session.localRenderer.hopURI)
-        if session.isMusicSource {
+        if session.supportsOffGridMeasurement {
             session.setIfChanged(\.inputFormat, tapClockFormat())
-        } else if let actual = session.tapIOFormat {
-            session.setIfChanged(\.inputFormat, actual)
         }
     }
 
@@ -291,12 +272,7 @@ extension SessionAnalyserModel {
         httpSnap: (loopback: URL?, lan: URL?, description: URL?, connectedClients: Int, bytesSent: Int, format: StreamFormat)
     ) {
         let snap = session.meterStore.snapshot()
-        let musicPlaying: Bool = if session.isMusicSource {
-            // Music posts playerInfo only on transitions, so fall back to TAP Music IO if launched mid-track.
-            session.coordinator.chromePlaying(tapMusicIO: dacChrome.musicIO != 0)
-        } else {
-            snap.tap.l > 0.001
-        }
+        let musicPlaying = session.playbackEngine.isActiveSourcePlaying(dacChrome: dacChrome)
         session.setIfChanged(\.music.musicPlaying, musicPlaying)
         if let sourceChrome {
             publishSourceToSinkHALHealth(sourceChrome)

@@ -303,9 +303,6 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     return 1;
 }
 
-extern "C" void quantap_source_to_sink_arm_http_feed_from_path(
-    const QuantapSessionExecutionPlayBindings* path);
-
 namespace {
 
 quantap::support::QuiescedGlobal<LockFreePCMRingBuffer> gFeed;
@@ -445,9 +442,6 @@ void armHTTPFeedFromPath(const QuantapSessionExecutionPlayBindings* path) {
             quantap_fanout_set_format(
                 path->fanout,
                 bpf,
-                channels,
-                bits,
-                0,
                 quantap_fanout_max_chunk_frames(),
                 quantap_fanout_empty_poll_seconds(rate));
         }

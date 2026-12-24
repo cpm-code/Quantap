@@ -26,6 +26,14 @@ int copyNominalRates(uint32_t device, double* out, int cap);
 int copyDeviceFormats(uint32_t device, QuantapRangedPhysicalFormat* out, int cap);
 int copyStreamFormats(uint32_t stream, QuantapRangedPhysicalFormat* out, int cap);
 int loopbackDriver(uint32_t device);
+int loopbackDriverFromProbe(
+    int channelGetFailed,
+    int32_t inCh,
+    int32_t outCh,
+    int haveName,
+    int haveUID,
+    const char* name,
+    const char* uid);
 int32_t setNominalRate(uint32_t device, double rate);
 int readNominal(uint32_t device, double* out);
 /// ~10 ms (or ~20 ms when double-period is on) at the device's rate, not the TAP rate.

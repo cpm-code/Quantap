@@ -67,6 +67,15 @@ extension StreamSession {
         publishMuteSwitchOffMainFacts()
         publishReadyFormatOffMainFacts()
         publishPipeCommitOffMainFacts()
+        publishPipeModeHopOffMainFacts()
+    }
+
+    func publishPipeModeHopOffMainFacts() {
+        let sampled = pipeModeHopLiveSample(bindPlan: false)
+        var live = sampled.0
+        sampled.1.withCString { reasonC in
+            quantap_host_pipe_publish_pipe_mode_hop(&live, reasonC)
+        }
     }
 
     func publishTapClockOffMainFacts() {
@@ -89,7 +98,7 @@ extension StreamSession {
     func publishPackedRebuildOffMainFacts() {
         let tapNative = analyser.nativeFormat(for: analyser.tapClockFormat())
         hostPipeCommitScratch.rebuild.target = analyser.pipeFormat(for: analyser.tapClockFormat())
-        let reasonText = hostPipeCommitScratch.rebuild.reason
+        let reasonText = hostPipeCommitScratch.rebuildReason
         let labelText = hostPipeCommitScratch.rebuild.target.shortLabel
         reasonText.withCString { reasonC in
             labelText.withCString { labelC in

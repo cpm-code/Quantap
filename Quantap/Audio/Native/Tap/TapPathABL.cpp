@@ -222,7 +222,7 @@ extern "C" void quantap_tap_path_wait_side(QuantapTapPath* path) {
     // Test-only helper: bounded yield until the side thread has drained its queue.
     for (int i = 0; i < 1000000; ++i) {
         uint64_t target = path->sideSeq.load(std::memory_order_acquire);
-        if (path->sideSeen.load(std::memory_order_acquire) >= target && healthEmpty(path) && path->sidePending.load(std::memory_order_acquire) == 0) {
+        if (path->sideSeen.load(std::memory_order_acquire) >= target && path->sidePending.load(std::memory_order_acquire) == 0) {
             return;
         }
         sched_yield();
@@ -325,12 +325,14 @@ int huntIOProcOffIfSettled(
     uint64_t hostNs,
     int frames,
     int cadenceGood) {
-    if (path == nullptr || path->gridHunt == nullptr) return 0;
-    if (quantap_grid_hunt_state(path->gridHunt) != quantapGridHuntStateHunting) {
+    if (path == nullptr) return 0;
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+    if (hunt == nullptr) return 0;
+    if (quantap_grid_hunt_state(hunt) != quantapGridHuntStateHunting) {
         return 0;
     }
     const int trip = quantap_grid_hunt_ioproc_vote_open(
-        path->gridHunt,
+        hunt,
         cadenceGood);
     if (!trip) return 0;
     if (path->slidingGrid == nullptr || quantap_sliding_grid_ioproc_votes_step(path->slidingGrid) == 0) {
@@ -349,23 +351,25 @@ void notePreRollRecovery(
     uint64_t hostNs,
     int frames,
     int cadenceGood) {
-    if (path == nullptr || path->gridHunt == nullptr) return;
+    if (path == nullptr) return;
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+    if (hunt == nullptr) return;
     if (path->huntListenDone) return;
-    if (quantap_grid_hunt_pre_roll_open(path->gridHunt) == 0) return;
+    if (quantap_grid_hunt_pre_roll_open(hunt) == 0) return;
     if (path->slidingGrid != nullptr && quantap_sliding_grid_ioproc_votes_step(path->slidingGrid) != 0) {
         return;
     }
     if (!cadenceGood) {
         // Match feedSlidingGrid: a cadence miss closes settle / overlapped credit.
-        (void)quantap_grid_hunt_ioproc_vote_open(path->gridHunt, 0);
+        (void)quantap_grid_hunt_ioproc_vote_open(hunt, 0);
         return;
     }
-    if (quantap_grid_hunt_cadence_ready(path->gridHunt) == 0) {
-        quantap_grid_hunt_credit_clean_ioproc(path->gridHunt, frames);
+    if (quantap_grid_hunt_cadence_ready(hunt) == 0) {
+        quantap_grid_hunt_credit_clean_ioproc(hunt, frames);
         return;
     }
     huntListenOnCadenceWindow(path, plan, measuredHz, lost, hostNs, frames, 0);
-    if (quantap_grid_hunt_apply_pending(path->gridHunt) == 0) {
+    if (quantap_grid_hunt_apply_pending(hunt) == 0) {
         path->huntListenDone = 0;
     }
 }

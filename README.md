@@ -187,3 +187,7 @@ Other great macOS projects in the Apple Music lossless and EQ space:
 ## License
 
 Copyright (C) 2026 cpm-code. Quantap is free software licensed under the GNU General Public License v3.0 ([`GPL-3.0-only`](LICENSE)).
+
+### Acknowledgements
+- [OPRA](https://github.com/opra-project/OPRA) — headphone EQ profiles (`CC BY-SA 4.0`).
+- [dr_flac](https://github.com/mackron/dr_libs) — single-header FLAC decoder by David Reid (`MIT-0` / Public Domain).

@@ -164,12 +164,13 @@ void huntListenOnCadenceWindow(
     const uint64_t huntStart = quantap_now_ns();
     // Always bump seq and commit depth on window close even if an Off/recovery listen already voted.
     uint64_t seq = 0;
-    if (path->cadenceWindowSeq != nullptr) {
+    uint64_t* cadenceSeq = path->cadenceWindowSeq.load(std::memory_order_acquire);
+    if (cadenceSeq != nullptr) {
         seq = closeCadenceWindow
-                  ? __atomic_fetch_add(path->cadenceWindowSeq, 1, __ATOMIC_ACQ_REL) + 1
-                  : __atomic_load_n(path->cadenceWindowSeq, __ATOMIC_ACQUIRE);
+                  ? __atomic_fetch_add(cadenceSeq, 1, __ATOMIC_ACQ_REL) + 1
+                  : __atomic_load_n(cadenceSeq, __ATOMIC_ACQUIRE);
     }
-    QuantapGridHunt* hunt = path->gridHunt;
+    QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
     if (hunt == nullptr) {
         path->huntListenDone = 1;
         return;
@@ -214,8 +215,9 @@ void noteCadence(QuantapTapPath* path, const QuantapTapPathPlan& plan, int frame
         __atomic_store_n(word, cadenceWord(hz, lost), __ATOMIC_RELEASE);
     };
     double liveHz = plan.tapRate;
-    if ((!std::isfinite(liveHz) || liveHz < kPCMMinRate) && path->gridHunt != nullptr) {
-        liveHz = quantap_grid_hunt_candidate_hz(path->gridHunt);
+    if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+        (!std::isfinite(liveHz) || liveHz < kPCMMinRate) && hunt != nullptr) {
+        liveHz = quantap_grid_hunt_candidate_hz(hunt);
     }
     int rateKey = path->cadenceRateKey;
     if (quantap_grid_note_rate_hop(&rateKey, liveHz)) {

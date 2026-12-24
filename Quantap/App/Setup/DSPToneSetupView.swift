@@ -16,6 +16,7 @@ struct DSPToneSetupView: View {
     @State var selectedBand = 0
     /// Created on Browse so expanding PEQ does not construct the catalog store.
     @State var opraStore: OPRACatalogStore?
+    @State var opraPreSheetCurve: DSPToneCurve?
     @AppStorage("quantap.peqLiveSpectrum") private var showLiveSpectrum = true
     @AppStorage("quantap.peqLiveSpectrumOpacity") private var liveSpectrumOpacity: Double = 0.55
     @AppStorage(DashboardPanelID.tone.storageKey) private var toneExpanded = false
@@ -49,7 +50,7 @@ struct DSPToneSetupView: View {
             .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
             .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
             .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
-            .sheet(item: $opraStore) { store in
+            .sheet(item: $opraStore, onDismiss: { opraPreSheetCurve = nil }) { store in
                 OPRABrowserView(
                     store: store,
                     sampleRate: session.dsp.toneSampleRate,
@@ -58,10 +59,15 @@ struct DSPToneSetupView: View {
                         session.applyOPRAToneConfig(config)
                         selectedBand = session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0
                     },
-                    onRevert: { steps in
-                        for _ in 0..<steps {
-                            session.undoTone()
+                    onRevert: {
+                        guard let original = opraPreSheetCurve else { return }
+                        let previous = session.dsp.dspTone
+                        session.dsp.dspTone = original.clamped(sampleRate: session.dsp.toneSampleRate)
+                        if let oldID = previous.convolution?.id, oldID != session.dsp.dspTone.convolution?.id {
+                            session.releaseConvolutionIfOrphaned(id: oldID, live: session.dsp.dspTone)
                         }
+                        session.dsp.toneSoloBandIndex = nil
+                        session.pushToneLive()
                     }
                 )
             }
@@ -157,6 +163,7 @@ struct DSPToneSetupView: View {
         HStack(alignment: .center, spacing: 10) {
             presetsMenu
             Button("Browse headphones…") {
+                opraPreSheetCurve = session.dsp.dspTone
                 opraStore = OPRACatalogStore()
             }
             .buttonStyle(.bordered)

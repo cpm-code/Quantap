@@ -198,6 +198,8 @@ constexpr const char* kListening[] = {
     "tapIOBufferDoublePeriod",
     "useAudioWorkgroup",
     "removeFade",
+    "outputFadeInMs",
+    "outputFadeOutMs",
     "allowLossyIntro",
     "tapPCMTraceEnabled",
     "tapPackTraceEnabled",

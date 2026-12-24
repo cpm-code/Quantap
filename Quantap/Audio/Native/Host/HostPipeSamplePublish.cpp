@@ -8,6 +8,7 @@
 #include "MixPlaybackDoor.h"
 #include "PackedPipeRebuildSession.h"
 #include "PipeCommitSession.h"
+#include "PipeModeHopSession.h"
 #include "PipeMuteSwitchSession.h"
 #include "PipeReadyHandoffSession.h"
 #include "QuantapRTLog.h"
@@ -15,7 +16,6 @@
 #include "SessionOrchestrationDoor.h"
 #include "UnfairLock.hpp"
 
-#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <cstring>
 #include <vector>
@@ -78,11 +78,14 @@ struct PublishedSampleStore {
     int pipeCommitLive = 0;
     QuantapHostPipePipeCommitFacts pipeCommit{};
     double pipeCommitStampedHz = 0;
+    int hopLive = 0;
+    QuantapPipeModeHopLiveSampleIn hop{};
+    char hopReason[96]{};
 };
 
 PublishedSampleStore gSamples;
-thread_local int gFlowDepth = 0;
-thread_local std::vector<PendingPerform> gPending;
+quantap::support::UnfairLock gPendingMu;
+std::vector<PendingPerform> gPending;
 
 void copyCapped(char* dst, int cap, const char* src) {
     if (dst == nullptr || cap <= 0) {
@@ -354,6 +357,21 @@ void quantap_host_pipe_publish_pipe_commit(const QuantapHostPipePipeCommitFacts*
     }
     gSamples.pipeCommit = *facts;
     gSamples.pipeCommitLive = 1;
+}
+
+void quantap_host_pipe_publish_pipe_mode_hop(
+    const QuantapPipeModeHopLiveSampleIn* in,
+    const char* reason) {
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
+    if (in == nullptr) {
+        gSamples.hopLive = 0;
+        gSamples.hop = {};
+        gSamples.hopReason[0] = '\0';
+        return;
+    }
+    gSamples.hop = *in;
+    copyCapped(gSamples.hopReason, static_cast<int>(sizeof gSamples.hopReason), reason);
+    gSamples.hopLive = 1;
 }
 
 int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts) {
@@ -651,22 +669,28 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         quantap_pipe_commit_sample_host_fill(session, &in);
         return 1;
     }
+    case quantapHostSamplePipeModeHop: {
+        QuantapPipeModeHopLiveSampleIn in{};
+        char reason[96]{};
+        {
+            quantap::support::UnfairLockGuard lock(gSamples.mu);
+            if (gSamples.hopLive == 0) {
+                return 0;
+            }
+            in = gSamples.hop;
+            copyCapped(reason, static_cast<int>(sizeof reason), gSamples.hopReason);
+        }
+        auto* session = static_cast<QuantapPipeModeHopSession*>(facts);
+        quantap_pipe_mode_hop_live_sample_fill(&in, session);
+        quantap_pipe_mode_hop_bind_reason(session, reason);
+        return 1;
+    }
     default:
         return 0;
     }
 }
 
 int quantap_host_pipe_enqueue_perform_if_off_main(void* ctx, int32_t action);
-
-void quantap_host_pipe_note_flow_push(void) {
-    gFlowDepth += 1;
-}
-
-void quantap_host_pipe_note_flow_pop(void) {
-    if (gFlowDepth > 0) {
-        gFlowDepth -= 1;
-    }
-}
 
 int quantap_host_pipe_enqueue_perform_if_off_main(void* ctx, int32_t action) {
     if (pthread_main_np() != 0) {
@@ -679,24 +703,26 @@ int quantap_host_pipe_enqueue_perform_if_off_main(void* ctx, int32_t action) {
         item.effect = *bound;
         item.hasEffect = 1;
     }
-    gPending.push_back(item);
-    if (gFlowDepth == 0) {
-        quantap_host_pipe_drain_pending_performs();
+    {
+        quantap::support::UnfairLockGuard lock(gPendingMu);
+        gPending.push_back(item);
     }
     return 1;
 }
 
 void quantap_host_pipe_drain_pending_performs(void) {
-    if (gPending.empty()) {
+    if (pthread_main_np() == 0) {
         return;
     }
     std::vector<PendingPerform> pending;
-    pending.swap(gPending);
-    if (pthread_main_np() != 0) {
-        quantap_host_pipe_apply_pending_performs(&pending);
+    {
+        quantap::support::UnfairLockGuard lock(gPendingMu);
+        pending.swap(gPending);
+    }
+    if (pending.empty()) {
         return;
     }
-    dispatch_sync_f(dispatch_get_main_queue(), &pending, quantap_host_pipe_apply_pending_performs);
+    quantap_host_pipe_apply_pending_performs(&pending);
 }
 
 extern "C" void quantap_host_pipe_apply_pending_performs(void* raw) {

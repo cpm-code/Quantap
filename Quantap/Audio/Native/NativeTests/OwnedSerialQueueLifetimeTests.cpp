@@ -186,6 +186,18 @@ void testUntaggedRingAdmitsAll() {
     const auto w = words(9, 16);
     QUANTAP_NATIVE_EXPECT_EQ(ring.writeDropOldest(w.data(), 64, 8, 0), (size_t)64);
     QUANTAP_NATIVE_EXPECT_EQ(ring.availableBytes(), (size_t)64);
+    QuantapPCMRing* storage = quantap_pcm_ring_storage_create(4096);
+    QUANTAP_NATIVE_EXPECT(storage != nullptr);
+    auto* raw = static_cast<LockFreePCMRingBuffer*>(quantap_pcm_ring_storage_raw(storage));
+    QUANTAP_NATIVE_EXPECT_EQ(raw->admitGeneration(48), 0);
+    bool refused = false;
+    QUANTAP_NATIVE_EXPECT_EQ(writeGen(*raw, 1, 16, &refused), (size_t)0);
+    QUANTAP_NATIVE_EXPECT(refused);
+    quantap_pcm_ring_storage_reset_generation(storage);
+    QUANTAP_NATIVE_EXPECT_EQ(raw->admittedGeneration(), (uint32_t)0);
+    QUANTAP_NATIVE_EXPECT_EQ(writeGen(*raw, 1, 16), (size_t)64);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(storage), (size_t)64);
+    quantap_pcm_ring_storage_destroy(storage);
 }
 
 void testRefusedWriteHasNoEffect() {

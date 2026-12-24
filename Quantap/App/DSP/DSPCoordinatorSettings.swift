@@ -250,8 +250,8 @@ extension StreamSession {
         guard plan.noop == 0 else { return }
         if plan.menuOff != 0 {
             lan.updateSelectedRemoteRendererProfile { $0.dspEnabled = false }
-            applyPipeMode(
-                .mix,
+            playbackEngine.applyPipeModeChange(
+                dspOn: false,
                 reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
                     Int32(quantapPipeModeApplyReasonRemoteMenuOff)
                 ),
@@ -266,8 +266,8 @@ extension StreamSession {
         }
         setUpsampleMultiplierMode(Int(clamped.rawValue))
         if plan.applyPipeOn != 0 {
-            applyPipeMode(
-                .mixTimesL,
+            playbackEngine.applyPipeModeChange(
+                dspOn: true,
                 reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
                     Int32(quantapPipeModeApplyReasonRemoteMenuOn)
                 ),
@@ -292,6 +292,7 @@ extension StreamSession {
 
     /// Re-arms the remembered music chain: input, multiplier, then pipe format, in that order.
     func applyRememberedMusicChain() {
+        guard isMusicSource else { return }
         let showsWaiting = dspRememberedChainShowsWaiting()
         let music = analyser.tapClockFormat()
         inputFormat = music
@@ -357,37 +358,37 @@ extension StreamSession {
 
     func applyProfileDSPIntent() {
         guard let profile = lan.selectedRemoteRendererProfile() else {
-            postSourceToSinkControlSettingsIfOwned()
+            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
             return
         }
         lan.applyingRendererProfile = true
         defer {
             lan.applyingRendererProfile = false
-            postSourceToSinkControlSettingsIfOwned()
+            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
         }
         let clampedMode = DSPMultiplierMode.clamped(Int(profile.dspMultiplierMode.rawValue))
-        if clampedMode != dsp.upsampleMultiplierMode {
-            setUpsampleMultiplierMode(Int(clampedMode.rawValue))
-        }
         let intent = RemoteProfileDSPIntent.resolve(
             profileEnabled: profile.dspEnabled,
             allowed: isDSPAllowed,
             sessionOn: dsp.isUpsamplingEnabled
         )
+        if clampedMode != dsp.upsampleMultiplierMode {
+            setUpsampleMultiplierMode(Int(clampedMode.rawValue))
+        }
         switch intent {
         case .keep:
             break
         case .on:
-            applyPipeMode(
-                .mixTimesL,
+            playbackEngine.applyPipeModeChange(
+                dspOn: true,
                 reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
                     Int32(quantapPipeModeApplyReasonRemoteProfileOn)
                 ),
                 persist: RemoteProfileDSPIntent.adoptPersist
             )
         case .off(let showProfileNotice):
-            applyPipeMode(
-                .mix,
+            playbackEngine.applyPipeModeChange(
+                dspOn: false,
                 reason: HostPipePerformSwiftPolicy.pipeModeApplyReason(
                     Int32(quantapPipeModeApplyReasonRemoteProfileOff)
                 ),

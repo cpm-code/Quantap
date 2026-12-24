@@ -64,7 +64,7 @@ C_ABI_FUNC = re.compile(r"^quantap_[a-z0-9]+(?:_[a-z0-9]+)*$")
 C_ABI_CALLBACK = re.compile(r"^quantap[A-Z][A-Za-z0-9]*(?:IOProc|AURender|RenderCallback|IOCallback|Consume)$")
 C_ABI_TYPE = re.compile(r"^Quantap[A-Z][A-Za-z0-9]*$")
 C_ABI_ENUM = re.compile(r"^quantap[A-Z][A-Za-z0-9]*$")
-C_MACRO = re.compile(r"^QUANTAP_[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$")
+C_MACRO = re.compile(r"^(?:QUANTAP_[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*|DR_FLAC_(?:IMPLEMENTATION|NO_OGG))$")
 CPP_CONST = re.compile(r"^k[A-Z0-9][A-Za-z0-9]*$")
 CPP_MEMBER = re.compile(r"^m[A-Z][A-Za-z0-9]*$")
 
@@ -96,11 +96,13 @@ class Violation:
 
 def tracked_files() -> list[Path]:
     return sorted(
-        iter_tree_files(
+        p
+        for p in iter_tree_files(
             ("Quantap", "QuantapTests", "QuantapCoreTests", "scripts", "docs"),
             suffixes=None,
             skip_dir_names=SKIP_REPO_DIR_NAMES,
         )
+        if not rel_posix(p).startswith("Quantap/Audio/Native/ThirdParty/")
     )
 
 def check_file_names(files: list[Path]) -> list[Violation]:

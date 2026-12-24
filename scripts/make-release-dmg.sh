@@ -54,11 +54,14 @@ if [[ ! -f "$badge" ]]; then
 fi
 compose_src="$root/compose-release-volume-icon.swift"
 compose_hash="$(shasum -a 256 "$compose_src" | awk '{print $1}')"
-compose_bin="/tmp/quantap-compose-volume-icon-${compose_hash}"
+compose_cache_dir="${XDG_CACHE_HOME:-$HOME/Library/Caches}/quantap-dmg-tools"
+mkdir -p "$compose_cache_dir"
+chmod 700 "$compose_cache_dir"
+compose_bin="${compose_cache_dir}/quantap-compose-volume-icon-${compose_hash}"
 if [[ ! -x "$compose_bin" ]]; then
-  compose_tmp="${compose_bin}.tmp.$$"
+  compose_tmp="$(mktemp "${compose_cache_dir}/compose.XXXXXX")"
   /usr/bin/swiftc -O "$compose_src" -o "$compose_tmp"
-  chmod +x "$compose_tmp"
+  chmod 700 "$compose_tmp"
   mv -f "$compose_tmp" "$compose_bin"
 fi
 "$compose_bin" "$badge" "$stage/.VolumeIcon.icns"

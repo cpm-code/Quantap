@@ -445,7 +445,7 @@ final class MetalDrawableFlightLedger: Sendable {
         state.withLock { s in
             layerIDs.compactMap { id -> MetalDrawableRedraw? in
                 s.tickets.removeValue(forKey: id)
-                s.epoch.removeValue(forKey: id)
+                s.epoch[id, default: 0] &+= 1
                 return s.pending.removeValue(forKey: id)
             }
         }

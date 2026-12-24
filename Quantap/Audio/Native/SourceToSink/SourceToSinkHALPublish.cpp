@@ -35,19 +35,29 @@ namespace sourcesink {
 
 int32_t halEgressNewGeneration(Slot* slot, const char* why) {
     int32_t wiped = 0;
-    const uint32_t gen = quantap_tap_path_new_generation(slot->hal.path, why, &wiped);
-    if (gen != 0 && slot->hal.dspRun != nullptr) {
-        quantap_dsp_run_set_egress_gen(slot->hal.dspRun, gen);
+    RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
+    RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        path = retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(slot->hal.path);
+        run = retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot->hal.dspRun);
+    }
+    const uint32_t gen = quantap_tap_path_new_generation(path.get(), why, &wiped);
+    if (gen != 0 && run) {
+        quantap_dsp_run_set_egress_gen(run.get(), gen);
     }
     // Restart from preroll so DAC refills its lead instead of treating wipe as a TAP starve.
-    if (slot->hal.deadline != nullptr) {
-        quantap_dac_deadline_reset_preroll(slot->hal.deadline);
-    }
-    if (slot->hal.egressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(slot->hal.egressRing);
-    }
-    if (slot->hal.ingressRing != nullptr) {
-        quantap_pcm_ring_storage_wipe(slot->hal.ingressRing);
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        if (slot->hal.deadline != nullptr) {
+            quantap_dac_deadline_reset_preroll(slot->hal.deadline);
+        }
+        if (slot->hal.egressRing != nullptr) {
+            quantap_pcm_ring_storage_wipe(slot->hal.egressRing);
+        }
+        if (slot->hal.ingressRing != nullptr) {
+            quantap_pcm_ring_storage_wipe(slot->hal.ingressRing);
+        }
     }
     halWipeHTTPFeed();
     return wiped;
@@ -367,9 +377,11 @@ int32_t quantap_source_to_sink_copy_dac_chrome(QuantapSourceToSinkDACChrome* out
         std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
         deadline = quantap::sourcesink::retainFrom<
             QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(slot->hal.deadline);
-        musicIO = quantap_grid_hunt_last_decision(
-                      slot->hal.hunt)
-                      .musicIO;
+        if (quantap::sourcesink::slotUpstreamSource(slot) == quantap::sourcesink::UpstreamSource::kMusicTap) {
+            musicIO = quantap_grid_hunt_last_decision(
+                          slot->hal.hunt)
+                          .musicIO;
+        }
     }
     float fadeTo = 0;
     int egressAccepting = 0;
