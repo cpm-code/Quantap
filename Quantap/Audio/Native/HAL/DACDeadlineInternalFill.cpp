@@ -209,7 +209,8 @@ Peaks fillInteger(
     if (from <= 0 && to <= 0) {
         return fillMutePeaks(abl, n, packed, got, pipeBPS, inCh);
     }
-    const bool unity = from == to && std::fabs(from - 1.0) < 0.0000001;
+    const bool unity = from == to && std::fabs(from - 1.0) < 0.0000001 &&
+                       dither.panL == 1.0 && dither.panR == 1.0;
     int32_t peakL = 0, peakR = 0;
     auto note = [&](int frame) {
         const uint8_t* f = packed + (size_t)frame * (size_t)(inCh * pipeBPS);
@@ -654,6 +655,10 @@ Peaks QuantapDACDeadline::fillOut(
     const uint8_t* packed) QUANTAP_RT {
     const int pipeBPS = std::max(t.bytesPerFrame, 1) / std::max(t.channels, 1);
     if (!t.clientIsFloat) {
+        dither.sampleRate = t.sampleRate;
+        const int32_t bal = std::clamp(softBalance.load(std::memory_order_relaxed), -50, 50);
+        dither.panL = bal > 0 ? (1.0 - static_cast<double>(bal) / 50.0) : 1.0;
+        dither.panR = bal < 0 ? (1.0 + static_cast<double>(bal) / 50.0) : 1.0;
         return fillInteger(
             abl, packed, frames, fillFrames, pipeBPS, t.channels,
             t.containerBytes, t.bits, t.alignedHigh,

@@ -233,7 +233,8 @@ void updatePercussiveMedians(
     }
 }
 
-double computeSoftMaskAndEnergy(
+template <bool Reconstruct>
+double computeSoftMaskAndEnergyImpl(
     const double* harm,
     const double* perc,
     const double* mag,
@@ -241,8 +242,7 @@ double computeSoftMaskAndEnergy(
     const double* im,
     double* hr,
     double* hi,
-    int half,
-    bool reconstruct) noexcept {
+    int half) noexcept {
     double eH = 0.0;
     double eP = 0.0;
     // De-weight DC and lowest 2 bins where linear-phase pre-ringing is inaudible.
@@ -254,9 +254,9 @@ double computeSoftMaskAndEnergy(
     auto doEdgeBin = [&](int k) {
         const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
         const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
-        const double den = h2 + p2 + 1e-18;
-        const double mh = h2 / den;
-        if (reconstruct) {
+        if constexpr (Reconstruct) {
+            const double den = h2 + p2 + 1e-18;
+            const double mh = h2 / den;
             if (k == 0) {
                 hr[0] = re[0] * mh;
             } else {
@@ -283,8 +283,8 @@ double computeSoftMaskAndEnergy(
     for (; k < half && k <= 2; ++k) {
         const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
         const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
-        const double mh = h2 / (h2 + p2 + 1e-18);
-        if (reconstruct) {
+        if constexpr (Reconstruct) {
+            const double mh = h2 / (h2 + p2 + 1e-18);
             hr[static_cast<size_t>(k)] = re[static_cast<size_t>(k)] * mh;
             hi[static_cast<size_t>(k)] = im[static_cast<size_t>(k)] * mh;
         }
@@ -301,9 +301,9 @@ double computeSoftMaskAndEnergy(
         const float64x2_t vm = vld1q_f64(mag + k);
         const float64x2_t h2 = vmulq_f64(vh, vh);
         const float64x2_t p2 = vmulq_f64(vp, vp);
-        const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
-        const float64x2_t mh = vmulq_f64(h2, invDen);
-        if (reconstruct) {
+        if constexpr (Reconstruct) {
+            const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
+            const float64x2_t mh = vmulq_f64(h2, invDen);
             const float64x2_t vre = vld1q_f64(re + k);
             const float64x2_t vim = vld1q_f64(im + k);
             vst1q_f64(hr + k, vmulq_f64(vre, mh));
@@ -321,8 +321,8 @@ double computeSoftMaskAndEnergy(
     for (; k < half; ++k) {
         const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
         const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
-        const double mh = h2 / (h2 + p2 + 1e-18);
-        if (reconstruct) {
+        if constexpr (Reconstruct) {
+            const double mh = h2 / (h2 + p2 + 1e-18);
             hr[static_cast<size_t>(k)] = re[static_cast<size_t>(k)] * mh;
             hi[static_cast<size_t>(k)] = im[static_cast<size_t>(k)] * mh;
         }
@@ -337,6 +337,21 @@ double computeSoftMaskAndEnergy(
         doEdgeBin(half);
     }
     return eP / (eH + eP + 1e-18);
+}
+
+double computeSoftMaskAndEnergy(
+    const double* harm,
+    const double* perc,
+    const double* mag,
+    const double* re,
+    const double* im,
+    double* hr,
+    double* hi,
+    int half,
+    bool reconstruct) noexcept {
+    return reconstruct
+               ? computeSoftMaskAndEnergyImpl<true>(harm, perc, mag, re, im, hr, hi, half)
+               : computeSoftMaskAndEnergyImpl<false>(harm, perc, mag, re, im, hr, hi, half);
 }
 
 void reconstructOLA(

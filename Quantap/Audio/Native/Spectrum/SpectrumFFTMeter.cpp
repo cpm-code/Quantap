@@ -64,45 +64,92 @@ void quantap_spectrum_meter_kernel_push(
     spectrumScrubNonFinite(planarR, frames);
     kernel->tpL.pushBlock(planarL, frames, tpL, kernel->truePeakWork.data());
     kernel->tpR.pushBlock(planarR, frames, tpR, kernel->truePeakWork.data());
+    // Hoist K-weighting biquad states into NEON registers across the frame loop.
+    const double sb0 = kernel->kShelfL.b0;
+    const double sb1 = kernel->kShelfL.b1;
+    const double sb2 = kernel->kShelfL.b2;
+    const double sa1 = -kernel->kShelfL.a1;
+    const double sa2 = -kernel->kShelfL.a2;
+    const double hb0 = kernel->kHPL.b0;
+    const double hb1 = kernel->kHPL.b1;
+    const double hb2 = kernel->kHPL.b2;
+    const double ha1 = -kernel->kHPL.a1;
+    const double ha2 = -kernel->kHPL.a2;
+    float64x2_t sz1 = {kernel->kShelfL.z1, kernel->kShelfR.z1};
+    float64x2_t sz2 = {kernel->kShelfL.z2, kernel->kShelfR.z2};
+    float64x2_t hz1 = {kernel->kHPL.z1, kernel->kHPR.z1};
+    float64x2_t hz2 = {kernel->kHPL.z2, kernel->kHPR.z2};
+    double rmsMeanSq = kernel->rmsMeanSq;
+    double crestPeakRMS = kernel->crestPeakRMS;
+    double truePeakAbs = kernel->truePeakAbs;
+    int32_t clipCount = kernel->clipCount;
+    int32_t truePeakClipCount = kernel->truePeakClipCount;
+    double lufsBlockAcc = kernel->lufsBlockAcc;
+    int lufsBlockFrames = kernel->lufsBlockFrames;
+    const int lufsBlockSize = kernel->lufsBlockSize;
     for (int i = 0; i < frames; ++i) {
         const double l = planarL[i];
         const double r = planarR[i];
         const double aL = std::fabs(l);
         const double aR = std::fabs(r);
         if (aL >= clipLevel || aR >= clipLevel) {
-            kernel->clipCount += 1;
+            clipCount += 1;
         }
         const double instSq = 0.5 * (l * l + r * r);
-        kernel->rmsMeanSq += (instSq - kernel->rmsMeanSq) * rmsA;
-        const double fast = instSq;
-        if (fast > kernel->crestPeakRMS) {
-            kernel->crestPeakRMS = fast;
+        rmsMeanSq += (instSq - rmsMeanSq) * rmsA;
+        if (instSq > crestPeakRMS) {
+            crestPeakRMS = instSq;
         } else {
-            kernel->crestPeakRMS += (fast - kernel->crestPeakRMS) * crestA;
+            crestPeakRMS += (instSq - crestPeakRMS) * crestA;
         }
         const double tp = std::max(tpL[i], tpR[i]);
-        if (tp > kernel->truePeakAbs) {
-            kernel->truePeakAbs = tp;
+        if (tp > truePeakAbs) {
+            truePeakAbs = tp;
         }
         if (tp >= truePeakClipLevel) {
-            kernel->truePeakClipCount += 1;
+            truePeakClipCount += 1;
         }
-        const float64x2_t y = kernel->kHPL.processStereo(
-            kernel->kHPR, kernel->kShelfL.processStereo(kernel->kShelfR, float64x2_t{l, r}));
-        const double yL = vgetq_lane_f64(y, 0);
-        const double yR = vgetq_lane_f64(y, 1);
+        const float64x2_t x = {l, r};
+        const float64x2_t sy = vfmaq_n_f64(sz1, x, sb0);
+        sz1 = vaddq_f64(vfmaq_n_f64(vmulq_n_f64(x, sb1), sy, sa1), sz2);
+        sz2 = vfmaq_n_f64(vmulq_n_f64(x, sb2), sy, sa2);
+        const float64x2_t y = vfmaq_n_f64(hz1, sy, hb0);
+        hz1 = vaddq_f64(vfmaq_n_f64(vmulq_n_f64(sy, hb1), y, ha1), hz2);
+        hz2 = vfmaq_n_f64(vmulq_n_f64(sy, hb2), y, ha2);
+        const float64x2_t y2 = vmulq_f64(y, y);
         // BS.1770 sums channel mean squares (G = 1 for L/R); averaging reads 3.01 dB low.
-        const double ms = yL * yL + yR * yR;
-        kernel->lufsBlockAcc += ms;
-        kernel->lufsBlockFrames += 1;
-        if (kernel->lufsBlockFrames >= kernel->lufsBlockSize) {
-            const double mean =
-                kernel->lufsBlockAcc / static_cast<double>(std::max(kernel->lufsBlockFrames, 1));
+        lufsBlockAcc += vgetq_lane_f64(y2, 0) + vgetq_lane_f64(y2, 1);
+        lufsBlockFrames += 1;
+        if (lufsBlockFrames >= lufsBlockSize) {
+            const double mean = lufsBlockAcc / static_cast<double>(std::max(lufsBlockFrames, 1));
             kernel->completeSubBlock(mean);
-            kernel->lufsBlockAcc = 0;
-            kernel->lufsBlockFrames = 0;
+            lufsBlockAcc = 0;
+            lufsBlockFrames = 0;
         }
     }
+    const double s1L = vgetq_lane_f64(sz1, 0);
+    const double s1R = vgetq_lane_f64(sz1, 1);
+    const double s2L = vgetq_lane_f64(sz2, 0);
+    const double s2R = vgetq_lane_f64(sz2, 1);
+    const double h1L = vgetq_lane_f64(hz1, 0);
+    const double h1R = vgetq_lane_f64(hz1, 1);
+    const double h2L = vgetq_lane_f64(hz2, 0);
+    const double h2R = vgetq_lane_f64(hz2, 1);
+    kernel->kShelfL.z1 = std::isfinite(s1L) ? s1L : 0.0;
+    kernel->kShelfR.z1 = std::isfinite(s1R) ? s1R : 0.0;
+    kernel->kShelfL.z2 = std::isfinite(s2L) ? s2L : 0.0;
+    kernel->kShelfR.z2 = std::isfinite(s2R) ? s2R : 0.0;
+    kernel->kHPL.z1 = std::isfinite(h1L) ? h1L : 0.0;
+    kernel->kHPR.z1 = std::isfinite(h1R) ? h1R : 0.0;
+    kernel->kHPL.z2 = std::isfinite(h2L) ? h2L : 0.0;
+    kernel->kHPR.z2 = std::isfinite(h2R) ? h2R : 0.0;
+    kernel->rmsMeanSq = rmsMeanSq;
+    kernel->crestPeakRMS = crestPeakRMS;
+    kernel->truePeakAbs = truePeakAbs;
+    kernel->clipCount = clipCount;
+    kernel->truePeakClipCount = truePeakClipCount;
+    kernel->lufsBlockAcc = std::isfinite(lufsBlockAcc) ? lufsBlockAcc : 0.0;
+    kernel->lufsBlockFrames = lufsBlockFrames;
 }
 
 void quantap_spectrum_meter_kernel_copy(const QuantapSpectrumMeterKernel* kernel, QuantapSpectrumMeterAccum* out) {

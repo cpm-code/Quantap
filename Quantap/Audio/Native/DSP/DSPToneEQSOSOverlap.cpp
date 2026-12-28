@@ -7,6 +7,7 @@
 #include <arm_neon.h>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 // Right-channel parametric EQ feeder (L runs on caller, R on worker; falls back to caller if missing/busy/aliased).
 // Copies caller FTZ/DAZ; no allocations on process path.
@@ -45,6 +46,12 @@ void quantap_dsp_tone_eq_process_sos_overlap(
         return;
     }
     if (nSections <= 0 || frames <= 0) return;
+    // Skip waking Quantap.R for light PEQ where single-core NEON matches 2-core scalar without semaphore overhead.
+    constexpr int kOverlapMinWork = 8192;
+    if (frames * nSections < kOverlapMinWork) {
+        quantap_dsp_tone_eq_process_sos(coeffs, nSections, stateL, stateR, left, right, frames);
+        return;
+    }
     const int stateN = nSections * 4;
     SOSJob rightJob;
     rightJob.coeffs = coeffs;
@@ -298,6 +305,77 @@ extern "C" int quantap_tone_graphic_tap_count(void) { return kGraphicTaps; }
 extern "C" int quantap_tone_graphic_max_tap_count(void) { return kGraphicMaxTaps; }
 extern "C" int quantap_tone_graphic_tap_count_for_rate(double sampleRate) { return graphicTapsForRate(sampleRate); }
 
+namespace {
+
+FFTSetupD cachedToneFFTSetup(vDSP_Length log2m) {
+    static constexpr size_t kMaxLog2 = 22;
+    static std::mutex sMu;
+    static FFTSetupD sCache[kMaxLog2] = {};
+    if (log2m >= kMaxLog2) return vDSP_create_fftsetupD(log2m, kFFTRadix2);
+    std::lock_guard<std::mutex> lock(sMu);
+    if (sCache[log2m] == nullptr) {
+        sCache[log2m] = vDSP_create_fftsetupD(log2m, kFFTRadix2);
+    }
+    return sCache[log2m];
+}
+
+void buildLinearPhaseTypeIFIR(
+    const double* magBins,
+    int n,
+    int m,
+    double* ir) {
+    const int half = m / 2;
+    const int oddN = n - 1;
+    const int center = (oddN - 1) / 2;
+    // Zero-phase real IFFT (imaginary bins = 0) + circular shift by `center` is strictly real and faster than complex FFT.
+    std::vector<double> re(static_cast<size_t>(half), 0.0);
+    std::vector<double> im(static_cast<size_t>(half), 0.0);
+    re[0] = magBins[0];
+    im[0] = magBins[half];
+    for (int k = 1; k < half; ++k) {
+        re[static_cast<size_t>(k)] = magBins[k];
+    }
+    vDSP_Length log2m = 0;
+    while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
+    FFTSetupD setup = cachedToneFFTSetup(log2m);
+    if (setup == nullptr) {
+        std::fill(ir, ir + n, 0.0);
+        return;
+    }
+    DSPDoubleSplitComplex split{re.data(), im.data()};
+    vDSP_fft_zripD(setup, &split, 1, log2m, FFT_INVERSE);
+    if (log2m >= 22) vDSP_destroy_fftsetupD(setup);
+    // vDSP_fft_zripD inverse computes the unscaled IDFT (scale = 1.0 / m).
+    const double scale = 1.0 / static_cast<double>(m);
+    const double denom = static_cast<double>(std::max(oddN - 1, 1));
+    std::vector<double> angles(static_cast<size_t>(oddN), 0.0);
+    std::vector<double> c1(static_cast<size_t>(oddN), 0.0);
+    std::vector<double> s1(static_cast<size_t>(oddN), 0.0);
+    for (int i = 0; i < oddN; ++i) {
+        angles[static_cast<size_t>(i)] = 2.0 * kPi * static_cast<double>(i) / denom;
+    }
+    int count = oddN;
+    vvsincos(s1.data(), c1.data(), angles.data(), &count);
+    for (int i = 0; i < oddN; ++i) {
+        const int srcIdx = (i - center + m) & (m - 1);
+        const double val = (srcIdx & 1) == 0 ? re[static_cast<size_t>(srcIdx >> 1)] : im[static_cast<size_t>(srcIdx >> 1)];
+        const double cv = c1[static_cast<size_t>(i)];
+        const double sv = s1[static_cast<size_t>(i)];
+        const double c2 = 2.0 * cv * cv - 1.0;
+        const double c3 = cv * (2.0 * c2 - 1.0) - sv * (2.0 * sv * cv);
+        const double win = 0.35875 - 0.48829 * cv + 0.14128 * c2 - 0.01168 * c3;
+        ir[i] = val * scale * win;
+    }
+    for (int i = 0; i < oddN / 2; ++i) {
+        const double sym = 0.5 * (ir[i] + ir[oddN - 1 - i]);
+        ir[i] = sym;
+        ir[oddN - 1 - i] = sym;
+    }
+    ir[oddN] = 0.0;
+}
+
+} // namespace
+
 extern "C" int quantap_tone_graphic_make(
     const double* hz, const double* db, int nodes, double sampleRate, double* ir) {
     if (ir == nullptr) return 0;
@@ -309,62 +387,33 @@ extern "C" int quantap_tone_graphic_make(
     // directly from `-nodes` packed SOS sections ([b0, b1, b2, a1, a2, ...]).
     if (nodes < 0 && hz != nullptr && db == nullptr) {
         const int nSections = -nodes;
-        const int oddN = n - 1;
-        const int center = (oddN - 1) / 2;
-        std::vector<double> re(static_cast<size_t>(m), 0.0);
-        std::vector<double> im(static_cast<size_t>(m), 0.0);
+        std::vector<double> w(static_cast<size_t>(half + 1), 0.0);
+        std::vector<double> cosW(static_cast<size_t>(half + 1), 0.0);
+        std::vector<double> sinW(static_cast<size_t>(half + 1), 0.0);
         for (int k = 0; k <= half; ++k) {
-            const double w = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(m);
-            const double cosW = std::cos(w);
-            const double sinW = std::sin(w);
-            const double cos2W = std::cos(2.0 * w);
-            const double sin2W = std::sin(2.0 * w);
+            w[static_cast<size_t>(k)] = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(m);
+        }
+        int wCount = half + 1;
+        vvsincos(sinW.data(), cosW.data(), w.data(), &wCount);
+        std::vector<double> magBins(static_cast<size_t>(half + 1), 1.0);
+        for (int k = 0; k <= half; ++k) {
+            const double cw = cosW[static_cast<size_t>(k)];
+            const double sw = sinW[static_cast<size_t>(k)];
+            const double c2 = 2.0 * cw * cw - 1.0;
+            const double s2 = 2.0 * sw * cw;
             double magSq = 1.0;
             for (int s = 0; s < nSections; ++s) {
                 const double* c = hz + s * 5;
-                const double nr = c[0] + c[1] * cosW + c[2] * cos2W;
-                const double ni = -c[1] * sinW - c[2] * sin2W;
-                const double dr = 1.0 + c[3] * cosW + c[4] * cos2W;
-                const double di = -c[3] * sinW - c[4] * sin2W;
+                const double nr = c[0] + c[1] * cw + c[2] * c2;
+                const double ni = -c[1] * sw - c[2] * s2;
+                const double dr = 1.0 + c[3] * cw + c[4] * c2;
+                const double di = -c[3] * sw - c[4] * s2;
                 const double den = dr * dr + di * di;
                 magSq *= den > 0.0 ? (nr * nr + ni * ni) / den : 1.0;
             }
-            const double mag = std::sqrt(std::max(magSq, 1e-24));
-            const double angle = -2.0 * kPi * static_cast<double>(k) * static_cast<double>(center) / static_cast<double>(m);
-            const double rk = mag * std::cos(angle);
-            const double ik = mag * std::sin(angle);
-            re[static_cast<size_t>(k)] = rk;
-            im[static_cast<size_t>(k)] = ik;
-            if (k > 0 && k < half) {
-                re[static_cast<size_t>(m - k)] = rk;
-                im[static_cast<size_t>(m - k)] = -ik;
-            }
+            magBins[static_cast<size_t>(k)] = std::sqrt(std::max(magSq, 1e-24));
         }
-        im[0] = 0.0;
-        im[static_cast<size_t>(half)] = 0.0;
-        vDSP_Length log2m = 0;
-        while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
-        FFTSetupD setup = vDSP_create_fftsetupD(log2m, kFFTRadix2);
-        if (setup == nullptr) {
-            std::fill(ir, ir + n, 0.0);
-            return 0;
-        }
-        DSPDoubleSplitComplex split{re.data(), im.data()};
-        vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
-        vDSP_destroy_fftsetupD(setup);
-        const double scale = 1.0 / static_cast<double>(m);
-        const double denom = static_cast<double>(std::max(oddN - 1, 1));
-        for (int i = 0; i < oddN; ++i) {
-            const double t = 2.0 * kPi * static_cast<double>(i) / denom;
-            const double win = 0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2.0 * t) - 0.01168 * std::cos(3.0 * t);
-            ir[i] = re[static_cast<size_t>(i)] * scale * win;
-        }
-        for (int i = 0; i < oddN / 2; ++i) {
-            const double sym = 0.5 * (ir[i] + ir[oddN - 1 - i]);
-            ir[i] = sym;
-            ir[oddN - 1 - i] = sym;
-        }
-        ir[oddN] = 0.0;
+        buildLinearPhaseTypeIFIR(magBins.data(), n, m, ir);
         for (int i = 0; i < n; ++i) {
             if (!std::isfinite(ir[i])) {
                 std::fill(ir, ir + n, 0.0);
@@ -374,21 +423,45 @@ extern "C" int quantap_tone_graphic_make(
         return 1;
     }
 
+    // Negative `sampleRate` with positive `nodes` selects Type I odd-length linear-phase Graphic EQ.
+    if (sampleRate < 0.0 && nodes > 0 && hz != nullptr && db != nullptr) {
+        const double fsLin = std::max(-sampleRate, 1.0);
+        const int nLin = graphicTapsForRate(fsLin);
+        const int mLin = nLin * 4;
+        const int halfLin = mLin / 2;
+        const ToneInterp curve(hz, db, nodes);
+        std::vector<double> magBins(static_cast<size_t>(halfLin + 1), 1.0);
+        for (int k = 0; k <= halfLin; ++k) {
+            const double f = static_cast<double>(k) * fsLin / static_cast<double>(mLin);
+            magBins[static_cast<size_t>(k)] = std::max(fromDb(curve.dbAt(f)), 1e-12);
+        }
+        buildLinearPhaseTypeIFIR(magBins.data(), nLin, mLin, ir);
+        for (int i = 0; i < nLin; ++i) {
+            if (!std::isfinite(ir[i])) {
+                std::fill(ir, ir + nLin, 0.0);
+                return 0;
+            }
+        }
+        return 1;
+    }
+
     const double fs = std::max(sampleRate, 1.0);
     std::vector<double> re(static_cast<size_t>(m), 0.0);
     std::vector<double> im(static_cast<size_t>(m), 0.0);
+    std::vector<double> mags(static_cast<size_t>(half + 1), 1.0);
     const ToneInterp curve(hz, db, nodes);
     for (int k = 0; k <= half; ++k) {
         const double f = static_cast<double>(k) * fs / static_cast<double>(m);
-        const double mag = std::max(fromDb(curve.dbAt(f)), 1e-12);
-        re[static_cast<size_t>(k)] = std::log(mag);
+        mags[static_cast<size_t>(k)] = std::max(fromDb(curve.dbAt(f)), 1e-12);
     }
+    int magCount = half + 1;
+    vvlog(re.data(), mags.data(), &magCount);
     for (int k = 1; k < half; ++k) {
         re[static_cast<size_t>(m - k)] = re[static_cast<size_t>(k)];
     }
     vDSP_Length log2m = 0;
     while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
-    FFTSetupD setup = vDSP_create_fftsetupD(log2m, kFFTRadix2);
+    FFTSetupD setup = cachedToneFFTSetup(log2m);
     if (setup == nullptr) {
         std::fill(ir, ir + n, 0.0);
         return 0;
@@ -403,14 +476,16 @@ extern "C" int quantap_tone_graphic_make(
     }
     vDSP_vclrD(re.data() + half + 1, 1, static_cast<vDSP_Length>(m - half - 1));
     vDSP_fft_zipD(setup, &split, 1, log2m, FFT_FORWARD);
-    for (int k = 0; k < m; ++k) {
-        const double r = std::exp(re[static_cast<size_t>(k)]);
-        const double ang = im[static_cast<size_t>(k)];
-        re[static_cast<size_t>(k)] = r * std::cos(ang);
-        im[static_cast<size_t>(k)] = r * std::sin(ang);
-    }
+    std::vector<double> rExp(static_cast<size_t>(m), 0.0);
+    std::vector<double> sAng(static_cast<size_t>(m), 0.0);
+    std::vector<double> cAng(static_cast<size_t>(m), 0.0);
+    int mCount = m;
+    vvexp(rExp.data(), re.data(), &mCount);
+    vvsincos(sAng.data(), cAng.data(), im.data(), &mCount);
+    vDSP_vmulD(rExp.data(), 1, cAng.data(), 1, re.data(), 1, static_cast<vDSP_Length>(m));
+    vDSP_vmulD(rExp.data(), 1, sAng.data(), 1, im.data(), 1, static_cast<vDSP_Length>(m));
     vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
-    vDSP_destroy_fftsetupD(setup);
+    if (log2m >= 22) vDSP_destroy_fftsetupD(setup);
     vDSP_vsmulD(re.data(), 1, &scale, ir, 1, static_cast<vDSP_Length>(n));
     for (int i = 0; i < n; ++i) {
         if (!std::isfinite(ir[i])) {

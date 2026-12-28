@@ -221,7 +221,7 @@ extension StreamSession {
             presetID: dspAB.dspABPEQPresetID,
             curve: activeCurve,
             sampleRate: intentRate,
-            replayGainDb: dsp.activeReplayGainDb
+            replayGainDb: activeTrackPreGainDb
         )
         let prev = dspAB.lastStagedCompareIntent
         let changed = forceRestage || intent != prev

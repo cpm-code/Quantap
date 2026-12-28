@@ -62,6 +62,9 @@ final class LocalLibraryStore: Sendable {
             if !isMemory {
                 _ = exec(handle, "PRAGMA journal_mode = WAL;")
                 _ = exec(handle, "PRAGMA synchronous = NORMAL;")
+                _ = exec(handle, "PRAGMA temp_store = MEMORY;")
+                _ = exec(handle, "PRAGMA cache_size = -16000;")
+                _ = exec(handle, "PRAGMA mmap_size = 67108864;")
             }
             migrate(handle)
             box.handle = handle

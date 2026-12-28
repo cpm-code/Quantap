@@ -32,8 +32,7 @@ extension LocalLibraryController {
             setLastObservedTransitionGen(st.transitionGen)
             if let idx = currentIndex, let nextIdx = nextAutoAdvanceIndex(after: idx) {
                 currentIndex = nextIdx
-                currentCoverData = queue[nextIdx].metadata?.coverData
-                currentCoverImage = currentCoverData.flatMap(NSImage.init(data:))
+                setCurrentCoverData(queue[nextIdx].metadata?.coverData)
                 updateNowPlayingChrome(for: queue[nextIdx])
                 loadCoverArtAsync(for: nextIdx, path: queue[nextIdx].url.path)
                 syncPreArmedNext()
@@ -82,7 +81,8 @@ extension LocalLibraryController {
                 session?.stageSourceToSinkControlDSPIfOwned(dspOn: nextCfg.dspOn)
                 session?.syncReplayGain(
                     tags: queue[stageIdx].metadata?.replayGain,
-                    adjacentSameAlbum: isTrackInAlbumSequence(at: stageIdx)
+                    adjacentSameAlbum: isTrackInAlbumSequence(at: stageIdx),
+                    isDecimatedDSD: queue[stageIdx].info?.isDSD == true && !nextCfg.dopEnabled
                 )
                 let bridge = fileBridge
                 var switched = await runFileControl {
@@ -104,6 +104,11 @@ extension LocalLibraryController {
                     let startFrame = nextItem.info?.frame(atSeconds: nextItem.cueOffsetSeconds) ?? 0
                     let pausedNow = isPaused
                     session?.log(.stream, "DoP format-switch failed for \(nextItem.url.lastPathComponent) — falling back to PCM")
+                    session?.syncReplayGain(
+                        tags: nextItem.metadata?.replayGain,
+                        adjacentSameAlbum: isTrackInAlbumSequence(at: fallbackIdx),
+                        isDecimatedDSD: nextItem.info?.isDSD == true
+                    )
                     switched = await runFileControl {
                         bridge.start(
                             nextPath, nextArm?.path, pcmCfg.outputDevice,
@@ -131,8 +136,7 @@ extension LocalLibraryController {
                     setPlaybackActive(playing: true, paused: isPaused, config: resolvedCfg)
                     session?.setIsStreaming(true)
                     currentIndex = liveIdx
-                    currentCoverData = queue[liveIdx].metadata?.coverData
-                    currentCoverImage = currentCoverData.flatMap(NSImage.init(data:))
+                    setCurrentCoverData(queue[liveIdx].metadata?.coverData)
                     updateNowPlayingChrome(for: queue[liveIdx], config: resolvedCfg)
                     loadCoverArtAsync(for: liveIdx, path: nextPath)
                     syncPreArmedNext()

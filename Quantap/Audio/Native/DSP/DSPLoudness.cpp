@@ -286,28 +286,38 @@ void kernel(QuantapLoudness* __restrict ld, double* __restrict left, double* __r
         const float64x2_t dry = {left[i], right[i]};
         float64x2_t x = vmulq_f64(dry, vg);
         float64x2_t y = vfmaq_n_f64(s0_0, x, c[0]);
-        s0_0 = flush2(vsubq_f64(vfmaq_n_f64(s0_1, x, c[1]), vmulq_n_f64(y, c[3])));
-        s0_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[2]), vmulq_n_f64(y, c[4])));
+        s0_0 = vsubq_f64(vfmaq_n_f64(s0_1, x, c[1]), vmulq_n_f64(y, c[3]));
+        s0_1 = vsubq_f64(vmulq_n_f64(x, c[2]), vmulq_n_f64(y, c[4]));
 
         x = y;
         y = vfmaq_n_f64(s1_0, x, c[5]);
-        s1_0 = flush2(vsubq_f64(vfmaq_n_f64(s1_1, x, c[6]), vmulq_n_f64(y, c[8])));
-        s1_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[7]), vmulq_n_f64(y, c[9])));
+        s1_0 = vsubq_f64(vfmaq_n_f64(s1_1, x, c[6]), vmulq_n_f64(y, c[8]));
+        s1_1 = vsubq_f64(vmulq_n_f64(x, c[7]), vmulq_n_f64(y, c[9]));
 
         x = y;
         y = vfmaq_n_f64(s2_0, x, c[10]);
-        s2_0 = flush2(vsubq_f64(vfmaq_n_f64(s2_1, x, c[11]), vmulq_n_f64(y, c[13])));
-        s2_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[12]), vmulq_n_f64(y, c[14])));
+        s2_0 = vsubq_f64(vfmaq_n_f64(s2_1, x, c[11]), vmulq_n_f64(y, c[13]));
+        s2_1 = vsubq_f64(vmulq_n_f64(x, c[12]), vmulq_n_f64(y, c[14]));
 
         x = y;
         y = vfmaq_n_f64(s3_0, x, c[15]);
-        s3_0 = flush2(vsubq_f64(vfmaq_n_f64(s3_1, x, c[16]), vmulq_n_f64(y, c[18])));
-        s3_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[17]), vmulq_n_f64(y, c[19])));
+        s3_0 = vsubq_f64(vfmaq_n_f64(s3_1, x, c[16]), vmulq_n_f64(y, c[18]));
+        s3_1 = vsubq_f64(vmulq_n_f64(x, c[17]), vmulq_n_f64(y, c[19]));
 
         const float64x2_t out = vfmaq_f64(dry, vsubq_f64(y, dry), vw);
         left[i] = vgetq_lane_f64(out, 0);
         right[i] = vgetq_lane_f64(out, 1);
     }
+
+    // Flush once per block (DSP worker runs with ARM64 hardware FTZ/DAZ enabled).
+    s0_0 = flush2(s0_0);
+    s0_1 = flush2(s0_1);
+    s1_0 = flush2(s1_0);
+    s1_1 = flush2(s1_1);
+    s2_0 = flush2(s2_0);
+    s2_1 = flush2(s2_1);
+    s3_0 = flush2(s3_0);
+    s3_1 = flush2(s3_1);
 
     ld->stateL[0] = vgetq_lane_f64(s0_0, 0);
     ld->stateL[1] = vgetq_lane_f64(s0_1, 0);

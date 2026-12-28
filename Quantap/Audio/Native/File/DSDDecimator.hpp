@@ -320,76 +320,115 @@ class DSDDecimator {
             const uint32_t half = mHalfTaps;
             const uint32_t total = mByteTaps;
             const uint32_t last = mByteTaps - 1u;
+            constexpr uint64_t kFrameTile = 32u;
+            constexpr uint32_t kTapTile = 32u;
 
-            for (uint64_t f = 0u; f < chunk; ++f) {
-                const size_t base = static_cast<size_t>(f + 1u) * mBytesPerStep;
-                const uint8_t* f0 = mWorkFwd0.data() + base;
-                const uint8_t* r0 = mWorkRev0.data() + base;
-                const uint8_t* f1 = mWorkFwd1.data() + base;
-                const uint8_t* r1 = mWorkRev1.data() + base;
-
-                double outL = 0.0;
-                double outR = 0.0;
-                if (mMinimumPhase) {
-                    float64x2_t acc0 = vdupq_n_f64(0.0);
-                    float64x2_t acc1 = vdupq_n_f64(0.0);
-                    float64x2_t acc2 = vdupq_n_f64(0.0);
-                    float64x2_t acc3 = vdupq_n_f64(0.0);
-                    for (uint32_t tap = 0u; tap < total; tap += 4u) {
-                        const double* row0 = tbl + static_cast<size_t>(tap) * 256u;
-                        const double* row1 = row0 + 256u;
-                        const double* row2 = row1 + 256u;
-                        const double* row3 = row2 + 256u;
-                        acc0 = vaddq_f64(acc0, float64x2_t{row0[f0[tap]], row0[f1[tap]]});
-                        acc1 = vaddq_f64(acc1, float64x2_t{row1[f0[tap + 1u]], row1[f1[tap + 1u]]});
-                        acc2 = vaddq_f64(acc2, float64x2_t{row2[f0[tap + 2u]], row2[f1[tap + 2u]]});
-                        acc3 = vaddq_f64(acc3, float64x2_t{row3[f0[tap + 3u]], row3[f1[tap + 3u]]});
-                    }
-                    const float64x2_t sum = vaddq_f64(vaddq_f64(acc0, acc1), vaddq_f64(acc2, acc3));
-                    outL = vgetq_lane_f64(sum, 0);
-                    outR = vgetq_lane_f64(sum, 1);
-                } else {
-                    float64x2_t acc0 = vdupq_n_f64(0.0);
-                    float64x2_t acc1 = vdupq_n_f64(0.0);
-                    float64x2_t acc2 = vdupq_n_f64(0.0);
-                    float64x2_t acc3 = vdupq_n_f64(0.0);
-                    for (uint32_t tap = 0u; tap < half; tap += 4u) {
-                        const uint32_t m0 = last - tap;
-                        const double* row0 = tbl + static_cast<size_t>(tap) * 256u;
-                        const double* row1 = row0 + 256u;
-                        const double* row2 = row1 + 256u;
-                        const double* row3 = row2 + 256u;
-
-                        const float64x2_t v0f = {row0[f0[tap]], row0[f1[tap]]};
-                        const float64x2_t v0r = {row0[r0[m0]], row0[r1[m0]]};
-                        acc0 = vaddq_f64(acc0, vaddq_f64(v0f, v0r));
-
-                        const uint32_t m1 = m0 - 1u;
-                        const float64x2_t v1f = {row1[f0[tap + 1u]], row1[f1[tap + 1u]]};
-                        const float64x2_t v1r = {row1[r0[m1]], row1[r1[m1]]};
-                        acc1 = vaddq_f64(acc1, vaddq_f64(v1f, v1r));
-
-                        const uint32_t m2 = m0 - 2u;
-                        const float64x2_t v2f = {row2[f0[tap + 2u]], row2[f1[tap + 2u]]};
-                        const float64x2_t v2r = {row2[r0[m2]], row2[r1[m2]]};
-                        acc2 = vaddq_f64(acc2, vaddq_f64(v2f, v2r));
-
-                        const uint32_t m3 = m0 - 3u;
-                        const float64x2_t v3f = {row3[f0[tap + 3u]], row3[f1[tap + 3u]]};
-                        const float64x2_t v3r = {row3[r0[m3]], row3[r1[m3]]};
-                        acc3 = vaddq_f64(acc3, vaddq_f64(v3f, v3r));
-                    }
-                    const float64x2_t sum = vaddq_f64(vaddq_f64(acc0, acc1), vaddq_f64(acc2, acc3));
-                    outL = vgetq_lane_f64(sum, 0);
-                    outR = vgetq_lane_f64(sum, 1);
+            for (uint64_t fBase = 0u; fBase < chunk; fBase += kFrameTile) {
+                const uint64_t fCount = std::min<uint64_t>(kFrameTile, chunk - fBase);
+                float64x2_t acc0[kFrameTile];
+                float64x2_t acc1[kFrameTile];
+                float64x2_t acc2[kFrameTile];
+                float64x2_t acc3[kFrameTile];
+                const float64x2_t zero = vdupq_n_f64(0.0);
+                for (uint64_t fi = 0u; fi < fCount; ++fi) {
+                    acc0[fi] = zero;
+                    acc1[fi] = zero;
+                    acc2[fi] = zero;
+                    acc3[fi] = zero;
                 }
-                const size_t dstIdx = static_cast<size_t>(done + f) * 2u;
-                if (mFullPrecision32) {
-                    outInterleaved[dstIdx] = quantizeToS32(outL);
-                    outInterleaved[dstIdx + 1u] = quantizeToS32(outR);
+                // L1D-tile byte taps while keeping 4-way accumulators for bit-exact reduction order.
+                if (mMinimumPhase) {
+                    for (uint32_t tapBase = 0u; tapBase < total; tapBase += kTapTile) {
+                        const uint32_t tapEnd = std::min<uint32_t>(tapBase + kTapTile, total);
+                        for (uint64_t fi = 0u; fi < fCount; ++fi) {
+                            const size_t base = static_cast<size_t>(fBase + fi + 1u) * mBytesPerStep;
+                            const uint8_t* f0 = mWorkFwd0.data() + base;
+                            const uint8_t* f1 = mWorkFwd1.data() + base;
+                            float64x2_t a0 = acc0[fi];
+                            float64x2_t a1 = acc1[fi];
+                            float64x2_t a2 = acc2[fi];
+                            float64x2_t a3 = acc3[fi];
+                            for (uint32_t tap = tapBase; tap < tapEnd; tap += 4u) {
+                                const double* row0 = tbl + static_cast<size_t>(tap) * 256u;
+                                const double* row1 = row0 + 256u;
+                                const double* row2 = row1 + 256u;
+                                const double* row3 = row2 + 256u;
+                                a0 = vaddq_f64(a0, float64x2_t{row0[f0[tap]], row0[f1[tap]]});
+                                a1 = vaddq_f64(a1, float64x2_t{row1[f0[tap + 1u]], row1[f1[tap + 1u]]});
+                                a2 = vaddq_f64(a2, float64x2_t{row2[f0[tap + 2u]], row2[f1[tap + 2u]]});
+                                a3 = vaddq_f64(a3, float64x2_t{row3[f0[tap + 3u]], row3[f1[tap + 3u]]});
+                            }
+                            acc0[fi] = a0;
+                            acc1[fi] = a1;
+                            acc2[fi] = a2;
+                            acc3[fi] = a3;
+                        }
+                    }
                 } else {
-                    outInterleaved[dstIdx] = quantizeToLeftJustifiedS24(outL, mDither, 0);
-                    outInterleaved[dstIdx + 1u] = quantizeToLeftJustifiedS24(outR, mDither, 1);
+                    for (uint32_t tapBase = 0u; tapBase < half; tapBase += kTapTile) {
+                        const uint32_t tapEnd = std::min<uint32_t>(tapBase + kTapTile, half);
+                        for (uint64_t fi = 0u; fi < fCount; ++fi) {
+                            const size_t base = static_cast<size_t>(fBase + fi + 1u) * mBytesPerStep;
+                            const uint8_t* f0 = mWorkFwd0.data() + base;
+                            const uint8_t* r0 = mWorkRev0.data() + base;
+                            const uint8_t* f1 = mWorkFwd1.data() + base;
+                            const uint8_t* r1 = mWorkRev1.data() + base;
+                            float64x2_t a0 = acc0[fi];
+                            float64x2_t a1 = acc1[fi];
+                            float64x2_t a2 = acc2[fi];
+                            float64x2_t a3 = acc3[fi];
+                            for (uint32_t tap = tapBase; tap < tapEnd; tap += 4u) {
+                                const uint32_t m0 = last - tap;
+                                const double* row0 = tbl + static_cast<size_t>(tap) * 256u;
+                                const double* row1 = row0 + 256u;
+                                const double* row2 = row1 + 256u;
+                                const double* row3 = row2 + 256u;
+
+                                const float64x2_t v0f = {row0[f0[tap]], row0[f1[tap]]};
+                                const float64x2_t v0r = {row0[r0[m0]], row0[r1[m0]]};
+                                a0 = vaddq_f64(a0, vaddq_f64(v0f, v0r));
+
+                                const uint32_t m1 = m0 - 1u;
+                                const float64x2_t v1f = {row1[f0[tap + 1u]], row1[f1[tap + 1u]]};
+                                const float64x2_t v1r = {row1[r0[m1]], row1[r1[m1]]};
+                                a1 = vaddq_f64(a1, vaddq_f64(v1f, v1r));
+
+                                const uint32_t m2 = m0 - 2u;
+                                const float64x2_t v2f = {row2[f0[tap + 2u]], row2[f1[tap + 2u]]};
+                                const float64x2_t v2r = {row2[r0[m2]], row2[r1[m2]]};
+                                a2 = vaddq_f64(a2, vaddq_f64(v2f, v2r));
+
+                                const uint32_t m3 = m0 - 3u;
+                                const float64x2_t v3f = {row3[f0[tap + 3u]], row3[f1[tap + 3u]]};
+                                const float64x2_t v3r = {row3[r0[m3]], row3[r1[m3]]};
+                                a3 = vaddq_f64(a3, vaddq_f64(v3f, v3r));
+                            }
+                            acc0[fi] = a0;
+                            acc1[fi] = a1;
+                            acc2[fi] = a2;
+                            acc3[fi] = a3;
+                        }
+                    }
+                }
+                if (mFullPrecision32) {
+                    const float64x2_t vScale = vdupq_n_f64(2147483647.0);
+                    const float64x2_t vMin = vdupq_n_f64(-2147483647.0);
+                    const float64x2_t vMax = vdupq_n_f64(2147483647.0);
+                    for (uint64_t fi = 0u; fi < fCount; ++fi) {
+                        const float64x2_t sum = vaddq_f64(vaddq_f64(acc0[fi], acc1[fi]), vaddq_f64(acc2[fi], acc3[fi]));
+                        const float64x2_t q = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vmulq_f64(sum, vScale))));
+                        const int64x2_t qi = vcvtq_s64_f64(q);
+                        const size_t dstIdx = static_cast<size_t>(done + fBase + fi) * 2u;
+                        outInterleaved[dstIdx] = static_cast<int32_t>(vgetq_lane_s64(qi, 0));
+                        outInterleaved[dstIdx + 1u] = static_cast<int32_t>(vgetq_lane_s64(qi, 1));
+                    }
+                } else {
+                    for (uint64_t fi = 0u; fi < fCount; ++fi) {
+                        const float64x2_t sum = vaddq_f64(vaddq_f64(acc0[fi], acc1[fi]), vaddq_f64(acc2[fi], acc3[fi]));
+                        const size_t dstIdx = static_cast<size_t>(done + fBase + fi) * 2u;
+                        outInterleaved[dstIdx] = quantizeToLeftJustifiedS24(vgetq_lane_f64(sum, 0), mDither, 0);
+                        outInterleaved[dstIdx + 1u] = quantizeToLeftJustifiedS24(vgetq_lane_f64(sum, 1), mDither, 1);
+                    }
                 }
             }
 

@@ -735,8 +735,9 @@ void testPCM176ToDSD64DoPTriggersFormatSwitch() {
 
     QUANTAP_NATIVE_EXPECT(feeder.start(wavPath.c_str(), dffPath.c_str(), target, nullptr, {}, false, true));
     waitSwitch();
-    QUANTAP_NATIVE_EXPECT(feeder.start(wavPath.c_str(), nullptr, target, nullptr, {}, false, false));
+    QUANTAP_NATIVE_EXPECT(feeder.start(wavPath.c_str(), nullptr, target, nullptr, {0, true}, false, false));
     QUANTAP_NATIVE_EXPECT(feeder.setNext(dffPath.c_str(), true));
+    feeder.setPaused(false);
     waitSwitch();
 
     std::remove(wavPath.c_str());

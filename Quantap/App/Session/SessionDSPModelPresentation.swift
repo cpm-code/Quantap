@@ -206,7 +206,9 @@ extension SessionDSPModel {
             return matchedToneConfigCached
         }
         let found = configs.first { $0.curve == curve }
+            ?? configs.first { $0.curve.matchesShape(of: curve) }
             ?? DSPToneUserConfig.factory.first { $0.curve == curve }
+            ?? DSPToneUserConfig.factory.first { $0.curve.matchesShape(of: curve) }
         matchedToneConfigKey = (curve, configs)
         matchedToneConfigCached = found
         return found

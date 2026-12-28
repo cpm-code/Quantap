@@ -301,7 +301,7 @@ void* runMain(void* arg) {
         if (run->ingest.load(std::memory_order_acquire) == 0) {
             dspRunIngestOffWipeRT(run, ingressRing);
             run->diagIngestOff.fetch_add(1, std::memory_order_relaxed);
-            run->wake.waitFor(2LL * 1000 * 1000);
+            run->wake.waitFor(20LL * 1000 * 1000);
             continue;
         }
         int64_t inFrames = 0;

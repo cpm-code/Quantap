@@ -167,7 +167,10 @@ void dspRunPrepareHold(
     if (wantHold) {
         float hL = 0, hR = 0;
         const int holdBits = container >= 32 ? 32 : 24;
-        if (canUseDryWords && holdGainB == 1.0) {
+        const double holdOutL = b->outGainTargetL;
+        const double holdOutR = b->outGainTargetR;
+        const bool hasOutGain = (holdOutL != 1.0 || holdOutR != 1.0);
+        if (canUseDryWords && holdGainB == 1.0 && !hasOutGain) {
             quantap_dsp_pack_hold_words(scratch.dryWords, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);
         } else if (canUseDryWords) {
             double effHoldGain = holdGainB;
@@ -181,17 +184,27 @@ void dspRunPrepareHold(
                 const double peakNorm = static_cast<double>(maxSample) / static_cast<double>(INT32_MAX);
                 if (peakNorm * effHoldGain > 1.0) effHoldGain = 1.0 / peakNorm;
             }
-            for (int i = 0; i < b->blockFrames * 2; ++i) {
-                const double scaled = std::clamp(
-                    static_cast<double>(scratch.dryWords[i]) * effHoldGain,
+            const double scaleL = effHoldGain * holdOutL;
+            const double scaleR = effHoldGain * holdOutR;
+            for (int i = 0; i < b->blockFrames; ++i) {
+                const int idxL = i * 2;
+                const int idxR = idxL + 1;
+                const double scaledL = std::clamp(
+                    static_cast<double>(scratch.dryWords[idxL]) * scaleL,
                     static_cast<double>(INT32_MIN),
                     static_cast<double>(INT32_MAX));
-                scratch.dryWords[i] = static_cast<int32_t>(std::llrint(scaled));
-                scratch.dryHold[i] = static_cast<float>(static_cast<double>(scratch.dryHold[i]) * effHoldGain);
+                const double scaledR = std::clamp(
+                    static_cast<double>(scratch.dryWords[idxR]) * scaleR,
+                    static_cast<double>(INT32_MIN),
+                    static_cast<double>(INT32_MAX));
+                scratch.dryWords[idxL] = static_cast<int32_t>(std::llrint(scaledL));
+                scratch.dryWords[idxR] = static_cast<int32_t>(std::llrint(scaledR));
+                scratch.dryHold[idxL] = static_cast<float>(static_cast<double>(scratch.dryHold[idxL]) * scaleL);
+                scratch.dryHold[idxR] = static_cast<float>(static_cast<double>(scratch.dryHold[idxR]) * scaleR);
             }
             quantap_dsp_pack_hold_words(scratch.dryWords, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);
         } else {
-            if (holdGainB != 1.0) {
+            if (holdGainB != 1.0 || hasOutGain) {
                 double effHoldGain = holdGainB;
                 if (effHoldGain > 1.0) {
                     float maxFloat = 0.f;
@@ -203,9 +216,11 @@ void dspRunPrepareHold(
                         effHoldGain = 1.0 / static_cast<double>(maxFloat);
                     }
                 }
-                const float g = static_cast<float>(effHoldGain);
-                for (int i = 0; i < b->blockFrames * 2; ++i) {
-                    scratch.holdFloat[i] *= g;
+                const float gL = static_cast<float>(effHoldGain * holdOutL);
+                const float gR = static_cast<float>(effHoldGain * holdOutR);
+                for (int i = 0; i < b->blockFrames; ++i) {
+                    scratch.holdFloat[i * 2] *= gL;
+                    scratch.holdFloat[i * 2 + 1] *= gR;
                 }
             }
             quantap_dsp_pack_hold(holdSrc, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);

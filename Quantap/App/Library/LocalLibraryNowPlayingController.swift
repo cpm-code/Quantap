@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import MediaPlayer
 
 struct NowPlayingSnapshot: Equatable, Sendable {
@@ -36,11 +37,36 @@ protocol NowPlayingBackend: AnyObject {
     func clear()
 }
 
+enum OffMainArtworkDecoder {
+    nonisolated static func decodeCGImage(data: Data, maxPixelSize: Int) async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                ]
+                let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                    ?? CGImageSourceCreateImageAtIndex(source, 0, nil)
+                continuation.resume(returning: cgImage)
+            }
+        }
+    }
+}
+
 @MainActor
 final class SystemNowPlayingBackend: NowPlayingBackend {
     private var commandTokens: [(MPRemoteCommand, Any)] = []
     private var cachedArtworkData: Data?
     private var cachedArtwork: MPMediaItemArtwork?
+    private var pendingArtworkData: Data?
+    private var artworkDecodeTask: Task<Void, Never>?
+    private var lastSnapshot: NowPlayingSnapshot?
 
     func activate(handler: @escaping @MainActor (NowPlayingRemoteAction) -> Bool) {
         deactivate()
@@ -84,11 +110,13 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
     }
 
     func publish(_ snapshot: NowPlayingSnapshot) {
+        lastSnapshot = snapshot
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = snapshot.canPlayNext
         center.previousTrackCommand.isEnabled = snapshot.canPlayPrevious
         center.changePlaybackPositionCommand.isEnabled = snapshot.isPlaying && snapshot.durationSeconds > 0
 
+        let infoCenter = MPNowPlayingInfoCenter.default()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: snapshot.title,
             MPMediaItemPropertyArtist: snapshot.artist,
@@ -100,7 +128,6 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
         if let artwork = resolvedArtwork(for: snapshot.artworkData) {
             info[MPMediaItemPropertyArtwork] = artwork
         }
-        let infoCenter = MPNowPlayingInfoCenter.default()
         infoCenter.nowPlayingInfo = info
         if snapshot.isPlaying {
             infoCenter.playbackState = snapshot.isPaused ? .paused : .playing
@@ -110,6 +137,10 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
     }
 
     func clear() {
+        artworkDecodeTask?.cancel()
+        artworkDecodeTask = nil
+        pendingArtworkData = nil
+        lastSnapshot = nil
         cachedArtworkData = nil
         cachedArtwork = nil
         let infoCenter = MPNowPlayingInfoCenter.default()
@@ -119,6 +150,9 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
 
     private func resolvedArtwork(for data: Data?) -> MPMediaItemArtwork? {
         guard let data, !data.isEmpty else {
+            artworkDecodeTask?.cancel()
+            artworkDecodeTask = nil
+            pendingArtworkData = nil
             cachedArtworkData = nil
             cachedArtwork = nil
             return nil
@@ -126,17 +160,29 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
         if data == cachedArtworkData, let cachedArtwork {
             return cachedArtwork
         }
-        guard let img = NSImage(data: data) else {
-            cachedArtworkData = nil
-            cachedArtwork = nil
-            return nil
+        if data != pendingArtworkData {
+            artworkDecodeTask?.cancel()
+            pendingArtworkData = data
+            artworkDecodeTask = Task { @MainActor [weak self] in
+                let cgImage = await OffMainArtworkDecoder.decodeCGImage(data: data, maxPixelSize: 600)
+                guard let self, !Task.isCancelled, pendingArtworkData == data else { return }
+                pendingArtworkData = nil
+                artworkDecodeTask = nil
+                guard let cgImage else {
+                    cachedArtworkData = nil
+                    cachedArtwork = nil
+                    return
+                }
+                let img = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                let artwork = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                cachedArtworkData = data
+                cachedArtwork = artwork
+                if let snap = lastSnapshot, snap.artworkData == data {
+                    publish(snap)
+                }
+            }
         }
-        let artwork = MPMediaItemArtwork(boundsSize: img.size) { _ in
-            NSImage(data: data) ?? NSImage()
-        }
-        cachedArtworkData = data
-        cachedArtwork = artwork
-        return artwork
+        return nil
     }
 
     private func register(_ command: MPRemoteCommand, action: @escaping @MainActor () -> Bool) {

@@ -52,12 +52,14 @@ Placed placed(double t, double db, const Mesh& m) {
 void strokeQuad(const Placed* pts, int i, const Mesh& m, const float rgba[4], VertexWriter& w) {
     const Placed a = pts[i];
     const Placed b = pts[i + 1];
-    const double dx = static_cast<double>(b.x - a.x);
-    const double dy = static_cast<double>(b.y - a.y);
-    const double len = std::sqrt(dx * dx + dy * dy);
+    const float64x2_t d = {static_cast<double>(b.x - a.x), static_cast<double>(b.y - a.y)};
+    const float64x2_t d2 = vmulq_f64(d, d);
+    const double lenSq = vgetq_lane_f64(d2, 0) + vgetq_lane_f64(d2, 1);
+    const double len = vgetq_lane_f64(vsqrtq_f64(vdupq_n_f64(lenSq)), 0);
     if (!(len > 0)) return;
-    const float nx = static_cast<float>(-dy / len * m.half);
-    const float ny = static_cast<float>(dx / len * m.half);
+    const float64x2_t n = vmulq_n_f64(float64x2_t{-vgetq_lane_f64(d, 1), vgetq_lane_f64(d, 0)}, m.half / len);
+    const float nx = static_cast<float>(vgetq_lane_f64(n, 0));
+    const float ny = static_cast<float>(vgetq_lane_f64(n, 1));
     w.push(a.x + nx, a.y + ny, rgba);
     w.push(a.x - nx, a.y - ny, rgba);
     w.push(b.x + nx, b.y + ny, rgba);

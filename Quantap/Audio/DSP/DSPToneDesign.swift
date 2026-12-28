@@ -98,6 +98,7 @@ enum DSPToneGraphicKernel {
     static func make(
         nodes: [DSPToneGraphicNode],
         sampleRate: Double,
+        linearPhase: Bool = false,
         linearPhaseSOSCoeffs: [Double]? = nil
     ) -> [Double] {
         let totalTaps = tapCount(sampleRate: sampleRate)
@@ -117,17 +118,23 @@ enum DSPToneGraphicKernel {
         }
         let hz = nodes.map(\.hz)
         let db = nodes.map(\.db)
+        let passedRate = linearPhase ? -abs(sampleRate) : sampleRate
         hz.withUnsafeBufferPointer { h in
             db.withUnsafeBufferPointer { d in
                 ir.withUnsafeMutableBufferPointer { o in
                     guard let base = o.baseAddress else { return }
-                    if quantap_tone_graphic_make(h.baseAddress, d.baseAddress, Int32(nodes.count), sampleRate, base) == 0 {
+                    if quantap_tone_graphic_make(h.baseAddress, d.baseAddress, Int32(nodes.count), passedRate, base) == 0 {
                         for i in o.indices {
                             o[i] = 0
                         }
                     }
                 }
             }
+        }
+        if linearPhase {
+            let oddLen = max(totalTaps - 1, 0)
+            let trimmed = Array(ir.prefix(oddLen))
+            return trimmed.allSatisfy { $0 == 0 } ? [] : trimmed
         }
         if ir.allSatisfy({ $0 == 0 }) {
             return []
@@ -166,9 +173,10 @@ struct DSPToneDesign: Sendable {
             }
             sections = []
         } else if clamped.usesGraphicEQ {
-            graphicIR = DSPToneGraphicKernel.make(nodes: clamped.graphicNodes, sampleRate: sr)
+            graphicIR = DSPToneGraphicKernel.make(nodes: clamped.graphicNodes, sampleRate: sr, linearPhase: clamped.linearPhase)
             graphicIRR = []
             sections = []
+            linearPEQActive = clamped.linearPhase && !graphicIR.isEmpty
         } else {
             var built: [DSPToneSOS] = []
             var droppedBand = false
@@ -205,7 +213,9 @@ struct DSPToneDesign: Sendable {
             &classified
         )
         let bypass = classified.bypass != 0
-        let kindLabel = linearPEQActive ? "linear-peq" : quantapBridgedFixedCString(classified.kind)
+        let kindLabel = linearPEQActive
+            ? (clamped.usesGraphicEQ ? "linear-graphic" : "linear-peq")
+            : quantapBridgedFixedCString(classified.kind)
         return DSPToneDesign(
             curve: clamped,
             sampleRate: sr,

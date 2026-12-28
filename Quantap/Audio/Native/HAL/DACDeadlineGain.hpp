@@ -60,6 +60,7 @@ struct DACGainState {
     std::atomic<uint32_t> postedSeq{0};
     std::atomic<uint32_t> renderedSeq{0};
     std::atomic<float> safetyCeiling{1.f};
+    std::atomic<int32_t> softBalance{0};
     uint32_t activeRenderSeq = 0;
 
     double spliceLast[2] = {0, 0};

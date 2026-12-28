@@ -135,7 +135,7 @@ struct LocalDACVolumeView: View {
                 default: break
                 }
             }
-            if session.volume.hardwareExtras.hasStereoPan {
+            if session.volume.hardwareExtras.hasStereoPan || (!session.localLibrary.isDoPActive && (session.dsp.isUpsamplingEnabled || !session.volume.usesHardwareVolume)) {
                 balanceRow
             }
         }

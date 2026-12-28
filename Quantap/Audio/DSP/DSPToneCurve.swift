@@ -119,6 +119,14 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         Self.trimCaption(trimDb)
     }
 
+    func matchesShape(of other: DSPToneCurve) -> Bool {
+        on == other.on
+            && trimDb == other.trimDb
+            && bands == other.bands
+            && graphicNodes == other.graphicNodes
+            && convolution == other.convolution
+    }
+
     enum CodingKeys: String, CodingKey {
         case on, trimDb, bands, graphicNodes, convolution, linearPhase
     }
@@ -129,7 +137,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         bands: [DSPToneBand],
         graphicNodes: [DSPToneGraphicNode] = [],
         convolution: DSPToneConvolution? = nil,
-        linearPhase: Bool = false
+        linearPhase: Bool = true
     ) {
         self.on = on
         self.trimDb = trimDb
@@ -146,7 +154,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         bands = try c.decode([DSPToneBand].self, forKey: .bands)
         graphicNodes = try c.decodeIfPresent([DSPToneGraphicNode].self, forKey: .graphicNodes) ?? []
         convolution = try c.decodeIfPresent(DSPToneConvolution.self, forKey: .convolution)
-        linearPhase = try c.decodeIfPresent(Bool.self, forKey: .linearPhase) ?? false
+        linearPhase = try c.decodeIfPresent(Bool.self, forKey: .linearPhase) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -156,7 +164,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         try c.encode(bands, forKey: .bands)
         if !graphicNodes.isEmpty { try c.encode(graphicNodes, forKey: .graphicNodes) }
         if let convolution { try c.encode(convolution, forKey: .convolution) }
-        if linearPhase { try c.encode(linearPhase, forKey: .linearPhase) }
+        try c.encode(linearPhase, forKey: .linearPhase)
     }
 
     private var paint: QuantapDSPToneCurvePresentation {

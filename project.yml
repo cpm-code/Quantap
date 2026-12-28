@@ -69,8 +69,12 @@ settings:
       SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     Release:
       ENABLE_NS_ASSERTIONS: NO
+      GCC_OPTIMIZATION_LEVEL: 3
       GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) NDEBUG=1"
+      LLVM_LTO: YES_THIN
       MTL_ENABLE_DEBUG_INFO: NO
+      OTHER_CFLAGS: "$(inherited) -fno-math-errno"
+      OTHER_CPLUSPLUSFLAGS: "$(inherited) -fno-math-errno"
       SWIFT_COMPILATION_MODE: wholemodule
       SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
 

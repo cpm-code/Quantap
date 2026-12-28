@@ -1,22 +1,24 @@
 import Foundation
 
 extension StreamSession {
+    var activeTrackPreGainDb: Double? {
+        guard dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain else { return nil }
+        let total = (dsp.activeReplayGainDb ?? 0) + dsp.activeDSDDSPBoostDb
+        guard total.isFinite, abs(total) >= 0.05 else { return nil }
+        return total
+    }
+
     func applyingActiveReplayGain(to curve: DSPToneCurve) -> DSPToneCurve {
-        guard dsp.isUpsamplingEnabled,
-              playbackEngine.supportsReplayGain,
-              let rgDb = dsp.activeReplayGainDb,
-              rgDb.isFinite,
-              abs(rgDb) >= 0.05
-        else {
+        guard let preGainDb = activeTrackPreGainDb else {
             return curve
         }
         var adjusted = curve
         if !adjusted.on {
             adjusted = adjusted.flattened()
             adjusted.on = true
-            adjusted.trimDb = DSPToneCurve.clampTrimDb(rgDb)
+            adjusted.trimDb = DSPToneCurve.clampTrimDb(preGainDb)
         } else {
-            adjusted.trimDb = DSPToneCurve.clampTrimDb(adjusted.trimDb + rgDb)
+            adjusted.trimDb = DSPToneCurve.clampTrimDb(adjusted.trimDb + preGainDb)
         }
         return adjusted
     }
@@ -60,6 +62,7 @@ extension StreamSession {
             AppSettingsStore.defaults.set(value.rawValue, forKey: StreamSession.dsdPCMGainKey)
         }
         log(.format, "DSD → PCM gain: \(value.displayLabel)")
+        syncReplayGainForActiveTrack()
         localLibrary.reconfigureActivePlaybackIfNeeded()
     }
 
@@ -74,10 +77,17 @@ extension StreamSession {
     }
 
     func syncReplayGainForActiveTrack() {
-        syncReplayGain(tags: localLibrary.currentTrack?.metadata?.replayGain)
+        syncReplayGain(
+            tags: localLibrary.currentTrack?.metadata?.replayGain,
+            isDecimatedDSD: localLibrary.isCurrentTrackDecimatedDSD
+        )
     }
 
-    func syncReplayGain(tags: ReplayGainTags?, adjacentSameAlbum: Bool? = nil) {
+    func syncReplayGain(
+        tags: ReplayGainTags?,
+        adjacentSameAlbum: Bool? = nil,
+        isDecimatedDSD: Bool? = nil
+    ) {
         let next: Double? = if dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain {
             ReplayGainMath.effectiveGainDb(
                 mode: dsp.replayGainMode,
@@ -89,13 +99,21 @@ extension StreamSession {
         } else {
             nil
         }
-        let changed: Bool = switch (dsp.activeReplayGainDb, next) {
+        let decimatedDSD = isDecimatedDSD ?? localLibrary.isCurrentTrackDecimatedDSD
+        let nextDSDBoost: Double = if dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain, decimatedDSD {
+            Double(dsp.dsdPCMGain.rawValue)
+        } else {
+            0
+        }
+        let rgChanged: Bool = switch (dsp.activeReplayGainDb, next) {
         case (nil, nil): false
         case (let a?, let b?): abs(a - b) >= 0.001
         default: true
         }
-        guard changed else { return }
+        let dsdChanged = abs(dsp.activeDSDDSPBoostDb - nextDSDBoost) >= 0.001
+        guard rgChanged || dsdChanged else { return }
         dsp.setActiveReplayGainDb(next)
+        dsp.setActiveDSDDSPBoostDb(nextDSDBoost)
         if dsp.isUpsamplingEnabled {
             applyDSPABSlots(restageCompareTone: true)
         } else {

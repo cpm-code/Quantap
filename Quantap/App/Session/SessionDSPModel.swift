@@ -91,6 +91,7 @@ final class SessionDSPModel {
     private(set) var replayGainMode: ReplayGainMode = .off
     private(set) var replayGainPreventClipping = true
     private(set) var activeReplayGainDb: Double?
+    private(set) var activeDSDDSPBoostDb: Double = 0
     private(set) var dsdPCMLowPass: DSDPCMLowPass = .auto
     private(set) var dsdPCMGain: DSDPCMGain = .db0
     private(set) var dsdPCMFilterPhase: DSDPCMFilterPhase = .linear
@@ -107,6 +108,10 @@ final class SessionDSPModel {
 
     func setActiveReplayGainDb(_ db: Double?) {
         activeReplayGainDb = db
+    }
+
+    func setActiveDSDDSPBoostDb(_ db: Double) {
+        activeDSDDSPBoostDb = db
     }
 
     func setDSDPCMLowPass(_ value: DSDPCMLowPass) {

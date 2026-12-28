@@ -110,26 +110,33 @@ struct QuantapDSPToneGraphicFFT {
         const DSPDoubleSplitComplex& s0,
         int baseHead,
         DSPDoubleSplitComplex& acc) const {
-        const vDSP_Length vHalf = static_cast<vDSP_Length>(half);
+        constexpr int kTile = 2048;
         DSPDoubleSplitComplex k0{
             const_cast<double*>(kernelRe.data()),
             const_cast<double*>(kernelIm.data())};
         double dc = s0.realp[0] * k0.realp[0];
         double nyq = s0.imagp[0] * k0.imagp[0];
-        DSPDoubleSplitComplex s0Mut = s0;
-        vDSP_zvmulD(&s0Mut, 1, &k0, 1, &acc, 1, vHalf, 1);
-        for (int p = 1; p < numParts; ++p) {
-            int src = baseHead - (p - 1);
-            while (src < 0) src += numParts;
-            const size_t fOff = static_cast<size_t>(src) * static_cast<size_t>(half);
-            const size_t kOff = static_cast<size_t>(p) * static_cast<size_t>(half);
-            DSPDoubleSplitComplex fdl{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
-            DSPDoubleSplitComplex kp{
-                const_cast<double*>(kernelRe.data()) + kOff,
-                const_cast<double*>(kernelIm.data()) + kOff};
-            dc += fdl.realp[0] * kp.realp[0];
-            nyq += fdl.imagp[0] * kp.imagp[0];
-            vDSP_zvmaD(&fdl, 1, &kp, 1, &acc, 1, &acc, 1, vHalf);
+        for (int b = 0; b < half; b += kTile) {
+            const vDSP_Length vLen = static_cast<vDSP_Length>(std::min(kTile, half - b));
+            DSPDoubleSplitComplex s0Tile{s0.realp + b, s0.imagp + b};
+            DSPDoubleSplitComplex k0Tile{k0.realp + b, k0.imagp + b};
+            DSPDoubleSplitComplex accTile{acc.realp + b, acc.imagp + b};
+            vDSP_zvmulD(&s0Tile, 1, &k0Tile, 1, &accTile, 1, vLen, 1);
+            for (int p = 1; p < numParts; ++p) {
+                int src = baseHead - (p - 1);
+                while (src < 0) src += numParts;
+                const size_t fOff = static_cast<size_t>(src) * static_cast<size_t>(half) + static_cast<size_t>(b);
+                const size_t kOff = static_cast<size_t>(p) * static_cast<size_t>(half) + static_cast<size_t>(b);
+                DSPDoubleSplitComplex fdl{lane.fdlRe.data() + fOff, lane.fdlIm.data() + fOff};
+                DSPDoubleSplitComplex kp{
+                    const_cast<double*>(kernelRe.data()) + kOff,
+                    const_cast<double*>(kernelIm.data()) + kOff};
+                if (b == 0) {
+                    dc += fdl.realp[0] * kp.realp[0];
+                    nyq += fdl.imagp[0] * kp.imagp[0];
+                }
+                vDSP_zvmaD(&fdl, 1, &kp, 1, &accTile, 1, &accTile, 1, vLen);
+            }
         }
         acc.realp[0] = dc;
         acc.imagp[0] = nyq;
@@ -159,13 +166,21 @@ struct QuantapDSPToneGraphicFFT {
                 accumulateParts(lane, fdlSlot, lane.fdlHead, s);
                 lane.fdlHead = nextHead;
                 vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
-                for (int k = 0; k < halfBlock; ++k) {
+                int k = 0;
+                for (; k + 1 < halfBlock; k += 2) {
+                    const int j = k * 2;
+                    const float64x2x2_t prev = vld2q_f64(tail + j);
+                    const float64x2x2_t out = {{vaddq_f64(vld1q_f64(s.realp + k), prev.val[0]),
+                                                vaddq_f64(vld1q_f64(s.imagp + k), prev.val[1])}};
+                    vst2q_f64(x + j, out);
+                    const float64x2x2_t nextTail = {{vld1q_f64(s.realp + halfBlock + k),
+                                                     vld1q_f64(s.imagp + halfBlock + k)}};
+                    vst2q_f64(tail + j, nextTail);
+                }
+                for (; k < halfBlock; ++k) {
                     const int j = k * 2;
                     x[j] = s.realp[k] + tail[j];
                     x[j + 1] = s.imagp[k] + tail[j + 1];
-                }
-                for (int k = 0; k < halfBlock; ++k) {
-                    const int j = k * 2;
                     tail[j] = s.realp[halfBlock + k];
                     tail[j + 1] = s.imagp[halfBlock + k];
                 }

@@ -6,6 +6,7 @@ extension DSPParametricEQTests {
     @Test func toneDesignIsAValueAndAdoptSwapsWithoutRedesign() {
         var peak = DSPToneCurve.default
         peak.on = true
+        peak.linearPhase = false
         peak.bands = DSPToneCurve.defaultGrid
         peak.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1)
         let design = DSPToneDesign.make(curve: peak, sampleRate: StreamFormat.dvdRate)
@@ -48,6 +49,7 @@ extension DSPParametricEQTests {
 
         var graphic = DSPToneCurve.default
         graphic.on = true
+        graphic.linearPhase = false
         graphic.graphicNodes = [
             DSPToneGraphicNode(hz: 100, db: 2),
             DSPToneGraphicNode(hz: 8_000, db: -1.5),
@@ -89,6 +91,7 @@ extension DSPParametricEQTests {
     @Test func magnitudeTraceUsesToneDesignNotALiveEQ() {
         var peak = DSPToneCurve.default
         peak.on = true
+        peak.linearPhase = false
         peak.bands = DSPToneCurve.defaultGrid
         peak.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1)
         let design = DSPToneDesign.make(curve: peak, sampleRate: StreamFormat.dvdRate)
@@ -601,14 +604,21 @@ extension DSPParametricEQTests {
             #expect(blob.pointee.ir != nil)
         }
 
-        // Codable backwards compatibility: omitted linearPhase decodes as false.
+        // Default is Linear-phase; explicit Min encodes linearPhase:false and round-trips cleanly.
+        #expect(DSPToneCurve.default.linearPhase)
         var minCurve = curve
         minCurve.linearPhase = false
         let minJSON = try JSONEncoder().encode(minCurve)
         let minJSONString = try #require(String(data: minJSON, encoding: .utf8))
-        #expect(!minJSONString.contains("linearPhase"))
+        #expect(minJSONString.contains("linearPhase"))
         let decodedMin = try JSONDecoder().decode(DSPToneCurve.self, from: minJSON)
         #expect(!decodedMin.linearPhase)
+
+        // Legacy JSON omitting linearPhase defaults to true (Linear-phase).
+        let legacyJSONString = minJSONString.replacingOccurrences(of: ",\"linearPhase\":false", with: "")
+            .replacingOccurrences(of: "\"linearPhase\":false,", with: "")
+        let decodedLegacy = try JSONDecoder().decode(DSPToneCurve.self, from: Data(legacyJSONString.utf8))
+        #expect(decodedLegacy.linearPhase)
 
         let linJSON = try JSONEncoder().encode(curve)
         let decodedLin = try JSONDecoder().decode(DSPToneCurve.self, from: linJSON)
@@ -689,28 +699,74 @@ extension DSPParametricEQTests {
         #expect(flatDesign.bypass)
         #expect(flatDesign.graphicIR.isEmpty)
 
-        // Graphic EQ ignores linearPhase cleanly.
+        // Graphic EQ with linearPhase produces Type I odd-length symmetric FIR matching target gain.
         var graphic = DSPToneCurve.default
         graphic.on = true
-        graphic.linearPhase = true
+        graphic.linearPhase = false
         graphic.graphicNodes = [
             DSPToneGraphicNode(hz: 100, db: 0),
             DSPToneGraphicNode(hz: 1_000, db: 3),
             DSPToneGraphicNode(hz: 10_000, db: 0),
         ]
-        let graphicDesign = DSPToneDesign.make(curve: graphic, sampleRate: StreamFormat.dvdRate)
-        #expect(!graphicDesign.bypass)
-        #expect(graphicDesign.kindLabel != "linear-peq")
+        let graphicMinDesign = DSPToneDesign.make(curve: graphic, sampleRate: StreamFormat.dvdRate)
+        #expect(!graphicMinDesign.bypass)
+        #expect(graphicMinDesign.kindLabel != "linear-peq")
+        #expect(graphicMinDesign.kindLabel != "linear-graphic")
+
+        graphic.linearPhase = true
+        let graphicLinDesign = DSPToneDesign.make(curve: graphic, sampleRate: StreamFormat.dvdRate)
+        #expect(!graphicLinDesign.bypass)
+        #expect(graphicLinDesign.kindLabel == "linear-graphic")
+        let gn = graphicLinDesign.graphicIR.count
+        #expect(gn == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate) - 1)
+        #expect(gn % 2 == 1)
+        for i in 0..<(gn / 2) {
+            #expect(abs(graphicLinDesign.graphicIR[i] - graphicLinDesign.graphicIR[gn - 1 - i]) < 1e-12)
+        }
+        let g1k = firMagnitudeDb(graphicLinDesign.graphicIR, hz: 1_000, sampleRate: StreamFormat.dvdRate)
+        #expect(abs(g1k - 3.0) < 0.5)
     }
 
     @Test func dsdPCMFilterPhaseEncodesNegativeLowPass() {
         #expect(DSDPCMFilterPhase.linear.encodeLowPassHz(.auto) == 0)
+        #expect(DSDPCMFilterPhase.linear.encodeLowPassHz(.khz24) == 24_000)
         #expect(DSDPCMFilterPhase.linear.encodeLowPassHz(.khz30) == 30_000)
         #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.auto) == -1)
+        #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz24) == -24_000)
         #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz30) == -30_000)
         #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz50) == -50_000)
         #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz70) == -70_000)
         #expect(DSDPCMFilterPhase.clamped(99) == .linear)
         #expect(DSDPCMFilterPhase.clamped(1) == .minimum)
+    }
+
+    @Test @MainActor func linearPhaseTogglePreservesMatchedHeadphoneProfile() {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+        var curve = DSPToneCurve.shippedHeadphones()
+        curve.linearPhase = false
+        let preset = DSPToneUserConfig(
+            id: UUID(),
+            name: "Sony WH-1000XM5",
+            curve: curve,
+            author: "Oratory1990",
+            sourceKind: "opra"
+        )
+        session.dsp.setDSPToneUserConfigs([preset])
+        session.applyDSPToneUserConfig(preset)
+        #expect(session.dsp.matchedDSPToneUserConfig?.id == preset.id)
+
+        session.setToneLinearPhase(true)
+        #expect(session.dsp.dspTone.linearPhase)
+        #expect(session.dsp.matchedDSPToneUserConfig?.id == preset.id)
+        #expect(session.dsp.matchedDSPToneUserConfig?.name == "Sony WH-1000XM5")
+
+        session.setToneLinearPhase(false)
+        #expect(!session.dsp.dspTone.linearPhase)
+        #expect(session.dsp.matchedDSPToneUserConfig?.id == preset.id)
     }
 }

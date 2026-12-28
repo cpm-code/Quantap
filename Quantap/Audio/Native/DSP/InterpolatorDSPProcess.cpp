@@ -41,6 +41,7 @@ void InterpolatorDSP::applyUnpartitioned(const KernelBank& bank, double* outAudi
     DSPDoubleSplitComplex work{mWorkRe.data(), mWorkIm.data()};
     const double* kRe = bank.re.data();
     const double* kIm = bank.im.data();
+    double* phaseBase = mL == 1 ? outAudio : mPhaseOut.data();
     for (int p = 0; p < mL; ++p) {
         DSPDoubleSplitComplex kernel{
             const_cast<double*>(kRe) + static_cast<size_t>(p * half),
@@ -49,18 +50,11 @@ void InterpolatorDSP::applyUnpartitioned(const KernelBank& bank, double* outAudi
 
         fft(work, FFT_INVERSE);
         vDSP_ztocD(&work, 1, reinterpret_cast<DSPDoubleComplex*>(mTime.data()), 2, static_cast<vDSP_Length>(half));
-        // L==1: scale straight into the output. L>1 still scatters from mTime.
-        double* dest = (mL == 1) ? outAudio : (mTime.data() + overlap);
+        double* dest = (mL == 1) ? outAudio : (phaseBase + static_cast<size_t>(p) * static_cast<size_t>(mInputBlock));
         vDSP_vsmulD(mTime.data() + overlap, 1, &mScaleFactor, dest, 1, static_cast<vDSP_Length>(mInputBlock));
-        if (mL > 1) {
-            vDSP_mmovD(
-                dest,
-                outAudio + p,
-                1,
-                static_cast<vDSP_Length>(mInputBlock),
-                1,
-                static_cast<vDSP_Length>(mL));
-        }
+    }
+    if (mL > 1) {
+        interleavePhasesNeon(phaseBase, mInputBlock, mL, outAudio);
     }
 }
 

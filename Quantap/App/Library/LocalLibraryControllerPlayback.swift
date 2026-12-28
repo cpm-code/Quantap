@@ -2,6 +2,10 @@ import AppKit
 import Foundation
 
 extension LocalLibraryController {
+    var isCurrentTrackDecimatedDSD: Bool {
+        currentTrack?.info?.isDSD == true && !isDoPActive
+    }
+
     func resolvedPipeFormat(for info: LocalAudioFileInfo, config: DownstreamPlaybackConfig) -> StreamFormat {
         if config.dopEnabled {
             let rate = info.dopCarrierRate ?? info.sampleRate
@@ -49,6 +53,7 @@ extension LocalLibraryController {
             next = withDoPDisabled(next)
         }
         if let prev = prevConfig, prev == next {
+            syncPreArmedNext()
             if next.dspOn {
                 session?.playbackEngine.applyLiveDSPSettingsToActiveFilePlayback()
             }
@@ -192,8 +197,7 @@ extension LocalLibraryController {
         if session?.isPreview == true {
             let cfg = currentPlaybackConfig(forSampleRate: item.info?.sampleRate, codec: item.info?.codec)
             currentIndex = index
-            currentCoverData = item.metadata?.coverData
-            currentCoverImage = item.metadata?.coverData.flatMap(NSImage.init(data:))
+            setCurrentCoverData(item.metadata?.coverData)
             setPlaybackActive(playing: true, paused: startPaused, config: cfg)
             currentSeconds = resumeSeconds
             durationSeconds = item.effectiveDurationSeconds
@@ -250,7 +254,8 @@ extension LocalLibraryController {
             session?.stageSourceToSinkControlDSPIfOwned(dspOn: cfg.dspOn)
             session?.syncReplayGain(
                 tags: resolvedItem.metadata?.replayGain,
-                adjacentSameAlbum: isTrackInAlbumSequence(at: preStartIdx)
+                adjacentSameAlbum: isTrackInAlbumSequence(at: preStartIdx),
+                isDecimatedDSD: resolvedItem.info?.isDSD == true && !cfg.dopEnabled
             )
             let effectiveRate = (cfg.dopEnabled ? resolvedItem.info?.dopCarrierRate : nil) ?? resolvedItem.info?.sampleRate ?? 0
             let startFrame: UInt64 = if cfg.dopEnabled, effectiveRate > 0 {
@@ -286,6 +291,11 @@ extension LocalLibraryController {
                 guard let retryIdx = queue.firstIndex(where: { $0.id == item.id }) else { return }
                 let retryNextArm = resolveNextPreArm(forCurrentItem: resolvedItem, currentIndex: retryIdx)
                 activeNextArm = retryNextArm
+                session?.syncReplayGain(
+                    tags: resolvedItem.metadata?.replayGain,
+                    adjacentSameAlbum: isTrackInAlbumSequence(at: retryIdx),
+                    isDecimatedDSD: resolvedItem.info?.isDSD == true
+                )
                 started = await runFileControl {
                     bridge.start(
                         path, retryNextArm?.path, pcmCfg.outputDevice,
@@ -325,8 +335,7 @@ extension LocalLibraryController {
             )
             lastError = nil
             currentIndex = liveIdx
-            currentCoverData = resolvedItem.metadata?.coverData
-            currentCoverImage = resolvedItem.metadata?.coverData.flatMap(NSImage.init(data:))
+            setCurrentCoverData(resolvedItem.metadata?.coverData)
             preArmedNext = activeNextArm
             setLastObservedTransitionGen(bridge.status().transitionGen)
             setPlaybackActive(playing: true, paused: startPaused, config: cfg)

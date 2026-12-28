@@ -55,6 +55,8 @@ InterpolatorDSP::InterpolatorDSP(int highRateTaps, int inputBlockSize, int multi
         mFdlIm.assign(static_cast<size_t>(mParts) * static_cast<size_t>(half), 0.0);
         mOlaTail.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
         mPhaseOut.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
+    } else if (mL > 1) {
+        mPhaseOut.assign(static_cast<size_t>(mL) * static_cast<size_t>(mInputBlock), 0.0);
     }
     mScaleFactor = 1.0 / (2.0 * static_cast<double>(mFFTSize));
     quantap_fir_ensure();

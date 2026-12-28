@@ -3,6 +3,7 @@
 #include "Control.h"
 #include "DACControl.h"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include "GridHuntListen.h"
 #include "PCMFanoutRT.h"
 #include "PolicyTables.h"
@@ -16,6 +17,7 @@
 
 #include "NativeTestAssert.hpp"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include "GridHuntListen.h"
 #include "LockFreePCMRingBuffer.h"
 
@@ -501,6 +503,57 @@ void testGapFadeZeroMsSnapsWithoutBufferRamp() {
     quantap_pcm_output_fade_in_ms_set(prevIn);
     quantap_pcm_output_fade_out_ms_set(prevOut);
 }
+
+void testHALSoftVolumeBalanceAndPsycho16Wannamaker() {
+    constexpr int kFrames = 64;
+    std::vector<int16_t> src((size_t)kFrames * 2, 10000);
+    std::vector<int16_t> dst((size_t)kFrames * 2, 0);
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = static_cast<UInt32>(dst.size() * sizeof(int16_t));
+    abl.mBuffers[0].mData = dst.data();
+
+    // 1. Centered unity (1.0, 1.0) stays bit-exact (unityByteCopy, zero dither).
+    Dither dUnity;
+    dUnity.sampleRate = 48000.0;
+    dUnity.panL = 1.0;
+    dUnity.panR = 1.0;
+    fillInteger(&abl, reinterpret_cast<const uint8_t*>(src.data()), kFrames, kFrames, 2, 2, 2, 16, 0, 1.0f, 1.0f, dUnity);
+    QUANTAP_NATIVE_EXPECT_EQ(dst[0], 10000);
+    QUANTAP_NATIVE_EXPECT_EQ(dst[1], 10000);
+
+    // 2. Full-left balance (1.0, 0.0) keeps L ~10000 and silences R (0).
+    Dither dLeft;
+    dLeft.sampleRate = 48000.0;
+    dLeft.panL = 1.0;
+    dLeft.panR = 0.0;
+    fillInteger(&abl, reinterpret_cast<const uint8_t*>(src.data()), kFrames, kFrames, 2, 2, 2, 16, 0, 1.0f, 1.0f, dLeft);
+    QUANTAP_NATIVE_EXPECT(std::abs(static_cast<int>(dst[kFrames]) - 10000) <= 4);
+    QUANTAP_NATIVE_EXPECT(std::abs(static_cast<int>(dst[kFrames + 1])) <= 3);
+
+    // 3. Full-right balance (0.0, 1.0) silences L (0) and keeps R ~10000.
+    Dither dRight;
+    dRight.sampleRate = 48000.0;
+    dRight.panL = 0.0;
+    dRight.panR = 1.0;
+    fillInteger(&abl, reinterpret_cast<const uint8_t*>(src.data()), kFrames, kFrames, 2, 2, 2, 16, 0, 1.0f, 1.0f, dRight);
+    QUANTAP_NATIVE_EXPECT(std::abs(static_cast<int>(dst[kFrames])) <= 3);
+    QUANTAP_NATIVE_EXPECT(std::abs(static_cast<int>(dst[kFrames + 1]) - 10000) <= 4);
+
+    // 4. 16-bit Wannamaker stability under extreme clipping + regime reset across 46 kHz.
+    Dither dPsycho;
+    dPsycho.sampleRate = 44100.0;
+    for (int i = 0; i < 64; ++i) {
+        const int32_t out = dPsycho.stepPsycho16(100000.0, 0, -32768.0, 32767.0, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(out, 32767);
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(dPsycho.psychoRegime, 1);
+    dPsycho.sampleRate = 48000.0;
+    (void)dPsycho.stepPsycho16(0.0, 0, -32768.0, 32767.0, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(dPsycho.psychoRegime, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(dPsycho.psychoErrR[0], 0.0);
+}
 } // namespace
 
 int runDACDeadlineGainPolicyTestsMore() {
@@ -510,6 +563,7 @@ int runDACDeadlineGainPolicyTestsMore() {
     testSafetyCeilingClampsGainAndLeavesUnityUntouchedAtOne();
     testUnderrunRecoveryRequiresCushionBeforeReopeningPreroll();
     testGapFadeZeroMsSnapsWithoutBufferRamp();
+    testHALSoftVolumeBalanceAndPsycho16Wannamaker();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_DACDeadlineGainPolicyTestsMore

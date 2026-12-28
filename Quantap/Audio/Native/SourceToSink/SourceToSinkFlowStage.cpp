@@ -411,7 +411,7 @@ void quantap_source_to_sink_stage_dsp_kernel(
 
 void quantap_source_to_sink_set_loudness(uint64_t code) {
     using namespace quantap::sourcesink;
-    const uint64_t clamped = quantap_loudness_code_clamp(code);
+    const uint64_t clamped = quantap_loudness_code_clamp(code & 0x7FFFFULL) | (code & 0xFFFF1FF00000ULL);
     Slot* slot = withLiveSlotForDSPStaging([clamped](Slot* s) { stageDSPLoudness(s, clamped); });
     if (auto run = retainHALPointer<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot, &HAL::dspRun)) {
         quantap_dsp_run_set_loudness(run.get(), clamped);

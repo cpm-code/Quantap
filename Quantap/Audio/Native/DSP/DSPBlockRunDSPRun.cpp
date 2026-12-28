@@ -166,7 +166,9 @@ void quantap_dsp_run_set_crossfeed(QuantapDSPRun* run, int code) {
     if (run != nullptr) run->crossfeed.store(quantap_crossfeed_code_clamp(code), std::memory_order_release);
 }
 void quantap_dsp_run_set_loudness(QuantapDSPRun* run, uint64_t code) {
-    if (run != nullptr) run->loudness.store(quantap_loudness_code_clamp(code), std::memory_order_release);
+    if (run == nullptr) return;
+    const uint64_t clamped = quantap_loudness_code_clamp(code & 0x7FFFFULL) | (code & 0xFFFF1FF00000ULL);
+    run->loudness.store(clamped, std::memory_order_release);
 }
 void quantap_dsp_run_set_dither(QuantapDSPRun* run, int mode) {
     if (run != nullptr) run->dither.store(mode, std::memory_order_release);

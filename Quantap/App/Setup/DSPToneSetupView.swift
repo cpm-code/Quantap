@@ -294,7 +294,7 @@ struct DSPToneSetupView: View {
                     .infoHover("Adjust live spectrum overlay visibility.", title: "Spectrum opacity")
                     .accessibilityLabel("Live spectrum opacity")
             }
-            if live, !session.dsp.dspTone.usesConvolution, !session.dsp.dspTone.usesGraphicEQ {
+            if live, !session.dsp.dspTone.usesConvolution {
                 Picker(
                     "Phase",
                     selection: Binding(
@@ -379,7 +379,7 @@ struct DSPToneSetupView: View {
                 let filterLabel = if session.dsp.dspTone.usesConvolution {
                     "Convolution"
                 } else if session.dsp.dspTone.usesGraphicEQ {
-                    "Graphic EQ"
+                    session.dsp.dspTone.linearPhase ? "Graphic EQ · Linear" : "Graphic EQ"
                 } else if session.dsp.dspTone.linearPhase {
                     "Linear-phase"
                 } else if session.dsp.dspTone.bands.contains(where: { $0.enabled && $0.topology == .analogMatched }) {

@@ -374,6 +374,7 @@ extension AudioSource {
         session.pipeModeTask?.cancel()
         session.pipeMode = effectiveDSPOn ? .mixTimesLReady : .mixReady
         session.stageSourceToSinkControlDSPIfOwned(dspOn: effectiveDSPOn)
+        session.volume.applyOutputVolume(allowClientRestart: false)
         reconfigureForDownstreamChange(in: engine)
     }
 

@@ -37,31 +37,35 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 ### Integer-Family Upsampling & Noise-Shaped Dither
 - **Strict clock-family upsampling (`2×` / `4×` / `8×` / `16×`):** Multiplies within the track's own family (`44.1 → 88.2 / 176.4 / 352.8 / 705.6 kHz`, or `48 → 96 / 192 / 384 / 768 kHz`) — never `44.1 → 192 kHz`.
 - **MQT & selectable polyphase FIR presets:** Only engaged when every armed output supports the target rate and 24-bit depth, keeping the filter preset fixed for the session with no mid-track stepping.
-- **Psychoacoustic & HP-TPDF dither:** 3rd-order F-weighted psychoacoustic noise shaping (automatically safety-gated to 16-bit output at 44.1 / 48 kHz, with bit-identical fallback to HP-TPDF shaped at 24/32-bit or above 48 kHz).
+- **Psychoacoustic & HP-TPDF dither:** Dedicated **44.1 kHz & 48 kHz 9th-order Wannamaker** psychoacoustic noise shaping for 16-bit output (with 3rd-order ultrasonic shaping at 88.2 / 96 kHz, both in DSP and in the non-DSP HAL software-volume path), and 64-bit HP-TPDF for 24/32-bit output.
 
 ### Local File Library & Gapless Playback
-- **Native lossless decoders:** Gapless playback for **FLAC, WAV, AIFF, ALAC, DSD (`.dsf`/`.dff`), and CUE sheets** with queue, playlists, search, embedded/fetched cover art, and SQLite indexing.
+- **Native lossless decoders:** Gapless playback for **FLAC, WAV, AIFF, ALAC, DSD (`.dsf`/`.dff`), and CUE sheets** with queue, playlists, search, embedded/fetched cover art, single-pass downsampled Now Playing artwork, and memory-mapped SQLite (`WAL` + `FTS5` + `COLLATE NOCASE` indexes).
 - **ReplayGain:** Track / Album / Auto modes with clipping prevention, selectable from the Library toolbar popover.
 
 ### DSD Playback (DoP 1.1 & DSD → PCM)
 - **Native DoP 1.1 passthrough:** Bit-exact DSD64 / DSD128 / DSD256 delivery to DSD-capable USB DACs when DSP is off.
-- **DSD → PCM decimation:** High-quality linear-phase FIR decimation with configurable **Low-Pass Cutoff** (`Auto` / `30` / `50` / `70 kHz`) and **DSD Gain** (`0` / `+3` / `+6 dB`) under **Outputs → DSD**.
+- **DSD → PCM decimation:** High-quality L1D-tiled linear-phase or minimum-phase FIR decimation with configurable **Low-Pass Cutoff** (`Auto` / `24` / `30` / `50` / `70 kHz`) and **DSD Gain** (`0` / `+3` / `+6 dB`) under **Outputs → DSD**. When DSP is on, `DSDDecimator` decodes at unity `0 dB` into 32-bit `int32` for unclipped headroom and applies DSD gain live in 64-bit float alongside ReplayGain and PEQ trim.
 
 ### PEQ, OPRA, Crossfeed, Equal-Loudness & Convolution
-- **Source-rate EQ & headphone profiles:** Parametric EQ, Graphic EQ, and built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0) applied *before* any upsampling.
+- **Source-rate EQ & headphone profiles:** Parametric EQ, Graphic EQ (**Min / Linear** Type-I odd-length symmetric FIR using cached `FFTSetupD`, zero-phase real IFFT, and L1D-tiled partitioned FFT convolution), and built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0) applied *before* any upsampling. Toggling **Linear** preserves your matched headphone profile.
+- **75%-overlap stereo-linked MQT HPSS:** Improved harmonic/percussive transient separation with live stereo-linked `max(L, R)` energy detection.
 - **2nd-order critically damped Crossfeed:** Meier-style `Q = 0.5` (12 dB/oct) head-shadow crossfeed (**Subtle**, **Natural**, **Speaker**) with fractional-sample Lagrange delay.
-- **ISO 226:2023 Equal-Loudness:** Dynamic low-volume bass/treble compensation with configurable **Reference Level** and **Strength**.
+- **4-band ISO 226:2023 Equal-Loudness:** Dynamic low-volume bass, presence, and treble compensation with configurable **Reference Level** and **Strength**.
+- **3 Hz DC blocker & adaptive ≥1.4 MHz True-Peak Limiter:** Passband-normalized 64-bit NEON sub-sonic DC blocker ahead of the oversampled True-Peak Limiter so vinyl/vintage DC offsets never waste headroom.
+- **Single-stage 64-bit software volume & L/R balance:** When DSP is on with software volume, attenuation and full-range L/R balance (`-50 … +50`) run in 64-bit float inside DSP (fixed-point dB encoding, true digital silence at mute/0%, 20 ms linear ramp, single quantization pass — no double-dithering). Non-DSP software volume also supports 64-bit L/R balance (keeping bit-exact bypass when centered at 100%) and 16-bit Wannamaker shaping.
 - **Live partitioned FFT convolution (`Import IR…`):** Load a WAV, AIFF, or FLAC impulse response (up to 65,536 taps stereo) running partitioned FFT on the live engine with automatic peak headroom auto-trim on import.
-- **Live A|B & ABX comparison:** Parallel-pipeline switching across **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference.
+- **Live A|B & ABX comparison:** Parallel-pipeline switching across **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference (honoring active DSP software volume and balance).
 
 ### Profiles & Full-Settings Inspector
 - **Top-level Profiles panel & Settings (`⌘,`) → Profiles tab:** Save, apply, rename, duplicate, rebind, delete, and export/import profiles as JSON — bound per DAC / renderer or kept portable.
 - **Central `ProfileSettingsRegistry` & Inspector dialog:** Covers audio, engine, and UI settings organized by Area → Sub-Area with live-diff badges (`Differs from live`), search, and **Copy Summary**.
 
-### Time-Aligned Analyser & Meters
-- **Metal-accelerated FFT & VU meters:** Configurable **Auto / 30 / 60 / 120 Hz** refresh (capped to your display's refresh rate) with **RMS** or **LUFS (ML / SL)** scaling, `BS.1770-4` 4× True Peak, Crest factor, and Clip counts.
+### Time-Aligned Analyser, Meters & Diagnostics
+- **Single-command-buffer Metal FFT & VU meters:** Batched across all visible layers per vsync tick with configurable **Auto / 30 / 60 / 120 Hz** refresh (capped to your display's refresh rate), **RMS** or **LUFS (ML / SL)** scaling, `BS.1770-4` 4× True Peak, Crest factor, and Clip counts.
 - **Latency-aligned traces:** When DSP is active, the **Source** trace is delayed by DSP latency to align with the DSP output; **Hold** captures pre-PEQ Source, **PEQ** shows post-PEQ Source, and **Solo Δ** shows `Hold − DSP Unshaped` (the exact difference DSP made).
 - **Precision markers & export:** `−96.33 dBFS` (16-bit), `−120.41 dBFS` (20-bit), and `−144.49 dBFS` (24-bit) noise-floor lines, collapsible **Compare** bar, and CSV / PNG export.
+- **Source-aware Diagnostics:** Full pipeline inspector covering Apple Music, Local Library, and DSD/DoP with live Path verdict, `File / Library` log filtering, and real-time Limiter GR, Loudness, and PEQ group-delay telemetry.
 
 ### Exclusive USB DAC, DLNA & Volume Safety
 - **Outputs:** Exclusive **Local DAC** mode, **Local renderer** (HTTP stream to the same DAC), and **Remote renderer** (LAN DLNA, runnable alongside Local DAC with automatic **PipeCeiling** capability capping to the least capable armed sink), plus dedicated **Outputs → DSD** and **Outputs → Sync** (A/V sync offset) sections.

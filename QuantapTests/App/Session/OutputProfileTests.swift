@@ -780,20 +780,20 @@ struct OutputProfileTests {
         #expect(session.dsp.dsdPCMFilterPhase == .linear)
         #expect(dsdPhaseDesc.format(session, .int(DSDPCMFilterPhase.linear.rawValue)) == "Linear-phase")
 
-        #expect(!session.dsp.dspTone.linearPhase)
-        linPEQDesc.apply(session, .bool(true))
         #expect(session.dsp.dspTone.linearPhase)
-        #expect(linPEQDesc.capture(session) == .bool(true))
-        #expect(linPEQDesc.format(session, .bool(true)) == "Linear")
+        linPEQDesc.apply(session, .bool(false))
+        #expect(!session.dsp.dspTone.linearPhase)
+        #expect(linPEQDesc.capture(session) == .bool(false))
+        #expect(linPEQDesc.format(session, .bool(false)) == "Min")
 
         // Undo/redo tracks linear-phase PEQ toggle cleanly.
         session.undoTone()
-        #expect(!session.dsp.dspTone.linearPhase)
-        session.redoTone()
         #expect(session.dsp.dspTone.linearPhase)
-
-        linPEQDesc.apply(session, .bool(false))
+        session.redoTone()
         #expect(!session.dsp.dspTone.linearPhase)
-        #expect(linPEQDesc.format(session, .bool(false)) == "Min")
+
+        linPEQDesc.apply(session, .bool(true))
+        #expect(session.dsp.dspTone.linearPhase)
+        #expect(linPEQDesc.format(session, .bool(true)) == "Linear")
     }
 }

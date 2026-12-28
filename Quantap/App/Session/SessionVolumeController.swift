@@ -148,6 +148,15 @@ final class SessionVolumeController {
         DACVolumeMode.isLive(mode: outputVolumeMode, hardwareAvailable: hardwareVolumeAvailable)
     }
 
+    /// True when steady software volume runs in 64-bit float inside DSP (single quantization pass).
+    var usesDSPSoftwareVolume: Bool {
+        guard let session else { return false }
+        return session.showsDAC
+            && session.dsp.isUpsamplingEnabled
+            && !usesHardwareVolume
+            && !session.localLibrary.isDoPActive
+    }
+
     var isDoPSoftwareVolumeLocked: Bool {
         session?.localLibrary.isDoPActive == true && !usesHardwareVolume
     }
@@ -400,7 +409,7 @@ extension SessionVolumeController {
 
     func populateCommonVolumeFields(_ req: inout QuantapDACVolumeRequest) {
         guard let session else { return }
-        req.balance = Int32(outputBalance)
+        req.balance = (!hardwareExtras.hasStereoPan && (usesDSPSoftwareVolume || session.localLibrary.isDoPActive)) ? 0 : Int32(outputBalance)
         req.hasPan = hardwareExtras.hasStereoPan ? 1 : 0
         req.rangeLoDb = volumeDecibelRange.lowerBound
         req.rangeHiDb = volumeDecibelRange.upperBound
@@ -413,7 +422,7 @@ extension SessionVolumeController {
     func dacVolumeRequest(allowClientRestart: Bool) -> QuantapDACVolumeRequest {
         var req = QuantapDACVolumeRequest()
         req.mode = usesHardwareVolume ? Int32(quantapDACVolumeHardware) : Int32(quantapDACVolumeSoftware)
-        req.pcmGain = Float(localDACHoldGain)
+        req.pcmGain = usesDSPSoftwareVolume ? 1.0 : Float(localDACHoldGain)
         req.scalar = Float(hardwareUnitScalar())
         req.muted = outputMuted ? 1 : 0
         populateCommonVolumeFields(&req)

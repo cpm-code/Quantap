@@ -90,6 +90,7 @@ struct DSPParametricEQTests {
     @Test func resetClearsRinging() {
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 4)
         let eq = DSPParametricEQ(sampleRate: StreamFormat.cdRate, curve: curve)
         var left = [Double](repeating: 0, count: 32)

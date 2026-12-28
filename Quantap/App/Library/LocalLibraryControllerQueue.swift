@@ -86,6 +86,10 @@ extension LocalLibraryController {
         get { teardownBag.task(forKey: "coverLoad") } set { teardownBag.storeTask(newValue, forKey: "coverLoad") }
     }
 
+    var coverDecodeTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "coverDecode") } set { teardownBag.storeTask(newValue, forKey: "coverDecode") }
+    }
+
     var httpOutputTask: Task<Void, Never>? {
         get { teardownBag.task(forKey: "httpOutput") } set { teardownBag.storeTask(newValue, forKey: "httpOutput") }
     }
@@ -209,8 +213,7 @@ extension LocalLibraryController {
                         startQueueItem(at: nextIndex)
                     } else {
                         currentIndex = nextIndex
-                        currentCoverData = queue[nextIndex].metadata?.coverData
-                        currentCoverImage = currentCoverData.flatMap(NSImage.init(data:))
+                        setCurrentCoverData(queue[nextIndex].metadata?.coverData)
                         pendingResumeSeconds = 0
                         currentSeconds = 0
                         durationSeconds = queue[nextIndex].effectiveDurationSeconds
@@ -221,8 +224,7 @@ extension LocalLibraryController {
                 } else {
                     stop()
                     currentIndex = nil
-                    currentCoverData = nil
-                    currentCoverImage = nil
+                    setCurrentCoverData(nil)
                     pendingResumeSeconds = 0
                     currentSeconds = 0
                     durationSeconds = 0
@@ -263,8 +265,7 @@ extension LocalLibraryController {
             queue.removeAll()
             unshuffledQueue.removeAll()
             currentIndex = nil
-            currentCoverData = nil
-            currentCoverImage = nil
+            setCurrentCoverData(nil)
             currentSeconds = 0
             durationSeconds = 0
             pendingResumeSeconds = 0
@@ -378,6 +379,11 @@ extension LocalLibraryController {
         guard let nextIdx = nextIndex, queue.indices.contains(nextIdx) else { return nil }
         if current.cueEndSeconds != nil { return nil }
         if (queue[nextIdx].cueStartSeconds ?? 0) > 0 { return nil }
+        if session?.dsp.isUpsamplingEnabled == true,
+           session?.dsp.dsdPCMGain != .db0,
+           current.info?.isDSD != queue[nextIdx].info?.isDSD {
+            return nil
+        }
         return queue[nextIdx].url.path
     }
 

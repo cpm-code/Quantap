@@ -244,10 +244,69 @@ void testUltrasonic96kShaperFormatResetAndStability() {
     quantap_dsp_quantizer_state_destroy(q);
 }
 
+void test48kWannamakerDistinctAndMatchesNEON() {
+    constexpr int kFrames = 256;
+    std::vector<double> left(kFrames, 0.0);
+    std::vector<double> right(kFrames, 0.0);
+    for (int i = 0; i < kFrames; ++i) {
+        left[static_cast<size_t>(i)] = 0.25 * std::sin(2.0 * M_PI * 1000.0 * static_cast<double>(i) / 48000.0);
+        right[static_cast<size_t>(i)] = 0.25 * std::cos(2.0 * M_PI * 1000.0 * static_cast<double>(i) / 48000.0);
+    }
+
+    // 48 kHz NEON packStereo16 matches scalar quantize16 bit-for-bit.
+    QuantapDSPQuantizerState* qVec = quantap_dsp_quantizer_create(0xA1B2C3D4u);
+    QuantapDSPQuantizerState* qRef = quantap_dsp_quantizer_create(0xA1B2C3D4u);
+    QuantapDSPQuantizerState* q44 = quantap_dsp_quantizer_create(0xA1B2C3D4u);
+    QUANTAP_NATIVE_EXPECT(qVec != nullptr && qRef != nullptr && q44 != nullptr);
+    if (qVec == nullptr || qRef == nullptr || q44 == nullptr) return;
+    quantap_dsp_quantizer_state_set_dither(qVec, quantapDitherModePsychoacoustic);
+    quantap_dsp_quantizer_state_set_dither(qRef, quantapDitherModePsychoacoustic);
+    quantap_dsp_quantizer_state_set_dither(q44, quantapDitherModePsychoacoustic);
+    quantap_dsp_quantizer_state_set_format(qVec, 16, 48000.0);
+    quantap_dsp_quantizer_state_set_format(qRef, 16, 48000.0);
+    quantap_dsp_quantizer_state_set_format(q44, 16, 44100.0);
+
+    std::vector<uint8_t> vecOut(static_cast<size_t>(kFrames) * 8u, 0);
+    std::vector<uint8_t> refOut(static_cast<size_t>(kFrames) * 8u, 0);
+    std::vector<uint8_t> out44(static_cast<size_t>(kFrames) * 8u, 0);
+    float pL = 0, pR = 0;
+    packStereo16(qVec, left.data(), right.data(), kFrames, true, vecOut.data(), &pL, &pR);
+    packStereo16(q44, left.data(), right.data(), kFrames, true, out44.data(), &pL, &pR);
+    for (int i = 0; i < kFrames; ++i) {
+        const int16_t sL = quantap_dsp_quantizer_state_quantize16(qRef, left[static_cast<size_t>(i)], 0);
+        const int16_t sR = quantap_dsp_quantizer_state_quantize16(qRef, right[static_cast<size_t>(i)], 1);
+        uint8_t* dst = refOut.data() + static_cast<size_t>(i) * 8u;
+        quantap::pcm::storeBytes(dst, static_cast<int32_t>(sL) << 16, 4);
+        quantap::pcm::storeBytes(dst + 4, static_cast<int32_t>(sR) << 16, 4);
+    }
+    QUANTAP_NATIVE_EXPECT(std::memcmp(vecOut.data(), refOut.data(), vecOut.size()) == 0);
+    // 48 kHz and 44.1 kHz use distinct 9th-order Wannamaker coefficient sets.
+    QUANTAP_NATIVE_EXPECT(std::memcmp(vecOut.data(), out44.data(), vecOut.size()) != 0);
+
+    // 44.1 -> 48 kHz regime switch clears psychoErrL/R.
+    quantap_dsp_quantizer_state_set_format(q44, 16, 48000.0);
+    for (int i = 0; i < 9; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR(q44->psychoErrL[i], 0.0);
+        QUANTAP_NATIVE_EXPECT_NEAR(q44->psychoErrR[i], 0.0);
+    }
+    // Stability under sustained clipping at 48 kHz.
+    for (int i = 0; i < 2048; ++i) {
+        (void)quantap_dsp_quantizer_state_quantize16(qVec, (i & 1) == 0 ? 1.5 : -1.5, 0);
+    }
+    for (int i = 0; i < 9; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::isfinite(qVec->psychoErrL[i]));
+        QUANTAP_NATIVE_EXPECT(std::abs(qVec->psychoErrL[i]) < 4.0);
+    }
+    quantap_dsp_quantizer_state_destroy(qVec);
+    quantap_dsp_quantizer_state_destroy(qRef);
+    quantap_dsp_quantizer_state_destroy(q44);
+}
+
 QUANTAP_NATIVE_TEST_VOID(DSPQuantizerPsychoacousticTests) {
     testPsychoacoustic16Bit4410048000IsFiniteAndQuietInBand();
     testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped();
     testPackStereo16MatchesScalarAllModesAndContainers();
     testBadSampleRateKeepsPreviousFormat();
     testUltrasonic96kShaperFormatResetAndStability();
+    test48kWannamakerDistinctAndMatchesNEON();
 }

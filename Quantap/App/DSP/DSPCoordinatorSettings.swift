@@ -199,14 +199,32 @@ extension StreamSession {
         setDSPCrossfeed(DSPCrossfeedCode.make(preset: preset, bassCentre: bassCentre))
     }
 
-    func currentLoudnessCode() -> UInt64 {
+    func currentLoudnessCode(dspEnabledOverride: Bool? = nil) -> UInt64 {
         guard showsDAC else {
             return quantap_loudness_code_make(0, 0.0, 0)
         }
+        let dspOn = dspEnabledOverride ?? dsp.isUpsamplingEnabled
         let currentDb = Double(volume.analogVolumeDecibels())
         let attenDb = max(0.0, dsp.dspLoudnessRefDb - currentDb)
         let strengthPct = Int32((dsp.dspLoudnessStrength * 100.0).rounded())
-        return quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct)
+        var code = quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct)
+        if dspOn, !localLibrary.isDoPActive {
+            if !volume.hardwareExtras.hasStereoPan, volume.outputBalance != 0 {
+                let balEncoded = UInt64(min(max(volume.outputBalance, -50), 50) + 128) & 0x1FF
+                code |= (balEncoded << 20)
+            }
+            if !volume.usesHardwareVolume {
+                let gain = Double(volume.localDACHoldGain)
+                if volume.outputMuted || !(gain > 0.0) {
+                    code |= (UInt64(1) << 32)
+                } else {
+                    let gainAttenDb = max(0.0, -20.0 * log10(min(gain, 1.0)))
+                    let gainEncoded = UInt64(max(2, min(65_535, 65_535 - Int((gainAttenDb * 500.0).rounded()))))
+                    code |= (gainEncoded << 32)
+                }
+            }
+        }
+        return code
     }
 
     func setDSPLoudness(enabled: Bool? = nil, refDb: Double? = nil, strength: Double? = nil) {
@@ -234,7 +252,7 @@ extension StreamSession {
     }
 
     func pushLoudnessToLiveDSP() {
-        guard dsp.dspLoudnessEnabled || dsp.lastPushedLoudnessCode != 0 else { return }
+        guard dsp.dspLoudnessEnabled || dsp.isUpsamplingEnabled || dsp.lastPushedLoudnessCode != 0 else { return }
         applyLoudnessCodeLive(force: false)
     }
 

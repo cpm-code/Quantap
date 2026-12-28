@@ -208,7 +208,11 @@ double TruePeakLimiter::releaseCoeff(double mix) const {
         const double frac = std::min(1.0, (mix - kQuietMix) / (1.0 - kQuietMix));
         tRel = kFastRelease + frac * (kSlowRelease - kFastRelease);
     }
-    return std::exp(-1.0 / std::max(tRel * detectionRate(), 1.0));
+    const double x = -1.0 / std::max(tRel * detectionRate(), 1.0);
+    if (std::abs(x) <= 1e-3) {
+        return 1.0 + x * (1.0 + x * (0.5 + x * ((1.0 / 6.0) + x * (1.0 / 24.0))));
+    }
+    return std::exp(x);
 }
 
 double TruePeakLimiter::releaseCoeffFor(double mix) {
@@ -286,7 +290,7 @@ double TruePeakLimiter::envelopeGains(double* gain, int nOS, double brick) {
             g = target;
         } else if (g != target) {
             const double live = std::max(tp, fp);
-            const double mix = live > quiet ? std::min(1.0, sp / (fp + kMinPeak)) : 0.0;
+            const double mix = live > quiet ? ((sp >= fp + kMinPeak) ? 1.0 : sp / (fp + kMinPeak)) : 0.0;
             g = target + (g - target) * releaseCoeffFor(mix);
         }
         if (!std::isfinite(g) || g > 1.0 - kGainEps) g = 1.0;

@@ -8,6 +8,7 @@ struct DSPToneCrossfadeTests {
     func peak(_ hz: Double = 1_000, gain: Double = 6, q: Double = 2) -> DSPToneCurve {
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: hz, gainDb: gain, q: q)
         return curve
     }
@@ -22,6 +23,7 @@ struct DSPToneCrossfadeTests {
     func graphic() -> DSPToneCurve {
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.graphicNodes = [
             DSPToneGraphicNode(hz: 100, db: 2),
             DSPToneGraphicNode(hz: 1_000, db: -3),

@@ -29,13 +29,15 @@ enum LiveMeterClock {
             } else {
                 nil
             }
-            for meter in list where isMeterVisible(meter) {
-                meter.applyMeterFrame(frame, dacLive: dacLive, dt: dt, now: now)
+            MetalAlphaPipeline.withFrameBatch {
+                for meter in list where isMeterVisible(meter) {
+                    meter.applyMeterFrame(frame, dacLive: dacLive, dt: dt, now: now)
+                }
+                let syncedHop = SpectrumPlotClock.presentAlongsideMeters(targetHostSeconds: now)
+                FillBarClock.presentAlongsideMeters(targetHostSeconds: now)
+                DSPToneLiveSpectrumClock.presentAlongsideMeters(targetHostSeconds: now, syncedHop: syncedHop)
+                SpectrumPlotClock.scheduleAfterMeterCommit()
             }
-            let syncedHop = SpectrumPlotClock.presentAlongsideMeters(targetHostSeconds: now)
-            FillBarClock.presentAlongsideMeters(targetHostSeconds: now)
-            DSPToneLiveSpectrumClock.presentAlongsideMeters(targetHostSeconds: now, syncedHop: syncedHop)
-            SpectrumPlotClock.scheduleAfterMeterCommit()
         }
     )
 

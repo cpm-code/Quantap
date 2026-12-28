@@ -50,7 +50,58 @@ struct GainSnap {
 };
 
 struct Dither : quantap::HPTPDF {
+    double sampleRate = 0.0;
+    double panL = 1.0;
+    double panR = 1.0;
+    double psychoErrL[9]{};
+    double psychoErrR[9]{};
+    int psychoRegime = 0;
+
     constexpr Dither() : HPTPDF(0x5EEDA11Du) {}
+
+    void resetPsycho() QUANTAP_RT {
+        for (int k = 0; k < 9; ++k) {
+            psychoErrL[k] = 0.0;
+            psychoErrR[k] = 0.0;
+        }
+    }
+
+    int32_t stepPsycho16(double scaled, int ch, double minV, double maxV, int shift) QUANTAP_RT {
+        const int regime = sampleRate <= 46000.0 ? 1 : (sampleRate <= 48000.0 ? 2 : 3);
+        if (regime != psychoRegime) {
+            resetPsycho();
+            psychoRegime = regime;
+        }
+        double* e = ch == 0 ? psychoErrL : psychoErrR;
+        double fb = 0.0;
+        int order = 9;
+        if (regime <= 2) {
+            static constexpr double kW9At44k[9] = {
+                2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
+            static constexpr double kW9At48k[9] = {
+                2.2374, -2.9301, 3.3105, -3.4188, 2.6810, -1.7204, 0.9712, -0.4150, 0.0598};
+            const double* w = regime == 1 ? kW9At44k : kW9At48k;
+            for (int k = 0; k < 9; ++k) {
+                fb += w[k] * e[k];
+            }
+        } else {
+            order = 3;
+            static constexpr double kW3HighRate[3] = {1.623, -0.982, 0.109};
+            for (int k = 0; k < 3; ++k) {
+                fb += kW3HighRate[k] * e[k];
+            }
+        }
+        const double ditherVal = quantap::ditherUniform(state) - quantap::ditherUniform(state);
+        const double ideal = scaled - fb;
+        const double rounded = std::round(ideal + ditherVal);
+        const double clamped = std::min(maxV, std::max(minV, rounded));
+        const double err = std::min(1.0, std::max(-1.0, clamped - ideal));
+        for (int k = order - 1; k > 0; --k) {
+            e[k] = e[k - 1];
+        }
+        e[0] = err;
+        return static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(clamped)) << shift);
+    }
 };
 
 struct Grid {

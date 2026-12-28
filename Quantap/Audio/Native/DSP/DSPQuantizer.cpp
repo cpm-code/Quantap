@@ -104,7 +104,7 @@ void quantap_dsp_quantizer_state_set_format(
     }
     const int prevBits = state->outputBits;
     const double prevRate = state->sampleRate;
-    const auto regimeOf = [](double r) { return r <= 48000.0 ? 0 : (r <= 96000.0 ? 1 : 2); };
+    const auto regimeOf = [](double r) { return r <= 46000.0 ? 0 : (r <= 48000.0 ? 1 : (r <= 96000.0 ? 2 : 3)); };
     state->outputBits = outputBits > 0 ? outputBits : 24;
     if (std::isfinite(sampleRate) && sampleRate > 0.0) {
         state->sampleRate = sampleRate;
@@ -146,11 +146,14 @@ int16_t quantap_dsp_quantizer_state_quantize16(
     }
     double fb = 0.0;
     if (usePsycho48) {
-        // 9th-order Wannamaker Modified E-weighted psychoacoustic shaper for 44.1/48 kHz 16-bit.
-        static constexpr double kW9[9] = {
+        // 9th-order Wannamaker Modified E-weighted shapers tuned separately for 44.1 kHz and 48 kHz.
+        static constexpr double kW9At44k[9] = {
             2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
+        static constexpr double kW9At48k[9] = {
+            2.2374, -2.9301, 3.3105, -3.4188, 2.6810, -1.7204, 0.9712, -0.4150, 0.0598};
+        const double* w = state->sampleRate <= 46000.0 ? kW9At44k : kW9At48k;
         for (int k = 0; k < 9; ++k) {
-            fb += kW9[k] * e[k];
+            fb += w[k] * e[k];
         }
     } else {
         // 3rd-order ultrasonic shaper for 88.2/96 kHz 16-bit.

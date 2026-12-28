@@ -131,6 +131,7 @@ extension DSPToneGoldenTests {
     func trimIsExactLinearGainOnAnalogMatched(_ c: TrimGainCase) {
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.trimDb = -6
         curve.bands[5] = DSPToneBand(
             enabled: true, kind: c.kind, frequency: c.hz, gainDb: c.gainDb, q: c.q, topology: .analogMatched
@@ -143,6 +144,7 @@ extension DSPToneGoldenTests {
     @Test func cascadeFirstTapIsProductOfB0() {
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.bands[4] = DSPToneBand(
             enabled: true, kind: .highCut, frequency: 16_000, gainDb: 0, q: 1.2, topology: .analogMatched
         )
@@ -400,6 +402,7 @@ extension DSPToneGoldenTests {
         }
         var curve = DSPToneCurve.default
         curve.on = true
+        curve.linearPhase = false
         curve.bands[5] = band
         pipe.adoptTone(curve)
         pipe.resetRuntime()

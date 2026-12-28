@@ -147,6 +147,64 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         return inFlight < maximumDrawableCount - 1
     }
 
+    private nonisolated struct BatchedDraw: Sendable {
+        let pipeline: MetalAlphaPipeline
+        let layer: MetalHandle<CAMetalLayer?>
+        let viewport: SIMD2<Float>?
+        let checkout: MetalVertexPool.Checkout?
+        let vertexCount: Int
+        let pool: MetalVertexPool?
+        let onCommitted: (@Sendable () -> Void)?
+    }
+
+    private nonisolated struct FrameBatchState {
+        var depth = 0
+        var pending: [BatchedDraw] = []
+    }
+
+    private static let frameBatch = Mutex(FrameBatchState())
+
+    /// Coalesces multiple Metal layer encodes from one vsync tick into one queue dispatch
+    /// and one shared `MTLCommandBuffer` (single `commit()`).
+    @MainActor
+    static func withFrameBatch(_ body: () -> Void) {
+        frameBatch.withLock { $0.depth += 1 }
+        defer {
+            let draws = frameBatch.withLock { state -> [BatchedDraw] in
+                state.depth -= 1
+                guard state.depth == 0, !state.pending.isEmpty else { return [] }
+                let out = state.pending
+                state.pending.removeAll(keepingCapacity: true)
+                return out
+            }
+            if !draws.isEmpty {
+                Self.runOnPresentQueue {
+                    var commandBuffer: MTLCommandBuffer?
+                    for draw in draws {
+                        if commandBuffer == nil {
+                            commandBuffer = draw.pipeline.commandQueue.makeCommandBuffer()
+                        }
+                        if let cb = commandBuffer {
+                            _ = draw.pipeline.encodeTrianglesInto(
+                                commandBuffer: cb,
+                                to: draw.layer.value,
+                                viewport: draw.viewport,
+                                checkout: draw.checkout,
+                                vertexCount: draw.vertexCount,
+                                pool: draw.pool,
+                                onCommitted: draw.onCommitted
+                            )
+                        } else if let checkout = draw.checkout, let pool = draw.pool {
+                            pool.recycle(checkout.id)
+                        }
+                    }
+                    commandBuffer?.commit()
+                }
+            }
+        }
+        body()
+    }
+
     @discardableResult
     func encodeTriangles(
         to metal: CAMetalLayer?,
@@ -158,6 +216,22 @@ nonisolated struct MetalAlphaPipeline: Sendable {
     ) -> Bool {
         if !Self.onPresentQueue {
             let layer = MetalHandle(metal)
+            if Thread.isMainThread {
+                let queued = Self.frameBatch.withLock { state -> Bool in
+                    guard state.depth > 0 else { return false }
+                    state.pending.append(BatchedDraw(
+                        pipeline: self,
+                        layer: layer,
+                        viewport: viewport,
+                        checkout: checkout,
+                        vertexCount: vertexCount,
+                        pool: pool,
+                        onCommitted: onCommitted
+                    ))
+                    return true
+                }
+                if queued { return true }
+            }
             Self.runOnPresentQueue {
                 _ = encodeTriangles(
                     to: layer.value,
@@ -170,6 +244,35 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             }
             return true
         }
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+            if let checkout, let pool { pool.recycle(checkout.id) }
+            return false
+        }
+        let ok = encodeTrianglesInto(
+            commandBuffer: commandBuffer,
+            to: metal,
+            viewport: viewport,
+            checkout: checkout,
+            vertexCount: vertexCount,
+            pool: pool,
+            onCommitted: onCommitted
+        )
+        if ok {
+            commandBuffer.commit()
+        }
+        return ok
+    }
+
+    @discardableResult
+    private func encodeTrianglesInto(
+        commandBuffer: MTLCommandBuffer,
+        to metal: CAMetalLayer?,
+        viewport: SIMD2<Float>? = nil,
+        checkout: MetalVertexPool.Checkout? = nil,
+        vertexCount: Int = 0,
+        pool: MetalVertexPool? = nil,
+        onCommitted: (@Sendable () -> Void)? = nil
+    ) -> Bool {
         var recycledOnCompletion = false
         var holdCheckout = false
         var committedFlight = false
@@ -210,7 +313,6 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         }
         flight = (id, ticket)
         guard let drawable = metal.nextDrawable(),
-              let commandBuffer = commandQueue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(
                   descriptor: Self.makeClearPass(texture: drawable.texture)
               ) else {
@@ -239,7 +341,6 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             drawableCap: drawableCap
         )
         commandBuffer.present(drawable)
-        commandBuffer.commit()
         committedFlight = true
         onCommitted?()
         return true

@@ -129,6 +129,9 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
             quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted) != 0 ? 0.f : req.pcmGain;
         noteVolumeGain(heard);
         if (quantap::dac::isDoPPassthrough(mDeadline)) {
+            if (mDeadline != nullptr) {
+                mDeadline->softBalance.store(0, std::memory_order_release);
+            }
             const bool dopMute = quantap::dac::dopShouldMute(req, mAnalogMuted, mEgressAccepting);
             publishSnapshot();
             snapGain(dopMute ? 0.f : 1.f, ticket);
@@ -142,6 +145,10 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
             syncVolumeWatch();
             publishSnapshot();
             return;
+        }
+        if (mDeadline != nullptr) {
+            const int32_t softBal = req.hasPan == 0 ? std::clamp(req.balance, -50, 50) : 0;
+            mDeadline->softBalance.store(softBal, std::memory_order_release);
         }
         if (muteNow == 0 && mDevice != 0 && mAnalogParkedAtUnity == 0 &&
             mEgressAccepting != 0 && mGainTarget > 0.f) {
@@ -169,6 +176,9 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
         return;
     }
     mAnalogOwned = 1;
+    if (mDeadline != nullptr) {
+        mDeadline->softBalance.store(0, std::memory_order_release);
+    }
     mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
     mAnalogMuted = req.muted;
     float db = 0;

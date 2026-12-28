@@ -250,6 +250,7 @@ void dspOneXLimitAndPack(
             b->oneXRawR.pushOnly(b->outR.data(), frames);
         }
         if (!skipLimit) {
+            dspBlockApplyDCBlockerRT(b, b->outL.data(), b->outR.data(), frames);
             quantap_dsp_true_peak_limiter_state_process_planar(
                 (QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), frames);
         }
@@ -260,11 +261,13 @@ void dspOneXLimitAndPack(
             blendOneXMix(b, frames, dirty);
         }
     }
+    const bool hasOutGain = (b->outGainRampLeft > 0 || b->outGainL != 1.0 || b->outGainR != 1.0);
+    dspBlockApplyOutGainRT(b, b->outL.data(), b->outR.data(), frames);
     const uint64_t limitNs = nanos ? (quantap_now_ns() - t0) : 0;
     if (nanos) t0 = quantap_now_ns();
 
     b->oneXTransparent =
-        (b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames) ? 1 : 0;
+        (!hasOutGain && b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames) ? 1 : 0;
     dspBlockPack(b, packed, peakL, peakR);
     if (nanos) {
         nanos->limit = limitNs;

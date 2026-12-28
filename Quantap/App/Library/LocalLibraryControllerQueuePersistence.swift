@@ -113,14 +113,32 @@ extension LocalLibraryController {
         pendingResumeSeconds = payload.pendingResumeSeconds
         currentSeconds = payload.pendingResumeSeconds
         durationSeconds = currentTrack?.effectiveDurationSeconds ?? 0
-        currentCoverData = payload.coverData
-        currentCoverImage = payload.coverData.flatMap(NSImage.init(data:))
+        setCurrentCoverData(payload.coverData)
         session?.syncReplayGainForActiveTrack()
     }
 
     func restoreQueueState(requireFilesOnDisk: Bool = true) {
         let snapshot = store.loadQueueState()
         applyRestoredQueue(Self.buildRestoredQueue(from: snapshot, requireFilesOnDisk: requireFilesOnDisk))
+    }
+
+    func setCurrentCoverData(_ data: Data?) {
+        guard data != currentCoverData || (data != nil && currentCoverImage == nil && coverDecodeTask == nil) else {
+            return
+        }
+        currentCoverData = data
+        coverDecodeTask?.cancel()
+        coverDecodeTask = nil
+        guard let data, !data.isEmpty else {
+            currentCoverImage = nil
+            return
+        }
+        coverDecodeTask = Task { @MainActor [weak self] in
+            let cgImage = await OffMainArtworkDecoder.decodeCGImage(data: data, maxPixelSize: 1_024)
+            guard let self, !Task.isCancelled, currentCoverData == data else { return }
+            coverDecodeTask = nil
+            currentCoverImage = cgImage.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        }
     }
 
     func loadCoverArtAsync(for index: Int, path: String) {
@@ -149,8 +167,7 @@ extension LocalLibraryController {
             if queue.indices.contains(index), queue[index].url.path == path {
                 queue[index].mergeProbed(info: result.info, metadata: result.metadata)
                 if currentIndex == index {
-                    currentCoverData = result.coverData
-                    currentCoverImage = result.coverData.flatMap(NSImage.init(data:))
+                    setCurrentCoverData(result.coverData)
                     let trackDuration = queue[index].effectiveDurationSeconds
                     if trackDuration > 0 {
                         durationSeconds = trackDuration

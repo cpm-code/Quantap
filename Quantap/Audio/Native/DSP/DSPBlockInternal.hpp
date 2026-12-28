@@ -323,6 +323,8 @@ struct ToneStage {
 
 void dspBlockResetRT(QuantapDSPBlock* b) QUANTAP_RT;
 void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xoTaps, int xoTapCount, bool forceCrossover) QUANTAP_RT;
+void dspBlockApplyDCBlockerRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT;
+void dspBlockApplyOutGainRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT;
 void dspBlockPack(QuantapDSPBlock* b, uint8_t* packed, float* peakL, float* peakR);
 void dspBlockPackPlanar(
     QuantapDSPBlock* b, const double* outL, const double* outR, uint8_t* packed, float* peakL, float* peakR);

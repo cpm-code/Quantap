@@ -373,7 +373,7 @@ final class PlaybackEngine {
             dspKernel: dspKernel,
             dopEnabled: dopEnabled,
             dsdLowPassHz: session.dsp.dsdPCMFilterPhase.encodeLowPassHz(session.dsp.dsdPCMLowPass),
-            dsdGainDb: Int32(session.dsp.dsdPCMGain.rawValue)
+            dsdGainDb: dspOn ? 0 : Int32(session.dsp.dsdPCMGain.rawValue)
         )
     }
 

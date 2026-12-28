@@ -86,7 +86,6 @@ private struct ListenCommands: Commands {
             let volumeWindow = VolumeArrowKeyFocus.shared.window
             let diagnosticHold = session.diagnostics.bitExactDiagnosticActive
             let volumeArrows = !VolumeArrowKeyFocus.shared.stepperFocused
-                && !VolumeArrowKeyFocus.shared.menuTracking
                 && VolumeArrowKeyGate.binds(
                     showsDAC: session.showsDAC,
                     showsRemote: session.showsRemoteRendererVolume,

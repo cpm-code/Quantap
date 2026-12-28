@@ -42,6 +42,8 @@ extension LocalLibraryStore {
         }
         _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_root ON local_tracks(root_id);")
         _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_sort ON local_tracks(artist, album, track_number);")
+        _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_album_nocase ON local_tracks(album COLLATE NOCASE, disc_number, track_number, path);")
+        _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_artist_nocase ON local_tracks(artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, path);")
         _ = exec(db, """
         CREATE VIRTUAL TABLE IF NOT EXISTS local_tracks_fts USING fts5(
             title, artist, album, codec, path,

@@ -77,7 +77,7 @@ extension SessionVolumeController {
         req.mode = mode
         req.scalar = scalar
         req.muted = muted
-        req.pcmGain = clampedLocalDACHoldGain()
+        req.pcmGain = (mode == Int32(quantapDACVolumeSoftware) && usesDSPSoftwareVolume) ? 1.0 : clampedLocalDACHoldGain()
         postVolumeModeSwitch(&req)
         applyPanAndPublishDecibels()
         session.log(

@@ -24,6 +24,37 @@ static void classifyNeon4(
     const uint32x4_t tiny = vcleq_f32(absv, vdupq_n_f32(1.f / t.scale16));
     const uint32x4_t hard = vorrq_u32(nonFinite, over);
 
+    // Fast paths avoid spilling 6 NEON vectors on clean audio and silence.
+    if (vminvq_u32(zero) != 0) {
+        for (int k = 0; k < 4; k++) {
+            if (lanesOut != nullptr) {
+                lanesOut[k] = {kRateUnknown, 0.f, 0.f, 0};
+            }
+            if (verdict != nullptr) {
+                accumulateRateVerdict(verdict, kRateUnknown);
+                accumulateDepthVerdict(verdict, kRateUnknown, 0.f, 0, t);
+            }
+        }
+        return;
+    }
+    if (cadenceGood != 0 && vminvq_u32(residualGood) != 0 && vmaxvq_u32(zero) == 0 &&
+        vmaxvq_u32(hard) == 0 && vmaxvq_u32(tiny) == 0) {
+        alignas(16) float residuals[4];
+        alignas(16) int32_t words[4];
+        vst1q_f32(residuals, vResidual);
+        vst1q_s32(words, vWords);
+        for (int k = 0; k < 4; k++) {
+            if (lanesOut != nullptr) {
+                lanesOut[k] = {kRateGood, samples[k], residuals[k], words[k]};
+            }
+            if (verdict != nullptr) {
+                accumulateRateVerdict(verdict, kRateGood);
+                accumulateDepthVerdict(verdict, kRateGood, residuals[k], words[k], t);
+            }
+        }
+        return;
+    }
+
     alignas(16) float residuals[4];
     alignas(16) int32_t words[4];
     alignas(16) uint32_t goodLanes[4];
@@ -128,12 +159,12 @@ void feedIOProcBlock(
     if (grid == nullptr || samples == nullptr || count <= 0) return;
     IOProcBlockVerdict totalVerdict{};
     IOProcLaneClass lanes[8];
+    const QuantapGridThresholds t = useNeonClassify ? quantap_grid_thresholds() : QuantapGridThresholds{};
     int offset = 0;
     while (offset < count) {
         const int chunk = count - offset >= 8 ? 8 : count - offset;
         IOProcBlockVerdict chunkVerdict{};
         if (useNeonClassify) {
-            const QuantapGridThresholds t = quantap_grid_thresholds();
             chunkVerdict = classifyIOProcBlockNeon(
                 samples + offset,
                 chunk,

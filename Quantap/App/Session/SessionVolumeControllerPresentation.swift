@@ -74,7 +74,10 @@ extension SessionVolumeController {
     }
 
     var localDACGain: Float {
-        HALDeviceVolume.restorePCMGain(
+        if usesDSPSoftwareVolume {
+            return HALDeviceVolume.chipMuted(scalar: hardwareUnitScalar(), muted: outputMuted) ? 0.0 : 1.0
+        }
+        return HALDeviceVolume.restorePCMGain(
             hardware: usesHardwareVolume,
             silent: HALDeviceVolume.chipMuted(scalar: hardwareUnitScalar(), muted: outputMuted),
             hold: localDACHoldGain

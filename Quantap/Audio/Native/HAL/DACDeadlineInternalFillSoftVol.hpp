@@ -67,55 +67,65 @@ inline bool softVolumeStereo(
         return false;
     }
     const bool constGain = (from == to);
+    const bool usePsycho16 = (grid.bits == 16 && dither.sampleRate > 0.0 && dither.sampleRate <= 96000.0);
+    const double panL = dither.panL;
+    const double panR = dither.panR;
     const float64x2_t minV = vdupq_n_f64(grid.minV);
     const float64x2_t maxV = vdupq_n_f64(grid.maxV);
     const int32x4_t vShift = vdupq_n_s32(grid.shift);
     const double constScale = base * gainAt(from, to, rampFrames, 0);
-    const float64x2_t vConstScale = vdupq_n_f64(constScale);
+    const float64x2_t vConstScaleL = vdupq_n_f64(constScale * panL);
+    const float64x2_t vConstScaleR = vdupq_n_f64(constScale * panR);
 
     int32x4_t accL = vdupq_n_s32(0);
     int32x4_t accR = vdupq_n_s32(0);
     int i = 0;
-    for (; i + 4 <= got; i += 4) {
-        int32x4_t sL{};
-        int32x4_t sR{};
-        load4Stereo(packed, i, pipeBPS, sL, sR);
-        accL = vmaxq_s32(accL, vqabsq_s32(sL));
-        accR = vmaxq_s32(accR, vqabsq_s32(sR));
+    if (!usePsycho16) {
+        for (; i + 4 <= got; i += 4) {
+            int32x4_t sL{};
+            int32x4_t sR{};
+            load4Stereo(packed, i, pipeBPS, sL, sR);
+            accL = vmaxq_s32(accL, vqabsq_s32(sL));
+            accR = vmaxq_s32(accR, vqabsq_s32(sR));
 
-        // Preserve exact L, R PRNG call order per frame.
-        const double dl0 = dither.next(0);
-        const double dr0 = dither.next(1);
-        const double dl1 = dither.next(0);
-        const double dr1 = dither.next(1);
-        const double dl2 = dither.next(0);
-        const double dr2 = dither.next(1);
-        const double dl3 = dither.next(0);
-        const double dr3 = dither.next(1);
+            // Preserve exact L, R PRNG call order per frame.
+            const double dl0 = dither.next(0);
+            const double dr0 = dither.next(1);
+            const double dl1 = dither.next(0);
+            const double dr1 = dither.next(1);
+            const double dl2 = dither.next(0);
+            const double dr2 = dither.next(1);
+            const double dl3 = dither.next(0);
+            const double dr3 = dither.next(1);
 
-        const float64x2_t dL0 = {dl0, dl1};
-        const float64x2_t dL1 = {dl2, dl3};
-        const float64x2_t dR0 = {dr0, dr1};
-        const float64x2_t dR1 = {dr2, dr3};
+            const float64x2_t dL0 = {dl0, dl1};
+            const float64x2_t dL1 = {dl2, dl3};
+            const float64x2_t dR0 = {dr0, dr1};
+            const float64x2_t dR1 = {dr2, dr3};
 
-        float64x2_t sc0 = vConstScale;
-        float64x2_t sc1 = vConstScale;
-        if (!constGain) {
-            const double g0 = base * gainAt(from, to, rampFrames, i);
-            const double g1 = base * gainAt(from, to, rampFrames, i + 1);
-            const double g2 = base * gainAt(from, to, rampFrames, i + 2);
-            const double g3 = base * gainAt(from, to, rampFrames, i + 3);
-            sc0 = {g0, g1};
-            sc1 = {g2, g3};
+            float64x2_t scL0 = vConstScaleL;
+            float64x2_t scL1 = vConstScaleL;
+            float64x2_t scR0 = vConstScaleR;
+            float64x2_t scR1 = vConstScaleR;
+            if (!constGain) {
+                const double g0 = base * gainAt(from, to, rampFrames, i);
+                const double g1 = base * gainAt(from, to, rampFrames, i + 1);
+                const double g2 = base * gainAt(from, to, rampFrames, i + 2);
+                const double g3 = base * gainAt(from, to, rampFrames, i + 3);
+                scL0 = {g0 * panL, g1 * panL};
+                scL1 = {g2 * panL, g3 * panL};
+                scR0 = {g0 * panR, g1 * panR};
+                scR1 = {g2 * panR, g3 * panR};
+            }
+
+            const int32x4_t outL = quantizeAndShift4(sL, scL0, scL1, dL0, dL1, minV, maxV, vShift);
+            const int32x4_t outR = quantizeAndShift4(sR, scR0, scR1, dR0, dR1, minV, maxV, vShift);
+            store4(i, outL, outR);
         }
-
-        const int32x4_t outL = quantizeAndShift4(sL, sc0, sc1, dL0, dL1, minV, maxV, vShift);
-        const int32x4_t outR = quantizeAndShift4(sR, sc0, sc1, dR0, dR1, minV, maxV, vShift);
-        store4(i, outL, outR);
-    }
-    if (i > 0) {
-        peakL = std::max(peakL, vmaxvq_s32(accL));
-        peakR = std::max(peakR, vmaxvq_s32(accR));
+        if (i > 0) {
+            peakL = std::max(peakL, vmaxvq_s32(accL));
+            peakR = std::max(peakR, vmaxvq_s32(accR));
+        }
     }
     for (; i < got; i++) {
         const int32_t l = sampleWord(packed, i, 0, pipeBPS);
@@ -123,8 +133,12 @@ inline bool softVolumeStereo(
         peakL = std::max(peakL, magnitude(l));
         peakR = std::max(peakR, magnitude(r));
         const double scale = base * gainAt(from, to, rampFrames, i);
-        const int32_t wl = softwareVolumeWord(l, scale, grid.bits, grid.shift, dither.next(0));
-        const int32_t wr = softwareVolumeWord(r, scale, grid.bits, grid.shift, dither.next(1));
+        const int32_t wl = usePsycho16
+                               ? dither.stepPsycho16(static_cast<double>(l) * scale * panL, 0, grid.minV, grid.maxV, grid.shift)
+                               : softwareVolumeWord(l, scale * panL, grid.bits, grid.shift, dither.next(0));
+        const int32_t wr = usePsycho16
+                               ? dither.stepPsycho16(static_cast<double>(r) * scale * panR, 1, grid.minV, grid.maxV, grid.shift)
+                               : softwareVolumeWord(r, scale * panR, grid.bits, grid.shift, dither.next(1));
         store1(i, wl, wr);
     }
     return true;

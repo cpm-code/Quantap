@@ -148,6 +148,12 @@ extension StreamSession {
         let result = slot.result.pointee
         if result.enabledValid != 0 {
             dsp.setIsUpsamplingEnabled(result.isUpsamplingEnabled != 0)
+            slot.work.pointee.volume = volume.dacVolumeRequest(allowClientRestart: false)
+            slot.work.pointee.liveRun = pipeModeLiveRun(on: false)
+            slot.work.pointee.liveRunOn = pipeModeLiveRun(on: true)
+            if !volume.usesHardwareVolume {
+                slot.result.pointee.volumePending = 1
+            }
         }
         if result.multiplierValid != 0 {
             dsp.setUpsampleMultiplier(Int(result.upsampleMultiplier))
@@ -238,7 +244,7 @@ extension StreamSession {
         live.limitCeilingDb = dsp.dspLimitCeiling.db
         live.soloDelta = dsp.dspSoloDelta ? 1 : 0
         live.crossfeedCode = dsp.dspCrossfeed
-        live.loudnessCode = currentLoudnessCode()
+        live.loudnessCode = currentLoudnessCode(dspEnabledOverride: on)
         if on {
             dspAB.stageSourceToSinkControlAB(&live)
         }

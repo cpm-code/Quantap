@@ -36,6 +36,7 @@ enum DoPPolicy {
 
 enum DSDPCMLowPass: Int, Codable, CaseIterable, Identifiable, Sendable {
     case auto = 0
+    case khz24 = 24_000
     case khz30 = 30_000
     case khz50 = 50_000
     case khz70 = 70_000
@@ -47,6 +48,7 @@ enum DSDPCMLowPass: Int, Codable, CaseIterable, Identifiable, Sendable {
     var displayLabel: String {
         switch self {
         case .auto: "Auto (32 / 45 kHz)"
+        case .khz24: "24 kHz"
         case .khz30: "30 kHz"
         case .khz50: "50 kHz"
         case .khz70: "70 kHz"
@@ -56,6 +58,7 @@ enum DSDPCMLowPass: Int, Codable, CaseIterable, Identifiable, Sendable {
     var shortLabel: String {
         switch self {
         case .auto: "Auto"
+        case .khz24: "24 kHz"
         case .khz30: "30 kHz"
         case .khz50: "50 kHz"
         case .khz70: "70 kHz"

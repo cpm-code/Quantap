@@ -111,6 +111,16 @@ void quantap_dsp_block_reset(QuantapDSPBlock* b) {
     b->toneABDelayFrames = 0;
     b->toneABDryDelayL.rewind(0);
     b->toneABDryDelayR.rewind(0);
+    b->dcPrevInL = 0.0;
+    b->dcPrevInR = 0.0;
+    b->dcPrevOutL = 0.0;
+    b->dcPrevOutR = 0.0;
+    b->outGainPrimed = 0;
+    b->outGainRampLeft = 0;
+    b->outGainStepL = 0.0;
+    b->outGainStepR = 0.0;
+    b->outGainL = b->outGainTargetL;
+    b->outGainR = b->outGainTargetR;
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXAllocate(b);
     dspOneXPrepare(b);
@@ -126,6 +136,16 @@ void dspBlockResetRT(QuantapDSPBlock* b) QUANTAP_RT {
     b->toneABDelayFrames = 0;
     b->toneABDryDelayL.rewind(0);
     b->toneABDryDelayR.rewind(0);
+    b->dcPrevInL = 0.0;
+    b->dcPrevInR = 0.0;
+    b->dcPrevOutL = 0.0;
+    b->dcPrevOutR = 0.0;
+    b->outGainPrimed = 0;
+    b->outGainRampLeft = 0;
+    b->outGainStepL = 0.0;
+    b->outGainStepR = 0.0;
+    b->outGainL = b->outGainTargetL;
+    b->outGainR = b->outGainTargetR;
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXPrepare(b);
 }
@@ -170,7 +190,125 @@ void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* b, int code) {
     if (b) quantap_crossfeed_request(&b->xfeed, code);
 }
 void quantap_dsp_block_set_loudness(QuantapDSPBlock* b, uint64_t code) {
-    if (b) quantap_loudness_request(&b->loudness, code);
+    if (!b) return;
+    quantap_loudness_request(&b->loudness, code & 0x7FFFFULL);
+    // Upper bits carry optional 64-bit DSP balance (20..28, -50..50) and soft-volume gain (32..47).
+    // gainBits: 0 = inactive (unity), 1 = true silence, 2..65535 = fixed-point dB (0.002 dB/step).
+    const uint32_t balBits = static_cast<uint32_t>((code >> 20) & 0x1FFULL);
+    const uint32_t gainBits = static_cast<uint32_t>((code >> 32) & 0xFFFFULL);
+    double baseGain = 1.0;
+    if (gainBits == 1) {
+        baseGain = 0.0;
+    } else if (gainBits >= 2 && gainBits < 65535) {
+        const double attenDb = static_cast<double>(65535 - gainBits) / 500.0;
+        baseGain = std::pow(10.0, -attenDb / 20.0);
+    }
+    const int bal = balBits == 0 ? 0 : std::clamp(static_cast<int>(balBits) - 128, -50, 50);
+    const double newTargetL = baseGain * (bal > 0 ? (1.0 - static_cast<double>(bal) / 50.0) : 1.0);
+    const double newTargetR = baseGain * (bal < 0 ? (1.0 + static_cast<double>(bal) / 50.0) : 1.0);
+    if (b->outGainPrimed == 0) {
+        b->outGainL = newTargetL;
+        b->outGainR = newTargetR;
+        b->outGainTargetL = newTargetL;
+        b->outGainTargetR = newTargetR;
+        b->outGainRampLeft = 0;
+        b->outGainStepL = 0.0;
+        b->outGainStepR = 0.0;
+        b->outGainPrimed = 1;
+    } else if (newTargetL != b->outGainTargetL || newTargetR != b->outGainTargetR) {
+        const double outRate = std::max(b->sampleRate * std::max(b->multiplier, 1), 1.0);
+        const int rampFrames = std::max(1, static_cast<int>(std::llround(outRate * 0.020)));
+        b->outGainTargetL = newTargetL;
+        b->outGainTargetR = newTargetR;
+        b->outGainRampLeft = rampFrames;
+        b->outGainStepL = (newTargetL - b->outGainL) / static_cast<double>(rampFrames);
+        b->outGainStepR = (newTargetR - b->outGainR) / static_cast<double>(rampFrames);
+    }
+}
+
+void dspBlockApplyDCBlockerRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT {
+    if (b == nullptr || pL == nullptr || pR == nullptr || n <= 0) return;
+    const double outRate = std::max(b->sampleRate * std::max(b->multiplier, 1), 1.0);
+    if (outRate != b->dcRate) {
+        b->dcRate = outRate;
+        b->dcR = std::exp(-2.0 * M_PI * 3.0 / outRate);
+        b->dcNorm = 0.5 * (1.0 + b->dcR);
+    }
+    const double dcR = b->dcR;
+    const double r2 = dcR * dcR;
+    const double dcNorm = b->dcNorm;
+    float64x2_t prevIn{b->dcPrevInL, b->dcPrevInR};
+    float64x2_t prevOut{b->dcPrevOutL, b->dcPrevOutR};
+    int i = 0;
+    for (; i + 1 < n; i += 2) {
+        const float64x2_t x0{pL[i], pR[i]};
+        const float64x2_t x1{pL[i + 1], pR[i + 1]};
+        const float64x2_t u0 = vmulq_n_f64(vsubq_f64(x0, prevIn), dcNorm);
+        const float64x2_t u1 = vmulq_n_f64(vsubq_f64(x1, x0), dcNorm);
+        const float64x2_t y0 = vfmaq_n_f64(u0, prevOut, dcR);
+        const float64x2_t y1 = vfmaq_n_f64(vfmaq_n_f64(u1, u0, dcR), prevOut, r2);
+        prevIn = x1;
+        prevOut = y1;
+        pL[i] = vgetq_lane_f64(y0, 0);
+        pR[i] = vgetq_lane_f64(y0, 1);
+        pL[i + 1] = vgetq_lane_f64(y1, 0);
+        pR[i + 1] = vgetq_lane_f64(y1, 1);
+    }
+    if (i < n) {
+        const float64x2_t x{pL[i], pR[i]};
+        const float64x2_t y = vfmaq_n_f64(vmulq_n_f64(vsubq_f64(x, prevIn), dcNorm), prevOut, dcR);
+        prevIn = x;
+        prevOut = y;
+        pL[i] = vgetq_lane_f64(y, 0);
+        pR[i] = vgetq_lane_f64(y, 1);
+    }
+    const double inL = vgetq_lane_f64(prevIn, 0);
+    const double inR = vgetq_lane_f64(prevIn, 1);
+    const double outL = vgetq_lane_f64(prevOut, 0);
+    const double outR = vgetq_lane_f64(prevOut, 1);
+    b->dcPrevInL = std::abs(inL) < 1e-30 ? 0.0 : inL;
+    b->dcPrevInR = std::abs(inR) < 1e-30 ? 0.0 : inR;
+    b->dcPrevOutL = std::abs(outL) < 1e-30 ? 0.0 : outL;
+    b->dcPrevOutR = std::abs(outR) < 1e-30 ? 0.0 : outR;
+}
+
+void dspBlockApplyOutGainRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT {
+    if (b == nullptr || pL == nullptr || pR == nullptr || n <= 0) return;
+    if (b->outGainRampLeft == 0 && b->outGainL == 1.0 && b->outGainR == 1.0) return;
+    int offset = 0;
+    if (b->outGainRampLeft > 0) {
+        const int k = std::min(n, b->outGainRampLeft);
+        float64x2_t cur{b->outGainL, b->outGainR};
+        const float64x2_t step{b->outGainStepL, b->outGainStepR};
+        for (int i = 0; i < k; ++i) {
+            cur = vaddq_f64(cur, step);
+            pL[i] *= vgetq_lane_f64(cur, 0);
+            pR[i] *= vgetq_lane_f64(cur, 1);
+        }
+        b->outGainRampLeft -= k;
+        if (b->outGainRampLeft == 0) {
+            b->outGainL = b->outGainTargetL;
+            b->outGainR = b->outGainTargetR;
+        } else {
+            b->outGainL = vgetq_lane_f64(cur, 0);
+            b->outGainR = vgetq_lane_f64(cur, 1);
+        }
+        offset = k;
+    }
+    const int rem = n - offset;
+    if (rem <= 0) return;
+    if (b->outGainL == 0.0) {
+        std::memset(pL + offset, 0, static_cast<size_t>(rem) * sizeof(double));
+    } else if (b->outGainL != 1.0) {
+        const double gL = b->outGainL;
+        vDSP_vsmulD(pL + offset, 1, &gL, pL + offset, 1, (vDSP_Length)rem);
+    }
+    if (b->outGainR == 0.0) {
+        std::memset(pR + offset, 0, static_cast<size_t>(rem) * sizeof(double));
+    } else if (b->outGainR != 1.0) {
+        const double gR = b->outGainR;
+        vDSP_vsmulD(pR + offset, 1, &gR, pR + offset, 1, (vDSP_Length)rem);
+    }
 }
 void quantap_dsp_block_set_dither(QuantapDSPBlock* b, int mode) {
     if (b && b->quantizer) quantap_dsp_quantizer_state_set_dither((QuantapDSPQuantizerState*)b->quantizer, mode);
@@ -319,8 +457,11 @@ static void processPlanar(
         vDSP_vsmulD(b->outR.data(), 1, &preGain, b->outR.data(), 1, (vDSP_Length)b->outFrames);
     }
     if (b->zohHold == 0 && b->truePeak && b->limiter) {
-        quantap_dsp_true_peak_limiter_state_process_planar((QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
+        dspBlockApplyDCBlockerRT(b, b->outL.data(), b->outR.data(), b->outFrames);
+        quantap_dsp_true_peak_limiter_state_process_planar(
+            (QuantapDSPTruePeakLimiterState*)b->limiter, b->outL.data(), b->outR.data(), b->outFrames);
     }
+    dspBlockApplyOutGainRT(b, b->outL.data(), b->outR.data(), b->outFrames);
     t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t limitNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
