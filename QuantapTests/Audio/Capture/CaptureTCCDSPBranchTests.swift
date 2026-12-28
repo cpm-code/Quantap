@@ -107,7 +107,7 @@ extension CaptureTCCTests {
         #expect(TapCadenceSnapshot(word: huge.word).lost)
         #expect(TapCadenceSnapshot.lostBit & TapCadenceSnapshot.milliHzMask == 0, "lost bit is outside the Hz field")
 
-        // `matches` uses the C++ cadence-window door.
+        // `matches` uses the C++ cadence-window bridge.
         #expect(TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false).matches(StreamFormat.cdRate))
         #expect(!(TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: true).matches(StreamFormat.cdRate)))
         #expect(!(TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false).matches(StreamFormat.cdRate)))

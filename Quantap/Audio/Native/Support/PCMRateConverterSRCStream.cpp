@@ -15,7 +15,6 @@ QuantapSRCStream* quantap_src_table_stream_create(QuantapSRCTable* table) {
     int capacity = table->taps + kMaxInputFrames + 1;
     stream->historyL.assign((size_t)capacity, 0);
     stream->historyR.assign((size_t)capacity, 0);
-    stream->kernel.assign((size_t)table->taps, 0);
     stream->held = table->halfWidth;
     stream->position = (double)table->halfWidth;
     return streamOwned.release();

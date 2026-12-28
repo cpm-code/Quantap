@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "DSPBlockXInternal.h"
 #include "SourceToSinkClockTest.h"
 #include "PlaybackSimExpect.hpp"
 #include "PlaybackSimWorld.hpp"
@@ -33,8 +34,8 @@ void testS8aGhostPackAfterDSPOn() {
         s.settings.multiplier = 8;
         quantap::sourcesink::halConfigureDSP(&s);
     });
-    QUANTAP_NATIVE_EXPECT(w.slot().liveRateHandoff != 0);
-    w.runUntil(w.now() + 1000 * kMs, [&w] { return w.slot().liveRateHandoff == 0; });
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::musicState(&w.slot()).liveRateHandoff != 0);
+    w.runUntil(w.now() + 1000 * kMs, [&w] { return quantap::sourcesink::musicState(&w.slot()).liveRateHandoff == 0; });
     ghostPack(w, oldPlan, k96);
     expectGhostRefused(w);
     w.runUntil(w.now() + kAfterNs);
@@ -57,8 +58,8 @@ void testS8bGhostPackAfterHop() {
     const QuantapTapPathPlan oldPlan = w.path()->plan.writerView();
     w.setFileHz(k192);
     w.act("hop", [](Slot& s) { quantap::sourcesink::halHuntStepTo(&s, k192, 0); });
-    w.runUntil(w.now() + 3000 * kMs, [&w] { return w.slot().liveRateHandoff != 0; });
-    QUANTAP_NATIVE_EXPECT(w.slot().liveRateHandoff != 0);
+    w.runUntil(w.now() + 3000 * kMs, [&w] { return quantap::sourcesink::musicState(&w.slot()).liveRateHandoff != 0; });
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::musicState(&w.slot()).liveRateHandoff != 0);
     ghostPack(w, oldPlan, k96);
     expectGhostRefused(w);
     w.runUntil(w.now() + 3000 * kMs, [&w] { return w.huntLocked() && quantap_hal_rate_matches(w.lockedHz(), k192) != 0; });
@@ -115,7 +116,7 @@ void countAssemble(void*, int point) {
     }
 }
 
-void testIngestOnAfterKeepWipeIsNotTheDoorThenKeepAURecovers() {
+void testIngestOnAfterKeepWipeIsNotTheBridgeThenKeepAURecovers() {
     Config cfg;
     cfg.mixHz = k96;
     cfg.startDSP = 1;
@@ -127,8 +128,8 @@ void testIngestOnAfterKeepWipeIsNotTheDoorThenKeepAURecovers() {
     quantap_sourcesink_test_set_interleave(countAssemble, nullptr);
     gAssemble = 0;
     w.act("keep-wipe", [](Slot& s) {
-        s.job = quantap::sourcesink::Job::kStart;
-        s.playing = 1;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStart;
+        quantap::sourcesink::slotLoopState(&s).playing = 1;
         quantap::sourcesink::halCloseFeed(&s, "open", true);
         if (auto* run = s.hal.dspRun) {
             quantap_dsp_run_set_ingest(run, 1);
@@ -141,8 +142,8 @@ void testIngestOnAfterKeepWipeIsNotTheDoorThenKeepAURecovers() {
     });
     QUANTAP_NATIVE_EXPECT_EQ(gAssemble, 0);
     w.act("keep-au", [](Slot& s) {
-        s.job = quantap::sourcesink::Job::kStart;
-        s.playing = 1;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStart;
+        quantap::sourcesink::slotLoopState(&s).playing = 1;
         quantap::sourcesink::halConfigureDSP(&s);
         quantap::sourcesink::halListen(&s);
     });
@@ -170,8 +171,8 @@ void testStartKeepOpenThenListenFillsEgress() {
     gAssemble = 0;
     quantap_sourcesink_test_set_interleave(countAssemble, nullptr);
     w.act("keep-open", [](Slot& s) {
-        s.job = quantap::sourcesink::Job::kStart;
-        s.playing = 1;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStart;
+        quantap::sourcesink::slotLoopState(&s).playing = 1;
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halOpenDAC(&s), 0);
     });
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
@@ -191,7 +192,7 @@ void testStartKeepOpenThenListenFillsEgress() {
 int runPlaybackSimStartKeepTestsBase() {
     const int start = quantap::native_test::failureCount();
     if (quantap::native_test::claimSelfShardCase()) {
-        testIngestOnAfterKeepWipeIsNotTheDoorThenKeepAURecovers();
+        testIngestOnAfterKeepWipeIsNotTheBridgeThenKeepAURecovers();
     }
     if (quantap::native_test::claimSelfShardCase()) {
         testStartKeepOpenThenListenFillsEgress();
@@ -199,7 +200,7 @@ int runPlaybackSimStartKeepTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT_SELF_SHARDED(PlaybackSimStartKeepTests) {
+QUANTAP_NATIVE_TEST_SELF_SHARDED(PlaybackSimStartKeepTests) {
     if (runPlaybackSimStartKeepTestsBase() != 0) return 1;
     if (sub_PlaybackSimGhostPackTests::runPlaybackSimGhostPackTests() != 0) return 1;
     return 0;

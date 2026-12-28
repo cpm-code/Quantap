@@ -118,18 +118,31 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
     static let shared = MenuBarStatusController()
 
     private struct StatusKey: Equatable {
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var grid: MenuBarStatus.Grid
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var rate: MenuBarStatus.Rate
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var client: MenuBarStatus.Client
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var rateSymbol: String
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var clientSymbol: String
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var clientTone: CaptureChrome.Tone
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var sampleRate: Double
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var holdCause: LocalDACHoldCause
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var darkMenu: Bool
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var prefersGlass: Bool
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var showsDAC: Bool
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var rendererName: String
+        // periphery:ignore - StatusKey diff key via synthesized Equatable
         var allGreen: Bool
     }
 
@@ -137,7 +150,7 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
     private var popover: NSPopover?
     private weak var session: StreamSession?
     private var lastKey: StatusKey?
-    private var themeObserver: NSObjectProtocol?
+    private var observingTheme = false
 
     func install(session: StreamSession) {
         self.session = session
@@ -156,14 +169,14 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
             pop.delegate = self
             popover = pop
         }
-        if themeObserver == nil {
-            themeObserver = DistributedNotificationCenter.default().addObserver(
-                forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sync() }
-            }
+        if !observingTheme {
+            observingTheme = true
+            DistributedNotificationCenter.default().addObserver(
+                self,
+                selector: #selector(interfaceThemeDidChange(_:)),
+                name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+                object: nil
+            )
         }
         sync()
     }
@@ -181,10 +194,12 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
         return hosting
     }
 
-    nonisolated func popoverDidClose(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            popover?.contentViewController = nil
-        }
+    @objc private func interfaceThemeDidChange(_: Notification) {
+        sync()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover?.contentViewController = nil
     }
 
     @objc private func togglePopover() {
@@ -276,7 +291,7 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
                 grid: grid,
                 rate: rate,
                 sampleRate: sampleRate,
-                client: session.menuBarClient,
+                client: client,
                 holdCause: holdCause,
                 showsDAC: showsDAC,
                 remoteSelected: session.outputSinkFacts.remoteSelected,
@@ -292,9 +307,13 @@ final class MenuBarStatusController: NSObject, NSPopoverDelegate {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
         }
-        if let themeObserver {
-            DistributedNotificationCenter.default().removeObserver(themeObserver)
-            self.themeObserver = nil
+        if observingTheme {
+            DistributedNotificationCenter.default().removeObserver(
+                self,
+                name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+                object: nil
+            )
+            observingTheme = false
         }
         lastKey = nil
         session = nil

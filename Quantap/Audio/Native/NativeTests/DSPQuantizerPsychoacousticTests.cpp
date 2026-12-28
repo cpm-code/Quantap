@@ -64,8 +64,7 @@ void testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped() {
     const GateCase kFallbackCases[] = {
         {24, kPCMRate48000},
         {32, kPCMRate48000},
-        {16, kPCMRate48000 + 1.0},
-        {16, kPCMRate96000},
+        {16, kPCMRate96000 + 1.0},
         {16, kPCMRate768000},
     };
     constexpr int kFrames = 64;
@@ -180,9 +179,75 @@ void testBadSampleRateKeepsPreviousFormat() {
     }
 }
 
-QUANTAP_NATIVE_BELT_VOID(DSPQuantizerPsychoacousticTests) {
+void testUltrasonic96kShaperFormatResetAndStability() {
+    constexpr int kFrames = 256;
+    std::vector<double> left(kFrames, 0.0);
+    std::vector<double> right(kFrames, 0.0);
+    for (int i = 0; i < kFrames; ++i) {
+        left[static_cast<size_t>(i)] = 0.25 * std::sin(2.0 * M_PI * 1000.0 * static_cast<double>(i) / 96000.0);
+        right[static_cast<size_t>(i)] = 0.25 * std::cos(2.0 * M_PI * 2000.0 * static_cast<double>(i) / 96000.0);
+    }
+
+    // 88.2 / 96 kHz 16-bit 3rd-order ultrasonic shaper: NEON packStereo16 matches scalar bit-for-bit.
+    for (double rate : {88200.0, 96000.0}) {
+        QuantapDSPQuantizerState* qVec = quantap_dsp_quantizer_create(0xCAFEBABEu);
+        QuantapDSPQuantizerState* qRef = quantap_dsp_quantizer_create(0xCAFEBABEu);
+        QUANTAP_NATIVE_EXPECT(qVec != nullptr && qRef != nullptr);
+        if (qVec == nullptr || qRef == nullptr) return;
+        quantap_dsp_quantizer_state_set_dither(qVec, quantapDitherModePsychoacoustic);
+        quantap_dsp_quantizer_state_set_dither(qRef, quantapDitherModePsychoacoustic);
+        quantap_dsp_quantizer_state_set_format(qVec, 16, rate);
+        quantap_dsp_quantizer_state_set_format(qRef, 16, rate);
+
+        std::vector<uint8_t> vecOut(static_cast<size_t>(kFrames) * 8u, 0);
+        std::vector<uint8_t> refOut(static_cast<size_t>(kFrames) * 8u, 0);
+        float pL = 0, pR = 0;
+        packStereo16(qVec, left.data(), right.data(), kFrames, true, vecOut.data(), &pL, &pR);
+        for (int i = 0; i < kFrames; ++i) {
+            const int16_t sL = quantap_dsp_quantizer_state_quantize16(qRef, left[static_cast<size_t>(i)], 0);
+            const int16_t sR = quantap_dsp_quantizer_state_quantize16(qRef, right[static_cast<size_t>(i)], 1);
+            uint8_t* dst = refOut.data() + static_cast<size_t>(i) * 8u;
+            quantap::pcm::storeBytes(dst, static_cast<int32_t>(sL) << 16, 4);
+            quantap::pcm::storeBytes(dst + 4, static_cast<int32_t>(sR) << 16, 4);
+        }
+        QUANTAP_NATIVE_EXPECT(std::memcmp(vecOut.data(), refOut.data(), vecOut.size()) == 0);
+        quantap_dsp_quantizer_state_destroy(qVec);
+        quantap_dsp_quantizer_state_destroy(qRef);
+    }
+
+    // Regime transition (48 kHz -> 96 kHz) clears psychoErrL/R so stale 9th-order state cannot leak.
+    QuantapDSPQuantizerState* q = quantap_dsp_quantizer_create(0x13579BDFu);
+    QUANTAP_NATIVE_EXPECT(q != nullptr);
+    if (q == nullptr) return;
+    quantap_dsp_quantizer_state_set_dither(q, quantapDitherModePsychoacoustic);
+    quantap_dsp_quantizer_state_set_format(q, 16, 48000.0);
+    for (int i = 0; i < 64; ++i) {
+        (void)quantap_dsp_quantizer_state_quantize16(q, 0.999, 0);
+        (void)quantap_dsp_quantizer_state_quantize16(q, -0.999, 1);
+    }
+    quantap_dsp_quantizer_state_set_format(q, 16, 96000.0);
+    for (int i = 0; i < 9; ++i) {
+        QUANTAP_NATIVE_EXPECT_NEAR(q->psychoErrL[i], 0.0);
+        QUANTAP_NATIVE_EXPECT_NEAR(q->psychoErrR[i], 0.0);
+    }
+
+    // 9th-order stability under sustained near-0 dBFS and clipped input.
+    quantap_dsp_quantizer_state_set_format(q, 16, 48000.0);
+    for (int i = 0; i < 2048; ++i) {
+        const double x = (i & 1) == 0 ? 1.5 : -1.5;
+        (void)quantap_dsp_quantizer_state_quantize16(q, x, 0);
+    }
+    for (int i = 0; i < 9; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::isfinite(q->psychoErrL[i]));
+        QUANTAP_NATIVE_EXPECT(std::abs(q->psychoErrL[i]) < 4.0);
+    }
+    quantap_dsp_quantizer_state_destroy(q);
+}
+
+QUANTAP_NATIVE_TEST_VOID(DSPQuantizerPsychoacousticTests) {
     testPsychoacoustic16Bit4410048000IsFiniteAndQuietInBand();
     testSafetyGateFallsBackBitIdenticallyToHPTPDFShaped();
     testPackStereo16MatchesScalarAllModesAndContainers();
     testBadSampleRateKeepsPreviousFormat();
+    testUltrasonic96kShaperFormatResetAndStability();
 }

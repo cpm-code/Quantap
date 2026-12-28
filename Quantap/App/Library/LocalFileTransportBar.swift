@@ -1,5 +1,67 @@
 import SwiftUI
 
+struct LocalTransportButtons: View {
+    var library: LocalLibraryController
+    var skipFontSize: CGFloat?
+    var playFontSize: CGFloat?
+
+    var body: some View {
+        Button {
+            library.playPrevious()
+        } label: {
+            Image(systemName: "backward.fill")
+                .font(skipFontSize.map { .system(size: $0) })
+        }
+        .buttonStyle(.plain)
+        .disabled(!library.canPlayPrevious)
+        .accessibilityLabel("Previous track")
+
+        Button {
+            library.togglePlayPause()
+        } label: {
+            Image(systemName: library.isPlaying && !library.isPaused ? "pause.fill" : "play.fill")
+                .font(playFontSize.map { .system(size: $0) })
+        }
+        .buttonStyle(.plain)
+        .disabled(library.queue.isEmpty)
+        .accessibilityLabel(library.isPlaying && !library.isPaused ? "Pause" : "Play")
+
+        Button {
+            library.playNext()
+        } label: {
+            Image(systemName: "forward.fill")
+                .font(skipFontSize.map { .system(size: $0) })
+        }
+        .buttonStyle(.plain)
+        .disabled(!library.canPlayNext)
+        .accessibilityLabel("Next track")
+    }
+}
+
+struct LocalScrubSlider: View {
+    var library: LocalLibraryController
+    @Binding var isScrubbing: Bool
+    @Binding var scrubSeconds: Double
+
+    var body: some View {
+        Slider(
+            value: Binding(
+                get: { isScrubbing ? scrubSeconds : library.currentSeconds },
+                set: { scrubSeconds = $0 }
+            ),
+            in: 0...max(1, library.durationSeconds),
+            onEditingChanged: { editing in
+                isScrubbing = editing
+                if !editing {
+                    library.seek(toSeconds: scrubSeconds)
+                }
+            }
+        )
+        .controlSize(.mini)
+        .disabled(!library.isPlaying || library.durationSeconds <= 0)
+    }
+}
+
 struct LocalFileTransportBar: View {
     var library: LocalLibraryController
     @State private var isScrubbing = false
@@ -8,32 +70,7 @@ struct LocalFileTransportBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 10) {
-                Button {
-                    library.playPrevious()
-                } label: {
-                    Image(systemName: "backward.fill")
-                }
-                .buttonStyle(.plain)
-                .disabled(!library.canPlayPrevious)
-                .accessibilityLabel("Previous track")
-
-                Button {
-                    library.togglePlayPause()
-                } label: {
-                    Image(systemName: library.isPlaying && !library.isPaused ? "pause.fill" : "play.fill")
-                }
-                .buttonStyle(.plain)
-                .disabled(library.queue.isEmpty)
-                .accessibilityLabel(library.isPlaying && !library.isPaused ? "Pause" : "Play")
-
-                Button {
-                    library.playNext()
-                } label: {
-                    Image(systemName: "forward.fill")
-                }
-                .buttonStyle(.plain)
-                .disabled(!library.canPlayNext)
-                .accessibilityLabel("Next track")
+                LocalTransportButtons(library: library)
 
                 Spacer(minLength: 4)
 
@@ -43,21 +80,7 @@ struct LocalFileTransportBar: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
-            Slider(
-                value: Binding(
-                    get: { isScrubbing ? scrubSeconds : library.currentSeconds },
-                    set: { scrubSeconds = $0 }
-                ),
-                in: 0...max(1, library.durationSeconds),
-                onEditingChanged: { editing in
-                    isScrubbing = editing
-                    if !editing {
-                        library.seek(toSeconds: scrubSeconds)
-                    }
-                }
-            )
-            .controlSize(.mini)
-            .disabled(!library.isPlaying || library.durationSeconds <= 0)
+            LocalScrubSlider(library: library, isScrubbing: $isScrubbing, scrubSeconds: $scrubSeconds)
         }
         .padding(.top, 2)
     }
@@ -73,35 +96,7 @@ struct LocalLibraryPlayerBar: View {
             Divider()
             HStack(spacing: 14) {
                 HStack(spacing: 12) {
-                    Button {
-                        library.playPrevious()
-                    } label: {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 13))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!library.canPlayPrevious)
-                    .accessibilityLabel("Previous track")
-
-                    Button {
-                        library.togglePlayPause()
-                    } label: {
-                        Image(systemName: library.isPlaying && !library.isPaused ? "pause.fill" : "play.fill")
-                            .font(.system(size: 16))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(library.queue.isEmpty)
-                    .accessibilityLabel(library.isPlaying && !library.isPaused ? "Pause" : "Play")
-
-                    Button {
-                        library.playNext()
-                    } label: {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 13))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!library.canPlayNext)
-                    .accessibilityLabel("Next track")
+                    LocalTransportButtons(library: library, skipFontSize: 13, playFontSize: 16)
 
                     Button {
                         library.toggleShuffle()
@@ -111,7 +106,7 @@ struct LocalLibraryPlayerBar: View {
                             .foregroundStyle(library.shuffleEnabled ? Color.accentColor : Color.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help(library.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
+                    .infoHover(library.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
                     .accessibilityLabel(library.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
 
                     Button {
@@ -122,7 +117,7 @@ struct LocalLibraryPlayerBar: View {
                             .foregroundStyle(library.repeatMode == .off ? Color.secondary : Color.accentColor)
                     }
                     .buttonStyle(.plain)
-                    .help(library.repeatMode.label)
+                    .infoHover(library.repeatMode.label)
                     .accessibilityLabel(library.repeatMode.label)
                 }
 
@@ -149,21 +144,7 @@ struct LocalLibraryPlayerBar: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                         }
-                        Slider(
-                            value: Binding(
-                                get: { isScrubbing ? scrubSeconds : library.currentSeconds },
-                                set: { scrubSeconds = $0 }
-                            ),
-                            in: 0...max(1, library.durationSeconds),
-                            onEditingChanged: { editing in
-                                isScrubbing = editing
-                                if !editing {
-                                    library.seek(toSeconds: scrubSeconds)
-                                }
-                            }
-                        )
-                        .controlSize(.mini)
-                        .disabled(!library.isPlaying || library.durationSeconds <= 0)
+                        LocalScrubSlider(library: library, isScrubbing: $isScrubbing, scrubSeconds: $scrubSeconds)
                     }
                 }
                 .frame(maxWidth: .infinity)

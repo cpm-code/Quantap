@@ -10,7 +10,7 @@ extension SessionVolumeController {
     }
 
     var remoteRendererVolumeHelp: String {
-        RemoteRendererVolumeChrome.help(rendererName: session.lan.selectedRenderer?.name ?? "")
+        RemoteRendererVolumeChrome.help(rendererName: session?.lan.selectedRenderer?.name ?? "")
     }
 
     func syncRemoteRendererVolumeFromSelection() {
@@ -58,13 +58,13 @@ extension SessionVolumeController {
     func panicMuteRemoteRenderer() {
         guard session?.showsRemoteRendererVolume == true else { return }
         remoteRendererMuted = true
-        desiredRemoteVolume.muted = true
+        desiredRemoteVolume = RemoteVolumeDesired(percent: nil, muted: true)
         scheduleRemoteRendererWrite(debounce: false)
     }
 
     @discardableResult
     func refreshRemoteRendererVolume() async -> Bool {
-        guard let url = selectedRemoteRenderingControlURL() else { return false }
+        guard let session, let url = selectedRemoteRenderingControlURL() else { return false }
         let targetID = session.lan.selectedRenderer?.id
         async let volumeResult: Result<Int, Error> = {
             do {
@@ -81,7 +81,7 @@ extension SessionVolumeController {
             }
         }()
         let (volume, muted) = await (volumeResult, muteResult)
-        guard !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return false }
+        guard !Task.isCancelled, let session = self.session, session.lan.selectedRenderer?.id == targetID else { return false }
         var volumeOK = false
         var muteOK = false
         switch volume {
@@ -107,14 +107,15 @@ extension SessionVolumeController {
     }
 
     private func selectedRemoteRenderingControlURL() -> URL? {
-        guard session.showsRemoteRendererVolume,
+        guard let session,
+              session.showsRemoteRendererVolume,
               let url = session.lan.selectedRenderer?.renderingControlURL,
               url.scheme != "quantap" else { return nil }
         return url
     }
 
     private func scheduleRemoteRendererWrite(debounce: Bool) {
-        guard !session.isPreview, selectedRemoteRenderingControlURL() != nil else { return }
+        guard session?.isPreview == false, selectedRemoteRenderingControlURL() != nil else { return }
         remoteVolumeWriteTask.run { [weak self] token in
             if debounce {
                 let result = await SessionExecutionControl.active.wait(timeout: 80_000_000)
@@ -134,32 +135,34 @@ extension SessionVolumeController {
     }
 
     private func writeRemoteRendererVolume(_ percent: Int) async {
-        guard let url = selectedRemoteRenderingControlURL() else { return }
-        let targetID = session.lan.selectedRenderer?.id
+        guard let url = selectedRemoteRenderingControlURL(), let targetID = session?.lan.selectedRenderer?.id else { return }
         do {
             try await RenderingControl.setVolume(controlURL: url, percent: percent)
-            guard !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return }
+            guard !Task.isCancelled, session?.lan.selectedRenderer?.id == targetID else { return }
             await refreshRemoteRendererVolume()
         } catch {
             if AVTransport.isCancellationError(error) { return }
+            guard !Task.isCancelled, let session, session.lan.selectedRenderer?.id == targetID else { return }
             session.log(.stream, "Renderer volume set failed: \(error.localizedDescription)")
             if await refreshRemoteRendererVolume() == false {
+                guard !Task.isCancelled, self.session?.lan.selectedRenderer?.id == targetID else { return }
                 remoteRendererVolumeLoaded = false
             }
         }
     }
 
     private func writeRemoteRendererMute(_ muted: Bool, refresh: Bool = true) async {
-        guard let url = selectedRemoteRenderingControlURL() else { return }
-        let targetID = session.lan.selectedRenderer?.id
+        guard let url = selectedRemoteRenderingControlURL(), let targetID = session?.lan.selectedRenderer?.id else { return }
         do {
             try await RenderingControl.setMute(controlURL: url, muted: muted)
-            guard refresh, !Task.isCancelled, session.lan.selectedRenderer?.id == targetID else { return }
+            guard refresh, !Task.isCancelled, session?.lan.selectedRenderer?.id == targetID else { return }
             await refreshRemoteRendererVolume()
         } catch {
             if AVTransport.isCancellationError(error) { return }
+            guard !Task.isCancelled, let session, session.lan.selectedRenderer?.id == targetID else { return }
             session.log(.stream, "Renderer mute set failed: \(error.localizedDescription)")
             if await refreshRemoteRendererVolume() == false {
+                guard !Task.isCancelled, self.session?.lan.selectedRenderer?.id == targetID else { return }
                 remoteRendererVolumeLoaded = false
             }
         }

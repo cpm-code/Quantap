@@ -19,12 +19,17 @@ typedef struct QuantapHPSSOpen {
     int bins;                    // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapHPSSOpen;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hpss_open(intptr_t blockFrames, QuantapHPSSOpen* _Nullable out);
+#endif
 void quantap_hpss_destroy(QuantapHPSS* _Nullable hpss);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hpss_reset(QuantapHPSS* _Nullable hpss);
+#endif
 
 int quantap_hpss_fft_n(const QuantapHPSS* _Nullable hpss);
 int quantap_hpss_hop(const QuantapHPSS* _Nullable hpss);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_hpss_bins(const QuantapHPSS* _Nullable hpss);
 
 void quantap_hpss_split(
@@ -40,6 +45,7 @@ void quantap_hpss_copy_last_medians(
     const QuantapHPSS* _Nullable hpss,
     double* _Nullable harmonic,
     double* _Nullable percussive);
+#endif
 
 /// Test hooks on the sorted sliding window behind both medians.
 void quantap_hpss_sorted_insert(double* _Nullable sorted, intptr_t* _Nullable count, double value);
@@ -49,8 +55,10 @@ int quantap_hpss_history_hops(void);
 int quantap_hpss_median_bins(void);
 
 #if QUANTAP_TEST_HOOKS
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Test hook: the next HPSS objects are built with a null primary FFT setup.
 void quantap_hpss_fail_primary_setup_for_test(int fail);
+#endif
 #endif
 
 QUANTAP_C_BRIDGE_END

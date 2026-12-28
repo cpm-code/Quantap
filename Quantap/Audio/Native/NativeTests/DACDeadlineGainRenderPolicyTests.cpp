@@ -323,7 +323,7 @@ void testLeadUnderrunRearmsPrerollAndStopsCountingAtLead() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(DACDeadlineGainRenderPolicyTests) {
+QUANTAP_NATIVE_TEST(DACDeadlineGainRenderPolicyTests) {
     openHuntEgressForDACRender();
     const int start = quantap::native_test::failureCount();
     testMatchingIntegerRenderReadsTheRingIntoTheDevice();

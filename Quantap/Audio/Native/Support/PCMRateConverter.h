@@ -39,8 +39,6 @@ double quantap_src_kernel_continuous(double t, double cutoff, int halfWidth, dou
 typedef struct QuantapSRCTable QuantapSRCTable;
 QuantapSRCTable* _Nullable quantap_src_kernel_table_create(double inRate, double outRate);
 void quantap_src_table_kernel_table_destroy(QuantapSRCTable* _Nullable table);
-double quantap_src_table_kernel_in_rate(const QuantapSRCTable* _Nullable table);
-double quantap_src_table_kernel_out_rate(const QuantapSRCTable* _Nullable table);
 int quantap_src_table_kernel_half_width(const QuantapSRCTable* _Nullable table);
 int quantap_src_table_kernel_taps(const QuantapSRCTable* _Nullable table);
 int quantap_src_table_kernel_phases(const QuantapSRCTable* _Nullable table);
@@ -53,8 +51,10 @@ double quantap_src_table_kernel_beta(const QuantapSRCTable* _Nullable table);
 int quantap_src_table_kernel_matches(const QuantapSRCTable* _Nullable table, double inRate, double outRate);
 double quantap_src_table_kernel_entry(const QuantapSRCTable* _Nullable table, int phase, int tap);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Control-side IR resample using the live Kaiser table (allocates; never call on play path).
 int quantap_ir_resample_lead(double inRate, double outRate);
+#endif
 int quantap_ir_resample(
     const double* _Nullable in,
     int inCount,

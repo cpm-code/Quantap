@@ -9,49 +9,26 @@
 #include <pthread/qos.h>
 #include <stdint.h>
 #include <stdio.h>
-#if defined(__SSE__)
-#include <xmmintrin.h>
-#include <pmmintrin.h>
-#endif
 
 inline void quantap_prefer_ftz_daz(void) {
-#if defined(__aarch64__)
     uint64_t fpcr = 0;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
     fpcr |= (1ull << 24) | (1ull << 25); // FZ, DN
     __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
-#elif defined(__SSE__)
-    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
-    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
-#endif
 }
 
 inline int quantap_ftz_daz_enabled(void) {
-#if defined(__aarch64__)
     uint64_t fpcr = 0;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
     const uint64_t mask = (1ull << 24) | (1ull << 25);
     return ((fpcr & mask) == mask) ? 1 : 0;
-#elif defined(__SSE__)
-    const unsigned mxcsr = _mm_getcsr();
-    return ((mxcsr & (_MM_FLUSH_ZERO_MASK | _MM_DENORMALS_ZERO_MASK)) == (_MM_FLUSH_ZERO_MASK | _MM_DENORMALS_ZERO_MASK))
-               ? 1
-               : 0;
-#else
-    return 1;
-#endif
 }
 
 inline void quantap_clear_ftz_daz(void) {
-#if defined(__aarch64__)
     uint64_t fpcr = 0;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
     fpcr &= ~((1ull << 24) | (1ull << 25));
     __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
-#elif defined(__SSE__)
-    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_OFF);
-    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_OFF);
-#endif
 }
 
 /// Scoped FTZ/DAZ so XCTest/HAL callers restore denormal handling on exit.
@@ -169,9 +146,8 @@ inline void quantap_prefer_path_worker_refresh(int* applied) {
 }
 
 extern "C" void quantap_thread_workgroup_set_enabled(int enabled);
-extern "C" int quantap_thread_workgroup_enabled(void);
 /// Joined workgroups are never released so workers cannot hold a dangling handle.
-void quantap_thread_workgroup_publish(uint32_t device, os_workgroup_t workgroup);
+void quantap_thread_workgroup_publish(os_workgroup_t workgroup);
 void quantap_thread_workgroup_clear(void);
 
 struct QuantapWorkgroupMember {

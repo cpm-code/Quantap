@@ -7,7 +7,7 @@ struct DashboardListenMenuChromeTests {
         var label: String
         var streaming: Bool
         var canStart: Bool
-        var liveChain: LiveChainBoringFacts
+        var liveChain: LiveChainHealthFacts
         var firstRun: FirstRunFacts
         var blocked: String
         var expected: String
@@ -88,7 +88,7 @@ struct DashboardListenMenuChromeTests {
         isPreview: true
     )
 
-    private nonisolated static let idleLiveChain = LiveChainBoringFacts(
+    private nonisolated static let idleLiveChain = LiveChainHealthFacts(
         isStreaming: false,
         isPreview: false,
         phase: .idle,
@@ -108,7 +108,7 @@ struct DashboardListenMenuChromeTests {
         holdExpired: false
     )
 
-    private nonisolated static let streamingIncomplete = LiveChainBoringFacts(
+    private nonisolated static let streamingIncomplete = LiveChainHealthFacts(
         isStreaming: true,
         isPreview: false,
         phase: .playing,
@@ -128,7 +128,7 @@ struct DashboardListenMenuChromeTests {
         holdExpired: false
     )
 
-    private nonisolated static let streamingBoring = LiveChainBoringFacts(
+    private nonisolated static let streamingHealthy = LiveChainHealthFacts(
         isStreaming: true,
         isPreview: false,
         phase: .playing,
@@ -201,13 +201,13 @@ struct DashboardListenMenuChromeTests {
             liveChain: streamingIncomplete,
             firstRun: armedFirstRun,
             blocked: "Waiting for a remote renderer.",
-            expected: LiveChainBoringChecklist.help(for: .allowOnceHeld, state: .todo)
+            expected: LiveChainHealthChecklist.help(for: .allowOnceHeld, state: .todo)
         ),
         ListenCase(
             label: "streaming boring chain",
             streaming: true,
             canStart: true,
-            liveChain: streamingBoring,
+            liveChain: streamingHealthy,
             firstRun: armedFirstRun,
             blocked: "Waiting for a remote renderer.",
             expected: "Stop Listen (⌘↩). Music monitoring stays up."
@@ -216,7 +216,7 @@ struct DashboardListenMenuChromeTests {
             label: "streaming preview",
             streaming: true,
             canStart: true,
-            liveChain: LiveChainBoringFacts(
+            liveChain: LiveChainHealthFacts(
                 isStreaming: true,
                 isPreview: true,
                 phase: .playing,

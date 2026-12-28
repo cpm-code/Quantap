@@ -77,8 +77,6 @@ nonisolated struct MetalAlphaPipeline: Sendable {
     let device: MTLDevice
     let pipeline: MTLRenderPipelineState
     let commandQueue: MTLCommandQueue
-    /// Mutated exclusively on `Self.presentQueue`.
-    private nonisolated(unsafe) let clearPass = MetalAlphaPipeline.makeClearPassDescriptor()
 
     static let shared: MetalAlphaPipeline? = make(
         shaderSource: pixelSpaceTriangleShader,
@@ -181,7 +179,7 @@ nonisolated struct MetalAlphaPipeline: Sendable {
                 pool.recycle(checkout.id)
             }
             if !committedFlight, let flight {
-                _ = Self.drawableFlights.end(id: flight.0, ticket: flight.1, retry: false)
+                Self.drawableFlights.end(id: flight.0, ticket: flight.1, retry: false)?.recycle()
             }
         }
         guard let metal,
@@ -212,14 +210,10 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         }
         flight = (id, ticket)
         guard let drawable = metal.nextDrawable(),
-              let commandBuffer = commandQueue.makeCommandBuffer()
-        else {
-            return false
-        }
-        clearPass.colorAttachments[0].texture = drawable.texture
-        let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: clearPass)
-        clearPass.colorAttachments[0].texture = nil
-        guard let encoder else {
+              let commandBuffer = commandQueue.makeCommandBuffer(),
+              let encoder = commandBuffer.makeRenderCommandEncoder(
+                  descriptor: Self.makeClearPass(texture: drawable.texture)
+              ) else {
             return false
         }
         encoder.setRenderPipelineState(pipeline)
@@ -237,7 +231,13 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             }
         }
         encoder.endEncoding()
-        attachPresentedHandler(to: drawable, id: id, ticket: ticket, drawableCap: drawableCap)
+        attachPresentedHandler(
+            to: drawable,
+            commandBuffer: commandBuffer,
+            id: id,
+            ticket: ticket,
+            drawableCap: drawableCap
+        )
         commandBuffer.present(drawable)
         commandBuffer.commit()
         committedFlight = true
@@ -276,23 +276,34 @@ nonisolated struct MetalAlphaPipeline: Sendable {
 
     private func attachPresentedHandler(
         to drawable: CAMetalDrawable,
+        commandBuffer: MTLCommandBuffer,
         id: ObjectIdentifier,
         ticket: UInt64,
         drawableCap: Int
     ) {
-        drawable.addPresentedHandler { _ in
-            guard let pending = Self.drawableFlights.end(
+        let releaseGuard = MetalFlightReleaseGuard()
+        let releaseFlight: @Sendable (Bool) -> Void = { retry in
+            guard releaseGuard.claim(), let pending = Self.drawableFlights.end(
                 id: id,
                 ticket: ticket,
-                retry: true,
+                retry: retry,
                 maximumDrawableCount: drawableCap
             ) else { return }
             Self.presentQueue.async {
-                if Self.drawableFlights.epoch(of: id) != pending.epoch {
+                if !retry || Self.drawableFlights.epoch(of: id) != pending.epoch {
                     pending.recycle()
                     return
                 }
                 pending.redraw()
+            }
+        }
+        drawable.addPresentedHandler { _ in
+            releaseFlight(true)
+        }
+        // Release the ticket if Metal fails the command buffer before a present callback can arrive.
+        commandBuffer.addCompletedHandler { buffer in
+            if buffer.status == .error {
+                releaseFlight(false)
             }
         }
     }
@@ -345,6 +356,18 @@ nonisolated struct MetalAlphaPipeline: Sendable {
 }
 
 private let presentQueueKey = DispatchSpecificKey<UInt8>()
+
+private final class MetalFlightReleaseGuard: Sendable {
+    private let released = Atomic<Bool>(false)
+
+    func claim() -> Bool {
+        released.compareExchange(
+            expected: false,
+            desired: true,
+            ordering: .acquiringAndReleasing
+        ).exchanged
+    }
+}
 
 struct MetalDrawableRedraw {
     let epoch: UInt64
@@ -432,11 +455,13 @@ final class MetalDrawableFlightLedger: Sendable {
             } else {
                 s.tickets[id] = slot
             }
-            guard retry,
-                  MetalAlphaPipeline.shouldAcquireDrawable(
-                      inFlight: slot.count,
-                      maximumDrawableCount: maximumDrawableCount
-                  ) else { return nil }
+            if !retry {
+                return slot.count == 0 ? s.pending.removeValue(forKey: id) : nil
+            }
+            guard MetalAlphaPipeline.shouldAcquireDrawable(
+                inFlight: slot.count,
+                maximumDrawableCount: maximumDrawableCount
+            ) else { return nil }
             return s.pending.removeValue(forKey: id)
         }
     }
@@ -444,9 +469,14 @@ final class MetalDrawableFlightLedger: Sendable {
     func reset(layerIDs: [ObjectIdentifier]) -> [MetalDrawableRedraw] {
         state.withLock { s in
             layerIDs.compactMap { id -> MetalDrawableRedraw? in
-                s.tickets.removeValue(forKey: id)
-                s.epoch[id, default: 0] &+= 1
-                return s.pending.removeValue(forKey: id)
+                let hadTickets = s.tickets.removeValue(forKey: id) != nil
+                let dropped = s.pending.removeValue(forKey: id)
+                if hadTickets || dropped != nil {
+                    s.epoch[id, default: 0] &+= 1
+                } else {
+                    s.epoch.removeValue(forKey: id)
+                }
+                return dropped
             }
         }
     }

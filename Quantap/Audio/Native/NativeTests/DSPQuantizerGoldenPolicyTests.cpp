@@ -7,9 +7,9 @@
 #include <cstring>
 #include <vector>
 #include "DSPRestoreSession.h"
-#include "DSPKernelDoor.h"
-#include "DSPKnobPaintDoor.h"
-#include "DSPPersistedSettingsDoor.h"
+#include "DSPKernelBridge.h"
+#include "DSPParameterPresentationBridge.h"
+#include "DSPPersistedSettingsBridge.h"
 
 namespace sub_0 {
 namespace {
@@ -191,7 +191,7 @@ void testFastPackMatchesSampleBySampleOracleAcrossModesAndNonFinites() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPQuantizerGoldenPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPQuantizerGoldenPolicyTests) {
     testQuantizerConstants();
     testSilenceAndSignalVectorsEveryMode();
     testGridWordsRoundTripTruncate();
@@ -211,7 +211,7 @@ void testNullIsNoop() {
     QUANTAP_NATIVE_EXPECT_EQ(plan.noop, 1);
 }
 
-void testDSPOnArmsOversampledAndRestoresKnobs() {
+void testDSPOnArmsOversampledAndRestoresParameters() {
     QuantapDSPRestoreSamplePolicyIn in{};
     in.hasEnabled = 1;
     in.enabled = 1;
@@ -223,7 +223,7 @@ void testDSPOnArmsOversampledAndRestoresKnobs() {
     QuantapDSPRestorePlanOut plan{};
     quantap_dsp_restore_decide(&in, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.noop, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.restoredKnobs.isUpsamplingEnabledFlag, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.restoredParameters.isUpsamplingEnabledFlag, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.userChoseOff, 0);
     QUANTAP_NATIVE_EXPECT_EQ(plan.pipeDSPOn, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.allowOversampled, 1);
@@ -274,13 +274,13 @@ void testRewriteFlagsNullsAreSafe() {
 }
 
 void testRewriteFlagsMissingStoredRewritesExceptMode() {
-    QuantapDSPPersistedKnobs knobs{};
+    QuantapDSPPersistedParameters parameters{};
     quantap_dsp_persisted_settings_restore(
         1, 1, 0, 0, 0, 0, nullptr, nullptr, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
-        &knobs);
+        &parameters);
     QuantapDSPRestorePlanOut plan{};
     quantap_dsp_restore_rewrite_flags_fill(
-        &knobs, 0, 0, 0, 0, nullptr, nullptr, 0, 0, 0, 0, &plan);
+        &parameters, 0, 0, 0, 0, nullptr, nullptr, 0, 0, 0, 0, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rewriteDither, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rewriteTaps, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rewriteMode, 0);
@@ -290,26 +290,26 @@ void testRewriteFlagsMissingStoredRewritesExceptMode() {
 }
 
 void testRewriteFlagsMatchingStoredClearsAndMismatchSets() {
-    QuantapDSPPersistedKnobs knobs{};
+    QuantapDSPPersistedParameters parameters{};
     quantap_dsp_persisted_settings_restore(
         1, 1, 1, quantapDSPMultiplierModeAuto, 0, 0, nullptr, nullptr, 0, 0, 1, 0, nullptr,
-        nullptr, nullptr, nullptr, &knobs);
-    QuantapDSPKnobPaint ditherPaint{};
-    quantap_dsp_dither_paint(quantapDSPDitherHPTPDFShaped, &ditherPaint);
-    QuantapDSPKnobPaint convolvePaint{};
-    quantap_dsp_convolve_paint(knobs.convolveValue, &convolvePaint);
+        nullptr, nullptr, nullptr, &parameters);
+    QuantapDSPParameterPresentation ditherPaint{};
+    quantap_dsp_dither_presentation(quantapDSPDitherHPTPDFShaped, &ditherPaint);
+    QuantapDSPParameterPresentation convolvePaint{};
+    quantap_dsp_convolve_presentation(parameters.convolveValue, &convolvePaint);
     const double ceiling = quantap_dsp_limit_ceiling_db(quantapDSPLimitCeilingStandard);
     QuantapDSPRestorePlanOut plan{};
     quantap_dsp_restore_rewrite_flags_fill(
-        &knobs,
+        &parameters,
         1,
-        knobs.upsampleFilterLengthValue,
+        parameters.upsampleFilterLengthValue,
         1,
         quantapDSPMultiplierModeAuto,
         ditherPaint.persistBuf,
         convolvePaint.persistBuf,
         1,
-        knobs.dspSoloDeltaFlag,
+        parameters.dspSoloDeltaFlag,
         1,
         ceiling,
         &plan);
@@ -322,7 +322,7 @@ void testRewriteFlagsMatchingStoredClearsAndMismatchSets() {
 
     const double offCeiling = ceiling - 0.023;
     quantap_dsp_restore_rewrite_flags_fill(
-        &knobs, 1, knobs.upsampleFilterLengthValue + 1, 1, 99, "otherDither", "otherConv", 1, 1, 1,
+        &parameters, 1, parameters.upsampleFilterLengthValue + 1, 1, 99, "otherDither", "otherConv", 1, 1, 1,
         offCeiling, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rewriteTaps, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rewriteMode, 0);
@@ -333,9 +333,9 @@ void testRewriteFlagsMatchingStoredClearsAndMismatchSets() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPRestoreSessionPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPRestoreSessionPolicyTests) {
     testNullIsNoop();
-    testDSPOnArmsOversampledAndRestoresKnobs();
+    testDSPOnArmsOversampledAndRestoresParameters();
     testDSPOffHealsUIDExceptPreviewOrMissingUID();
     testRewriteFlagsNullsAreSafe();
     testRewriteFlagsMissingStoredRewritesExceptMode();

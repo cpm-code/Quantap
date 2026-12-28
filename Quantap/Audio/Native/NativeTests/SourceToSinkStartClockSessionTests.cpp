@@ -1,13 +1,14 @@
 #include "NativeTestAssert.hpp"
+#include "DSPBlockXInternal.h"
 #include "AudioDeadlineShared.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "PolicyTablesSourceToSink.h"
 #include "SourceToSinkClockTest.h"
 #include "SourceToSinkInternalHAL.hpp"
 #include "ControlPrivate.hpp"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 #include "LocalDACProgramTest.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "QuantapTestHooks.h"
 
 namespace sub_SourceToSinkStartKeepSessionTests {
@@ -48,12 +49,12 @@ void testStartKeepAlreadyAtMixLDoesNotProgram(double locked) {
                 1,
                 slot.hal.unitRunning,
                 1),
-            slot.playing,
+            quantap::sourcesink::slotLoopState(&slot).playing,
             1),
         quantapDSPFeedKeepAU);
     void* const savedGraph = slot.hal.dspGraph;
     void* const savedRun = slot.hal.dspRun;
-    slot.job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(halOpenDAC(&slot), 0);
     expectSingleClock(lockedEgress(1, locked, L));
     QUANTAP_NATIVE_EXPECT_EQ(gAssemble, 0);
@@ -77,7 +78,7 @@ void testStartKeepAtMusicRateProgramsOnceAtMixL(double locked) {
     expectSingleClock(locked);
     slot.settings.dspOn = 1;
     slot.settings.multiplier = L;
-    slot.job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_live_rate_handoff_should_set_nominal(slot.hal.physicalHz, lockedEgress(1, locked, L)),
         1);
@@ -176,8 +177,8 @@ void testConfigureKeepsEgressClosedWhenRetargetFails(double locked) {
     Slot slot{};
     initLockedSlot(slot, 1, locked, mixMultiplier(locked));
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
-    slot.job = Job::kArmed;
-    slot.playing = 0;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 0;
     slot.settings.dspOn = 0;
     quantap_dac_auhal_test_set_uninitialize_fails(1);
     halConfigureDSP(&slot);
@@ -193,21 +194,21 @@ void testHandoffKeepsHoldWhenAUHALStartFails(double locked) {
     Slot slot{};
     initLockedSlot(slot, 0, locked, mixMultiplier(locked));
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.settings.dspOn = 1;
     slot.settings.multiplier = mixMultiplier(locked);
     halConfigureDSP(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
     primeEgress(slot);
     quantap_dac_auhal_test_set_start_fails(1);
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressWaitArmed, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressWaitArmed, 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     quantap_dac_auhal_test_set_start_fails(0);
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
     shutdownSlot(slot);
     disableHarness();
 }
@@ -217,12 +218,12 @@ void testHandoffRearmsWhenAUHALStopOrUninitFails(double locked, int stopFail) {
     Slot slot{};
     initLockedSlot(slot, 0, locked, mixMultiplier(locked));
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.settings.dspOn = 1;
     slot.settings.multiplier = mixMultiplier(locked);
     halConfigureDSP(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
     primeEgress(slot);
     if (stopFail != 0) {
         quantap_dac_auhal_test_set_stop_fails(1);
@@ -230,13 +231,13 @@ void testHandoffRearmsWhenAUHALStopOrUninitFails(double locked, int stopFail) {
         quantap_dac_auhal_test_set_uninitialize_fails(1);
     }
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressWaitArmed, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressWaitArmed, 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     quantap_dac_auhal_test_set_stop_fails(0);
     quantap_dac_auhal_test_set_uninitialize_fails(0);
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
     shutdownSlot(slot);
     disableHarness();
 }
@@ -257,7 +258,7 @@ void testArmRestoresAggregateClockWhenBufferSetFails(double parkHz) {
     slot.hal.aggregate = 41;
     slot.hal.handoff = reinterpret_cast<QuantapTapHandoff*>(&slot);
     slot.hal.path = path;
-    slot.parkHz = parkHz;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = parkHz;
     quantap_tap_hal_test_set_buffer_fails(1);
     QUANTAP_NATIVE_EXPECT_EQ(halArm(&slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(slot.hal.ioArmed, 0);
@@ -281,25 +282,25 @@ void testHandoffRearmsWhenClockSetFails(double locked) {
     Slot slot{};
     initLockedSlot(slot, 0, locked, mixMultiplier(locked));
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.settings.dspOn = 1;
     slot.settings.multiplier = mixMultiplier(locked);
     halConfigureDSP(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
     primeEgress(slot);
     const double want = lockedEgress(1, locked);
     quantap_local_dac_program_test_set_physical(1, want, 24);
     quantap_local_dac_program_test_set_physical_set_fails(1);
     quantap_local_dac_program_test_set_nominal_set_fails(1);
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressWaitArmed, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressWaitArmed, 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     quantap_local_dac_program_test_set_physical_set_fails(0);
     quantap_local_dac_program_test_set_nominal_set_fails(0);
     halStepLiveRateHandoff(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
     shutdownSlot(slot);
     disableHarness();
 }
@@ -353,7 +354,7 @@ namespace {
 using namespace quantap::sourcesink;
 using namespace quantap::sourcesink::session_path_test;
 
-void testLockedEgressDoor() {
+void testLockedEgressBridge() {
     QUANTAP_NATIVE_EXPECT_NEAR(quantap_sourcesink_locked_egress_hz(0.0, 1, 16), 0.0);
     for (int i = 0; i < kPCMHuntRateCount; ++i) {
         const double locked = kPCMRates[i];
@@ -390,7 +391,7 @@ void startMidHuntThenLock(int dspOn, double locked) {
     initLockedSlot(slot, dspOn, 0.0, mixMultiplier(locked));
     slot.facts.lockedHz = 0;
     slot.facts.cadenceMatches = 0;
-    slot.parkHz = locked;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = locked;
     fillMarker(slot.hal.egressRing, kHuntMark, 8192);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halStartRenderer(&slot)), static_cast<int>(Yield::kPaused));
     expectClockCount(0);
@@ -399,7 +400,7 @@ void startMidHuntThenLock(int dspOn, double locked) {
     slot.facts.lockedHz = locked;
     slot.facts.measuredHz = locked;
     slot.facts.cadenceMatches = 1;
-    slot.parkHz = locked;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = locked;
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     expectSingleClock(startEgress(dspOn, locked));
     if (dspOn != 0) {
@@ -418,8 +419,8 @@ void listenNeverRetargets(int dspOn, double locked) {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     expectSingleClock(startEgress(dspOn, locked));
     primeEgress(slot);
-    publishCadence(slot, slot.parkHz);
-    slot.listenEgressPolls = 0;
+    publishCadence(slot, quantap::sourcesink::slotLoopState(&slot).parkHz);
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 0;
     halListen(&slot);
     expectSingleClock(startEgress(dspOn, locked));
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -522,16 +523,16 @@ void testFailedStartClearsSessionStreaming() {
         control->loop.setSessionStreaming(1);
         Slot slot{};
         initLockedSlot(slot, 1, locked, mixMultiplier(locked));
-        slot.job = Job::kStart;
-        slot.playing = 0;
+        quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
+        quantap::sourcesink::slotLoopState(&slot).playing = 0;
         finish(&slot);
         QuantapControlSnapshot snap{};
         quantap_control_read_snapshot(control, &snap);
         QUANTAP_NATIVE_EXPECT_EQ(snap.sessionStreaming, 0);
 
         control->loop.setSessionStreaming(1);
-        slot.playing = 1;
-        slot.job = Job::kStart;
+        quantap::sourcesink::slotLoopState(&slot).playing = 1;
+        quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
         finish(&slot);
         quantap_control_read_snapshot(control, &snap);
         QUANTAP_NATIVE_EXPECT_EQ(snap.sessionStreaming, 1);
@@ -661,7 +662,7 @@ void testOpenAndStartFailWhenDSPAssembleFails(double locked) {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     slot.settings.dspOn = 1;
     slot.settings.multiplier = mixMultiplier(locked);
-    slot.job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
     quantap_dsp_live_open_test_set_fails(1);
     QUANTAP_NATIVE_EXPECT_EQ(halOpenDAC(&slot), 1);
     QUANTAP_NATIVE_EXPECT(slot.hal.dspRun == nullptr);
@@ -725,7 +726,7 @@ void testOpenDACKeepUnitRetargetsWhenClientRateOrRetargetWaitMismatches() {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.hal.clientHz, 768000.0);
 
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     slot.facts.lockedHz = kPCMRate44100;
     slot.settings.dspOn = 1;
     slot.settings.multiplier = 8;
@@ -757,7 +758,7 @@ void testOpenDACKeepUnitRetargetsWhenClientRateOrRetargetWaitMismatches() {
 
 static int runSourceToSinkStartClockSessionTestsBase() {
     const int start = quantap::native_test::failureCount();
-    testLockedEgressDoor();
+    testLockedEgressBridge();
     for (int i = 0; i < kPCMHuntRateCount; ++i) {
         const double locked = kPCMRates[i];
         for (int dspOn : {0, 1}) {
@@ -787,7 +788,7 @@ static int runSourceToSinkStartClockSessionTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(SourceToSinkStartClockSessionTests) {
+QUANTAP_NATIVE_TEST(SourceToSinkStartClockSessionTests) {
     if (runSourceToSinkStartClockSessionTestsBase() != 0) return 1;
     if (sub_SourceToSinkStartKeepSessionTests::runSourceToSinkStartKeepSessionTests() != 0) return 1;
     return 0;

@@ -1,12 +1,12 @@
 #include "TrackRateNotify.h"
 
 #include "AudioDeadlinePolicy.h"
-#include "GridSessionDoor.h"
-#include "KeepLeaveDoor.h"
-#include "MusicRateSeedDoor.h"
+#include "GridSessionBridge.h"
+#include "KeepLeaveBridge.h"
+#include "MusicRateSeedBridge.h"
 
-extern "C" int quantap_same_clock_join_may_reset_grid_ramp(void);
-extern "C" int quantap_grid_hunt_is_alive_at_candidate(double measuredHz, int lost, double candidateHz);
+#include "PolicyTables.h"
+#include "GridHuntListenState.h"
 
 namespace {
 

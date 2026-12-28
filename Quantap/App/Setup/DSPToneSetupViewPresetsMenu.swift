@@ -185,7 +185,7 @@ extension DSPToneSetupView {
             let apo = session.exportToneAPO()
             let isJSON = url.pathExtension.lowercased() == "json"
             Task { @MainActor in
-                let wrote = await Task.detached(priority: .userInitiated) {
+                let wrote = await runDetachedCancellable(priority: .userInitiated) {
                     if isJSON {
                         guard let data = DSPToneUserConfig.encodeCurve(curve) else { return false }
                         do {
@@ -201,7 +201,7 @@ extension DSPToneSetupView {
                     } catch {
                         return false
                     }
-                }.value
+                }
                 if !wrote {
                     exportFailMessage = DSPToneSetupCopy.exportWriteFailed(fileName: url.lastPathComponent)
                     exportFailed = true

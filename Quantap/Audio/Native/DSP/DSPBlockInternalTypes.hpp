@@ -247,6 +247,7 @@ struct QuantapDSPBlock {
     int truePeak = 1;
     int zohHold = 0;
     double sampleRate = kPCMMinRate;
+    std::atomic<double> publishedSampleRate{kPCMMinRate};
     double preLimiterGain = 1.0;
     int solo = 0;
     InterpolatorDSP *upL = nullptr, *upR = nullptr;
@@ -262,7 +263,7 @@ struct QuantapDSPBlock {
     int toneABPrimed = 0;
     int toneABDelayFrames = 0;
     DelayLine toneABDryDelayL, toneABDryDelayR;
-    float deltaPeak = 0;
+    std::atomic<float> deltaPeak{0};
     QuantapLoudness loudness;
     QuantapCrossfeed xfeed;
     std::vector<double> inL, inR, dryL, dryR, outL, outR;

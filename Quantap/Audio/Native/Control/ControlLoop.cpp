@@ -9,7 +9,7 @@ struct QuantapTapPath;
 
 #include "AudioDeadlinePolicy.h"
 #include "DACDeadline.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "QuantapThreadPolicy.hpp"
 #include "QuantapWake.hpp"
 #include "SessionExecutionRunnerRun.h"
@@ -24,8 +24,8 @@ thread_local ControlLoop* tApplyingLoop = nullptr;
 
 } // namespace
 
-ControlLoop* ControlLoop::applying() {
-    return tApplyingLoop;
+void ControlLoop::setDrainEnd(DrainEnd fn) {
+    mDrainEnd.store(fn, std::memory_order_release);
 }
 
 bool ControlLoop::isLoopThread() const {
@@ -145,15 +145,11 @@ dispatch_time_t ControlLoop::wakeDispatchTime(uint64_t wakeDue, uint64_t now) {
 }
 
 void ControlLoop::run() {
-#ifdef __APPLE__
     if (mThreadPolicy == ThreadPolicy::kUserInteractive) {
         quantap_prefer_interactive();
     } else {
         (void)quantap_prefer_soft_rt();
     }
-#else
-    (void)mThreadPolicy;
-#endif
     while (!mStop.load(std::memory_order_acquire)) {
         drain(UINT32_MAX);
         const uint64_t due = nextWaitDueNs();
@@ -182,6 +178,9 @@ uint32_t ControlLoop::drain(uint32_t maxSteps) {
         mState.sequence += 1;
         mState.nowNs = mClock.nowNs();
         mPublished.publish(mState);
+    }
+    if (DrainEnd drainEnd = mDrainEnd.load(std::memory_order_acquire)) {
+        drainEnd(this);
     }
     tApplyingLoop = outer;
     if (mCompletedInDrain) {

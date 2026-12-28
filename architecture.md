@@ -1,6 +1,6 @@
 # Project Overview
 
-**Goal:** macOS (Apple Silicon) bit-perfect Source capture and UPnP/DLNA streamer with integer-L DSP upscaling.
+**Goal:** macOS (Apple Silicon) bit-perfect Source capture (Apple Music process tap and Local File Library) and UPnP/DLNA streamer with integer-L DSP upscaling and DSD/DoP 1.1 support.
 
 **Product (locked):** Source → pack → (DSP | noop) → pack → fan-out. Lowest-capable fan-out endpoint caps Source rate and whether DSP may be on. **Hunt** = Mix Set → **Cadence** (±2%) → **Play** only on 16|24, else **Step**. One egress rate **R** under PipeMode (Mix or Mix×L). Mix dump Sets are hunt only (Follow Music / grid hunt). `why=vol` / `maxVolumeMean` is meter-only. Clock ownership: see [Coordinators & clock writers](#coordinators--clock-writers).
 
@@ -23,7 +23,7 @@ Vocabulary lives once in the hunt glossary; this file does not restate essays.
 
 **Normative audio path:** [`docs/lock-owned-playback-pipeline.md`](docs/lock-owned-playback-pipeline.md) (TAP pack → keep/scrub IOProc dials → hard leave → egress pre-roll → DAC). Field rows: [`docs/track-change-matrix.md`](docs/track-change-matrix.md).
 
-**PROVE:** same-rate splice → one allowance **N** inside play_hold (`GridHuntAllowanceDoor`); early exit = clean dial; failure = Leave. Wrong clock → immediate Drop/Leave. **No notify repark**. Measured Hz may dip outside ±2% briefly on tk change/scrub then recover while **pack@lock** holds; Leave needs **sustained** Off/scrub credit, not one window.
+**PROVE:** same-rate splice → one allowance **N** inside play_hold (`GridHuntAllowanceBridge`); early exit = clean dial; failure = Leave. Wrong clock → immediate Drop/Leave. **No notify repark**. Measured Hz may dip outside ±2% briefly on tk change/scrub then recover while **pack@lock** holds; Leave needs **sustained** Off/scrub credit, not one window.
 
 ---
 
@@ -33,7 +33,7 @@ CamelCase filenames + nested folders: [`docs/source-layout.md`](docs/source-layo
 
 ## Stages (overview)
 
-**Source (Input):** Core Audio process tap on Apple Music (post-decryption). User chrome says **Source**; internals may still say TAP / CATap. User chrome **TAP** means only a **FIR tap** count in DSP. Source stays on Music’s Mix clock (16/24-bit, 44.1–192 kHz). Rates below `StreamFormat.minRate` (44.1 kHz) are not real PCM clocks.
+**Source (Input):** Either Apple Music's Core Audio process tap (post-decryption) or the Local File Library feeder (`Audio/Native/File`: FLAC, WAV, AIFF, ALAC, DSD/DoP 1.1, CUE sheets, ReplayGain, and gapless switching). User chrome says **Source**; internals may still say TAP / CATap. User chrome **TAP** means only a **FIR tap** count in DSP. Source stays on the track's native clock (16/24-bit PCM 44.1–192 kHz, or DoP 1.1 carrier for DSD64–DSD256). Rates below `StreamFormat.minRate` (44.1 kHz) are not real PCM clocks.
 
 **Process:** Same topology with DSP on or off — integer-L FIR (L ∈ {2,4,8,16}) or identity **noop**. Live DSP is never 1×. Ingress pack is Mix-side; egress pack is Mix or Mix×L under PipeMode. Fractional resampling is forbidden on the Music path. Convolution IR rate hops are control-side `quantap_ir_resample` (Kaiser SRC; gain `fromRate/toRate`; anti-alias) — never on the play path. Quality is king: never step L, never shorten taps, never demote last-stage under load.
 
@@ -50,8 +50,8 @@ Deep DSP / volume / Wire / thread detail: code + thin docs above — not restate
 
 | Tree | Owns |
 | --- | --- |
-| `Quantap/` | App (SwiftUI + `StreamSession` chrome, Audio/HAL/DSP Swift shells, Music, Network, and `Audio/Native` C++23 core). |
-| `QuantapCore/` | Pure-Swift framework (`LockedBoundedCache`, `QuantapCoreDisplayMode`, `QuantapCorePanelOrder`, `QuantapCoreWAV`) with hostless tests. |
+| `Quantap/` | App (SwiftUI + `StreamSession` chrome, `ProfileSettingsRegistry`, Audio/HAL/DSP/File/Library Swift shells, Music, Network, and `Audio/Native` C++23 core with 11 domain static archives including `File/` and `ThirdParty/`). |
+| `QuantapCore/` | Pure-Swift framework (`LockedBoundedCache`, `QuantapCorePanelOrder`) with hostless tests. |
 | `QuantapTests/` | App-hosted Swift Testing (`TEST_HOST` → `Quantap.app`) — [`docs/testing.md`](docs/testing.md). |
 | `QuantapCoreTests/` | Hostless Swift Testing for `QuantapCore`. |
 
@@ -67,7 +67,7 @@ Official `scripts/check-rt-contract.py` locks TAP IOProc / pack / DAC render (`Q
 - IOProc / loopback AUHAL copies into a **preallocated slot** (slot allocated in `quantap_tap_handoff_create`); pack takes the lowest Ready publish seq (`TapPathHandoff.cpp`); slot holders (pack + probe) empty only on last release. Loopback `quantapLoopbackAURender` must not pack.
 - DAC / TAP deadline headers and `AudioDeadlineTests` lock the never-malloc callback bodies.
 
-Lock: `AudioDeadlineTests` render / IOProc malloc greps. File length and naming are CI (`scripts/check-filesplit-caps.py`, `scripts/check-naming.py`). Periphery is report-only.
+Lock: `AudioDeadlineTests` render / IOProc malloc greps, `scripts/check-rt-contract.py`, `QUANTAP_NATIVE_RTSAN=1` (runtime RT sanitizer), and `scripts/fuzz-parsers.sh` (parser fuzzer smoke). File length and naming are CI (`scripts/check-filesplit-caps.py`, `scripts/check-naming.py`). Periphery is a hard gate in `scripts/local-ci.sh` (`scripts/check-periphery-baseline.py`, baseline `0 / 0`). Under XCTest, `AppSettingsStore.defaults` isolates preferences to `com.quantap.app.xctest`.
 
 ---
 
@@ -78,16 +78,16 @@ One writer per clock domain. Hunt never programs Mix×L; PipeMode never Sets the
 | Product rule | Owner |
 | --- | --- |
 | Source → pack → (DSP \| noop) → pack → fan-out | PipeMode Ready + process hop (noop \| dsp) — [`docs/dsp-pipe-state-machine.md`](docs/dsp-pipe-state-machine.md) |
-| Lowest armed endpoint caps Source + DSP | **PipeCeiling** (`PipeCeilingDoor`): rates/depths ∩, `dspAllowed` / max L; published from the renderer/DAC handshake (`handshakeRendererCaps`) |
+| Lowest armed endpoint caps Source + DSP | **PipeCeiling** (`PipeCeilingBridge`): rates/depths ∩, `dspAllowed` / max L; published from the renderer/DAC handshake (`handshakeRendererCaps`) |
 | Hunt Mix → Cadence → Play\|Step | C++ grid hunt (`GridHunt*`) — Mix dump only — [`docs/grid-hunt-e2e.md`](docs/grid-hunt-e2e.md) |
 | One egress rate R (Mix or Mix×L) | **EgressClock** (`StreamSessionEgressClock` → C++ `quantap_local_dac_program_*`): Local DAC USB Nominal, AUHAL client, ring format |
 | Fan-out copy to HTTP + Local DAC | `PCMFanoutRT` + flush barrier — [`docs/fanout-flush-barrier.md`](docs/fanout-flush-barrier.md) |
 
 | Clock | Writer | Authority |
 | --- | --- | --- |
-| Music Mix dump Nominal | `requestMixClock` → `MixHALDoor` | grid hunt only (Follow Music); `.musicLog` is stamp-only |
+| Music Mix dump Nominal | `requestMixClock` → `MixHALBridge` | grid hunt only (Follow Music); `.musicLog` is stamp-only |
 | Local DAC USB egress | EgressClock | PipeMode Ready / Play restamp |
-| Source aggregate / stream identity | `TapHALDoor` at Start / rebind | never Mix×L |
+| Source aggregate / stream identity | `TapHALBridge` at Start / rebind | never Mix×L |
 
 ---
 

@@ -42,15 +42,18 @@ int tapABLIsFloat(
     int planIsFloat) {
     if (planIsFloat != 0) return 1;
     if (containerBytes > 0 && containerBytes < 4) return planIsFloat;
-    if (abl == nullptr || frames <= 0 || abl->mBuffers[0].mData == nullptr) return planIsFloat;
+    if (abl == nullptr || abl->mNumberBuffers < 1 || frames <= 0 || abl->mBuffers[0].mData == nullptr) return planIsFloat;
     // Mixdown can deliver float32 under a stale int plan; int bits cast as float
     // typically produce subnormals (<1e-12) or non-finite/>4 values.
     const float* p = (const float*)abl->mBuffers[0].mData;
-    const int stride = planar != 0 ? 1 : std::max(channels, 1);
-    const int step = std::max(1, frames / 64);
+    const size_t availFloats = static_cast<size_t>(abl->mBuffers[0].mDataByteSize) / sizeof(float);
+    const size_t stride = static_cast<size_t>(planar != 0 ? 1 : std::max(channels, 1));
+    const size_t limit = std::min(static_cast<size_t>(frames), availFloats / stride);
+    if (limit == 0) return planIsFloat;
+    const size_t step = std::max<size_t>(1, limit / 64);
     int material = 0;
-    for (int i = 0; i < frames; i += step) {
-        const float x = p[(ptrdiff_t)i * (ptrdiff_t)stride];
+    for (size_t i = 0; i < limit; i += step) {
+        const float x = p[i * stride];
         const float ax = std::fabs(x);
         if (!std::isfinite(x) || ax > 4.f) return planIsFloat;
         if (ax > 0.f && ax < 1e-12f) return planIsFloat;
@@ -84,16 +87,6 @@ void applyTapABLLayout(const AudioBufferList* abl, QuantapTapPathPlan* plan, int
     }
 }
 
-void releaseProbeBorrow(ProbeSlot* slot) {
-    if (slot == nullptr) return;
-    if (slot->borrowHandoff != nullptr) {
-        quantap_tap_handoff_release_borrow(slot->borrowHandoff, slot->borrowSlotIndex);
-    }
-    slot->borrowHandoff = nullptr;
-    slot->borrowSlotIndex = -1;
-    slot->classifyBase = nullptr;
-}
-
 void copyProbe(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan& plan) {
     if (abl == nullptr) return;
     if (!plan.probeEager) {
@@ -110,8 +103,6 @@ void copyProbe(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTa
         }
     }
     if (slot == nullptr) return;
-    slot->borrowHandoff = nullptr;
-    slot->borrowSlotIndex = -1;
     slot->classifyBase = nullptr;
     UInt32 n = abl->mNumberBuffers;
     if (n > 8) n = 8;

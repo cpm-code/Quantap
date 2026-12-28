@@ -18,6 +18,6 @@ void testRememberLockNeedsWalkRateAndConfirms() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TrackRateRememberLockPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TrackRateRememberLockPolicyTests) {
     testRememberLockNeedsWalkRateAndConfirms();
 }

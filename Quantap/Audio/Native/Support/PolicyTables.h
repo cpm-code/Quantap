@@ -9,11 +9,15 @@
 extern "C" {
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_tap_music_settings_debounce_seconds(void);
 double quantap_tap_device_arm_debounce_seconds(void);
+#endif
 int quantap_tap_music_settings_may_refresh(int force, int hasLastRead, double secondsSinceLast);
 int quantap_tap_device_arm_may_attempt(int force, int hasLastArm, double secondsSinceLast);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_tap_start_ingest_blocks_for_wait_sheet(int action);
+#endif
 void quantap_volume_chrome_defaults(
     int* _Nullable percentMin,
     int* _Nullable percentMax,
@@ -26,7 +30,9 @@ void quantap_volume_chrome_defaults(
     double* _Nullable chipMuteThreshold);
 int quantap_volume_default_percent(void);
 int quantap_volume_clamp_safety_percent(int percent);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_volume_clamp_percent(int value, int allowAboveSafety);
+#endif
 int quantap_volume_clamp_percent_at(int value, int allowAboveSafety, int safetyPercent);
 double quantap_volume_clamp_scalar_at(double value, int allowAboveSafety, int safetyPercent);
 int quantap_volume_percent_from_scalar(double value);
@@ -36,8 +42,10 @@ float quantap_volume_decibels(double scalar, float rangeLo, float rangeHi, float
 double quantap_volume_scalar_from_decibels(float decibels, float rangeLo, float rangeHi);
 float quantap_volume_linear_gain_db(float decibels, int muted, int stages);
 float quantap_volume_linear_gain(double scalar, int muted, float rangeLo, float rangeHi, int stages);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Slider in the chip-mute detent (scalar under the chrome threshold, or the mute flag) is silence.
 int quantap_volume_slider_is_silent(double scalar, int muted);
+#endif
 int quantap_volume_serial_attenuator_stages(void);
 double quantap_volume_nudged_scalar(double scalar, int steps, int hasRange, float rangeLo, float rangeHi, float resolution);
 double quantap_volume_at_cap_slop(void);
@@ -184,6 +192,7 @@ typedef struct QuantapMixClockPlanC {
     int mixFollowRebuildsPackedPipe;
 } QuantapMixClockPlanC;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_mix_clock_authority_may_set(int authority);
 int quantap_mix_clock_authority_writer(int trigger);
 int quantap_mix_clock_authority_may_write(int trigger);
@@ -201,6 +210,7 @@ QuantapMixClockPlanC quantap_mix_clock_plan_for_path(
     int pipeMatches);
 double quantap_mix_clock_broadcast_hz(double fileHz);
 int quantap_mix_clock_broadcast_is_detour(double dumpHz, double fileHz);
+#endif
 
 int quantap_mix_dump_hal_write(int isMixDumpDevice, int tapMinted, int ioStartArmed);
 int quantap_mix_dump_may_move_system_default(int tapMinted, int ioStartArmed);
@@ -218,7 +228,9 @@ int quantap_mix_dump_is_device(
     uint32_t tapAggregate,
     uint32_t localDACClock,
     int processTapCapture);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_mix_dump_nominal_may_set(int isMusicMixDump, int processTapCapture, int authority);
+#endif
 
 int quantap_tap_grid_may_absorb(int cadenceAllowsPack, double measuredHz);
 
@@ -249,7 +261,9 @@ int quantap_same_clock_join_should_idle(
     int alreadyLive);
 
 int quantap_mix_hunt_ready_may_unmute(int tapCadenceMatches, int cadenceLost, double measuredHz);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_mix_hunt_hold_should_drain(int digitallySilent);
+#endif
 
 int quantap_mix_hunt_fade_out_frames(void);
 int quantap_mix_hunt_fade_in_frames(void);
@@ -261,8 +275,10 @@ enum { quantapKeepProveHeadroomTapIOProcs = 2 };
 int quantap_keep_prove_hold_samples(void);
 int quantap_play_hold_samples(double sampleRate);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_play_path_dac_egress_lead_frames(int dspMixL);
 int quantap_dsp_run_ingress_preroll_frames(double parkHz);
+#endif
 void quantap_music_player_position_note(double seconds);
 double quantap_music_player_position(void);
 int quantap_hunt_preroll_samples(double sampleRate);

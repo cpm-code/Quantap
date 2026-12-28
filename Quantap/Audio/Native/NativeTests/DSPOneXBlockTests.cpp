@@ -1,16 +1,17 @@
 #include "NativeTestAssert.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlock.h"
 #include "DSPBlockInternal.hpp"
 #include "DSPCrossfeed.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 
 #include "DSPBlock.h"
 #include "DSPBlockInternal.hpp"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "NativeTestAssert.hpp"
 
 #include <cstdint>
@@ -89,7 +90,7 @@ QuantapToneEQ* loadTone(double rate, int kind, double hz, double db, double trim
 #include <vector>
 int runDSPOneXBlockTestsMore();
 
-QUANTAP_NATIVE_BELT(DSPOneXBlockTests) {
+QUANTAP_NATIVE_TEST(DSPOneXBlockTests) {
     return runDSPOneXBlockTestsMore();
 }
 

@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "QuantapStereoMix.hpp"
 #include "CrossoverOverlap.hpp"
 #include "DSPHybridHelpers.hpp"
@@ -364,9 +365,7 @@ float quantap_hybrid_render(
                 h->hpssL.fillMix(inL, n, h->lowL.data());
                 h->hpssR.fillMix(inR, n, h->highL.data());
             }
-            vDSP_vaddD(h->lowL.data(), 1, h->highL.data(), 1, h->mix.data(), 1, (vDSP_Length)n);
-            double half = 0.5;
-            vDSP_vsmulD(h->mix.data(), 1, &half, h->mix.data(), 1, (vDSP_Length)n);
+            vDSP_vmaxD(h->lowL.data(), 1, h->highL.data(), 1, h->mix.data(), 1, (vDSP_Length)n);
         } else {
             hybridInterps(h, inL, inR, inL, inR);
             if (mixTapOverride != nullptr)
@@ -457,9 +456,6 @@ QuantapCrossover* quantap_crossover_create(const double* taps, int tapCount, int
     return xo.release();
 }
 void quantap_crossover_destroy(QuantapCrossover* xo) { auto owned = std::unique_ptr<QuantapCrossover>(xo); }
-void quantap_crossover_reset(QuantapCrossover* xo) {
-    if (xo) xo->clear();
-}
 void quantap_crossover_split(QuantapCrossover* xo, const double* input, int frames, double* low, double* high) {
     if (xo) xo->split(input, frames, low, high);
 }

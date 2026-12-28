@@ -8,24 +8,24 @@
 #include "DACDeadline.h"
 #include "GridHuntApplyOrchestrator.h"
 #include "GridHuntListen.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "SessionOrchestrationState.h"
-#include "HardLeaveDoor.h"
-#include "KeepLeaveDoor.h"
-#include "MusicPostLockDoor.h"
+#include "HardLeaveBridge.h"
+#include "KeepLeaveBridge.h"
+#include "MusicPostLockBridge.h"
 #include "QuantapRTLog.h"
 #include "ReclockState.h"
 #include "TrackRateNotify.h"
 #include "TapPath.h"
-#include "TapDepthDoor.h"
+#include "TapDepthBridge.h"
 #include "HostPostLockCallbacks.h"
 #include "HostHuntPackCallbacks.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HuntPackEngineLive.h"
 #include "SourceToSink.h"
-#include "FilePlaybackDoor.h"
+#include "FilePlaybackBridge.h"
 #include "PolicyTablesSourceToSink.h"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "TapSlidingGrid.h"
 
 #include "UnfairLock.hpp"
@@ -120,27 +120,38 @@ int playPathUsable(const QuantapSessionExecutionPlayBindings* bindings) {
 }
 
 void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
-    quantap::support::UnfairLockGuard lock(gPlayPathMu);
-    if (playPathUsable(bindings) == 0) {
-        gPlayPathStack.clear();
-        quantap_source_to_sink_disarm_http_feed();
-        quantap_hunt_pack_engine_live_clear_pointers();
-        return;
-    }
-    void* owner = playPathOwnerKey(*bindings);
-    for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end(); ++it) {
-        if (playPathOwnerKey(*it) == owner) {
-            gPlayPathStack.erase(it);
-            break;
+    bool arm = false;
+    QuantapSessionExecutionPlayBindings top{};
+    {
+        quantap::support::UnfairLockGuard lock(gPlayPathMu);
+        if (playPathUsable(bindings) == 0) {
+            gPlayPathStack.clear();
+        } else {
+            void* owner = playPathOwnerKey(*bindings);
+            for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end(); ++it) {
+                if (playPathOwnerKey(*it) == owner) {
+                    gPlayPathStack.erase(it);
+                    break;
+                }
+            }
+            gPlayPathStack.push_back(*bindings);
+            top = gPlayPathStack.back();
+            arm = true;
         }
     }
-    gPlayPathStack.push_back(*bindings);
-    quantap_source_to_sink_arm_http_feed_from_path(&gPlayPathStack.back());
+    if (arm) {
+        quantap_source_to_sink_arm_http_feed_from_path(&top);
+    } else {
+        quantap_source_to_sink_disarm_http_feed();
+        quantap_hunt_pack_engine_live_clear_pointers();
+    }
 }
 
 void clearPlayPath() {
-    quantap::support::UnfairLockGuard lock(gPlayPathMu);
-    gPlayPathStack.clear();
+    {
+        quantap::support::UnfairLockGuard lock(gPlayPathMu);
+        gPlayPathStack.clear();
+    }
     quantap_source_to_sink_disarm_http_feed();
     quantap_hunt_pack_engine_live_clear_pointers();
 }
@@ -149,21 +160,29 @@ void clearPlayPathOwner(void* owner) {
     if (owner == nullptr) {
         return;
     }
-    quantap::support::UnfairLockGuard lock(gPlayPathMu);
     bool removed = false;
-    for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end();) {
-        if (playPathOwnerKey(*it) == owner) {
-            it = gPlayPathStack.erase(it);
-            removed = true;
-        } else {
-            ++it;
+    bool hasTop = false;
+    QuantapSessionExecutionPlayBindings top{};
+    {
+        quantap::support::UnfairLockGuard lock(gPlayPathMu);
+        for (auto it = gPlayPathStack.begin(); it != gPlayPathStack.end();) {
+            if (playPathOwnerKey(*it) == owner) {
+                it = gPlayPathStack.erase(it);
+                removed = true;
+            } else {
+                ++it;
+            }
+        }
+        if (removed && !gPlayPathStack.empty()) {
+            top = gPlayPathStack.back();
+            hasTop = true;
         }
     }
     if (!removed) {
         return;
     }
-    if (!gPlayPathStack.empty()) {
-        quantap_source_to_sink_arm_http_feed_from_path(&gPlayPathStack.back());
+    if (hasTop) {
+        quantap_source_to_sink_arm_http_feed_from_path(&top);
     } else {
         quantap_source_to_sink_disarm_http_feed();
         quantap_hunt_pack_engine_live_clear_pointers();

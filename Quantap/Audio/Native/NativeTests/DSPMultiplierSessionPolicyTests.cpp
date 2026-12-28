@@ -1,7 +1,7 @@
 #include "DSPEngineControlSession.h"
 #include "DSPMultiplierSession.h"
-#include "HostPipeDSPChromeDoor.h"
-#include "MixPlaybackDoor.h"
+#include "HostPipeDSPChromeBridge.h"
+#include "MixPlaybackBridge.h"
 #include "NativeTestAssert.hpp"
 #include "PolicyTables.h"
 
@@ -122,7 +122,7 @@ void testLaunchCapsKnownSupportedStaysOn() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPMultiplierSessionPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPMultiplierSessionPolicyTests) {
     testEnableSampleBindsDidClampFromGate();
     testCapsUnresolvedVerdict();
     testLaunchCapsUnknownKeepsSavedOn();

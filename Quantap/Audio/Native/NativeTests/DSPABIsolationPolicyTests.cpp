@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockX.h"
 #include "DSPNativeBlockHelpers.hpp"
 #include "DSPLoudness.h"
@@ -21,6 +22,11 @@ namespace {
 constexpr int kABBlock = 256;
 constexpr int kABTaps = 31;
 constexpr double kABRate = kPCMRate44100;
+#ifdef QUANTAP_NATIVE_TSAN_BUILD
+constexpr auto kPollTimeout = std::chrono::milliseconds(2000);
+#else
+constexpr auto kPollTimeout = std::chrono::milliseconds(400);
+#endif
 
 struct ABRig {
     dsp_native_test::TestDSPPipeline pipeA;
@@ -123,7 +129,7 @@ struct ABRig {
         QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words.data(), bytes), bytes);
         quantap_dsp_run_kick_ingress(&ingress);
 
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        const auto deadline = std::chrono::steady_clock::now() + kPollTimeout;
         QuantapDSPChrome chrome{};
         std::vector<double> outL(kABBlock, 0.0);
         std::vector<double> outR(kABBlock, 0.0);
@@ -297,7 +303,7 @@ void testHoldArmedPrimesWithChromeMaskZeroAndRespectsLoudness() {
         rig.sample += static_cast<uint64_t>(kABBlock);
         QUANTAP_NATIVE_EXPECT_EQ(rig.ingress.write(rig.words.data(), bytes), bytes);
         quantap_dsp_run_kick_ingress(&rig.ingress);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        const auto deadline = std::chrono::steady_clock::now() + kPollTimeout;
         while (rig.ingress.availableBytes() > 0 && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -355,18 +361,19 @@ void testCompareBlockFollowsPublishedRate() {
             int32_t words[kABBlock * 2] = {};
             QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
             quantap_dsp_run_kick_ingress(&ingress);
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            const auto deadline = std::chrono::steady_clock::now() + kPollTimeout;
             int moved = 0;
             while (std::chrono::steady_clock::now() < deadline) {
-                if (pipeA.block->sampleRate == to && pipeB.block->sampleRate == to) {
+                if (pipeA.block->publishedSampleRate.load(std::memory_order_acquire) == to &&
+                    pipeB.block->publishedSampleRate.load(std::memory_order_acquire) == to) {
                     moved = 1;
                     break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             QUANTAP_NATIVE_EXPECT_EQ(moved, 1);
-            QUANTAP_NATIVE_EXPECT_NEAR(pipeA.block->sampleRate, to);
-            QUANTAP_NATIVE_EXPECT_NEAR(pipeB.block->sampleRate, to);
+            QUANTAP_NATIVE_EXPECT_NEAR(pipeA.block->publishedSampleRate.load(std::memory_order_acquire), to);
+            QUANTAP_NATIVE_EXPECT_NEAR(pipeB.block->publishedSampleRate.load(std::memory_order_acquire), to);
             quantap_dsp_run_destroy(run);
         }
     }
@@ -399,10 +406,10 @@ void testCompareChromeWaitsUntilPadAIsPrimed() {
         int32_t words[kABBlock * 2] = {};
         QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
         quantap_dsp_run_kick_ingress(&ingress);
-        const auto firstDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        const auto firstDeadline = std::chrono::steady_clock::now() + kPollTimeout;
         int sawFirst = 0;
         while (std::chrono::steady_clock::now() < firstDeadline) {
-            if (run->compareFrames >= static_cast<uint64_t>(kABBlock)) {
+            if (run->lastCompareFrames.load(std::memory_order_acquire) >= static_cast<uint64_t>(kABBlock)) {
                 sawFirst = 1;
                 break;
             }
@@ -413,7 +420,7 @@ void testCompareChromeWaitsUntilPadAIsPrimed() {
         QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_run_peek_compare_chrome(run, &chrome), 0);
         QUANTAP_NATIVE_EXPECT_EQ(ingress.write(words, sizeof(words)), sizeof(words));
         quantap_dsp_run_kick_ingress(&ingress);
-        const auto primedDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        const auto primedDeadline = std::chrono::steady_clock::now() + kPollTimeout;
         int primed = 0;
         while (std::chrono::steady_clock::now() < primedDeadline) {
             if (quantap_dsp_run_peek_compare_chrome(run, &chrome) != 0) {
@@ -443,7 +450,7 @@ void testComparePositiveGainBAppliedOncePreLimiter() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPABIsolationPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPABIsolationPolicyTests) {
     testCompareAlignedCrossfadeAndGainB();
     testHoldDryBypassesPEQOnHold();
     testProcessWordsInt32MinAndOddFrameSizes();

@@ -35,9 +35,11 @@ typedef struct QuantapHuntPackParkState {
 
 void quantap_hunt_pack_park_state_init(QuantapHuntPackParkState* state);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hunt_pack_park_state_clear_pending(QuantapHuntPackParkState* state);
 
 int quantap_hunt_pack_park_state_has_seed(const QuantapHuntPackParkState* state);
+#endif
 
 void quantap_hunt_pack_park_state_resolve_seed(
     QuantapHuntPackParkState* state,
@@ -45,6 +47,7 @@ void quantap_hunt_pack_park_state_resolve_seed(
     double* out_hz,
     int32_t* out_seeded);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_hunt_pack_park_state_candidate(const QuantapHuntPackParkState* state);
 
 void quantap_hunt_pack_park_state_apply_phase(
@@ -65,6 +68,7 @@ void quantap_hunt_pack_park_live_copy(QuantapHuntPackParkState* _Nullable out);
 /// Lock and copy into `out`. Pair with `commit` or `abort`.
 void quantap_hunt_pack_park_live_begin(QuantapHuntPackParkState* _Nullable out);
 void quantap_hunt_pack_park_live_commit(const QuantapHuntPackParkState* _Nullable in);
+#endif
 void quantap_hunt_pack_park_live_set_in_flight(int on);
 int quantap_hunt_pack_park_live_in_flight(void);
 

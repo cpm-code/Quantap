@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 struct LocalLibraryBookmarkRecord: Codable, Equatable, Sendable {
     let id: UUID
@@ -12,33 +13,124 @@ final class LocalLibraryBookmarks {
 
     private let defaults: UserDefaults
     private var records: [LocalLibraryBookmarkRecord] = []
-    private(set) var activeURLs: [UUID: URL] = [:]
+    private nonisolated let activeURLsLock = Mutex<[UUID: URL]>([:])
+
+    var activeURLs: [UUID: URL] {
+        activeURLsLock.withLock { $0 }
+    }
 
     init(defaults: UserDefaults = AppSettingsStore.defaults) {
         self.defaults = defaults
         load()
     }
 
-    func roots() -> [LocalLibraryRoot] {
-        records.map { record in
-            if let resolved = activeURLs[record.id] {
-                let reachable = (try? resolved.checkResourceIsReachable()) ?? false
-                return LocalLibraryRoot(
-                    id: record.id,
-                    url: resolved,
-                    name: resolved.lastPathComponent,
-                    isReachable: reachable
-                )
+    deinit {
+        stopAllAccess()
+    }
+
+    struct ResolvedBookmarkUpdate: Sendable {
+        let id: UUID
+        let url: URL
+        let refreshedBookmarkData: Data?
+    }
+
+    struct RootResolutionInput: Sendable {
+        let id: UUID
+        let url: URL
+        let isActiveSecurityScoped: Bool
+    }
+
+    func unresolvedRecords() -> [LocalLibraryBookmarkRecord] {
+        let active = activeURLsLock.withLock { $0 }
+        return records.filter { active[$0.id] == nil && !$0.bookmarkData.isEmpty }
+    }
+
+    nonisolated static func resolveBookmarkRecords(_ records: [LocalLibraryBookmarkRecord]) -> [ResolvedBookmarkUpdate] {
+        var updates: [ResolvedBookmarkUpdate] = []
+        updates.reserveCapacity(records.count)
+        for record in records where !record.bookmarkData.isEmpty {
+            var stale = false
+            if let resolved = try? URL(
+                resolvingBookmarkData: record.bookmarkData,
+                options: [.withSecurityScope, .withoutMounting],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ) {
+                _ = resolved.startAccessingSecurityScopedResource()
+                var refreshed: Data?
+                if stale {
+                    refreshed = try? resolved.bookmarkData(
+                        options: [.withSecurityScope],
+                        includingResourceValuesForKeys: nil,
+                        relativeTo: nil
+                    )
+                }
+                updates.append(ResolvedBookmarkUpdate(id: record.id, url: resolved, refreshedBookmarkData: refreshed))
             }
-            let fallback = URL(fileURLWithPath: record.fallbackPath)
-            let reachable = FileManager.default.fileExists(atPath: fallback.path)
-            return LocalLibraryRoot(
+        }
+        return updates
+    }
+
+    nonisolated static func stopAccess(for updates: [ResolvedBookmarkUpdate]) {
+        for update in updates {
+            update.url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    func applyResolvedBookmarks(_ updates: [ResolvedBookmarkUpdate]) {
+        var didRefreshStale = false
+        var active = activeURLsLock.withLock { $0 }
+        for update in updates {
+            guard let idx = records.firstIndex(where: { $0.id == update.id }), active[update.id] == nil else {
+                update.url.stopAccessingSecurityScopedResource()
+                continue
+            }
+            active[update.id] = update.url
+            if let refreshed = update.refreshedBookmarkData {
+                records[idx] = LocalLibraryBookmarkRecord(
+                    id: update.id,
+                    fallbackPath: update.url.standardizedFileURL.path,
+                    bookmarkData: refreshed
+                )
+                didRefreshStale = true
+            }
+        }
+        activeURLsLock.withLock { $0 = active }
+        if didRefreshStale {
+            persist()
+        }
+    }
+
+    func rootResolutionInputs() -> [RootResolutionInput] {
+        let active = activeURLsLock.withLock { $0 }
+        return records.map { record in
+            if let resolved = active[record.id] {
+                return RootResolutionInput(id: record.id, url: resolved, isActiveSecurityScoped: true)
+            }
+            return RootResolutionInput(
                 id: record.id,
-                url: fallback,
-                name: fallback.lastPathComponent,
+                url: URL(fileURLWithPath: record.fallbackPath),
+                isActiveSecurityScoped: false
+            )
+        }
+    }
+
+    nonisolated static func resolveRoots(_ inputs: [RootResolutionInput]) -> [LocalLibraryRoot] {
+        inputs.map { input in
+            let reachable = input.isActiveSecurityScoped
+                ? ((try? input.url.checkResourceIsReachable()) ?? false)
+                : FileManager.default.fileExists(atPath: input.url.path)
+            return LocalLibraryRoot(
+                id: input.id,
+                url: input.url,
+                name: input.url.lastPathComponent,
                 isReachable: reachable
             )
         }
+    }
+
+    func roots() -> [LocalLibraryRoot] {
+        Self.resolveRoots(rootResolutionInputs())
     }
 
     func refreshRoots() -> [LocalLibraryRoot] {
@@ -48,13 +140,13 @@ final class LocalLibraryBookmarks {
 
     @discardableResult
     func addRoot(_ url: URL) -> LocalLibraryRoot? {
-        let standardized = url.standardizedFileURL
+        let standardized = LocalLibraryController.canonicalFileURL(url)
         let standardizedPath = standardized.path
-        if let existing = activeURLs.first(where: { $0.value.standardizedFileURL == standardized })?.key {
+        if let existing = activeURLsLock.withLock({ $0.first(where: { LocalLibraryController.canonicalFileURL($0.value).path == standardizedPath })?.key }) {
             return roots().first(where: { $0.id == existing })
         }
         if let idx = records.firstIndex(where: {
-            URL(fileURLWithPath: $0.fallbackPath).standardizedFileURL.path == standardizedPath
+            LocalLibraryController.canonicalFileURL(URL(fileURLWithPath: $0.fallbackPath)).path == standardizedPath
         }) {
             let existingID = records[idx].id
             if let data = try? standardized.bookmarkData(
@@ -70,7 +162,7 @@ final class LocalLibraryBookmarks {
                 persist()
             }
             _ = standardized.startAccessingSecurityScopedResource()
-            activeURLs[existingID] = standardized
+            activeURLsLock.withLock { $0[existingID] = standardized }
             return roots().first(where: { $0.id == existingID })
         }
         let data = try? standardized.bookmarkData(
@@ -86,24 +178,28 @@ final class LocalLibraryBookmarks {
         )
         records.append(record)
         _ = standardized.startAccessingSecurityScopedResource()
-        activeURLs[id] = standardized
+        activeURLsLock.withLock { $0[id] = standardized }
         persist()
         return roots().first(where: { $0.id == id })
     }
 
     func removeRoot(id: UUID) {
-        if let url = activeURLs.removeValue(forKey: id) {
+        if let url = activeURLsLock.withLock({ $0.removeValue(forKey: id) }) {
             url.stopAccessingSecurityScopedResource()
         }
         records.removeAll { $0.id == id }
         persist()
     }
 
-    func stopAllAccess() {
-        for (_, url) in activeURLs {
+    nonisolated func stopAllAccess() {
+        let urls = activeURLsLock.withLock { map -> [URL] in
+            let values = Array(map.values)
+            map.removeAll()
+            return values
+        }
+        for url in urls {
             url.stopAccessingSecurityScopedResource()
         }
-        activeURLs.removeAll()
     }
 
     private func load() {
@@ -114,41 +210,10 @@ final class LocalLibraryBookmarks {
             return
         }
         records = decoded
-        resolveMissingBookmarks()
     }
 
     private func resolveMissingBookmarks() {
-        var didRefreshStale = false
-        for idx in records.indices {
-            let record = records[idx]
-            guard activeURLs[record.id] == nil, !record.bookmarkData.isEmpty else { continue }
-            var stale = false
-            if let resolved = try? URL(
-                resolvingBookmarkData: record.bookmarkData,
-                options: [.withSecurityScope],
-                relativeTo: nil,
-                bookmarkDataIsStale: &stale
-            ) {
-                _ = resolved.startAccessingSecurityScopedResource()
-                activeURLs[record.id] = resolved
-                if stale,
-                   let refreshed = try? resolved.bookmarkData(
-                       options: [.withSecurityScope],
-                       includingResourceValuesForKeys: nil,
-                       relativeTo: nil
-                   ) {
-                    records[idx] = LocalLibraryBookmarkRecord(
-                        id: record.id,
-                        fallbackPath: resolved.standardizedFileURL.path,
-                        bookmarkData: refreshed
-                    )
-                    didRefreshStale = true
-                }
-            }
-        }
-        if didRefreshStale {
-            persist()
-        }
+        applyResolvedBookmarks(Self.resolveBookmarkRecords(unresolvedRecords()))
     }
 
     private func persist() {

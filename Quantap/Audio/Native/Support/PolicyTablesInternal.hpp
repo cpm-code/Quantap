@@ -6,8 +6,8 @@
 #include "GridHuntListen.h"
 #include "DSPQuantizer.h"
 #include "TapGridBins.h"
-#include "MixPlaybackDoor.h"
-#include "TapHALDoor.h"
+#include "MixPlaybackBridge.h"
+#include "TapHALBridge.h"
 
 #include <atomic>
 #include <algorithm>

@@ -188,9 +188,9 @@ extension QuantapMeterScalePreset: CaseIterable {
         [.peak, .deep24, .k14, .lufs]
     }
 
-    fileprivate func paint() -> QuantapMeterScalePaint {
-        var out = QuantapMeterScalePaint()
-        quantap_meter_scale_preset_paint(Int32(rawValue), &out)
+    fileprivate func paint() -> QuantapMeterScalePresentation {
+        var out = QuantapMeterScalePresentation()
+        quantap_meter_scale_preset_presentation(Int32(rawValue), &out)
         return out
     }
 
@@ -244,9 +244,9 @@ typealias LevelMeterZoomSpan = QuantapLevelMeterZoomSpan
 extension QuantapLevelMeterZoomSpan: Equatable {
     static let choices: [LevelMeterZoomSpan] = [.db12, .db24]
 
-    fileprivate func paint() -> QuantapMeterScalePaint {
-        var out = QuantapMeterScalePaint()
-        quantap_level_meter_zoom_span_paint(Int32(rawValue), &out)
+    fileprivate func paint() -> QuantapMeterScalePresentation {
+        var out = QuantapMeterScalePresentation()
+        quantap_level_meter_zoom_span_presentation(Int32(rawValue), &out)
         return out
     }
 

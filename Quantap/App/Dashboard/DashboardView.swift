@@ -33,9 +33,7 @@ struct DashboardView: View {
             }
         }
         .onChange(of: settings.showTestOutput) { _, next in
-            if !next, session.lan.outputMode == .localRenderer {
-                session.output.setOutputMode(.localDAC)
-            }
+            AppSettingsStore.enforceTestOutputVisibility(showTestOutput: next, session: session)
         }
         .unknownDACUSBWarning(session: session)
     }
@@ -123,6 +121,8 @@ private struct DashboardPanelStack: View {
     private func panel(_ id: DashboardPanelID) -> some View {
         if let top = DashboardTopLevelPanelID(panelID: id) {
             switch top {
+            case .profiles:
+                ProfilesPanel(session: session)
             case .outputs:
                 OutputsPanel(session: session)
             case .dsp:
@@ -197,7 +197,6 @@ struct DashboardHeader: View {
         .background {
             QuantapChromeFill(cornerRadius: QuantapChrome.Radius.panel)
         }
-        .textSelection(.enabled)
         .onAppear {
             session.latchFirstRunChecklistIfComplete()
             ReleaseUpdateChecker.shared.checkIfNeeded(isPreview: session.isPreview)
@@ -221,14 +220,17 @@ struct DashboardHeader: View {
                     } label: {
                         HStack(spacing: 4) {
                             if mode == .appleMusic {
-                                if enabled, let appIcon = session.music.musicAppIcon {
+                                if let appIcon = session.music.musicAppIcon {
                                     Image(nsImage: appIcon)
                                         .resizable()
                                         .interpolation(.high)
                                         .aspectRatio(contentMode: .fit)
                                         .frame(width: 14, height: 14)
+                                        .opacity(enabled ? 1 : 0.45)
                                 } else {
-                                    Color.clear
+                                    Image(systemName: mode.systemImage)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .symbolRenderingMode(.hierarchical)
                                         .frame(width: 14, height: 14)
                                 }
                             } else {
@@ -258,7 +260,7 @@ struct DashboardHeader: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .infoHover("Switch between Apple Music and Library playback (FLAC, ALAC, WAV, AIFF). Clicking Library opens the Library window (⌘L).", title: "Input source")
+            .infoHover("Switch between Apple Music and local files (FLAC, ALAC, WAV, AIFF, DSD). Opens Library (⌘L).", title: "Input source")
 
             if session.inputSource == .appleMusic {
                 Picker("Loopback", selection: .mainActor(
@@ -299,7 +301,7 @@ struct DashboardHeader: View {
 
     private var loopbackPickerEnabled: Bool {
         LoopbackPickerChrome.enabled(
-            usesLoopback: session.usesLoopback,
+            usesLoopback: session.playbackEngine.capturesFromLoopback,
             tapMinted: session.captureModel.tapTCCClientMinted,
             ioStartArmed: session.captureModel.tapIOStartArmed
         ) && !BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
@@ -342,6 +344,17 @@ struct DashboardHeader: View {
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(.quaternary.opacity(0.35))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(.separator, lineWidth: 1)
+            )
+            .textSelection(.enabled)
             .infoHover(text, title: "Status")
             .accessibilityLabel("Status: \(text)")
     }
@@ -421,7 +434,7 @@ private struct ListenHeaderButton: View {
             ListenButtonChrome.hover(
                 streaming: session.isStreaming,
                 canStart: session.output.canStartTap,
-                liveChain: session.liveChainBoringFacts,
+                liveChain: session.liveChainHealthFacts,
                 firstRun: session.firstRunFacts,
                 blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
             )

@@ -37,6 +37,7 @@ from gate_lib import (
     baseline_rows_skip_line_comments,
     iter_tree_files,
     rel_posix,
+    write_line_baseline,
 )
 
 BASELINE = ROOT / "scripts" / "partn-peel-baseline.txt"
@@ -63,11 +64,11 @@ def load_baseline() -> list[str]:
 
 def write_baseline(rows: list[str]) -> None:
     header = (
-        "# Grandfathered PartN / ExternPart* / ExternX peel filenames.\n"
-        "# Shrink-only: rename a peel to a real unit name, then delete its row.\n"
-        "# Do not add rows. Prefer ownership headers / named types over Part slices.\n"
+        "# Grandfathered PartN / ExternPart* / ExternX peel filenames.",
+        "# Shrink-only: rename a peel to a real unit name, then delete its row.",
+        "# Do not add rows. Prefer ownership headers / named types over Part slices.",
     )
-    BASELINE.write_text(header + "\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
+    write_line_baseline(BASELINE, rows, header)
 
 def evaluate(live: set[str], baseline: list[str]) -> list[str]:
     errors: list[str] = []

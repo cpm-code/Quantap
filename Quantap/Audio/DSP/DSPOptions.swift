@@ -1,14 +1,10 @@
 import Foundation
 
-enum DSPPolicyKnobs {
-    typealias PaintFn = (Int32, UnsafeMutablePointer<QuantapDSPKnobPaint>?) -> Void
+enum DSPPolicyParameters {
+    typealias PaintFn = (Int32, UnsafeMutablePointer<QuantapDSPParameterPresentation>?) -> Void
 
-    static func decodeField<T>(_ field: T) -> String {
-        quantapBridgedFixedCString(field)
-    }
-
-    static func painted(code: Int32, _ paint: PaintFn) -> QuantapDSPKnobPaint {
-        var out = QuantapDSPKnobPaint()
+    static func painted(code: Int32, _ paint: PaintFn) -> QuantapDSPParameterPresentation {
+        var out = QuantapDSPParameterPresentation()
         paint(code, &out)
         return out
     }
@@ -20,7 +16,7 @@ protocol BridgedParseableEnum: RawRepresentable, CaseIterable where RawValue: Bi
 }
 
 extension BridgedParseableEnum {
-    var doorCode: Int32 {
+    var bridgeCode: Int32 {
         Int32(rawValue)
     }
 
@@ -35,58 +31,54 @@ extension BridgedParseableEnum {
     }
 }
 
-protocol DSPKnobEnum: BridgedParseableEnum, Codable where RawValue == Int32 {
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?)
-    static func dspKnobParse(_ raw: String) -> Int32
+protocol DSPParameterEnum: BridgedParseableEnum, Codable where RawValue == Int32 {
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?)
+    static func dspParameterParse(_ raw: String) -> Int32
     static var dspDecodeContext: String { get }
 }
 
-extension DSPKnobEnum {
+extension DSPParameterEnum {
     static func bridgedParse(_ raw: String) -> Int32 {
-        dspKnobParse(raw)
+        dspParameterParse(raw)
     }
 
-    static func fromDoorCode(_ code: Int32) -> Self? {
+    static func fromBridgeCode(_ code: Int32) -> Self? {
         Self(rawValue: code)
     }
 
-    var dspKnobPainted: QuantapDSPKnobPaint {
-        DSPPolicyKnobs.painted(code: Int32(rawValue), Self.dspKnobPaint)
+    var dspParameterPresented: QuantapDSPParameterPresentation {
+        DSPPolicyParameters.painted(code: Int32(rawValue), Self.dspParameterPresentation)
     }
 
     var persistName: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.persistBuf)
+        quantapBridgedFixedCString(dspParameterPresented.persistBuf)
     }
 
     var shortLabel: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.shortLabelBuf)
+        quantapBridgedFixedCString(dspParameterPresented.shortLabelBuf)
     }
 
     var pickerLabel: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.pickerLabelBuf)
+        quantapBridgedFixedCString(dspParameterPresented.pickerLabelBuf)
     }
 
-    var hearingPickerLabel: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.hearingPickerLabelBuf)
+    var explainerPickerLabel: String {
+        quantapBridgedFixedCString(dspParameterPresented.explainerPickerLabelBuf)
     }
 
     var whatItIs: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.whatItIsBuf)
+        quantapBridgedFixedCString(dspParameterPresented.whatItIsBuf)
     }
 
-    var hearingShort: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.hearingShortBuf)
+    var explainerShort: String {
+        quantapBridgedFixedCString(dspParameterPresented.explainerShortBuf)
     }
 
-    var hearingCaption: String {
-        DSPPolicyKnobs.decodeField(dspKnobPainted.hearingCaptionBuf)
+    var explainerCaption: String {
+        quantapBridgedFixedCString(dspParameterPresented.explainerCaptionBuf)
     }
 
-    var hearingLabel: String {
-        hearingShort.isEmpty ? hearingPickerLabel : hearingShort
-    }
-
-    init(dspKnobFrom decoder: Decoder) throws {
+    init(dspParameterFrom decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         guard let value = Self(rawValue: raw) else {
             throw DecodingError.dataCorrupted(
@@ -96,7 +88,7 @@ extension DSPKnobEnum {
         self = value
     }
 
-    func dspKnobEncode(to encoder: Encoder) throws {
+    func dspParameterEncode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(persistName)
     }
@@ -120,7 +112,6 @@ struct DSPComboSnapshot: Equatable {
     var limitCeilingDb: Double = DSPLimitCeiling.default.db
     var delaySeconds: Double
     var delayRemainingSeconds: Double
-    var toneOn: Bool = false
     var toneShaping: Bool = false
     var toneABBypass: Bool = false
     var toneTrimDb: Double = 0
@@ -159,20 +150,20 @@ struct DSPComboSnapshot: Equatable {
         DSPSetupLive.evaluate(enabled: enabled, phase: phase, convolve: convolve, multiplier: max(multiplier, 1))
     }
 
-    func hearingFacts(mode: Int32 = Int32(quantapDSPHearingStoryMake)) -> QuantapDSPHearingFacts {
-        var facts = QuantapDSPHearingFacts()
+    func hearingFacts(mode: Int32 = Int32(quantapDSPExplainerStoryMake)) -> QuantapDSPExplainerFacts {
+        var facts = QuantapDSPExplainerFacts()
         facts.mode = mode
         facts.enabled = enabled ? 1 : 0
         facts.autoMode = multiplierMode.isAuto ? 1 : 0
         facts.multiplier = Int32(multiplier)
         facts.taps = Int32(taps)
-        facts.phase = phase.doorCode
-        facts.convolve = convolve.doorCode
+        facts.phase = phase.bridgeCode
+        facts.convolve = convolve.bridgeCode
         facts.prototype = prototype.designCode
         facts.passband = passband.designCode
         facts.allowImaging = allowImaging ? 1 : 0
-        facts.phaseMath = phaseMath.doorCode
-        facts.hybridSplit = hybridSplit.doorCode
+        facts.phaseMath = phaseMath.bridgeCode
+        facts.hybridSplit = hybridSplit.bridgeCode
         facts.soloDelta = soloDelta ? 1 : 0
         facts.toneShaping = toneShaping ? 1 : 0
         facts.toneABBypass = toneABBypass ? 1 : 0
@@ -203,8 +194,8 @@ struct DSPComboCopy: Equatable {
 
     static func make(_ snap: DSPComboSnapshot) -> DSPComboCopy {
         var facts = snap.hearingFacts()
-        var paint = QuantapDSPComboCopyPaint()
-        quantap_dsp_combo_copy_paint(&facts, &paint)
+        var paint = QuantapDSPComboCopyPresentation()
+        quantap_dsp_combo_copy_presentation(&facts, &paint)
         return DSPComboCopy(
             headline: quantapBridgedFixedCString(paint.headlineBuf),
             paragraphs: QuantapCString.decodeRows(paint.paragraphs, count: Int(paint.paragraphCount), stride: 512)
@@ -214,7 +205,7 @@ struct DSPComboCopy: Equatable {
 
 typealias DSPConvolve = QuantapDSPConvolve
 
-extension QuantapDSPConvolve: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPConvolve: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPConvolve] {
         [.polyphase, .spectralMix, .halfband, .bandwidthMix]
     }
@@ -224,38 +215,34 @@ extension QuantapDSPConvolve: CaseIterable, Codable, DSPKnobEnum {
         "DSPConvolve"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_convolve_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_convolve_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_convolve_parse(raw)
     }
 
-    var designCode: Int32 {
-        rawValue
-    }
-
     func appliesSpectralMix(phase: DSPPhase) -> Bool {
-        quantap_dsp_applies_spectral_mix(doorCode, phase.doorCode) != 0
+        quantap_dsp_applies_spectral_mix(bridgeCode, phase.bridgeCode) != 0
     }
 
     func appliesHalfband(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_applies_halfband(doorCode, phase.doorCode, pipeInt(multiplier)) != 0
+        quantap_dsp_applies_halfband(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
     }
 
     func appliesBandwidthMix(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_applies_bandwidth_mix(doorCode, phase.doorCode, pipeInt(multiplier)) != 0
+        quantap_dsp_applies_bandwidth_mix(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
     }
 
     func showsSoloDelta(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_shows_solo_delta(doorCode, phase.doorCode, pipeInt(multiplier)) != 0
+        quantap_dsp_shows_solo_delta(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
     }
 }
 
 typealias DSPDither = QuantapDSPDither
 
-extension QuantapDSPDither: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPDither: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPDither] {
         [.hpTPDFShaped, .psychoacoustic, .hpTPDF, .tpdf, .rpdf, .truncate]
     }
@@ -265,11 +252,11 @@ extension QuantapDSPDither: CaseIterable, Codable, DSPKnobEnum {
         "DSPDither"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_dither_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_dither_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_dither_parse(raw)
     }
 
@@ -280,7 +267,7 @@ extension QuantapDSPDither: CaseIterable, Codable, DSPKnobEnum {
 
 typealias DSPHybridSplit = QuantapDSPHybridSplit
 
-extension QuantapDSPHybridSplit: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPHybridSplit: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPHybridSplit] {
         [.complementary, .hpss]
     }
@@ -290,18 +277,18 @@ extension QuantapDSPHybridSplit: CaseIterable, Codable, DSPKnobEnum {
         "DSPHybridSplit"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_hybrid_split_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_hybrid_split_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_hybrid_split_parse(raw)
     }
 }
 
 typealias DSPPhase = QuantapDSPPhase
 
-extension QuantapDSPPhase: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPPhase: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPPhase] {
         [.linear, .passbandLinear, .intermediate, .minimum, .maximum, .apodizing, .mainLobe, .gaussian, .hybridBands, .hybridTransient]
     }
@@ -311,16 +298,16 @@ extension QuantapDSPPhase: CaseIterable, Codable, DSPKnobEnum {
         "DSPPhase"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_phase_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_phase_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_phase_parse(raw)
     }
 
     var menuSection: DSPPhaseMenuSection {
-        DSPPhaseMenuSection(rawValue: QuantapDSPPhaseMenuSection.RawValue(dspKnobPainted.menuSection)) ?? .phase
+        DSPPhaseMenuSection(rawValue: QuantapDSPPhaseMenuSection.RawValue(dspParameterPresented.menuSection)) ?? .phase
     }
 
     static func cases(in section: DSPPhaseMenuSection) -> [DSPPhase] {
@@ -328,11 +315,11 @@ extension QuantapDSPPhase: CaseIterable, Codable, DSPKnobEnum {
     }
 
     var usesDualInterpolators: Bool {
-        quantap_dsp_uses_dual_interpolators(doorCode) != 0
+        quantap_dsp_uses_dual_interpolators(bridgeCode) != 0
     }
 
     var usesPassband: Bool {
-        quantap_dsp_uses_passband(doorCode) != 0
+        quantap_dsp_uses_passband(bridgeCode) != 0
     }
 
     static var singleKernelCases: [DSPPhase] {
@@ -342,7 +329,7 @@ extension QuantapDSPPhase: CaseIterable, Codable, DSPKnobEnum {
 
 typealias DSPPhaseMenuSection = QuantapDSPPhaseMenuSection
 
-extension QuantapDSPPhaseMenuSection: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPPhaseMenuSection: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPPhaseMenuSection] {
         [.phase, .ringing, .hybrid]
     }
@@ -352,15 +339,15 @@ extension QuantapDSPPhaseMenuSection: CaseIterable, Codable, DSPKnobEnum {
         "DSPPhaseMenuSection"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_phase_menu_section_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_phase_menu_section_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_phase_menu_section_parse(raw)
     }
 
     var hearingLabel: String {
-        hearingShort
+        explainerShort
     }
 }

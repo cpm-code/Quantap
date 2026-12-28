@@ -4,8 +4,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #include "QuantapHeap.hpp"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
@@ -146,11 +147,18 @@ inline int32_t deviceStreamChannelCount(
     }
     status = AudioObjectGetPropertyData(device, &addr, 0, nullptr, &size, raw.get());
     if (status == noErr) {
+        constexpr size_t kHeaderSize = offsetof(AudioBufferList, mBuffers);
+        if (size < kHeaderSize) {
+            return static_cast<int32_t>(kAudioHardwareBadPropertySizeError);
+        }
         const auto* list = reinterpret_cast<const AudioBufferList*>(raw.get());
-        const auto* buffers = reinterpret_cast<const AudioBuffer*>(list->mBuffers);
+        const size_t maxBuffers = (size - kHeaderSize) / sizeof(AudioBuffer);
+        if (list->mNumberBuffers > maxBuffers) {
+            return static_cast<int32_t>(kAudioHardwareBadPropertySizeError);
+        }
         int total = 0;
         for (UInt32 i = 0; i < list->mNumberBuffers; ++i) {
-            total += static_cast<int>(buffers[i].mNumberChannels);
+            total += static_cast<int>(list->mBuffers[i].mNumberChannels);
         }
         *out_count = total;
     }
@@ -162,14 +170,15 @@ inline int32_t getPod(
     AudioObjectID object,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
-    T* out) {
+    T* out,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
     if (out == nullptr) {
         return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
     }
     if (object == 0) {
         return static_cast<int32_t>(kAudioHardwareBadObjectError);
     }
-    AudioObjectPropertyAddress addr = address(selector, scope);
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
     T value{};
     UInt32 size = static_cast<UInt32>(sizeof(value)); // NOLINT(bugprone-sizeof-expression)
     const OSStatus status =
@@ -185,11 +194,12 @@ inline int32_t setPod(
     AudioObjectID object,
     AudioObjectPropertySelector selector,
     AudioObjectPropertyScope scope,
-    const T& value) {
+    const T& value,
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
     if (object == 0) {
         return static_cast<int32_t>(kAudioHardwareBadObjectError);
     }
-    AudioObjectPropertyAddress addr = address(selector, scope);
+    AudioObjectPropertyAddress addr = address(selector, scope, element);
     T stored = value;
     return AudioObjectSetPropertyData(
         object,

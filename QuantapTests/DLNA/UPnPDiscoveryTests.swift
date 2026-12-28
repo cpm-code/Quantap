@@ -16,7 +16,8 @@ final class UPnPDiscoveryTests {
 
     @Test func sOAPTagLookupStaysLinearOnHostileBodies() {
         #expect(UPnPSOAPAction.tag("<a><u:Name>x</u:Name></a>", "Name") == "x")
-        #expect(UPnPSOAPAction.tag("<Name>x <Name>y</Name>", "Name") == "x <Name>y", "first open pairs with the first close")
+        #expect(UPnPSOAPAction.tag("<Name>x <Name>y</Name>", "Name") == nil, "unclosed nested open returns nil")
+        #expect(UPnPSOAPAction.tag("<Name>x <Name>y</Name></Name>", "Name") == "x <Name>y</Name>", "matching nested open/close pairs")
         #expect(UPnPSOAPAction.tag("<Name>x<Name>y", "Name") == nil)
         let longPrefix = String(repeating: "p", count: 128 + 8)
         #expect(UPnPSOAPAction.tag("<Name>x</\(longPrefix):Name>", "Name") == nil, "an over-long close name is not read to its end")

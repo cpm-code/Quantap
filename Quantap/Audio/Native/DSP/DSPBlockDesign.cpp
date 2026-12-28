@@ -1,9 +1,11 @@
 #include "CrossoverOverlap.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockInternal.hpp"
 #include "HPSSOverlap.hpp"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "QuantapHannWindow.hpp"
 #include "UpsamplerDSP.h"
+#include "UpsamplerDSPDesignInternal.hpp"
 
 #pragma clang fp contract(off)
 
@@ -79,19 +81,27 @@ static void fillPrototype(double* taps, int count, int multiplier, double cutoff
         quantap_dsp_make_hann_sinc(taps, count, multiplier, cutoff);
 }
 
-static std::vector<double> designLinear(int length, int multiplier, int passbandCode, int allowImaging, int prototype) {
+namespace quantap::dsp {
+
+void designLinearKernel(double* dst, int count, int multiplier, int passband, int allowImaging, int prototype) {
+    if (dst == nullptr || count < 3) return;
     const int L = std::max(multiplier, 1);
+    const double brick = 1.0 / static_cast<double>(L);
+    const double cutoff = quantap_design_interpolator_cutoff(L, passband, allowImaging);
+    if (prototype == 0 && std::fabs(cutoff - brick) < 1e-18) {
+        quantap_dsp_make_hann_sinc(dst, count, L, brick);
+        return;
+    }
+    fillPrototype(dst, count, L, cutoff, prototype);
+    quantap_dspdc_match_to_sum(dst, count, quantap_dsp_hann_interpolator_dc(count, L));
+}
+
+} // namespace quantap::dsp
+
+static std::vector<double> designLinear(int length, int multiplier, int passbandCode, int allowImaging, int prototype) {
     const int n = std::max(length, 0);
     std::vector<double> kernel(static_cast<size_t>(n), 0.0);
-    if (n < 3) return kernel;
-    const double cutoff = quantap_design_interpolator_cutoff(L, passbandCode, allowImaging);
-    const double brick = 1.0 / static_cast<double>(L);
-    if (prototype == 0 && std::fabs(cutoff - brick) < 1e-18) {
-        quantap_dsp_make_hann_sinc(kernel.data(), n, L, brick);
-        return kernel;
-    }
-    fillPrototype(kernel.data(), n, L, cutoff, prototype);
-    dcMatchTo(kernel, hannDCReference(n, L));
+    quantap::dsp::designLinearKernel(kernel.data(), n, multiplier, passbandCode, allowImaging, prototype);
     return kernel;
 }
 
@@ -206,16 +216,6 @@ QuantapHybrid* quantap_hybrid_assemble(
     } catch (...) {
         return nullptr;
     }
-}
-
-void quantap_hybrid_retune(QuantapHybrid* h, double sampleRate) {
-    if (h == nullptr) return;
-    double sr = sampleRate;
-    if (1.0 > sr) sr = 1.0;
-    if (quantap_hal_rate_matches(sr, h->sampleRate) != 0) return;
-    double xo[255] = {};
-    quantap_crossover_design(xo, 255, sr, 5000.0);
-    quantap_hybrid_set_crossover(h, xo, 255, sr);
 }
 
 QuantapBandwidth* quantap_bandwidth_assemble(

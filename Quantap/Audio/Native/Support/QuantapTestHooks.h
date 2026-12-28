@@ -33,7 +33,9 @@ uint32_t quantap_dither_lcg_inc(void);
 
 double quantap_dither_lcg_uniform(uint32_t* _Nonnull state);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_write_word_bytes(int32_t word, uint8_t* _Nonnull p, int containerBytes);
+#endif
 
 void quantap_float_delay_probe(
     const float* _Nullable in,
@@ -41,6 +43,7 @@ void quantap_float_delay_probe(
     int blocks,
     int blockFrames,
     int delayFrames);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_planar_double_delay_probe(
     const double* _Nullable inL,
     const double* _Nullable inR,
@@ -56,6 +59,7 @@ void quantap_dsp_run_test_bind_ingress_kick(void* _Nullable run, void* _Nullable
 void quantap_dsp_run_test_set_asleep(void* _Nullable run, int asleep);
 int quantap_dsp_run_test_asleep(const void* _Nullable run);
 int quantap_dsp_run_test_wait_kick(void* _Nullable run, long long ns);
+#endif
 
 void quantap_word_delay_probe(
     const int32_t* _Nullable in,
@@ -64,7 +68,9 @@ void quantap_word_delay_probe(
     int blockFrames,
     int delayFrames);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_tap_path_test_set_music_in_flight(QuantapTapPath* _Nullable path, int32_t value);
+#endif
 
 void quantap_tap_path_test_read_side_wakes(
     QuantapTapPath* _Nullable path,

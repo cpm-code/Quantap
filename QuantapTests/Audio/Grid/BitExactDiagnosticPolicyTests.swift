@@ -48,7 +48,6 @@ struct BitExactDiagnosticPolicyTests {
     @Test func lockForcesDSPOffFullScaleAndToneBypass() {
         let noisy = EngineDiagnosticSnapshot(
             dspEnabled: true,
-            dspABBypass: true,
             toneABBypass: false,
             toneShaping: true,
             outputVolume: 0.4,
@@ -68,7 +67,6 @@ struct BitExactDiagnosticPolicyTests {
 
         let alreadyBypassed = EngineDiagnosticSnapshot(
             dspEnabled: false,
-            dspABBypass: false,
             toneABBypass: true,
             toneShaping: false,
             outputVolume: 1,

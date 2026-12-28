@@ -124,23 +124,13 @@ typealias PackedPipeDepthInputs = QuantapPackedPipeDepthInputs; extension Quanta
         PackedPipe.packedDepth(self)
     }
 
-    var packedContentDepth: Int {
-        PackedPipe.packedContentDepth(self)
-    }
-
-    var sinkContentDepth: Int {
-        PackedPipe.sinkContentDepth(self)
-    }
-
     var handoffDepth: Int {
         PackedPipe.handoffDepth(self)
     }
 }
 
 struct MixClockSessionSnapshot: Equatable, Sendable {
-    var gridPhase: GridSessionPhase
     var reclockPhase: ReclockPhase
     var holdCause: LocalDACHoldCause
-    var playingMode: GridPlayingMode
     var huntCadence: MixHuntCadenceSnapshot
 }

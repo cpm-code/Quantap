@@ -6,7 +6,7 @@ struct SessionCoordinatorTests {
     @MainActor
     @Test func localDACStartRefusesUnsafeMonitorAndAllowsTheDAC() {
         let session = StreamSession(preview: .idle)
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         session.output.rendererReady = true
         let hdmi = HALAudioDevice(
             previewID: 7,
@@ -25,9 +25,9 @@ struct SessionCoordinatorTests {
             availableRates: [StreamFormat.cdRate, 96_000]
         )
         session.devices.monitorDevices = [hdmi, dac]
-        session.devices.selectedMonitorID = hdmi.id
+        session.devices.setSelectedMonitorID(hdmi.id)
         #expect(!(session.output.canStartTap))
-        session.devices.selectedMonitorID = dac.id
+        session.devices.setSelectedMonitorID(dac.id)
         #expect(session.output.canStartTap)
     }
 
@@ -145,7 +145,7 @@ struct SessionCoordinatorTests {
     }
 
     @MainActor
-    @Test func hostFlowScratchFrameStackAndFormatLogConsume() {
+    @Test func hostFlowStateFrameStackAndFormatLogConsume() {
         let session = StreamSession(preview: .idle)
         let scratch = session.hostPipeCommitScratch
         scratch.flow.hopActive = true
@@ -224,7 +224,7 @@ struct SessionCoordinatorTests {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         let ctxBits = UInt(bitPattern: session.hostPipeCommitCtx())
         let queue = DispatchQueue(label: "test.quantap.mix-hal-listener")

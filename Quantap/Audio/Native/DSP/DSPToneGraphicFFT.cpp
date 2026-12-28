@@ -1,6 +1,7 @@
 #include "DSPToneGraphicFFTInternal.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <new>
 
@@ -77,17 +78,22 @@ extern "C" QuantapDSPToneGraphicFFT* quantap_dsp_tone_graphic_fft_create(const d
     g->taps = taps;
     g->block = blockFrames;
     const bool isPow2Block = blockFrames >= 256 && (blockFrames & (blockFrames - 1)) == 0;
-    g->partitioned = isPow2Block && taps > 2 * blockFrames;
+    const int64_t twoBlock = static_cast<int64_t>(blockFrames) * 2;
+    const int64_t linearNeed = static_cast<int64_t>(blockFrames) + static_cast<int64_t>(taps) - 1;
+    g->partitioned = isPow2Block && static_cast<int64_t>(taps) > twoBlock;
     if (g->partitioned) {
-        g->numParts = (taps + blockFrames - 1) / blockFrames;
-        g->n = 2 * blockFrames;
+        if (twoBlock > (1LL << 29)) return nullptr;
+        g->numParts = static_cast<int>((static_cast<int64_t>(taps) + blockFrames - 1) / blockFrames);
+        g->n = static_cast<int>(twoBlock);
         int log2n = 1;
-        while ((1 << log2n) < g->n) ++log2n;
+        while (log2n < 30 && (1 << log2n) < g->n) ++log2n;
+        if (log2n >= 30 || (1 << log2n) < g->n) return nullptr;
         g->log2n = log2n;
     } else {
         g->numParts = 1;
         // The FFT holds block + taps − 1 so the linear convolution does not wrap.
-        const int need = std::max(blockFrames + taps - 1, 2);
+        if (linearNeed > (1LL << 29)) return nullptr;
+        const int need = std::max(static_cast<int>(linearNeed), 2);
         int log2n = 1;
         while (log2n < 30 && (1 << log2n) < need) ++log2n;
         if (log2n >= 30 || (1 << log2n) < need) return nullptr;
@@ -180,7 +186,8 @@ extern "C" void quantap_dsp_tone_graphic_fft_process_pair(
     if (leftEngine == nullptr || rightEngine == nullptr || left == nullptr || right == nullptr || frames <= 0) {
         return;
     }
-    if (graphicSerial() || rangesOverlap(left, right, frames) || !graphicPost(rightEngine, 1, right, frames)) {
+    if (leftEngine == rightEngine || graphicSerial() || rangesOverlap(left, right, frames) ||
+        !graphicPost(rightEngine, 1, right, frames)) {
         leftEngine->runMono(left, frames);
         rightEngine->runMono(right, frames);
         return;

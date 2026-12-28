@@ -61,27 +61,8 @@ extension GridMixHunt {
         return d
     }
 
-    static func gridVerdict(
-        silent: Bool,
-        lost: Bool,
-        gridPerfect16: Bool,
-        gridPerfect24: Bool,
-        modified24: Bool
-    ) -> MixClockHuntGridVerdict {
-        MixClockHuntGridVerdict(
-            cCode: Int32(
-                quantap_mix_clock_hunt_grid_verdict(
-                    silent ? 1 : 0,
-                    lost ? 1 : 0,
-                    gridPerfect16 ? 1 : 0,
-                    gridPerfect24 ? 1 : 0,
-                    modified24 ? 1 : 0
-                )
-            )
-        )
-    }
-
-    /// Test replica of C++ vote fields for probe/log snapshots. Production
+    /// Test replica of C++ vote fields for probe/log snapshots.
+    /// Production apply never calls this — `on_window` is the live vote.
     static func tickSnap(
         _ hz: Double,
         measured: Double? = nil,
@@ -95,14 +76,10 @@ extension GridMixHunt {
         budget: Int = 0,
         action: GridMixHuntLogAction = .wait,
         packHz: Double = 0,
-        packBits: Int = 0,
-        candBits: Int = 0,
         parkToMs: Int? = nil,
         armSeq: UInt64 = 0,
-        gap: Bool = false,
         musicIO: Bool = true,
         slidingOn: Bool = false,
-        depthBits: Int = 0,
         offGrid: Bool = false
     ) -> GridMixHuntTickSnapshot {
         tickSnapshot(
@@ -117,19 +94,14 @@ extension GridMixHunt {
             stepWindowBudget: budget,
             action: action,
             packHz: packHz,
-            packBits: packBits,
-            candidateBits: candBits,
             parkToMs: parkToMs,
             armCadenceSeq: armSeq,
-            seenCadenceGap: gap,
             musicIO: musicIO,
             slidingOn: slidingOn,
-            depthBits: depthBits,
             offGrid: offGrid
         )
     }
 
-    /// apply never calls this — `on_window` is the live vote.
     static func tickSnapshot(
         candidateHz: Double,
         cadence: TapCadenceSnapshot,
@@ -142,14 +114,10 @@ extension GridMixHunt {
         stepWindowBudget: Int,
         action: GridMixHuntLogAction,
         packHz: Double = 0,
-        packBits: Int = 0,
-        candidateBits: Int = 0,
         parkToMs: Int? = nil,
         armCadenceSeq: UInt64 = 0,
-        seenCadenceGap: Bool = false,
         musicIO: Bool = true,
         slidingOn: Bool = false,
-        depthBits: Int = 0,
         offGrid: Bool = false
     ) -> GridMixHuntTickSnapshot {
         let cand = StreamFormat.sanitizedRate(candidateHz)
@@ -206,7 +174,7 @@ extension GridMixHunt {
     }
 
     /// Park-to elapsed — always nil/-1; live windows decide the park.
-    static func parkToMs(candidateStartNs: UInt64, nowNs: UInt64) -> Int? {
+    static func parkToMs(candidateStartNs _: UInt64, nowNs _: UInt64) -> Int? {
         let ms = quantap_grid_hunt_park_to_ms()
         return ms < 0 ? nil : Int(ms)
     }

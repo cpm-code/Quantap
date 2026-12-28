@@ -6,7 +6,12 @@ final class TrackRateStore: Sendable {
     static let legacyFileName = "track-rate.sqlite"
     static let lookupLatencyP99BudgetMs: Double = 5.0
     private static let asyncWriteQueue = DispatchQueue(label: "com.quantap.track-rate-store.write", qos: .utility)
-    private let lastRemembered = Mutex<(key: Int64, raw: Int64)?>(nil)
+    private struct WriteState: Sendable {
+        var lastRemembered: (key: Int64, raw: Int64)?
+        var resetGeneration: UInt64 = 0
+    }
+
+    private let writeState = Mutex(WriteState())
 
     static var busyTimeoutMs: Int32 {
         quantap_track_rate_store_busy_timeout_ms()
@@ -14,9 +19,9 @@ final class TrackRateStore: Sendable {
 
     static let shared = TrackRateStore(url: defaultURL())
 
-    private let handleBox: UncheckedSendableBox<OpaquePointer?>
+    private let handleBox: SendableOpaquePointer?
     private var handle: OpaquePointer? {
-        handleBox.value
+        handleBox?.pointer
     }
 
     static func defaultURL() -> URL {
@@ -40,7 +45,7 @@ final class TrackRateStore: Sendable {
     }
 
     init(url: URL) {
-        handleBox = UncheckedSendableBox(url.path.withCString { quantap_track_rate_store_create($0) })
+        handleBox = url.path.withCString { quantap_track_rate_store_create($0) }.map(SendableOpaquePointer.init)
     }
 
     deinit {
@@ -84,21 +89,48 @@ final class TrackRateStore: Sendable {
 
     @discardableResult
     func remember(_ identity: TrackRateIdentity, rate: GridHuntRate) -> Bool {
-        quantap_track_rate_store_remember(handle, identity.integerKey, Int64(rate.rawValue)) != 0
+        Self.asyncWriteQueue.sync {
+            rememberOnQueue(identity, rate: rate)
+        }
+    }
+
+    private func rememberOnQueue(
+        _ identity: TrackRateIdentity,
+        rate: GridHuntRate,
+        expectedGeneration: UInt64? = nil
+    ) -> Bool {
+        dispatchPrecondition(condition: .onQueue(Self.asyncWriteQueue))
+        let key = identity.integerKey
+        let raw = Int64(rate.rawValue)
+        if let expectedGeneration {
+            let current = writeState.withLock { $0.resetGeneration }
+            guard current == expectedGeneration else { return false }
+        }
+        let ok = quantap_track_rate_store_remember(handle, key, raw) != 0
+        if ok {
+            writeState.withLock { state in
+                if expectedGeneration == nil || state.resetGeneration == expectedGeneration {
+                    state.lastRemembered = (key, raw)
+                }
+            }
+        }
+        return ok
     }
 
     func rememberAsyncIfChanged(_ identity: TrackRateIdentity?, rateHz: Double) {
         guard let identity, let rate = GridHuntRate.from(hz: rateHz) else { return }
         let key = identity.integerKey
         let raw = Int64(rate.rawValue)
-        let changed = lastRemembered.withLock { prev in
-            if let prev, prev.key == key, prev.raw == raw { return false }
-            prev = (key, raw)
-            return true
+        let capturedGen: UInt64? = writeState.withLock { state in
+            if let prev = state.lastRemembered, prev.key == key, prev.raw == raw {
+                return nil
+            }
+            state.lastRemembered = (key, raw)
+            return state.resetGeneration
         }
-        guard changed else { return }
+        guard let gen = capturedGen else { return }
         Self.asyncWriteQueue.async { [self] in
-            _ = remember(identity, rate: rate)
+            _ = rememberOnQueue(identity, rate: rate, expectedGeneration: gen)
         }
     }
 
@@ -109,7 +141,10 @@ final class TrackRateStore: Sendable {
     @discardableResult
     func clearAll() -> Bool {
         Self.asyncWriteQueue.sync {
-            lastRemembered.withLock { $0 = nil }
+            writeState.withLock { state in
+                state.lastRemembered = nil
+                state.resetGeneration &+= 1
+            }
             return quantap_track_rate_store_clear_all(handle) != 0
         }
     }
@@ -119,8 +154,9 @@ final class TrackRateStore: Sendable {
         guard let identity else { return false }
         let key = identity.integerKey
         return Self.asyncWriteQueue.sync {
-            lastRemembered.withLock { prev in
-                if prev?.key == key { prev = nil }
+            writeState.withLock { state in
+                if state.lastRemembered?.key == key { state.lastRemembered = nil }
+                state.resetGeneration &+= 1
             }
             return quantap_track_rate_store_remove(handle, key) != 0
         }
@@ -163,6 +199,7 @@ struct NowPlayingTrack: Equatable, Sendable {
     var filePath: String?
     var probedBitDepth: Int?
     var probedSampleRate: Double?
+    // periphery:ignore - part of Equatable NowPlayingTrack
     var isPlaying: Bool = true
 
     var hasLocalFile: Bool {

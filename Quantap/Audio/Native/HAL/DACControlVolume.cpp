@@ -1,11 +1,12 @@
 #include "DACControl.hpp"
-#include "DACAUHALDoor.h"
-#include "MixPlaybackDoor.h"
+#include "DACAUHALBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
 #include "ControlPrivate.hpp"
 #include "DACControl.h"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,24 @@ void DACControl::releasePCMToUnity(float unity, uint64_t ticket) {
 }
 
 void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int deferUnity) {
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        QuantapDACVolumeRequest dopReq = mHaveVolumeRequest != 0 ? mLastVolumeReq : QuantapDACVolumeRequest{};
+        dopReq.mode = quantapDACVolumeHardware;
+        dopReq.scalar = mAnalogScalar;
+        const bool dopMute = quantap::dac::dopShouldMute(dopReq, mAnalogMuted, mEgressAccepting);
+        noteVolumeGain(dopMute ? 0.f : quantap_dac_volume_bit_perfect_pcm_gain());
+        snapGain(dopMute ? 0.f : 1.f, ticket);
+        mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
+        return;
+    }
+    if (mEgressAccepting == 0 ||
+        (mHaveVolumeRequest != 0 &&
+         quantap_dac_volume_request_mutes_output(mLastVolumeReq.mutesDigitalGain, mEgressAccepting) != 0)) {
+        mPCMReleaseAttempts = 0;
+        snapGain(0.f, mDoneTicket);
+        return;
+    }
     if (quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted != 0) != 0) {
         noteVolumeGain(0.f);
         snapGain(0.f, ticket);
@@ -86,6 +105,7 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
     const int fromSoftware = mAnalogOwned == 0 ? 1 : 0;
     mLastVolumeReq = req;
     mHaveVolumeRequest = 1;
+    publishLastVolume();
     mEffects = 0;
     const int muteNow =
         quantap_dac_volume_request_mutes_output(req.mutesDigitalGain, mEgressAccepting);
@@ -101,11 +121,28 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
     }
     if (req.mode == quantapDACVolumeSoftware) {
         mAnalogOwned = 0;
+        mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
         mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
         mAnalogMuted = req.muted;
         const float heard =
             quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted) != 0 ? 0.f : req.pcmGain;
         noteVolumeGain(heard);
+        if (quantap::dac::isDoPPassthrough(mDeadline)) {
+            const bool dopMute = quantap::dac::dopShouldMute(req, mAnalogMuted, mEgressAccepting);
+            publishSnapshot();
+            snapGain(dopMute ? 0.f : 1.f, ticket);
+            if (mDevice != 0 && mVolume.setUnity() == 0) {
+                mAnalogParkedAtUnity = 1;
+            }
+            if (req.hasPan != 0) {
+                mVolume.setPan(req.balance);
+            }
+            noteObservedChipDb();
+            syncVolumeWatch();
+            publishSnapshot();
+            return;
+        }
         if (muteNow == 0 && mDevice != 0 && mAnalogParkedAtUnity == 0 &&
             mEgressAccepting != 0 && mGainTarget > 0.f) {
             // Handoff order prevents full-scale burst if chip is still attenuated.
@@ -148,7 +185,7 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
             mVolume.setPan(req.balance);
         }
         const int safe = mVolume.safeToReleasePCM(mAnalogScalar, req.rangeLoDb, req.rangeHiDb) ? 1 : 0;
-        if (safe == 0 && mAnalogMuted == 0) {
+        if (!quantap::dac::isDoPPassthrough(mDeadline) && safe == 0 && mAnalogMuted == 0) {
             mPCMReleaseAttempts = 1;
             mPCMReleaseDueNs =
                 mClock.nowNs() + static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
@@ -170,13 +207,33 @@ void DACControl::servicePCMRelease() {
         return;
     }
     mPCMReleaseDueNs = 0;
-    if (quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted != 0) != 0) {
+    if (mAnalogOwned == 0) {
+        mPCMReleaseAttempts = 0;
+        return;
+    }
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
+        if (mEgressAccepting == 0) {
+            return;
+        }
+        QuantapDACVolumeRequest dopReq = mHaveVolumeRequest != 0 ? mLastVolumeReq : QuantapDACVolumeRequest{};
+        dopReq.mode = quantapDACVolumeHardware;
+        dopReq.scalar = mAnalogScalar;
+        const bool dopMute = quantap::dac::dopShouldMute(dopReq, mAnalogMuted, mEgressAccepting);
+        snapGain(dopMute ? 0.f : 1.f, mDoneTicket);
+        return;
+    }
+    if (mEgressAccepting == 0 ||
+        (mHaveVolumeRequest != 0 &&
+         quantap_dac_volume_request_mutes_output(mLastVolumeReq.mutesDigitalGain, mEgressAccepting) != 0)) {
         mPCMReleaseAttempts = 0;
         snapGain(0.f, mDoneTicket);
         return;
     }
-    if (mAnalogOwned == 0) {
+    if (quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted != 0) != 0) {
         mPCMReleaseAttempts = 0;
+        snapGain(0.f, mDoneTicket);
         return;
     }
     if (mDevice == 0) {
@@ -232,23 +289,18 @@ void DACControl::servicePCMRelease() {
     }
     const int underBudget = mPCMReleaseAttempts < quantap_local_dac_pcm_release_max_attempts() ? 1 : 0;
     const int silentHold =
-        quietHold == 0 && louder != 0 && mGainTarget <= 0.f && underBudget != 0 ? 1 : 0;
+        quietHold == 0 && louder != 0 && mGainTarget <= 0.f ? 1 : 0;
     float pcm = unity;
-    bool softRelease = false;
-    if (quietHold != 0 && underBudget != 0) {
+    if (quietHold != 0) {
         pcm = hold;
-    } else if (silentHold != 0) {
+    } else if (silentHold != 0 || (underBudget == 0 && louder != 0)) {
+        if (underBudget == 0 && louder != 0) {
+            quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                    "dac-volume safety-release retry budget exhausted; keeping safe hold");
+        }
         pcm = 0.f;
-    } else if (underBudget == 0 && louder != 0) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
-                                "dac-volume safety-release retry budget exhausted; fading in");
-        softRelease = true;
     }
-    if (softRelease) {
-        fadeGain(unity, quantap_software_volume_ramp_seconds(), mDoneTicket);
-    } else {
-        snapGain(pcm, mDoneTicket);
-    }
+    snapGain(pcm, mDoneTicket);
     mPCMReleaseAttempts += 1;
     if (underBudget == 0) {
         mPCMReleaseAttempts = 0;
@@ -280,16 +332,20 @@ bool postThreadedWithBackoff(quantap::control::ControlLoop& loop, const QuantapC
     return false;
 }
 
-uint64_t postDACCommand(quantap::control::ControlLoop& loop, QuantapControlCommand& command) {
+bool postControlCommandWithRetry(
+    quantap::control::ControlLoop& loop, const QuantapControlCommand& command) {
     if (loop.post(command)) {
-        return command.token;
+        return true;
     }
     if (loop.mode() == quantap::control::ControlLoop::Mode::kManual) {
         loop.pump(UINT32_MAX);
-        if (loop.post(command)) {
-            return command.token;
-        }
-    } else if (postThreadedWithBackoff(loop, command)) {
+        return loop.post(command);
+    }
+    return postThreadedWithBackoff(loop, command);
+}
+
+uint64_t postDACCommand(quantap::control::ControlLoop& loop, QuantapControlCommand& command) {
+    if (postControlCommandWithRetry(loop, command)) {
         return command.token;
     }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
@@ -324,7 +380,11 @@ static uint64_t postVolumeCommand(quantap::control::ControlLoop& loop, int32_t k
     command.token = loop.dac().allocateTicket();
     static_assert(sizeof(req) <= sizeof(command.payload), "volume request fits the command");
     std::memcpy(command.payload, &req, sizeof(req));
-    if (loop.post(command) || postThreadedWithBackoff(loop, command)) {
+    // Manual queues fail closed (see testFullVolumeQueueReturnsZero); threaded loops retry with backoff.
+    const bool posted = loop.post(command) ||
+                        (loop.mode() == quantap::control::ControlLoop::Mode::kThreaded &&
+                         postThreadedWithBackoff(loop, command));
+    if (posted) {
         return command.token;
     }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
@@ -491,7 +551,9 @@ namespace quantap {
 namespace control {
 
 void DACControl::apply(const QuantapControlCommand& command) {
-    syncReopenedOutput();
+    if (command.kind != quantapControlCommandDACBind) {
+        syncReopenedOutput();
+    }
     switch (command.kind) {
     case quantapControlCommandDACBind: {
         QuantapDACDeadline* deadline = nullptr;
@@ -503,6 +565,7 @@ void DACControl::apply(const QuantapControlCommand& command) {
             quantap_dac_deadline_release(deadline);
         }
         bind(command.device);
+        syncReopenedOutput();
         completeTicket(command.token);
         break;
     }

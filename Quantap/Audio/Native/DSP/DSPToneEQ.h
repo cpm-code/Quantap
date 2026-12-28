@@ -17,6 +17,7 @@ void quantap_dsp_tone_eq_process_sos(
     double* _Nonnull right,
     int frames);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Playback runs right channel on feeder from `quantap_dsp_tone_eq_sos_prepare`; falls back to caller if missing/busy/aliased.
 void quantap_dsp_tone_eq_process_sos_overlap(
     const double* _Nonnull coeffs,
@@ -29,6 +30,7 @@ void quantap_dsp_tone_eq_process_sos_overlap(
 
 /// Start parametric EQ feeder (called by stage build, not process).
 void quantap_dsp_tone_eq_sos_prepare(void);
+#endif
 
 /// Circular FIR reference for goldens (`histL`/`histR` length `taps`, `write` next slot).
 void quantap_dsp_tone_eq_process_graphic_scalar(
@@ -50,6 +52,7 @@ void quantap_dsp_tone_eq_process_graphic(
     double* _Nonnull x,
     int frames);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Playback runs right channel on feeder from `quantap_dsp_tone_eq_graphic_prepare`; falls back to caller if missing/busy/aliased.
 void quantap_dsp_tone_eq_process_graphic_overlap(
     const double* _Nonnull irL,
@@ -65,6 +68,7 @@ void quantap_dsp_tone_eq_process_graphic_overlap(
 
 /// Start time-domain graphic feeder (called by stage build, not process).
 void quantap_dsp_tone_eq_graphic_prepare(void);
+#endif
 
 /// Stereo FFT overlap-add GraphicEQ (float64) with per-channel scratch and `taps-1` carried tail.
 typedef struct QuantapDSPToneGraphicFFT QuantapDSPToneGraphicFFT;
@@ -91,6 +95,7 @@ void quantap_dsp_tone_graphic_fft_process(
     double* _Nonnull right,
     int frames);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Both channels on caller (no feeder, no wait).
 void quantap_dsp_tone_graphic_fft_process_on_caller(
     QuantapDSPToneGraphicFFT* _Nullable graphic,
@@ -111,6 +116,7 @@ void quantap_dsp_tone_graphic_fft_process_pair(
     double* _Nonnull left,
     double* _Nonnull right,
     int frames);
+#endif
 
 int quantap_dsp_tone_graphic_fft_taps(const QuantapDSPToneGraphicFFT* _Nullable graphic);
 int quantap_dsp_tone_graphic_fft_block_frames(const QuantapDSPToneGraphicFFT* _Nullable graphic);
@@ -261,7 +267,9 @@ double quantap_tone_interp_db(
 /// Minimum-phase GraphicEQ: 2048 taps at 44.1/48 kHz, doubling per octave up to 32768 (bad rates -> 2048).
 int quantap_tone_graphic_tap_count_for_rate(double sampleRate);
 int quantap_tone_graphic_tap_count(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_tone_graphic_max_tap_count(void);
+#endif
 /// Writes the minimum-phase IR. Returns 1 on success. On FFT or non-finite failure, zeros `ir` and returns 0.
 int quantap_tone_graphic_make(
     const double* _Nullable hz,

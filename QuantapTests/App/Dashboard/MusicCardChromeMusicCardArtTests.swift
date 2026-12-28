@@ -1,5 +1,6 @@
 @testable import Quantap
 import SwiftUI
+import Synchronization
 import Testing
 
 @MainActor
@@ -281,14 +282,16 @@ extension MusicCardChromeMusicCardArtTests {
         }
         let model = MusicCardArtModel()
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
-        try await waitUntil { fetches.value >= 2 }
+        try await waitUntil { fetches.value >= 6 }
         try await Task.sleep(nanoseconds: 30_000_000)
+        let fetchesAfterMiss = fetches.value
+        #expect(fetchesAfterMiss >= 2)
         #expect(model.coverURL == nil)
 
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(fetches.value == 2)
+        #expect(fetches.value == fetchesAfterMiss)
 
         let lateCover = try #require(URL(string: "https://example.com/late-cover.jpg"))
         var updated = ready
@@ -296,7 +299,7 @@ extension MusicCardChromeMusicCardArtTests {
         MusicInsightMemory.insert(.ready(updated), key: key)
         model.follow(artist: query.artist, title: query.title, cardLine: "", album: query.album)
         #expect(model.coverURL == lateCover)
-        #expect(fetches.value == 2)
+        #expect(fetches.value == fetchesAfterMiss)
     }
 
     @Test func followRetriesCoverAfterLookupFailure() async throws {
@@ -553,6 +556,185 @@ extension MusicCardChromeMusicCardArtTests {
         case .failed:
             #expect(c.wantFailed, "\(c.label)")
         }
+    }
+
+    private final class HostLog: Sendable {
+        private let hosts = Mutex<[String]>([])
+        func append(_ host: String) {
+            hosts.withLock { list in
+                if list.last != host { list.append(host) }
+            }
+        }
+
+        var values: [String] {
+            hosts.withLock { $0 }
+        }
+    }
+
+    private nonisolated static let mbHitJSON = Data(
+        #"{"recordings":[{"id":"11111111-1111-1111-1111-111111111111","title":"Echoes of Silence","artist-credit":[{"name":"The Weeknd"}],"releases":[{"id":"22222222-2222-2222-2222-222222222222","title":"Trilogy","release-group":{"id":"12345678-1234-1234-1234-1234567890ab","title":"Trilogy"}}]}]}"#.utf8
+    )
+    private nonisolated static let caaListJSON = Data(
+        #"{"images":[{"front":true,"image":"https://coverartarchive.org/release-group/12345678-1234-1234-1234-1234567890ab/front.jpg"}]}"#.utf8
+    )
+    private nonisolated static let deezerHitJSON = Data(
+        #"{"data":[{"id":42,"title":"Trilogy","artist":{"name":"The Weeknd"},"cover_xl":"https://cdn-images.dzcdn.net/trilogy-xl.jpg"}]}"#.utf8
+    )
+    private nonisolated static let audioDBTrackJSON = Data(
+        #"{"track":[{"idAlbum":"999","strAlbum":"Trilogy","strTrackThumb":""}]}"#.utf8
+    )
+    private nonisolated static let audioDBAlbumJSON = Data(
+        #"{"album":[{"strAlbum":"Trilogy","strAlbumThumb":"https://www.theaudiodb.com/images/trilogy.jpg"}]}"#.utf8
+    )
+    private nonisolated static let wikiSearchJSON = Data(#"["The Weeknd Trilogy album",["Trilogy"]]"#.utf8)
+    private nonisolated static let wikiSummaryJSON = Data(
+        #"{"type":"standard","title":"Trilogy","extract":"Compilation album by The Weeknd.","originalimage":{"source":"https://upload.wikimedia.org/wikipedia/en/trilogy.jpg"}}"#.utf8
+    )
+
+    @Test func coverWaterfallFollowsExactDeterministicSourceOrder() async {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let log = HostLog()
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            if let host = req.url?.host { log.append(host) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        #expect(result == .missing)
+        #expect(log.values == [
+            "itunes.apple.com",
+            "musicbrainz.org",
+            "api.deezer.com",
+            "www.theaudiodb.com",
+            "en.wikipedia.org",
+        ])
+    }
+
+    @Test func coverWaterfallShortCircuitsOnMusicBrainzCoverArtArchive() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let log = HostLog()
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            let host = req.url?.host ?? ""
+            log.append(host)
+            if host == "musicbrainz.org" { return MusicInsightHTTP(status: 200, body: Self.mbHitJSON) }
+            if host == "coverartarchive.org" { return MusicInsightHTTP(status: 200, body: Self.caaListJSON) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        #expect(try result == .found(#require(URL(string: "https://coverartarchive.org/release-group/12345678-1234-1234-1234-1234567890ab/front.jpg"))))
+        #expect(!log.values.contains("api.deezer.com"))
+        #expect(!log.values.contains("www.theaudiodb.com"))
+        #expect(!log.values.contains("en.wikipedia.org"))
+    }
+
+    @Test func coverWaterfallFallsBackToDeezerWhenItunesAndArchiveMiss() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let log = HostLog()
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            let host = req.url?.host ?? ""
+            log.append(host)
+            if host == "api.deezer.com" { return MusicInsightHTTP(status: 200, body: Self.deezerHitJSON) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        #expect(try result == .found(#require(URL(string: "https://cdn-images.dzcdn.net/trilogy-xl.jpg"))))
+        #expect(!log.values.contains("www.theaudiodb.com"))
+        #expect(!log.values.contains("en.wikipedia.org"))
+    }
+
+    @Test func coverWaterfallFallsBackToAudioDBWhenEarlierSourcesMiss() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let log = HostLog()
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            let url = req.url?.absoluteString ?? ""
+            let host = req.url?.host ?? ""
+            log.append(host)
+            if url.contains("searchtrack.php") { return MusicInsightHTTP(status: 200, body: Self.audioDBTrackJSON) }
+            if url.contains("album.php") { return MusicInsightHTTP(status: 200, body: Self.audioDBAlbumJSON) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        #expect(try result == .found(#require(URL(string: "https://www.theaudiodb.com/images/trilogy.jpg"))))
+        #expect(!log.values.contains("en.wikipedia.org"))
+    }
+
+    @Test func coverWaterfallFallsBackToWikipediaWhenEarlierSourcesMiss() async throws {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("w/api.php") { return MusicInsightHTTP(status: 200, body: Self.wikiSearchJSON) }
+            if url.contains("page/summary") { return MusicInsightHTTP(status: 200, body: Self.wikiSummaryJSON) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        #expect(try result == .found(#require(URL(string: "https://upload.wikimedia.org/wikipedia/en/trilogy.jpg"))))
+    }
+
+    @Test func coverWaterfallRespectsShortCircuitOnItunesTransportFailure() async {
+        let query = MusicInsightQuery.Request(artist: "The Weeknd", title: "Echoes of Silence", album: "Trilogy")
+        let log = HostLog()
+        let result = await MusicInsightClient.coverWaterfall(
+            query,
+            country: "US",
+            userAgent: "Quantap/Test",
+            rateLimitMusicBrainz: false
+        ) { req in
+            if let host = req.url?.host { log.append(host) }
+            return .failed
+        }
+        #expect(result == .failed)
+        #expect(log.values == ["itunes.apple.com"])
+    }
+
+    @Test func localLibraryMissingEmbeddedCoverFallsBackViaTrackInsightInput() async throws {
+        let session = StreamSession(preview: .idle)
+        session.setInputSource(.localFiles)
+        session.localLibrary.persistsQueueState = false
+        let item = LocalQueueItem(
+            url: URL(fileURLWithPath: "/music/trilogy.flac"),
+            info: LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 24, channels: 2, totalFrames: 44_100 * 240, codec: "FLAC"),
+            metadata: LocalAudioTrackMetadata(
+                title: "Echoes of Silence", artist: "The Weeknd", album: "Trilogy",
+                albumArtist: "The Weeknd", year: "2011", genre: "R&B",
+                trackNumber: 1, trackTotal: 10, discNumber: 1, coverData: nil, coverMime: ""
+            )
+        )
+        session.localLibrary.queue = [item]
+        session.localLibrary.currentIndex = 0
+        session.localLibrary.currentCoverImage = nil
+        session.localLibrary.setLoadingCoverArt(false)
+        #expect(session.playbackEngine.usesEmbeddedCoverArt)
+        #expect(session.playbackEngine.embeddedCoverImage == nil)
+        #expect(!session.playbackEngine.isLoadingEmbeddedCoverArt)
+
+        MusicCardArtModel.coverHTTPFetch = { req in
+            if req.url?.host == "api.deezer.com" { return MusicInsightHTTP(status: 200, body: Self.deezerHitJSON) }
+            return MusicInsightHTTP(status: 200, body: Data(#"{"results":[]}"#.utf8))
+        }
+        let input = session.playbackEngine.trackInsightInput
+        let model = MusicCardArtModel()
+        model.follow(artist: input.artist, title: input.title, cardLine: input.cardLine, album: input.album, durationMs: input.durationMs)
+        try await waitUntil { model.coverURL != nil }
+        #expect(model.coverURL?.absoluteString == "https://cdn-images.dzcdn.net/trilogy-xl.jpg")
     }
 
     private func waitUntil(

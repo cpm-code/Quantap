@@ -1,5 +1,6 @@
 import Metal
 @testable import Quantap
+import Synchronization
 import Testing
 
 extension SpectrumPolicyTests {
@@ -96,38 +97,31 @@ extension SpectrumPolicyTests {
         #expect(SpectrumFFTFanout.workerCap(readyHops: -1) == 1)
         #expect(SpectrumFFTFanout.workerCap(readyHops: 99) == SpectrumFFTJob.allCases.count)
 
-        var serialOrder: [Int] = []
-        SpectrumFFTFanout.serial.apply(count: 4) { serialOrder.append($0) }
-        #expect(serialOrder == [0, 1, 2, 3])
+        let serialOrder = Mutex<[Int]>([])
+        SpectrumFFTFanout.serial.apply(count: 4) { i in serialOrder.withLock { $0.append(i) } }
+        #expect(serialOrder.withLock { $0 } == [0, 1, 2, 3])
         SpectrumFFTFanout.serial.apply(count: 0) { _ in Issue.record("serial zero must not hop") }
         SpectrumFFTFanout.serial.apply(count: -2) { _ in Issue.record("serial negative must not hop") }
 
-        let lock = NSLock()
-        var concurrentSeen = Set<Int>()
+        let concurrentSeen = Mutex<Set<Int>>([])
         SpectrumFFTFanout.concurrent.apply(count: SpectrumFFTJob.allCases.count) { i in
-            lock.lock()
-            concurrentSeen.insert(i)
-            lock.unlock()
+            concurrentSeen.withLock { _ = $0.insert(i) }
         }
-        #expect(concurrentSeen == Set(0..<SpectrumFFTJob.allCases.count))
-        concurrentSeen.removeAll()
+        #expect(concurrentSeen.withLock { $0 } == Set(0..<SpectrumFFTJob.allCases.count))
+        concurrentSeen.withLock { $0.removeAll() }
         SpectrumFFTFanout.concurrent.apply(count: 0) { _ in
-            lock.lock()
-            concurrentSeen.insert(-1)
-            lock.unlock()
+            concurrentSeen.withLock { _ = $0.insert(-1) }
         }
-        #expect(concurrentSeen.isEmpty)
+        #expect(concurrentSeen.withLock { $0.isEmpty })
 
-        var runSeen = Set<Int>()
-        SpectrumFFTFanout.run(count: 1) { runSeen.insert($0) }
-        #expect(runSeen == [0])
-        runSeen.removeAll()
+        let runSeen = Mutex<Set<Int>>([])
+        SpectrumFFTFanout.run(count: 1) { i in runSeen.withLock { _ = $0.insert(i) } }
+        #expect(runSeen.withLock { $0 } == [0])
+        runSeen.withLock { $0.removeAll() }
         SpectrumFFTFanout.run(count: 3) { i in
-            lock.lock()
-            runSeen.insert(i)
-            lock.unlock()
+            runSeen.withLock { _ = $0.insert(i) }
         }
-        #expect(runSeen == [0, 1, 2])
+        #expect(runSeen.withLock { $0 } == [0, 1, 2])
         SpectrumFFTFanout.run(count: 0) { _ in Issue.record("run zero must not hop") }
 
         #expect(SpectrumFFTJob.allCases == [.tap, .dsp, .shaped, .compare, .hold, .tone, .solo])
@@ -259,26 +253,6 @@ extension SpectrumPolicyTests {
             #expect(!(slope.help.contains("SPAN")), "\(slope.help)")
             #expect(!(slope.pickerLabel.contains("SPAN")), "\(slope.pickerLabel)")
         }
-    }
-
-    /// Flat magnitude through `quantap_spectrum_fft_kernel_prepare_paint` + `quantap_spectrum_fft_kernel_paint_db`.
-    /// 1 kHz paints 0 dB. One octave is `dbPerOctave`. A computed bin below
-    /// 1 Hz is rewritten to 1 Hz. A non-finite slope adds nothing. NaN and
-    /// +∞ rates add nothing. A −∞ rate rewrites bins above DC to 1 Hz.
-    func paintFlatMagnitude(
-        kernel: OpaquePointer,
-        bins: Int,
-        sampleRate: Double,
-        fftSize: Int,
-        slopeDbPerOctave: Double,
-        magnitude: Double = 1,
-        floorDb: Double = SpectrumMode.floorDb
-    ) -> [Float] {
-        let mag = [Double](repeating: magnitude, count: bins)
-        var db = [Float](repeating: 99, count: bins)
-        quantap_spectrum_fft_kernel_prepare_paint(kernel, Int32(bins), sampleRate, Int32(fftSize), 0, slopeDbPerOctave)
-        quantap_spectrum_fft_kernel_paint_db(kernel, mag, Int32(bins), floorDb, &db)
-        return db
     }
 }
 

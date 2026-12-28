@@ -6,7 +6,10 @@
 # If gh auth status fails, stop and print the exact upload command with an
 # absolute DMG path.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/release-version.sh
+source "$script_dir/lib/release-version.sh"
+cd "$script_dir/.."
 
 xcconfig="Quantap/Version.xcconfig"
 if [[ ! -f "$xcconfig" ]]; then
@@ -14,30 +17,10 @@ if [[ ! -f "$xcconfig" ]]; then
   exit 1
 fi
 
-eval "$(python3 - "$xcconfig" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-vals = {}
-for name in ("QUANTAP_MAJOR", "QUANTAP_MINOR", "QUANTAP_REVISION"):
-    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
-    if len(found) != 1:
-        print(f"echo missing {name} >&2; exit 1")
-        sys.exit(0)
-    vals[name] = found[0]
-major, minor, revision = vals["QUANTAP_MAJOR"], vals["QUANTAP_MINOR"], vals["QUANTAP_REVISION"]
-print(f"MAJOR={major}")
-print(f"MINOR={minor}")
-print(f"REVISION={revision}")
-print(f"SHORT={major}.{minor}.{revision}")
-print(f"TAG=v{major}.{minor}.{revision}")
-found = re.findall(r"^QUANTAP_MATURITY = (alpha|beta|gold)$", text, flags=re.M)
-marks = {"alpha": "α", "beta": "β", "gold": "gold"}
-if len(found) != 1:
-    print("echo missing QUANTAP_MATURITY >&2; exit 1")
-    sys.exit(0)
-print(f"MARK={marks[found[0]]}")
-PY
-)"
+version_fields="$(read_version_xcconfig "$xcconfig")"
+IFS=' ' read -r MAJOR MINOR REVISION _maturity MARK <<<"$version_fields"
+SHORT="${MAJOR}.${MINOR}.${REVISION}"
+TAG="v${SHORT}"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 echo "branch:  $branch"

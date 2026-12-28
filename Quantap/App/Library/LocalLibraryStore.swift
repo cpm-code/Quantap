@@ -21,16 +21,32 @@ let localLibrarySQLiteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.
 
 /// Shares the single pre-warmed `quantap.sqlite` database alongside Apple Music's
 /// `track_rate` table without altering `track_rate` or `PRAGMA user_version`.
-final class LocalLibraryStore: @unchecked Sendable {
-    static let shared = LocalLibraryStore(url: TrackRateStore.defaultURL())
+final class LocalLibraryStore: Sendable {
+    static let shared = LocalLibraryStore(url: TrackRateStore.defaultURL(), deferOpen: true)
 
-    private struct DBBox: @unchecked Sendable {
-        var handle: OpaquePointer?
+    private struct DBBox: Sendable {
+        var handleRef: SendableOpaquePointer?
+        var opened = false
+        var removedRootIDs: Set<UUID> = []
+
+        var handle: OpaquePointer? {
+            get { handleRef?.pointer }
+            set { handleRef = newValue.map(SendableOpaquePointer.init) }
+        }
     }
 
+    private let url: URL
     private let dbLock = Mutex(DBBox())
 
-    init(url: URL = TrackRateStore.defaultURL()) {
+    init(url: URL = TrackRateStore.defaultURL(), deferOpen: Bool = false) {
+        self.url = url
+        if !deferOpen {
+            dbLock.withLock { ensureOpenLocked(&$0) }
+        }
+    }
+
+    private func ensureOpenLocked(_ box: inout DBBox) {
+        guard !box.opened else { return }
         let isMemory = url.path == ":memory:" || url.lastPathComponent == ":memory:"
         let dbPath = isMemory ? ":memory:" : url.path
         let fm = FileManager.default
@@ -41,13 +57,14 @@ final class LocalLibraryStore: @unchecked Sendable {
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         if sqlite3_open_v2(dbPath, &handle, flags, nil) == SQLITE_OK, let handle {
+            box.opened = true
             sqlite3_busy_timeout(handle, TrackRateStore.busyTimeoutMs)
             if !isMemory {
                 _ = exec(handle, "PRAGMA journal_mode = WAL;")
                 _ = exec(handle, "PRAGMA synchronous = NORMAL;")
             }
             migrate(handle)
-            dbLock.withLock { $0.handle = handle }
+            box.handle = handle
         } else if let handle {
             sqlite3_close(handle)
         }
@@ -68,38 +85,51 @@ final class LocalLibraryStore: @unchecked Sendable {
 
     func withDB<T: Sendable>(_ defaultValue: T, _ body: (OpaquePointer) -> T) -> T {
         dbLock.withLock { box in
+            ensureOpenLocked(&box)
             guard let db = box.handle else { return defaultValue }
             return body(db)
         }
     }
 
     func existingFileFingerprints(rootID: UUID) -> [String: (mtime: Double, size: Int64)] {
-        withDB([:]) { db in
+        #if DEBUG
+        assert(!Thread.isMainThread || QuantapLog.isRunningUnderXCTest, "LocalLibraryStore.existingFileFingerprints must run off the main thread")
+        #endif
+        return withDB([:]) { db in
             let sql = "SELECT path, mtime, size FROM local_tracks WHERE root_id = ?;"
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [:] }
-            defer { sqlite3_finalize(stmt) }
-            sqlite3_bind_text(stmt, 1, rootID.uuidString, -1, localLibrarySQLiteTransient)
-            var out: [String: (mtime: Double, size: Int64)] = [:]
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                if let path = columnString(stmt, 0) {
-                    out[path] = (sqlite3_column_double(stmt, 1), sqlite3_column_int64(stmt, 2))
+            return withStatement(db, sql, default: [:]) { stmt in
+                bindText(stmt, 1, rootID.uuidString)
+                var out: [String: (mtime: Double, size: Int64)] = [:]
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    if let path = columnString(stmt, 0) {
+                        out[path] = (sqlite3_column_double(stmt, 1), sqlite3_column_int64(stmt, 2))
+                    }
                 }
+                return out
             }
-            return out
         }
     }
 
     @discardableResult
     func upsertTracks(_ tracks: [LocalIndexedTrack]) -> Bool {
+        #if DEBUG
+        assert(!Thread.isMainThread || QuantapLog.isRunningUnderXCTest, "LocalLibraryStore.upsertTracks must run off the main thread")
+        #endif
         guard !tracks.isEmpty else { return true }
-        return withDB(false) { db in
+        return dbLock.withLock { box in
+            ensureOpenLocked(&box)
+            guard let db = box.handle else { return false }
+            // Drop batches from deleted roots under dbLock so an in-flight index cannot resurrect rows.
+            let activeTracks = box.removedRootIDs.isEmpty
+                ? tracks
+                : tracks.filter { !box.removedRootIDs.contains($0.rootID) }
+            guard !activeTracks.isEmpty else { return true }
             let sql = """
             INSERT INTO local_tracks (
                 path, root_id, mtime, size, title, artist, album, album_artist, year, genre,
                 track_number, track_total, disc_number, sample_rate, bits_per_sample, channels,
-                total_frames, codec
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                total_frames, codec, rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
                 root_id = excluded.root_id,
                 mtime = excluded.mtime,
@@ -117,85 +147,89 @@ final class LocalLibraryStore: @unchecked Sendable {
                 bits_per_sample = excluded.bits_per_sample,
                 channels = excluded.channels,
                 total_frames = excluded.total_frames,
-                codec = excluded.codec;
+                codec = excluded.codec,
+                rg_track_db = excluded.rg_track_db,
+                rg_album_db = excluded.rg_album_db,
+                rg_track_peak = excluded.rg_track_peak,
+                rg_album_peak = excluded.rg_album_peak;
             """
             return withTransaction(db) {
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-                    return false
-                }
-                defer { sqlite3_finalize(stmt) }
-                for t in tracks {
-                    sqlite3_reset(stmt)
-                    sqlite3_clear_bindings(stmt)
-                    sqlite3_bind_text(stmt, 1, t.path, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 2, t.rootID.uuidString, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_double(stmt, 3, t.mtime)
-                    sqlite3_bind_int64(stmt, 4, t.size)
-                    sqlite3_bind_text(stmt, 5, t.metadata.title, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 6, t.metadata.artist, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 7, t.metadata.album, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 8, t.metadata.albumArtist, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 9, t.metadata.year, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_text(stmt, 10, t.metadata.genre, -1, localLibrarySQLiteTransient)
-                    sqlite3_bind_int(stmt, 11, Int32(t.metadata.trackNumber))
-                    sqlite3_bind_int(stmt, 12, Int32(t.metadata.trackTotal))
-                    sqlite3_bind_int(stmt, 13, Int32(t.metadata.discNumber))
-                    sqlite3_bind_double(stmt, 14, t.info.sampleRate)
-                    sqlite3_bind_int(stmt, 15, Int32(t.info.bitsPerSample))
-                    sqlite3_bind_int(stmt, 16, Int32(t.info.channels))
-                    sqlite3_bind_int64(stmt, 17, Int64(bitPattern: t.info.totalFrames))
-                    sqlite3_bind_text(stmt, 18, t.info.codec, -1, localLibrarySQLiteTransient)
-                    if sqlite3_step(stmt) != SQLITE_DONE {
-                        return false
+                withStatement(db, sql, default: false) { stmt in
+                    for t in activeTracks {
+                        sqlite3_reset(stmt)
+                        sqlite3_clear_bindings(stmt)
+                        bindText(stmt, 1, t.path)
+                        bindText(stmt, 2, t.rootID.uuidString)
+                        sqlite3_bind_double(stmt, 3, t.mtime)
+                        sqlite3_bind_int64(stmt, 4, t.size)
+                        bindText(stmt, 5, t.metadata.title)
+                        bindText(stmt, 6, t.metadata.artist)
+                        bindText(stmt, 7, t.metadata.album)
+                        bindText(stmt, 8, t.metadata.albumArtist)
+                        bindText(stmt, 9, t.metadata.year)
+                        bindText(stmt, 10, t.metadata.genre)
+                        sqlite3_bind_int(stmt, 11, Int32(clamping: t.metadata.trackNumber))
+                        sqlite3_bind_int(stmt, 12, Int32(clamping: t.metadata.trackTotal))
+                        sqlite3_bind_int(stmt, 13, Int32(clamping: t.metadata.discNumber))
+                        sqlite3_bind_double(stmt, 14, t.info.sampleRate)
+                        sqlite3_bind_int(stmt, 15, Int32(clamping: t.info.bitsPerSample))
+                        sqlite3_bind_int(stmt, 16, Int32(clamping: t.info.channels))
+                        sqlite3_bind_int64(stmt, 17, Int64(bitPattern: t.info.totalFrames))
+                        bindText(stmt, 18, t.info.codec)
+                        bindOptionalDouble(stmt, 19, t.metadata.replayGain?.trackGainDb)
+                        bindOptionalDouble(stmt, 20, t.metadata.replayGain?.albumGainDb)
+                        bindOptionalDouble(stmt, 21, t.metadata.replayGain?.trackPeak)
+                        bindOptionalDouble(stmt, 22, t.metadata.replayGain?.albumPeak)
+                        if sqlite3_step(stmt) != SQLITE_DONE {
+                            return false
+                        }
                     }
+                    return true
                 }
-                return true
             }
         }
     }
 
     @discardableResult
     func pruneRoot(rootID: UUID, keepingPaths: Set<String>) -> Bool {
-        withDB(false) { db in
+        #if DEBUG
+        assert(!Thread.isMainThread || QuantapLog.isRunningUnderXCTest, "LocalLibraryStore.pruneRoot must run off the main thread")
+        #endif
+        return dbLock.withLock { box in
+            ensureOpenLocked(&box)
+            guard let db = box.handle else { return false }
+            if box.removedRootIDs.contains(rootID) { return true }
             let existing = pathsForRoot(db, rootID: rootID)
             let toDelete = existing.filter { !keepingPaths.contains($0) }
             guard !toDelete.isEmpty else { return true }
             return withTransaction(db) {
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, "DELETE FROM local_tracks WHERE path = ?;", -1, &stmt, nil) == SQLITE_OK,
-                      let stmt
-                else { return false }
-                defer { sqlite3_finalize(stmt) }
-                for path in toDelete {
-                    sqlite3_reset(stmt)
-                    sqlite3_bind_text(stmt, 1, path, -1, localLibrarySQLiteTransient)
-                    if sqlite3_step(stmt) != SQLITE_DONE {
-                        return false
+                withStatement(db, "DELETE FROM local_tracks WHERE path = ?;", default: false) { stmt in
+                    for path in toDelete {
+                        sqlite3_reset(stmt)
+                        bindText(stmt, 1, path)
+                        if sqlite3_step(stmt) != SQLITE_DONE {
+                            return false
+                        }
                     }
+                    return true
                 }
-                return true
             }
         }
     }
 
     @discardableResult
     func deleteRoot(rootID: UUID) -> Bool {
-        withDB(false) { db in
-            withTransaction(db) {
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, "DELETE FROM local_tracks WHERE root_id = ?;", -1, &stmt, nil) == SQLITE_OK,
-                      let stmt
-                else { return false }
-                defer { sqlite3_finalize(stmt) }
-                sqlite3_bind_text(stmt, 1, rootID.uuidString, -1, localLibrarySQLiteTransient)
-                return sqlite3_step(stmt) == SQLITE_DONE
+        dbLock.withLock { box in
+            box.removedRootIDs.insert(rootID)
+            ensureOpenLocked(&box)
+            guard let db = box.handle else { return false }
+            return withTransaction(db) {
+                withStatement(db, "DELETE FROM local_tracks WHERE root_id = ?;", default: false) { stmt in
+                    bindText(stmt, 1, rootID.uuidString)
+                    return sqlite3_step(stmt) == SQLITE_DONE
+                }
             }
         }
-    }
-
-    func tracksByPaths(_ paths: [String]) -> [String: (info: LocalAudioFileInfo, metadata: LocalAudioTrackMetadata)] {
-        tracksWithMtimeByPaths(paths).mapValues { (info: $0.info, metadata: $0.metadata) }
     }
 
     func tracksWithMtimeByPaths(
@@ -213,17 +247,17 @@ final class LocalLibraryStore: @unchecked Sendable {
                 let sql = """
                 SELECT path, title, artist, album, album_artist, year, genre,
                        track_number, track_total, disc_number,
-                       sample_rate, bits_per_sample, channels, total_frames, codec, mtime
+                       sample_rate, bits_per_sample, channels, total_frames, codec, mtime,
+                       rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
                 FROM local_tracks
                 WHERE path IN (\(placeholders));
                 """
-                var stmt: OpaquePointer?
-                if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt {
+                withStatement(db, sql, default: ()) { stmt in
                     for (offset, path) in chunk.enumerated() {
-                        sqlite3_bind_text(stmt, Int32(offset + 1), path, -1, localLibrarySQLiteTransient)
+                        bindText(stmt, Int32(offset + 1), path)
                     }
                     while sqlite3_step(stmt) == SQLITE_ROW {
-                        let path = String(cString: sqlite3_column_text(stmt, 0))
+                        guard let path = columnString(stmt, 0) else { continue }
                         let meta = LocalAudioTrackMetadata(
                             title: columnString(stmt, 1) ?? "",
                             artist: columnString(stmt, 2) ?? "",
@@ -235,7 +269,8 @@ final class LocalLibraryStore: @unchecked Sendable {
                             trackTotal: Int(sqlite3_column_int(stmt, 8)),
                             discNumber: Int(sqlite3_column_int(stmt, 9)),
                             coverData: nil,
-                            coverMime: ""
+                            coverMime: "",
+                            replayGain: readReplayGain(from: stmt, startingAt: 16)
                         )
                         let info = LocalAudioFileInfo(
                             sampleRate: sqlite3_column_double(stmt, 10),
@@ -247,7 +282,6 @@ final class LocalLibraryStore: @unchecked Sendable {
                         let mtime = sqlite3_column_double(stmt, 15)
                         out[path] = (mtime: mtime, info: info, metadata: meta)
                     }
-                    sqlite3_finalize(stmt)
                 }
                 start = end
             }
@@ -257,10 +291,9 @@ final class LocalLibraryStore: @unchecked Sendable {
 
     func totalTrackCount() -> Int {
         withDB(0) { db in
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM local_tracks;", -1, &stmt, nil) == SQLITE_OK, let stmt else { return 0 }
-            defer { sqlite3_finalize(stmt) }
-            return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+            withStatement(db, "SELECT COUNT(*) FROM local_tracks;", default: 0) { stmt in
+                sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+            }
         }
     }
 
@@ -270,19 +303,19 @@ final class LocalLibraryStore: @unchecked Sendable {
             let sql = """
             SELECT t.path, t.title, t.artist, t.album, t.album_artist, t.year, t.genre,
                    t.track_number, t.track_total, t.disc_number,
-                   t.sample_rate, t.bits_per_sample, t.channels, t.total_frames, t.codec
+                   t.sample_rate, t.bits_per_sample, t.channels, t.total_frames, t.codec,
+                   t.rg_track_db, t.rg_album_db, t.rg_track_peak, t.rg_album_peak
             FROM local_tracks_fts f
             JOIN local_tracks t ON t.rowid = f.rowid
             WHERE local_tracks_fts MATCH ?
             ORDER BY bm25(local_tracks_fts), t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.track_number, t.title COLLATE NOCASE
             LIMIT ?;
             """
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
-            defer { sqlite3_finalize(stmt) }
-            sqlite3_bind_text(stmt, 1, ftsQuery, -1, localLibrarySQLiteTransient)
-            sqlite3_bind_int(stmt, 2, Int32(max(1, limit)))
-            return readEntries(from: stmt)
+            return withStatement(db, sql, default: []) { stmt in
+                bindText(stmt, 1, ftsQuery)
+                sqlite3_bind_int(stmt, 2, Int32(max(1, limit)))
+                return readEntries(from: stmt)
+            }
         }
     }
 
@@ -296,126 +329,6 @@ final class LocalLibraryStore: @unchecked Sendable {
             .filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return nil }
         return tokens.map { "\"\($0)\"*" }.joined(separator: " ")
-    }
-
-    private func migrate(_ db: OpaquePointer) {
-        _ = exec(db, """
-        CREATE TABLE IF NOT EXISTS local_tracks (
-            path TEXT PRIMARY KEY NOT NULL,
-            root_id TEXT NOT NULL,
-            mtime REAL NOT NULL,
-            size INTEGER NOT NULL,
-            title TEXT NOT NULL DEFAULT '',
-            artist TEXT NOT NULL DEFAULT '',
-            album TEXT NOT NULL DEFAULT '',
-            album_artist TEXT NOT NULL DEFAULT '',
-            year TEXT NOT NULL DEFAULT '',
-            genre TEXT NOT NULL DEFAULT '',
-            track_number INTEGER NOT NULL DEFAULT 0,
-            track_total INTEGER NOT NULL DEFAULT 0,
-            disc_number INTEGER NOT NULL DEFAULT 0,
-            sample_rate REAL NOT NULL DEFAULT 0,
-            bits_per_sample INTEGER NOT NULL DEFAULT 0,
-            channels INTEGER NOT NULL DEFAULT 0,
-            total_frames INTEGER NOT NULL DEFAULT 0,
-            codec TEXT NOT NULL DEFAULT ''
-        );
-        """)
-        _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_root ON local_tracks(root_id);")
-        _ = exec(db, "CREATE INDEX IF NOT EXISTS idx_local_tracks_sort ON local_tracks(artist, album, track_number);")
-        _ = exec(db, """
-        CREATE VIRTUAL TABLE IF NOT EXISTS local_tracks_fts USING fts5(
-            title, artist, album, codec, path,
-            content='local_tracks',
-            content_rowid='rowid',
-            tokenize='unicode61 remove_diacritics 2'
-        );
-        """)
-        _ = exec(db, """
-        CREATE TRIGGER IF NOT EXISTS local_tracks_ai AFTER INSERT ON local_tracks BEGIN
-            INSERT INTO local_tracks_fts(rowid, title, artist, album, codec, path)
-            VALUES (new.rowid, new.title, new.artist, new.album, new.codec, new.path);
-        END;
-        """)
-        _ = exec(db, """
-        CREATE TRIGGER IF NOT EXISTS local_tracks_ad AFTER DELETE ON local_tracks BEGIN
-            INSERT INTO local_tracks_fts(local_tracks_fts, rowid, title, artist, album, codec, path)
-            VALUES ('delete', old.rowid, old.title, old.artist, old.album, old.codec, old.path);
-        END;
-        """)
-        _ = exec(db, """
-        CREATE TRIGGER IF NOT EXISTS local_tracks_au AFTER UPDATE ON local_tracks BEGIN
-            INSERT INTO local_tracks_fts(local_tracks_fts, rowid, title, artist, album, codec, path)
-            VALUES ('delete', old.rowid, old.title, old.artist, old.album, old.codec, old.path);
-            INSERT INTO local_tracks_fts(rowid, title, artist, album, codec, path)
-            VALUES (new.rowid, new.title, new.artist, new.album, new.codec, new.path);
-        END;
-        """)
-        rebuildFTSIfNeeded(db)
-        _ = exec(db, """
-        CREATE TABLE IF NOT EXISTS local_playlists (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            created_at REAL NOT NULL
-        );
-        """)
-        _ = exec(db, """
-        CREATE TABLE IF NOT EXISTS local_playlist_items (
-            playlist_id TEXT NOT NULL,
-            position INTEGER NOT NULL,
-            path TEXT NOT NULL,
-            PRIMARY KEY (playlist_id, position)
-        );
-        """)
-        _ = exec(db, """
-        CREATE TABLE IF NOT EXISTS local_queue_items (
-            position INTEGER PRIMARY KEY NOT NULL,
-            path TEXT NOT NULL
-        );
-        """)
-        _ = exec(db, """
-        CREATE TABLE IF NOT EXISTS local_queue_state (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            current_index INTEGER,
-            resume_seconds REAL NOT NULL DEFAULT 0,
-            shuffle_enabled INTEGER NOT NULL DEFAULT 0,
-            repeat_mode INTEGER NOT NULL DEFAULT 0
-        );
-        """)
-    }
-
-    private func rebuildFTSIfNeeded(_ db: OpaquePointer) {
-        var hasTracks = false
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "SELECT 1 FROM local_tracks LIMIT 1;", -1, &stmt, nil) == SQLITE_OK, let stmt {
-            hasTracks = sqlite3_step(stmt) == SQLITE_ROW
-            sqlite3_finalize(stmt)
-        }
-        guard hasTracks else { return }
-        var ftsCount: Int64 = 0
-        if sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM local_tracks_fts_docsize;", -1, &stmt, nil) == SQLITE_OK, let stmt {
-            if sqlite3_step(stmt) == SQLITE_ROW {
-                ftsCount = sqlite3_column_int64(stmt, 0)
-            }
-            sqlite3_finalize(stmt)
-        }
-        if ftsCount == 0 {
-            _ = exec(db, "INSERT INTO local_tracks_fts(local_tracks_fts) VALUES('rebuild');")
-        }
-    }
-
-    private func pathsForRoot(_ db: OpaquePointer, rootID: UUID) -> [String] {
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT path FROM local_tracks WHERE root_id = ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, rootID.uuidString, -1, localLibrarySQLiteTransient)
-        var out: [String] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            if let p = columnString(stmt, 0) {
-                out.append(p)
-            }
-        }
-        return out
     }
 
     func readEntries(from stmt: OpaquePointer, positionPrefixIDs: Bool = false) -> [LocalLibraryEntry] {
@@ -442,7 +355,8 @@ final class LocalLibraryStore: @unchecked Sendable {
                 trackTotal: Int(sqlite3_column_int(stmt, 8)),
                 discNumber: Int(sqlite3_column_int(stmt, 9)),
                 coverData: nil,
-                coverMime: ""
+                coverMime: "",
+                replayGain: readReplayGain(from: stmt, startingAt: 15)
             ) : nil
             out.append(LocalLibraryEntry(
                 id: positionPrefixIDs ? "\(out.count):\(path)" : path,
@@ -454,6 +368,20 @@ final class LocalLibraryStore: @unchecked Sendable {
             ))
         }
         return out
+    }
+
+    func withStatement<T>(_ db: OpaquePointer, _ sql: String, default defaultValue: T, _ body: (OpaquePointer) -> T) -> T {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return defaultValue
+        }
+        defer { sqlite3_finalize(stmt) }
+        return body(stmt)
+    }
+
+    @discardableResult
+    func bindText(_ stmt: OpaquePointer, _ index: Int32, _ value: String) -> Int32 {
+        sqlite3_bind_text(stmt, index, value, -1, localLibrarySQLiteTransient)
     }
 
     @discardableResult
@@ -473,5 +401,47 @@ final class LocalLibraryStore: @unchecked Sendable {
     func columnString(_ stmt: OpaquePointer, _ index: Int32) -> String? {
         guard let ptr = sqlite3_column_text(stmt, index) else { return nil }
         return String(cString: ptr)
+    }
+
+    func columnOptionalDouble(_ stmt: OpaquePointer, _ index: Int32) -> Double? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
+        return sqlite3_column_double(stmt, index)
+    }
+
+    func bindOptionalDouble(_ stmt: OpaquePointer, _ index: Int32, _ value: Double?) {
+        if let value {
+            sqlite3_bind_double(stmt, index, value)
+        } else {
+            sqlite3_bind_null(stmt, index)
+        }
+    }
+
+    func readReplayGain(from stmt: OpaquePointer, startingAt base: Int32) -> ReplayGainTags? {
+        let rg = ReplayGainTags(
+            trackGainDb: columnOptionalDouble(stmt, base),
+            albumGainDb: columnOptionalDouble(stmt, base + 1),
+            trackPeak: columnOptionalDouble(stmt, base + 2),
+            albumPeak: columnOptionalDouble(stmt, base + 3)
+        )
+        return rg.isEmpty ? nil : rg
+    }
+
+    @discardableResult
+    func updateReplayGain(path: String, tags: ReplayGainTags?) -> Bool {
+        withDB(false) { db in
+            let sql = """
+            UPDATE local_tracks
+            SET rg_track_db = ?, rg_album_db = ?, rg_track_peak = ?, rg_album_peak = ?
+            WHERE path = ?;
+            """
+            return withStatement(db, sql, default: false) { stmt in
+                bindOptionalDouble(stmt, 1, tags?.trackGainDb)
+                bindOptionalDouble(stmt, 2, tags?.albumGainDb)
+                bindOptionalDouble(stmt, 3, tags?.trackPeak)
+                bindOptionalDouble(stmt, 4, tags?.albumPeak)
+                bindText(stmt, 5, path)
+                return sqlite3_step(stmt) == SQLITE_DONE
+            }
+        }
     }
 }

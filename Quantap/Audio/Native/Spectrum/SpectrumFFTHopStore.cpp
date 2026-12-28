@@ -1,8 +1,10 @@
 #include "SpectrumFFTInternal.hpp"
+#include "SpectrumFFTInternal.h"
 #include <memory>
-#include "SpectrumPolicyDoor.h"
+#include "SpectrumPolicyBridge.h"
 #include "SpectrumTraceBuild.h"
 #include "AudioDeadlineShared.h"
+#include "QuantapDbLin.hpp"
 #include "SpectrumFFT.h"
 #include <cmath>
 #include <cstdio>
@@ -140,8 +142,7 @@ double quantap_spectrum_recording_floor_exclude_grid_db(int gridBits) {
 }
 
 double quantap_spectrum_recording_floor_exact_level_db(int bits) {
-    const int n = bits > 0 ? bits : 1;
-    return -(20.0 * std::log10(2.0) * static_cast<double>(n));
+    return quantap::bitFloorExactDb(bits);
 }
 
 double quantap_spectrum_recording_floor_rounded_level_db(int bits) {

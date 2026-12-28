@@ -1,10 +1,10 @@
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntInternal.hpp"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "GridHuntKeep.h"
 #include "GridHuntListen.h"
 #include "GridHuntProveTick.h"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include <climits>
 
 // True once Music has played at an unlocked candidate for kHuntStallNs without a step or lock.
@@ -171,7 +171,7 @@ int quantap_grid_hunt_apply_locked_pause_gate(
     }
     const int need = quantap_grid_hunt_locked_pause_close_windows();
     if (need > 0 && hunt->lockedPauseMissWindows >= need) {
-        if (gAudioLock.egressOpened.load(std::memory_order_relaxed) != 0) {
+        if (audioLockEgressOpened() != 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentHunt,
                                     "grid-hunt pause-gate close hz=%.0f miss=%d", candidate, hunt->lockedPauseMissWindows);
         }
@@ -552,8 +552,7 @@ QuantapGridHuntDecision huntVoteAfterCadence(
         hunt->badSamples = 0;
         hunt->cutFrames = 0;
         // Scrub false-Off reopens while egressOpened; sticky pauseHold stays gated until wipe+open_egress.
-        if (lockedHere && hunt->lockedHz >= huntPCMMin() &&
-            gAudioLock.egressOpened.load(std::memory_order_relaxed) != 0) {
+        if (lockedHere && hunt->lockedHz >= huntPCMMin() && audioLockEgressOpened() != 0) {
             storeAudioHuntUnproven(0);
         }
     } else if (ioprocVotesStep && lockedHere) {

@@ -3,17 +3,16 @@
 #include <stdint.h>
 
 #include "SessionExecutionRunContext.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionControlState.h"
 #include "PipeModeExecApply.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "SessionExecutionPlayPath.h"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
-#include "KeepLeaveDoor.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
+#include "KeepLeaveBridge.h"
 #include "SessionExecutionRunnerRun.h"
-#include "HardLeaveDoor.h"
-#include "GridProveApplyExecutionDoor.h"
+#include "HardLeaveBridge.h"
+#include "GridProveApplyExecutionBridge.h"
 
 #include "QuantapCBridge.h"
 
@@ -60,15 +59,18 @@ int32_t quantap_session_execution_run_handle_begin(
 
 int32_t quantap_session_execution_run_handle_step(QuantapSessionExecutionRunHandle* _Nullable handle);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_run_shared_bind_hard_leave_reason(
     QuantapSessionExecutionRunShared* shared,
     const char* reason);
+#endif
 
 void quantap_session_execution_run_shared_bind_grid_prove_facts(
     QuantapSessionExecutionRunShared* shared,
     int32_t tapGridSoftFeed,
     int32_t gridProveGaplessPreFence);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_run_shared_bind_mix_clock_run_seed(
     QuantapSessionExecutionRunShared* shared,
     const QuantapSessionExecutionMixClockRunSeed* seed);
@@ -79,6 +81,7 @@ void quantap_session_execution_run_shared_bind_grid_hunt_mix_run_seed(
 
 void quantap_session_execution_run_shared_rewire_mix_write_context(
     QuantapSessionExecutionRunShared* shared);
+#endif
 void quantap_session_execution_run_shared_prepare_resume(
     QuantapSessionExecutionRunShared* shared,
     uint64_t parkEpoch,
@@ -93,6 +96,8 @@ void quantap_session_execution_run_context_publish_live(
 void quantap_session_execution_run_context_clear_live(
     QuantapSessionExecutionRunContext* _Nullable ctx);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_note_grid_hunt_park_job_ended(void);
+#endif
 
 QUANTAP_C_BRIDGE_END

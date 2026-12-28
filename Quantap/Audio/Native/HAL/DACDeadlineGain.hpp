@@ -15,8 +15,6 @@ inline constexpr int kUnderrunBadgeStreak = 8;
 inline constexpr int kSnapRampFrames = 64;
 inline constexpr float kGainSilent = 0.0005f;
 
-int fadeFrameCount(double seconds, double sampleRate);
-
 enum GainKind : int { kGainNone = 0,
                       kGainSnap = 1,
                       kGainFade = 2 };

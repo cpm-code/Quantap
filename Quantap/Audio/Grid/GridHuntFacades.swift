@@ -26,16 +26,9 @@ extension QuantapGridHuntRate: CaseIterable, Equatable {
     }
 }
 
-typealias MixClockHuntGridVerdict = QuantapMixClockHuntGridVerdict
-
 extension QuantapMixClockHuntGridVerdict: Codable, Equatable, CaseIterable {
     public static var allCases: [QuantapMixClockHuntGridVerdict] {
         [.unresolved, .perfect16, .perfect24, .modified, .silent, .dark]
-    }
-
-    init(cCode: Int32) {
-        self = QuantapMixClockHuntGridVerdict(rawValue: QuantapMixClockHuntGridVerdict.RawValue(cCode))
-            ?? .unresolved
     }
 
     var persistName: String {

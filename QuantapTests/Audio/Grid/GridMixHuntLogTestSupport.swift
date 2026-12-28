@@ -46,10 +46,6 @@ enum GridMixHuntLog {
         value ? "1" : "0"
     }
 
-    static func ageMs(_ seconds: TimeInterval) -> Int {
-        Int((max(0, seconds) * 1_000).rounded())
-    }
-
     static func parkToLabel(_ ms: Int?) -> String {
         guard let ms, ms >= 0 else { return "none" }
         return "\(ms)ms"

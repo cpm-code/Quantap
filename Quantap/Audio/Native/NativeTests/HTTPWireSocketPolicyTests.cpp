@@ -1,4 +1,4 @@
-#include "SSDPWireDoor.h"
+#include "SSDPWireBridge.h"
 
 #include "NativeTestAssert.hpp"
 
@@ -29,12 +29,11 @@ void testInvalidFdHelpers() {
 }
 
 void testJoinGroupOnLiveNIC() {
-    QuantapLANIPv4 nics[8] = {};
-    const int n = quantap_lan_multicast_ipv4_interfaces(nics, 8);
-    if (n <= 0) return;
     const int32_t fd = quantap_ssdp_wire_create_bound_udp(0);
     QUANTAP_NATIVE_EXPECT(fd >= 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_ssdp_wire_join_group(fd, nics[0].inAddr), 1);
+    // Use loopback so CI never triggers macOS Local Network multicast prompts.
+    const uint32_t loopback = htonl(INADDR_LOOPBACK);
+    (void)quantap_ssdp_wire_join_group(fd, loopback);
     quantap_ssdp_wire_close_fd(fd);
 }
 

@@ -1,6 +1,7 @@
 @testable import Quantap
 import Testing
 
+@Suite(.serialized)
 @MainActor
 final class SessionOutputListenTests {
     @Test func selectedRemoteRendererShowsVolumeOnlyWhenRenderingControlExists() throws {
@@ -8,8 +9,8 @@ final class SessionOutputListenTests {
         #expect(!session.showsRemoteRendererVolume)
         #expect(session.showsVolumeControls == session.showsDAC)
 
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
         let noRC = try DLNARenderer(
             name: "Plain",
             location: #require(URL(string: "http://192.168.1.9:9000/desc.xml")),
@@ -17,7 +18,7 @@ final class SessionOutputListenTests {
             connectionManagerURL: nil,
             kind: .remoteRenderer
         )
-        session.lan.selectedRenderer = noRC
+        session.lan.setSelectedRenderer(noRC)
         #expect(!session.showsDAC)
         #expect(!session.showsRemoteRendererVolume)
         #expect(!session.showsVolumeControls)
@@ -36,7 +37,7 @@ final class SessionOutputListenTests {
             renderingControlURL: URL(string: "http://192.168.86.200:9000/RenderingControl/ctrl"),
             kind: .remoteRenderer
         )
-        session.lan.selectedRenderer = withRC
+        session.lan.setSelectedRenderer(withRC)
         #expect(session.showsRemoteRendererVolume)
         #expect(session.showsVolumeControls)
         #expect(!session.showsDAC)
@@ -58,28 +59,28 @@ final class SessionOutputListenTests {
         #expect(session.volume.remoteRendererVolumePercent == 100)
         session.volume.triggerPanicMute()
         #expect(session.volume.remoteRendererMuted)
-        session.diagnostics.bitExactDiagnosticActive = true
+        session.diagnostics.setBitExactDiagnosticActive(true)
         session.volume.outputMuted = false
         session.volume.triggerPanicMute()
         #expect(!session.volume.outputMuted)
         #expect(session.volume.remoteRendererMuted)
-        session.diagnostics.bitExactDiagnosticActive = false
+        session.diagnostics.setBitExactDiagnosticActive(false)
 
-        session.lan.selectedRenderer = noRC
+        session.lan.setSelectedRenderer(noRC)
         #expect(!session.showsRemoteRendererVolume)
         #expect(session.volume.remoteRendererVolumePercent == 100)
         #expect(!session.volume.remoteRendererMuted)
 
-        session.lan.selectedRenderer = withRC
-        session.lan.lanMonitorEnabled = true
+        session.lan.setSelectedRenderer(withRC)
+        session.lan.setLANMonitorEnabledState(true)
         #expect(session.showsDAC)
         #expect(session.showsRemoteRendererVolume)
         session.volume.setRemoteRendererVolume(40)
         session.volume.nudgeOutputVolume(2)
         #expect(session.volume.remoteRendererVolumePercent == 42)
 
-        session.lan.outputMode = .localDAC
-        session.lan.selectedRenderer = .localDAC
+        session.lan.setOutputModeState(.localDAC)
+        session.lan.setSelectedRenderer(.localDAC)
         #expect(!session.showsRemoteRendererVolume)
         #expect(session.showsVolumeControls == session.showsDAC)
     }
@@ -94,9 +95,9 @@ final class SessionOutputListenTests {
             renderingControlURL: URL(string: "http://127.0.0.1:9/RenderingControl/ctrl"),
             kind: .remoteRenderer
         )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
-        session.lan.selectedRenderer = withRC
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
+        session.lan.setSelectedRenderer(withRC)
 
         #expect(!session.volume.remoteRendererVolumeLoaded)
         #expect(session.volume.remoteRendererVolumeRow == "—")
@@ -113,7 +114,7 @@ final class SessionOutputListenTests {
         session.volume.nudgeRemoteRendererVolume(-1)
         #expect(session.volume.remoteRendererVolumePercent == 39)
 
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         #expect(!session.volume.remoteRendererVolumeLoaded)
         #expect(session.volume.remoteRendererVolumePercent == 100)
     }
@@ -152,27 +153,27 @@ final class SessionOutputListenTests {
         }
         session.gridHuntState = .playing
         if c.remote {
-            session.lan.outputMode = .remoteRenderer
-            session.lan.lanMonitorEnabled = false
-            session.lan.selectedRenderer = try DLNARenderer(
+            session.lan.setOutputModeState(.remoteRenderer)
+            session.lan.setLANMonitorEnabledState(false)
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Living Room",
                 location: #require(URL(string: "http://127.0.0.1:9/desc.xml")),
                 controlURL: c.dropControlURL ? nil : URL(string: "http://127.0.0.1:9/ctl"),
                 connectionManagerURL: nil,
                 kind: .remoteRenderer,
                 udn: "uuid:living-room"
-            )
+            ))
             await session.output.playRemoteHTTP()
         } else {
-            session.lan.outputMode = .localRenderer
-            session.lan.selectedRenderer = try DLNARenderer(
+            session.lan.setOutputModeState(.localRenderer)
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Local",
                 location: #require(URL(string: "http://127.0.0.1:9/desc.xml")),
                 controlURL: c.dropControlURL ? nil : URL(string: "http://127.0.0.1:9/ctl"),
                 connectionManagerURL: nil,
                 kind: .localRenderer,
                 udn: "uuid:local"
-            )
+            ))
             await session.output.armRendererURILoggingFailure(play: false)
         }
         #expect(session.captureModel.status.hasPrefix(c.wantPrefix))
@@ -190,18 +191,18 @@ final class SessionOutputListenTests {
         defer { session.http.stop() }
         try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
         if remote {
-            session.lan.outputMode = .remoteRenderer
-            session.lan.lanMonitorEnabled = false
-            session.lan.selectedRenderer = try DLNARenderer(
+            session.lan.setOutputModeState(.remoteRenderer)
+            session.lan.setLANMonitorEnabledState(false)
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Living Room",
                 location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
                 controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
                 connectionManagerURL: nil,
                 kind: .remoteRenderer,
                 udn: "uuid:living-room"
-            )
+            ))
         } else {
-            session.lan.outputMode = .localRenderer
+            session.lan.setOutputModeState(.localRenderer)
         }
         session.lan.streamURL = URL(string: "http://10.0.0.9:9/stale.wav")
         session.lan.retargetLANOnAdapter()
@@ -216,8 +217,8 @@ final class SessionOutputListenTests {
         try session.http.start(format: StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2))
         let pcmServer = session.http
         session.localRenderer.streamPort = { pcmServer.port }
-        session.lan.selectedRenderer = device
-        session.lan.outputMode = .localRenderer
+        session.lan.setSelectedRenderer(device)
+        session.lan.setOutputModeState(.localRenderer)
         session.gridHuntState = .playing
         let control = try #require(device.controlURL)
         let stream = try #require(session.http.loopbackStreamURL)
@@ -239,7 +240,7 @@ final class SessionOutputListenTests {
             session.localRenderer.hopState.isPlaying
                 || session.localRenderer.hopState == .transitioning
         )
-        session.lan.dlnaStatus = .playing
+        session.lan.setDLNAStatus(.playing)
     }
 
     @Test(arguments: [
@@ -254,9 +255,9 @@ final class SessionOutputListenTests {
             session.localRenderer.cancelPull()
         }
         try await playLocalRendererHop(session)
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.phase = .playing
-        session.output.monitorLive = true
+        session.output.setMonitorLive(true)
 
         if c.switchToLocalDAC {
             session.output.setOutputMode(.localDAC)
@@ -303,15 +304,19 @@ final class SessionOutputListenTests {
             udn: "uuid:kitchen"
         )
         let previous = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        defer {
+            if let previous {
+                AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            }
+        }
         AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
         session.lan.mergeRenderers([selected], localDevice: nil)
-        session.lan.outputMode = .remoteRenderer
-        session.lan.selectedRenderer = selected
-        session.isStreaming = c.streaming
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setSelectedRenderer(selected)
+        session.setIsStreaming(c.streaming)
         session.lan.mergeRenderers(c.discoveredEmpty ? [] : [other], localDevice: nil)
-        if let previous {
-            AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
-        }
         if c.wantKept {
             #expect(session.lan.selectedRenderer?.id == selected.id)
         } else {
@@ -327,17 +332,21 @@ final class SessionOutputListenTests {
             session.localRenderer.cancelPull()
         }
         try await playLocalRendererHop(session)
-        session.isStreaming = streaming
+        session.setIsStreaming(streaming)
         session.phase = streaming ? .playing : .monitoring
         let previous = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        defer {
+            if let previous {
+                AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            }
+        }
         AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
         session.output.setOutputMode(.remoteRenderer)
         for _ in 0..<40 {
             if session.localRenderer.hopState == .stopped { break }
             try await Task.sleep(for: .milliseconds(25))
-        }
-        if let previous {
-            AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
         }
         #expect(session.lan.selectedRenderer == nil)
         #expect(session.localRenderer.hopState == .stopped)
@@ -351,7 +360,7 @@ final class SessionOutputListenTests {
             session.localRenderer.cancelPull()
         }
         try await playLocalRendererHop(session)
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.output.restoreRoutingOnQuit()
         for _ in 0..<40 {
             if session.localRenderer.hopState == .stopped { break }
@@ -370,20 +379,20 @@ final class SessionOutputListenTests {
         _ c: (monitorID: AudioObjectID, loopback: Bool, want: String)
     ) async throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.outputMode = .localRenderer
-        session.lan.selectedRenderer = try DLNARenderer(
+        session.lan.setOutputModeState(.localRenderer)
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Quantap Test",
             location: #require(URL(string: "http://127.0.0.1:8200/desc.xml")),
             controlURL: URL(string: "http://127.0.0.1:8200/ctl"),
             connectionManagerURL: nil,
             kind: .localRenderer,
             udn: "uuid:local"
-        )
-        session.devices.selectedMonitorID = c.monitorID
+        ))
+        session.devices.setSelectedMonitorID(c.monitorID)
         session.devices.monitorOutputName = "Mojo 2"
         if c.loopback {
             session.devices.captureKind = .loopback
-            session.devices.selectedLoopbackID = c.monitorID
+            session.devices.setSelectedLoopbackID(c.monitorID)
             session.devices.loopbackDeviceName = "BlackHole"
         }
         session.gridHuntState = .playing
@@ -403,22 +412,22 @@ final class SessionOutputListenTests {
     ) throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         session.devices.monitorOutputName = "Mojo 2"
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = c.monitor
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(c.monitor)
         if c.selectedRemote {
-            session.lan.selectedRenderer = try DLNARenderer(
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Living Room",
                 location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
                 controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
                 connectionManagerURL: nil,
                 kind: .remoteRenderer,
                 udn: "uuid:living-room"
-            )
-            session.lan.dlnaStatus = .playing
+            ))
+            session.lan.setDLNAStatus(.playing)
             session.telemetry.httpClientCount = 1
             session.output.noteRemoteHTTPClients(1)
         }
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.phase = .playing
         session.captureModel.status = "Streaming 24-bit 44.1 kHz → Old Sink"
         var liveChrome = QuantapSourceToSinkDACChrome()
@@ -439,8 +448,8 @@ final class SessionOutputListenTests {
     ])
     func localRendererHopErrorWritesTheFailedLine(_ c: (localRenderer: Bool, wantFailed: Bool)) {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.outputMode = c.localRenderer ? .localRenderer : .localDAC
-        session.output.monitorLive = true
+        session.lan.setOutputModeState(c.localRenderer ? .localRenderer : .localDAC)
+        session.output.setMonitorLive(true)
         session.captureModel.status = "Streaming 24-bit 44.1 kHz → Mojo 2"
         session.output.noteLocalRendererHopError("Local renderer has no Local DAC to take exclusive")
         if c.wantFailed {
@@ -463,28 +472,28 @@ final class SessionOutputListenTests {
         _ c: (monitor: Bool, idle: Bool, wantStart: Bool, wantLive: Bool, wantSink: String)
     ) throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.devices.selectedMonitorID = 42
+        session.devices.setSelectedMonitorID(42)
         session.devices.monitorOutputName = "Mojo 2"
-        session.lan.selectedRenderer = try DLNARenderer(
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Living Room",
             location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
             controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
             connectionManagerURL: nil,
             kind: .remoteRenderer,
             udn: "uuid:living-room"
-        )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = c.monitor
+        ))
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(c.monitor)
         session.output.rendererReady = true
         session.output.serverReady = true
         session.lan.remoteCaps = c.idle
             ? RendererCapabilities(rates: [44_100], bitDepths: [16], channels: 2)
             : RendererCapabilities(rates: [44_100, 176_400], bitDepths: [16, 24], channels: 2)
         session.music.lastMusicFormat = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
-        session.lan.dlnaStatus = .playing
+        session.lan.setDLNAStatus(.playing)
         session.telemetry.httpClientCount = 1
         session.output.noteRemoteHTTPClients(1)
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.phase = .playing
         session.captureModel.status = "Opening \(c.wantSink)…"
         var liveChrome = QuantapSourceToSinkDACChrome()
@@ -516,24 +525,24 @@ final class SessionOutputListenTests {
         _ c: (remote: Bool, monitor: Bool, wantStreaming: Bool)
     ) async throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.devices.selectedMonitorID = 42
+        session.devices.setSelectedMonitorID(42)
         session.devices.monitorOutputName = "Mojo 2"
         session.devices.monitorDevices = []
         if c.remote {
-            session.lan.selectedRenderer = try DLNARenderer(
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Living Room",
                 location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
                 controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
                 connectionManagerURL: nil,
                 kind: .remoteRenderer,
                 udn: "uuid:living-room"
-            )
-            session.lan.outputMode = .remoteRenderer
-            session.lan.lanMonitorEnabled = c.monitor
+            ))
+            session.lan.setOutputModeState(.remoteRenderer)
+            session.lan.setLANMonitorEnabledState(c.monitor)
         } else {
-            session.lan.outputMode = .localDAC
+            session.lan.setOutputModeState(.localDAC)
         }
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.phase = .playing
         await session.devices.handleMonitorUnplugged(replacement: 0)
         #expect(session.isStreaming == c.wantStreaming)
@@ -551,24 +560,24 @@ final class SessionOutputListenTests {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         session.devices.monitorOutputName = "Mojo 2"
         if c.remote {
-            session.lan.selectedRenderer = try DLNARenderer(
+            try session.lan.setSelectedRenderer(DLNARenderer(
                 name: "Living Room",
                 location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
                 controlURL: nil,
                 connectionManagerURL: nil,
                 kind: .remoteRenderer,
                 udn: "uuid:living-room"
-            )
-            session.lan.outputMode = .remoteRenderer
-            session.lan.lanMonitorEnabled = c.monitor
-            session.lan.dlnaStatus = .playing
+            ))
+            session.lan.setOutputModeState(.remoteRenderer)
+            session.lan.setLANMonitorEnabledState(c.monitor)
+            session.lan.setDLNAStatus(.playing)
             session.telemetry.httpClientCount = 1
         } else {
-            session.lan.outputMode = .localDAC
+            session.lan.setOutputModeState(.localDAC)
         }
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.phase = .playing
-        session.output.monitorLive = true
+        session.output.setMonitorLive(true)
         session.output.rendererConnected = true
         session.output.noteRemoteHTTPClients(1)
         session.captureModel.status = session.output.sourceToSinkLiveStatus
@@ -580,7 +589,7 @@ final class SessionOutputListenTests {
         #expect(!session.output.monitorLive)
         #expect(!session.output.rendererConnected)
         #expect(!session.output.remoteHTTPSawGet)
-        #expect(session.teardownBag.task(forKey: "chromeListenStop") != nil)
+        #expect(session.output.chromeListenStopTask.isRunning)
         #expect(session.captureModel.status == session.output.monitoringStartStatus)
         await session.output.joinChromeListenStop()
     }
@@ -596,19 +605,19 @@ final class SessionOutputListenTests {
     ) throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         session.devices.monitorOutputName = "Mojo 2"
-        session.lan.selectedRenderer = try DLNARenderer(
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Living Room",
             location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
             controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
             connectionManagerURL: nil,
             kind: .remoteRenderer,
             udn: "uuid:living-room"
-        )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = c.monitor
-        session.lan.dlnaStatus = .playing
-        session.isStreaming = true
-        session.output.monitorLive = true
+        ))
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(c.monitor)
+        session.lan.setDLNAStatus(.playing)
+        session.setIsStreaming(true)
+        session.output.setMonitorLive(true)
         session.telemetry.httpClientCount = c.clients
         session.output.noteRemoteHTTPClients(c.clients)
         #expect(session.output.monitorLive == c.wantMonitorLive)
@@ -620,34 +629,34 @@ final class SessionOutputListenTests {
     ])
     func remoteRendererSwitchClearsRemoteOnlyLiveLatch(_ c: (monitor: Bool, wantMonitorLive: Bool)) throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.selectedRenderer = try DLNARenderer(
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Living Room",
             location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
             controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
             connectionManagerURL: nil,
             kind: .remoteRenderer,
             udn: "uuid:living-room"
-        )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = c.monitor
-        session.output.monitorLive = true
-        session.output.remoteHTTPSawGet = true
-        session.lan.selectedRenderer = try DLNARenderer(
+        ))
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(c.monitor)
+        session.output.setMonitorLive(true)
+        session.output.setRemoteHTTPSawGet(true)
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Kitchen",
             location: #require(URL(string: "http://192.168.1.51:8200/desc.xml")),
             controlURL: URL(string: "http://192.168.1.51:8200/ctl"),
             connectionManagerURL: nil,
             kind: .remoteRenderer,
             udn: "uuid:kitchen"
-        )
+        ))
         #expect(!session.output.remoteHTTPSawGet)
         #expect(session.output.monitorLive == c.wantMonitorLive)
     }
 
     @Test func localDACLiveFollowsHALNotALeftoverDeadline() {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.outputMode = .localDAC
-        session.devices.selectedMonitorID = 42
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(42)
         #expect(!session.output.sourceToSinkLive)
         #expect(!session.volume.isRendererLive)
     }
@@ -665,7 +674,7 @@ final class SessionOutputListenTests {
         _ c: (monitor: Bool, loaded: Bool, percent: Int, dacAtCap: Bool, wantBlocked: Bool)
     ) throws {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.selectedRenderer = try DLNARenderer(
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Living Room",
             location: #require(URL(string: "http://192.168.1.50:8200/desc.xml")),
             controlURL: URL(string: "http://192.168.1.50:8200/ctl"),
@@ -673,10 +682,10 @@ final class SessionOutputListenTests {
             renderingControlURL: URL(string: "http://192.168.1.50:8200/RenderingControl/ctrl"),
             kind: .remoteRenderer,
             udn: "uuid:living-room"
-        )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = c.monitor
-        session.devices.selectedMonitorID = 42
+        ))
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(c.monitor)
+        session.devices.setSelectedMonitorID(42)
         session.volume.outputVolume = c.dacAtCap ? 1 : 0.2
         session.volume.remoteRendererVolumePercent = c.percent
         session.volume.remoteRendererVolumeLoaded = c.loaded

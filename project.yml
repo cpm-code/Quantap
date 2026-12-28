@@ -112,15 +112,16 @@ targets:
       - path: Quantap
         excludes:
           - "Audio/Native/NativeTests/**"
-          - "Audio/Native/Network/HTTPFetchDoorWait.cpp"
+          - "Audio/Native/Network/HTTPFetchBridgeWait.cpp"
           - "Audio/Native/Tap/TapInstallDescription.cpp"
-          - "Audio/Native/HAL/HALPropertyListenerDoor.cpp"
-          - "Audio/Native/Host/MusicAutomationDoorRun.cpp"
+          - "Audio/Native/HAL/HALPropertyListenerBridge.cpp"
+          - "Audio/Native/Host/MusicAutomationBridgeRun.cpp"
           - "Audio/Native/DSP/CrossoverOverlap.cpp"
           - "Audio/Native/DSP/DSPBlock.cpp"
           - "Audio/Native/DSP/DSPBlockDesign.cpp"
           - "Audio/Native/DSP/DSPBlockOneX.cpp"
           - "Audio/Native/DSP/DSPBlockRun.cpp"
+          - "Audio/Native/DSP/DSPBlockRunCompareLane.cpp"
           - "Audio/Native/DSP/DSPBlockRunDSPRun.cpp"
           - "Audio/Native/DSP/DSPBlockToneEQ.cpp"
           - "Audio/Native/DSP/DSPBlockToneMailbox.cpp"
@@ -141,6 +142,7 @@ targets:
           - "Audio/Native/DSP/InterpolatorDSPProcess.cpp"
           - "Audio/Native/DSP/TruePeakLimiter.cpp"
           - "Audio/Native/DSP/TruePeakLimiterCascade.cpp"
+          - "Audio/Native/File/DSDDecoder.cpp"
           - "Audio/Native/Spectrum/SpectrumFFT.cpp"
           - "Audio/Native/Spectrum/SpectrumFFTBlend.cpp"
           - "Audio/Native/Spectrum/SpectrumFFTHopStore.cpp"
@@ -166,13 +168,13 @@ targets:
           - "Quantap-Bridging-Header.h"
           - "**/*.h"
           - "**/*.hpp"
-      - path: Quantap/Audio/Native/Network/HTTPFetchDoorWait.cpp
+      - path: Quantap/Audio/Native/Network/HTTPFetchBridgeWait.cpp
         compilerFlags: "-x objective-c++ -fobjc-arc"
       - path: Quantap/Audio/Native/Tap/TapInstallDescription.cpp
         compilerFlags: "-x objective-c++ -fobjc-arc"
-      - path: Quantap/Audio/Native/HAL/HALPropertyListenerDoor.cpp
+      - path: Quantap/Audio/Native/HAL/HALPropertyListenerBridge.cpp
         compilerFlags: "-x objective-c++ -fobjc-arc"
-      - path: Quantap/Audio/Native/Host/MusicAutomationDoorRun.cpp
+      - path: Quantap/Audio/Native/Host/MusicAutomationBridgeRun.cpp
         compilerFlags: "-x objective-c++ -fobjc-arc"
       - path: Quantap/Audio/Native/DSP/CrossoverOverlap.cpp
         compilerFlags: "-O3"
@@ -183,6 +185,8 @@ targets:
       - path: Quantap/Audio/Native/DSP/DSPBlockOneX.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPBlockRun.cpp
+        compilerFlags: "-O3"
+      - path: Quantap/Audio/Native/DSP/DSPBlockRunCompareLane.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPBlockRunDSPRun.cpp
         compilerFlags: "-O3"
@@ -223,6 +227,8 @@ targets:
       - path: Quantap/Audio/Native/DSP/TruePeakLimiter.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/TruePeakLimiterCascade.cpp
+        compilerFlags: "-O3"
+      - path: Quantap/Audio/Native/File/DSDDecoder.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/Spectrum/SpectrumFFT.cpp
         compilerFlags: "-O3"

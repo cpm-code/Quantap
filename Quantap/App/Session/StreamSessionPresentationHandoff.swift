@@ -28,10 +28,6 @@ extension StreamSession {
         captureChrome.identifiedWidth
     }
 
-    var packedWidth: HopWidth {
-        processHandoff.width
-    }
-
     var dspHop: DSPHop {
         guard signalPathDSPOn else { return .idle }
         return .live(ingest: tapPackedHandoff, playRate: dspOutputFormat.rateLabel, outputBits: liveDSPOutputBits)
@@ -182,7 +178,7 @@ extension StreamSession {
     }
 
     var usesLoopback: Bool {
-        devices.captureKind == .loopback
+        playbackEngine.capturesFromLoopback
     }
 
     var outputSinkFacts: OutputSinkChrome.Facts {
@@ -219,7 +215,7 @@ enum USBPhysicalMatrix {
     }
 }
 
-/// Raw values are the `quantapHopWidth*` codes in RendererCapabilitiesDoor.h.
+/// Raw values are the `quantapHopWidth*` codes in RendererCapabilitiesBridge.h.
 enum HopWidth: Int32, CaseIterable, Sendable {
     case unknown = 0, int16, int24, int16in24, int16in32, int24in32, int32, float32, float64
 
@@ -269,7 +265,7 @@ enum HopWidth: Int32, CaseIterable, Sendable {
         HopWidth(rawValue: code)
     }
 
-    var doorCode: Int32 {
+    var bridgeCode: Int32 {
         rawValue
     }
 

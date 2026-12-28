@@ -93,10 +93,12 @@ typedef struct QuantapControlMixClockRequestPayload {
     int32_t path; // quantapMixPath* (PolicyTables.h), or -1 for none.
 } QuantapControlMixClockRequestPayload;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_control_mix_clock_set_route(QuantapControl* _Nullable loop, const QuantapMixClockRoute* route);
 void quantap_control_mix_clock_note_loopback_hz(QuantapControl* _Nullable loop, double hz);
 double quantap_control_mix_clock_loopback_hz(QuantapControl* _Nullable loop);
 uint64_t quantap_control_mix_clock_mint_hunt_epoch(QuantapControl* _Nullable loop);
+#endif
 uint64_t quantap_control_mix_clock_hunt_epoch(QuantapControl* _Nullable loop);
 
 int32_t quantap_control_post_mix_clock_request(
@@ -104,7 +106,9 @@ int32_t quantap_control_post_mix_clock_request(
     const QuantapControlMixClockRequestPayload* payload,
     uint64_t token);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_tap_path_hunt_tap_native_hz(const struct QuantapTapPath* path);
+#endif
 
 #ifdef __cplusplus
 void pushMixClockNote(const char* text);

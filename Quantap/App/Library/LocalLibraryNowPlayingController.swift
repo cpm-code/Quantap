@@ -156,10 +156,8 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
                 action() ? .success : .commandFailed
             }
         }
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                _ = action()
-            }
+        Task { @MainActor in
+            _ = action()
         }
         return .success
     }

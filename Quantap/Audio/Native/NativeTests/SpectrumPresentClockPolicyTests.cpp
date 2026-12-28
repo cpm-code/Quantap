@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "SpectrumFFTInternal.h"
 #include "SpectrumFFT.h"
 #include "SpectrumPresentClock.hpp"
 #include "SpectrumPresentSim.hpp"
@@ -263,7 +264,7 @@ void testLerpBinsAndPaintDbVectorizedEdgeCases() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SpectrumPresentClockPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SpectrumPresentClockPolicyTests) {
     testBallisticBlendFollowsRealTime();
     testBinHzIsCentreOfEachBin();
     testFrameClockStampsByContent();

@@ -6,10 +6,10 @@
 #include "ControlTestHelpers.hpp"
 #include "ReclockState.h"
 #include "MixClockControl.h"
-#include "MixHALDoor.h"
+#include "MixHALBridge.h"
 #include "MixHALFlow.h"
 #include "NativeTestAssert.hpp"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 #include "TapPath.h"
 
 namespace {
@@ -726,7 +726,7 @@ void testSetTapNativeHzClearsGuardDisagreeingStamp() {
     }
 }
 
-QUANTAP_NATIVE_BELT_VOID(MixClockPlanTests) {
+QUANTAP_NATIVE_TEST_VOID(MixClockPlanTests) {
     testMixClockRequestStampOnly();
     testMixClockNeedsRouteWhenNoLoopback();
     testMixClockRefusedDefaultStaysNeedsRoute();

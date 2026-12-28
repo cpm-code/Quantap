@@ -54,6 +54,11 @@ final class SessionExecutionControl {
         if notifyToken != 0 {
             CBridgeTokenRegistry.unregister(notifyToken)
         }
+        let pending = waiting
+        waiting.removeAll()
+        for (_, cont) in pending {
+            cont.resume(returning: QuantapControlCompletion(token: 0, kind: 0, status: Int32(quantapControlWaitCancelled), rate: 0, didSet: 0))
+        }
     }
 
     func step(_ run: SessionExecutionRun) async -> Int32 {
@@ -133,10 +138,10 @@ final class SessionExecutionControl {
 
     func awaitDACTicket(_ ticket: UInt64, timeout: UInt64 = 5_000_000_000) async -> WaitResult {
         guard ticket != 0 else { return .ready }
-        let loopBits = loop.controlLoopRef.map { UInt(bitPattern: $0) } ?? 0
+        let loopHandle = loop.controlLoopRef.map(SendableOpaquePointer.init)
         return await wait(timeout: timeout, every: 500_000) {
-            guard let loopRef = OpaquePointer(bitPattern: loopBits) else { return false }
-            return DACControlSnapshotDoor.ticketDone(ticket, loop: loopRef)
+            guard let loopHandle else { return false }
+            return DACControlSnapshotBridge.ticketDone(ticket, loop: loopHandle.pointer)
         }
     }
 
@@ -174,8 +179,12 @@ final class SessionExecutionControl {
         idleSleepNs: UInt64 = manualIdleSleepNs(),
         post: (UInt64) -> Bool
     ) async -> QuantapControlCompletion {
-        guard post(token) else {
-            return Self.completion(status: Int32(quantapControlWaitRefused))
+        if !post(token) {
+            _ = loop.pump()
+            drainCompletions()
+            guard post(token) else {
+                return Self.completion(status: Int32(quantapControlWaitRefused))
+            }
         }
         var cancelPosted = false
         while true {

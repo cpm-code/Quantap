@@ -6,7 +6,6 @@ extension SyntheticTapPipelineTests {
     @Test func dSPBypassGuaranteesBitFidelity() throws {
         let snapshot = EngineDiagnosticSnapshot(
             dspEnabled: true,
-            dspABBypass: false,
             toneABBypass: false,
             toneShaping: true,
             outputVolume: HALDeviceVolume.safetyScalar,
@@ -38,7 +37,6 @@ extension SyntheticTapPipelineTests {
 
         let always24Only = EngineDiagnosticSnapshot(
             dspEnabled: false,
-            dspABBypass: false,
             toneABBypass: false,
             toneShaping: false,
             outputVolume: 1,

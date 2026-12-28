@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum TapGridVerdict: Equatable {
     case silence
@@ -54,23 +55,12 @@ struct TapGridProbe: Equatable {
     }
 
     static let silence = empty(verdict: .silence)
-    static let tooQuiet = empty(verdict: .tooQuiet)
 
     mutating func merge(with other: TapGridProbe) {
         var dst = quantapGridVerdict(from: self)
         var src = quantapGridVerdict(from: other)
         quantap_grid_merge(&dst, &src)
         self = TapGridProbe(grid: dst)
-    }
-
-    func merging(_ other: TapGridProbe) -> TapGridProbe {
-        var copy = self
-        copy.merge(with: other)
-        return copy
-    }
-
-    static func depth(fromPad pad: Float) -> Int {
-        pad == 1 ? 16 : 24
     }
 
     mutating func accumulate(_ other: TapGridProbe) {
@@ -145,147 +135,169 @@ extension TapProbeLog {
         queue.async {
             let track = trackKey?
                 .replacingOccurrences(of: "\u{1e}", with: " — ") ?? "—"
-            let state = playing.map { $0 ? "playing" : "paused" } ?? "—"
-            if newTrack {
-                self.beginRaceLocked(track: track, reason: "notify")
-            } else if self.raceStart == nil || self.raceSummarized {
-                return
+            let stateText = playing.map { $0 ? "playing" : "paused" } ?? "—"
+            let now = Date()
+            let stamp = Self.stamp()
+            let output = self.raceLock.withLock { s -> (startLine: String?, notifyLine: String, summary: (line: String, ui: String)?)? in
+                var startLine: String?
+                if newTrack {
+                    Self.resetRace(&s, track: track, now: now)
+                    startLine = "\(stamp) race-start #\(s.raceID) via=notify track=\(s.raceTrack)"
+                } else if s.raceStart == nil || s.raceSummarized {
+                    return nil
+                }
+                let ms = Self.raceElapsedMs(s, now: now)
+                if s.raceNotifyMs == nil {
+                    s.raceNotifyMs = ms
+                }
+                let notifyLine = String(
+                    format: "%@ music-notify race=#%llu t+%dms track=%@ state=%@ new-track=%@",
+                    stamp,
+                    s.raceID,
+                    ms,
+                    track,
+                    stateText,
+                    newTrack ? "yes" : "no"
+                )
+                let summary = Self.buildRaceSummary(&s, stamp: stamp)
+                return (startLine, notifyLine, summary)
             }
-            let ms = self.raceElapsedMsLocked()
-            if self.raceNotifyMs == nil {
-                self.raceNotifyMs = ms
+            guard let output else { return }
+            if let startLine = output.startLine {
+                self.emitProbeLine(startLine, amount: .quiet)
             }
-            let line = String(
-                format: "%@ music-notify race=#%llu t+%dms track=%@ state=%@ new-track=%@",
-                Self.stamp(),
-                self.raceID,
-                ms,
-                track,
-                state,
-                newTrack ? "yes" : "no"
-            )
-            self.emitProbeLine(line, amount: .quiet)
-            self.maybeSummarizeRaceLocked()
+            self.emitProbeLine(output.notifyLine, amount: .quiet)
+            if let summary = output.summary {
+                self.emitProbeLine(summary.line, amount: .quiet)
+                let raceSummary = self.onRaceSummary
+                raceSummary?(summary.line, summary.ui)
+            }
         }
     }
 
-    func beginRaceLocked(track: String, reason: String) {
-        raceID &+= 1
-        raceStart = Date()
-        raceTrack = track.isEmpty ? "—" : track
-        raceNotifyMs = nil
-        raceTapFirstMs = nil
-        raceTapConfirmMs = nil
-        raceTapNote = ""
-        raceSummarized = false
-        raceConfirmEmitted = false
-        lastEmittedUI = ""
-        let line =
-            "\(Self.stamp()) race-start #\(raceID) via=\(reason) track=\(raceTrack)"
-        emitProbeLine(line, amount: .quiet)
+    private static func resetRace(_ state: inout RaceState, track: String, now: Date) {
+        state.raceID &+= 1
+        state.raceStart = now
+        state.raceTrack = track.isEmpty ? "—" : track
+        state.raceNotifyMs = nil
+        state.raceTapFirstMs = nil
+        state.raceTapConfirmMs = nil
+        state.raceTapNote = ""
+        state.raceSummarized = false
+        state.raceConfirmEmitted = false
+        state.lastEmittedUI = ""
     }
 
-    func raceElapsedMsLocked() -> Int {
-        guard let start = raceStart else { return 0 }
-        return max(0, Int((Date().timeIntervalSince(start) * 1_000).rounded()))
+    private static func raceElapsedMs(_ state: RaceState, now: Date) -> Int {
+        guard let start = state.raceStart else { return 0 }
+        return max(0, Int((now.timeIntervalSince(start) * 1_000).rounded()))
     }
 
     func markRaceTapLocked(kind: String, gridConfirm: Int, uptimeNs: UInt64 = 0) {
-        guard raceStart != nil, raceNotifyMs != nil else { return }
-        if raceConfirmEmitted { return }
-
-        let ms = raceElapsedMsLocked()
-        // Reset first-tap and confirm if bit depth flips mid-race.
-        let kindChanged = raceTapFirstMs != nil
-            && !raceTapNote.isEmpty
-            && !raceTapNote.hasPrefix(String(kind.prefix(while: { $0 != " " })))
-        if kindChanged {
-            raceTapFirstMs = nil
-            raceTapConfirmMs = nil
-            raceTapNote = ""
-            raceConfirmEmitted = false
-            raceSummarized = false
-            lastEmittedUI = ""
+        let now = Date()
+        let stamp = Self.stamp(uptimeNs: uptimeNs)
+        let kindPrefix = String(kind.prefix(while: { $0 != " " }))
+        let denom = Self.gridConfirmDenom
+        let outcome = raceLock.withLock { s -> (lines: [String], summary: (line: String, ui: String)?)? in
+            guard s.raceStart != nil, s.raceNotifyMs != nil, !s.raceConfirmEmitted else { return nil }
+            let ms = Self.raceElapsedMs(s, now: now)
+            // Reset first-tap and confirm if bit depth flips mid-race.
+            let kindChanged = s.raceTapFirstMs != nil
+                && !s.raceTapNote.isEmpty
+                && !s.raceTapNote.hasPrefix(kindPrefix)
+            if kindChanged {
+                s.raceTapFirstMs = nil
+                s.raceTapConfirmMs = nil
+                s.raceTapNote = ""
+                s.raceConfirmEmitted = false
+                s.raceSummarized = false
+                s.lastEmittedUI = ""
+            }
+            var lines: [String] = []
+            var recordedFirst = false
+            if s.raceTapFirstMs == nil {
+                s.raceTapFirstMs = ms
+                recordedFirst = true
+                s.raceTapNote = "\(kind) grid=\(gridConfirm)/\(denom)"
+                lines.append("\(stamp) race-tap-first #\(s.raceID) t+\(ms)ms \(s.raceTapNote)")
+            }
+            // Require a subsequent window so confirm never ties first-tap at the same timestamp.
+            if gridConfirm >= AudioFormatAnalyzer.confirmWindows,
+               s.raceTapConfirmMs == nil,
+               !recordedFirst {
+                s.raceTapConfirmMs = ms
+                lines.append("\(stamp) race-tap-confirm #\(s.raceID) t+\(ms)ms \(kind) grid=\(gridConfirm)/\(denom)")
+            }
+            let summary = Self.buildRaceSummary(&s, stamp: stamp)
+            return (lines, summary)
         }
-        var recordedFirst = false
-        if raceTapFirstMs == nil {
-            raceTapFirstMs = ms
-            recordedFirst = true
-            raceTapNote = "\(kind) grid=\(gridConfirm)/\(Self.gridConfirmDenom)"
-            let line =
-                "\(Self.stamp(uptimeNs: uptimeNs)) race-tap-first #\(raceID) t+\(ms)ms \(raceTapNote)"
+        guard let outcome else { return }
+        for line in outcome.lines {
             emitProbeLine(line, amount: .quiet)
         }
-        // Require a subsequent window so confirm never ties first-tap at the same timestamp.
-        if gridConfirm >= AudioFormatAnalyzer.confirmWindows,
-           raceTapConfirmMs == nil,
-           !recordedFirst {
-            raceTapConfirmMs = ms
-            let line =
-                "\(Self.stamp(uptimeNs: uptimeNs)) race-tap-confirm #\(raceID) t+\(ms)ms \(kind) grid=\(gridConfirm)/\(Self.gridConfirmDenom)"
-            emitProbeLine(line, amount: .quiet)
+        if let summary = outcome.summary {
+            emitProbeLine(summary.line, amount: .quiet)
+            let raceSummary = onRaceSummary
+            raceSummary?(summary.line, summary.ui)
         }
-        maybeSummarizeRaceLocked(uptimeNs: uptimeNs)
     }
 
     static let raceEventOrder: [String: Int] = [
         "notify": 0, "source": 1, "confirm": 2,
     ]
 
-    func maybeSummarizeRaceLocked(uptimeNs: UInt64 = 0) {
-        guard raceNotifyMs != nil else { return }
+    private static func buildRaceSummary(_ state: inout RaceState, stamp: String) -> (line: String, ui: String)? {
+        guard state.raceNotifyMs != nil else { return nil }
 
         var events: [(String, Int)] = []
-        if let n = raceNotifyMs { events.append(("notify", n)) }
-        if let t = raceTapFirstMs { events.append(("source", t)) }
-        if let c = raceTapConfirmMs { events.append(("confirm", c)) }
+        if let n = state.raceNotifyMs { events.append(("notify", n)) }
+        if let t = state.raceTapFirstMs { events.append(("source", t)) }
+        if let c = state.raceTapConfirmMs { events.append(("confirm", c)) }
         events.sort {
             if $0.1 != $1.1 { return $0.1 < $1.1 }
             return (Self.raceEventOrder[$0.0] ?? 99) < (Self.raceEventOrder[$1.0] ?? 99)
         }
-        guard let leader = events.first else { return }
+        guard let leader = events.first else { return nil }
         let origin = leader.1
 
         var parts: [String] = events.map { name, ms in
             "\(name) +\(max(0, ms - origin))ms"
         }
-        if raceTapFirstMs == nil {
+        if state.raceTapFirstMs == nil {
             parts.append("source —")
         }
-        if raceTapConfirmMs == nil {
+        if state.raceTapConfirmMs == nil {
             parts.append("confirm …")
         }
 
         let relative = parts.joined(separator: " · ")
-        let formatLine = raceTrack == "—" ? "" : raceTrack
+        let formatLine = state.raceTrack == "—" ? "" : state.raceTrack
         let ui = formatLine.isEmpty
-            ? "Race #\(raceID) · \(relative)"
-            : "Race #\(raceID) · \(relative)\n\(formatLine)"
-        guard ui != lastEmittedUI else { return }
-        lastEmittedUI = ui
+            ? "Race #\(state.raceID) · \(relative)"
+            : "Race #\(state.raceID) · \(relative)\n\(formatLine)"
+        guard ui != state.lastEmittedUI else { return nil }
+        state.lastEmittedUI = ui
 
-        raceSummarized = true
-        if raceTapConfirmMs != nil {
-            raceConfirmEmitted = true
+        state.raceSummarized = true
+        if state.raceTapConfirmMs != nil {
+            state.raceConfirmEmitted = true
         }
 
         let line =
-            "\(Self.stamp(uptimeNs: uptimeNs)) race-summary #\(raceID) leader=\(leader.0) \(relative) track=\(raceTrack)"
-        emitProbeLine(line, amount: .quiet)
-        let raceSummary = onRaceSummary
-        raceSummary?(line, ui)
+            "\(stamp) race-summary #\(state.raceID) leader=\(leader.0) \(relative) track=\(state.raceTrack)"
+        return (line, ui)
     }
 
-    func wireRTLogDrainDoor() {
+    func wireRTLogDrainBridge() {
         let ctx = CBridgeTokenRegistry.rawContext(callbackToken)
-        QuantapRTLogDrain.setHealth(rtLogDrainDoor, fn: Self.healthDrainTrampoline, context: nil)
-        QuantapRTLogDrain.setDSP(rtLogDrainDoor, fn: Self.dspDrainTrampoline, context: nil)
-        QuantapRTLogDrain.setProbe(rtLogDrainDoor, fn: Self.probeDrainTrampoline, context: ctx)
+        QuantapRTLogDrain.setHealth(rtLogDrainBridge, fn: Self.healthDrainTrampoline, context: nil)
+        QuantapRTLogDrain.setDSP(rtLogDrainBridge, fn: Self.dspDrainTrampoline, context: nil)
+        QuantapRTLogDrain.setProbe(rtLogDrainBridge, fn: Self.probeDrainTrampoline, context: ctx)
     }
 
     func ensureDrain() {
         guard !QuantapLog.isRunningUnderXCTest else { return }
-        QuantapRTLogDrain.start(rtLogDrainDoor, queue: queue)
+        QuantapRTLogDrain.start(rtLogDrainBridge, queue: queue)
     }
 
     private static let healthDrainTrampoline: QuantapRTLogDrain.HealthFn = { _, line in
@@ -302,7 +314,7 @@ extension TapProbeLog {
     }
 }
 
-final class AudioFormatAnalyzer: @unchecked Sendable {
+final class AudioFormatAnalyzer: Sendable {
     static let gridThresholds = quantap_grid_thresholds()
     static let windowFrames = Int(gridThresholds.windowFrames)
     static let confirmWindows = Int(gridThresholds.confirmWindows)
@@ -318,45 +330,57 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
     static let scale24: Float = gridThresholds.scale24, maxInt24: Float = gridThresholds.maxInt24
     static let scale16: Float = gridThresholds.scale16, maxInt16: Float = gridThresholds.maxInt16
 
+    private struct Scratch: Sendable {
+        var scaled: [Float]
+        var rounded: [Float]
+        var residual: [Float]
+        var fixed: [Int32]
+        var lsbBins: [Int]
+        var lastProbeCount = 0
+    }
+
     let capacity: Int
-    var scaled: [Float]
-    var rounded: [Float]
-    var residual: [Float]
-    var fixed: [Int32]
-    var lsbBins: [Int]
-    private(set) var lastProbeCount = 0
+    private let scratch: Mutex<Scratch>
+
+    func withScratchRead<R: Sendable>(_ body: (_ scaled: [Float], _ rounded: [Float], _ residual: [Float], _ fixed: [Int32], _ lsbBins: [Int], _ lastProbeCount: Int) -> R) -> R {
+        scratch.withLock { s in
+            body(s.scaled, s.rounded, s.residual, s.fixed, s.lsbBins, s.lastProbeCount)
+        }
+    }
 
     init(maxSamples: Int) {
-        capacity = max(maxSamples, 64)
-        scaled = [Float](repeating: 0, count: capacity)
-        rounded = [Float](repeating: 0, count: capacity)
-        residual = [Float](repeating: 0, count: capacity)
-        fixed = [Int32](repeating: 0, count: capacity)
-        lsbBins = [Int](repeating: 0, count: 256)
+        let cap = max(maxSamples, 64)
+        capacity = cap
+        scratch = Mutex(Scratch(
+            scaled: [Float](repeating: 0, count: cap),
+            rounded: [Float](repeating: 0, count: cap),
+            residual: [Float](repeating: 0, count: cap),
+            fixed: [Int32](repeating: 0, count: cap),
+            lsbBins: [Int](repeating: 0, count: 256)
+        ))
     }
 
     func probe(buffer: UnsafePointer<Float>, stride: Int = 1, count: Int, knownPeak: Float? = nil, isFloatTap: Bool = true) -> TapGridProbe {
-        lastProbeCount = 0
         var verdict = QuantapGridVerdict()
         let havePeak = knownPeak == nil ? 0 : 1
         let peak = knownPeak ?? 0
-        scaled.withUnsafeMutableBufferPointer { scaledBuf in
-            rounded.withUnsafeMutableBufferPointer { roundedBuf in
-                residual.withUnsafeMutableBufferPointer { residualBuf in
-                    fixed.withUnsafeMutableBufferPointer { fixedBuf in
-                        lsbBins.withUnsafeMutableBufferPointer { bins in
-                            quantap_grid_probe(buffer, Int32(stride), Int32(count), Int32(havePeak), peak, isFloatTap ? 1 : 0, scaledBuf.baseAddress, roundedBuf.baseAddress, residualBuf.baseAddress, fixedBuf.baseAddress, bins.baseAddress, Int32(capacity), &verdict)
+        let cap = capacity
+        scratch.withLock { s in
+            s.lastProbeCount = 0
+            s.scaled.withUnsafeMutableBufferPointer { scaledBuf in
+                s.rounded.withUnsafeMutableBufferPointer { roundedBuf in
+                    s.residual.withUnsafeMutableBufferPointer { residualBuf in
+                        s.fixed.withUnsafeMutableBufferPointer { fixedBuf in
+                            s.lsbBins.withUnsafeMutableBufferPointer { bins in
+                                quantap_grid_probe(buffer, Int32(stride), Int32(count), Int32(havePeak), peak, isFloatTap ? 1 : 0, scaledBuf.baseAddress, roundedBuf.baseAddress, residualBuf.baseAddress, fixedBuf.baseAddress, bins.baseAddress, Int32(cap), &verdict)
+                            }
                         }
                     }
                 }
             }
+            s.lastProbeCount = Int(verdict.examined)
         }
-        lastProbeCount = Int(verdict.examined)
         return TapGridProbe(grid: verdict)
-    }
-
-    static func isOnGridWindow(_ probe: TapGridProbe) -> Bool {
-        isOnGridWindow(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate, floatPCMUnitDyadic: probe.floatPCMUnitDyadic)
     }
 
     static func isOnGridWindow(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float, floatPCMUnitDyadic: Bool = false) -> Bool {
@@ -366,10 +390,6 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
 
     static func isOnUnitDyadicWindow(hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
         quantap_grid_window_on_unit_dyadic(hitRate, quarterRate, unitDyadic25Rate, messyRate, halfRate) != 0
-    }
-
-    static func isBimodalFloatULP(_ probe: TapGridProbe) -> Bool {
-        isBimodalFloatULP(meanBest: probe.meanBest, hitRate: probe.hitRate, quarterRate: probe.quarterRate, unitDyadic25Rate: probe.unitDyadic25Rate, messyRate: probe.messyRate, halfRate: probe.halfRate)
     }
 
     static func isBimodalFloatULP(meanBest: Float, hitRate: Float, quarterRate: Float = 0, unitDyadic25Rate: Float = 0, messyRate: Float = 0, halfRate: Float) -> Bool {
@@ -407,8 +427,6 @@ final class AudioFormatAnalyzer: @unchecked Sendable {
 
     struct WindowCommit {
         var window: TapGridProbe
-        var padZeros: Int
-        var padConsidered: Int
         var depthKind: TapDepthKind
     }
 }

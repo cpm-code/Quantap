@@ -1,5 +1,5 @@
 #include "AudioTimingAcc.hpp"
-#include "AudioTimingDoor.h"
+#include "AudioTimingBridge.h"
 
 #include <cmath>
 #include <stdio.h>
@@ -26,6 +26,7 @@ int putDash(char* dst, int cap, int width) {
 }
 
 int fmtUs(char* dst, int cap, int on, double us) {
+    if (dst == nullptr || cap <= 0) return 0;
     if (on == 0) return putDash(dst, cap, 7);
     char grouped[24];
     quantap_timing_format_grouped(grouped, (int)sizeof(grouped), (long long)std::llround(us));
@@ -33,16 +34,19 @@ int fmtUs(char* dst, int cap, int on, double us) {
 }
 
 int fmtPct(char* dst, int cap, int on, double pct) {
+    if (dst == nullptr || cap <= 0) return 0;
     if (on == 0) return putDash(dst, cap, 5);
     return snprintf(dst, (size_t)cap, "%5.1f", pct);
 }
 
 int fmtLat(char* dst, int cap, int on, double ms) {
+    if (dst == nullptr || cap <= 0) return 0;
     if (on == 0) return putDash(dst, cap, 7);
     return snprintf(dst, (size_t)cap, "%7.1f", ms);
 }
 
 int fmtKHz(char* dst, int cap, double hz) {
+    if (dst == nullptr || cap <= 0) return 0;
     if (hz <= 0) return snprintf(dst, (size_t)cap, "-");
     return snprintf(dst, (size_t)cap, "%.1fk", hz / 1000.0);
 }
@@ -75,6 +79,8 @@ const char* quantap_timing_stage_name(int stage) {
         return "Lift";
     case kTStPEQ:
         return "PEQ";
+    case kTStLoudness:
+        return "Loudness";
     case kTStCrossfeed:
         return "Crossfeed";
     case kTStFIR:
@@ -129,6 +135,7 @@ const char* quantap_timing_thread_total(int thread) {
 namespace {
 
 void formatRow(char* dst, int cap, const QuantapTimingRow* row, int stale) {
+    if (dst == nullptr || cap <= 0) return;
     char avg[16], mx[16], sess[16], ap[12], mp[12], sp[12], lat[16];
     const int on = stale == 0 && row->present != 0;
     const int cpu = on && rowHasCPU(row->stage);
@@ -150,6 +157,7 @@ void formatRow(char* dst, int cap, const QuantapTimingRow* row, int stale) {
 }
 
 void formatThread(char* dst, int cap, const QuantapTimingTable* t, int thread, int stale) {
+    if (dst == nullptr || cap <= 0) return;
     const int on = stale == 0 && t->threadPresent[thread] != 0;
     char avg[16], mx[16], sess[16], ap[12], mp[12], sp[12];
     fmtUs(avg, (int)sizeof(avg), on, t->threadAvgUs[thread]);
@@ -164,6 +172,7 @@ void formatThread(char* dst, int cap, const QuantapTimingTable* t, int thread, i
 }
 
 void formatOther(char* dst, int cap, const QuantapTimingTable* t, int thread, int stale) {
+    if (dst == nullptr || cap <= 0) return;
     const int on = stale == 0 && t->threadPresent[thread] != 0;
     int usOn = 0;
     double us[3], pct[3];

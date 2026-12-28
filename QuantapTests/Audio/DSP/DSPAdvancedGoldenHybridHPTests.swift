@@ -20,7 +20,7 @@ extension DSPAdvancedGoldenTests {
                     blockFrames: block,
                     multiplier: m,
                     sampleRate: StreamFormat.cdRate,
-                    knobs: DSPAdvancedKnobs(
+                    parameters: DSPAdvancedParameters(
                         prototype: .hann,
                         phaseMath: .soxLerp,
                         hybridSplit: .complementary,
@@ -33,7 +33,7 @@ extension DSPAdvancedGoldenTests {
                     blockFrames: block,
                     multiplier: m,
                     sampleRate: StreamFormat.cdRate,
-                    knobs: DSPAdvancedKnobs(
+                    parameters: DSPAdvancedParameters(
                         prototype: .hann,
                         phaseMath: .soxLerp,
                         hybridSplit: .hpss,
@@ -46,7 +46,7 @@ extension DSPAdvancedGoldenTests {
                     blockFrames: block,
                     multiplier: m,
                     sampleRate: StreamFormat.cdRate,
-                    knobs: DSPAdvancedKnobs(
+                    parameters: DSPAdvancedParameters(
                         prototype: .hann,
                         phaseMath: .soxLerp,
                         hybridSplit: .complementary,
@@ -59,7 +59,7 @@ extension DSPAdvancedGoldenTests {
                     blockFrames: block,
                     multiplier: m,
                     sampleRate: StreamFormat.cdRate,
-                    knobs: DSPAdvancedKnobs(
+                    parameters: DSPAdvancedParameters(
                         prototype: .hann,
                         phaseMath: .soxLerp,
                         hybridSplit: .complementary,
@@ -159,7 +159,7 @@ extension DSPAdvancedGoldenTests {
                 blockFrames: block,
                 multiplier: m,
                 sampleRate: StreamFormat.cdRate,
-                knobs: DSPAdvancedKnobs(
+                parameters: DSPAdvancedParameters(
                     prototype: .hann,
                     phaseMath: .soxLerp,
                     hybridSplit: .complementary,
@@ -234,9 +234,9 @@ extension DSPAdvancedGoldenTests {
         let block = 32
         let m = 2
         let sr = StreamFormat.cdRate
-        let knobs = DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
+        let parameters = DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
         guard
-            let rt = DSPBandwidthMixRuntime(filterLength: n, blockFrames: block, multiplier: m, sampleRate: sr, knobs: knobs),
+            let rt = DSPBandwidthMixRuntime(filterLength: n, blockFrames: block, multiplier: m, sampleRate: sr, parameters: parameters),
             let brickUp = quantap_interpolator_create(n, block, m),
             let wideUp = quantap_interpolator_create(n, block, m)
         else {

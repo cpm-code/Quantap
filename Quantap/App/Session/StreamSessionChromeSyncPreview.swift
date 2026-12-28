@@ -49,27 +49,25 @@ extension StreamSession {
             availableRates: [StreamFormat.cdRate, StreamFormat.dvdRate]
         )
         devices.loopbackDevices = [loop]
-        devices.selectedLoopbackID = loop.id
+        devices.setSelectedLoopbackID(loop.id)
         devices.loopbackDeviceName = loop.name
         devices.captureSources = [.music]
         devices.monitorDevices = [dac, speakers]
-        devices.selectedMonitorID = dac.id
+        devices.setSelectedMonitorID(dac.id)
         devices.monitorOutputName = dac.displayName
-        devices.outputDeviceName = dac.displayName
         volume.hardwareVolumeAvailable = true
         volume.hardwareVolumeKind = .usbDAC
         volume.outputVolumeMode = .software
         volume.hardwareExtras = HALDeviceExtras(hasVolume: true, hasMute: true, hasStereoPan: true, clockSourceCount: 1)
         volume.hardwareVolumeRange = -64...0
         volume.hardwareVolumeDecibels = 0
-        devices.musicMixDeviceName = loop.name
         self.music.lastMusicFormat = music
         dsp.always24BitPipe = false
         dsp.always32BitPipe = false
         inputFormat = music
         format = music
         tapIOFormat = music
-        lan.dlnaFormat = music
+        lan.setDLNAFormat(music)
         output.rendererCaps = RendererCapabilities(rates: dac.availableRates, bitDepths: [16, 24], channels: 2)
         output.pipeCeiling = PipeCeiling.publish(
             remote: .unknown,
@@ -83,12 +81,11 @@ extension StreamSession {
         output.rendererCaps = output.pipeCeiling.caps
         output.rendererCapsLabel = output.rendererCaps.summary
         // Keep DSP off in preview so capability clamping does not spawn an async PipeMode transition.
-        dsp.isUpsamplingEnabled = false
+        dsp.setIsUpsamplingEnabled(false)
         pipeMode = .mixReady
-        devices.availableRatesLabel = dac.availableRates.map { StreamFormat.rateLabel(for: $0) }.joined(separator: ", ")
         lan.renderers = [.localDAC, .localRenderer]
-        lan.selectedRenderer = .localDAC
-        lan.outputMode = .localDAC
+        lan.setSelectedRenderer(.localDAC)
+        lan.setOutputModeState(.localDAC)
         lan.streamURL = URL(string: "http://127.0.0.1:49200/pcm")
         lan.dmrURI = lan.streamURL?.absoluteString ?? ""
         devices.captureKind = .processTap
@@ -106,8 +103,8 @@ extension StreamSession {
             isPlaying: true
         )
         self.music.musicTrackTitle = "Apple Music — Hi-Res Lossless preview"
-        self.music.musicPlaying = true
-        isStreaming = true
+        self.music.setMusicPlaying(true)
+        setIsStreaming(true)
         phase = .playing
         captureModel.captureState = .running(music)
         reclockPhase = .ready
@@ -131,7 +128,6 @@ extension StreamSession {
         """
         devices.tapSampleRate = StreamFormat.cdRate
         devices.loopbackSampleRate = StreamFormat.cdRate
-        devices.deviceSampleRate = StreamFormat.cdRate
         output.rendererReady = true
         output.serverReady = true
         output.rendererConnected = true
@@ -141,7 +137,7 @@ extension StreamSession {
         devices.dacPhysicalWidth = .int32
         devices.dacPhysicalSampleRate = StreamFormat.cdRate
         lan.dmrState = .playing
-        lan.dlnaStatus = .playing
+        lan.setDLNAStatus(.playing)
         telemetry.httpClientCount = 0
         telemetry.httpTxRate = 0
         telemetry.httpRxRate = 0
@@ -203,8 +199,8 @@ extension StreamSession {
     private func seedPreviewIdleState() {
         music.musicRateOrigin = .remembered
         music.track = nil
-        music.musicPlaying = false
-        isStreaming = false
+        music.setMusicPlaying(false)
+        setIsStreaming(false)
         phase = .monitoring
         captureModel.captureState = .idle
         reclockPhase = .matching
@@ -214,14 +210,13 @@ extension StreamSession {
         captureModel.tapPayloadKind = .unknown
         devices.tapSampleRate = 0
         devices.loopbackSampleRate = StreamFormat.cdRate
-        devices.deviceSampleRate = 0
         output.rendererReady = true
         output.serverReady = true
         output.rendererConnected = true
         devices.dacExclusive = true
         devices.localDACLive = false
         lan.dmrState = .stopped
-        lan.dlnaStatus = .selected
+        lan.setDLNAStatus(.selected)
         telemetry.httpClientCount = 0
         captureModel.status = "Local DAC connected · exclusive. Start opens ingest."
         log(.info, "Canvas preview — idle, no HAL")
@@ -255,21 +250,21 @@ extension StreamSession {
         anyWindowVisible: Bool?
     ) {
         if chrome.tapInstalled != 0 {
-            setIfChanged(\.captureModel.isTapAllowed, !usesLoopback)
+            setIfChanged(\.captureModel.isTapAllowed, !playbackEngine.capturesFromLoopback)
             setIfChanged(\.captureModel.tapTCCClientMinted, chrome.ioArmed != 0)
             setIfChanged(\.captureModel.tapIOStartArmed, chrome.ioArmed != 0)
             analyser.syncMeterPump(displayLive: true, anyWindowVisible: anyWindowVisible)
-            setIfChanged(\.dsp.isUpsamplingEnabled, chrome.dspOn != 0)
+            dsp.setIsUpsamplingEnabled(chrome.dspOn != 0)
             setIfChanged(\.captureModel.signalPathDSPLiveAttached, chrome.dspOn != 0 && chrome.dspLive != 0)
             if chrome.playing != 0 {
-                setIfChanged(\.isStreaming, true)
+                setIsStreaming(true)
             }
         }
         if chrome.lockedHz >= StreamFormat.minRate, chrome.bits >= 16 {
             setIfChanged(\.devices.tapSampleRate, chrome.lockedHz)
             let fmt = StreamFormat(sampleRate: chrome.lockedHz, bitDepth: Int(chrome.bits), channels: 2)
             setIfChanged(\.tapIOFormat, fmt)
-            if isMusicSource {
+            if playbackEngine.usesHostPackedPipe {
                 setIfChanged(\.inputFormat, fmt)
                 setIfChanged(\.music.lastMusicFormat, fmt)
             }
@@ -342,10 +337,10 @@ extension StreamSession {
         }
         if adoptsMultiplier {
             if dsp.upsampleMultiplierMode.isAuto {
-                setIfChanged(\.dsp.upsampleMultiplier, Int(chrome.multiplier))
+                dsp.setUpsampleMultiplier(Int(chrome.multiplier))
             } else if let factor = dsp.upsampleMultiplierMode.factor,
                       Int(chrome.multiplier) == factor {
-                setIfChanged(\.dsp.upsampleMultiplier, factor)
+                dsp.setUpsampleMultiplier(factor)
             } else if !dsp.upsampleMultiplierMode.isAuto {
                 logSourceToSinkSettings(
                     site: "chrome-mult-guard",

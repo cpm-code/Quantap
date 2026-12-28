@@ -50,7 +50,7 @@ struct DSPABDualPipelineTests {
             multiplier: compare.multiplier,
             passband: compare.passband,
             allowImaging: compare.allowImaging,
-            knobs: compare.knobs,
+            parameters: compare.parameters,
             blockFrames: compare.blockFrames
         ))
     }

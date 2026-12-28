@@ -4,7 +4,7 @@ enum SetupWindowChrome {
     static func title(for section: SetupWindowSection) -> String {
         switch section {
         case .firstListen: FirstRunChecklist.title
-        case .liveChain: LiveChainBoringChecklist.title
+        case .liveChain: LiveChainHealthChecklist.title
         case .settingsOverview: "Settings"
         case .logging: "Logging"
         case .liveValues: "Live"
@@ -16,7 +16,7 @@ enum SetupWindowChrome {
         _ section: SetupWindowSection,
         firstRunFacts: @autoclosure () -> FirstRunFacts,
         firstRunDismissed: @autoclosure () -> Bool,
-        liveChainFacts: @autoclosure () -> LiveChainBoringFacts
+        liveChainFacts: @autoclosure () -> LiveChainHealthFacts
     ) -> Bool {
         switch section {
         case .firstListen: FirstRunChrome.shows(.setupWindowChecklist, facts: firstRunFacts(), dismissed: firstRunDismissed())
@@ -27,8 +27,6 @@ enum SetupWindowChrome {
 }
 
 enum SetupLiveOverview {
-    static let title = "Live"
-
     static func rows(_ facts: SetupLiveFacts) -> [(String, String)] {
         [
             ("Music", facts.musicLabel),
@@ -167,9 +165,9 @@ extension FirstRunChecklist: SetupChecklistPolicy {
     typealias Facts = FirstRunFacts
 }
 
-extension LiveChainBoringChecklist: SetupChecklistPolicy {
-    typealias Step = LiveChainBoringStep
-    typealias Facts = LiveChainBoringFacts
+extension LiveChainHealthChecklist: SetupChecklistPolicy {
+    typealias Step = LiveChainHealthStep
+    typealias Facts = LiveChainHealthFacts
 }
 
 struct SetupChecklistView<P: SetupChecklistPolicy>: View {
@@ -356,6 +354,7 @@ enum FirstRunChecklist {
 enum SetupSettingsTab: String, CaseIterable, Identifiable, Sendable {
     case checklist
     case general
+    case profiles
     case capture
     case logging
     case reset
@@ -368,6 +367,7 @@ enum SetupSettingsTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .checklist: "Checklist"
         case .general: "General"
+        case .profiles: "Profiles"
         case .capture: "Capture"
         case .logging: "Logging"
         case .reset: "Reset"
@@ -378,6 +378,7 @@ enum SetupSettingsTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .checklist: "checkmark.shield"
         case .general: "gearshape"
+        case .profiles: DashboardSymbol.profiles
         case .capture: "waveform"
         case .logging: "doc.text.magnifyingglass"
         case .reset: "arrow.counterclockwise"

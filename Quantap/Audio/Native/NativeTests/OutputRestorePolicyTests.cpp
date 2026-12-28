@@ -1,4 +1,4 @@
-#include "OutputRestoreDoor.h"
+#include "OutputRestoreBridge.h"
 #include "SystemOutputRoute.hpp"
 #include "ControlTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
@@ -340,7 +340,7 @@ static int runOutputRestorePolicyTestsBase() {
     return quantap::native_test::failureCount() - before;
 }
 
-QUANTAP_NATIVE_BELT(OutputRestorePolicyTests) {
+QUANTAP_NATIVE_TEST(OutputRestorePolicyTests) {
     if (runOutputRestorePolicyTestsBase() != 0) return 1;
     if (sub_SystemOutputRouteTests::runSystemOutputRouteTests() != 0) return 1;
     return 0;

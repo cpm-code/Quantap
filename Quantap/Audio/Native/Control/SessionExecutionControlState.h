@@ -3,9 +3,9 @@
 #include <stdint.h>
 
 #include "GridHuntApplyOrchestrator.h"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
-#include "HardLeaveDoor.h"
-#include "KeepLeaveDoor.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
+#include "HardLeaveBridge.h"
+#include "KeepLeaveBridge.h"
 #include "SessionExecutionPlayPath.h"
 
 #include "QuantapCBridge.h"
@@ -34,8 +34,10 @@ typedef struct QuantapSessionExecutionPlayExecState {
 void quantap_session_play_exec_state_init(
     QuantapSessionExecutionPlayExecState* _Nullable state);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_commit_play_exec_session_stamps(
     const QuantapSessionExecutionPlayExecState* _Nullable state);
+#endif
 
 typedef struct QuantapSessionExecutionProveState {
     int32_t gridProveStateCode;
@@ -59,6 +61,7 @@ typedef struct QuantapSessionExecutionProveState {
     QuantapSessionExecutionHuntStepGateState huntStep;
 } QuantapSessionExecutionProveState;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_prove_state_init(QuantapSessionExecutionProveState* _Nullable state);
 
 void quantap_session_execution_commit_prove_session_stamps(
@@ -68,6 +71,7 @@ void quantap_session_keep_notify_state_init(QuantapSessionExecutionKeepNotifySta
 
 void quantap_session_execution_commit_keep_notify_session_stamps(
     const QuantapSessionExecutionKeepNotifyState* _Nullable state);
+#endif
 
 typedef struct QuantapSessionExecutionHardLeaveState {
     QuantapHardLeaveState state;
@@ -78,6 +82,7 @@ typedef struct QuantapSessionExecutionHardLeaveState {
     QuantapKeepProveApply keepProveApplyArm;
 } QuantapSessionExecutionHardLeaveState;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_hard_leave_state_init(
     QuantapSessionExecutionHardLeaveState* _Nullable state);
 
@@ -88,8 +93,6 @@ void quantap_session_execution_commit_hunt_step_gate_session(
 
 void quantap_session_execution_job_spawn_note_park_in_flight(
     struct QuantapSessionExecutionRunContext* _Nullable run_ctx);
-
-void quantap_session_execution_park_job_peel_overlay_ack(void);
 
 void quantap_session_execution_apply_outcome_spawn_job(
     const QuantapGridHuntJobPlan* _Nonnull job,
@@ -107,20 +110,24 @@ void quantap_session_execution_apply_keep_notify_control(
 
 void quantap_session_execution_apply_hard_leave_control(
     QuantapSessionExecutionHardLeaveState* _Nullable state);
+#endif
 
 void quantap_session_execution_apply_play_exec_control(
     QuantapSessionExecutionPlayExecState* _Nullable state,
     const QuantapSessionExecutionPlayBindings* _Nullable bindings);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_apply_prove_control(
     QuantapSessionExecutionProveState* _Nullable state,
     const QuantapSessionExecutionPlayBindings* _Nullable bindings);
+#endif
 
 typedef struct QuantapSessionExecutionPipeModeStepEffect {
     int32_t pendingStep;
     int32_t pendingPoint;
 } QuantapSessionExecutionPipeModeStepEffect;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_pipe_mode_step_effect_init(
     QuantapSessionExecutionPipeModeStepEffect* _Nullable effect);
 
@@ -129,5 +136,6 @@ int32_t quantap_session_pipe_mode_step_effect_has_pending_work(
 
 int32_t quantap_session_pipe_mode_step_effect_resolve_point(
     const QuantapSessionExecutionPipeModeStepEffect* _Nullable effect);
+#endif
 
 QUANTAP_C_BRIDGE_END

@@ -5,9 +5,6 @@ import Testing
 
 final class TapGateSink: @unchecked Sendable {
     var gated: Set<UInt8> = []
-    var borrowOn: UInt8?
-    var handoff: OpaquePointer?
-    var borrowedSlot: Int32 = -1
     var intactAfterRelease = false
     private let lock = NSLock()
     private var recorded: [UInt8] = []

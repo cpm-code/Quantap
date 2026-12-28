@@ -1,22 +1,23 @@
 #include "ReadyOutputSession.h"
+#include "UnfairLock.hpp"
 
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "HTTPIdleRearm.h"
-#include "FilePlaybackDoor.h"
-#include "HTTPWireDoor.h"
+#include "FilePlaybackBridge.h"
+#include "HTTPWireBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "PipeReadyHandoffSession.h"
 #include "AudioDeadlinePolicy.h"
 #include "DACDeadline.h"
 #include "PCMFanoutRT.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
 #include "SourceToSink.h"
 #include "ReclockState.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
-#include "UPnPDoor.h"
+#include "UPnPBridge.h"
 
 #include <ctime>
 #include <cstring>
@@ -137,11 +138,13 @@ void quantap_ready_output_bind_decide(
 
 namespace {
 
+quantap::support::UnfairLock gReadyOutputFactsMu;
 QuantapReadyOutputFacts gReadyOutputFacts{};
 
 } // namespace
 
 void quantap_ready_output_facts_publish(const QuantapReadyOutputFacts* facts) {
+    quantap::support::UnfairLockGuard lock(gReadyOutputFactsMu);
     if (facts == nullptr) {
         gReadyOutputFacts = {};
         return;
@@ -153,6 +156,7 @@ int quantap_ready_output_facts_copy(QuantapReadyOutputFacts* out) {
     if (out == nullptr) {
         return 0;
     }
+    quantap::support::UnfairLockGuard lock(gReadyOutputFactsMu);
     *out = gReadyOutputFacts;
     return 1;
 }

@@ -42,10 +42,6 @@ final class DSPCrossover: @unchecked Sendable {
         _ = frames
     }
 
-    func reset() {
-        quantap_crossover_reset(cpp)
-    }
-
     func split(
         input: UnsafePointer<Double>,
         frames: Int,
@@ -69,11 +65,6 @@ final class DSPCrossover: @unchecked Sendable {
 // Built by `quantap_bandwidth_assemble` — the same designer the live block uses.
 
 final class DSPBandwidthMixRuntime: @unchecked Sendable {
-    let multiplier: Int
-    private(set) var sampleRate: Double
-    let blockFrames: Int
-    let outFrames: Int
-    let knobs: DSPAdvancedKnobs
     let alignmentDelay: Int
     let mixDelayLength: Int
     var cpp: OpaquePointer?
@@ -85,7 +76,7 @@ final class DSPBandwidthMixRuntime: @unchecked Sendable {
         sampleRate: Double,
         passband: DSPPassband = .brickWall,
         allowImaging: Bool = false,
-        knobs: DSPAdvancedKnobs = .default
+        parameters: DSPAdvancedParameters = .default
     ) {
         let L = max(multiplier, 1)
         guard L > 1 else { return nil }
@@ -97,30 +88,16 @@ final class DSPBandwidthMixRuntime: @unchecked Sendable {
             Int32(filterLength),
             passband.designCode,
             allowImaging ? 1 : 0,
-            knobs.prototype.designCode,
-            knobs.hybridSplit == .hpss ? 1 : 0,
+            parameters.prototype.designCode,
+            parameters.hybridSplit == .hpss ? 1 : 0,
             &info
         ) else { return nil }
-        self.multiplier = L
-        self.sampleRate = sampleRate
-        self.blockFrames = blockFrames
-        self.knobs = knobs
-        outFrames = blockFrames * L
         alignmentDelay = Int(info.alignmentDelay)
         mixDelayLength = Int(info.mixDelay)
         cpp = ptr
     }
 
     deinit { quantap_bandwidth_destroy(cpp) }
-
-    func adoptTapRate(_ rate: Double) {
-        if DSPLive.adoptTapRateSkip(current: sampleRate, proposed: rate) {
-            return
-        }
-        let sr = max(rate, 1.0)
-        sampleRate = sr
-        quantap_bandwidth_set_rate(cpp, sr)
-    }
 
     func reset() {
         quantap_bandwidth_reset(cpp)

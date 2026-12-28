@@ -81,13 +81,13 @@ enum SettingsManager {
         trackRateStore: TrackRateStore? = nil,
         plan: QuantapSettingsManagerPlan? = nil
     ) -> SettingsManagerResult {
-        let doorPlan = plan ?? settingsPlan(
+        let bridgePlan = plan ?? settingsPlan(
             action: action,
             uid: uid,
             profileKey: profileKey,
             hasTrackIdentity: trackIdentity != nil
         )
-        guard doorPlan.mayApply != 0 else {
+        guard bridgePlan.mayApply != 0 else {
             return .noop(action)
         }
         var ops = [QuantapSettingsManagerPrefOp](
@@ -204,9 +204,58 @@ enum SettingsManager {
                 break
             }
         }
+        if action == .forgetLocalDAC {
+            if rewriteDoPMap(
+                DoPStore.forget(uid: uid, in: DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey))),
+                defaults: defaults
+            ) {
+                removed.append(DoPStore.defaultsKey)
+            }
+            if unbindActiveOutputProfiles(matchingKey: OutputProfile.dacEndpointKey(uid: uid), defaults: defaults) {
+                removed.append("activeOutputProfileByEndpoint")
+            }
+        } else if action == .forgetAllLocalDACs {
+            if rewriteDoPMap(DoPStore.clearAll(), defaults: defaults) {
+                removed.append(DoPStore.defaultsKey)
+            }
+            if unbindActiveOutputProfiles(prefix: "dac:", defaults: defaults) {
+                removed.append("activeOutputProfileByEndpoint")
+            }
+        } else if action == .forgetRemoteRenderer {
+            if unbindActiveOutputProfiles(matchingKey: OutputProfile.rendererEndpointKey(profileKey: profileKey), defaults: defaults) {
+                removed.append("activeOutputProfileByEndpoint")
+            }
+        } else if action == .forgetAllRemoteRenderers {
+            if unbindActiveOutputProfiles(prefix: "renderer:", defaults: defaults) {
+                removed.append("activeOutputProfileByEndpoint")
+            }
+        }
         let unique = Array(Set(removed)).sorted()
         if !unique.isEmpty { didMutate = true }
         return SettingsManagerResult(action: action, removedKeys: unique, didMutate: didMutate)
+    }
+
+    private static func unbindActiveOutputProfiles(
+        matchingKey: String? = nil,
+        prefix: String? = nil,
+        defaults: UserDefaults
+    ) -> Bool {
+        let key = "activeOutputProfileByEndpoint"
+        var map = OutputProfile.decodeActiveMap(from: defaults.data(forKey: key))
+        let before = map.count
+        if let matchingKey {
+            map.removeValue(forKey: matchingKey)
+        }
+        if let prefix {
+            map = map.filter { !$0.key.hasPrefix(prefix) }
+        }
+        guard map.count != before else { return false }
+        if map.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let encoded = OutputProfile.encodeActiveMap(map) {
+            defaults.set(encoded, forKey: key)
+        }
+        return true
     }
 
     private static func rewriteEndpointMap(
@@ -238,6 +287,24 @@ enum SettingsManager {
         if DACVolumeModeStore.strings(from: had) == modes { return false }
         defaults.set(modes, forKey: volumeModeByUIDKey)
         return true
+    }
+
+    private static func rewriteDoPMap(
+        _ map: [String: Bool],
+        defaults: UserDefaults
+    ) -> Bool {
+        let had = defaults.data(forKey: DoPStore.defaultsKey)
+        if map.isEmpty {
+            guard had != nil else { return false }
+            defaults.removeObject(forKey: DoPStore.defaultsKey)
+            return true
+        }
+        if DoPStore.load(from: had) == map { return false }
+        if let encoded = DoPStore.data(from: map) {
+            defaults.set(encoded, forKey: DoPStore.defaultsKey)
+            return true
+        }
+        return false
     }
 
     private static func removeUID(_ uid: String, key: String, defaults: UserDefaults) -> Bool {

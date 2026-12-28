@@ -16,6 +16,7 @@ enum {
     kTStDSPIn,
     kTStLift,
     kTStPEQ,
+    kTStLoudness,
     kTStCrossfeed,
     kTStFIR,
     kTStLimiter,

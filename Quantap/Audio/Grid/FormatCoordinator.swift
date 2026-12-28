@@ -1,10 +1,14 @@
 import Foundation
 
 final class FormatCoordinator: Sendable {
-    nonisolated(unsafe) let handle: OpaquePointer
+    private let handleRef: SendableOpaquePointer
+
+    var handle: OpaquePointer {
+        handleRef.pointer
+    }
 
     init() {
-        handle = quantap_format_coordinator_create()
+        handleRef = SendableOpaquePointer(quantap_format_coordinator_create())
     }
 
     deinit {

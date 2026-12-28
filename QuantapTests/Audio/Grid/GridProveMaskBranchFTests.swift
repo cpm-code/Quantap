@@ -6,7 +6,7 @@ extension GridProveMaskTests {
     @Test func softKeepNotifyDoesNotHardLeaveLock() throws {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.telemetry.tapSilent = false
         let seeded = GridHardLeaveHarness.seedPackRing(session)
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
@@ -23,7 +23,7 @@ extension GridProveMaskTests {
     @Test func sameRateSoftKeepSkipsCrossTrackFDLCut() throws {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.telemetry.tapSilent = false
         let seeded = GridHardLeaveHarness.seedPackRing(session)
         let second = try #require(TrackRateIdentity.make(persistentID: nil, trackKey: "Album\u{1e}Two"))
@@ -42,7 +42,7 @@ extension GridProveMaskTests {
     @Test func wipeDSPHopSkipsHandingOffWipe() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.gridHuntState = .handingOff
         session.telemetry.tapSilent = false
         let seeded = GridHardLeaveHarness.seedPackRing(session)

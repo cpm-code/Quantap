@@ -1,22 +1,22 @@
 #include "PipeCommitSession.h"
 #include "AudioDeadlinePolicy.h"
-#include "HostPipeSamplePolicyDoor.h"
+#include "HostPipeSamplePolicyBridge.h"
 #include "DACClockIntent.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "HostPipeCommitCallbacks.h"
-#include "EgressRateDoor.h"
-#include "MixPlaybackDoor.h"
+#include "EgressRateBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PackedPipeRebuildSession.h"
-#include "PCMRingDoor.h"
-#include "PipeModeDoor.h"
+#include "PCMRingBridge.h"
+#include "PipeModeBridge.h"
 #include "QuantapRTLog.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
 #include "HostPipeCommitPerformRoute.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "HostPipeDSPChromeBridge.h"
 #include "HostPostLockInternal.hpp"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "UnfairLock.hpp"
 #include <cassert>
 
@@ -169,7 +169,7 @@ void debugAssertReadyQuad() {
 
 } // namespace
 
-int applyPackedPipe(const QuantapPipeCommitSession& session) {
+static int applyPackedPipe(const QuantapPipeCommitSession& session) {
     if (session.pipeBits != 16 && session.pipeBits != 24 && session.pipeBits != 32) {
         return 1;
     }
@@ -421,7 +421,7 @@ QuantapPipeCommitSampleHostIn sampleInFromSession(const QuantapPipeCommitSession
 extern "C" void quantap_pipe_commit_perform(
     void* ctx, int32_t op, QuantapPipeCommitSession* session) {
     const int32_t family = quantap_host_pipe_perform_family(op);
-    if (family != quantapHostPipePerformFamilyPipeCommit) {
+    if (family != kHostPipePerformFamilyPipeCommit) {
         quantap_host_perform(ctx, op);
         return;
     }

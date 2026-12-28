@@ -1,7 +1,7 @@
 #include "AudioDeadlinePolicy.h"
-#include "HALPropertyDoor.h"
+#include "HALPropertyBridge.h"
 #include "NativeTestAssert.hpp"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 #include <CoreAudio/AudioHardware.h>
 #include <cmath>
 #include <cstring>
@@ -152,7 +152,7 @@ void testOutputModesUnknownDevice() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HALAudioDevicePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HALAudioDevicePolicyTests) {
     testMergeRejectsEmpty();
     testMergeRoundsFiltersUniquesAndSorts();
     testMergeExpandsUSBGrid();
@@ -249,7 +249,7 @@ void testStoreRejectsWhenFull() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HALHealthListenerPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HALHealthListenerPolicyTests) {
     testAddRemoveRejectNullAddressAndBlock();
     testStoreRecordsOnlySuccessfulAdds();
     testStoreDetachMatchingAndAll();
@@ -473,7 +473,7 @@ void testOffQueueResetReleasesTheBlockImmediately() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HALScopedPropertyListenerLifetimeTests) {
+QUANTAP_NATIVE_TEST_VOID(HALScopedPropertyListenerLifetimeTests) {
     testInstallRejectsEmptyInputs();
     testFailedAddReleasesTheBlock();
     testDetachNullsDirtyBeforeAnInFlightRemoveCallback();

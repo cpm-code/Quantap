@@ -140,50 +140,6 @@ struct LiveScrollTests {
         #expect(view.hitTest(NSPoint(x: 40, y: 20)) == nil)
     }
 
-    @Test func clipOriginStaysPutWhenDocumentGrowsFromTop() {
-        #expect(DashboardScrollLayout.clipOriginY(current: 0, documentHeight: 2_000, viewport: 800) == 0)
-    }
-
-    @Test func clipOriginClampsWhenDocumentShrinks() {
-        #expect(DashboardScrollLayout.clipOriginY(current: 1_400, documentHeight: 1_600, viewport: 800) == 800)
-    }
-
-    @Test func shortDocumentPinsClipToTop() {
-        #expect(DashboardScrollLayout.clipOriginY(current: 40, documentHeight: 500, viewport: 800) == 0)
-    }
-
-    @Test func heightChangeDurationIsAShortEase() {
-        #expect(DashboardScrollLayout.heightChangeDuration > 0.1)
-        #expect(DashboardScrollLayout.heightChangeDuration < 0.4)
-    }
-
-    @Test func prepareSlackGrowsHostAndKeepsClipOrigin() {
-        DashboardScrollLayout.resetForTests()
-        defer { DashboardScrollLayout.resetForTests() }
-        let content: CGFloat = 1_600; #expect(DashboardScrollLayout.hostHeight(content: content) == 1_600)
-        #expect(DashboardScrollLayout.hostHeight(content: 0) == 1); DashboardScrollLayout.prepareHeightChange()
-        #expect(DashboardScrollLayout.hostHeight(content: content) == 1_600 + DashboardScrollLayout.expandSlack)
-        #expect(DashboardScrollLayout.clipOriginY(
-            current: 200,
-            documentHeight: DashboardScrollLayout.hostHeight(content: content),
-            viewport: 800
-        ) == 200)
-        #expect(DashboardScrollLayout.clipOriginY(
-            current: 0,
-            documentHeight: DashboardScrollLayout.hostHeight(content: content),
-            viewport: 800
-        ) == 0)
-    }
-
-    @Test func prepareHeightChangeInvokesApplySize() {
-        DashboardScrollLayout.resetForTests()
-        defer { DashboardScrollLayout.resetForTests() }
-        var calls = 0
-        DashboardScrollLayout.applySize = { calls += 1 }
-        DashboardScrollLayout.prepareHeightChange(); #expect(calls == 1)
-        #expect(DashboardScrollLayout.hostSlack == DashboardScrollLayout.expandSlack)
-    }
-
     @Test func clipRevealEveryExpandedAndGapBranch() {
         let gaps: [CGFloat] = [0, 0.001, 0.25, 12, 10_000, -0.001, -4, .nan, .infinity, -.infinity]
         let open = DashboardClipReveal.Layout(

@@ -10,7 +10,7 @@ struct DSPSettings: Equatable, Sendable {
     var dspAllowImaging: Bool
     var dspSoloDelta: Bool
     var dspDither: DSPDither
-    var advanced: DSPAdvancedKnobs
+    var advanced: DSPAdvancedParameters
     var limitCeiling: DSPLimitCeiling
 
     static let `default`: DSPSettings = {
@@ -53,7 +53,7 @@ struct DSPSettings: Equatable, Sendable {
             dspAllowImaging: dspAllowImaging,
             dspSoloDelta: solo,
             dspDither: dspDither,
-            advanced: DSPAdvancedKnobs(
+            advanced: DSPAdvancedParameters(
                 prototype: advanced.prototype,
                 phaseMath: advanced.phaseMath,
                 hybridSplit: advanced.hybridSplit,
@@ -97,7 +97,7 @@ struct DSPSettings: Equatable, Sendable {
         next.dspPhase = config.phase
         next.dspPassband = config.passband
         next.dspAllowImaging = config.allowImaging
-        next.advanced = DSPAdvancedKnobs(
+        next.advanced = DSPAdvancedParameters(
             prototype: config.prototype,
             phaseMath: config.phaseMath,
             hybridSplit: config.hybridSplit,
@@ -126,32 +126,32 @@ struct DSPSettings: Equatable, Sendable {
 }
 
 extension DSPSettings {
-    init(knobs: DSPPersistedKnobs, upsampleMultiplier: Int = 1, limitCeiling: DSPLimitCeiling = .default) {
+    init(parameters: DSPPersistedParameters, upsampleMultiplier: Int = 1, limitCeiling: DSPLimitCeiling = .default) {
         self.init(
-            isUpsamplingEnabled: knobs.isUpsamplingEnabled,
-            upsampleMultiplierMode: knobs.upsampleMultiplierMode,
+            isUpsamplingEnabled: parameters.isUpsamplingEnabled,
+            upsampleMultiplierMode: parameters.upsampleMultiplierMode,
             upsampleMultiplier: upsampleMultiplier,
-            upsampleFilterLength: knobs.upsampleFilterLength,
-            dspPhase: knobs.dspPhase,
-            dspPassband: knobs.dspPassband,
-            dspAllowImaging: knobs.dspAllowImaging,
-            dspSoloDelta: knobs.dspSoloDelta,
-            dspDither: knobs.dspDither,
-            advanced: knobs.advanced,
+            upsampleFilterLength: parameters.upsampleFilterLength,
+            dspPhase: parameters.dspPhase,
+            dspPassband: parameters.dspPassband,
+            dspAllowImaging: parameters.dspAllowImaging,
+            dspSoloDelta: parameters.dspSoloDelta,
+            dspDither: parameters.dspDither,
+            advanced: parameters.advanced,
             limitCeiling: limitCeiling
         )
     }
 
     static func fromRestore(
-        knobs: DSPPersistedKnobs,
+        parameters: DSPPersistedParameters,
         upsampleMultiplier: Int,
         ceilingDb: Double?
     ) -> DSPSettings {
-        Self(knobs: knobs, upsampleMultiplier: upsampleMultiplier, limitCeiling: DSPLimitCeiling.clamped(ceilingDb)).clamped()
+        Self(parameters: parameters, upsampleMultiplier: upsampleMultiplier, limitCeiling: DSPLimitCeiling.clamped(ceilingDb)).clamped()
     }
 
-    var knobs: DSPPersistedKnobs {
-        DSPPersistedKnobs(
+    var parameters: DSPPersistedParameters {
+        DSPPersistedParameters(
             isUpsamplingEnabled: isUpsamplingEnabled,
             upsampleMultiplierMode: upsampleMultiplierMode,
             upsampleFilterLength: upsampleFilterLength,
@@ -165,9 +165,9 @@ extension DSPSettings {
     }
 }
 
-typealias DSPPersistedKnobs = QuantapDSPPersistedKnobs
+typealias DSPPersistedParameters = QuantapDSPPersistedParameters
 
-extension QuantapDSPPersistedKnobs: Equatable {
+extension QuantapDSPPersistedParameters: Equatable {
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.isUpsamplingEnabled == rhs.isUpsamplingEnabled
             && lhs.upsampleMultiplierMode == rhs.upsampleMultiplierMode
@@ -220,9 +220,9 @@ extension QuantapDSPPersistedKnobs: Equatable {
         set { dspDitherValue = Int32(newValue.rawValue) }
     }
 
-    var advanced: DSPAdvancedKnobs {
+    var advanced: DSPAdvancedParameters {
         get {
-            DSPAdvancedKnobs(
+            DSPAdvancedParameters(
                 prototype: DSPPrototype.knownCase(Int(prototypeValue)) ?? .kaiser,
                 phaseMath: DSPPhaseMath.knownCase(Int(phaseMathValue)) ?? .soxLerp,
                 hybridSplit: DSPHybridSplit.knownCase(Int(hybridSplitValue)) ?? .hpss,
@@ -246,7 +246,7 @@ extension QuantapDSPPersistedKnobs: Equatable {
         dspAllowImaging: Bool,
         dspSoloDelta: Bool,
         dspDither: DSPDither,
-        advanced: DSPAdvancedKnobs = .default
+        advanced: DSPAdvancedParameters = .default
     ) {
         self.init()
         self.isUpsamplingEnabled = isUpsamplingEnabled
@@ -272,8 +272,8 @@ extension QuantapDSPPersistedKnobs: Equatable {
         dspPhaseMathRaw: String? = nil,
         dspHybridSplitRaw: String? = nil,
         dspConvolveRaw: String? = nil
-    ) -> DSPPersistedKnobs {
-        var out = QuantapDSPPersistedKnobs()
+    ) -> DSPPersistedParameters {
+        var out = QuantapDSPPersistedParameters()
         dspPhaseRaw.withOptionalCString { phase in
             dspPassbandRaw.withOptionalCString { passband in
                 dspPrototypeRaw.withOptionalCString { prototype in

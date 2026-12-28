@@ -1,6 +1,6 @@
 #pragma once
 
-// Include only from HostPipeFlowChromeDoor.cpp (one TU).
+// Include only from HostPipeFlowChromeBridge.cpp (one TU).
 
 #ifndef QUANTAP_TEST_HOOKS
 #if defined(DEBUG) && DEBUG
@@ -14,7 +14,7 @@
 #include "HostPostLockCallbacks.h"
 #include "AudioDeadline.h"
 #include "AudioDeadlinePolicy.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "PolicyTables.h"
 #include "SourceToSink.h"
 #include "FixedText.hpp"
@@ -27,8 +27,6 @@
 #include <cstring>
 #include <ctime>
 #include <utility>
-
-extern "C" int quantap_host_post_lock_cancel_get(void);
 
 namespace host_post_lock_detail {
 

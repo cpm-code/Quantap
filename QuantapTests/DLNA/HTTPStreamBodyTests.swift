@@ -1,6 +1,7 @@
 @testable import Quantap
 import Testing
 
+@Suite(.serialized)
 struct HTTPStreamBodyTests {
     private let pcm16 = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
     private let pcm24 = StreamFormat(sampleRate: 88_200, bitDepth: 24, channels: 2)
@@ -250,7 +251,7 @@ struct HTTPStreamBodyTests {
     }
 }
 
-/// Test-only reads of the stream body and WAV header C exports the serve door uses.
+/// Test-only reads of the stream body and WAV header C exports the serve bridge uses.
 extension HTTPStreamBody {
     var streamPath: String {
         QuantapCString.fill(32) { ptr, cap in
@@ -378,26 +379,26 @@ extension HTTPStreamBodyTests {
         let session = StreamSession()
         session.lan.mergeRenderers([withUDN], localDevice: nil)
         #expect(session.lan.renderers.contains(where: { $0.id == withUDN.id }))
-        session.lan.outputMode = .remoteRenderer
-        session.lan.selectedRenderer = withUDN
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setSelectedRenderer(withUDN)
         session.lan.mergeRenderers([], localDevice: nil)
         #expect(session.lan.selectedRenderer == nil)
         #expect(!(session.lan.renderers.contains(where: { $0.id == withUDN.id })))
 
         let live = StreamSession(liveRuntimeWithoutHAL: true)
         live.lan.mergeRenderers([withUDN], localDevice: nil)
-        live.lan.outputMode = .remoteRenderer
-        live.lan.selectedRenderer = withUDN
-        live.isStreaming = true
+        live.lan.setOutputModeState(.remoteRenderer)
+        live.lan.setSelectedRenderer(withUDN)
+        live.setIsStreaming(true)
         live.lan.mergeRenderers([], localDevice: nil)
         #expect(live.lan.selectedRenderer?.id == withUDN.id)
-        live.isStreaming = false
+        live.setIsStreaming(false)
         live.lan.mergeRenderers([], localDevice: nil)
         #expect(live.lan.selectedRenderer == nil)
 
         session.lan.mergeRenderers([withUDN], localDevice: nil)
-        session.lan.outputMode = .remoteRenderer
-        session.lan.selectedRenderer = withUDN
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setSelectedRenderer(withUDN)
         session.lan.retargetLANOnAdapter()
         #expect(session.lan.selectedRenderer?.id == withUDN.id)
         #expect(session.lan.renderers.contains(where: { $0.id == withUDN.id }))
@@ -411,15 +412,22 @@ extension HTTPStreamBodyTests {
             udn: "UUID:DEF-456"
         )
         let previousProfile = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        defer {
+            if let previousProfile {
+                AppSettingsStore.defaults.set(previousProfile, forKey: StreamSession.lastRemoteRendererProfileKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            }
+        }
         AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
-        session.lan.outputMode = .remoteRenderer
-        session.lan.selectedRenderer = nil
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setSelectedRenderer(nil)
         session.lan.mergeRenderers([withUDN, other], localDevice: nil)
         #expect(session.lan.selectedRenderer == nil)
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         session.output.setOutputMode(.remoteRenderer)
         #expect(session.lan.selectedRenderer == nil)
-        session.lan.selectedRenderer = withUDN
+        session.lan.setSelectedRenderer(withUDN)
         #expect(session.output.rendererConnectionManagerURL()?.absoluteString == cmA.absoluteString)
         let noCMControl = try #require(URL(string: "http://192.168.1.50:49152/AVTransport/ctrl"))
         let noCM = DLNARenderer(
@@ -429,11 +437,8 @@ extension HTTPStreamBodyTests {
             connectionManagerURL: nil,
             udn: "UUID:NO-CM"
         )
-        session.lan.selectedRenderer = noCM
+        session.lan.setSelectedRenderer(noCM)
         #expect(session.output.rendererConnectionManagerURL() == nil)
-        if let previousProfile {
-            AppSettingsStore.defaults.set(previousProfile, forKey: StreamSession.lastRemoteRendererProfileKey)
-        }
 
         let hiRes = StreamFormat(sampleRate: 768_000, bitDepth: 32, channels: 2)
         let streamURL = try #require(URL(string: "http://192.168.1.10:9000/stream.pcm"))
@@ -606,16 +611,16 @@ extension HTTPStreamBodyTests {
             connectionManagerURL: nil
         )
         let selected = c.selectNoUDN ? noUDN : withUDN
-        session.lan.outputMode = .remoteRenderer
+        session.lan.setOutputModeState(.remoteRenderer)
         session.lan.mergeRenderers([selected], localDevice: nil)
-        session.lan.selectedRenderer = selected
+        session.lan.setSelectedRenderer(selected)
         _ = session.lan.ensureRemoteRendererProfile(selected)
         session.lan.updateSelectedRemoteRendererProfile {
             $0.maxRate = 192_000
             $0.maxDepth = 24
         }
-        session.output.remoteHTTPSawGet = true
-        session.isStreaming = c.streaming
+        session.output.setRemoteHTTPSawGet(true)
+        session.setIsStreaming(c.streaming)
         let discovered: [DLNARenderer] = switch c.discovered {
         case "otherPort": [noUDNOtherPort]
         case "bothPorts": [noUDN, noUDNOtherPort]
@@ -680,25 +685,28 @@ extension HTTPStreamBodyTests {
         )
         session.lan.mergeRenderers(c.discoveredNoUDNOtherPort ? [noUDNOtherPort, withUDN] : [withUDN], localDevice: nil)
         let previous = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
+        defer {
+            if let previous {
+                AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            }
+        }
         if let stored = c.stored {
             AppSettingsStore.defaults.set(stored, forKey: StreamSession.lastRemoteRendererProfileKey)
         } else {
             AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
         }
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         session.output.setOutputMode(.remoteRenderer)
         #expect(session.lan.selectedRenderer?.name == c.wantName)
-        if let previous {
-            AppSettingsStore.defaults.set(previous, forKey: StreamSession.lastRemoteRendererProfileKey)
-        } else {
-            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
-        }
     }
 
     @Test func tinyHTTPServerPortReflectsNativeEnsure() {
         let server = TinyHTTPServer(label: "com.quantap.test.native.ensure")
         defer { server.stop() }
         #expect(server.port == 0)
+        quantap_http_tcp_server_set_bind_address(server.serverRaw, "127.0.0.1")
         let started = quantap_http_tcp_server_ensure(server.serverRaw, 0)
         #expect(started != 0)
         #expect(server.port == started)

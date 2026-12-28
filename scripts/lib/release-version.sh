@@ -22,3 +22,47 @@ version_less() {
   if ((10#$a2 > 10#$b2)); then return 1; fi
   ((10#$a3 < 10#$b3))
 }
+
+# Prints "<major> <minor> <revision> <maturity> <mark>" on stdout.
+# Validates each numeric component appears once with no leading zeros and <= 999999999.
+read_version_xcconfig() {
+  local path="$1"
+  python3 - "$path" <<'PY'
+import re, sys
+
+MAX = 999_999_999
+path = sys.argv[1]
+try:
+    text = open(path, encoding="utf-8").read()
+except OSError as exc:
+    print(f"cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(2)
+
+def component(name):
+    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
+    if len(found) != 1:
+        print(f"{name} must appear once as an integer assignment", file=sys.stderr)
+        sys.exit(2)
+    raw = found[0]
+    if len(raw) > 1 and raw.startswith("0"):
+        print(f"{name} has a leading zero", file=sys.stderr)
+        sys.exit(2)
+    value = int(raw)
+    if value < 0 or value > MAX:
+        print(f"{name} out of range", file=sys.stderr)
+        sys.exit(2)
+    return value
+
+major = component("QUANTAP_MAJOR")
+minor = component("QUANTAP_MINOR")
+revision = component("QUANTAP_REVISION")
+
+found = re.findall(r"^QUANTAP_MATURITY = (alpha|beta|gold)$", text, flags=re.M)
+if len(found) != 1:
+    print("QUANTAP_MATURITY must appear once as alpha, beta, or gold", file=sys.stderr)
+    sys.exit(2)
+maturity = found[0]
+marks = {"alpha": "α", "beta": "β", "gold": "gold"}
+print(f"{major} {minor} {revision} {maturity} {marks[maturity]}")
+PY
+}

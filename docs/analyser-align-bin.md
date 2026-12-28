@@ -76,17 +76,17 @@ Published frames are stamped with the source stamp at the window end (`contentSo
 
 | Piece | Where |
 | --- | --- |
-| 120 Hz pump, lane order, overrun stop | `AnalyserUtilityPumpDoor.cpp` |
+| 120 Hz pump, lane order, overrun stop | `AnalyserUtilityPumpBridge.cpp` |
 | Plot-edge hold; stop a lane at its own Nyquist | `SpectrumTraceBuildMesh.cpp`, `SpectrumFFTBlend.cpp` |
-| Source, Tone, stamp matching, cursor reset | `AnalyserUtilityGatherDoorAppendTap.cpp` |
-| Shaped, Unshaped, Compare B, Hold, Solo Δ | `AnalyserUtilityGatherDoorAppendDS.cpp` |
-| Gather state / hop build | `AnalyserUtilityGatherDoorInternal.hpp` |
+| Source, Tone, stamp matching, cursor reset | `AnalyserUtilityGatherBridgeAppendTap.cpp` |
+| Shaped, Unshaped, Compare B, Hold, Solo Δ | `AnalyserUtilityGatherBridgeAppendDS.cpp` |
+| Gather state / hop build | `AnalyserUtilityGatherBridgeInternal.hpp` |
 | Pre-/post-PEQ hand-off from the DSP block | `DSPBlockRun*.cpp`, `DSPBlockX.h` (`dry`, `toneOn`) |
 | Compare B queue | `SourceToSinkAB.cpp` |
 | One-call Source-to-Sink tick | `SpectrumPumpSourceToSink.cpp` (`quantap_spectrum_pump_context_tick_source_to_sink`) |
-| Frame stamp, publish | `SpectrumPumpExecuteDoorExec.cpp`, `SpectrumPumpPublishDoor*.cpp` |
+| Frame stamp, publish | `SpectrumPumpExecuteBridgeExec.cpp`, `SpectrumPumpPublishBridge*.cpp` |
 | Presentation clock | `SpectrumPresentClock.cpp` |
-| Legend / help text | `SpectrumKnobPaint*.cpp`, `SpectrumPolicyChrome.swift`, `SpectrumPolicyCopy.swift` |
-| Native tests | `AnalyserTimingAlignPolicyTests`, `AnalyserTimingFollowupPolicyTests`, `AnalyserTonePolicyTests`, `AnalyserPEQHandoffPolicyTests`, `AnalyserUtilityDoorMicroPolicyTests` |
+| Legend / help text | `SpectrumParameterPaint*.cpp`, `SpectrumPolicyChrome.swift`, `SpectrumPolicyCopy.swift` |
+| Native tests | `AnalyserTimingAlignPolicyTests`, `AnalyserTimingStampMatchPolicyTests`, `AnalyserTonePolicyTests`, `AnalyserPEQHandoffPolicyTests`, `AnalyserUtilityBridgeMicroPolicyTests` |
 | Swift tests | `SpectrumPumpTests`, `SpectrumPumpUnshapedAndShapedTests`, `SpectrumPumpMismatchedDSTests`, `SpectrumAlignBinTests` |
 | User-facing copy | `SpectrumCopy` in `SpectrumPolicyCopy.swift` (including the off-state notice) and `AnalyserBody.resolve` in `AnalyserPanel.swift`. Meter-line and off-state wording are locked by `SpectrumPolicyOverlayLivePanelTests` and `AnalyserBodyOffNoticeTests`. |

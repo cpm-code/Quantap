@@ -297,7 +297,7 @@ enum OutputsHTTPStatus {
 enum LiveChainChrome {
     static func shows(
         _ surface: LiveChainChromeSurface,
-        facts _: LiveChainBoringFacts
+        facts _: LiveChainHealthFacts
     ) -> Bool {
         switch surface {
         case .mainInline, .setupWindowChecklist, .headerBadge:
@@ -422,7 +422,7 @@ enum DisplayPaintRateStore {
 }
 
 struct DisplayPaintRatePicker: View {
-    @AppStorage(DisplayPaintRateStore.defaultsKey) private var storedRate = 0
+    @AppStorage(DisplayPaintRateStore.defaultsKey, store: AppSettingsStore.defaults) private var storedRate = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

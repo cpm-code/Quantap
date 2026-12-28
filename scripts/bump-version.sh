@@ -8,70 +8,48 @@
 # gold mark this tree gold.
 # REVISION never resets. The build date is stamped with the same build.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/release-version.sh
+source "$script_dir/lib/release-version.sh"
+cd "$script_dir/.."
 
 kind="${1:-}"
 path="${2:-Quantap/Version.xcconfig}"
 
-python3 - "$kind" "$path" <<'PY'
+case "$kind" in
+  release|update|build|alpha|beta|gold) ;;
+  *)
+    echo "usage: bump-version.sh release|update|build|alpha|beta|gold [Version.xcconfig]" >&2
+    exit 1
+    ;;
+esac
+
+version_fields="$(read_version_xcconfig "$path")"
+IFS=' ' read -r major minor revision current _mark <<<"$version_fields"
+
+python3 - "$kind" "$path" "$major" "$minor" "$revision" "$current" <<'PY'
 import re, sys
 kind, path = sys.argv[1], sys.argv[2]
+major, minor, revision = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+current = sys.argv[6]
 MAX = 999_999_999
-if kind not in ("release", "update", "build", "alpha", "beta", "gold"):
-    print("usage: bump-version.sh release|update|build|alpha|beta|gold [Version.xcconfig]", file=sys.stderr)
-    sys.exit(1)
-try:
-    text = open(path, encoding="utf-8").read()
-except OSError as exc:
-    print(f"cannot read {path}: {exc}", file=sys.stderr)
-    sys.exit(2)
-
-def component(name):
-    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
-    if len(found) != 1:
-        print(f"{name} must appear once as an integer assignment", file=sys.stderr)
-        sys.exit(2)
-    raw = found[0]
-    if len(raw) > 1 and raw.startswith("0"):
-        print(f"{name} has a leading zero", file=sys.stderr)
-        sys.exit(2)
-    value = int(raw)
-    if value < 0 or value > MAX:
-        print(f"{name} out of range", file=sys.stderr)
-        sys.exit(2)
-    return value
-
-major = component("QUANTAP_MAJOR")
-minor = component("QUANTAP_MINOR")
-revision = component("QUANTAP_REVISION")
-
-def maturity():
-    found = re.findall(r"^QUANTAP_MATURITY = (alpha|beta|gold)$", text, flags=re.M)
-    if len(found) != 1:
-        print("QUANTAP_MATURITY must appear once as alpha, beta, or gold", file=sys.stderr)
-        sys.exit(2)
-    return found[0]
-
 mark = {"alpha": "α", "beta": "β", "gold": "gold"}
-current = maturity()
-
-def room(value):
-    return value < MAX
+text = open(path, encoding="utf-8").read()
 
 if kind in ("alpha", "beta", "gold"):
     current = kind
 elif kind == "release":
-    if not room(major):
+    if major >= MAX:
         print("release bump would pass 999999999", file=sys.stderr)
         sys.exit(3)
     major, minor = major + 1, 0
 elif kind == "update":
-    if not room(minor):
+    if minor >= MAX:
         print("update bump would pass 999999999", file=sys.stderr)
         sys.exit(3)
     minor = minor + 1
 else:
-    if not room(revision):
+    if revision >= MAX:
         print("build bump would pass 999999999", file=sys.stderr)
         sys.exit(3)
     revision = revision + 1

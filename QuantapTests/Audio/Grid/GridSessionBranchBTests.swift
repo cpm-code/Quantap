@@ -100,8 +100,7 @@ extension GridSessionTests {
             (.hunting, .holdTimeout, GridSessionSensors()),
             (.handingOff, .handoffUnmute, GridSessionSensors()),
             (.handingOff, .rehuntArmed, GridSessionSensors()),
-            (.handingOff, .trackKeep, GridSessionSensors(gridClean: true)),
-            (.handingOff, .trackKeep, GridSessionSensors(gridClean: false)),
+            (.handingOff, .trackKeep, GridSessionSensors()),
             (.handingOff, .trackRepark, GridSessionSensors()),
             (.playing, .rehuntArmed, GridSessionSensors(playingMode: .proven)),
             (.playing, .provenSeedConflict, GridSessionSensors(
@@ -111,8 +110,7 @@ extension GridSessionTests {
                 playingMode: .proven
             )),
             (.playing, .pause, GridSessionSensors()),
-            (.playing, .trackKeep, GridSessionSensors(gridClean: true)),
-            (.playing, .trackKeep, GridSessionSensors(gridClean: false)),
+            (.playing, .trackKeep, GridSessionSensors()),
             (.playing, .trackRepark, GridSessionSensors()),
             (.held, .tapAlive, GridSessionSensors()),
             (.held, .mayPlay, GridSessionSensors(packMatchesCandidate: true, historyEnabled: true)),

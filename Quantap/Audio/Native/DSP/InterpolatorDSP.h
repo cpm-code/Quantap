@@ -18,13 +18,16 @@ QuantapInterpolator* _Nullable quantap_interpolator_create(
     intptr_t inputBlockSize,
     intptr_t multiplier);
 void quantap_interpolator_destroy(QuantapInterpolator* _Nullable dsp);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// `InterpolatorDSP *` for DSPBlock create / hybrid paths (same bits as OpaquePointer).
 void* _Nullable quantap_interpolator_raw(QuantapInterpolator* _Nullable dsp);
+#endif
 
 int quantap_interpolator_load_kernel(
     QuantapInterpolator* _Nullable dsp,
     const double* _Nullable taps,
     intptr_t count);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Design (or cache-hit) the live kernel and load it. The taps stay in C++.
 int quantap_interpolator_load_designed(
     QuantapInterpolator* _Nullable dsp,
@@ -39,6 +42,7 @@ int quantap_interpolator_load_designed(
 int quantap_interpolator_adopt_primary(
     QuantapInterpolator* _Nullable dst,
     QuantapInterpolator* _Nullable src);
+#endif
 int quantap_interpolator_load_second_kernel(
     QuantapInterpolator* _Nullable dsp,
     const double* _Nullable taps,
@@ -54,8 +58,10 @@ void quantap_interpolator_process_dual(
     double* _Nullable outB);
 void quantap_interpolator_reset(QuantapInterpolator* _Nullable dsp);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Arm the process-wide FIR workers (create / design). No-op once live.
 /// Process (`quantap_fir_*`) never calls this.
 void quantap_fir_ensure(void);
+#endif
 
 QUANTAP_C_BRIDGE_END

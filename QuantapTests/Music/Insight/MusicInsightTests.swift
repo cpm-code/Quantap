@@ -320,20 +320,20 @@ struct MusicInsightTests {
         #expect(MusicInsightQuery.searchTitle("Café \u{2013} Mono") == "Café")
     }
 
-    @Test func loadDoorGates() {
-        #expect(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: true))
-        #expect(!(MusicInsightLoadDoor.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: false)))
-        #expect(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: true))
-        #expect(!(MusicInsightLoadDoor.useAppleCredits(hasItunesSong: false)))
-        #expect(MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: true))
-        #expect(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: true))
-        #expect(!(MusicInsightLoadDoor.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: false)))
-        #expect(MusicInsightLoadDoor.wikipediaAlbumAcceptsSummary(albumsSame: true))
-        #expect(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: true))
-        #expect(!(MusicInsightLoadDoor.archiveMayProbeFront(needFrontProbe: true, listingEmpty: false)))
-        #expect(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: true, hasApiKeyQuery: false))
-        #expect(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: true))
-        #expect(!(MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: false)))
+    @Test func loadBridgeGates() {
+        #expect(MusicInsightLoadBridge.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: true))
+        #expect(!(MusicInsightLoadBridge.primaryURLsReady(hasItunes: true, hasTrack: true, hasArtist: false)))
+        #expect(MusicInsightLoadBridge.useAppleCredits(hasItunesSong: true))
+        #expect(!(MusicInsightLoadBridge.useAppleCredits(hasItunesSong: false)))
+        #expect(MusicInsightLoadBridge.useBrainzCredits(notesIdentitySolid: true))
+        #expect(MusicInsightLoadBridge.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: true))
+        #expect(!(MusicInsightLoadBridge.wikipediaAlbumMayFetchMB(albumNameEmpty: true, hasReleaseGroupURL: false)))
+        #expect(MusicInsightLoadBridge.wikipediaAlbumAcceptsSummary(albumsSame: true))
+        #expect(MusicInsightLoadBridge.archiveMayProbeFront(needFrontProbe: true, listingEmpty: true))
+        #expect(!(MusicInsightLoadBridge.archiveMayProbeFront(needFrontProbe: true, listingEmpty: false)))
+        #expect(MusicInsightLoadBridge.fetchCarriesSecret(hasAuthHeader: true, hasApiKeyQuery: false))
+        #expect(MusicInsightLoadBridge.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: true))
+        #expect(!(MusicInsightLoadBridge.fetchCarriesSecret(hasAuthHeader: false, hasApiKeyQuery: false)))
     }
 
     @Test func creditMergeDedupesFoldedNamesAndKeepsCommas() {
@@ -347,5 +347,15 @@ struct MusicInsightTests {
         #expect(lines.first?.line == "Songwriter \u{2014} Roger Waters, David Gilmour")
         #expect(MusicInsightCreditMerge.hasWriting(lines))
         #expect(!(MusicInsightCreditMerge.hasWriting(Array(lines.dropFirst()))))
+    }
+
+    @Test func jsonWholeClampsExtremeIntegersWithoutTrapping() {
+        #expect(MusicInsightJSON.whole(String(Int.min)) == 0)
+        #expect(MusicInsightJSON.whole(String(Int.max)) == 0)
+        #expect(MusicInsightJSON.whole("-2000000001") == 0)
+        #expect(MusicInsightJSON.whole("2000000001") == 0)
+        #expect(MusicInsightJSON.whole("-2000000000") == -2_000_000_000)
+        #expect(MusicInsightJSON.whole("2000000000") == 2_000_000_000)
+        #expect(MusicInsightJSON.whole(" 42 ") == 42)
     }
 }

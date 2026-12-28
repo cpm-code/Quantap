@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DSPPersistedSettingsDoor.h"
+#include "DSPPersistedSettingsBridge.h"
 #include <stdint.h>
 
 #include "QuantapCBridge.h"
@@ -49,7 +49,7 @@ typedef struct QuantapDSPRestoreSamplePolicyIn {
 
 typedef struct QuantapDSPRestorePlanOut {
     int32_t noop;
-    QuantapDSPPersistedKnobs restoredKnobs;
+    QuantapDSPPersistedParameters restoredParameters;
     int32_t hasStoredCeiling;
     double storedCeilingDb;
     int32_t userChoseOff;
@@ -67,11 +67,12 @@ typedef struct QuantapDSPRestorePlanOut {
     int32_t rewriteCeiling;
 } QuantapDSPRestorePlanOut;
 
-/// Pref rewrite flags from stored UserDefaults facts vs restored knobs.
+#if defined(__cplusplus) || !defined(__OBJC__)
+/// Pref rewrite flags from stored UserDefaults facts vs restored parameters.
 /// Missing stored dither / taps / convolve / solo / ceiling rewrite;
 /// missing multiplier mode does not.
 void quantap_dsp_restore_rewrite_flags_fill(
-    const struct QuantapDSPPersistedKnobs* _Nullable restored,
+    const struct QuantapDSPPersistedParameters* _Nullable restored,
     int32_t hasStoredTaps,
     int32_t storedTaps,
     int32_t hasStoredMode,
@@ -83,6 +84,7 @@ void quantap_dsp_restore_rewrite_flags_fill(
     int32_t hasStoredCeiling,
     double storedCeiling,
     QuantapDSPRestorePlanOut* _Nullable plan);
+#endif
 
 void quantap_dsp_restore_decide(
     const QuantapDSPRestoreSamplePolicyIn* _Nullable in,

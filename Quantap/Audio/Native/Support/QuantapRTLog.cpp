@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include "QuantapRTLogDrainDoor.h"
+#include "QuantapRTLogDrainBridge.h"
 #include "AudioTiming.h"
 #include "SerialQueueDispatch.hpp"
 #include "UnfairLock.hpp"
@@ -327,15 +327,15 @@ void onDrainTimerTick(void* raw) {
 
 } // namespace
 
-struct QuantapRTLogDrainDoor {
+struct QuantapRTLogDrainBridge {
     DrainCallbacks callbacks;
     quantap::support::SerialRepeatingTimer timer;
 
-    QuantapRTLogDrainDoor() {
+    QuantapRTLogDrainBridge() {
         timer.setCallback(onDrainTimerTick, &callbacks);
     }
 
-    ~QuantapRTLogDrainDoor() {
+    ~QuantapRTLogDrainBridge() {
         timer.stop();
         quantap::support::UnfairLockGuard guard(callbacks.lock);
         callbacks.healthFn = nullptr;
@@ -349,67 +349,67 @@ struct QuantapRTLogDrainDoor {
 
 extern "C" {
 
-QuantapRTLogDrainDoor* quantap_rt_log_drain_door_create(void) {
-    return std::make_unique<QuantapRTLogDrainDoor>().release();
+QuantapRTLogDrainBridge* quantap_rt_log_drain_bridge_create(void) {
+    return std::make_unique<QuantapRTLogDrainBridge>().release();
 }
 
-void quantap_rt_log_drain_door_destroy(QuantapRTLogDrainDoor* door) {
-    auto owned = std::unique_ptr<QuantapRTLogDrainDoor>(door);
+void quantap_rt_log_drain_bridge_destroy(QuantapRTLogDrainBridge* bridge) {
+    auto owned = std::unique_ptr<QuantapRTLogDrainBridge>(bridge);
 }
 
-void quantap_rt_log_drain_door_set_health(
-    QuantapRTLogDrainDoor* door,
+void quantap_rt_log_drain_bridge_set_health(
+    QuantapRTLogDrainBridge* bridge,
     QuantapRTLogDrainHealthFn fn,
     void* context) {
-    if (door == nullptr) {
+    if (bridge == nullptr) {
         return;
     }
-    quantap::support::UnfairLockGuard guard(door->callbacks.lock);
-    door->callbacks.healthFn = fn;
-    door->callbacks.healthCtx = context;
+    quantap::support::UnfairLockGuard guard(bridge->callbacks.lock);
+    bridge->callbacks.healthFn = fn;
+    bridge->callbacks.healthCtx = context;
 }
 
-void quantap_rt_log_drain_door_set_dsp(QuantapRTLogDrainDoor* door, QuantapRTLogDrainDSPFn fn, void* context) {
-    if (door == nullptr) {
+void quantap_rt_log_drain_bridge_set_dsp(QuantapRTLogDrainBridge* bridge, QuantapRTLogDrainDSPFn fn, void* context) {
+    if (bridge == nullptr) {
         return;
     }
-    quantap::support::UnfairLockGuard guard(door->callbacks.lock);
-    door->callbacks.dspFn = fn;
-    door->callbacks.dspCtx = context;
+    quantap::support::UnfairLockGuard guard(bridge->callbacks.lock);
+    bridge->callbacks.dspFn = fn;
+    bridge->callbacks.dspCtx = context;
 }
 
-void quantap_rt_log_drain_door_set_probe(
-    QuantapRTLogDrainDoor* door,
+void quantap_rt_log_drain_bridge_set_probe(
+    QuantapRTLogDrainBridge* bridge,
     QuantapRTLogDrainProbeFn fn,
     void* context) {
-    if (door == nullptr) {
+    if (bridge == nullptr) {
         return;
     }
-    quantap::support::UnfairLockGuard guard(door->callbacks.lock);
-    door->callbacks.probeFn = fn;
-    door->callbacks.probeCtx = context;
+    quantap::support::UnfairLockGuard guard(bridge->callbacks.lock);
+    bridge->callbacks.probeFn = fn;
+    bridge->callbacks.probeCtx = context;
 }
 
-void quantap_rt_log_drain_door_once(QuantapRTLogDrainDoor* door) {
-    if (door != nullptr) {
-        drainImpl(&door->callbacks);
+void quantap_rt_log_drain_bridge_once(QuantapRTLogDrainBridge* bridge) {
+    if (bridge != nullptr) {
+        drainImpl(&bridge->callbacks);
     }
 }
 
-void quantap_rt_log_drain_door_start(QuantapRTLogDrainDoor* door, dispatch_queue_t queue) {
+void quantap_rt_log_drain_bridge_start(QuantapRTLogDrainBridge* bridge, dispatch_queue_t queue) {
     if (std::getenv("XCTestConfigurationFilePath") != nullptr) {
         return;
     }
-    if (door == nullptr || queue == nullptr) {
+    if (bridge == nullptr || queue == nullptr) {
         return;
     }
     const uint64_t intervalNs = static_cast<uint64_t>(kIntervalMs) * NSEC_PER_MSEC;
-    door->timer.start(queue, intervalNs, intervalNs, NSEC_PER_MSEC, false);
+    bridge->timer.start(queue, intervalNs, intervalNs, NSEC_PER_MSEC, false);
 }
 
-void quantap_rt_log_drain_door_stop(QuantapRTLogDrainDoor* door) {
-    if (door != nullptr) {
-        door->timer.stop();
+void quantap_rt_log_drain_bridge_stop(QuantapRTLogDrainBridge* bridge) {
+    if (bridge != nullptr) {
+        bridge->timer.stop();
     }
 }
 

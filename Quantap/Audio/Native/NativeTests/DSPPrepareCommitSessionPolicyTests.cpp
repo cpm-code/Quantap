@@ -50,7 +50,7 @@ inline void sample(void* ctx, int32_t kind, void* facts) {
 #include <algorithm>
 #include <cstring>
 
-namespace sub_DSPPrepareCommitPerformDoorPolicyTests {
+namespace sub_DSPPrepareCommitPerformBridgePolicyTests {
 void testPrepareCommitPerformStopDSPYields() {
     HostPipeCommitTestLog log = {};
     QuantapHostPipeCommitCallbacks cb = {};
@@ -128,7 +128,7 @@ void testPrepareCommitPerformIsPrepareOp() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_prepare_commit_perform_is_prepare_op(quantapPackedPipeRebuildHostLog), 0);
 }
 
-int runDSPPrepareCommitPerformDoorPolicyTests() {
+int runDSPPrepareCommitPerformBridgePolicyTests() {
     const int start = quantap::native_test::failureCount();
     testPrepareCommitPerformStopDSPYields();
     testPrepareCommitPerformLogAbortStagesText();
@@ -138,7 +138,7 @@ int runDSPPrepareCommitPerformDoorPolicyTests() {
     testPrepareCommitPerformIsPrepareOp();
     return quantap::native_test::failureCount() - start;
 }
-} // namespace sub_DSPPrepareCommitPerformDoorPolicyTests
+} // namespace sub_DSPPrepareCommitPerformBridgePolicyTests
 
 namespace {
 using namespace DSPPrepareCommitSessionPolicyTestsSupport;
@@ -285,7 +285,7 @@ void testPrepareCommitLogAbortLine() {
     QUANTAP_NATIVE_EXPECT(std::strstr(buf, "dsp-on prepare abort") != nullptr);
 }
 
-void testPrepareCommitDoorDecide() {
+void testPrepareCommitBridgeDecide() {
     QUANTAP_NATIVE_EXPECT(
         std::strcmp(quantap_dsp_prepare_commit_volume_gate_label(quantapDSPPrepareCommitKindOff), "Off commit volume") == 0);
     QUANTAP_NATIVE_EXPECT(
@@ -319,7 +319,7 @@ int runDSPPrepareCommitSessionPolicyTestsBase() {
     testPrepareCommitSampleMayFill();
     testPrepareCommitSampleAfterGate();
     testPrepareCommitLogAbortLine();
-    testPrepareCommitDoorDecide();
+    testPrepareCommitBridgeDecide();
     testNullIsNoop();
     testOffAbortWithoutRestore();
     testOffAbortRestoresWhenSessionOn();
@@ -332,9 +332,9 @@ int runDSPPrepareCommitSessionPolicyTestsBase() {
 
 int runDSPPrepareCommitSessionPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(DSPPrepareCommitSessionPolicyTests) {
+QUANTAP_NATIVE_TEST(DSPPrepareCommitSessionPolicyTests) {
     if (runDSPPrepareCommitSessionPolicyTestsBase() != 0) return 1;
-    if (sub_DSPPrepareCommitPerformDoorPolicyTests::runDSPPrepareCommitPerformDoorPolicyTests() != 0) return 1;
+    if (sub_DSPPrepareCommitPerformBridgePolicyTests::runDSPPrepareCommitPerformBridgePolicyTests() != 0) return 1;
     if (runDSPPrepareCommitSessionPolicyTestsMore() != 0) return 1;
     return 0;
 }

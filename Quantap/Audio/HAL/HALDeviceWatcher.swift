@@ -3,9 +3,10 @@ import Foundation
 import Synchronization
 
 final class HALDeviceWatcher: Sendable {
-    private struct State: @unchecked Sendable {
-        var watch: OpaquePointer?
+    private struct State: Sendable {
+        var watch: SendableOpaquePointer?
         var token: UInt = 0
+        var generation: UInt64 = 0
         var onChange: (@Sendable () -> Void)?
     }
 
@@ -17,18 +18,19 @@ final class HALDeviceWatcher: Sendable {
     }
 
     func start() {
-        let id = state.withLock { s -> UInt? in
+        let captured = state.withLock { s -> (UInt, UInt64)? in
             guard s.watch == nil else { return nil }
-            return CBridgeTokenRegistry.register(self)
+            return (CBridgeTokenRegistry.register(self), s.generation)
         }
-        guard let id else { return }
+        guard let (id, gen) = captured else { return }
         var out: OpaquePointer?
         let status = quantap_device_watch_start(quantapDeviceWatchTrampoline, CBridgeTokenRegistry.rawContext(id), &out)
         if status == noErr {
+            let outHandle = out.map(SendableOpaquePointer.init)
             let keep = state.withLock { s -> Bool in
-                guard s.watch == nil else { return false }
+                guard s.generation == gen, s.watch == nil, let outHandle else { return false }
                 s.token = id
-                s.watch = out
+                s.watch = outHandle
                 return true
             }
             if !keep {
@@ -45,7 +47,9 @@ final class HALDeviceWatcher: Sendable {
     }
 
     func stop() {
-        let (activeToken, activeWatch) = state.withLock { s -> (UInt, OpaquePointer?) in
+        let (activeToken, activeWatch) = state.withLock { s -> (UInt, SendableOpaquePointer?) in
+            // Invalidate any in-flight start() that has not yet stored its watch handle.
+            s.generation &+= 1
             let t = s.token
             let w = s.watch
             s.token = 0
@@ -56,7 +60,7 @@ final class HALDeviceWatcher: Sendable {
             CBridgeTokenRegistry.unregister(activeToken)
         }
         if let activeWatch {
-            Self.stopWatch(activeWatch)
+            Self.stopWatch(activeWatch.pointer)
         }
     }
 

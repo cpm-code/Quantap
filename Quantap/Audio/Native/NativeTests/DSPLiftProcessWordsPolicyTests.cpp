@@ -1,7 +1,8 @@
 #include "DSPBlock.h"
+#include "DSPBlockXInternal.h"
 #include "DSPNativeBlockHelpers.hpp"
 #include "InterpolatorDSP.h"
-#include "MusicPlayerInfoDoor.h"
+#include "MusicPlayerInfoBridge.h"
 #include "NativeTestAssert.hpp"
 #include "TapPathInternal.hpp"
 #include "TruePeakLimiter.hpp"
@@ -180,7 +181,7 @@ void testWidenTapIntegerABLNeonAndPlayerInfoPairOverflow() {
     QUANTAP_NATIVE_EXPECT(widenTapIntegerABLToPlanarFloatNeon(&abl, plan, frames, dstL, dstR));
     QUANTAP_NATIVE_EXPECT_FLOAT6(dstL[0], -500000.f / 2147483648.f);
 
-    // MusicPlayerInfoDoor >64 pairs overflow + tight track-key cap
+    // MusicPlayerInfoBridge >64 pairs overflow + tight track-key cap
     std::string packed;
     for (int i = 0; i < 70; ++i) {
         std::string k = "Extra" + std::to_string(i);
@@ -337,7 +338,7 @@ void testIngressKickConcurrentDestroyIsSafe() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPLiftProcessWordsPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPLiftProcessWordsPolicyTests) {
     testDestroyWaitsForChromeReader();
     testLiftI32MatchesDoubleOverTwo31();
     testProcessWordsMatchesInt24WidenOnSnappedFixture();

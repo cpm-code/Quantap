@@ -1,4 +1,5 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPCrossfeed.h"
 #include "DSPLoudness.h"
 #include "SourceToSinkAB.hpp"
@@ -10,12 +11,12 @@
 #include "AudioDeadlinePolicy.h"
 #include "Control.h"
 #include "DSPBlock.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "QuantapFieldTrace.h"
 #include "QuantapRTLog.h"
 #include "TapPath.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include <cmath>
 #include <mutex>
 #include <string>
@@ -26,11 +27,11 @@
 #include "DACControl.hpp"
 #include "GridHuntListen.h"
 #include "MixClockControl.h"
-#include "MixHALDoor.h"
+#include "MixHALBridge.h"
 #include "TrackRateNotify.h"
 #include "SourceToSinkClockTest.h"
-#include "MusicPostLockDoor.h"
-#include "MusicAutomationDoor.h"
+#include "MusicPostLockBridge.h"
+#include "MusicAutomationBridge.h"
 #include <CoreAudio/CoreAudio.h>
 #include <cstring>
 
@@ -63,12 +64,14 @@ struct StagedTone {
     }
 };
 
+std::mutex gToneStageMu;
 StagedTone gStagedTone;
 StagedTone gStagedCompareTone;
 QuantapToneEQ* gLiveTone = nullptr;
 double gLiveToneHz = 0;
 QuantapToneEQ* gCompareToneMirror = nullptr;
 double gCompareToneMirrorHz = 0;
+StagedDSPState gPreClaimDSP;
 
 void assignStagedTone(StagedTone& t, const QuantapToneBlob* blob, double designHz) {
     const auto assignOrClear = [](std::vector<double>& dst, const double* src, int count) {
@@ -111,7 +114,7 @@ void logToneApply(int match, int live) {
 } // namespace
 
 int halAttachTone(QuantapToneEQ* eq, double hz) {
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    std::lock_guard<std::mutex> lock(gToneStageMu);
     gLiveTone = eq;
     gLiveToneHz = eq != nullptr ? hz : 0;
     const int match = stagedToneMatchesLive();
@@ -128,7 +131,7 @@ void halDetachTone(QuantapToneEQ*& eq) {
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        std::lock_guard<std::mutex> lock(gToneStageMu);
         if (gLiveTone == eq) {
             gLiveTone = nullptr;
             gLiveToneHz = 0;
@@ -139,15 +142,16 @@ void halDetachTone(QuantapToneEQ*& eq) {
 }
 
 QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone) {
-    QuantapToneEQ* eq = quantap_tone_eq_create(hz, 0);
+    QuantapToneEQ* eq = quantap_tone_eq_create(hz, 1);
     if (bypass || eq == nullptr) {
         return eq;
     }
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
-    if (useCustomCompareTone && gStagedCompareTone.staged &&
-        quantap_hal_rate_matches(gStagedCompareTone.hz, hz) != 0) {
-        const QuantapToneBlob blob = gStagedCompareTone.blob();
-        quantap_tone_eq_load(eq, &blob);
+    std::lock_guard<std::mutex> lock(gToneStageMu);
+    if (useCustomCompareTone) {
+        if (gStagedCompareTone.staged && quantap_hal_rate_matches(gStagedCompareTone.hz, hz) != 0) {
+            const QuantapToneBlob blob = gStagedCompareTone.blob();
+            quantap_tone_eq_load(eq, &blob);
+        }
     } else if (gStagedTone.staged && quantap_hal_rate_matches(gStagedTone.hz, hz) != 0) {
         const QuantapToneBlob blob = gStagedTone.blob();
         quantap_tone_eq_load(eq, &blob);
@@ -167,7 +171,7 @@ void halDetachCompareTone(QuantapToneEQ*& eq) {
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(gDSPStageMu);
+        std::lock_guard<std::mutex> lock(gToneStageMu);
         if (gCompareToneMirror == eq) {
             gCompareToneMirror = nullptr;
             gCompareToneMirrorHz = 0;
@@ -186,6 +190,22 @@ float halVolumeGain(const Slot* slot) {
     return snap.volumeGainValid != 0 ? snap.volumeGain : 1.f;
 }
 
+bool halResolveRestorePlaybackGain(Slot* slot, float* outGain, bool* outMuted) {
+    if (outMuted != nullptr) *outMuted = false;
+    if (outGain != nullptr) *outGain = 0.0f;
+    if (slot == nullptr) {
+        return false;
+    }
+    QuantapDACVolumeRequest req{};
+    const int have = slot->control != nullptr ? quantap_control_dac_copy_last_volume(slot->control, &req) : 0;
+    const bool muted = (have != 0 && req.muted != 0);
+    // USB volumeGain is bit-perfect 1; avoid full-level burst while chip is at 0 dB.
+    const float gain = muted ? 0.0f : (have != 0 ? quantap_volume_clamp_unit_gain(req.pcmGain) : halVolumeGain(slot));
+    if (outMuted != nullptr) *outMuted = muted;
+    if (outGain != nullptr) *outGain = gain;
+    return true;
+}
+
 void halRestorePlaybackGain(Slot* slot, const char* why) {
     if (slot == nullptr) {
         return;
@@ -198,10 +218,27 @@ void halRestorePlaybackGain(Slot* slot, const char* why) {
         return;
     }
     auto* deadline = slot->hal.deadline;
-    QuantapDACVolumeRequest req{};
-    const int have = slot->control != nullptr ? quantap_control_dac_copy_last_volume(slot->control, &req) : 0;
-    // USB volumeGain is bit-perfect 1; avoid full-level burst while chip is at 0 dB.
-    const float gain = have != 0 ? quantap_volume_clamp_unit_gain(req.pcmGain) : halVolumeGain(slot);
+    if (slot->hal.dopPassthrough != 0) {
+        if (deadline != nullptr) {
+            quantap_dac_deadline_snap_gain(deadline, 1.0f);
+        }
+        if (slot->control != nullptr) {
+            quantap_control_dac_resume(slot->control, 1.0f);
+        }
+        return;
+    }
+    float gain = 0.0f;
+    bool muted = false;
+    (void)halResolveRestorePlaybackGain(slot, &gain, &muted);
+    if (muted || !(gain > 0.0f)) {
+        if (deadline != nullptr) {
+            quantap_dac_deadline_snap_gain(deadline, 0.0f);
+        }
+        if (slot->control != nullptr) {
+            quantap_control_dac_snap_gain(slot->control, 0.0f);
+        }
+        return;
+    }
     if (deadline != nullptr) {
         quantap_dac_deadline_snap_gain(deadline, gain);
     }
@@ -212,18 +249,91 @@ void halRestorePlaybackGain(Slot* slot, const char* why) {
     }
 }
 
+void resetPreClaimDSPStaging() {
+    std::lock_guard<std::mutex> lock(gPreClaimDSP.mu);
+    gPreClaimDSP.kernel = {};
+    gPreClaimDSP.liveRun = defaultLiveRun();
+    gPreClaimDSP.pending = 0;
+}
+
+void movePreClaimDSPIntoSlot(Slot* slot) {
+    QuantapLivePipelineKernelSnap kernel{};
+    QuantapSourceToSinkLiveRun live = defaultLiveRun();
+    int32_t pending = 0;
+    {
+        std::lock_guard<std::mutex> lock(gPreClaimDSP.mu);
+        kernel = gPreClaimDSP.kernel;
+        live = gPreClaimDSP.liveRun;
+        pending = gPreClaimDSP.pending;
+        gPreClaimDSP.kernel = {};
+        gPreClaimDSP.liveRun = defaultLiveRun();
+        gPreClaimDSP.pending = 0;
+    }
+    std::lock_guard<std::mutex> lock(slot->stagedDSP.mu);
+    slot->stagedDSP.kernel = kernel;
+    slot->stagedDSP.liveRun = live;
+    slot->stagedDSP.pending = pending;
+}
+
+void stageDSPState(Slot* slot, const QuantapLivePipelineKernelSnap* kernel, const QuantapSourceToSinkLiveRun& live) {
+    StagedDSPState& target = slot != nullptr ? slot->stagedDSP : gPreClaimDSP;
+    std::lock_guard<std::mutex> lock(target.mu);
+    if (kernel != nullptr) {
+        target.kernel = *kernel;
+        target.pending = 1;
+    }
+    target.liveRun = live;
+}
+
+void stageDSPLoudness(Slot* slot, uint64_t code) {
+    StagedDSPState& target = slot != nullptr ? slot->stagedDSP : gPreClaimDSP;
+    std::lock_guard<std::mutex> lock(target.mu);
+    target.liveRun.loudnessCode = code;
+    if (slot != nullptr) slot->dspLive.loudnessCode = code;
+}
+
+void stageDSPCrossfeed(Slot* slot, int32_t code) {
+    StagedDSPState& target = slot != nullptr ? slot->stagedDSP : gPreClaimDSP;
+    std::lock_guard<std::mutex> lock(target.mu);
+    target.liveRun.crossfeedCode = code;
+    if (slot != nullptr) slot->dspLive.crossfeedCode = code;
+}
+
+void stageDSPLimitCeiling(Slot* slot, double db) {
+    StagedDSPState& target = slot != nullptr ? slot->stagedDSP : gPreClaimDSP;
+    std::lock_guard<std::mutex> lock(target.mu);
+    target.liveRun.limitCeilingDb = db;
+    if (slot != nullptr) slot->dspLive.limitCeilingDb = db;
+}
+
+void applyStagedDSPSettings(Slot* slot) {
+    if (slot == nullptr) return;
+    std::lock_guard<std::mutex> lock(slot->stagedDSP.mu);
+    if (slot->stagedDSP.pending != 0) {
+        slot->dspKernel = slot->stagedDSP.kernel;
+        slot->dspKernelStaged = 1;
+        slot->stagedDSP.pending = 0;
+    }
+    slot->dspLive = slot->stagedDSP.liveRun;
+}
+
 void halApplyLiveRunCommands(Slot* slot) {
-    auto* run = slot->hal.dspRun;
-    if (run == nullptr) {
+    auto run = retainHALPointer<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot, &HAL::dspRun);
+    if (!run) {
         return;
     }
-    const double ceiling = liveCeilingDb(slot);
-    quantap_dsp_run_set_ceiling(run, ceiling);
-    quantap_dsp_run_set_solo(run, slot->dspLive.soloDelta != 0 ? 1 : 0);
-    quantap_dsp_run_set_crossfeed(run, slot->dspLive.crossfeedCode);
-    quantap_dsp_run_set_loudness(run, slot->dspLive.loudnessCode);
+    QuantapSourceToSinkLiveRun liveCopy{};
+    {
+        std::lock_guard<std::mutex> lock(slot->stagedDSP.mu);
+        liveCopy = slot->dspLive;
+    }
+    const double ceiling = liveCopy.limitCeilingDb > -0.5 ? liveCopy.limitCeilingDb : -1.0;
+    quantap_dsp_run_set_ceiling(run.get(), ceiling);
+    quantap_dsp_run_set_solo(run.get(), liveCopy.soloDelta != 0 ? 1 : 0);
+    quantap_dsp_run_set_crossfeed(run.get(), liveCopy.crossfeedCode);
+    quantap_dsp_run_set_loudness(run.get(), liveCopy.loudnessCode);
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
-                            "play dsp-live limit=%.2f solo=%d xf=%d", ceiling, slot->dspLive.soloDelta != 0 ? 1 : 0, (int)slot->dspLive.crossfeedCode);
+                            "play dsp-live limit=%.2f solo=%d xf=%d", ceiling, liveCopy.soloDelta != 0 ? 1 : 0, (int)liveCopy.crossfeedCode);
     halApplyAB(slot);
 }
 
@@ -235,7 +345,7 @@ void quantap_source_to_sink_stage_tone(const QuantapToneBlob* blob, double desig
     if (blob == nullptr) {
         return;
     }
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    std::lock_guard<std::mutex> lock(gToneStageMu);
     StagedTone& t = gStagedTone;
     assignStagedTone(t, blob, designHz);
     const int match = stagedToneMatchesLive();
@@ -252,7 +362,7 @@ void quantap_source_to_sink_stage_tone(const QuantapToneBlob* blob, double desig
 
 void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* blob, double designHz) {
     using namespace quantap::sourcesink;
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    std::lock_guard<std::mutex> lock(gToneStageMu);
     if (blob == nullptr) {
         gStagedCompareTone.staged = false;
         gStagedCompareTone.gen += 1;
@@ -263,9 +373,13 @@ void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* blob, doub
 
 double quantap_source_to_sink_tone_rate(int32_t* stale) {
     using namespace quantap::sourcesink;
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    std::lock_guard<std::mutex> lock(gToneStageMu);
     if (stale != nullptr) {
-        *stale = gLiveTone != nullptr && stagedToneMatchesLive() == 0 ? 1 : 0;
+        const bool mainStale = gLiveTone != nullptr && stagedToneMatchesLive() == 0;
+        const bool cmpStale =
+            gLiveTone != nullptr && gStagedCompareTone.staged &&
+            quantap_hal_rate_matches(gStagedCompareTone.hz, gLiveToneHz) == 0;
+        *stale = (mainStale || cmpStale) ? 1 : 0;
     }
     return gLiveToneHz;
 }
@@ -274,10 +388,8 @@ void quantap_source_to_sink_stage_dsp_kernel(
     const QuantapLivePipelineKernelSnap* kernel,
     QuantapSourceToSinkLiveRun live) { // cppcheck-suppress passedByValue
     using namespace quantap::sourcesink;
-    std::lock_guard<std::mutex> lock(gDSPStageMu);
+    (void)withLiveSlotForDSPStaging([kernel, &live](Slot* slot) { stageDSPState(slot, kernel, live); });
     if (kernel != nullptr) {
-        gStagedDSPKernel = *kernel;
-        gStagedDSPPending = 1;
         logSourceToSinkSettings(
             "stage",
             nullptr,
@@ -295,54 +407,32 @@ void quantap_source_to_sink_stage_dsp_kernel(
     } else {
         logSourceToSinkSettings("stage-off", nullptr, 0, 0, 0, 0, 0, 0, 0, -1, -1, nullptr, live.limitCeilingDb);
     }
-    gStagedLiveRun = live;
 }
 
 void quantap_source_to_sink_set_loudness(uint64_t code) {
     using namespace quantap::sourcesink;
     const uint64_t clamped = quantap_loudness_code_clamp(code);
-    {
-        std::lock_guard<std::mutex> lock(gDSPStageMu);
-        gStagedLiveRun.loudnessCode = clamped;
-    }
-    if (Slot* slot = live()) {
-        std::lock_guard<std::mutex> lock(gTapPathMu);
-        slot->dspLive.loudnessCode = clamped;
-        if (auto* run = slot->hal.dspRun) {
-            quantap_dsp_run_set_loudness(run, clamped);
-        }
+    Slot* slot = withLiveSlotForDSPStaging([clamped](Slot* s) { stageDSPLoudness(s, clamped); });
+    if (auto run = retainHALPointer<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot, &HAL::dspRun)) {
+        quantap_dsp_run_set_loudness(run.get(), clamped);
     }
 }
 
 void quantap_source_to_sink_set_crossfeed(int32_t code) {
     using namespace quantap::sourcesink;
     const int32_t clamped = quantap_crossfeed_code_clamp(code);
-    {
-        std::lock_guard<std::mutex> lock(gDSPStageMu);
-        gStagedLiveRun.crossfeedCode = clamped;
-    }
-    if (Slot* slot = live()) {
-        std::lock_guard<std::mutex> lock(gTapPathMu);
-        slot->dspLive.crossfeedCode = clamped;
-        if (auto* run = slot->hal.dspRun) {
-            quantap_dsp_run_set_crossfeed(run, clamped);
-        }
+    Slot* slot = withLiveSlotForDSPStaging([clamped](Slot* s) { stageDSPCrossfeed(s, clamped); });
+    if (auto run = retainHALPointer<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot, &HAL::dspRun)) {
+        quantap_dsp_run_set_crossfeed(run.get(), clamped);
     }
 }
 
 void quantap_source_to_sink_set_limit_ceiling(double db) {
     using namespace quantap::sourcesink;
     const double clamped = db > -0.5 ? db : -1.0;
-    {
-        std::lock_guard<std::mutex> lock(gDSPStageMu);
-        gStagedLiveRun.limitCeilingDb = clamped;
-    }
-    if (Slot* slot = live()) {
-        std::lock_guard<std::mutex> lock(gTapPathMu);
-        slot->dspLive.limitCeilingDb = clamped;
-        if (auto* run = slot->hal.dspRun) {
-            quantap_dsp_run_set_ceiling(run, clamped);
-        }
+    Slot* slot = withLiveSlotForDSPStaging([clamped](Slot* s) { stageDSPLimitCeiling(s, clamped); });
+    if (auto run = retainHALPointer<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(slot, &HAL::dspRun)) {
+        quantap_dsp_run_set_ceiling(run.get(), clamped);
     }
 }
 
@@ -354,11 +444,25 @@ int32_t quantap_source_to_sink_busy(const QuantapControl* control) {
 int32_t quantap_source_to_sink_bind_dac_control(QuantapControl* control) {
     quantap::sourcesink::Slot* slot = control != nullptr ? quantap::sourcesink::find(control)
                                                          : quantap::sourcesink::live();
-    if (slot == nullptr || slot->control == nullptr || slot->hal.deadline == nullptr ||
-        slot->hal.output == 0 || slot->hal.unit == nullptr) {
+    if (slot == nullptr || slot->control == nullptr) {
         return 0;
     }
-    quantap_control_dac_bind(slot->control, slot->hal.deadline, slot->hal.output);
+    using namespace quantap::sourcesink;
+    RetainedRef<QuantapDACDeadline, quantap_dac_deadline_release> deadline;
+    uint32_t output = 0;
+    {
+        std::lock_guard<std::mutex> lock(gTapPathMu);
+        if (slot->hal.output == 0 || slot->hal.unit == nullptr) {
+            return 0;
+        }
+        deadline = retainFrom<QuantapDACDeadline, quantap_dac_deadline_retain, quantap_dac_deadline_release>(
+            slot->hal.deadline);
+        output = slot->hal.output;
+    }
+    if (!deadline) {
+        return 0;
+    }
+    quantap_control_dac_bind(slot->control, deadline.get(), output);
     return 1;
 }
 
@@ -382,7 +486,7 @@ QuantapDACDeadline* quantap_source_to_sink_copy_deadline_for(const struct Quanta
 
 int32_t quantap_source_to_sink_may_accept_egress(void) {
     using namespace quantap::sourcesink;
-    Slot* slot = live();
+    Slot* slot = quantap::sourcesink::live();
     return slot == nullptr ? 1 : slotMayOpenEgress(slot);
 }
 
@@ -408,24 +512,26 @@ int32_t quantap_source_to_sink_read_spectrum(uint32_t* armed, float* dst, int32_
         return 0;
     }
     QuantapTapPath* path = nullptr;
+    uint64_t pathID = 0;
     {
         std::lock_guard<std::mutex> lock(gTapPathMu);
         path = slot->hal.path;
+        pathID = slot->hal.pathID;
         if (path == nullptr) {
             return 0;
         }
         quantap_tap_path_retain(path);
-        slot->spectrumArmedWord = armed;
-        if (slot->spectrumArmedPath != path) {
+        if (slot->spectrumArmedPathID != pathID || slot->spectrumArmedWord != armed) {
             quantap_tap_path_set_spectrum(path, nullptr, nullptr, armed);
-            slot->spectrumArmedPath = path;
+            slot->spectrumArmedPathID = pathID;
+            slot->spectrumArmedWord = armed;
             slot->spectrumLogged = 0;
         }
     }
     const int frames = quantap_tap_path_read_spectrum(path, dst, maxFrames, rate);
     if (frames > 0) {
         std::lock_guard<std::mutex> lock(gTapPathMu);
-        if (slot->hal.path == path && slot->spectrumLogged == 0) {
+        if (slot->hal.pathID == pathID && slot->spectrumLogged == 0) {
             slot->spectrumLogged = 1;
             quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDSP,
                                     "play spectrum first frames=%d rate=%.0f", frames, rate != nullptr ? *rate : 0.0);

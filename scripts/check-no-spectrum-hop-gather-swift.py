@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Legacy Swift spectrum hop gather must stay deleted.
 
-C++ ``AnalyserUtilityGatherDoor`` owns hop gate decide and append* feed copies
+C++ ``AnalyserUtilityGatherBridge`` owns hop gate decide and append* feed copies
 (``quantap_spectrum_pump_context_utility_tick``). Production Swift must not
 reintroduce the peeled append TU or a second ``hopGates()`` decide path.
 
@@ -50,7 +50,7 @@ def scan() -> list[str]:
             if stripped.startswith("//"):
                 continue
             if APPEND_HOP_RE.search(line):
-                errors.append(f"{rel}:{i}: append*Hop gather helper — use AnalyserUtilityGatherDoor")
+                errors.append(f"{rel}:{i}: append*Hop gather helper — use AnalyserUtilityGatherBridge")
             if HOP_GATES_RE.search(line):
                 errors.append(f"{rel}:{i}: Swift hopGates() decide — use utility tick out")
             if GATES_DECIDE_RE.search(line):

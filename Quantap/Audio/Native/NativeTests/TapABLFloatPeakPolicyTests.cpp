@@ -45,12 +45,62 @@ void testPackedIntAndKnownFloatStayPut() {
     QUANTAP_NATIVE_EXPECT_EQ(classify(hot, 1, 1, 4), 1);
 }
 
+void testZeroBuffersReturnsPlanIsFloat() {
+    AudioBufferList empty{};
+    empty.mNumberBuffers = 0;
+    QUANTAP_NATIVE_EXPECT_EQ(tapABLIsFloat(&empty, 1, 1, 4, 4, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(tapABLIsFloat(&empty, 1, 1, 4, 4, 1), 1);
+}
+
+void testWidenTruncatedBufferClampsSafely() {
+    constexpr int kReqFrames = 12;
+    std::vector<float> dstL(kReqFrames, -9.f);
+    std::vector<float> dstR(kReqFrames, -9.f);
+
+    std::vector<int16_t> interleaved(4, 0x4000);
+    auto iPlan = quantap::native_test::makeIntegerTapPlan(2, 2, 16, 1, 0);
+    auto iABL = quantap::native_test::makeStereoABL(
+        interleaved.data(), static_cast<UInt32>(interleaved.size() * sizeof(int16_t)), 2);
+    QUANTAP_NATIVE_EXPECT(widenTapIntegerABLToPlanarFloatNeon(&iABL, iPlan, kReqFrames, dstL.data(), dstR.data()));
+    QUANTAP_NATIVE_EXPECT_EQ(dstL[0], 0.5f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstR[1], 0.5f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstL[2], -9.f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstR[kReqFrames - 1], -9.f);
+
+    std::fill(dstL.begin(), dstL.end(), -9.f);
+    std::fill(dstR.begin(), dstR.end(), -9.f);
+    struct StereoPlanarABL {
+        UInt32 mNumberBuffers;
+        AudioBuffer mBuffers[2];
+    };
+    std::vector<int16_t> left(8, 0x4000);
+    std::vector<int16_t> right(2, 0x2000);
+    StereoPlanarABL pABL{
+        2,
+        {
+            {1, static_cast<UInt32>(left.size() * sizeof(int16_t)), left.data()},
+            {1, static_cast<UInt32>(right.size() * sizeof(int16_t)), right.data()},
+        }};
+    auto pPlan = quantap::native_test::makeIntegerTapPlan(2, 2, 16, 1, 1);
+    QUANTAP_NATIVE_EXPECT(widenTapIntegerABLToPlanarFloatNeon(
+        reinterpret_cast<const AudioBufferList*>(&pABL), pPlan, 8, dstL.data(), dstR.data()));
+    QUANTAP_NATIVE_EXPECT_EQ(dstL[1], 0.5f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstR[1], 0.25f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstL[2], -9.f);
+    QUANTAP_NATIVE_EXPECT_EQ(dstR[7], -9.f);
+
+    auto emptyABL = quantap::native_test::makeStereoABL(interleaved.data(), 0, 2);
+    QUANTAP_NATIVE_EXPECT(!widenTapIntegerABLToPlanarFloatNeon(&emptyABL, iPlan, 4, dstL.data(), dstR.data()));
+}
+
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapABLFloatPeakPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapABLFloatPeakPolicyTests) {
     testHotFloatStaysFloat();
     testFarFromFullScaleStaysInt();
     testPackedIntAndKnownFloatStayPut();
+    testZeroBuffersReturnsPlanIsFloat();
+    testWidenTruncatedBufferClampsSafely();
 }
 
 } // namespace sub_0
@@ -188,7 +238,7 @@ void testCopyKeepsBytes() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapExactInt24InterleavedPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapExactInt24InterleavedPolicyTests) {
     testWidenKnownInt24();
     testCopyKeepsBytes();
     testInterleavedMatrix();
@@ -360,7 +410,7 @@ void testMultichannelInterleavedIntegerStrides() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapExactInt24PlanarPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapExactInt24PlanarPolicyTests) {
     testPlanarInt24MinInto32();
     testPlanarMatrix();
     testPlanarRejects();
@@ -568,7 +618,7 @@ void testGenericPackRejectsAnEmptyCall() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapGenericSourceLoadPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapGenericSourceLoadPolicyTests) {
     testFloatLayoutsMatchTheScalarRead();
     testIntegerLayoutsThatMissTheExactPack();
     testGenericPackRejectsAnEmptyCall();

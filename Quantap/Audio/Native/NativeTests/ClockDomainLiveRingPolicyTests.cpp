@@ -1,4 +1,7 @@
 #include "PolicyTables.h"
+#include "HTTPStreamPump.h"
+#include "SessionExecutionRunnerRunInternal.h"
+#include "HardLeaveCommitExecutionInternal.h"
 #include "HALPortVolumeTargets.hpp"
 #include "AudioDeadline.h"
 #include "NativeTestAssert.hpp"
@@ -14,25 +17,25 @@
 #include <vector>
 #include "TrackRateNotify.h"
 #include "HardLeaveCommitExecution.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "ReclockState.h"
-#include "GridHuntPlayExecutionDoor.h"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
 #include "DACDeadline.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionExecutionInternal.h"
 #include "SessionExecutionRunnerRun.h"
 #include "GridHuntApplyOrchestrator.h"
-#include "GridProveApplyExecutionDoor.h"
-#include "HardLeaveDoor.h"
-#include "KeepLeaveDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "GridProveApplyExecutionBridge.h"
+#include "HardLeaveBridge.h"
+#include "KeepLeaveBridge.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "SessionExecutionRunContext.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "SessionOrchestrationState.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPipeCommitTestSupport.hpp"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "PipeModeExecApply.h"
 #include "SessionExecutionControlState.h"
 #include "SessionExecutionRunHandle.h"
@@ -86,7 +89,7 @@ void testTapEgressLeadOwner() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(ClockDomainLiveRingPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(ClockDomainLiveRingPolicyTests) {
     testClampSyncMs();
     testLiveTargetUsesMinLiveOrDSPLeftoverPlusSync();
     testTapEgressLeadOwner();
@@ -182,7 +185,7 @@ void testConcurrencyMediumPolicy(void) {
     testWalkParkWasSeededDecide();
 }
 
-QUANTAP_NATIVE_BELT_VOID(ConcurrencyMediumPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(ConcurrencyMediumPolicyTests) {
     testConcurrencyMediumPolicy();
 }
 
@@ -340,15 +343,6 @@ void testMixClockWriteExecutionPlan() {
     QUANTAP_NATIVE_EXPECT_EQ(plan.shouldOpenCase, 0);
 }
 
-void testMixClockWritePlanPushFinishCaseIsNoOp() {
-    QuantapMixClockWriteExecutionPlan plan{};
-    quantap_write_mix_clock_execution_plan(quantapMixAuthorityGridHunt, &plan);
-    quantap_mix_clock_write_execution_plan_push_finish_case();
-    QUANTAP_NATIVE_EXPECT_EQ(plan.count, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapMixClockWriteOpWriteMixClock);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.shouldFinishCase, 0);
-}
-
 void testGridHuntApplyWakePlan() {
     QuantapGridHuntApplyWakePlan plan{};
     quantap_grid_hunt_apply_wake_plan(1, 1, &plan);
@@ -380,7 +374,7 @@ void testHardLeaveCommitApplyNullBindings() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DesignAExecutionPeelPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DesignAExecutionPeelPolicyTests) {
     testGridHuntPlayExecutionScrubPath();
     testGridHuntPlayExecutionKeepOpen();
     testGridHuntPlayClearsFinalWhenDSPOff();
@@ -391,7 +385,6 @@ QUANTAP_NATIVE_BELT_VOID(DesignAExecutionPeelPolicyTests) {
     testMixClockFollowState();
     testMixNominalWritePlan();
     testMixClockWriteExecutionPlan();
-    testMixClockWritePlanPushFinishCaseIsNoOp();
     testGridHuntApplyWakePlan();
     testSessionExecutionRunGridProveApplyNoCrash();
     testHardLeaveCommitApplyNullBindings();
@@ -523,7 +516,7 @@ void testPipeModeSegmentOffSkipsWaitSourceAndYieldsRestoreReadyWhenNotStreaming(
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DesignASessionExecutionPeelPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DesignASessionExecutionPeelPolicyTests) {
     testPipeModeSegmentYieldsWaitSourceAndRestoreReadyThenFinishes();
     testPipeModeSegmentAbortsWhenWaitSourceRateUnconfirmed();
     testPipeModeSegmentOffSkipsWaitSourceAndYieldsRestoreReadyWhenNotStreaming();
@@ -714,7 +707,7 @@ void testElementPastEightParksAtZeroAndReleasesPCM() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DeviceVolumeWriteStatusPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DeviceVolumeWriteStatusPolicyTests) {
     testFailedSetDoesNotPublishTheRequestedDb();
     testSuccessfulSetPublishesTheWrittenDb();
     testFailedMuteDoesNotPublishTheRequestedDb();

@@ -21,12 +21,11 @@ func hostPipeRunInline(_ body: @MainActor () -> Void) {
 /// Runs `body` on `@MainActor` without blocking off-main callers: inline when already on the main thread, or via `DispatchQueue.main.async` otherwise.
 func hostPipeRunOnMainAsync(_ body: @escaping @MainActor () -> Void) {
     if Thread.isMainThread {
-        MainActor.assumeIsolated(body)
+        hostPipeRunOnMain(body)
         return
     }
-    let box = UncheckedSendableBox(body)
-    DispatchQueue.main.async {
-        MainActor.assumeIsolated { box.value() }
+    Task { @MainActor in
+        body()
     }
 }
 
@@ -151,7 +150,7 @@ extension StreamSession {
         let flow = hostPipeCommitScratch.flow
         let gate = dspEnableGateSample()
         var chrome = QuantapSourceToSinkDSPChrome()
-        _ = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome)
+        _ = SourceToSinkDeadlineBridge.copyDSPChrome(&chrome)
         let live = QuantapPipeModeHopLiveSampleIn(
             bitExactDiagnostic: diagnostics.bitExactDiagnosticActive ? 1 : 0,
             persistIntent: flow.hopPersist ? 1 : 0,

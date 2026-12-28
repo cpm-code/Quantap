@@ -50,8 +50,6 @@ class ControlLoop {
 
     static dispatch_time_t wakeDispatchTime(uint64_t wakeDue, uint64_t now);
 
-    static ControlLoop* applying();
-
     void applySession(const QuantapControlCommand& command);
     void setSessionStreaming(int on);
 
@@ -67,6 +65,10 @@ class ControlLoop {
     Mode mode() const { return mMode; }
 
     bool isLoopThread() const;
+
+    using DrainEnd = void (*)(ControlLoop* loop);
+    /// Called on the draining thread at the end of every drain; set before the first post.
+    void setDrainEnd(DrainEnd fn);
 
     MixClockPlan& mixClock() { return mMixClock; }
     const MixClockPlan& mixClock() const { return mMixClock; }
@@ -118,6 +120,7 @@ class ControlLoop {
     void* mCompletionWakeCtx = nullptr;
     std::atomic<bool> mCompletionWakePending{false};
     bool mCompletedInDrain = false;
+    std::atomic<DrainEnd> mDrainEnd{nullptr};
     std::array<PendingWait, quantapControlWaitSlots> mWaits{};
     dispatch_semaphore_t mWake = nullptr;
     quantap::support::UnfairLock mPostLock;

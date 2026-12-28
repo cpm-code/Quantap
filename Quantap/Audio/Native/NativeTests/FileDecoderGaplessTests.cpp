@@ -1,5 +1,5 @@
 #include "AudioDecoder.hpp"
-#include "FileDecoderDoor.h"
+#include "FileDecoderBridge.h"
 #include "GaplessFileStream.hpp"
 #include "NativeTestAssert.hpp"
 
@@ -742,7 +742,7 @@ void testALACDecoderBitExactAndAACRejection() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(FileDecoderGaplessTests) {
+QUANTAP_NATIVE_TEST_VOID(FileDecoderGaplessTests) {
     testRegistryAndCustomBackend();
     testFlacBitDepthsAndMetadata();
     testGaplessSameFormatAndFormatSwitch();

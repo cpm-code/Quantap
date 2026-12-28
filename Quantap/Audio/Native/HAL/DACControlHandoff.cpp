@@ -1,8 +1,9 @@
 #include "DACControl.hpp"
 
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "DACDeadline.h"
-#include "MixPlaybackDoor.h"
+#include "DACDeadlineInternal.hpp"
+#include "MixPlaybackBridge.h"
 #include "SourceToSink.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
@@ -100,6 +101,17 @@ void DACControl::serviceHandoffUnityPending(uint64_t now) {
 }
 
 void DACControl::finishHandoffSteps() {
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        const QuantapDACVolumeRequest req = mHandoff.req;
+        const uint64_t waitTicket = mHandoff.waitTicket;
+        const bool dopMute = quantap::dac::dopShouldMute(req, mAnalogMuted, mEgressAccepting);
+        clearHandoffState();
+        snapGain(dopMute ? 0.f : 1.f, waitTicket);
+        if (req.hasPan != 0) {
+            mVolume.setPan(req.balance);
+        }
+        return;
+    }
     const auto& req = mHandoff.req;
     if (mHandoff.kind == HandoffKind::kToSoftware) {
         const float heard =
@@ -129,6 +141,17 @@ void DACControl::finishHandoffSteps() {
 
 void DACControl::serviceHandoff() {
     if (mHandoff.phase == HandoffPhase::kIdle || mActiveTicket != 0) {
+        return;
+    }
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        const QuantapDACVolumeRequest req = mHandoff.req;
+        const uint64_t waitTicket = mHandoff.waitTicket;
+        const bool dopMute = quantap::dac::dopShouldMute(req, mAnalogMuted, mEgressAccepting);
+        if (req.hasPan != 0) {
+            mVolume.setPan(req.balance);
+        }
+        clearHandoffState();
+        snapGain(dopMute ? 0.f : 1.f, waitTicket);
         return;
     }
     const uint64_t now = mClock.nowNs();
@@ -201,6 +224,7 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
     abortHandoffAtBoundary();
     mLastVolumeReq = req;
     mHaveVolumeRequest = 1;
+    publishLastVolume();
     mEffects = 0;
     mHandoff.req = req;
     mHandoff.waitTicket = ticket;
@@ -211,6 +235,40 @@ void DACControl::startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticke
     mHandoff.fadeDeadlineNs = 0;
     mHandoff.unityDeadlineNs = 0;
     mHandoff.mHALRetryCount = 0;
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        const bool dopMute = quantap::dac::dopShouldMute(req, req.muted, mEgressAccepting);
+        clearHandoffState();
+        mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
+        mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
+        mAnalogMuted = req.muted;
+        if (req.mode == quantapDACVolumeSoftware) {
+            mAnalogOwned = 0;
+            noteVolumeGain(dopMute ? 0.f : quantap_volume_clamp_unit_gain(req.pcmGain));
+        } else {
+            mAnalogOwned = 1;
+            mAnalogParkedAtUnity = 0;
+            if (mDevice != 0) {
+                float db = 0;
+                if (mVolume.applyVolume(mAnalogScalar, mAnalogMuted != 0, req.rangeLoDb, req.rangeHiDb, &db) == 0) {
+                    mHandoff.chipDbReadback = db;
+                    mHandoff.chipDbValid = 1;
+                }
+            }
+            noteVolumeGain(dopMute ? 0.f : quantap_dac_volume_bit_perfect_pcm_gain());
+        }
+        snapGain(dopMute ? 0.f : 1.f, ticket);
+        if (req.mode == quantapDACVolumeSoftware && mDevice != 0 && mVolume.setUnity() == 0) {
+            mAnalogParkedAtUnity = 1;
+        }
+        if (req.hasPan != 0) {
+            mVolume.setPan(req.balance);
+        }
+        noteObservedChipDb();
+        syncVolumeWatch();
+        publishSnapshot();
+        return;
+    }
     const bool toSoftware = req.mode == quantapDACVolumeSoftware;
     const int silent =
         (mEgressAccepting == 0 || (!(mGainTarget > 0.f) && renderedAcknowledged())) ? 1 : 0;
@@ -345,6 +403,7 @@ bool DACControl::deferVolumeForFIRAlign(const QuantapDACVolumeRequest& req, uint
     mHaveVolumeRequest = 1;
     mLastVolumeReq = req;
     mLastVolumeReq.alignHoldDelay = 0;
+    publishLastVolume();
     publishSnapshot();
     return true;
 }

@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockLane.hpp"
 #include "QuantapPCMWord.hpp"
 
@@ -55,15 +56,18 @@ void toneEQMailPost(QuantapToneEQ* eq, const ToneCommand& c) {
 
 void dspRunNoteTimingRT(QuantapDSPRun* run, QuantapDSPBlock* b, QuantapDSPNanos* nanos, uint64_t totalNs, int64_t inFrames) QUANTAP_RT {
     if (run == nullptr || b == nullptr || nanos == nullptr) return;
-    const uint64_t used = nanos->widen + nanos->peq + nanos->xfeed + nanos->render + nanos->limit + nanos->pack;
+    const uint64_t used = nanos->widen + nanos->peq + nanos->loudness + nanos->xfeed + nanos->render + nanos->limit + nanos->pack;
     nanos->abWrite = totalNs > used ? totalNs - used : 0;
     uint64_t periodNs = 0;
     if (b->sampleRate > 0) {
         periodNs = static_cast<uint64_t>(std::llround(1000000000.0 * (double)b->blockFrames / b->sampleRate));
     }
+    const int peqDelay = b->tone ? std::max(0, toneEQCurrentGroupDelayRT(b->tone)) : 0;
+    const double peqLatMs = (peqDelay > 0 && b->sampleRate > 0.0) ? (static_cast<double>(peqDelay) * 1000.0 / b->sampleRate) : 0.0;
     uint64_t stageNs[kTStCount] = {};
     stageNs[kTStLift] = nanos->widen;
     stageNs[kTStPEQ] = nanos->peq;
+    stageNs[kTStLoudness] = nanos->loudness;
     stageNs[kTStCrossfeed] = nanos->xfeed;
     stageNs[kTStFIR] = nanos->render;
     stageNs[kTStLimiter] = nanos->limit;
@@ -76,7 +80,9 @@ void dspRunNoteTimingRT(QuantapDSPRun* run, QuantapDSPBlock* b, QuantapDSPNanos*
         b->blockFrames,
         stageNs,
         inFrames,
-        quantap_crossfeed_is_active(&b->xfeed));
+        quantap_crossfeed_is_active(&b->xfeed),
+        quantap_loudness_is_active(&b->loudness),
+        peqLatMs);
 }
 
 static void dspRunPublishChromeRT(QuantapDSPRun* run, const QuantapDSPChrome& src) {
@@ -181,8 +187,16 @@ void dspRunPublishBlockChromeRT(
     }
     chrome.tonePeak = tonePeak;
     const QuantapDSPBlock* heardBlock = (lane == quantapDSPLaneCompare && cmp != nullptr) ? cmp : b;
-    chrome.deltaPeak = heardBlock->deltaPeak;
+    chrome.deltaPeak = heardBlock->deltaPeak.load(std::memory_order_relaxed);
     chrome.limitGain = quantap_dsp_block_limiter_gain(heardBlock);
+    if (heardBlock->limiter != nullptr) {
+        const auto* lim = static_cast<const QuantapDSPTruePeakLimiterState*>(heardBlock->limiter);
+        chrome.limitTruePeakIn = quantap_dsp_true_peak_limiter_state_true_peak_in(lim);
+        chrome.limitOversampling = quantap_dsp_true_peak_limiter_state_oversampling(lim);
+        chrome.limitDetectionRate = quantap_dsp_true_peak_limiter_state_detection_rate(lim);
+    }
+    chrome.loudnessActive = quantap_loudness_is_active(&heardBlock->loudness);
+    chrome.peqDelaySamples = heardBlock->tone != nullptr ? std::max(0, toneEQCurrentGroupDelayRT(heardBlock->tone)) : 0;
     chrome.tapRate = b->sampleRate;
     chrome.pipeRate = b->sampleRate * b->multiplier;
     chrome.tapFrames = run->tapFrames.load(std::memory_order_relaxed);

@@ -11,11 +11,11 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class SessionAnalyserModel {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
-    var spectrumMode = SpectrumMode.default
-    var spectrumEnable = SpectrumEnable.default
-    var spectrumTall = false
+    private(set) var spectrumMode = SpectrumMode.default
+    private(set) var spectrumEnable = SpectrumEnable.default
+    private(set) var spectrumTall = false
     @ObservationIgnored private var analyserPanelShown = false
     @ObservationIgnored private var toneLiveSpectrumShown = false
     @ObservationIgnored var displayTimerLive: Bool?
@@ -135,46 +135,47 @@ extension SessionAnalyserModel {
 extension SessionAnalyserModel {
     func restoreSpectrumMode() {
         restore()
-        session.meterPump.setSpectrumMode(session.analyser.spectrumMode)
-        session.meterPump.setSpectrumEnable(session.analyser.spectrumEnable)
+        guard let session else { return }
+        session.meterPump.setSpectrumMode(spectrumMode)
+        session.meterPump.setSpectrumEnable(spectrumEnable)
     }
 
     func setSpectrumPanelShown(_ shown: Bool) {
         analyserPanelShown = shown
-        session.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
+        session?.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
     }
 
     func setToneLiveSpectrumShown(_ shown: Bool) {
         toneLiveSpectrumShown = shown
-        session.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
+        session?.meterPump.setSpectrumPanelShown(analyserPanelShown || toneLiveSpectrumShown)
     }
 
     func setSpectrumEnable(_ enable: SpectrumEnable) {
-        guard let next = session.analyser.applyEnable(enable, persist: !session.isPreview) else { return }
+        guard let session, let next = applyEnable(enable, persist: !session.isPreview) else { return }
         session.meterPump.setSpectrumEnable(next)
     }
 
     func setSpectrumMode(_ mode: SpectrumMode) {
-        guard let next = session.analyser.applyMode(mode, persist: !session.isPreview) else { return }
+        guard let session, let next = applyMode(mode, persist: !session.isPreview) else { return }
         session.meterPump.setSpectrumMode(next)
     }
 
     func setSpectrumHold(_ on: Bool) {
-        var next = session.analyser.spectrumMode
+        var next = spectrumMode
         next.hold = on
         setSpectrumMode(next)
     }
 
     func resetSpectrumStatistics() {
-        session.meterPump.resetSpectrumStatistics()
+        session?.meterPump.resetSpectrumStatistics()
     }
 
     func setSpectrumTall(_ on: Bool) {
-        session.analyser.spectrumTall = on
+        spectrumTall = on
     }
 
     func lockSpectrumRange(lo: Double, hi: Double) {
-        var next = session.analyser.spectrumMode
+        var next = spectrumMode
         next.zoom = .custom
         next.zoomLoHz = min(lo, hi)
         next.zoomHiHz = max(lo, hi)
@@ -182,28 +183,35 @@ extension SessionAnalyserModel {
     }
 
     func resetSpectrumZoom() {
-        var next = session.analyser.spectrumMode
+        var next = spectrumMode
         next.zoom = .full
         setSpectrumMode(next)
     }
 
     func exportSpectrumCSV() {
+        guard let session else { return }
         let snap = session.spectrumStore.snapshot()
-        let csv = SpectrumExport.csv(snap, mode: session.analyser.spectrumMode)
+        let csv = SpectrumExport.csv(snap, mode: spectrumMode)
         let name = SpectrumExport.fileName(stamp: Date(), ext: SpectrumExport.csvExtension)
-        QuantapFilePanel.saveFile(name: name, allowedContentTypes: [.commaSeparatedText]) { url in
-            Task.detached(priority: .userInitiated) {
-                do {
+        QuantapFilePanel.saveFile(name: name, allowedContentTypes: [.commaSeparatedText]) { [weak session] url in
+            guard let session else { return }
+            session.teardownBag.replaceDetachedThrowingTask(
+                forKey: "exportSpectrumCSV",
+                priority: .userInitiated,
+                work: {
                     try csv.write(to: url, atomically: true, encoding: .utf8)
-                } catch {
-                    QuantapLog.write(.quiet, .app, .error, "Spectrum CSV export failed: \(error.localizedDescription)")
+                },
+                onComplete: { result in
+                    if case .failure(let error) = result {
+                        QuantapLog.write(.quiet, .app, .error, "Spectrum CSV export failed: \(error.localizedDescription)")
+                    }
                 }
-            }
+            )
         }
     }
 
     func setTapPCMTraceEnabled(_ on: Bool) {
-        guard session.diagnostics.tapPCMTraceEnabled != on else { return }
+        guard let session, session.diagnostics.tapPCMTraceEnabled != on else { return }
         session.diagnostics.tapPCMTraceEnabled = on
         session.applyDigTraceBudget()
         if !on {
@@ -224,7 +232,7 @@ extension SessionAnalyserModel {
     }
 
     func setTapPackTraceEnabled(_ on: Bool) {
-        guard session.diagnostics.tapPackTraceEnabled != on else { return }
+        guard let session, session.diagnostics.tapPackTraceEnabled != on else { return }
         session.diagnostics.tapPackTraceEnabled = on
         session.applyDigTraceBudget()
         if !session.isPreview {
@@ -233,7 +241,7 @@ extension SessionAnalyserModel {
     }
 
     func setKeepDigTracesWhileLive(_ on: Bool) {
-        guard session.diagnostics.keepDigTracesWhileLive != on else { return }
+        guard let session, session.diagnostics.keepDigTracesWhileLive != on else { return }
         session.diagnostics.keepDigTracesWhileLive = on
         session.applyDigTraceBudget()
         if !session.isPreview {
@@ -242,7 +250,7 @@ extension SessionAnalyserModel {
     }
 
     func setLogAmount(_ amount: QuantapLogAmount) {
-        guard session.diagnostics.logAmount != amount else { return }
+        guard let session, session.diagnostics.logAmount != amount else { return }
         session.diagnostics.logAmount = amount
         QuantapLogAmount.apply(amount)
         switch amount {
@@ -260,7 +268,7 @@ extension SessionAnalyserModel {
     }
 
     func setLogComponents(_ mask: UInt32) {
-        guard session.diagnostics.logComponents != mask else { return }
+        guard let session, session.diagnostics.logComponents != mask else { return }
         session.diagnostics.logComponents = mask
         QuantapLogComponent.apply(mask)
         if !session.isPreview {
@@ -269,6 +277,7 @@ extension SessionAnalyserModel {
     }
 
     func setLogComponent(_ component: QuantapLogComponent, enabled: Bool) {
+        guard let session else { return }
         if enabled {
             setLogComponents(session.diagnostics.logComponents | component.mask)
         } else {
@@ -279,6 +288,7 @@ extension SessionAnalyserModel {
 
 extension SessionAnalyserModel {
     func sampleHopRates(tx preloadedTx: Int? = nil) {
+        guard let session else { return }
         let now = Date()
         let tx = preloadedTx ?? session.http.bytesSent
         let rx = session.localRenderer.bytesReceived
@@ -307,10 +317,6 @@ extension SessionAnalyserModel {
 }
 
 extension SessionAnalyserModel {
-    func formatsAligned(_ native: StreamFormat, _ pipe: StreamFormat) -> Bool {
-        PackedPipe.nativeMatchesPipe(native, pipe, always24: session.dsp.always24BitPipe)
-    }
-
     enum LockedMusicSeed {
         case none
         case awaitingBits(Double, channels: Int)
@@ -334,7 +340,7 @@ extension SessionAnalyserModel {
     }
 
     func fileSeedFormatForDSPHop() -> StreamFormat? {
-        guard let hz = TrackRateRace.musicFileSeedHz(track: session.music.track), hz >= StreamFormat.minRate, let bits = session.music.track?.probedBitDepth, bits == 16 || bits == 24 else {
+        guard let session, let hz = TrackRateRace.musicFileSeedHz(track: session.music.track), hz >= StreamFormat.minRate, let bits = session.music.track?.probedBitDepth, bits == 16 || bits == 24 else {
             return nil
         }
         return StreamFormat(sampleRate: hz, bitDepth: bits, channels: 2)
@@ -352,6 +358,9 @@ extension SessionAnalyserModel {
     }
 
     func tapClockFormat(mixRate: Double? = nil) -> StreamFormat {
+        guard let session else {
+            return StreamFormat(sampleRate: mixRate ?? StreamFormat.cdRate, bitDepth: 0, channels: 2)
+        }
         switch lockedMusicSeed() {
         case .awaitingBits(let hz, channels: let channels):
             let rate = (mixRate != nil && mixRate! >= StreamFormat.minRate) ? mixRate! : hz
@@ -383,24 +392,12 @@ extension SessionAnalyserModel {
     }
 
     func invalidateMusicLogForNewTrack() {
+        guard let session else { return }
         session.music.musicRateOrigin = MusicCardLogPaint.invalidateOrigin(session.music.musicRateOrigin)
     }
 
-    @MainActor
-    func applyMusicPlaybackChange(playing: Bool) {
-        guard session.isMusicSource else { return }
-        let wasPaused = session.music.tapMusicPaused
-        session.noteMusicPaused(!playing)
-        if session.music.musicPlaying != playing {
-            session.music.musicPlaying = playing
-        }
-        if playing, wasPaused {
-            restoreMusicCardHuntOriginIfLocked()
-        }
-    }
-
     func restoreMusicCardHuntOriginIfLocked() {
-        guard session.gridLockedHz >= StreamFormat.minRate else { return }
+        guard let session, session.gridLockedHz >= StreamFormat.minRate else { return }
         if session.music.musicRateOrigin == .remembered {
             session.music.musicRateOrigin = .hunt
         }
@@ -408,6 +405,7 @@ extension SessionAnalyserModel {
 
     func huntPackFormatFlags() -> QuantapHuntPackFormatFactsLive {
         var facts = QuantapHuntPackFormatFactsLive()
+        guard let session else { return facts }
         facts.isUpsampling = session.dsp.isUpsamplingEnabled ? 1 : 0
         facts.upsampleMultiplier = Int32(session.dsp.upsampleMultiplier)
         facts.upsampleTyped = 1
@@ -477,6 +475,14 @@ extension SessionAnalyserModel {
             inout QuantapHuntPackCapsArgs
         ) -> R
     ) -> R {
+        guard let session else {
+            var flags = QuantapHuntPackFormatFactsLive()
+            var empty = QuantapHuntPackCapsArgs()
+            empty.isUnknown = 1
+            var dacArgs = empty
+            var remoteArgs = empty
+            return body(&flags, &empty, &dacArgs, &remoteArgs)
+        }
         var flags = huntPackFormatFlags()
         let endpoint = endpointCaps()
         let dac = session.dsp.dacPipeCaps
@@ -531,17 +537,19 @@ extension SessionAnalyserModel {
     }
 
     func endpointCaps() -> RendererCapabilities {
-        session.output.rendererCaps
+        session?.output.rendererCaps ?? .unknown
     }
 
     func outputPipeMatches(_ target: StreamFormat) -> Bool {
-        session.format.matches(target)
+        guard let session else { return false }
+        return session.format.matches(target)
             && session.http.format.matches(target)
             && (session.lan.dlnaFormat?.matches(target) ?? true)
     }
 
     func confirmAdoptOpensEgress() -> Bool {
-        PipeModeEgress.mayRequestConfirmAdoptEgress(
+        guard let session else { return false }
+        return PipeModeEgress.mayRequestConfirmAdoptEgress(
             pipeReady: session.pipeMode.isReady,
             holdsUntilLock: GridSession.holdsPipeReadyUSB(
                 phase: session.gridHuntState,

@@ -5,7 +5,7 @@ import os
 @MainActor
 @Observable
 final class SessionGridHuntController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     var trackIdentity: TrackRateIdentity?
     @ObservationIgnored var seedIdentity: TrackRateIdentity?

@@ -4,9 +4,9 @@
 #include <atomic>
 
 #include "GridHuntListen.h"
-#include "GridSessionDoor.h"
-#include "MixPlaybackDoor.h"
-#include "MusicRateSeedDoor.h"
+#include "GridSessionBridge.h"
+#include "MixPlaybackBridge.h"
+#include "MusicRateSeedBridge.h"
 #include "TapGridBins.h"
 
 namespace {
@@ -159,6 +159,7 @@ int quantap_track_rate_may_snap_cross_track_notify(int action) {
 void quantap_track_rate_soft_keep_plan(
     const QuantapTrackRateSoftKeepInput* input,
     QuantapTrackRateSoftKeepPlan* out) {
+    if (out == nullptr) return;
     out->softCrossTrackKeep = 0;
     out->gaplessAlbumKeep = 0;
     if (input == nullptr) return;
@@ -210,12 +211,14 @@ double quantap_track_rate_unbound_pending_flush_max_age_seconds(void) {
 void quantap_track_rate_first_identity_while_active(
     const QuantapTrackRateNotifyInput* input,
     QuantapTrackRateNotifyDecision* out) {
+    if (input == nullptr || out == nullptr) return;
     firstIdentityWhileActive(input, out);
 }
 
 void quantap_track_rate_notify_decide(
     const QuantapTrackRateNotifyInput* input,
     QuantapTrackRateNotifyDecision* out) {
+    if (out == nullptr) return;
     setDecision(out, quantapTrackRateNotifyIgnore, 0);
     if (input == nullptr || !input->hasNextIdentity) return;
 
@@ -297,11 +300,16 @@ void quantap_track_rate_notify_decide(
 
 namespace {
 struct TrackRateNotifyMailbox {
-    std::atomic<int32_t> notedAction{0};
-    std::atomic<int> notedGaplessAlbumKeep{0};
-    std::atomic<int> hasNotedAction{0};
-    std::atomic<int> takenGaplessAlbumKeep{0};
-    std::atomic<int32_t> takenAction{0};
+    static constexpr uint64_t kHasBit = 1ULL;
+    static constexpr uint64_t kGaplessBit = 2ULL;
+    std::atomic<uint64_t> pending{0};
+    std::atomic<uint64_t> taken{0};
+
+    static uint64_t pack(bool has, int32_t action, int gaplessAlbumKeep) {
+        return (has ? kHasBit : 0ULL) |
+               (gaplessAlbumKeep != 0 ? kGaplessBit : 0ULL) |
+               (static_cast<uint64_t>(static_cast<uint32_t>(action)) << 32);
+    }
 };
 TrackRateNotifyMailbox gNotifyMailbox;
 } // namespace
@@ -309,40 +317,41 @@ TrackRateNotifyMailbox gNotifyMailbox;
 extern "C" {
 
 void quantap_hunt_identity_note_notify_action(int32_t action, int gaplessAlbumKeep) {
-    gNotifyMailbox.notedAction.store(action, std::memory_order_relaxed);
-    gNotifyMailbox.notedGaplessAlbumKeep.store(gaplessAlbumKeep != 0 ? 1 : 0, std::memory_order_relaxed);
-    gNotifyMailbox.hasNotedAction.store(1, std::memory_order_release);
+    gNotifyMailbox.pending.store(
+        TrackRateNotifyMailbox::pack(true, action, gaplessAlbumKeep),
+        std::memory_order_release);
 }
 
 int quantap_hunt_identity_take_notify_action(int32_t* out) {
-    if (gNotifyMailbox.hasNotedAction.exchange(0, std::memory_order_acq_rel) == 0) {
+    const uint64_t word = gNotifyMailbox.pending.exchange(0, std::memory_order_acq_rel);
+    if ((word & TrackRateNotifyMailbox::kHasBit) == 0) {
         return 0;
     }
-    const int32_t action = gNotifyMailbox.notedAction.load(std::memory_order_relaxed);
+    const int32_t action = static_cast<int32_t>(word >> 32);
+    const int gapless = (word & TrackRateNotifyMailbox::kGaplessBit) != 0 ? 1 : 0;
     if (out != nullptr) {
         *out = action;
     }
-    gNotifyMailbox.takenAction.store(action, std::memory_order_relaxed);
-    gNotifyMailbox.takenGaplessAlbumKeep.store(
-        gNotifyMailbox.notedGaplessAlbumKeep.exchange(0, std::memory_order_relaxed),
-        std::memory_order_relaxed);
+    gNotifyMailbox.taken.store(
+        TrackRateNotifyMailbox::pack(false, action, gapless),
+        std::memory_order_release);
     return 1;
 }
 
 int quantap_hunt_identity_taken_gapless_album_keep(void) {
-    return gNotifyMailbox.takenGaplessAlbumKeep.load(std::memory_order_relaxed);
+    return (gNotifyMailbox.taken.load(std::memory_order_acquire) &
+            TrackRateNotifyMailbox::kGaplessBit) != 0
+               ? 1
+               : 0;
 }
 
 int32_t quantap_hunt_identity_taken_notify_action(void) {
-    return gNotifyMailbox.takenAction.load(std::memory_order_relaxed);
+    return static_cast<int32_t>(gNotifyMailbox.taken.load(std::memory_order_acquire) >> 32);
 }
 
 void quantap_hunt_identity_clear_notify_action(void) {
-    gNotifyMailbox.hasNotedAction.store(0, std::memory_order_relaxed);
-    gNotifyMailbox.notedAction.store(0, std::memory_order_relaxed);
-    gNotifyMailbox.notedGaplessAlbumKeep.store(0, std::memory_order_relaxed);
-    gNotifyMailbox.takenAction.store(0, std::memory_order_relaxed);
-    gNotifyMailbox.takenGaplessAlbumKeep.store(0, std::memory_order_relaxed);
+    gNotifyMailbox.pending.store(0, std::memory_order_release);
+    gNotifyMailbox.taken.store(0, std::memory_order_release);
 }
 
 int quantap_hunt_identity_adjust_play_kick_may_mix_park(int mayMixPark, int32_t action) {

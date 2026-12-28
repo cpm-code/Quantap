@@ -278,7 +278,7 @@ void testFeedIntegerContiguousSIMDMatchesStridedScalar() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridFeedConfirmPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridFeedConfirmPolicyTests) {
     testFeedFloatSIMDParityCadenceBadAndStrict();
     testFeedFloatStereoPlanarMatchesTwoPass();
     testConfirmCountsCleanWindowsAtCommitAndCaps();

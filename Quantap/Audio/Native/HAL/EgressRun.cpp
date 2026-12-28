@@ -1,16 +1,16 @@
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "AudioDeadlinePolicy.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "DACDeadline.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPostLockInternal.hpp"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "SourceToSink.h"
-#include "FilePlaybackDoor.h"
-#include "PCMRingDoor.h"
+#include "FilePlaybackBridge.h"
+#include "PCMRingBridge.h"
 #include "SessionExecutionPlayPath.h"
-#include "UPnPControlDoor.h"
-#include "HALPressureDoor.h"
+#include "UPnPControlBridge.h"
+#include "HALPressureBridge.h"
 #include <algorithm>
 #include <cmath>
 #include "AudioDeadlineShared.h"
@@ -187,7 +187,7 @@ void quantap_egress_flow(void* ctx) {
 
 namespace {
 
-// Pressure floors differ from DSPLoopPressureDoor, so this stays a separate table.
+// Pressure floors differ from DSPLoopPressureBridge, so this stays a separate table.
 constexpr double kUsageFloor = 0.55;
 constexpr uint64_t kQuietCallbacks = 16;
 constexpr int kTapOverloadCount = 2;

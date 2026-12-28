@@ -1,4 +1,6 @@
 #include "DACDeadlineInternal.hpp"
+#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include "QuantapPCMWord.hpp"
 #include "QuantapTestHooks.h"
@@ -24,11 +26,7 @@
 #include "QuantapAtomic.h"
 #include "ControlHALPort.hpp"
 #include "AudioTimingAcc.hpp"
-#include "HALPropertyDoor.h"
-
-int fadeFrameCount(double seconds, double sampleRate) {
-    return quantap_clock_domain_fade_frames(seconds, sampleRate);
-}
+#include "HALPropertyBridge.h"
 
 int dacPrerollFrames(double sampleRate, int ioFrames) {
     return quantap_clock_domain_dac_frames(sampleRate, ioFrames);
@@ -82,8 +80,9 @@ Grid gridOf(int containerBytes, int bits, int alignedHigh) {
 
 double gainAt(double from, double to, int frames, int i) {
     if (from == to) return from;
-    int n = std::max(frames, 1);
-    double t = (double)(std::min(std::max(i, 0) + 1, n)) / (double)n;
+    const int64_t n = std::max<int64_t>(frames, 1);
+    const int64_t step = std::min<int64_t>(static_cast<int64_t>(std::max(i, 0)) + 1, n);
+    double t = static_cast<double>(step) / static_cast<double>(n);
     return std::max(from + (to - from) * t, 0.0);
 }
 
@@ -100,13 +99,16 @@ double softwareVolumeScale(double gain, int pipeBPS, int gridBits) {
     if (bps < 2) bps = 2;
     int pipeBits = 8 * bps;
     double g = (std::isfinite(gain) && gain > 0.0) ? gain : 0.0;
-    return std::ldexp(g, gridBits - pipeBits);
+    const int64_t shift = std::clamp<int64_t>(
+        static_cast<int64_t>(gridBits) - pipeBits, -2048, 2048);
+    return std::ldexp(g, static_cast<int>(shift));
 }
 
 int32_t softwareVolumeWord(int32_t sample, double scale, int bits, int shift, double dither) {
     const double d = std::isfinite(dither) ? dither : 0.0;
     const int32_t native = quantap::pcm::quantizeGrid((double)sample * scale + d, bits);
-    return static_cast<int32_t>(static_cast<uint32_t>(native) << shift);
+    const int clampedShift = std::clamp(shift, 0, 31);
+    return static_cast<int32_t>(static_cast<uint32_t>(native) << clampedShift);
 }
 
 float peakScale(int32_t mag, int pipeBPS) {
@@ -138,14 +140,15 @@ extern "C" int quantap_dac_render_bound_frames(
     AudioBufferList* abl,
     int bytesPerSample) {
     if (requested <= 0 || !abl) return 0;
-    int bps = std::max(bytesPerSample, 1);
-    int limit = requested;
+    const uint64_t bps = static_cast<uint64_t>(std::max(bytesPerSample, 1));
+    uint64_t limit = static_cast<uint64_t>(requested);
     for (UInt32 i = 0; i < abl->mNumberBuffers; i++) {
-        int channels = std::max((int)abl->mBuffers[i].mNumberChannels, 1);
-        int bytes = (int)abl->mBuffers[i].mDataByteSize;
-        limit = std::min(limit, bytes / (channels * bps));
+        const uint64_t channels = std::max<uint64_t>(abl->mBuffers[i].mNumberChannels, 1);
+        const uint64_t frameBytes = channels * bps;
+        const uint64_t capFrames = static_cast<uint64_t>(abl->mBuffers[i].mDataByteSize) / frameBytes;
+        limit = std::min(limit, capFrames);
     }
-    return std::max(limit, 0);
+    return static_cast<int>(limit);
 }
 
 int renderBound(int requested, AudioBufferList* abl, int bytesPerSample) {
@@ -426,7 +429,7 @@ void quantap_dac_deadline_set_transport(
         next.live = live;
         // Egress is owned solely by `quantap_dac_deadline_set_egress_accepting`.
         (void)egressAccepting;
-        next.usbPassthrough = usbPassthrough ? 1 : 0;
+        next.usbPassthrough = usbPassthrough;
     });
 }
 
@@ -458,6 +461,27 @@ int quantap_dac_deadline_egress_accepting(QuantapDACDeadline* deadline) {
     return accepting;
 }
 
+} // extern "C"
+
+namespace quantap::dac {
+
+bool isDoPPassthrough(const QuantapDACDeadline* deadline) {
+    if (deadline == nullptr) return false;
+    deadline->lockWriters();
+    const bool dop = (deadline->transportPub.writerView().usbPassthrough & quantapDACTransportPassDoP) != 0;
+    deadline->unlockWriters();
+    return dop;
+}
+
+void setUSBPassthrough(QuantapDACDeadline* deadline, int usbPassthrough) {
+    if (deadline == nullptr) return;
+    deadline->editTransport([&](Transport& next) { next.usbPassthrough = usbPassthrough; });
+}
+
+} // namespace quantap::dac
+
+extern "C" {
+
 double quantap_dac_deadline_transport_rate(QuantapDACDeadline* deadline) {
     if (!deadline) return 0;
     deadline->lockWriters();
@@ -481,7 +505,9 @@ void quantap_dac_deadline_posted_output(QuantapDACDeadline* deadline, int* egres
 
 static void postGain(QuantapDACDeadline* deadline, int kind, float gain, int frames) {
     deadline->lockWriters();
-    const uint32_t nextSeq = deadline->postedSeq.load(std::memory_order_relaxed) + 1;
+    uint32_t nextSeq = deadline->postedSeq.load(std::memory_order_relaxed) + 1;
+    // Skip 0 (reserved as the "no command posted" sentinel) on UINT32_MAX wrap.
+    if (nextSeq == 0) nextSeq = 1;
     deadline->postedSeq.store(nextSeq, std::memory_order_release);
     deadline->postGainLocked(kind, gain, frames, nextSeq);
     deadline->unlockWriters();

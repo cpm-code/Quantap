@@ -242,4 +242,105 @@ struct MusicCardChromeTests {
             #expect(got == want, "art=\(art) body=\(String(describing: body))")
         }
     }
+
+    @MainActor
+    @Test func bitExactTestCardPresentationAndRestore() {
+        let session = StreamSession(preview: .idle)
+        let engine = session.playbackEngine
+        let synthetic = engine.syntheticTestSource
+        engine.beginSyntheticTapHandler = { _, _, _ in true }
+
+        // Default Apple Music source
+        #expect(!engine.usesAppIconCoverArt)
+        #expect(engine.sourceCardPresentation == nil)
+        #expect(synthetic.sourceStatusLabel(in: engine, fallback: "Ignored") == "Idle")
+        #expect(synthetic.sourceStatusTone(in: engine) == .idle)
+
+        // Synthetic 24-bit bit-exact test
+        session.diagnostics.bitExactDiagnosticSource = .synthetic(
+            depth: .int24,
+            rateLabel: "44.1 kHz",
+            stereo: .decorrelated
+        )
+        session.diagnostics.bitExactDiagnosticSourceLabel = "24-bit full-scale pattern L≠R"
+        #expect(engine.beginSyntheticTest(left: [0, 0], right: [0, 0], sampleRate: 44_100))
+        synthetic.setSyntheticFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
+
+        #expect(engine.sourceCardTitle == "Bit-Exact Test")
+        #expect(engine.sourceCardSystemImage == "checkmark.seal")
+        #expect(engine.usesAppIconCoverArt)
+        #expect(!engine.showsSettingsConflictBadge)
+        #expect(engine.sourceStatusLabel(fallback: "Ignored") == "Testing")
+        #expect(engine.sourceStatusTone == .active)
+        let synthPresentation = engine.sourceCardPresentation
+        #expect(synthPresentation?.formatText == "24-bit · 44.1 kHz")
+        #expect(synthPresentation?.extraBadge == "Bit-Exact")
+        #expect(synthPresentation?.hoverTitle == "Bit-Exact Test")
+        #expect(synthPresentation?.hoverBody == "24-bit full-scale pattern L≠R")
+        #expect(synthPresentation?.statusHelp?.isEmpty == false)
+        #expect(synthPresentation?.extraBadgeHelp?.isEmpty == false)
+        #expect(synthPresentation?.rows == [
+            AudioSourceCardRow(label: "Signal", value: "24-bit \(SyntheticStereoMode.decorrelated.bitTestLabel)"),
+            AudioSourceCardRow(label: "Path", value: "DSP off · Unity vol"),
+            AudioSourceCardRow(label: "Mode", value: "Timed safety cap"),
+        ])
+
+        // 16-bit synthetic test on a 24-bit pipe: formatText reflects 16-bit test signal, not pipe's 24-bit depth
+        session.diagnostics.bitExactDiagnosticSource = .synthetic(
+            depth: .int16,
+            rateLabel: "44.1 kHz",
+            stereo: .decorrelated
+        )
+        synthetic.setSyntheticFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
+        let synth16Presentation = engine.sourceCardPresentation
+        #expect(synth16Presentation?.formatText == "16-bit · 44.1 kHz")
+        #expect(synth16Presentation?.rows.first == AudioSourceCardRow(
+            label: "Signal",
+            value: "16-bit \(SyntheticStereoMode.decorrelated.bitTestLabel)"
+        ))
+
+        // WAV file bit-exact test: wavFormatLabel takes priority even when syntheticFormat is non-nil (production path)
+        session.diagnostics.bitExactDiagnosticSource = .wav(
+            name: "test.wav",
+            formatLabel: "16-bit · 96 kHz",
+            width: .int16
+        )
+        synthetic.setSyntheticFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
+        session.diagnostics.bitExactDiagnosticPipeFormat = StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2)
+        let wavPresentation = engine.sourceCardPresentation
+        #expect(wavPresentation?.formatText == "16-bit · 96 kHz")
+        #expect(wavPresentation?.rows == [
+            AudioSourceCardRow(label: "File", value: "test.wav"),
+            AudioSourceCardRow(label: "Path", value: "DSP off · Unity vol"),
+            AudioSourceCardRow(label: "Mode", value: "Loops until Stop"),
+        ])
+
+        // Fallback when bitExactDiagnosticSource is nil uses syntheticFormat
+        session.diagnostics.bitExactDiagnosticSource = nil
+        session.diagnostics.bitExactDiagnosticSourceLabel = ""
+        let fallbackPresentation = engine.sourceCardPresentation
+        #expect(fallbackPresentation?.formatText == "24-bit · 44.1 kHz")
+        #expect(fallbackPresentation?.rows == [
+            AudioSourceCardRow(label: "Signal", value: "Bit-exact pattern"),
+            AudioSourceCardRow(label: "Path", value: "DSP off · Unity vol"),
+        ])
+        #expect(fallbackPresentation?.hoverBody == "Injecting bit-exact test signal into the audio path.")
+
+        // Restore underlying Apple Music card
+        engine.endSyntheticTest()
+        #expect(!engine.usesAppIconCoverArt)
+        #expect(engine.sourceCardPresentation == nil)
+
+        // Transition from localFiles -> syntheticTest -> localFiles restores localFiles source
+        session.setInputSource(.localFiles)
+        #expect(engine.usesEmbeddedCoverArt)
+        #expect(!engine.usesAppIconCoverArt)
+        #expect(engine.beginSyntheticTest(left: [0, 0], right: [0, 0], sampleRate: 48_000))
+        #expect(engine.usesAppIconCoverArt)
+        #expect(!engine.usesEmbeddedCoverArt)
+        engine.endSyntheticTest()
+        #expect(!engine.usesAppIconCoverArt)
+        #expect(engine.usesEmbeddedCoverArt)
+        #expect(engine.sourceCardPresentation == nil)
+    }
 }

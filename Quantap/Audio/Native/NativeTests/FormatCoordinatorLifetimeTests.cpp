@@ -1,7 +1,7 @@
 // Format coordinator apply blocks must keep CoordinatorState alive after
 // the caller returns, including when the coordinator is destroyed first.
 
-#include "FormatCoordinatorDoor.h"
+#include "FormatCoordinatorBridge.h"
 #include "NativeTestAssert.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -100,7 +100,7 @@ void testConcurrentPlayerInfoDoesNotRacePacking() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(FormatCoordinatorLifetimeTests) {
+QUANTAP_NATIVE_TEST_VOID(FormatCoordinatorLifetimeTests) {
     testApplyBlockUpdatesPlaying();
     testApplyBlockSurvivesDestroy();
     testConcurrentPlayerInfoDoesNotRacePacking();

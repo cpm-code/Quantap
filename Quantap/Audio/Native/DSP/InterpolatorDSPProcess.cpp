@@ -34,25 +34,13 @@ void InterpolatorDSP::processDual(const double* inAudio, double* outA, double* o
     }
 }
 
-void InterpolatorDSP::processUnpartitioned(const double* inAudio, double* outAudio) {
+void InterpolatorDSP::applyUnpartitioned(const KernelBank& bank, double* outAudio) {
     const int half = mFFTSize / 2;
     const int overlap = mOverlap;
-
-    overlapSaveStage(mTime.data(), mHistory.data(), inAudio, overlap, mInputBlock, mFFTSize);
-    if (!mKernelBank) {
-        if (outAudio != nullptr) {
-            std::fill_n(outAudio, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
-        }
-        return;
-    }
-
     DSPDoubleSplitComplex inputFFT{mInputRe.data(), mInputIm.data()};
-    vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(mTime.data()), 2, &inputFFT, 1, static_cast<vDSP_Length>(half));
-    fft(inputFFT, FFT_FORWARD);
-
     DSPDoubleSplitComplex work{mWorkRe.data(), mWorkIm.data()};
-    const double* kRe = mKernelBank->re.data();
-    const double* kIm = mKernelBank->im.data();
+    const double* kRe = bank.re.data();
+    const double* kIm = bank.im.data();
     for (int p = 0; p < mL; ++p) {
         DSPDoubleSplitComplex kernel{
             const_cast<double*>(kRe) + static_cast<size_t>(p * half),
@@ -74,6 +62,21 @@ void InterpolatorDSP::processUnpartitioned(const double* inAudio, double* outAud
                 static_cast<vDSP_Length>(mL));
         }
     }
+}
+
+void InterpolatorDSP::processUnpartitioned(const double* inAudio, double* outAudio) {
+    const int half = mFFTSize / 2;
+    overlapSaveStage(mTime.data(), mHistory.data(), inAudio, mOverlap, mInputBlock, mFFTSize);
+    if (!mKernelBank) {
+        if (outAudio != nullptr) {
+            std::fill_n(outAudio, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
+        }
+        return;
+    }
+    DSPDoubleSplitComplex inputFFT{mInputRe.data(), mInputIm.data()};
+    vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(mTime.data()), 2, &inputFFT, 1, static_cast<vDSP_Length>(half));
+    fft(inputFFT, FFT_FORWARD);
+    applyUnpartitioned(*mKernelBank, outAudio);
 }
 
 void InterpolatorDSP::fftInputPartitioned(const double* inAudio) {
@@ -177,29 +180,22 @@ void InterpolatorDSP::processPartitioned(const double* inAudio, double* outAudio
 }
 
 void InterpolatorDSP::processUnpartitionedDual(const double* inAudio, double* outA, double* outB) {
-    processUnpartitioned(inAudio, outA);
-    if (outB == nullptr || mKernelBankB == nullptr) {
-        return;
-    }
     const int half = mFFTSize / 2;
-    const int overlap = mOverlap;
+    const size_t outSamples = static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL);
+    overlapSaveStage(mTime.data(), mHistory.data(), inAudio, mOverlap, mInputBlock, mFFTSize);
     DSPDoubleSplitComplex inputFFT{mInputRe.data(), mInputIm.data()};
-    DSPDoubleSplitComplex work{mWorkRe.data(), mWorkIm.data()};
-    const double* kBRe = mKernelBankB->re.data();
-    const double* kBIm = mKernelBankB->im.data();
-    for (int p = 0; p < mL; ++p) {
-        DSPDoubleSplitComplex kernel{
-            const_cast<double*>(kBRe) + static_cast<size_t>(p * half),
-            const_cast<double*>(kBIm) + static_cast<size_t>(p * half)};
-        packedSpectrumMul(&inputFFT, &kernel, &work, static_cast<vDSP_Length>(half));
-
-        fft(work, FFT_INVERSE);
-        vDSP_ztocD(&work, 1, reinterpret_cast<DSPDoubleComplex*>(mTime.data()), 2, static_cast<vDSP_Length>(half));
-        // L==1: scale straight into the output. L>1 still scatters from mTime.
-        double* dest = (mL == 1) ? outB : (mTime.data() + overlap);
-        vDSP_vsmulD(mTime.data() + overlap, 1, &mScaleFactor, dest, 1, static_cast<vDSP_Length>(mInputBlock));
-        if (mL > 1) {
-            vDSP_mmovD(dest, outB + p, 1, static_cast<vDSP_Length>(mInputBlock), 1, static_cast<vDSP_Length>(mL));
+    vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(mTime.data()), 2, &inputFFT, 1, static_cast<vDSP_Length>(half));
+    fft(inputFFT, FFT_FORWARD);
+    if (mKernelBank && outA != nullptr) {
+        applyUnpartitioned(*mKernelBank, outA);
+    } else if (outA != nullptr) {
+        std::fill_n(outA, outSamples, 0.0);
+    }
+    if (outB != nullptr) {
+        if (mKernelBankB) {
+            applyUnpartitioned(*mKernelBankB, outB);
+        } else {
+            std::fill_n(outB, outSamples, 0.0);
         }
     }
 }

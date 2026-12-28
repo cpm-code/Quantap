@@ -8,7 +8,7 @@
 #include "ControlPrivate.hpp"
 #include "GridHuntInternal.hpp"
 #include "GridHuntListenState.h"
-#include "MixHALDoor.h"
+#include "MixHALBridge.h"
 #include "SourceToSinkClockTest.h"
 #include "QuantapNow.h"
 #include "SessionOrchestrationState.h"

@@ -324,7 +324,7 @@ extension AudioDeadlineTests {
         #expect(quantap_tap_path_sliding_is_off(path) == 1)
         #expect(quantap_tap_path_sliding_is_on(path) == 0)
         #expect(quantap_tap_path_ioproc_saw_off_unit_dyadic(path) == 1)
-        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: true))
+        #expect(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: true))
 
         push { _ in good }
         #expect(quantap_tap_path_sliding_is_on(path) == 1)
@@ -426,8 +426,7 @@ extension AudioDeadlineTests {
         }
         let ring16 = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
         let xport = DeadlineTransportSnapshot(
-            ring: nil, sampleRate: StreamFormat.cdRate, channels: 2, bytesPerFrame: 4, clientIsFloat: 1,
-            containerBytes: 4, bits: 32, alignedHigh: 0, live: 1, egressAccepting: 1, usbPassthrough: 0
+            sampleRate: StreamFormat.cdRate, bytesPerFrame: 4, clientIsFloat: 1, containerBytes: 4
         )
         #expect(LocalDACClock.dacFormatMismatches(
             nominal: StreamFormat.cdRate, physical: asbd(StreamFormat.cdRate, float: false, bytes: 4), client: asbd(StreamFormat.cdRate, float: true, bytes: 4),

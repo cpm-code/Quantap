@@ -14,8 +14,8 @@ final class LiveRuntimeTopologyE2ETests {
     isolated deinit {
         SessionExecutionControl.activeOverride = nil
         SessionExecutionControl.activeLoopOverride.withLock { $0 = nil }
-        SourceToSinkDeadlineDoor.endSyntheticTap()
-        SourceToSinkDeadlineDoor.releaseRendererRing()
+        SourceToSinkDeadlineBridge.endSyntheticTap()
+        SourceToSinkDeadlineBridge.releaseRendererRing()
     }
 
     func installThreadedSessionControl() -> SessionExecutionControl {
@@ -88,10 +88,10 @@ final class LiveRuntimeTopologyE2ETests {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         #expect(!(session.isPreview))
         session.registerHostPipeCommitCallbacksIfNeeded()
-        session.devices.selectedLoopbackID = 0
-        session.devices.selectedMonitorID = 0
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
+        session.devices.setSelectedLoopbackID(0)
+        session.devices.setSelectedMonitorID(0)
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
         #expect(!(session.usesLocalDAC))
 
         let music96 = StreamFormat(sampleRate: StreamFormat.dvdTimes2, bitDepth: 24, channels: 2)
@@ -100,7 +100,7 @@ final class LiveRuntimeTopologyE2ETests {
         session.inputFormat = music96
         session.format = music96
         session.tapIOFormat = music96
-        session.lan.dlnaFormat = music96
+        session.lan.setDLNAFormat(music96)
         session.output.rendererCaps = caps
 
         session.lan.wireDiscovery(session: session)
@@ -115,8 +115,7 @@ final class LiveRuntimeTopologyE2ETests {
         session.coordinator.setOnPlaybackChange { [weak session] playing in
             playbackChanges.withLock { $0.append(playing) }
             Task { @MainActor in
-                guard let session, session.isMusicSource else { return }
-                session.analyser.applyMusicPlaybackChange(playing: playing)
+                session?.music.handlePlaybackChange(playing: playing)
             }
         }
         session.coordinator.start()
@@ -129,7 +128,7 @@ final class LiveRuntimeTopologyE2ETests {
         #expect(localDevice != nil)
         if let localDevice {
             session.lan.mergeRenderers([localDevice])
-            session.lan.selectedRenderer = localDevice
+            session.lan.setSelectedRenderer(localDevice)
         }
 
         let pcmData = makePacked24BitStereoData()
@@ -141,7 +140,7 @@ final class LiveRuntimeTopologyE2ETests {
         session.localRenderer.playRing.write(pcmData)
 
         session.meterPump.start()
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.gridHuntState = .playing
         session.gridLockedHz = StreamFormat.dvdTimes2
         session.captureModel.huntCadenceChrome.cadenceReady = true
@@ -242,7 +241,7 @@ final class LiveRuntimeTopologyE2ETests {
         session.analyser.refreshSessionChrome()
         #expect(!(session.signalPathSnapshot.hopsList.isEmpty))
 
-        session.isStreaming = false
+        session.setIsStreaming(false)
         session.meterPump.stop()
         quantap_format_coordinator_stop(session.coordinator.handle)
         await session.localRenderer.stop(reason: .serverShutdown)
@@ -270,20 +269,20 @@ extension LiveRuntimeTopologyE2ETests {
                 deadCtxBits = UInt(bitPattern: ctx)
 
                 session.registerHostPipeCommitCallbacksIfNeeded()
-                session.devices.selectedLoopbackID = 0
-                session.devices.selectedMonitorID = 0
-                session.lan.outputMode = .remoteRenderer
-                session.lan.lanMonitorEnabled = false
+                session.devices.setSelectedLoopbackID(0)
+                session.devices.setSelectedMonitorID(0)
+                session.lan.setOutputModeState(.remoteRenderer)
+                session.lan.setLANMonitorEnabledState(false)
                 session.output.rendererCaps = caps
                 session.music.lastMusicFormat = music88
                 session.inputFormat = music88
                 session.format = music88
                 session.tapIOFormat = music88
-                session.lan.dlnaFormat = music88
+                session.lan.setDLNAFormat(music88)
                 session.buffer.reset(to: music88)
                 session.buffer.setMode(.live)
                 session.buffer.write(pcmData)
-                session.isStreaming = true
+                session.setIsStreaming(true)
                 session.gridHuntState = .playing
                 session.gridLockedHz = StreamFormat.cdTimes2
                 session.captureModel.huntCadenceChrome.cadenceReady = true
@@ -296,8 +295,7 @@ extension LiveRuntimeTopologyE2ETests {
                 }
                 session.coordinator.setOnPlaybackChange { [weak session] playing in
                     Task { @MainActor in
-                        guard let session else { return }
-                        session.analyser.applyMusicPlaybackChange(playing: playing)
+                        session?.music.handlePlaybackChange(playing: playing)
                     }
                 }
                 session.coordinator.start()

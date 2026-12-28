@@ -4,12 +4,12 @@
 #include <dispatch/dispatch.h>
 #include <memory>
 #include "LockFreePCMRingBuffer.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "TapPath.h"
 #include <cstdint>
 #include <thread>
 #include <vector>
-#include "PCMRingMeterDoor.h"
+#include "PCMRingMeterBridge.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -153,7 +153,7 @@ void testArmRejectsANullQueueAndDestroysThePayload() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(OwnedSerialQueueLifetimeTests) {
+QUANTAP_NATIVE_TEST_VOID(OwnedSerialQueueLifetimeTests) {
     testCreateRejectsANullLabel();
     testRunSyncSeesTheTaggedQueueAndReenters();
     testOffQueueResetDrainsThenDropsTheQueue();
@@ -340,7 +340,7 @@ void testPlanPublishBumpsOnFormatChangeOnly() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PCMRingGenerationTests) {
+QUANTAP_NATIVE_TEST_VOID(PCMRingGenerationTests) {
     testUntaggedRingAdmitsAll();
     testRefusedWriteHasNoEffect();
     testAdmitWipesAndMixedSequenceKeepsOnlyNew();
@@ -475,7 +475,7 @@ void testResetClearsAtomics() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(PCMRingMeterDoorPolicyTests) {
+QUANTAP_NATIVE_TEST(PCMRingMeterBridgePolicyTests) {
     testLatchTake120HzSemantics();
     testDisplayLatchTakeMatchesIngest();
     testConcurrentNoteTakeNoTornPatterns();
@@ -599,7 +599,7 @@ void testWiderChannelCountPadAndFloatStayOnTheScalarWalk() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PCMRingSinkRepackPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(PCMRingSinkRepackPolicyTests) {
     testTightMonoAndStereoMatchTheOneSampleWalk();
     testWiderChannelCountPadAndFloatStayOnTheScalarWalk();
 }

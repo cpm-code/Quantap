@@ -20,9 +20,9 @@ struct QuantapCrossfeed {
     int32_t fadeFrames = 1;
     int32_t slewFrames = 1;
 
-    double gb = 0, a1 = 0, delay = 0, depth = 0;
-    double gbTo = 0, a1To = 0, delayTo = 0, depthTo = 0;
-    double gbStep = 0, a1Step = 0, delayStep = 0, depthStep = 0;
+    double gb = 0, b = 0, a1 = 0, delay = 0, depth = 0;
+    double gbTo = 0, bTo = 0, a1To = 0, delayTo = 0, depthTo = 0;
+    double gbStep = 0, bStep = 0, a1Step = 0, delayStep = 0, depthStep = 0;
     double bassB = 0, bassA1 = 0;
 
     // Off<->on raised-cosine crossfade.
@@ -34,7 +34,7 @@ struct QuantapCrossfeed {
     double taps[4] = {};
 
     uint32_t write = 0;
-    double sidePrev = 0, bassY = 0, crossPrev = 0, y = 0;
+    double sidePrev = 0, bassY = 0, crossPrev = 0, y1 = 0, y1Prev = 0, y = 0;
     double ring[kRing] = {};
 };
 

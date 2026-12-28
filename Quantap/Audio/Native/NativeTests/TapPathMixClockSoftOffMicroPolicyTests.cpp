@@ -1,8 +1,8 @@
 #include "NativeTestAssert.hpp"
 
 #include "AudioDeadlinePolicy.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "StartIngestExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
 #include "TapPathTestSupport.hpp"
@@ -257,7 +257,7 @@ void testDSPIngressMissMarksASeam() {
 
 int runTapPathMixClockSoftOffMicroPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(TapPathMixClockSoftOffMicroPolicyTests) {
+QUANTAP_NATIVE_TEST(TapPathMixClockSoftOffMicroPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testUnitDyadicGoodFloatThroughTapPathConfirms16();
     testMusicLikeSoftResidualFloatSoftOffClearsC16();

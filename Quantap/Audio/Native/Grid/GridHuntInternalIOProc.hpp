@@ -52,7 +52,6 @@ QuantapGridHuntDecision huntVoteAfterCadence(
     int cadenceJustOpened);
 
 int pinFrames();
-void pushNote(const char* text);
 int unitsOf(int frames);
 void addFrames(int* slot, int frames);
 void logIoproc(QuantapGridHunt* hunt, int off, int cleanNeed, int offAllow, const char* phase);

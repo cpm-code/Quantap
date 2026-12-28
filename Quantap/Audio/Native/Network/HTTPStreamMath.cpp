@@ -1,4 +1,5 @@
 #include "HTTPStreamMath.h"
+#include "HTTPStreamPump.h"
 #include "QuantapPCMWord.hpp"
 #include "QuantapWAVHeader.hpp"
 #include "GridHuntListen.h"
@@ -8,8 +9,8 @@
 #include <cstdint>
 #include <cstring>
 #include "FixedText.hpp"
-#include "HTTPStreamPaintDoor.h"
-#include "PaintTable.hpp"
+#include "HTTPStreamPresentationBridge.h"
+#include "PresentationTable.hpp"
 #include "TextOps.hpp"
 #include <array>
 #include <cctype>
@@ -169,11 +170,11 @@ int quantap_wav_consume_header(
     int* outChannels,
     uint32_t* outRate,
     int* outDepth) {
-    *consumedBytes = 0;
-    *outHasFmt = 0;
-    *outChannels = 0;
-    *outRate = 0;
-    *outDepth = 0;
+    if (consumedBytes) *consumedBytes = 0;
+    if (outHasFmt) *outHasFmt = 0;
+    if (outChannels) *outChannels = 0;
+    if (outRate) *outRate = 0;
+    if (outDepth) *outDepth = 0;
     if (!bytes || count < 12) {
         return 0;
     }
@@ -189,12 +190,12 @@ int quantap_wav_consume_header(
             if (cursor + 16 > count) {
                 return 0;
             }
-            *outChannels = static_cast<int>(quantap::pcm::loadU16(bytes + cursor + 2));
-            *outRate = quantap::pcm::loadU32(bytes + cursor + 4);
-            *outDepth = static_cast<int>(quantap::pcm::loadU16(bytes + cursor + 14));
-            *outHasFmt = 1;
+            if (outChannels) *outChannels = static_cast<int>(quantap::pcm::loadU16(bytes + cursor + 2));
+            if (outRate) *outRate = quantap::pcm::loadU32(bytes + cursor + 4);
+            if (outDepth) *outDepth = static_cast<int>(quantap::pcm::loadU16(bytes + cursor + 14));
+            if (outHasFmt) *outHasFmt = 1;
         } else if (id == kFourCCData) {
-            *consumedBytes = static_cast<int>(cursor);
+            if (consumedBytes) *consumedBytes = static_cast<int>(cursor);
             return 1;
         } else if (cursor + size > count) {
             return 0;
@@ -224,6 +225,7 @@ void quantap_http_pump_decide(
     double prerollSeconds,
     double bufferedSeconds,
     double liveTargetSeconds) {
+    if (out == nullptr) return;
     out->phase = quantapHTTPPumpPhaseWait;
     out->delaySeconds = kPollDelay;
     out->wantBytes = 0;
@@ -255,8 +257,10 @@ void quantap_http_pump_decide(
 }
 
 int quantap_http_pump_scratch_arm_bytes(int bytesPerFrame) {
-    const int bpf = clampPositive(bytesPerFrame, 1);
-    return kLANFrameChunk * (bpf > 32 ? bpf : 32);
+    const int64_t bpf = clampPositive(bytesPerFrame, 1);
+    const int64_t width = bpf > 32 ? bpf : 32;
+    const int64_t prod = static_cast<int64_t>(kLANFrameChunk) * width;
+    return prod > INT32_MAX ? INT32_MAX : static_cast<int>(prod);
 }
 int quantap_http_pump_scratch_cap(int currentCount, int want) {
     return want <= 0 || currentCount >= want ? currentCount : want;
@@ -395,41 +399,41 @@ extern "C" {
 
 void quantap_http_rearm_reason_success_line(int32_t code, char* out, int cap) {
     const char* line = "";
-    if (const HTTPMethodRow* row = paintFindByCode(std::span{kRearmLine}, code)) line = row->persist;
+    if (const HTTPMethodRow* row = presentationFindByCode(std::span{kRearmLine}, code)) line = row->persist;
     copyCStrSigned(out, cap, line);
 }
 
 void quantap_http_method_make(int32_t kind, const char* other, QuantapHTTPMethod* out) {
     if (out == nullptr) return;
-    paintClear(out);
+    presentationClear(out);
     out->kind = kind;
-    paintCopy(out->otherBuf, sizeof out->otherBuf, other);
+    presentationCopy(out->otherBuf, sizeof out->otherBuf, other);
 }
 
 void quantap_http_method_parse(const char* raw, QuantapHTTPMethod* out) {
     if (out == nullptr) return;
-    paintClear(out);
+    presentationClear(out);
     char token[48];
     trimUpper(token, int(sizeof(token)), raw);
-    if (const int32_t code = paintParse(token, std::span{kMethodToken}); code >= 0) {
+    if (const int32_t code = presentationParse(token, std::span{kMethodToken}); code >= 0) {
         out->kind = code;
         return;
     }
     out->kind = quantapHTTPMethodOther;
     if (token[0] == '\0' && raw != nullptr) {
-        paintCopy(out->otherBuf, sizeof out->otherBuf, raw);
+        presentationCopy(out->otherBuf, sizeof out->otherBuf, raw);
         return;
     }
-    paintCopy(out->otherBuf, sizeof out->otherBuf, token);
+    presentationCopy(out->otherBuf, sizeof out->otherBuf, token);
 }
 
-void quantap_http_method_token_paint(QuantapHTTPMethod method, char* out, int cap) {
+void quantap_http_method_token_presentation(QuantapHTTPMethod method, char* out, int cap) {
     quantap_http_method_token(method.kind, method.otherBuf, out, cap);
 }
 
 void quantap_http_method_token(int32_t kind, const char* other, char* out, int cap) {
     const char* token = other;
-    if (const HTTPMethodRow* row = paintFindByCode(std::span{kMethodToken}, kind)) token = row->persist;
+    if (const HTTPMethodRow* row = presentationFindByCode(std::span{kMethodToken}, kind)) token = row->persist;
     copyCStrSigned(out, cap, token);
 }
 

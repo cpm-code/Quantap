@@ -256,7 +256,7 @@ void testTapClockAdoptPrefersLockedBitsAndSkipsWithoutThem() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPClampTapClockAdoptSessionPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPClampTapClockAdoptSessionPolicyTests) {
     testClampDecideNullOut();
     testClampSessionOffDoesNotClamp();
     testClampUnblockedDoesNotClamp();

@@ -4,9 +4,9 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "AudioHALProperty.hpp"
-#include "DACAUHALDoor.h"
-#include "EgressRateDoor.h"
-#include "MixPlaybackDoor.h"
+#include "DACAUHALBridge.h"
+#include "EgressRateBridge.h"
+#include "MixPlaybackBridge.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <stdio.h>
@@ -44,7 +44,6 @@ int32_t getStreamPhysical(uint32_t stream, QuantapPhysicalASBD* out);
 using quantap::hal::asbdFromPod;
 using quantap::hal::podFromASBD;
 
-int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits);
 int setOutputSampleRate(
     uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits, int mixDump);
 

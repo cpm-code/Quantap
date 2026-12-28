@@ -11,7 +11,7 @@ enum MusicInsightClient {
         let itunesOriginURL = MusicInsightEndpoint.itunesSearch(query, country: country)
         let trackOriginURL = MusicInsightEndpoint.audioDBTrack(query)
         let artistOriginURL = MusicInsightEndpoint.audioDBArtist(query)
-        guard MusicInsightLoadDoor.primaryURLsReady(
+        guard MusicInsightLoadBridge.primaryURLsReady(
                   hasItunes: itunesOriginURL != nil,
                   hasTrack: trackOriginURL != nil,
                   hasArtist: artistOriginURL != nil
@@ -79,7 +79,7 @@ enum MusicInsightClient {
             return .transport(artist: query.artist, title: query.title)
         }
         if case .unavailable = merged,
-           !MusicInsightLoadDoor.cachesCompletedMiss([itunesStatus, primary.track, primary.artist]) {
+           !MusicInsightLoadBridge.cachesCompletedMiss([itunesStatus, primary.track, primary.artist]) {
             return .transport(artist: query.artist, title: query.title)
         }
         return merged
@@ -201,11 +201,11 @@ enum MusicInsightClient {
         // Credits: Apple only when iTunes song is album-same (match already gates);
         // MB only when recording notes identity is solid. Empty beats wrong-cut merge.
         let applePairs: [(MusicInsightCreditKind, String)] =
-            MusicInsightLoadDoor.useAppleCredits(hasItunesSong: song != nil)
+            MusicInsightLoadBridge.useAppleCredits(hasItunesSong: song != nil)
                 ? MusicInsightCreditMerge.pairs(from: appleCredits)
                 : []
         let brainzPairs: [(MusicInsightCreditKind, String)] =
-            MusicInsightLoadDoor.useBrainzCredits(notesIdentitySolid: recording?.notesIdentitySolid == true)
+            MusicInsightLoadBridge.useBrainzCredits(notesIdentitySolid: recording?.notesIdentitySolid == true)
                 ? MusicInsightCreditMerge.pairs(from: relationCredits)
                 : []
         return MusicInsightCreditMerge.lines(apple: applePairs, brainz: brainzPairs)
@@ -228,9 +228,99 @@ enum MusicInsightClient {
         let brainRequest = MusicInsightEndpoint.musicBrainzRequest(query, userAgent: userAgent)
         async let brainHTTP: MusicInsightHTTP = {
             guard let brainRequest else { return .failed }
-            return await checkedFetch(brainRequest)
+            return await MusicBrainzRateLimiter.shared.fetch(brainRequest, via: checkedFetch)
         }()
         let result = await (itunes: itunesHTTP, track: trackHTTP, artist: artistHTTP, brain: brainHTTP)
         return Task.isCancelled ? nil : result
+    }
+}
+
+actor MusicBrainzRateLimiter {
+    static let shared = MusicBrainzRateLimiter()
+    static let maxRetryAfterSeconds: Double = 10.0
+
+    private let minSpacingSeconds: Double
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private let sleep: @Sendable (Duration) async -> Void
+    private var nextAllowed: ContinuousClock.Instant?
+
+    init(
+        minSpacingSeconds: Double = 1.0,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        sleep: @escaping @Sendable (Duration) async -> Void = { duration in
+            try? await Task.sleep(for: duration)
+        }
+    ) {
+        self.minSpacingSeconds = max(0, minSpacingSeconds)
+        self.now = now
+        self.sleep = sleep
+    }
+
+    static func isMusicBrainzURL(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased() else { return false }
+        return host == "musicbrainz.org" || host.hasSuffix(".musicbrainz.org")
+    }
+
+    static func retryAfterSeconds(
+        from headerValue: String?,
+        defaultSeconds: Double = 1.0,
+        maxSeconds: Double = maxRetryAfterSeconds
+    ) -> Double {
+        let cap = max(0, maxSeconds)
+        let fallback = min(max(0, defaultSeconds), cap)
+        guard let trimmed = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let parsed = Double(trimmed),
+              parsed.isFinite,
+              parsed >= 0 else {
+            return fallback
+        }
+        return min(parsed, cap)
+    }
+
+    func fetch(
+        _ request: URLRequest,
+        retryAfter: @Sendable (MusicInsightHTTP) -> String? = { $0.retryAfter },
+        via transport: @Sendable (URLRequest) async -> MusicInsightHTTP
+    ) async -> MusicInsightHTTP {
+        guard !Task.isCancelled else { return .failed }
+        await acquireSlot()
+        guard !Task.isCancelled else { return .failed }
+        let first = await transport(request)
+        guard first.status == 503 || first.status == 429, !Task.isCancelled else { return first }
+        let delay = Self.retryAfterSeconds(
+            from: retryAfter(first),
+            defaultSeconds: minSpacingSeconds,
+            maxSeconds: Self.maxRetryAfterSeconds
+        )
+        let delayDuration = Duration.seconds(delay)
+        // Advance the shared slot so concurrent callers also honor the Retry-After backoff.
+        advanceNextAllowed(to: now().advanced(by: delayDuration))
+        if delayDuration > .zero {
+            await sleep(delayDuration)
+        }
+        guard !Task.isCancelled else { return .failed }
+        advanceNextAllowed(to: now().advanced(by: .seconds(minSpacingSeconds)))
+        return await transport(request)
+    }
+
+    private func acquireSlot() async {
+        let current = now()
+        if let nextAllowed, current < nextAllowed {
+            let wait = current.duration(to: nextAllowed)
+            advanceNextAllowed(to: nextAllowed.advanced(by: .seconds(minSpacingSeconds)))
+            if wait > .zero {
+                await sleep(wait)
+            }
+        } else {
+            advanceNextAllowed(to: current.advanced(by: .seconds(minSpacingSeconds)))
+        }
+    }
+
+    private func advanceNextAllowed(to target: ContinuousClock.Instant) {
+        if let existing = nextAllowed {
+            if target > existing { nextAllowed = target }
+        } else {
+            nextAllowed = target
+        }
     }
 }

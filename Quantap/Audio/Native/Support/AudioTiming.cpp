@@ -145,10 +145,12 @@ void composeDSP(QuantapTimingTable* out, const QuantapTimingPublished& snap, int
     out->blockFrames = snap.blockFrames;
     out->dspInStarve = snap.starveDelta;
     fillDSPIn(&out->rows[kTStDSPIn], snap, stale);
-    const int cpu[] = {kTStLift, kTStPEQ, kTStCrossfeed, kTStFIR, kTStLimiter, kTStPack, kTStABWrite};
-    for (int i = 0; i < 7; ++i) fillCPURow(&out->rows[cpu[i]], snap, cpu[i], stale);
+    const int cpu[] = {kTStLift, kTStPEQ, kTStLoudness, kTStCrossfeed, kTStFIR, kTStLimiter, kTStPack, kTStABWrite};
+    for (int i = 0; i < 8; ++i) fillCPURow(&out->rows[cpu[i]], snap, cpu[i], stale);
+    if (stale == 0 && snap.loudnessPresent == 0) out->rows[kTStLoudness].present = 0;
     if (stale == 0 && snap.xfeedPresent == 0) out->rows[kTStCrossfeed].present = 0;
-    applyFixedLat(&out->rows[kTStPEQ], 0);
+    applyFixedLat(&out->rows[kTStPEQ], snap.peqLatMs);
+    applyFixedLat(&out->rows[kTStLoudness], 0);
     applyFixedLat(&out->rows[kTStCrossfeed], 0);
     applyFixedLat(&out->rows[kTStPack], 0);
     fillThread(out, snap, stale, kTThDSP);
@@ -210,6 +212,7 @@ void applyWarn(QuantapTimingTable* out, int stale) {
 }
 
 void buildSummary(const QuantapTimingTable* t, char* dst, int cap) {
+    if (dst == nullptr || cap <= 0) return;
     snprintf(dst, (size_t)cap, "%d %llu %llu %llu %llu %llu %.0f %.0f %d", t->warn, (unsigned long long)t->skips,
              (unsigned long long)t->underruns, (unsigned long long)t->overBudget, (unsigned long long)t->tapDrops,
              (unsigned long long)t->dspInStarve, t->tapHz, t->dacHz, t->multiplier);
@@ -326,9 +329,13 @@ void quantap_timing_dsp_note(
     int blockFrames,
     const uint64_t* stageNs,
     int64_t inFrames,
-    int xfeedPresent) QUANTAP_RT {
+    int xfeedPresent,
+    int loudnessPresent,
+    double peqLatMs) QUANTAP_RT {
     if (acc == nullptr) return;
     acc->xfeedPresent = xfeedPresent != 0 ? 1 : 0;
+    acc->loudnessPresent = loudnessPresent != 0 ? 1 : 0;
+    acc->peqLatMs = (peqLatMs > 0.0 && std::isfinite(peqLatMs)) ? peqLatMs : 0.0;
     // One starve per input gap (a block more than 1.5 periods late), not per empty poll: the DSP
     // waits for input before every block.
     const uint64_t last = acc->lastBlockNs;

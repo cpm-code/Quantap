@@ -97,19 +97,58 @@ struct DSPABXSession: Equatable {
         case .x: currentSecretIsB
         }
     }
+
+    var formattedPValue: String {
+        pValue < 0.0001 ? "p < 0.0001" : String(format: "p = %.4f", pValue)
+    }
+
+    var formattedShortPValue: String {
+        pValue < 0.001 ? "p < 0.001" : String(format: "p = %.3f", pValue)
+    }
+
+    func reportText(systemA: String, systemB: String, bTrimDb: Double) -> String {
+        let normalizedTrim = abs(bTrimDb) < 0.05 ? 0.0 : bTrimDb
+        var lines: [String] = [
+            "Quantap Blind ABX Report",
+            "System A: \(systemA)",
+            "System B: \(systemB)",
+            String(format: "B Trim: %+.1f dB", normalizedTrim),
+            "Score: \(correctCount) / \(trials.count) (\(formattedPValue))",
+        ]
+        if !trials.isEmpty {
+            lines.append("")
+            for (index, trial) in trials.enumerated() {
+                let xLabel = trial.secretIsB ? "B" : "A"
+                let guessLabel = trial.guessIsB ? "B" : "A"
+                let mark = trial.correct ? "✓" : "✗"
+                lines.append("Trial \(index + 1): X=\(xLabel), Guess=\(guessLabel) \(mark)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+struct CompareToneIntent: Equatable, Sendable {
+    let armed: Bool
+    let slot: DSPABSlot
+    let presetID: UUID?
+    let curve: DSPToneCurve?
+    let sampleRate: Double
+    let replayGainDb: Double?
 }
 
 @MainActor
 @Observable
 final class SessionDSPABModel {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     var abArmed = false
     var abMode: DSPABMode = .ab
     var abListen: DSPABListenTarget = .a
     var abCompareCrossfeedCode: Int32 = -1
     var abCompareGainDb: Double = 0.0
-    var abCompareToneGen: UInt32 = 0
+    private(set) var abCompareToneGen: UInt32 = 0
+    private(set) var lastStagedCompareIntent: CompareToneIntent?
     var abx = DSPABXSession()
 
     var dspABBypass = false
@@ -123,6 +162,13 @@ final class SessionDSPABModel {
     var dspABPipeCompare = false
     var dspABPipeHold = false
 
+    func applyReconciledCompareTone(intent: CompareToneIntent, bumpGen: Bool) {
+        lastStagedCompareIntent = intent
+        if bumpGen {
+            abCompareToneGen &+= 1
+        }
+    }
+
     func resetABState() {
         abArmed = false
         abMode = .ab
@@ -132,6 +178,8 @@ final class SessionDSPABModel {
         dspABPEQSlot = .live
         abCompareCrossfeedCode = -1
         abCompareGainDb = 0.0
+        abCompareToneGen = 0
+        lastStagedCompareIntent = nil
     }
 
     var abxBlindActive: Bool {
@@ -142,35 +190,11 @@ final class SessionDSPABModel {
         guard abArmed else { return false }
         return abMode == .abx ? abx.effectiveListenIsB(for: abListen) : (abListen == .b)
     }
-
-    func effectiveOutput(toneShaping: Bool) -> Int32 {
-        DSPABCompare.effectiveOutput(interp: dspABInterpSlot, peq: dspABPEQSlot, toneShaping: toneShaping)
-    }
-
-    func usesSecondInterpolator(toneShaping: Bool) -> Bool {
-        effectiveOutput(toneShaping: toneShaping) == Int32(quantapDSPABOutputDual)
-    }
-
-    func secondInterpolatorLive(toneShaping: Bool, running: Bool) -> Bool {
-        DSPABCompare.secondInterpolatorLive(output: effectiveOutput(toneShaping: toneShaping), running: running)
-    }
-
-    func costCaption(toneShaping: Bool, running: Bool) -> String {
-        DSPABCopy.costCaption(
-            cost: DSPABCompare.plan(
-                interp: dspABInterpSlot,
-                peq: dspABPEQSlot,
-                running: running,
-                toneShaping: toneShaping
-            ).cost,
-            live: secondInterpolatorLive(toneShaping: toneShaping, running: running)
-        )
-    }
 }
 
 extension SessionDSPABModel {
     var canDSPAB: Bool {
-        session.dsp.isUpsamplingEnabled
+        session?.dsp.isUpsamplingEnabled ?? false
     }
 
     var dspABCompareTarget: DSPABCompareTarget {
@@ -194,7 +218,7 @@ extension SessionDSPABModel {
     }
 
     var dspABSecondInterpolatorLive: Bool {
-        dspABUsesSecondInterpolator && !session.isPreview
+        dspABUsesSecondInterpolator && session?.isPreview != true
     }
 
     var dspABCostCaption: String {
@@ -207,7 +231,7 @@ extension SessionDSPABModel {
     }
 
     var dspABFillWaitCaption: String? {
-        guard dspABUsesSecondInterpolator, let spec = dspABCompareKernelSpec() else { return nil }
+        guard let session, dspABUsesSecondInterpolator, let spec = dspABCompareKernelSpec() else { return nil }
         let sec = spec.visual.delaySeconds(inputRate: session.resolvedTapHz, multiplier: max(session.dsp.upsampleMultiplier, 1))
         if sec < 0.03 { return "one block" }
         return DSPSincKernel.DelayVisual.formatSeconds(sec)
@@ -222,7 +246,8 @@ extension SessionDSPABModel {
     }
 
     func dspABLiveMatchedName(_ bank: DSPABBank) -> String? {
-        bank == .interpolator ? session.dsp.matchedDSPUserConfig?.name : session.dsp.matchedDSPToneUserConfig?.name
+        guard let session else { return nil }
+        return bank == .interpolator ? session.dsp.matchedDSPUserConfig?.name : session.dsp.matchedDSPToneUserConfig?.name
     }
 
     func dspABLiveName(_ bank: DSPABBank) -> String {
@@ -230,7 +255,7 @@ extension SessionDSPABModel {
     }
 
     func dspABPresetName(_ bank: DSPABBank) -> String? {
-        guard let id = dspABPresetID(bank) else { return nil }
+        guard let session, let id = dspABPresetID(bank) else { return nil }
         return bank == .interpolator ? session.dspConfig(id: id)?.name : session.peqConfig(id: id)?.name
     }
 
@@ -239,6 +264,7 @@ extension SessionDSPABModel {
     }
 
     func dspABPresetBlockReason(_ bank: DSPABBank) -> String? {
+        guard let session else { return nil }
         guard let id = dspABPresetID(bank) else {
             return bank == .interpolator ? "Pick a DSP preset first." : "Pick a PEQ preset first."
         }
@@ -249,7 +275,7 @@ extension SessionDSPABModel {
         DSPABSlot.radioLabel(slot: slot, liveName: dspABLiveMatchedName(bank), presetName: dspABPresetName(bank))
     }
 
-    func dspABHearingLabel(_ bank: DSPABBank) -> String {
+    func dspABExplainerLabel(_ bank: DSPABBank) -> String {
         dspABRadioTitle(bank, dspABSlot(bank))
     }
 
@@ -259,35 +285,35 @@ extension SessionDSPABModel {
         } else if dspABCompareTarget.isPEQOff {
             "PEQ off"
         } else if let id = dspABCompareTarget.dspID {
-            session.dspConfig(id: id)?.name ?? "DSP preset"
+            session?.dspConfig(id: id)?.name ?? "DSP preset"
         } else if let id = dspABCompareTarget.peqID {
-            session.peqConfig(id: id)?.name ?? "PEQ preset"
+            session?.peqConfig(id: id)?.name ?? "PEQ preset"
         } else {
             "Hold"
         }
     }
 
-    /// Matched DSP preset name, or “Live” when knobs are not a saved snapshot.
+    /// Matched DSP preset name, or “Live” when parameters are not a saved snapshot.
     var dspABLiveName: String {
         dspABLiveName(.interpolator)
     }
 
     var dspABModeRow: String {
         DSPABCopy.modeRow(
-            interpLabel: dspABHearingLabel(.interpolator),
-            peqLabel: dspABHearingLabel(.peq),
+            interpLabel: dspABExplainerLabel(.interpolator),
+            peqLabel: dspABExplainerLabel(.peq),
             output: dspABEffectiveOutput,
-            designing: dspABSecondInterpolatorLive && session.dspAB.dspABCompareDesigning,
-            filling: dspABSecondInterpolatorLive && !session.dspAB.dspABCompareReady
+            designing: dspABSecondInterpolatorLive && (session?.dspAB.dspABCompareDesigning ?? false),
+            filling: dspABSecondInterpolatorLive && !(session?.dspAB.dspABCompareReady ?? true)
         )
     }
 
     var dspABCardStatus: String {
         DSPABCopy.cardStatus(
-            dspOn: session.dsp.isUpsamplingEnabled,
+            dspOn: session?.dsp.isUpsamplingEnabled ?? false,
             output: dspABEffectiveOutput,
-            interpLabel: dspABHearingLabel(.interpolator),
-            peqLabel: dspABHearingLabel(.peq)
+            interpLabel: dspABExplainerLabel(.interpolator),
+            peqLabel: dspABExplainerLabel(.peq)
         )
     }
 
@@ -297,10 +323,10 @@ extension SessionDSPABModel {
         }
         return DSPABCopy.cardBadge(
             output: dspABEffectiveOutput,
-            interpLabel: dspABHearingLabel(.interpolator),
-            peqLabel: dspABHearingLabel(.peq),
-            cheapCurveOff: session.dspAB.dspToneABBypass,
-            peqOn: session.dsp.dspTone.on
+            interpLabel: dspABExplainerLabel(.interpolator),
+            peqLabel: dspABExplainerLabel(.peq),
+            cheapCurveOff: session?.dspAB.dspToneABBypass ?? false,
+            peqOn: session?.dsp.dspTone.on ?? false
         )
     }
 
@@ -314,7 +340,7 @@ extension SessionDSPABModel {
 
     var dspABGateHelp: String {
         DSPABCopy.gateHelp(
-            dspOn: session.dsp.isUpsamplingEnabled,
+            dspOn: session?.dsp.isUpsamplingEnabled ?? false,
             gateOn: dspABGateOn,
             secondLive: dspABSecondInterpolatorLive,
             costCaption: dspABCostCaption
@@ -329,12 +355,12 @@ extension SessionDSPABModel {
             return "Hearing Hold. I returns to \(dspABLiveName(.interpolator))."
         }
         if dspABEffectiveOutput == Int32(quantapDSPABOutputDual) {
-            return "Hearing \(dspABHearingLabel(.interpolator)) · \(dspABHearingLabel(.peq)). \(dspABCostCaption)."
+            return "Hearing \(dspABExplainerLabel(.interpolator)) · \(dspABExplainerLabel(.peq)). \(dspABCostCaption)."
         }
-        if session.dspAB.dspToneABBypass {
+        if session?.dspAB.dspToneABBypass == true {
             return "PEQ Bypass — PEQ stays on, curve not in the path."
         }
-        if session.dsp.dspTone.on {
+        if session?.dsp.dspTone.on == true {
             return "Room / Headphones PEQ is in Process at Source rate, before the interpolator."
         }
         return dspABHelp
@@ -342,23 +368,23 @@ extension SessionDSPABModel {
 
     var dspABHelp: String {
         DSPABCopy.abHelp(
-            dspOn: session.dsp.isUpsamplingEnabled,
+            dspOn: session?.dsp.isUpsamplingEnabled ?? false,
             output: dspABEffectiveOutput,
             secondLive: dspABSecondInterpolatorLive,
             fillWait: dspABUsesSecondInterpolator ? dspABFillWaitCaption : nil,
-            interpLabel: dspABHearingLabel(.interpolator),
-            peqLabel: dspABHearingLabel(.peq),
+            interpLabel: dspABExplainerLabel(.interpolator),
+            peqLabel: dspABExplainerLabel(.peq),
             costCaption: dspABCostCaption
         )
     }
 
     var canToneAB: Bool {
-        session.dsp.isUpsamplingEnabled
+        session?.dsp.isUpsamplingEnabled ?? false
     }
 
     /// One-line note under the A/B row. Empty when the pipe matches the button.
     var dspABStatusNote: String {
-        guard session.dsp.isUpsamplingEnabled else { return "" }
+        guard session?.dsp.isUpsamplingEnabled == true else { return "" }
         if dspABSecondInterpolatorLive {
             if dspABCompareDesigning {
                 return "Designing compare…"
@@ -379,6 +405,7 @@ extension SessionDSPABModel {
 
     /// PEQ is on and shaping, and Bypass is not holding the curve out.
     var isHearingToneShaping: Bool {
+        guard let session else { return false }
         guard abEffectiveListenIsB else {
             return session.dsp.dspTone.isShaping && !dspToneABBypass
         }
@@ -396,12 +423,12 @@ extension SessionDSPABModel {
     }
 
     func dspABCompareKernelSpec() -> (visual: DSPSincKernel.DelayVisual, taps: Int)? {
-        guard let spec = session.analyser.resolveDSPCompareDelayVisual() else { return nil }
+        guard let session, let spec = session.analyser.resolveDSPCompareDelayVisual() else { return nil }
         return (spec.visual, spec.taps)
     }
 
     var dspABCompareFillLane: DSPDelayFillLane? {
-        guard dspABSecondInterpolatorLive else { return nil }
+        guard let session, dspABSecondInterpolatorLive else { return nil }
         let taps = session.telemetry.dspCompareTapCount > 0 ? session.telemetry.dspCompareTapCount : session.dsp.upsampleFilterLength
         return DSPDelayFillLane(
             fill: session.telemetry.dspCompareKernelFill,
@@ -414,7 +441,7 @@ extension SessionDSPABModel {
     }
 
     var dspABCompareSketchSnap: DSPComboSnapshot? {
-        guard let id = dspABCompareTarget.dspID, let config = session.dspConfig(id: id) else {
+        guard let session, let id = dspABCompareTarget.dspID, let config = session.dspConfig(id: id) else {
             return nil
         }
         var snap = session.dsp.dspComboSnapshot
@@ -433,6 +460,7 @@ extension SessionDSPABModel {
 
     /// A/B flags and delay peaks for the Source→Sink run; C++ builds lane B itself.
     func stageSourceToSinkControlAB(_ live: inout QuantapSourceToSinkLiveRun) {
+        guard let session else { return }
         let L = max(session.dsp.upsampleMultiplier, 1)
         let hearB = abEffectiveListenIsB
         live.holdPeak = Int32(DSPSincKernel.delayVisual(
@@ -461,44 +489,49 @@ extension SessionDSPABModel {
         } else {
             live.abOutput = Int32(quantapDSPABOutputDual)
         }
+        let bypassHasReplayGain = dspABPEQSlot == .bypass && session.applyingActiveReplayGain(to: .default).on
         if dspABInterpSlot == .preset, let id = dspABInterpPresetID, let config = session.dspConfig(id: id) {
             live.abKind = Int32(quantapDSPABKindDSP)
             live.peakB = Int32(session.analyser.resolveDSPCompareDelayVisual()?.visual.peakIndex ?? 0)
-            live.compare.phase = config.phase.doorCode
+            live.compare.phase = config.phase.bridgeCode
             live.compare.filterLength = Int32(DSPSincKernel.TapLength.clamped(config.taps))
             live.compare.multiplier = Int32(L)
             live.compare.passband = config.passband.designCode
             live.compare.allowImaging = config.allowImaging ? 1 : 0
             live.compare.prototype = config.prototype.designCode
-            live.compare.phaseMath = config.phaseMath.doorCode
-            live.compare.hybridSplit = config.hybridSplit.doorCode
-            live.compare.convolve = DSPCompatible.clampConvolve(config.convolve, phase: config.phase).doorCode
+            live.compare.phaseMath = config.phaseMath.bridgeCode
+            live.compare.hybridSplit = config.hybridSplit.bridgeCode
+            live.compare.convolve = DSPCompatible.clampConvolve(config.convolve, phase: config.phase).bridgeCode
             live.compare.blockFrames = Int32(DSPLive.blockFrames)
         } else {
             live.abKind = if dspABPEQSlot == .bypass {
-                Int32(quantapDSPABKindPEQOff)
+                bypassHasReplayGain
+                    ? Int32(quantapDSPABKindPEQCurve)
+                    : Int32(quantapDSPABKindPEQOff)
             } else if dspABPEQSlot == .preset, dspABPEQPresetID != nil {
                 Int32(quantapDSPABKindPEQCurve)
             } else {
                 Int32(quantapDSPABKindDSP)
             }
             live.peakB = live.peakA
-            live.compare.phase = session.dsp.dspPhase.doorCode
+            live.compare.phase = session.dsp.dspPhase.bridgeCode
             live.compare.filterLength = Int32(DSPSincKernel.TapLength.clamped(session.dsp.upsampleFilterLength))
             live.compare.multiplier = Int32(L)
             live.compare.passband = session.dsp.dspPassband.designCode
             live.compare.allowImaging = session.dsp.dspAllowImaging ? 1 : 0
             live.compare.prototype = session.dsp.dspPrototype.designCode
-            live.compare.phaseMath = session.dsp.dspPhaseMath.doorCode
-            live.compare.hybridSplit = session.dsp.dspHybridSplit.doorCode
-            live.compare.convolve = DSPCompatible.clampConvolve(session.dsp.dspConvolve, phase: session.dsp.dspPhase).doorCode
+            live.compare.phaseMath = session.dsp.dspPhaseMath.bridgeCode
+            live.compare.hybridSplit = session.dsp.dspHybridSplit.bridgeCode
+            live.compare.convolve = DSPCompatible.clampConvolve(session.dsp.dspConvolve, phase: session.dsp.dspPhase).bridgeCode
             live.compare.blockFrames = Int32(DSPLive.blockFrames)
         }
-        live.abToneBypass = (dspABInterpSlot != .bypass && dspABPEQSlot == .bypass) ? 1 : 0
+        live.abToneBypass = (dspABInterpSlot != .bypass && dspABPEQSlot == .bypass && !bypassHasReplayGain) ? 1 : 0
         live.abListenLane = hearB ? 2 : 1
         live.compareCrossfeedOverride = abCompareCrossfeedCode >= 0 ? (abCompareCrossfeedCode + 1) : 0
         live.compareGainDb = abCompareGainDb
-        live.compareToneGen = abCompareToneGen
+        live.compareToneGen = ((dspABPEQSlot == .preset && dspABPEQPresetID != nil) || bypassHasReplayGain)
+            ? max(abCompareToneGen, 1)
+            : 0
         live.abHoldArmed = dspABInterpSlot == .bypass ? 1 : 0
     }
 }

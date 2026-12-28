@@ -160,8 +160,8 @@ extension DSPSincKernel {
             quantap_dsp_delay_visual_peak_index(
                 Int32(n),
                 Int32(L),
-                key.phase.doorCode,
-                key.convolve.doorCode,
+                key.phase.bridgeCode,
+                key.convolve.bridgeCode,
                 Int32(protoMin),
                 Int32(protoScaled)
             )

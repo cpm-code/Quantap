@@ -2,7 +2,7 @@
 import Testing
 
 extension HTTPWAVParseTests {
-    /// Status line + headers from C++ `HTTPServeDoor` (extras sorted by key).
+    /// Status line + headers from C++ `HTTPServeBridge` (extras sorted by key).
     private static func header(status: Int, reason: String, contentType: String, bodyCount: Int, close: Bool, extra: [String: String]) -> String {
         let extras = extra.keys.sorted().map { "\($0): \(extra[$0] ?? "")\r\n" }.joined()
         var buf = [CChar](repeating: 0, count: 1_024)

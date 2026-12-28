@@ -1,19 +1,20 @@
 #include "GridHuntApplyOrchestrator.h"
-#include "GridProveApplyExecutionDoor.h"
+#include "SessionExecutionRunnerRunInternal.h"
+#include "GridProveApplyExecutionBridge.h"
 #include "HardLeaveCommitExecution.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "NativeTestAssert.hpp"
 #include "SessionExecutionRunContext.h"
 #include "SessionExecutionControlState.h"
 #include "HuntPackParkState.h"
-#include "GridHuntJobSpawnExecutionDoor.h"
+#include "GridHuntJobSpawnExecutionBridge.h"
 #include "SessionExecutionRunnerRun.h"
-#include "MixPlaybackDoor.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "MixPlaybackBridge.h"
+#include "StartIngestExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "TrackRateNotify.h"
-#include "HardLeaveDoor.h"
+#include "HardLeaveBridge.h"
 #include "SourceToSink.h"
 #include "SessionOrchestrationState.h"
 
@@ -205,9 +206,9 @@ void testSchedulePackRefreshPeelFinishes() {
 
 } // namespace
 
-int runSessionExecutionRunnerApplyBeltPolicyTests();
+int runSessionExecutionRunnerApplySequencePolicyTests();
 
-QUANTAP_NATIVE_BELT(SessionExecutionRunnerApplyPolicyTests) {
+QUANTAP_NATIVE_TEST(SessionExecutionRunnerApplyPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testApplyHoldTimeoutPeelUpdatesOrchHoldCause();
     testApplyProveMaskPeelUpdatesOrchProveState();
@@ -215,6 +216,6 @@ QUANTAP_NATIVE_BELT(SessionExecutionRunnerApplyPolicyTests) {
     testArmHardLeaveStepPeelLeavesOrchWhenSourceToSink();
     testCommitHardLeaveWalkPeelFinishes();
     testSchedulePackRefreshPeelFinishes();
-    const int belt = runSessionExecutionRunnerApplyBeltPolicyTests();
+    const int belt = runSessionExecutionRunnerApplySequencePolicyTests();
     return (quantap::native_test::failureCount() - start) + belt;
 }

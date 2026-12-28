@@ -3,7 +3,7 @@
 #include "AudioTiming.h"
 #include "QuantapAtomic.h"
 #include "QuantapNow.h"
-#include "HALPressureDoor.h"
+#include "HALPressureBridge.h"
 #include "RTHandoff.hpp"
 
 #include <atomic>
@@ -28,6 +28,8 @@ struct QuantapTimingPublished {
     int64_t qMax = 0;
     uint64_t starveDelta = 0;
     int xfeedPresent = 0;
+    int loudnessPresent = 0;
+    double peqLatMs = 0.0;
     int blockFrames = 0;
     int haveQ = 0;
     int live = 0;
@@ -71,6 +73,7 @@ inline int quantap_timing_stage_is_cpu(int stage) {
     case kTStTapRing:
     case kTStLift:
     case kTStPEQ:
+    case kTStLoudness:
     case kTStCrossfeed:
     case kTStFIR:
     case kTStLimiter:
@@ -89,6 +92,7 @@ inline int quantap_timing_stage_has_lat(int stage) {
     case kTStHandoff:
     case kTStDSPIn:
     case kTStPEQ:
+    case kTStLoudness:
     case kTStCrossfeed:
     case kTStFIR:
     case kTStLimiter:
@@ -155,6 +159,8 @@ struct QuantapTimingAcc {
     uint64_t starveNow = 0;
     uint64_t lastBlockNs = 0;
     int xfeedPresent = 0;
+    int loudnessPresent = 0;
+    double peqLatMs = 0.0;
     int blockFrames = 0;
     int haveQ = 0;
     int armed = 0;
@@ -179,6 +185,8 @@ struct QuantapTimingAcc {
     std::atomic<int64_t> pQMax{0};
     std::atomic<uint64_t> pStarveDelta{0};
     std::atomic<int> pXfeedPresent{0};
+    std::atomic<int> pLoudnessPresent{0};
+    std::atomic<double> pPEQLatMs{0.0};
     std::atomic<int> pBlockFrames{0};
     std::atomic<int> pHaveQ{0};
     std::atomic<int> pLive{0};
@@ -220,6 +228,8 @@ struct QuantapTimingAcc {
         pQMax.store(qMax, std::memory_order_relaxed);
         pStarveDelta.store(starveDelta, std::memory_order_relaxed);
         pXfeedPresent.store(xfeedPresent, std::memory_order_relaxed);
+        pLoudnessPresent.store(loudnessPresent, std::memory_order_relaxed);
+        pPEQLatMs.store(peqLatMs, std::memory_order_relaxed);
         pBlockFrames.store(blockFrames, std::memory_order_relaxed);
         pHaveQ.store(haveQ, std::memory_order_relaxed);
         pSessResetEpoch.store(seenSessReset, std::memory_order_relaxed);
@@ -310,6 +320,8 @@ struct QuantapTimingAcc {
             snap.qMax = pQMax.load(std::memory_order_relaxed);
             snap.starveDelta = pStarveDelta.load(std::memory_order_relaxed);
             snap.xfeedPresent = pXfeedPresent.load(std::memory_order_relaxed);
+            snap.loudnessPresent = pLoudnessPresent.load(std::memory_order_relaxed);
+            snap.peqLatMs = pPEQLatMs.load(std::memory_order_relaxed);
             snap.blockFrames = pBlockFrames.load(std::memory_order_relaxed);
             snap.haveQ = pHaveQ.load(std::memory_order_relaxed);
             snap.live = pLive.load(std::memory_order_relaxed);
@@ -371,7 +383,9 @@ void quantap_timing_dsp_note(
     int blockFrames,
     const uint64_t* stageNs,
     int64_t inFrames,
-    int xfeedPresent) QUANTAP_RT;
+    int xfeedPresent,
+    int loudnessPresent = 0,
+    double peqLatMs = 0.0) QUANTAP_RT;
 
 void quantap_timing_dsp_tick(QuantapTimingAcc* acc, uint64_t nowNs) QUANTAP_RT;
 

@@ -6,10 +6,8 @@ import UniformTypeIdentifiers
 enum QuantapFilePanel {
     static func present(_ panel: NSSavePanel, onOK: @escaping @MainActor (URL) -> Void) {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
-            MainActor.assumeIsolated {
-                guard response == .OK, let url = panel.url else { return }
-                onOK(url)
-            }
+            guard response == .OK, let url = panel.url else { return }
+            onOK(url)
         }
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {
             panel.beginSheetModal(for: window, completionHandler: finish)
@@ -30,6 +28,22 @@ enum QuantapFilePanel {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = allowedContentTypes
+        if let message { panel.message = message }
+        if let prompt { panel.prompt = prompt }
+        configure?(panel)
+        present(panel, onOK: onOK)
+    }
+
+    static func openDirectory(
+        message: String? = nil,
+        prompt: String? = nil,
+        configure: ((NSOpenPanel) -> Void)? = nil,
+        onOK: @escaping @MainActor (URL) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
         if let message { panel.message = message }
         if let prompt { panel.prompt = prompt }
         configure?(panel)
@@ -125,7 +139,7 @@ extension DiagnosticsPanel {
     var tapTraceWaitingLine: String {
         TapPCMTraceWaiting.line(
             tapSilent: session.telemetry.tapSilent,
-            musicPlaying: session.music.musicPlaying,
+            musicPlaying: session.isSourcePlaying,
             state: session.captureModel.captureState
         )
     }
@@ -134,8 +148,8 @@ extension DiagnosticsPanel {
         DiagnosticsLoggingSection(session: session)
     }
 
-    func tapProbeSection(session: StreamSession) -> some View {
-        DiagnosticsTapProbeSection(session: session)
+    func pipelineSection(session: StreamSession) -> some View {
+        DiagnosticsPipelineInspector(session: session)
     }
 
     func diagSection(
@@ -160,8 +174,55 @@ private struct DiagnosticsLoggingSection: View {
                     .foregroundStyle(.secondary)
                 eventFilterToolbar
                 sessionEventsList
+                Divider()
+                engineLogFooter
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @State private var tapProbeSizeBytes: Int64?
+
+    private var engineLogFooter: some View {
+        let rawPath = session.telemetry.tapProbeLogPath
+        let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)
+        let sizeText = TapProbeFileStatus.sizeLabel(bytes: tapProbeSizeBytes)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Engine log")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Button("Show in Finder") {
+                    tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
+                    session.revealTapProbeLog()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(rawPath.isEmpty)
+                .infoHover(
+                    rawPath.isEmpty
+                        ? "Append-only engine log file. Available once the first line is written."
+                        : "Reveal the unified engine log in Finder. Volume follows Setup → Logging.",
+                    title: "Engine log"
+                )
+                Text(sizeText)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+            }
+            .onAppear {
+                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
+            }
+            .onChange(of: rawPath) { _, next in
+                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: next)
+            }
+            if !cleanPath.isEmpty {
+                Text(cleanPath)
+                    .dashboardSecondaryCaption(useCaption2: true)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
     }
 
@@ -269,43 +330,150 @@ private struct DiagnosticsLoggingSection: View {
     }
 }
 
-private struct DiagnosticsTapProbeSection: View {
+struct DiagnosticsPipelineInspector: View {
     var session: StreamSession
-    @State private var tapProbeSizeBytes: Int64?
 
     var body: some View {
-        DashboardNestedSection.panel(.tapProbe, spacing: 8, defaultExpanded: false) {
-            let rawPath = session.telemetry.tapProbeLogPath
-            let cleanPath = TapProbeFileStatus.redactHomePath(rawPath)
-            let sizeText = TapProbeFileStatus.sizeLabel(bytes: tapProbeSizeBytes)
-            HStack(spacing: 8) {
-                Button("Show in Finder") {
-                    tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
-                    session.revealTapProbeLog()
+        DashboardNestedSection.panel(
+            .tapProbe,
+            title: "Pipeline",
+            systemImage: "point.3.connected.trianglepath.dotted",
+            spacing: 8,
+            defaultExpanded: true
+        ) {
+            let isLib = session.inputSource == .localFiles
+            let isDoP = isLib && session.localLibrary.isDoPActive
+            VStack(alignment: .leading, spacing: 8) {
+                group(title: isLib ? "Source · Library" : "Source · Music Tap") {
+                    if isLib {
+                        libraryRows(isDoP: isDoP)
+                    } else {
+                        musicRows
+                    }
                 }
-                .buttonStyle(.bordered)
-                .disabled(rawPath.isEmpty)
-                .infoHover(
-                    rawPath.isEmpty
-                        ? "Append-only probe file. Available once the first probe line is written."
-                        : "Reveal tap-probe.log in Finder. Volume follows Log level; PCM rows follow PCM Trace.",
-                    title: "tap-probe.log"
-                )
-                Text(sizeText)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                Divider()
+                group(title: "DSP") {
+                    dspRows(isDoP: isDoP)
+                }
+                Divider()
+                group(title: "Buffers & Output") {
+                    outputRows(isDoP: isDoP)
+                }
             }
-            .onAppear {
-                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: rawPath)
-            }
-            .onChange(of: rawPath) { _, next in
-                tapProbeSizeBytes = TapProbeFileStatus.liveSizeBytes(atPath: next)
-            }
-            Text(cleanPath.isEmpty ? "No probe lines yet — path appears after the first write." : cleanPath)
-                .dashboardSecondaryCaption(useCaption2: true)
-                .textSelection(.enabled)
-                .lineLimit(2)
-                .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func group(title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func kv(_ key: String, _ value: String, warn: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(key)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(width: 96, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(warn ? Color.orange : Color.primary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func libraryRows(isDoP: Bool) -> some View {
+        let track = session.localLibrary.currentTrack
+        let codec = track?.info?.codec ?? "—"
+        let srcFmt = session.inputFormat?.shortLabel ?? "—"
+        kv("Format", "\(codec) · \(srcFmt)")
+        if isDoP {
+            kv("Decode", "DoP 1.1 · \(StreamFormat.rateLabel(for: session.format.sampleRate)) carrier · Fixed 0 dBFS")
+        } else if codec.uppercased().hasPrefix("DSD") {
+            kv("Decode", "DSD → PCM 32-bit · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel)")
+        } else {
+            kv("Decode", "PCM direct")
+        }
+        let rgText = if isDoP {
+            "Off (DoP 1.1)"
+        } else if !session.dsp.isUpsamplingEnabled {
+            "Off (DSP off)"
+        } else if let db = session.dsp.activeReplayGainDb {
+            String(format: "%@ %+.1f dB%@", session.dsp.replayGainMode.displayLabel, db, session.dsp.replayGainPreventClipping ? " · clip-safe" : "")
+        } else {
+            "\(session.dsp.replayGainMode.displayLabel) (no tags)"
+        }
+        kv("ReplayGain", rgText)
+        let next = session.localLibrary.preArmedNext.map { URL(fileURLWithPath: $0.path).lastPathComponent } ?? "None"
+        kv("Gapless next", next)
+    }
+
+    @ViewBuilder
+    private var musicRows: some View {
+        let t = session.telemetry
+        let cad = "\(Int(t.tapCadenceMeasuredHz.rounded())) / \(Int(t.tapCadenceExpectedHz.rounded())) Hz"
+        kv("Hunt", "\(session.gridHuntState) · \(t.tapHuntSweeps) sweep(s)", warn: t.tapCadenceLost)
+        kv("Cadence", cad, warn: t.tapCadenceLost)
+        kv("IOProc off-grid", "\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget)")
+        let snap = session.music.lastMusicPlaybackSnapshot
+        let vol = snap?.soundVolume.map { "\($0)%" } ?? "unverified"
+        let eq = snap?.eqEnabled.map { $0 ? "on" : "off" } ?? "unverified"
+        kv("Music.app", "Vol \(vol) · EQ \(eq)", warn: !session.music.musicPlaybackConflicts.isEmpty)
+    }
+
+    @ViewBuilder
+    private func dspRows(isDoP: Bool) -> some View {
+        if isDoP {
+            kv("State", "Bypassed (DoP 1.1 bit-exact)")
+        } else if !session.dsp.isUpsamplingEnabled {
+            kv("State", "Bypassed (Bit-Exact)")
+        } else {
+            let h = session.telemetry.dspHealth
+            kv("PEQ", peqSummaryText(h))
+            kv("Loudness", (session.dsp.dspLoudnessEnabled || h.loudnessActive) ? "On (4-band ISO 226:2023)" : "Off")
+            kv("Crossfeed", session.dsp.dspCrossfeed > 0 ? "On" : "Off")
+            kv("HPSS", session.dsp.dspHybridSplit == .hpss ? "MQT 75% overlap (stereo-linked)" : "Off")
+            let grDb = h.limitGain > 0 ? 20.0 * log10(Double(h.limitGain)) : 0.0
+            let grPeakDb = h.limitGainPeak > 0 ? 20.0 * log10(Double(h.limitGainPeak)) : 0.0
+            let tpInDb = h.limitTruePeakIn > 1e-6 ? String(format: "%.1f dBTP", 20.0 * log10(Double(h.limitTruePeakIn))) : "—"
+            let osLabel = h.limitOversampling > 0
+                ? (h.limitDetectionRate > 0
+                    ? "\(h.limitOversampling)× OS · \(StreamFormat.rateLabel(for: h.limitDetectionRate))"
+                    : "\(h.limitOversampling)× OS")
+                : "—"
+            kv("Limiter", String(format: "%@ · in %@ · GR %.1f / pk %.1f dB", osLabel, tpInDb, grDb, grPeakDb), warn: grDb < -0.5)
+        }
+    }
+
+    private func peqSummaryText(_ h: DSPLoopHealth) -> String {
+        guard session.dsp.dspTone.on else { return "Off" }
+        let phase = session.dsp.dspTone.linearPhase ? "Linear" : "Min"
+        let delayMs = h.peqDelaySamples > 0 && h.tapHz > 0
+            ? String(format: " · %.1f ms", Double(h.peqDelaySamples) * 1_000.0 / h.tapHz)
+            : ""
+        return "\(phase)-phase\(delayMs)"
+    }
+
+    @ViewBuilder
+    private func outputRows(isDoP: Bool) -> some View {
+        let t = session.telemetry
+        if t.bufferSeconds > 0 {
+            kv("Buffer ring", healthSecondsAsMillisecondsLabel(t.bufferSeconds))
+        }
+        if session.showsHTTPOut {
+            kv("HTTP out", session.httpTxRateLabel)
+        }
+        let clientKind = session.devices.dacHALClientKind.isInteger ? "Direct Int" : "Float32"
+        let volPath = isDoP ? "Fixed 0 dBFS (DoP)" : (session.volume.usesHardwareVolume ? "Hardware USB" : "Software")
+        let sink = OutputSinkChrome.diagnosticsPathSink(facts: session.outputSinkFacts, dacExclusive: session.devices.dacExclusive) ?? "—"
+        kv("Sink", "\(sink) · \(clientKind)")
+        kv("Volume path", volPath)
     }
 }

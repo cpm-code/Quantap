@@ -114,9 +114,10 @@ struct LocalDACVolumeView: View {
             modeAndCapHeader
             HStack(spacing: 8) {
                 muteButton(shown: shown)
-                volumeNudgeButton(delta: -1, systemImage: "minus", disabled: shown <= 0, help: nudgeHelp(down: true))
+                volumeNudgeButton(delta: -1, systemImage: "minus", disabled: session.volume.isDoPSoftwareVolumeLocked || shown <= 0, help: nudgeHelp(down: true))
                 volumeSlider(peq: peq)
-                volumeNudgeButton(delta: 1, systemImage: "plus", disabled: louderBlocked, help: nudgeHelp(down: false))
+                    .disabled(session.volume.isDoPSoftwareVolumeLocked)
+                volumeNudgeButton(delta: 1, systemImage: "plus", disabled: session.volume.isDoPSoftwareVolumeLocked || louderBlocked, help: nudgeHelp(down: false))
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
                     .frame(width: menuBar ? 84 : 92, alignment: .trailing)
@@ -126,6 +127,7 @@ struct LocalDACVolumeView: View {
             .accessibilityLabel(LocalMonitorChrome.volumeAccessibility(remoteMode: session.outputSinkFacts.remoteMode))
             .accessibilityValue(Text(volumeAccessibilityValue(shown, note: peq.note)))
             .accessibilityAdjustableAction { direction in
+                guard !session.volume.isDoPSoftwareVolumeLocked else { return }
                 switch direction {
                 case .increment:
                     if !louderBlocked { nudgeVolume(1) }
@@ -171,6 +173,9 @@ struct LocalDACVolumeView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 volumeModePicker
                 volumeCapPicker(draft: $draft)
+                if session.volume.isDoPSoftwareVolumeLocked {
+                    DashboardCapsuleBadge(text: "Fixed (DoP)", color: .blue, fillOpacity: 0.18)
+                }
                 Text(session.volume.outputVolumePathCaption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -267,13 +272,15 @@ struct LocalDACVolumeView: View {
         .controlSize(.small)
         .labelsHidden()
         .fixedSize(horizontal: true, vertical: false)
-        .disabled(!session.volume.hardwareVolumeAvailable)
+        .disabled(!session.volume.hardwareVolumeAvailable || session.localLibrary.isDoPActive)
         .infoHover(
-            VolumeRowChrome.modePickerHelp(
-                hardwareAvailable: session.volume.hardwareVolumeAvailable,
-                deviceName: session.devices.monitorOutputName,
-                help: session.volume.outputVolumeModeHelp
-            ),
+            session.localLibrary.isDoPActive
+                ? "Volume mode is locked while DoP is active to avoid parking hardware volume at 0 dB."
+                : VolumeRowChrome.modePickerHelp(
+                    hardwareAvailable: session.volume.hardwareVolumeAvailable,
+                    deviceName: session.devices.monitorOutputName,
+                    help: session.volume.outputVolumeModeHelp
+                ),
             title: "Volume"
         )
     }
@@ -295,6 +302,7 @@ struct LocalDACVolumeView: View {
         .controlSize(.small)
         .labelsHidden()
         .fixedSize(horizontal: true, vertical: false)
+        .disabled(session.volume.isDoPSoftwareVolumeLocked)
         .infoHover(
             "Stops the slider at this level. Does not change the audio itself.",
             title: "Volume cap"
@@ -326,6 +334,7 @@ struct LocalDACVolumeView: View {
     }
 
     private func applyDraft(_ value: Double) {
+        guard !session.volume.isDoPSoftwareVolumeLocked else { return }
         let next = min(sliderMax, max(0, value))
         let hitEndpoint = (next == 0 && sliderPosition > 0) || (next == sliderMax && sliderPosition < sliderMax)
         guard hitEndpoint || abs(next - sliderPosition) > 0.01 else { return }
@@ -333,6 +342,7 @@ struct LocalDACVolumeView: View {
     }
 
     private func nudgeVolume(_ steps: Int, coarse: Bool = false) {
+        guard !session.volume.isDoPSoftwareVolumeLocked else { return }
         session.volume.nudgeOutputVolume(steps, coarse: coarse)
         draft = sliderPosition
     }
@@ -348,6 +358,9 @@ struct LocalDACVolumeView: View {
     }
 
     private func volumeCaption(_ shown: Double) -> String {
+        if session.volume.isDoPSoftwareVolumeLocked {
+            return "Fixed (DoP)"
+        }
         if session.volume.outputMuted || HALDeviceVolume.chipMuted(scalar: shown / 100, muted: false) {
             return "Mute"
         }
@@ -522,39 +535,25 @@ struct SyncOffsetView: View {
 
     var body: some View {
         let shown = isEditing ? draft : session.telemetry.syncOffsetMs
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("SYNC")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .infoHover(LocalMonitorChrome.syncHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync")
-                Spacer()
-                Button("Match Music") { session.output.matchMusicTiming() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(abs(shown) < 0.5)
-                    .infoHover("Resets the sync offset to 0 ms.", title: "Match Music")
-            }
-            HStack(spacing: 10) {
-                Button("−") { session.output.setSyncOffsetMs(shown - 50) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(shown < 0.5)
-                Slider(value: $draft, in: 0...2_000, step: 10) { editing in
-                    isEditing = editing
-                    if !editing {
-                        session.output.setSyncOffsetMs(draft)
-                    }
+        HStack(spacing: 10) {
+            Button("−") { session.output.setSyncOffsetMs(shown - 50) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(shown < 0.5)
+            Slider(value: $draft, in: 0...2_000, step: 10) { editing in
+                isEditing = editing
+                if !editing {
+                    session.output.setSyncOffsetMs(draft)
                 }
-                .infoHover(LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync offset")
-                Button("+") { session.output.setSyncOffsetMs(shown + 50) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(shown >= 2_000 - 0.5)
-                Text(offsetLabel(shown))
-                    .font(.caption.monospaced())
-                    .frame(width: 72, alignment: .trailing)
             }
+            .infoHover(LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync offset")
+            Button("+") { session.output.setSyncOffsetMs(shown + 50) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(shown >= 2_000 - 0.5)
+            Text(offsetLabel(shown))
+                .font(.caption.monospaced())
+                .frame(width: 72, alignment: .trailing)
         }
         .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
         .infoHover(

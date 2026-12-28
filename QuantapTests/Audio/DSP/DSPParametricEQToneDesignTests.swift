@@ -569,4 +569,148 @@ extension DSPParametricEQTests {
             #expect(!(peakDesign.bypass))
         }
     }
+
+    @Test func linearPhasePEQSynthesizesSymmetricFIRAndCodableRoundTrips() throws {
+        var curve = DSPToneCurve.default
+        curve.on = true
+        curve.linearPhase = true
+        curve.bands = [
+            DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1.5),
+            DSPToneBand(enabled: true, kind: .lowShelf, frequency: 120, gainDb: -3, q: 0.707),
+        ]
+        let design = DSPToneDesign.make(curve: curve, sampleRate: StreamFormat.dvdRate)
+        #expect(!design.bypass)
+        #expect(design.kindLabel == "linear-peq")
+        #expect(design.graphicIR.count == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate) - 1)
+        #expect(design.graphicIR.count % 2 == 1)
+
+        // Verify linear-phase symmetry of the synthesized Type I odd-length FIR.
+        let n = design.graphicIR.count
+        for i in 0..<(n / 2) {
+            #expect(abs(design.graphicIR[i] - design.graphicIR[n - 1 - i]) < 1e-12)
+        }
+
+        // Magnitude query on the design stays accurate via retained sections.
+        #expect(abs(design.magnitudeDb(atHz: 1_000) - 6.0) < 0.25)
+
+        // Tone blob dispatches FIR with zero SOS sections.
+        design.withToneBlob { blob in
+            #expect(blob.pointee.nSections == 0)
+            #expect(blob.pointee.sos == nil)
+            #expect(blob.pointee.nTaps == Int32(n))
+            #expect(blob.pointee.ir != nil)
+        }
+
+        // Codable backwards compatibility: omitted linearPhase decodes as false.
+        var minCurve = curve
+        minCurve.linearPhase = false
+        let minJSON = try JSONEncoder().encode(minCurve)
+        let minJSONString = try #require(String(data: minJSON, encoding: .utf8))
+        #expect(!minJSONString.contains("linearPhase"))
+        let decodedMin = try JSONDecoder().decode(DSPToneCurve.self, from: minJSON)
+        #expect(!decodedMin.linearPhase)
+
+        let linJSON = try JSONEncoder().encode(curve)
+        let decodedLin = try JSONDecoder().decode(DSPToneCurve.self, from: linJSON)
+        #expect(decodedLin.linearPhase)
+
+        // flattened() preserves linearPhase.
+        #expect(curve.flattened().linearPhase)
+
+        // Multi-rate FIR symmetry (Type I odd length) including 384 kHz.
+        for rate in [StreamFormat.cdRate, StreamFormat.dvdRate, StreamFormat.dvdTimes2, StreamFormat.dvdTimes4, StreamFormat.dvdTimes8] {
+            let d = DSPToneDesign.make(curve: curve, sampleRate: rate)
+            #expect(d.kindLabel == "linear-peq")
+            let len = d.graphicIR.count
+            #expect(len == DSPToneGraphicKernel.tapCount(sampleRate: rate) - 1)
+            #expect(len % 2 == 1)
+            for i in 0..<(len / 2) {
+                #expect(abs(d.graphicIR[i] - d.graphicIR[len - 1 - i]) < 1e-12)
+            }
+        }
+
+        func firMagnitudeDb(_ ir: [Double], hz: Double, sampleRate: Double) -> Double {
+            let w = 2.0 * Double.pi * hz / sampleRate
+            var re = 0.0
+            var im = 0.0
+            for (k, h) in ir.enumerated() {
+                re += h * cos(w * Double(k))
+                im -= h * sin(w * Double(k))
+            }
+            return 20.0 * log10(max(hypot(re, im), 1e-12))
+        }
+        let peakDb = firMagnitudeDb(design.graphicIR, hz: 1_000, sampleRate: StreamFormat.dvdRate)
+        let shelfDb = firMagnitudeDb(design.graphicIR, hz: 120, sampleRate: StreamFormat.dvdRate)
+        #expect(abs(peakDb - design.magnitudeDb(atHz: 1_000)) < 0.5)
+        #expect(abs(shelfDb - design.magnitudeDb(atHz: 120)) < 0.5)
+
+        // High-shelf near Nyquist must NOT have a Type II zero.
+        var hiShelf = DSPToneCurve.default
+        hiShelf.on = true
+        hiShelf.linearPhase = true
+        hiShelf.bands = [DSPToneBand(enabled: true, kind: .highShelf, frequency: 10_000, gainDb: 6, q: 0.707)]
+        let hiDesign = DSPToneDesign.make(curve: hiShelf, sampleRate: StreamFormat.dvdRate)
+        let hiTarget = hiDesign.magnitudeDb(atHz: 22_000)
+        let hiActual = firMagnitudeDb(hiDesign.graphicIR, hz: 22_000, sampleRate: StreamFormat.dvdRate)
+        #expect(abs(hiActual - hiTarget) < 0.75)
+
+        // Sharp high-Q peak must be exact (direct per-bin SOS evaluation, no coarse log-grid flattening).
+        var sharp = DSPToneCurve.default
+        sharp.on = true
+        sharp.linearPhase = true
+        sharp.bands = [DSPToneBand(enabled: true, kind: .peak, frequency: 3_000, gainDb: 6, q: 12)]
+        let sharpDesign = DSPToneDesign.make(curve: sharp, sampleRate: StreamFormat.dvdRate)
+        let sharpActual = firMagnitudeDb(sharpDesign.graphicIR, hz: 3_000, sampleRate: StreamFormat.dvdRate)
+        #expect(abs(sharpActual - 6.0) < 0.5)
+
+        // End-to-end audio processing through DSPParametricEQ with linear-peq.
+        let eq = DSPParametricEQ(sampleRate: StreamFormat.dvdRate)
+        eq.adopt(design: design)
+        var outL = [Double](repeating: 0, count: 4_096)
+        var outR = [Double](repeating: 0, count: 4_096)
+        for i in 0..<4_096 {
+            let s = 0.25 * sin(2.0 * Double.pi * 1_000.0 * Double(i) / StreamFormat.dvdRate)
+            outL[i] = s
+            outR[i] = s
+        }
+        eq.process(left: &outL, right: &outR, frames: 4_096)
+        let allLFinite = outL.allSatisfy(\.isFinite)
+        let allRFinite = outR.allSatisfy(\.isFinite)
+        #expect(allLFinite)
+        #expect(allRFinite)
+        let tailPeak = outL.suffix(1_024).map(abs).max() ?? 0
+        #expect(tailPeak > 0.35 && tailPeak < 0.65)
+
+        // Flat curve stays bypassed even when linearPhase is enabled.
+        var flat = DSPToneCurve.default
+        flat.on = true
+        flat.linearPhase = true
+        let flatDesign = DSPToneDesign.make(curve: flat, sampleRate: StreamFormat.dvdRate)
+        #expect(flatDesign.bypass)
+        #expect(flatDesign.graphicIR.isEmpty)
+
+        // Graphic EQ ignores linearPhase cleanly.
+        var graphic = DSPToneCurve.default
+        graphic.on = true
+        graphic.linearPhase = true
+        graphic.graphicNodes = [
+            DSPToneGraphicNode(hz: 100, db: 0),
+            DSPToneGraphicNode(hz: 1_000, db: 3),
+            DSPToneGraphicNode(hz: 10_000, db: 0),
+        ]
+        let graphicDesign = DSPToneDesign.make(curve: graphic, sampleRate: StreamFormat.dvdRate)
+        #expect(!graphicDesign.bypass)
+        #expect(graphicDesign.kindLabel != "linear-peq")
+    }
+
+    @Test func dsdPCMFilterPhaseEncodesNegativeLowPass() {
+        #expect(DSDPCMFilterPhase.linear.encodeLowPassHz(.auto) == 0)
+        #expect(DSDPCMFilterPhase.linear.encodeLowPassHz(.khz30) == 30_000)
+        #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.auto) == -1)
+        #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz30) == -30_000)
+        #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz50) == -50_000)
+        #expect(DSDPCMFilterPhase.minimum.encodeLowPassHz(.khz70) == -70_000)
+        #expect(DSDPCMFilterPhase.clamped(99) == .linear)
+        #expect(DSDPCMFilterPhase.clamped(1) == .minimum)
+    }
 }

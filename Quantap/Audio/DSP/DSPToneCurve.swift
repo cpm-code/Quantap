@@ -51,6 +51,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     var bands: [DSPToneBand]
     var graphicNodes: [DSPToneGraphicNode]
     var convolution: DSPToneConvolution?
+    var linearPhase: Bool
 
     static var defaultSlotCount: Int {
         Int(quantap_dsp_tone_curve_default_slot_count())
@@ -119,7 +120,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case on, trimDb, bands, graphicNodes, convolution
+        case on, trimDb, bands, graphicNodes, convolution, linearPhase
     }
 
     init(
@@ -127,13 +128,15 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         trimDb: Double,
         bands: [DSPToneBand],
         graphicNodes: [DSPToneGraphicNode] = [],
-        convolution: DSPToneConvolution? = nil
+        convolution: DSPToneConvolution? = nil,
+        linearPhase: Bool = false
     ) {
         self.on = on
         self.trimDb = trimDb
         self.bands = bands
         self.graphicNodes = graphicNodes
         self.convolution = convolution
+        self.linearPhase = linearPhase
     }
 
     init(from decoder: Decoder) throws {
@@ -143,6 +146,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         bands = try c.decode([DSPToneBand].self, forKey: .bands)
         graphicNodes = try c.decodeIfPresent([DSPToneGraphicNode].self, forKey: .graphicNodes) ?? []
         convolution = try c.decodeIfPresent(DSPToneConvolution.self, forKey: .convolution)
+        linearPhase = try c.decodeIfPresent(Bool.self, forKey: .linearPhase) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -152,10 +156,11 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         try c.encode(bands, forKey: .bands)
         if !graphicNodes.isEmpty { try c.encode(graphicNodes, forKey: .graphicNodes) }
         if let convolution { try c.encode(convolution, forKey: .convolution) }
+        if linearPhase { try c.encode(linearPhase, forKey: .linearPhase) }
     }
 
-    private var paint: QuantapDSPToneCurvePaint {
-        QuantapDSPToneCurvePaint(
+    private var paint: QuantapDSPToneCurvePresentation {
+        QuantapDSPToneCurvePresentation(
             on: on ? 1 : 0,
             trimDb: trimDb,
             bandCount: Int32(bands.count),
@@ -165,7 +170,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     }
 
     func clamped(sampleRate: Double) -> DSPToneCurve {
-        var outPaint = QuantapDSPToneCurvePaint()
+        var outPaint = QuantapDSPToneCurvePresentation()
         var outBands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: Self.maxBandCount)
         var nodes = graphicNodes.map { QuantapDSPToneGraphicNode(hz: $0.hz, db: $0.db) }
         if nodes.isEmpty { nodes.append(QuantapDSPToneGraphicNode()) }
@@ -213,7 +218,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     }
 
     func flattened() -> DSPToneCurve {
-        var outPaint = QuantapDSPToneCurvePaint()
+        var outPaint = QuantapDSPToneCurvePresentation()
         var outBands = [QuantapDSPToneBand](repeating: QuantapDSPToneBand(), count: Self.maxBandCount)
         bands.withUnsafeBufferPointer { band in
             quantap_dsp_tone_curve_flattened(paint, band.baseAddress, &outPaint, &outBands, Int32(outBands.count))
@@ -223,7 +228,8 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
             trimDb: outPaint.trimDb,
             bands: Array(outBands.prefix(Int(outPaint.bandCount))),
             graphicNodes: [],
-            convolution: nil
+            convolution: nil,
+            linearPhase: linearPhase
         )
     }
 

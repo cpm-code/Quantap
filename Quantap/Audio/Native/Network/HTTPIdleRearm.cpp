@@ -1,8 +1,8 @@
 #include "HTTPIdleRearm.h"
-#include "FilePlaybackDoor.h"
-#include "HTTPServeDoorInternal.hpp"
+#include "FilePlaybackBridge.h"
+#include "HTTPServeBridgeInternal.hpp"
 #include "HTTPStreamPump.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "PolicyTablesSourceToSink.h"
 #include "ReadyOutputSession.h"
@@ -14,12 +14,12 @@
 #include "UnfairLock.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "HuntPackFormat.h"
-#include "OutputPolicyDoor.h"
-#include "PCMRingDoor.h"
+#include "OutputPolicyBridge.h"
+#include "PCMRingBridge.h"
 #include "PolicyTables.h"
 #include "QuiescedGlobal.hpp"
 #include "QuantapNow.h"
-#include "RendererCapabilitiesDoor.h"
+#include "RendererCapabilitiesBridge.h"
 
 namespace {
 
@@ -422,7 +422,7 @@ int quantap_http_idle_rearm_pcm_waiting_now(void) {
         return 0;
     }
     const double seconds = static_cast<double>(quantap_pcm_ring_storage_available(ring)) /
-                           static_cast<double>(bpf * fps);
+                           (static_cast<double>(bpf) * static_cast<double>(fps));
     return seconds > quantap_http_idle_rearm_pcm_cushion_seconds() ? 1 : 0;
 }
 

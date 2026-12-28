@@ -128,7 +128,7 @@ void testSharedFanHeterogeneousMultiplexing() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(CrossoverOverlapTests) {
+QUANTAP_NATIVE_TEST_VOID(CrossoverOverlapTests) {
     testOverlapMatchesSerial();
     testSharedFanHeterogeneousMultiplexing();
 }

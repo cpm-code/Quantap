@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGING_HEADER = ROOT / "Quantap" / "Quantap-Bridging-Header.h"
 FORWARDERS_PATH = ROOT / "scripts" / "swift-c-forwarders.txt"
+EXPORT_CAP_PATH = ROOT / "scripts" / "c-bridge-export-cap.txt"
 
 IMPORT_RE = re.compile(r'^\s*#(?:import|include)\s+"([^"]+)"')
 SIG_RE = re.compile(
@@ -31,14 +32,36 @@ SIG_RE = re.compile(
 
 C_TO_SWIFT_TYPE = {
     "void": "Void",
+    "bool": "Bool",
+    "Bool": "Bool",
+    "Boolean": "UInt8",
+    "char": "CChar",
+    "unsigned char": "UInt8",
+    "signed char": "Int8",
+    "short": "Int16",
+    "unsigned short": "UInt16",
     "int": "Int32",
+    "unsigned int": "UInt32",
+    "long": "Int",
+    "unsigned long": "UInt",
+    "int8_t": "Int8",
+    "uint8_t": "UInt8",
+    "int16_t": "Int16",
+    "uint16_t": "UInt16",
     "int32_t": "Int32",
     "uint32_t": "UInt32",
     "int64_t": "Int64",
     "uint64_t": "UInt64",
+    "intptr_t": "Int",
+    "uintptr_t": "UInt",
+    "ptrdiff_t": "Int",
+    "ssize_t": "Int",
+    "size_t": "Int",
     "double": "Double",
     "float": "Float",
-    "size_t": "Int",
+    "UInt32": "UInt32",
+    "OSStatus": "Int32",
+    "AudioObjectID": "UInt32",
 }
 
 
@@ -100,6 +123,50 @@ def resolve_includes(header: Path, visited: set[Path] | None = None) -> list[Pat
     return found
 
 
+NATIVE_ONLY_IF_RE = re.compile(
+    r"^\s*#\s*(?:"
+    r"ifdef\s+__cplusplus"
+    r"|if\s+(?:"
+    r"defined\s*\(\s*__cplusplus\s*\)(?:\s*\|\|\s*!\s*defined\s*\(\s*__OBJC__\s*\))?"
+    r"|!\s*defined\s*\(\s*__OBJC__\s*\)\s*\|\|\s*defined\s*\(\s*__cplusplus\s*\)"
+    r")"
+    r")\s*(?://.*|/\*.*?\*/)?\s*$"
+)
+PP_IF_RE = re.compile(r"^\s*#\s*if(?:def|ndef)?\b")
+PP_ELSE_RE = re.compile(r"^\s*#\s*else\b")
+PP_ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
+
+
+def strip_native_only_blocks(text: str) -> str:
+    """Drop C++-only / non-ObjC blocks that are not imported by Swift."""
+    out: list[str] = []
+    skip_depth = 0
+    keep_else_depths: list[int] = []
+    for line in text.splitlines(keepends=True):
+        if skip_depth == 0:
+            if NATIVE_ONLY_IF_RE.match(line):
+                skip_depth = 1
+                continue
+            if keep_else_depths:
+                if PP_IF_RE.match(line):
+                    keep_else_depths[-1] += 1
+                elif PP_ENDIF_RE.match(line):
+                    keep_else_depths[-1] -= 1
+                    if keep_else_depths[-1] == 0:
+                        keep_else_depths.pop()
+                        continue
+            out.append(line)
+        else:
+            if PP_IF_RE.match(line):
+                skip_depth += 1
+            elif PP_ELSE_RE.match(line) and skip_depth == 1:
+                skip_depth = 0
+                keep_else_depths.append(1)
+            elif PP_ENDIF_RE.match(line):
+                skip_depth -= 1
+    return "".join(out)
+
+
 def extract_c_declarations(bridging_header: Path = BRIDGING_HEADER) -> dict[str, list[CDecl]]:
     by_domain: dict[str, list[CDecl]] = defaultdict(list)
     seen: set[str] = set()
@@ -110,7 +177,7 @@ def extract_c_declarations(bridging_header: Path = BRIDGING_HEADER) -> dict[str,
             idx = parts.index("Native")
             if idx + 1 < len(parts):
                 domain = parts[idx + 1]
-        text = hdr.read_text(encoding="utf-8", errors="ignore")
+        text = strip_native_only_blocks(hdr.read_text(encoding="utf-8", errors="ignore"))
         for m in SIG_RE.finditer(text):
             ret_raw, sym, params_raw = m.group(1), m.group(2), m.group(3)
             if sym in seen:
@@ -125,6 +192,27 @@ def extract_c_declarations(bridging_header: Path = BRIDGING_HEADER) -> dict[str,
                 )
             )
     return dict(by_domain)
+
+
+def load_export_cap(path: Path = EXPORT_CAP_PATH) -> int | None:
+    if not path.is_file():
+        return None
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        try:
+            return int(line)
+        except ValueError as exc:
+            raise ValueError(f"invalid integer in {path}: {raw!r}") from exc
+    return None
+
+
+def check_export_cap(count: int, path: Path = EXPORT_CAP_PATH) -> tuple[bool, int | None]:
+    cap = load_export_cap(path)
+    if cap is None:
+        return True, None
+    return count <= cap, cap
 
 
 def load_forwarders(path: Path = FORWARDERS_PATH) -> dict[str, tuple[str, str]]:
@@ -177,67 +265,49 @@ def run_self_test() -> int:
         sub = tmp_path / "Audio" / "Native" / "Sample"
         sub.mkdir(parents=True)
         umbrella = sub / "SampleBridge.h"
-        door = sub / "SampleDoor.h"
-        door.write_text("int quantap_sample_ping(int x);\nvoid quantap_sample_pong(void);\n", encoding="utf-8")
-        umbrella.write_text('#include "SampleDoor.h"\n', encoding="utf-8")
+        bridge = sub / "SampleFeatureBridge.h"
+        bridge.write_text(
+            "int quantap_sample_ping(int x);\n"
+            "#if defined(__cplusplus) || !defined(__OBJC__)\n"
+            "void quantap_sample_internal(void);\n"
+            "#endif\n"
+            "#if !defined(__OBJC__) || defined(__cplusplus) // reversed order\n"
+            "void quantap_sample_internal_rev(void);\n"
+            "#endif\n"
+            "#ifdef __cplusplus\n"
+            "void quantap_sample_cpp_ifdef(void);\n"
+            "#endif\n"
+            "#if defined(__cplusplus)\n"
+            "void quantap_sample_cpp_defined(void);\n"
+            "#endif\n"
+            "bool quantap_sample_flag(intptr_t a, uint16_t b, long c);\n"
+            "void quantap_sample_pong(void);\n",
+            encoding="utf-8",
+        )
+        umbrella.write_text('#include "SampleFeatureBridge.h"\n', encoding="utf-8")
         root_hdr = tmp_path / "Quantap-Bridging-Header.h"
         root_hdr.write_text('#import "Audio/Native/Sample/SampleBridge.h"\n', encoding="utf-8")
         decls = extract_c_declarations(root_hdr)
-        assert [d.name for d in decls["Sample"]] == ["quantap_sample_ping", "quantap_sample_pong"], decls
+        assert [d.name for d in decls["Sample"]] == [
+            "quantap_sample_ping",
+            "quantap_sample_flag",
+            "quantap_sample_pong",
+        ], decls
         out_dir = tmp_path / "generated"
         files = emit_swift_wrappers(decls, out_dir)
         assert len(files) == 1 and files[0].is_file()
         content = files[0].read_text(encoding="utf-8")
         assert "enum SampleCBridge" in content
         assert "static func quantap_sample_ping(_ x: Int32) -> Int32" in content
+        assert "static func quantap_sample_flag(_ a: Int, _ b: UInt16, _ c: Int) -> Bool" in content
         assert "static func quantap_sample_pong()" in content
+        cap_file = tmp_path / "cap.txt"
+        cap_file.write_text("# comment\n2\n", encoding="utf-8")
+        assert check_export_cap(2, cap_file) == (True, 2)
+        assert check_export_cap(3, cap_file) == (False, 2)
+        assert check_export_cap(1, cap_file) == (True, 2)
     print("gen-swift-c-bridge self-test: OK")
     return 0
-
-
-LIVE_BRIDGE_PATH = ROOT / "Quantap" / "Audio" / "Bridge" / "GeneratedBridge.swift"
-LIVE_BRIDGE_SYMBOLS = (
-    "quantap_dac_deadline_safety_ceiling",
-    "quantap_dac_deadline_set_safety_ceiling",
-    "quantap_http_stream_advance_bytes_sent",
-    "quantap_spectrum_pump_cadence_hz",
-    "quantap_wav_data_size",
-    "quantap_wav_finite_data_size",
-    "quantap_wav_riff_size",
-)
-
-
-def swift_func_name(sym: str) -> str:
-    stem = sym.removeprefix("quantap_")
-    parts = [p for p in stem.split("_") if p]
-    if not parts:
-        return sym
-    return parts[0] + "".join(p[0].upper() + p[1:] for p in parts[1:])
-
-
-def render_live_bridge(by_domain: dict[str, list[CDecl]]) -> str:
-    by_name = {d.name: d for decls in by_domain.values() for d in decls}
-    lines = [
-        "// Generated by scripts/gen-swift-c-bridge.py --emit-live.",
-        "import Foundation",
-        "",
-        "enum GeneratedCBridge {",
-    ]
-    for sym in LIVE_BRIDGE_SYMBOLS:
-        decl = by_name[sym]
-        fn_name = swift_func_name(sym)
-        sig = ", ".join(f"_ {p}: {t}" for p, t in decl.params)
-        args = ", ".join(p for p, _ in decl.params)
-        ret = "" if decl.ret == "Void" else f" -> {decl.ret}"
-        lines.append(f"    static func {fn_name}({sig}){ret} {{")
-        lines.append(f"        Quantap.{sym}({args})")
-        lines.append("    }")
-        lines.append("")
-    if lines[-1] == "":
-        lines.pop()
-    lines.append("}")
-    lines.append("")
-    return "\n".join(lines)
 
 
 def main() -> int:
@@ -245,7 +315,6 @@ def main() -> int:
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--emit", type=Path, default=None)
-    parser.add_argument("--emit-live", action="store_true")
     parser.add_argument("--emit-check", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
@@ -277,25 +346,23 @@ def main() -> int:
         print(f"error: {len(missing)} locked forwarder(s) missing from bridging header tree:", missing[:10], file=sys.stderr)
         return 1
 
+    if args.check:
+        cap_ok, cap_val = check_export_cap(len(all_syms))
+        if cap_val is not None:
+            print(f"bridge-export-cap: {len(all_syms)} / {cap_val}")
+        if not cap_ok:
+            print(
+                f"error: C bridge export count {len(all_syms)} exceeds cap {cap_val} "
+                f"({EXPORT_CAP_PATH.relative_to(ROOT)})",
+                file=sys.stderr,
+            )
+            return 1
+
     if args.emit is not None:
         written = emit_swift_wrappers(by_domain, args.emit)
         print(f"bridge-emit: wrote {len(written)} file(s) to {args.emit}")
 
-    if args.emit_live:
-        LIVE_BRIDGE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        LIVE_BRIDGE_PATH.write_text(render_live_bridge(by_domain), encoding="utf-8")
-        print(f"bridge-emit-live: wrote {LIVE_BRIDGE_PATH.relative_to(ROOT)}")
-
     if args.emit_check or args.check:
-        if LIVE_BRIDGE_PATH.is_file():
-            expected = render_live_bridge(by_domain)
-            actual = LIVE_BRIDGE_PATH.read_text(encoding="utf-8")
-            if actual != expected:
-                print(
-                    f"error: {LIVE_BRIDGE_PATH.relative_to(ROOT)} is out of date — run python3 scripts/gen-swift-c-bridge.py --emit-live",
-                    file=sys.stderr,
-                )
-                return 1
         with tempfile.TemporaryDirectory() as tmp:
             written = emit_swift_wrappers(by_domain, Path(tmp))
             if len(written) != len([d for d, v in by_domain.items() if v]):

@@ -1,4 +1,4 @@
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
 
 #include <arpa/inet.h>
@@ -219,7 +219,7 @@ void testFailedConnectCallbackReleaseAndImmediateCancelDoNotDoubleFree() {
 
 int runHTTPWireConnectionPolicyTests();
 
-QUANTAP_NATIVE_BELT(HTTPWireReceiveWaitPolicyTests) {
+QUANTAP_NATIVE_TEST(HTTPWireReceiveWaitPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testReceiveWaitsForBytesInsteadOfFailingEmpty();
     testReceiveWaitsUntilCancel();

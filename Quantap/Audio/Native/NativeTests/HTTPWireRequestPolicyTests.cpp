@@ -1,5 +1,5 @@
-#include "HTTPFetchDoor.h"
-#include "HTTPWireDoor.h"
+#include "HTTPFetchBridge.h"
+#include "HTTPWireBridge.h"
 
 #include "NativeTestAssert.hpp"
 
@@ -47,7 +47,7 @@ struct FetchTestCtx {
     int32_t* seenError = nullptr;
 };
 
-void fetchTestCallback(int32_t, const uint8_t*, int32_t, int32_t error, void* ctx) {
+void fetchTestCallback(int32_t, const uint8_t*, int32_t, int32_t error, const char*, void* ctx) {
     auto* testCtx = static_cast<FetchTestCtx*>(ctx);
     *testCtx->seenError = error;
     dispatch_semaphore_signal(testCtx->sem);
@@ -157,6 +157,25 @@ void testGETKeepsIdentityHeadersAndRedirectDropsSecrets() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(from, crossPort, "Authorization"), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, crossPort, value, sizeof(value)), 1);
     QUANTAP_NATIVE_EXPECT(std::strstr(value, "api_key") == nullptr);
+
+    const char* bareCR = "User-Agent: Quantap/1\r\nX-Injected: a\rb\r\nAuthorization: ok\r\n";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_get_header_value(bareCR, "X-Injected", value, sizeof(value)), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_get_header_value(bareCR, "Authorization", value, sizeof(value)), 1);
+
+    const char* allSecrets =
+        "https://cdn.example/f?key=1&secret=2&auth=3&sig=4&signature=5&session=6&token=7&access_token=8&apikey=9&keep=ok";
+    char big[256] = {};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_url(from, allSecrets, big, sizeof(big)), 1);
+    for (const char* s : {"key=", "secret=", "auth=", "sig=", "signature=", "session=", "token=", "access_token=", "apikey="}) {
+        QUANTAP_NATIVE_EXPECT(std::strstr(big, s) == nullptr);
+    }
+    QUANTAP_NATIVE_EXPECT(std::strstr(big, "keep=ok") != nullptr);
+
+    // A->B->A hop: previous hop B differs from target A so auth headers must strip.
+    const char* hopB = "https://other.example/bounce";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(hopB, from, "Authorization"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(hopB, from, "Cookie"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_keeps_header(hopB, from, "Proxy-Authorization"), 0);
 }
 
 void testTruncatedHeaderPairsNeverOverreads() {
@@ -330,10 +349,14 @@ void testRejectNonUTF8InputsWithoutCrashing() {
 
 void testRedirectSSRFValidationBlocksPrivateAndNonCanonicalTargets() {
     const char* pub = "https://example.com/start";
+    const char* pubHTTP = "http://example.com/start";
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "https://example.com/next"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pubHTTP, "https://example.com/next"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pubHTTP, "http://1.1.1.1/ok"), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed("http://127.0.0.1:8080/a", "http://127.0.0.1:8080/b"), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed("http://192.168.1.10:8080/a", "http://192.168.1.10:8081/b"), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "http://1.1.1.1/ok"), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "http://1.1.1.1/ok"), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_http_fetch_redirect_target_allowed(pub, "http://example.com/downgrade"), 0);
 
     const char* blocked[] = {
         "http://127.0.0.1/",

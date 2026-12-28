@@ -18,6 +18,7 @@ void quantap_grid_hunt_keep_arm_ride(
     int softRide,
     double preferredHz,
     int hasPreferred);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_hunt_keep_arm_command(
     QuantapGridHunt* _Nullable hunt,
     double hz,
@@ -27,6 +28,7 @@ void quantap_grid_hunt_keep_arm_command(
     int hasPreferred,
     int modified24);
 void quantap_grid_hunt_keep_clear(QuantapGridHunt* _Nullable hunt);
+#endif
 void quantap_grid_hunt_keep_sync_modified(QuantapGridHunt* _Nullable hunt, int modified24);
 int quantap_grid_hunt_keep_note(
     QuantapGridHunt* _Nullable hunt,
@@ -45,7 +47,9 @@ int quantap_grid_hunt_keep_watching(const QuantapGridHunt* _Nullable hunt);
 int quantap_grid_hunt_soft_riding(
     const QuantapGridHunt* _Nullable hunt, int softFeed);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_hunt_keep_post_apply_from_note(
     QuantapGridHunt* _Nullable hunt, int code);
+#endif
 
 QUANTAP_C_BRIDGE_END

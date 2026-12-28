@@ -38,21 +38,12 @@ extension StreamSession {
         CaptureChrome.isSlidingOnGrid(slidingOn: telemetry.tapSlidingGridOn)
     }
 
-    func mixClockSessionSnapshot(musicIO: Bool) -> MixClockSessionSnapshot {
+    func mixClockSessionSnapshot(musicIO _: Bool) -> MixClockSessionSnapshot {
         MixClockSessionSnapshot(
-            gridPhase: gridHuntState,
             reclockPhase: reclockPhase,
             holdCause: mixLocalDACHoldCause,
-            playingMode: GridSession.playingMode(
-                silent: telemetry.tapSilent,
-                musicIO: musicIO
-            ),
             huntCadence: captureModel.huntCadenceChrome
         )
-    }
-
-    var mixClockSessionSnapshot: MixClockSessionSnapshot {
-        mixClockSessionSnapshot(musicIO: output.sourceToSinkMusicIO)
     }
 
     /// Uses raw `track`/`musicTrackTitle` (avoiding Observation re-entry) and `@ObservationIgnored`-free session mirrors.
@@ -68,7 +59,7 @@ extension StreamSession {
         )
         let mixClock = mixClockSessionSnapshot(musicIO: musicIO)
         return CaptureChrome(
-            usesLoopback: usesLoopback,
+            usesLoopback: playbackEngine.capturesFromLoopback,
             tapIOFormat: tapIOFormat,
             tapSampleRate: playbackEngine.activeSource.usesMixerRateFeedback
                 ? devices.tapSampleRate
@@ -92,10 +83,10 @@ extension StreamSession {
             reclockPhase: mixClock.reclockPhase,
             halPressure: telemetry.halPressure,
             tapAllowed: captureModel.isTapAllowed,
-            musicSource: isMusicSource,
-            musicPlaying: music.musicPlaying,
+            musicSource: playbackEngine.usesTapCapture,
+            musicPlaying: isSourcePlaying,
             musicTrackKnown: CaptureChrome.musicTrackKnown(cardName: cardName),
-            outputWarning: devices.outputWarning,
+            outputWarning: nil,
             rateOrigin: GridSession.ownsLockRate(gridHuntState)
                 ? sourceRateOrigin : nil,
             huntCadence: mixClock.huntCadence,
@@ -147,36 +138,6 @@ extension StreamSession {
 
     var menuBarClient: MenuBarStatus.Client {
         MenuBarStatus.Client.from(devices.dacHALClientKind, integerDeclined: devices.dacIntegerClientDeclined)
-    }
-
-    var isBitPerfect: Bool {
-        let active = playbackEngine.activeSource
-        if !active.usesMixerRateFeedback {
-            guard active.isRateProven, isStreaming, phase == .playing, let dlna = lan.dlnaFormat else { return false }
-            let pipe = format
-            if let src = active.sourceFormat, !analyser.formatsAligned(src, pipe) { return false }
-            guard pipe == dlna else { return false }
-            return active.isPlaying(in: playbackEngine, dacChrome: QuantapSourceToSinkDACChrome())
-        }
-        // Require C++ lock so leftover slidingOn while hunting does not report Play.
-        guard GridSession.mayProgressAfterLock(phase: gridHuntState), isStreaming, phase == .playing, !captureModel.mixLocalDACHolding, let dlna = lan.dlnaFormat else { return false }
-        let pipe = format
-        if isMusicSource, let music = inputFormat, !self.analyser.formatsAligned(music, pipe) { return false }
-        guard pipe == dlna else { return false }
-        if !isPreview, !output.hasSourceToSinkDeadline() {
-            guard true, devices.outputWarning == nil else { return false }
-        }
-        return MixHuntChrome.showsBitPerfect(
-            huntCadence: mixClockSessionSnapshot.huntCadence,
-            streaming: enginePlaying,
-            gridPhase: gridHuntState,
-            musicPlaying: music.musicPlaying,
-            silent: telemetry.tapSilent,
-            slidingOn: telemetry.tapSlidingGridOn,
-            slidingOff: telemetry.tapSlidingGridOff,
-            scrubProving: gridProveState == quantapGridProveStateProving
-                && gridProveKind == quantapGridProveKindScrub
-        )
     }
 
     /// Published `PipeCeiling` depth (do not re-min against `dacPipeCaps` here).

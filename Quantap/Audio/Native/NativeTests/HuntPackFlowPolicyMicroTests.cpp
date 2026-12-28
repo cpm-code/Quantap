@@ -262,7 +262,7 @@ void testRefreshAndNative() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HuntPackFlowPolicyMicroTests) {
+QUANTAP_NATIVE_TEST_VOID(HuntPackFlowPolicyMicroTests) {
     testShouldAdopt();
     testSensor();
     testAcceptNative();

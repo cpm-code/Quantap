@@ -16,7 +16,6 @@ struct CascadeJob {
     double* out = nullptr;
     int n = 0;
     int kind = 0;
-    int ftz = 0;
 };
 
 void runCascadeJob(const CascadeJob& job) {
@@ -163,7 +162,7 @@ int TruePeakLimiter::cascadeWorkerLiveForTest() {
 
 void TruePeakLimiter::upsampleStereo(
     const double* inL, const double* inR, int n, double* outL, double* outR) {
-    CascadeJob job{this, inR, outR, n, 0, 0};
+    CascadeJob job{this, inR, outR, n, 0};
     if (runSerial(this) || !feeder.post(job)) {
         upsample(inL, n, outL, 0);
         upsample(inR, n, outR, 1);
@@ -175,7 +174,7 @@ void TruePeakLimiter::upsampleStereo(
 
 void TruePeakLimiter::downsampleStereo(
     const double* inL, const double* inR, int nOS, double* outL, double* outR) {
-    CascadeJob job{this, inR, outR, nOS, 1, 0};
+    CascadeJob job{this, inR, outR, nOS, 1};
     if (runSerial(this) || !feeder.post(job)) {
         downsample(inL, nOS, outL, 0);
         downsample(inR, nOS, outR, 1);

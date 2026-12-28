@@ -12,19 +12,19 @@
 #include <cstring>
 #include <thread>
 #include <vector>
-#include "SignalPathPaintDoor.h"
-#include "SessionOrchestrationDoor.h"
+#include "SignalPathPresentationBridge.h"
+#include "SessionOrchestrationBridge.h"
 #include "AudioDeadlinePolicy.h"
 #include "SourceToSinkInternal.hpp"
 #include "Control.h"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include "PolicyTables.h"
 #include "SessionExecutionInternal.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "GridHuntApplyOrchestrator.h"
-#include "GridHuntJobSpawnExecutionDoor.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "GridHuntJobSpawnExecutionBridge.h"
+#include "StartIngestExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "SourceToSink.h"
 #include "SessionExecutionControlState.h"
 
@@ -271,7 +271,7 @@ void testRemoveFadeLeavesSpliceUnchanged() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_splice_fade_remove_get(), 0);
 }
 
-QUANTAP_NATIVE_BELT_VOID(RingSpliceGainPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(RingSpliceGainPolicyTests) {
     testSinkRepackAllDepths();
     testSink24InFourBytesIsHighAligned();
     testOverflowSpliceIsSmoothAndOneShot();
@@ -301,11 +301,11 @@ void testDSPPaintsLiveOnlyOnceDACAccepts() {
         {0, 1, 0, 0},
     };
     for (const Row& r : rows) {
-        QUANTAP_NATIVE_EXPECT_EQ(quantap_signal_path_dsp_paints_live(r.dspOn, r.hunting, r.dacAccepting), r.live);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_signal_path_dsp_presents_live(r.dspOn, r.hunting, r.dacAccepting), r.live);
     }
 }
 
-const QuantapSignalPathHopPaint* hop(const QuantapSignalPathPaint& p, int32_t id) {
+const QuantapSignalPathHopPresentation* hop(const QuantapSignalPathPresentation& p, int32_t id) {
     for (int32_t i = 0; i < p.hopCount; ++i) {
         if (p.hops[i].id == id) return &p.hops[i];
     }
@@ -315,30 +315,30 @@ const QuantapSignalPathHopPaint* hop(const QuantapSignalPathPaint& p, int32_t id
 void testHuntingPaintsNoDSPAndNoEgressRate() {
     QuantapSignalPathFacts f{};
     f.hunting = 1;
-    f.dspOn = quantap_signal_path_dsp_paints_live(1, 1, 0);
+    f.dspOn = quantap_signal_path_dsp_presents_live(1, 1, 0);
     f.dspMultiplier = 4;
     std::strcpy(f.egressDetail, "192 kHz");
-    QuantapSignalPathPaint p{};
-    quantap_signal_path_paint(&f, &p);
+    QuantapSignalPathPresentation p{};
+    quantap_signal_path_presentation(&f, &p);
     QUANTAP_NATIVE_EXPECT(hop(p, quantapSignalPathHopDSP) == nullptr);
-    const QuantapSignalPathHopPaint* egress = hop(p, quantapSignalPathHopEgress);
+    const QuantapSignalPathHopPresentation* egress = hop(p, quantapSignalPathHopEgress);
     QUANTAP_NATIVE_EXPECT(egress != nullptr);
     if (egress != nullptr) {
         QUANTAP_NATIVE_EXPECT(std::strcmp(egress->detail, "192 kHz") == 0);
         QUANTAP_NATIVE_EXPECT_EQ(egress->tone, int32_t(quantapSignalPathToneNeutral));
     }
     f.egressDetail[0] = '\0';
-    quantap_signal_path_paint(&f, &p);
+    quantap_signal_path_presentation(&f, &p);
     egress = hop(p, quantapSignalPathHopEgress);
     QUANTAP_NATIVE_EXPECT(egress != nullptr);
     if (egress != nullptr) {
         QUANTAP_NATIVE_EXPECT(std::strcmp(egress->detail, "—") == 0);
     }
     f.hunting = 0;
-    f.dspOn = quantap_signal_path_dsp_paints_live(1, 0, 1);
+    f.dspOn = quantap_signal_path_dsp_presents_live(1, 0, 1);
     std::strcpy(f.egressDetail, "192 kHz");
-    quantap_signal_path_paint(&f, &p);
-    const QuantapSignalPathHopPaint* dsp = hop(p, quantapSignalPathHopDSP);
+    quantap_signal_path_presentation(&f, &p);
+    const QuantapSignalPathHopPresentation* dsp = hop(p, quantapSignalPathHopDSP);
     QUANTAP_NATIVE_EXPECT(dsp != nullptr);
     if (dsp != nullptr) {
         QUANTAP_NATIVE_EXPECT(std::strncmp(dsp->detail, "×4", std::strlen("×4")) == 0);
@@ -367,14 +367,14 @@ void testMusicStaysGreenWhileHunting() {
     f.looksConfirmedLossless = 1;
     f.losslessEnabled = 1;
     f.soundVolume = 100;
-    QuantapSignalPathPaint p{};
-    quantap_signal_path_paint(&f, &p);
-    const QuantapSignalPathHopPaint* music = hop(p, quantapSignalPathHopMusic);
+    QuantapSignalPathPresentation p{};
+    quantap_signal_path_presentation(&f, &p);
+    const QuantapSignalPathHopPresentation* music = hop(p, quantapSignalPathHopMusic);
     QUANTAP_NATIVE_EXPECT(music != nullptr);
     if (music != nullptr) {
         QUANTAP_NATIVE_EXPECT_EQ(music->tone, int32_t(quantapSignalPathToneGreen));
     }
-    const QuantapSignalPathHopPaint* mix = hop(p, quantapSignalPathHopMix);
+    const QuantapSignalPathHopPresentation* mix = hop(p, quantapSignalPathHopMix);
     QUANTAP_NATIVE_EXPECT(mix != nullptr);
     if (mix != nullptr) {
         QUANTAP_NATIVE_EXPECT_EQ(mix->tone, int32_t(quantapSignalPathToneNeutral));
@@ -383,7 +383,7 @@ void testMusicStaysGreenWhileHunting() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SignalPathPaintDoorPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SignalPathPresentationBridgePolicyTests) {
     testDSPPaintsLiveOnlyOnceDACAccepts();
     testHuntingPaintsNoDSPAndNoEgressRate();
     testParkKnownNeedsASessionLock();
@@ -454,7 +454,7 @@ void testPlayEndLetsTheNextStartPick() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceDepthHoldPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceDepthHoldPolicyTests) {
     testAutoPicksAtTheStart();
     testTwentyFourHoldsWhenLaterSamplesLookLikeSixteen();
     testQuietIntroThenTwentyFourStays();
@@ -506,7 +506,7 @@ void testNonFiniteDoesNotPublish() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceVUHoldPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceVUHoldPolicyTests) {
     testEmptyTicksKeepTheLastPeak();
     testFallingSampleHoldsOneTick();
     testLiveSampleAfterAGapReplacesTheHold();
@@ -531,10 +531,10 @@ void testCreateOrderIncludesListenStart() {
     quantap_start_ingest_execution_plan_write(
         quantapTapActionCreate, quantapStartParkSkipNone, kPCMRate48000, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.count, 9);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapStartIngestOpInstallTap);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[1], quantapStartIngestOpArmTapIO);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[4], quantapStartIngestOpParkHunt);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[8], quantapStartIngestOpListenStart);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], kStartIngestOpInstallTap);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[1], kStartIngestOpArmTapIO);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[4], kStartIngestOpParkHunt);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[8], kStartIngestOpListenStart);
 }
 
 void testRecoverIOSkipsInstall() {
@@ -542,8 +542,8 @@ void testRecoverIOSkipsInstall() {
     quantap_start_ingest_execution_plan_write(
         quantapTapActionRecoverIO, quantapStartParkSkipNone, 96000.0, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.count, 8);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapStartIngestOpArmTapIO);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[3], quantapStartIngestOpParkHunt);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], kStartIngestOpArmTapIO);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[3], kStartIngestOpParkHunt);
 }
 
 void testPreserveLockWritesMixClockNotPark() {
@@ -554,11 +554,11 @@ void testPreserveLockWritesMixClockNotPark() {
         kPCMRate44100,
         &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.count, 7);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapStartIngestOpPrepareFormats);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[2], quantapStartIngestOpWriteMixClock);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[3], quantapStartIngestOpStartRenderer);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[4], quantapStartIngestOpWaitTapDSP);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[6], quantapStartIngestOpListenStart);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], kStartIngestOpPrepareFormats);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[2], kStartIngestOpWriteMixClock);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[3], kStartIngestOpStartRenderer);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[4], kStartIngestOpWaitTapDSP);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[6], kStartIngestOpListenStart);
     QUANTAP_NATIVE_EXPECT_EQ(plan.parkSkip, quantapStartParkSkipPreserveLock);
 }
 
@@ -567,13 +567,13 @@ void testIngestOnlyNoTapWire() {
     quantap_start_ingest_execution_plan_write(
         quantapTapActionIngestOnly, quantapStartParkSkipNone, kPCMRate44100, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.count, 7);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapStartIngestOpPrepareFormats);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[2], quantapStartIngestOpParkHunt);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], kStartIngestOpPrepareFormats);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[2], kStartIngestOpParkHunt);
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(StartIngestExecutionDoorPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(StartIngestExecutionBridgePolicyTests) {
     testWaitSheetBlocksEmptyPlan();
     testCreateOrderIncludesListenStart();
     testRecoverIOSkipsInstall();

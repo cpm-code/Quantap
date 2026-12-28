@@ -1,10 +1,10 @@
 #include "AudioDeadlinePolicy.h"
 #include "AudioDeadlineShared.h"
 #include "LocalDACProgram.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "LocalDACProgramTest.h"
 #include "NativeTestAssert.hpp"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 
 namespace {
 
@@ -145,7 +145,7 @@ void testAlreadyAtRateNominalGetFailDoesNotRememberClock() {
     quantap_local_dac_program_test_reset();
 }
 
-QUANTAP_NATIVE_BELT_VOID(LocalDACBufferPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(LocalDACBufferPolicyTests) {
     testBufferSetFailDoesNotRememberClock();
     testStreamCopyFailDoesNotRememberClock();
     testSecondStreamPhysicalFailDoesNotRememberClock();

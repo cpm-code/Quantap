@@ -6,21 +6,21 @@ import os
 @MainActor
 @Observable
 final class SessionMusicController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     var track: NowPlayingTrack?
     var musicTrackTitle = ""
     var musicAlbumName = ""
     var musicPlaybackConflicts: [MusicPlaybackConflict] = []
-    var musicPlaying = false
+    private(set) var musicPlaying = false
     var tapMusicPaused = false
     var musicOutputMuted = false
-    var isMusicAppRunning = false
-    var musicAppIcon: NSImage?
+    private(set) var isMusicAppRunning = false
+    private(set) var musicAppIcon: NSImage?
     var musicRateOrigin: MusicRateOrigin = .remembered
     var lastMusicFormat: StreamFormat = .fallback {
         didSet {
-            if session != nil {
+            if let session {
                 session.output.noteHTTPIdleRearmMusic()
                 session.output.refreshHTTPIdleRearmFacts()
             }
@@ -55,6 +55,21 @@ final class SessionMusicController {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
         return nil
+    }
+
+    func setMusicPlaying(_ playing: Bool) {
+        guard musicPlaying != playing else { return }
+        musicPlaying = playing
+    }
+
+    func handlePlaybackChange(playing: Bool) {
+        guard let session, session.playbackEngine.activeSourceKind == .appleMusic else { return }
+        let wasPaused = tapMusicPaused
+        session.noteMusicPaused(!playing)
+        setMusicPlaying(playing)
+        if playing, wasPaused {
+            session.analyser.restoreMusicCardHuntOriginIfLocked()
+        }
     }
 
     func setMusicAppRunning(_ running: Bool, icon: NSImage?) {
@@ -114,12 +129,12 @@ final class SessionMusicController {
         }
         let terminateObserver = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.activationPolicy == .regular,
                   StreamSession.isMusicBundle(app.bundleIdentifier)
             else { return }
             let pid = app.processIdentifier
             Task { @MainActor [weak self] in
-                self?.refreshMusicAppRunningState()
+                guard let self else { return }
+                refreshMusicAppRunningState()
                 await onQuit(pid)
             }
         }
@@ -129,7 +144,8 @@ final class SessionMusicController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.refreshMusicAppRunningState()
+                guard let self else { return }
+                refreshMusicAppRunningState()
                 onAppActive()
             }
         }
@@ -168,16 +184,6 @@ final class SessionMusicController {
         }
     }
 
-    func applyDIDLFromKnownTrack(http: PCMHTTPServer) {
-        if let track, !track.name.isEmpty || !track.artist.isEmpty {
-            http.didlTitle = track.name
-            http.didlArtist = track.artist
-            return
-        }
-        guard !musicTrackTitle.isEmpty else { return }
-        applyPlayerInfoTitle(musicTrackTitle, http: http)
-    }
-
     func applyPlaybackSnapshot(_ snap: MusicPlaybackSnapshot, log: (SessionEvent.Kind, String) -> Void) {
         if lastMusicPlaybackSnapshot != snap {
             lastMusicPlaybackSnapshot = snap
@@ -203,7 +209,7 @@ final class SessionMusicController {
     }
 
     func handlePlayerInfo(_ info: MusicPlayerInfo) {
-        guard session?.isMusicSource == true else { return }
+        guard let session, session.playbackEngine.activeSourceKind == .appleMusic else { return }
         if !applyingHeldPlayerInfo, holdPlayerInfo(info) {
             heldPlayerInfo = info
             return
@@ -267,7 +273,6 @@ final class SessionMusicController {
         }
         if newTrack {
             pendingTrackChrome = PendingTrackChrome(
-                trackKey: trackKey,
                 title: title,
                 album: info.album,
                 clearAlbum: info.album == nil,
@@ -288,7 +293,7 @@ final class SessionMusicController {
     }
 
     func flushHeldPlayerInfo() {
-        guard session?.isMusicSource == true else {
+        guard session?.playbackEngine.activeSourceKind == .appleMusic else {
             heldPlayerInfo = nil
             return
         }
@@ -300,6 +305,7 @@ final class SessionMusicController {
     }
 
     private func holdPlayerInfo(_ info: MusicPlayerInfo) -> Bool {
+        guard let session else { return false }
         let identity = TrackRateIdentity.make(persistentID: info.persistentID, trackKey: info.trackKey)
         let distinct = identity != nil && identity != session.gridHunt.trackIdentity
         let albumUnchanged = info.album.map { $0 == musicAlbumName } ?? false
@@ -316,22 +322,26 @@ final class SessionMusicController {
 
 extension SessionMusicController {
     func watchMusicLifecycle() {
-        session.music.watchLifecycle(
+        watchLifecycle(
             onLaunch: { [weak self] pid in await self?.handleMusicLaunch(pid) },
             onQuit: { [weak self] pid in await self?.handleMusicQuit(pid) },
             onAppActive: { [weak self] in self?.session?.output.noteAppBecameActive() }
         )
     }
 
+    func cancelSettingsRefreshTask() {
+        teardownBag.cancelTask(forKey: "settingsRefresh")
+    }
+
     func refreshMusicPlaybackSettings(force: Bool = false) {
-        guard !session.isPreview, session.isMusicSource, TapLifecycle.mayRefreshMusicSettings(
+        guard let session, !session.isPreview, session.playbackEngine.activeSourceKind == .appleMusic, TapLifecycle.mayRefreshMusicSettings(
             force: force,
-            lastReadAt: session.music.lastMusicSettingsReadAt
+            lastReadAt: lastMusicSettingsReadAt
         ) else { return }
-        session.music.lastMusicSettingsReadAt = Date()
-        let previous = session.music.lastMusicPlaybackSnapshot
+        lastMusicSettingsReadAt = Date()
+        let previous = lastMusicPlaybackSnapshot
         let task = Task { [weak self] in
-            let snap = await Task.detached {
+            let snap = await runDetachedCancellable {
                 var volume: Int?
                 var eqEnabled: Bool?
                 if NSRunningApplication.runningApplications(withBundleIdentifier: QuantapMusicAutomationProbe.musicBundleID)
@@ -346,26 +356,26 @@ extension SessionMusicController {
                     }
                 }
                 return MusicPlaybackSettings.snapshot(volume: volume, eqEnabled: eqEnabled, previous: previous)
-            }.value
-            guard !Task.isCancelled else { return }
-            self?.applyMusicPlaybackSnapshot(snap)
+            }
+            guard !Task.isCancelled, let self, let session = self.session, session.playbackEngine.activeSourceKind == .appleMusic else { return }
+            applyMusicPlaybackSnapshot(snap)
         }
-        session.music.replaceSettingsRefreshTask(task)
+        replaceSettingsRefreshTask(task)
     }
 
     func handleMusicLaunch(_ pid: pid_t) async {
-        guard session.isMusicSource else { return }
+        guard let session, session.playbackEngine.activeSourceKind == .appleMusic else { return }
         if session.captureModel.tapIOStartArmed {
-            if session.music.watchedMusicPID == 0 { session.music.watchedMusicPID = pid }
+            if watchedMusicPID == 0 { watchedMusicPID = pid }
             return
         }
-        session.music.watchedMusicPID = pid
+        watchedMusicPID = pid
         refreshMusicPlaybackSettings(force: true)
     }
 
     func handleMusicQuit(_ pid: pid_t) async {
-        session.music.replaceSettingsRefreshTask(nil)
-        guard session.isMusicSource else { return }
+        replaceSettingsRefreshTask(nil)
+        guard let session, session.playbackEngine.activeSourceKind == .appleMusic else { return }
         session.devices.refreshCaptureSources()
         let musicStillLive = (session.devices.captureSources.first(where: \.isMusic) ?? .music).resolvedPID() != nil
         switch MusicAutomation.action(
@@ -377,26 +387,23 @@ extension SessionMusicController {
         case .dropTap:
             break
         }
-        if session.music.watchedMusicPID != 0, pid != session.music.watchedMusicPID, musicStillLive { return }
+        if watchedMusicPID != 0, pid != watchedMusicPID, musicStillLive { return }
         switch TapLifecycle.action(for: .musicQuit, snapshot: session.tapLifecycleSnapshot()) {
         case .destroy:
             break
         default:
             return
         }
-        session.music.watchedMusicPID = 0
+        watchedMusicPID = 0
         await session.dropMusicTap(reason: "Music quit")
     }
 
     func flushPendingTrackChrome() {
-        session.music.flushPendingTrackChrome(http: session.http) { session.analyser.invalidateMusicLogForNewTrack() }
-    }
-
-    func applyDIDLFromKnownTrack() {
-        session.music.applyDIDLFromKnownTrack(http: session.http)
+        guard let session else { return }
+        flushPendingTrackChrome(http: session.http) { session.analyser.invalidateMusicLogForNewTrack() }
     }
 
     func applyMusicPlaybackSnapshot(_ snap: MusicPlaybackSnapshot) {
-        session.music.applyPlaybackSnapshot(snap) { kind, msg in session.log(kind, msg) }
+        applyPlaybackSnapshot(snap) { [weak self] kind, msg in self?.session?.log(kind, msg) }
     }
 }

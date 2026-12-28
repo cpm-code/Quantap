@@ -16,11 +16,11 @@ struct AppSettingsStoreTests {
         #expect(store.prefersGlassChrome == QuantapChrome.defaultPrefersGlass)
 
         store.prefersGlassChrome = !QuantapChrome.defaultPrefersGlass
-        store.panelOrder = [.diagnostics, .outputs, .dsp, .analyser]
+        store.panelOrder = [.diagnostics, .outputs, .dsp, .analyser, .profiles]
 
         let reloaded = AppSettingsStore(defaults: defaults)
         #expect(reloaded.prefersGlassChrome == !QuantapChrome.defaultPrefersGlass)
-        #expect(reloaded.panelOrder == [.diagnostics, .outputs, .dsp, .analyser])
+        #expect(reloaded.panelOrder == [.diagnostics, .outputs, .dsp, .analyser, .profiles])
 
         let data = try reloaded.exportJSON()
         reloaded.resetUIState()
@@ -29,7 +29,7 @@ struct AppSettingsStoreTests {
 
         try reloaded.importJSON(data)
         #expect(reloaded.prefersGlassChrome == !QuantapChrome.defaultPrefersGlass)
-        #expect(reloaded.panelOrder == [.diagnostics, .outputs, .dsp, .analyser])
+        #expect(reloaded.panelOrder == [.diagnostics, .outputs, .dsp, .analyser, .profiles])
 
         reloaded.set(42, forKey: "custom.int")
         reloaded.set(true, forKey: "custom.bool")
@@ -43,7 +43,7 @@ struct AppSettingsStoreTests {
 
     @Test func topLevelPanelIDMapsAllTopLevelPanels() {
         #expect(DashboardTopLevelPanelID.allCases.map(\.panelID) == DashboardPanelID.topLevel)
-        for nested in DashboardPanelID.dspNested {
+        for nested in DashboardPanelID.allCases where !nested.isTopLevel {
             #expect(DashboardTopLevelPanelID(panelID: nested) == nil)
         }
     }

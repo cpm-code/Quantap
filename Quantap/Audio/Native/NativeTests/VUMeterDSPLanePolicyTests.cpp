@@ -1,16 +1,17 @@
-#include "AnalyserUtilityGatherDoor.h"
+#include "AnalyserUtilityGatherBridge.h"
+#include "DSPBlockXInternal.h"
 #include "DSPBlock.h"
 #include "DSPBlockInternal.hpp"
-#include "LiveMeterPaintDoor.h"
-#include "MeterSyntheticDoor.h"
+#include "LiveMeterPresentationBridge.h"
+#include "MeterSyntheticBridge.h"
 #include "NativeTestAssert.hpp"
-#include "SharedMeterBufferDoor.h"
+#include "SharedMeterBufferBridge.h"
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include "VUMeterPeakDelay.h"
-#include "PCMRingMeterDoor.h"
-#include "TapHALDoor.h"
+#include "PCMRingMeterBridge.h"
+#include "TapHALBridge.h"
 #include "TapPathHandoff.h"
 
 namespace sub_0 {
@@ -285,7 +286,7 @@ void testBallisticsMatchAt60And120Hz() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(VUMeterDSPLanePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(VUMeterDSPLanePolicyTests) {
     testDSPOffClearsTheLaneAndKeepsTap();
     testDSPLaneIsTheDSPOutputPerChannel();
     testSilenceHotAndClippingPassThrough();
@@ -444,7 +445,7 @@ void testAlignSlewsTheDACDelayAndHolds() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(VUMeterPeakDelayPolicyTests) {
+QUANTAP_NATIVE_TEST(VUMeterPeakDelayPolicyTests) {
     testDelayNs();
     testZeroDelayPassesThrough();
     testPulseWaitsForDelayThenAppears();
@@ -581,7 +582,7 @@ void testEveryOutputRateReachesTheMeter() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(VUMeterRatePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(VUMeterRatePolicyTests) {
     testTakeDisplayKeepsPeakSincePreviousTake();
     testDisplayRatesNeverDropAPublish();
     testEveryOutputRateReachesTheMeter();

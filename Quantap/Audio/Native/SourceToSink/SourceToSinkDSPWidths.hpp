@@ -19,10 +19,11 @@ inline uint32_t effectiveDACMaxHz(uint32_t cachedHz, uint32_t liveHz) {
 }
 
 inline int appliedMultiplier(const Slot* slot) {
+    const double parkHz = slotLoopState(slot).parkHz;
     QuantapControlSessionPayload payload = slot->settings;
     payload.dacMaxRateHz = effectiveDACMaxHz(payload.dacMaxRateHz, slot->hal.liveDACMaxHz);
-    if (slot->parkHz >= quantap_pcm_min_rate()) {
-        payload.endpointRate = slot->parkHz;
+    if (parkHz >= quantap_pcm_min_rate()) {
+        payload.endpointRate = parkHz;
     }
     return resolveAppliedMultiplier(payload);
 }
@@ -58,7 +59,7 @@ inline DSPWidths dspWidths(const Slot* slot) {
 inline bool dspRebuildKeepsAU(const Slot* slot, int wantL, const DSPWidths& widths) {
     const auto& hal = slot->hal;
     return hal.dspRun != nullptr && hal.unit != nullptr && hal.unitRunning != 0 &&
-           hal.dspParkHz == slot->parkHz && hal.dspMultiplier == wantL && hal.dspRingBpf == widths.ringBpf &&
+           hal.dspParkHz == slotLoopState(slot).parkHz && hal.dspMultiplier == wantL && hal.dspRingBpf == widths.ringBpf &&
            hal.dspEmitBits == widths.emitBits;
 }
 

@@ -257,7 +257,7 @@ extension HALDeviceVolumeTests {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension HALDeviceVolume {
     static func integerPCMWidth(_ bits: Int) -> Int {

@@ -5,8 +5,8 @@
 #include "HuntPackParkState.h"
 #include "LockedState.hpp"
 #include "MixClockControl.h"
-#include "MixClockWriteExecutionDoor.h"
-#include "PipeModeDoor.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "PipeModeBridge.h"
 #include "PlayPathFacts.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionExecutionRunHandle.h"
@@ -185,8 +185,6 @@ void quantap_hunt_pack_publish_engine_sensors(void*) {
     quantap_tap_path_set_hunt_tap_native_hz(path, live.tapHuntNativeHz);
 }
 
-#if defined(__APPLE__)
 __attribute__((constructor)) static void quantapHuntPackHostControlInit(void) {
     quantap_hunt_pack_host_install_control();
 }
-#endif

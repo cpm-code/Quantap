@@ -8,16 +8,6 @@ final class MeterValueLabel: CATextLayer {
     private var lastScale: CGFloat = 0
     private var lastDarkAppearance: Bool?
 
-    var stringValue: String {
-        get { (string as? String) ?? "" }
-        set {
-            if lastText != newValue {
-                lastText = newValue
-                string = newValue
-            }
-        }
-    }
-
     override init() {
         super.init()
         configure()

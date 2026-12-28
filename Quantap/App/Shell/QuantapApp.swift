@@ -80,7 +80,9 @@ private struct ListenCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Listen") {
-            let typing = TextEntryFocus.shared.isTyping
+            let keyWindow = NSApp?.keyWindow
+            let typing = TextEntryFocus.shared.isTyping(in: keyWindow)
+            let activeSheet = TextEntryFocus.shared.hasActiveSheet
             let volumeWindow = VolumeArrowKeyFocus.shared.window
             let diagnosticHold = session.diagnostics.bitExactDiagnosticActive
             let volumeArrows = !VolumeArrowKeyFocus.shared.stepperFocused
@@ -90,7 +92,9 @@ private struct ListenCommands: Commands {
                     showsRemote: session.showsRemoteRendererVolume,
                     remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                     diagnosticHold: diagnosticHold,
-                    window: volumeWindow
+                    window: volumeWindow,
+                    hasAttachedSheet: activeSheet || TextEntryFocus.hasActiveSheet(in: keyWindow),
+                    textInputActive: TextEntryFocus.shared.appKitTextEditing || TextEntryFocus.isAppKitTextEditing(in: keyWindow)
                 )
             let primaryControl = session.playbackEngine.primaryTransportControl
             Button(primaryControl.title) {
@@ -105,16 +109,13 @@ private struct ListenCommands: Commands {
                 session.volume.triggerPanicMute()
             }
             .keyboardShortcut(".", modifiers: [.command])
-            .disabled(!BitExactChrome.panicMuteEnabled(
-                showsVolume: session.showsVolumeControls,
-                diagnosticHold: false
-            ))
+            .disabled(!BitExactChrome.panicMuteEnabled(showsVolume: session.showsVolumeControls))
             Button("Refresh Audio Devices") {
                 session.devices.refreshAudioDevices()
             }
             .keyboardShortcut("r", modifiers: [.command])
             Divider()
-            Button("Interpolator \(session.dspAB.dspABHearingLabel(.interpolator))") {
+            Button("Interpolator \(session.dspAB.dspABExplainerLabel(.interpolator))") {
                 session.cycleDSPABBank(.interpolator)
             }
             .keyboardShortcut(BareKeyEquivalent.shortcut("i", typing: typing))
@@ -122,7 +123,7 @@ private struct ListenCommands: Commands {
                 canAB: session.dspAB.canDSPAB,
                 diagnosticHold: diagnosticHold
             ))
-            Button("PEQ \(session.dspAB.dspABHearingLabel(.peq))") {
+            Button("PEQ \(session.dspAB.dspABExplainerLabel(.peq))") {
                 session.cycleDSPABBank(.peq)
             }
             .keyboardShortcut(BareKeyEquivalent.shortcut("p", typing: typing))
@@ -139,7 +140,7 @@ private struct ListenCommands: Commands {
                 BareKeyEquivalent.shortcut(.downArrow, enabled: volumeArrows, typing: typing)
             )
             .disabled(!BitExactChrome.volumeNudgeEnabled(
-                showsDAC: session.showsDAC,
+                showsDAC: session.showsDAC && !session.volume.isDoPSoftwareVolumeLocked,
                 showsRemote: session.showsRemoteRendererVolume,
                 remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                 diagnosticHold: diagnosticHold
@@ -152,7 +153,7 @@ private struct ListenCommands: Commands {
             )
             .disabled(
                 !BitExactChrome.volumeNudgeEnabled(
-                    showsDAC: session.showsDAC,
+                    showsDAC: session.showsDAC && !session.volume.isDoPSoftwareVolumeLocked,
                     showsRemote: session.showsRemoteRendererVolume,
                     remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                     diagnosticHold: diagnosticHold
@@ -166,7 +167,7 @@ private struct ListenCommands: Commands {
                 volumeArrows && !typing ? KeyboardShortcut(.downArrow, modifiers: [.shift]) : nil
             )
             .disabled(!BitExactChrome.volumeNudgeEnabled(
-                showsDAC: session.showsDAC,
+                showsDAC: session.showsDAC && !session.volume.isDoPSoftwareVolumeLocked,
                 showsRemote: session.showsRemoteRendererVolume,
                 remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                 diagnosticHold: diagnosticHold
@@ -179,7 +180,7 @@ private struct ListenCommands: Commands {
             )
             .disabled(
                 !BitExactChrome.volumeNudgeEnabled(
-                    showsDAC: session.showsDAC,
+                    showsDAC: session.showsDAC && !session.volume.isDoPSoftwareVolumeLocked,
                     showsRemote: session.showsRemoteRendererVolume,
                     remoteLoaded: session.volume.remoteRendererVolumeLoaded,
                     diagnosticHold: diagnosticHold

@@ -2,6 +2,48 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct OPRASheetSnapshot: Equatable {
+    var curve: DSPToneCurve
+    var userConfigs: [DSPToneUserConfig]
+    var lastOPRAGhostCurve: DSPToneCurve?
+    var toneUndoStack: DSPToneUndoStack
+    var selectedBand: Int
+
+    @MainActor
+    static func capture(session: StreamSession, selectedBand: Int) -> Self {
+        Self(
+            curve: session.dsp.dspTone,
+            userConfigs: session.dsp.dspToneUserConfigs,
+            lastOPRAGhostCurve: session.dsp.lastOPRAGhostCurve,
+            toneUndoStack: session.dsp.toneUndoStack,
+            selectedBand: selectedBand
+        )
+    }
+
+    @MainActor
+    func restore(session: StreamSession, selectedBand: inout Int) {
+        session.dsp.dspTone = curve.clamped(sampleRate: session.dsp.toneSampleRate)
+        session.dsp.setLastOPRAGhostCurve(lastOPRAGhostCurve)
+        session.dsp.setToneUndoStack(toneUndoStack)
+        selectedBand = self.selectedBand
+        var abChanged = false
+        if session.dsp.dspToneUserConfigs != userConfigs {
+            let abPresetID = session.dspAB.dspABPEQPresetID
+            abChanged = abPresetID != nil && (
+                session.dsp.dspToneUserConfigs.first(where: { $0.id == abPresetID })
+                    != userConfigs.first(where: { $0.id == abPresetID })
+            )
+            session.dsp.setDSPToneUserConfigs(userConfigs)
+            session.persistToneUserConfigs()
+        }
+        session.dsp.setToneSoloBandIndex(nil)
+        session.pushToneLive()
+        if abChanged {
+            session.syncDSPABCompareAfterLiveChange()
+        }
+    }
+}
+
 struct DSPToneSetupView: View {
     var session: StreamSession
     @State var showSave = false
@@ -16,10 +58,10 @@ struct DSPToneSetupView: View {
     @State var selectedBand = 0
     /// Created on Browse so expanding PEQ does not construct the catalog store.
     @State var opraStore: OPRACatalogStore?
-    @State var opraPreSheetCurve: DSPToneCurve?
-    @AppStorage("quantap.peqLiveSpectrum") private var showLiveSpectrum = true
-    @AppStorage("quantap.peqLiveSpectrumOpacity") private var liveSpectrumOpacity: Double = 0.55
-    @AppStorage(DashboardPanelID.tone.storageKey) private var toneExpanded = false
+    @State var opraPreSheetSnapshot: OPRASheetSnapshot?
+    @AppStorage("quantap.peqLiveSpectrum", store: AppSettingsStore.defaults) private var showLiveSpectrum = true
+    @AppStorage("quantap.peqLiveSpectrumOpacity", store: AppSettingsStore.defaults) private var liveSpectrumOpacity: Double = 0.55
+    @AppStorage(DashboardPanelID.tone.storageKey, store: AppSettingsStore.defaults) private var toneExpanded = false
 
     var body: some View {
         let live = BitExactChrome.dspControlsLive(
@@ -50,7 +92,10 @@ struct DSPToneSetupView: View {
             .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
             .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
             .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
-            .sheet(item: $opraStore, onDismiss: { opraPreSheetCurve = nil }) { store in
+            .sheet(item: $opraStore, onDismiss: {
+                releaseOPRASheetProtection()
+                opraPreSheetSnapshot = nil
+            }) { store in
                 OPRABrowserView(
                     store: store,
                     sampleRate: session.dsp.toneSampleRate,
@@ -60,16 +105,13 @@ struct DSPToneSetupView: View {
                         selectedBand = session.dsp.dspTone.bands.firstIndex(where: \.shapes) ?? 0
                     },
                     onRevert: {
-                        guard let original = opraPreSheetCurve else { return }
-                        let previous = session.dsp.dspTone
-                        session.dsp.dspTone = original.clamped(sampleRate: session.dsp.toneSampleRate)
-                        if let oldID = previous.convolution?.id, oldID != session.dsp.dspTone.convolution?.id {
-                            session.releaseConvolutionIfOrphaned(id: oldID, live: session.dsp.dspTone)
-                        }
-                        session.dsp.toneSoloBandIndex = nil
-                        session.pushToneLive()
+                        opraPreSheetSnapshot?.restore(session: session, selectedBand: &selectedBand)
+                        releaseOPRASheetProtection()
                     }
                 )
+                .onDisappear {
+                    releaseOPRASheetProtection()
+                }
             }
     }
 
@@ -91,7 +133,7 @@ struct DSPToneSetupView: View {
                 }
                 if !session.dspAB.abxBlindActive, session.dspAB.abArmed, session.dspAB.abEffectiveListenIsB {
                     if session.dspAB.dspABPEQSlot == .preset {
-                        Text(DSPABCopy.peqCompareBanner(name: session.dspAB.dspABHearingLabel(.peq)))
+                        Text(DSPABCopy.peqCompareBanner(name: session.dspAB.dspABExplainerLabel(.peq)))
                             .font(.caption2)
                             .foregroundStyle(Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
@@ -163,7 +205,12 @@ struct DSPToneSetupView: View {
         HStack(alignment: .center, spacing: 10) {
             presetsMenu
             Button("Browse headphones…") {
-                opraPreSheetCurve = session.dsp.dspTone
+                let snapshot = OPRASheetSnapshot.capture(session: session, selectedBand: selectedBand)
+                opraPreSheetSnapshot = snapshot
+                session.dsp.setProtectedConvolutionIDs(
+                    DSPConvolutionStore.referencedIDs(live: snapshot.curve, presets: [])
+                        .union(snapshot.toneUndoStack.referencedConvolutionIDs)
+                )
                 opraStore = OPRACatalogStore()
             }
             .buttonStyle(.bordered)
@@ -171,7 +218,7 @@ struct DSPToneSetupView: View {
                 dspOn: session.dsp.isUpsamplingEnabled,
                 diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ))
-            .infoHover("Search the OPRA headphone EQ catalog and apply a profile into Source-rate PEQ (before ×L).", title: "Browse headphones")
+            .infoHover("Search the OPRA headphone EQ catalog and load a profile into PEQ (runs before upsampling).", title: "Browse headphones")
             Button("Flatten") {
                 session.flattenTone()
             }
@@ -247,6 +294,24 @@ struct DSPToneSetupView: View {
                     .infoHover("Adjust live spectrum overlay visibility.", title: "Spectrum opacity")
                     .accessibilityLabel("Live spectrum opacity")
             }
+            if live, !session.dsp.dspTone.usesConvolution, !session.dsp.dspTone.usesGraphicEQ {
+                Picker(
+                    "Phase",
+                    selection: Binding(
+                        get: { session.dsp.dspTone.linearPhase },
+                        set: { session.setToneLinearPhase($0) }
+                    )
+                ) {
+                    Text("Min").tag(false)
+                    Text("Linear").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 108)
+                .disabled(!live)
+                .infoHover("Min uses low-latency IIR biquads; Linear synthesizes a symmetric zero-phase FIR with constant group delay.", title: "PEQ Phase")
+            }
             Spacer(minLength: 8)
             if live, showLiveSpectrum {
                 liveSpectrumLegend
@@ -315,6 +380,8 @@ struct DSPToneSetupView: View {
                     "Convolution"
                 } else if session.dsp.dspTone.usesGraphicEQ {
                     "Graphic EQ"
+                } else if session.dsp.dspTone.linearPhase {
+                    "Linear-phase"
                 } else if session.dsp.dspTone.bands.contains(where: { $0.enabled && $0.topology == .analogMatched }) {
                     "Analog-matched"
                 } else {
@@ -367,7 +434,7 @@ struct DSPToneSetupView: View {
                 in: DSPToneCurve.minTrimDb...DSPToneCurve.maxTrimDb
             )
             .controlSize(.small)
-            .infoHover("Gain before the bands. Lower it for headroom so a boost does not clip 24/32-bit output. Raise it to restore overall level after cuts. AutoEq / Equalizer APO call this Preamp.", title: "Trim")
+            .infoHover("Preamp gain applied before the EQ bands. Lower it to prevent clipping when boosting, or raise it after cuts.", title: "Trim")
         }
     }
 
@@ -449,6 +516,14 @@ struct DSPToneSetupView: View {
                 }
             }
             .frame(maxHeight: session.dsp.dspTone.bands.count > 10 ? 420 : .infinity)
+        }
+    }
+
+    private func releaseOPRASheetProtection() {
+        let protected = session.dsp.clearProtectedConvolutionIDs()
+        guard !protected.isEmpty else { return }
+        for id in protected {
+            session.releaseConvolutionIfOrphaned(id: id)
         }
     }
 }

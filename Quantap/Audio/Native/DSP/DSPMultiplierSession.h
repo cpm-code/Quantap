@@ -82,9 +82,11 @@ typedef struct QuantapDSPMultiplierApplySampleIn {
     int32_t allowedCount;
 } QuantapDSPMultiplierApplySampleIn;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_multiplier_apply_sample_fill(
     const QuantapDSPMultiplierApplySampleIn* _Nullable in,
     QuantapDSPMultiplierSession* _Nullable session);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -116,8 +118,10 @@ void quantap_dsp_multiplier_sample_policy_fill(
 #pragma clang assume_nonnull begin
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_multiplier_perform(
     void* _Nullable ctx, int32_t op, QuantapDSPMultiplierSession* _Nullable session);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

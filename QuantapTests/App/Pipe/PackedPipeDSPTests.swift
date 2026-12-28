@@ -290,7 +290,7 @@ extension PackedPipeTests {
         ) -> Int? {
             let bits = quantap_source_pack_widened_music_bits(
                 pipeInt(music),
-                kind.doorCode,
+                kind.bridgeCode,
                 CaptureChrome.isDepthConfirmed(gridConfirm: confirm) ? 1 : 0,
                 modified ? 1 : 0,
                 playing ? 1 : 0
@@ -319,10 +319,10 @@ extension PackedPipeTests {
         let session = StreamSession(preview: .streaming)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         session.gridHuntState = .playing
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.pipeMode = .mixReady
         session.pipeMode = .transitioningOff
         #expect(!(session.analyser.confirmAdoptOpensEgress()))
@@ -346,7 +346,7 @@ extension PackedPipeTests {
         let session = StreamSession(preview: .streaming)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
 
         session.setAlways24BitPipe(true)
@@ -376,12 +376,12 @@ extension PackedPipeTests {
         let session = StreamSession(preview: .streaming)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         let cd16 = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
         session.music.lastMusicFormat = cd16
         session.inputFormat = cd16
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.setAlways24BitPipe(true)
         #expect(session.dsp.always24BitPipe)
         let width = session.tapPackedHandoff.width
@@ -398,12 +398,12 @@ extension PackedPipeTests {
         let session = StreamSession(preview: .streaming)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         let cd16 = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
         session.music.lastMusicFormat = cd16
         session.inputFormat = cd16
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.setAlways32BitPipe(true)
         #expect(session.dsp.always32BitPipe)
         #expect(!(session.dsp.always24BitPipe))

@@ -263,7 +263,7 @@ struct DSPKernelGoldenTests {
     }
 
     @Test func dSPPersistRestoreMapping() {
-        let missing = DSPPersistedKnobs.restored(
+        let missing = DSPPersistedParameters.restored(
             isUpsamplingEnabled: nil,
             upsampleMultiplierMode: nil,
             upsampleFilterLength: nil,
@@ -272,13 +272,13 @@ struct DSPKernelGoldenTests {
             dspAllowImaging: nil,
             dspSoloDelta: nil
         )
-        #expect(missing == DSPSettings.default.knobs)
+        #expect(missing == DSPSettings.default.parameters)
         #expect(missing.dspPhase == .hybridTransient)
         #expect(missing.advanced.prototype == .kaiser)
         #expect(missing.advanced.hybridSplit == .hpss)
         #expect(missing.advanced.convolve == .spectralMix)
 
-        let kept = DSPPersistedKnobs.restored(
+        let kept = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 8,
             upsampleFilterLength: 65_536,
@@ -287,7 +287,7 @@ struct DSPKernelGoldenTests {
             dspAllowImaging: true,
             dspSoloDelta: true
         )
-        #expect(kept == DSPPersistedKnobs(
+        #expect(kept == DSPPersistedParameters(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: .times8,
             upsampleFilterLength: 65_536,
@@ -296,7 +296,7 @@ struct DSPKernelGoldenTests {
             dspAllowImaging: true,
             dspSoloDelta: false,
             dspDither: .hpTPDFShaped,
-            advanced: DSPAdvancedKnobs(
+            advanced: DSPAdvancedParameters(
                 prototype: DSPUserConfig.defaultPreset.prototype,
                 phaseMath: DSPUserConfig.defaultPreset.phaseMath,
                 hybridSplit: DSPUserConfig.defaultPreset.hybridSplit,
@@ -307,7 +307,7 @@ struct DSPKernelGoldenTests {
             )
         ))
 
-        let clamped = DSPPersistedKnobs.restored(
+        let clamped = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 3,
             upsampleFilterLength: 2_000_000,
@@ -325,7 +325,7 @@ struct DSPKernelGoldenTests {
         #expect(clamped.dspSoloDelta == false)
         #expect(clamped.dspDither == .default)
 
-        #expect(DSPPersistedKnobs.restored(
+        #expect(DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 4,
             upsampleFilterLength: 4_000_000,

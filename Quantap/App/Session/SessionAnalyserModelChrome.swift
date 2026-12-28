@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 
 extension SessionAnalyserModel {
     func dacLaneRate(_ hz: Double) -> String? {
-        LocalDACClock.laneRateLabel(laneHz: hz, deviceHz: session.dacDeviceSampleRate)
+        guard let session else { return nil }
+        return LocalDACClock.laneRateLabel(laneHz: hz, deviceHz: session.dacDeviceSampleRate)
     }
 
     static func byteRateLabel(_ bytesPerSecond: Double) -> String {
@@ -27,26 +28,26 @@ extension SessionAnalyserModel {
     @discardableResult
     func updateDisplayTimerCadence(displayLive precomputed: Bool? = nil) -> Bool {
         let displayLive = precomputed ?? isDisplayChromeLive()
+        guard let session else { return displayLive }
         if session.displayTimer != nil, displayTimerLive == displayLive {
             return displayLive
         }
         session.displayTimer?.invalidate()
         let interval = SessionChromeCadence.chromeTickSeconds(streamingOrMonitoring: displayLive)
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let session = self?.session else { return }
-                if NSApp.isHidden || self?.screensAsleep == true, !session.isStreaming { return }
-                let windowVisible = self?.screensAsleep == true ? false : SessionChromeCadence.anyDashboardWindowVisible()
-                session.analyser.syncMeterPump(anyWindowVisible: windowVisible)
-                session.analyser.logDACStatus()
-                if LiveScroll.allowsLayout {
-                    session.analyser.refreshSessionChrome(anyWindowVisible: windowVisible)
-                    session.analyser.runSessionPolicyIfDue()
-                } else {
-                    session.analyser.applySourceToSinkOpeningChrome()
-                }
+        let target = MainTimerTarget { [weak self] in
+            guard let session = self?.session else { return }
+            if NSApp.isHidden || self?.screensAsleep == true, !session.isStreaming { return }
+            let windowVisible = self?.screensAsleep == true ? false : SessionChromeCadence.anyDashboardWindowVisible()
+            session.analyser.syncMeterPump(anyWindowVisible: windowVisible)
+            session.analyser.logDACStatus()
+            if LiveScroll.allowsLayout {
+                session.analyser.refreshSessionChrome(anyWindowVisible: windowVisible)
+                session.analyser.runSessionPolicyIfDue()
+            } else {
+                session.analyser.applySourceToSinkOpeningChrome()
             }
         }
+        let timer = Timer(timeInterval: interval, target: target, selector: #selector(MainTimerTarget.fire(_:)), userInfo: nil, repeats: true)
         // Schedule in .default, not .common, so scroll and text-selection tracking skip chrome ticks.
         RunLoop.main.add(timer, forMode: .default)
         session.displayTimer = timer
@@ -55,6 +56,7 @@ extension SessionAnalyserModel {
     }
 
     func startDisplayTimer() {
+        guard let session else { return }
         if !session.isPreview {
             SessionExecutionControl.active.onMainNudge = { [weak self] in
                 self?.session?.applyPendingHostPipePerforms()
@@ -68,55 +70,46 @@ extension SessionAnalyserModel {
         }
         syncMeterPump(displayLive: displayLive)
         let nc = NotificationCenter.default
-        nonisolated(unsafe) let visibilityTokens: [NSObjectProtocol] = [
+        let visibilityTokens: [NSObjectProtocol] = [
             NSApplication.didUnhideNotification,
             NSWindow.didDeminiaturizeNotification,
             NSWindow.didChangeOcclusionStateNotification,
         ].map { name in
-            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.session != nil, !NSApp.isHidden, !self.screensAsleep,
-                          SessionChromeCadence.anyDashboardWindowVisible() else { return }
-                    self.syncMeterPump(anyWindowVisible: true)
-                    self.refreshSessionChrome(anyWindowVisible: true)
-                }
+            MainNotificationObserver(name: name, center: nc) { [weak self] _ in
+                guard let self, self.session != nil, !NSApp.isHidden, !self.screensAsleep,
+                      SessionChromeCadence.anyDashboardWindowVisible() else { return }
+                syncMeterPump(anyWindowVisible: true)
+                refreshSessionChrome(anyWindowVisible: true)
             }
         }
         let wsnc = NSWorkspace.shared.notificationCenter
-        nonisolated(unsafe) let sleepTokens: [NSObjectProtocol] = [
-            wsnc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.session != nil else { return }
-                    self.screensAsleep = true
-                    self.syncMeterPump(displayLive: false, anyWindowVisible: false)
-                }
+        let sleepTokens: [NSObjectProtocol] = [
+            MainNotificationObserver(name: NSWorkspace.screensDidSleepNotification, center: wsnc) { [weak self] _ in
+                guard let self, self.session != nil else { return }
+                screensAsleep = true
+                syncMeterPump(displayLive: false, anyWindowVisible: false)
             },
-            wsnc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.session != nil else { return }
-                    self.screensAsleep = false
-                    guard !NSApp.isHidden else { return }
-                    let vis = SessionChromeCadence.anyDashboardWindowVisible()
-                    self.syncMeterPump(anyWindowVisible: vis)
-                    if vis {
-                        self.refreshSessionChrome(anyWindowVisible: true)
-                    }
+            MainNotificationObserver(name: NSWorkspace.screensDidWakeNotification, center: wsnc) { [weak self] _ in
+                guard let self, self.session != nil else { return }
+                screensAsleep = false
+                guard !NSApp.isHidden else { return }
+                let vis = SessionChromeCadence.anyDashboardWindowVisible()
+                syncMeterPump(anyWindowVisible: vis)
+                if vis {
+                    refreshSessionChrome(anyWindowVisible: true)
                 }
             },
         ]
-        session.teardownBag.setCustomTeardown(forKey: "chromeVisibility", runPrevious: true) {
-            for token in visibilityTokens {
-                NotificationCenter.default.removeObserver(token)
-            }
-            for token in sleepTokens {
-                NSWorkspace.shared.notificationCenter.removeObserver(token)
-            }
-        }
+        session.teardownBag.replaceObservers(
+            forKey: "chromeVisibility",
+            visibilityTokens.map { ($0, nc) } + sleepTokens.map { ($0, wsnc) }
+        )
     }
 
     /// Stops the analyser pump when no dashboard window is visible, and resets it
     /// only when chrome is no longer live.
     func syncMeterPump(displayLive: Bool? = nil, anyWindowVisible: Bool? = nil) {
+        guard let session else { return }
         let live = displayLive ?? isDisplayChromeLive()
         if session.displayTimer != nil {
             _ = updateDisplayTimerCadence(displayLive: live)
@@ -140,7 +133,7 @@ extension SessionAnalyserModel {
     }
 
     func isDisplayChromeLive() -> Bool {
-        session.playbackEngine.isDisplayChromeLive()
+        session?.playbackEngine.isDisplayChromeLive() ?? false
     }
 
     /// C++ `playing` is the Listen session; `live` is only AUHAL attachment. Do not gate this on paint.
@@ -148,17 +141,18 @@ extension SessionAnalyserModel {
         dacChrome preloaded: QuantapSourceToSinkDACChrome? = nil,
         syncMenuBar: Bool = true
     ) {
-        session.playbackEngine.applyDownstreamOpeningChrome(dacChrome: preloaded, syncMenuBar: syncMenuBar)
+        session?.playbackEngine.applyDownstreamOpeningChrome(dacChrome: preloaded, syncMenuBar: syncMenuBar)
     }
 
     /// Reads lock-free/cached snapshots only; never call `AudioObjectGet`/`Set` here because they contend with the HAL IOProc workloop lock.
     func refreshSessionChrome(anyWindowVisible: Bool? = nil) {
+        guard let session else { return }
         session.playbackEngine.pollActiveSource()
         let windowVisible = anyWindowVisible ?? SessionChromeCadence.anyDashboardWindowVisible()
         let dacChrome = session.output.currentSourceToSinkDACChrome()
         applySourceToSinkOpeningChrome(dacChrome: dacChrome, syncMenuBar: false)
         if session.usesLocalDAC {
-            session.output.monitorLive = dacChrome.live != 0
+            session.output.setMonitorLive(dacChrome.live != 0)
         }
         let capChrome = session.captureChromeSnapshot(musicIO: dacChrome.musicIO != 0)
         MenuBarStatusController.shared.sync(chrome: capChrome)
@@ -200,6 +194,7 @@ extension SessionAnalyserModel {
     }
 
     private func publishChromeHealthSnapshots(chromeStart: UInt64) {
+        guard let session else { return }
         session.chromeHealthMonitor.recordChromeTick(nanoseconds: DSPLoopClock.ns() - chromeStart)
         let nextChrome = session.chromeHealthMonitor.snapshot()
         if !nextChrome.sameShownCost(as: session.telemetry.chromeHealth) {
@@ -219,6 +214,7 @@ extension SessionAnalyserModel {
         dacChrome: QuantapSourceToSinkDACChrome,
         httpSnap: (loopback: URL?, lan: URL?, description: URL?, connectedClients: Int, bytesSent: Int, format: StreamFormat)
     ) {
+        guard let session else { return }
         session.setIfChanged(\.lan.streamURL, session.usesRemoteHTTP ? httpSnap.lan : httpSnap.loopback)
         session.setIfChanged(\.telemetry.httpClientCount, httpSnap.connectedClients)
         session.output.noteRemoteHTTPClients(httpSnap.connectedClients)
@@ -231,8 +227,8 @@ extension SessionAnalyserModel {
                hopPaused: session.lan.dmrState == .pausedPlayback,
                hopTransitioning: session.lan.dmrState == .transitioning
            ) {
-            session.lan.dlnaStatus = .stopped
-            session.output.monitorLive = false
+            session.lan.setDLNAStatus(.stopped)
+            session.output.setMonitorLive(false)
             session.output.applyListenStatus(dacLive: dacChrome.live != 0)
         }
         session.setIfChanged(\.devices.dacExclusive, dacChrome.exclusive != 0)
@@ -258,8 +254,6 @@ extension SessionAnalyserModel {
         }
         session.setIfChanged(\.lan.serverDescriptionURL, httpSnap.description)
         session.setIfChanged(\.lan.serverLANURL, httpSnap.lan)
-        session.setIfChanged(\.lan.rendererLocation, session.localRenderer.location)
-        session.setIfChanged(\.lan.rendererControlURL, session.localRenderer.controlURL)
         session.setIfChanged(\.lan.dmrURI, session.localRenderer.hopURI)
         if session.supportsOffGridMeasurement {
             session.setIfChanged(\.inputFormat, tapClockFormat())
@@ -271,14 +265,12 @@ extension SessionAnalyserModel {
         sourceChrome: QuantapSourceToSinkSourceChrome?,
         httpSnap: (loopback: URL?, lan: URL?, description: URL?, connectedClients: Int, bytesSent: Int, format: StreamFormat)
     ) {
+        guard let session else { return }
         let snap = session.meterStore.snapshot()
-        let musicPlaying = session.playbackEngine.isActiveSourcePlaying(dacChrome: dacChrome)
-        session.setIfChanged(\.music.musicPlaying, musicPlaying)
-        if let sourceChrome {
-            publishSourceToSinkHALHealth(sourceChrome)
-        }
+        session.playbackEngine.syncActiveSourcePlayingChrome(dacChrome: dacChrome)
+        publishSourceToSinkHALHealth(sourceChrome)
         var dspChrome = QuantapSourceToSinkDSPChrome()
-        let dspLive = SourceToSinkDeadlineDoor.copyDSPChrome(&dspChrome)
+        let dspLive = SourceToSinkDeadlineBridge.copyDSPChrome(&dspChrome)
         publishSourceToSinkDSPHealth(dspChrome, live: dspLive)
         let nextHeaderBadge = DiagnosticsHeaderAlert.current(
             hal: session.telemetry.halHealth,
@@ -292,7 +284,7 @@ extension SessionAnalyserModel {
             session.setIfChanged(\.tapIOFormat, session.tapIOFormat ?? running)
         }
         if session.lan.streamURL != nil {
-            session.setIfChanged(\.lan.dlnaFormat, httpSnap.format)
+            session.lan.setDLNAFormat(httpSnap.format)
         }
         session.setIfChanged(\.telemetry.bufferFill, SessionChromeCadence.rounded(snap.fill, places: 2))
         session.setIfChanged(\.telemetry.bufferSeconds, SessionChromeCadence.rounded(snap.seconds, places: 1))
@@ -314,7 +306,9 @@ extension SessionAnalyserModel {
             multiplier: Int(dspChrome.multiplier)
         )
         let measuredMs = session.isStreaming ? quantap_timing_live_delay_ms() : 0
-        let fallbackRate = session.devices.tapSampleRate > 0 ? session.devices.tapSampleRate : (session.tapIOFormat?.sampleRate ?? StreamFormat.cdRate)
+        let fallbackRate = session.format.sampleRate > 0
+            ? session.format.sampleRate
+            : (session.inputFormat?.sampleRate ?? (session.tapIOFormat?.sampleRate ?? StreamFormat.cdRate))
         let halMs = fallbackRate > 0 ? Double(session.telemetry.halHealth.ioBufferFrames) / fallbackRate * 1_000 : 0
         let latencyMs: Double = if !session.isStreaming {
             0
@@ -332,14 +326,14 @@ extension SessionAnalyserModel {
             chromeL = live
         } else {
             var chrome = QuantapSourceToSinkDSPChrome()
-            chromeL = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome) ? Int(chrome.multiplier) : 0
+            chromeL = SourceToSinkDeadlineBridge.copyDSPChrome(&chrome) ? Int(chrome.multiplier) : 0
         }
-        return DelayFillPaint.resolvedMultiplier(live: chromeL, fallback: session.resolvedDSPLiveL())
+        return DelayFillPaint.resolvedMultiplier(live: chromeL, fallback: session?.resolvedDSPLiveL() ?? 1)
     }
 
     func publishDSPDelayVisual() {
         var chrome = QuantapSourceToSinkDSPChrome()
-        _ = SourceToSinkDeadlineDoor.copyDSPChrome(&chrome)
+        _ = SourceToSinkDeadlineBridge.copyDSPChrome(&chrome)
         publishDSPDelayVisual(
             tapFrames: Int(chrome.tapFrames),
             compareFrames: Int(chrome.compareFrames),
@@ -348,6 +342,7 @@ extension SessionAnalyserModel {
     }
 
     func publishDSPDelayVisual(tapFrames: Int, compareFrames: Int, multiplier: Int? = nil) {
+        guard let session else { return }
         guard session.dsp.isUpsamplingEnabled else {
             clearDSPDelayVisualCache()
             session.setIfChanged(\.telemetry.dspKernelFill, 0)
@@ -365,6 +360,7 @@ extension SessionAnalyserModel {
     }
 
     func clearDSPDelayVisualCache() {
+        guard let session else { return }
         session.dsp.dspDelayVisualKey = nil
         session.dsp.dspDelayVisualCached = nil
         session.dsp.dspCompareDelayVisualKey = nil
@@ -372,7 +368,7 @@ extension SessionAnalyserModel {
     }
 
     func resolveDSPDelayVisual(multiplier: Int? = nil) -> DSPSincKernel.DelayVisual? {
-        guard session.dsp.isUpsamplingEnabled else {
+        guard let session, session.dsp.isUpsamplingEnabled else {
             clearDSPDelayVisualCache()
             return nil
         }
@@ -396,6 +392,7 @@ extension SessionAnalyserModel {
     }
 
     func resolveDSPCompareDelayVisual(multiplier: Int? = nil) -> DSPCompareDelayVisualSpec? {
+        guard let session else { return nil }
         guard session.dspAB.dspABSecondInterpolatorLive, let key = dspCompareDelayVisualCacheKey(multiplier: multiplier) else {
             session.dsp.dspCompareDelayVisualKey = nil
             session.dsp.dspCompareDelayVisualCached = nil
@@ -411,7 +408,7 @@ extension SessionAnalyserModel {
     }
 
     func dspCompareDelayVisualCacheKey(multiplier: Int? = nil) -> DSPCompareDelayVisualKey? {
-        guard session.dspAB.dspABUsesSecondInterpolator else { return nil }
+        guard let session, session.dspAB.dspABUsesSecondInterpolator else { return nil }
         let L = dspDelayPaintMultiplier(live: multiplier)
         if session.dspAB.dspABCompareTarget.isHold {
             return nil
@@ -450,7 +447,8 @@ extension SessionAnalyserModel {
     }
 
     func dspDelayPaintRate() -> Double {
-        session.devices.tapSampleRate >= StreamFormat.minRate
+        guard let session else { return StreamFormat.cdRate }
+        return session.devices.tapSampleRate >= StreamFormat.minRate
             ? session.devices.tapSampleRate
             : (session.inputFormat?.sampleRate ?? StreamFormat.cdRate)
     }
@@ -476,6 +474,7 @@ extension SessionAnalyserModel {
         multiplier: Int,
         tapFrames: Int
     ) {
+        guard let session else { return }
         let m = roundedDSPDelayMetrics(visual: visual, rate: rate, multiplier: multiplier, tapFrames: tapFrames)
         session.setIfChanged(\.telemetry.dspPeakFraction, m.peak)
         session.setIfChanged(\.telemetry.dspKernelFill, m.fill)
@@ -484,6 +483,7 @@ extension SessionAnalyserModel {
     }
 
     func clearDSPCompareDelayVisual() {
+        guard let session else { return }
         session.setIfChanged(\.telemetry.dspCompareKernelFill, 0)
         session.setIfChanged(\.telemetry.dspComparePeakFraction, 0)
         session.setIfChanged(\.telemetry.dspCompareDelaySeconds, 0)
@@ -505,6 +505,7 @@ extension SessionAnalyserModel {
         multiplier: Int,
         tapFrames: Int
     ) {
+        guard let session else { return }
         let m = roundedDSPDelayMetrics(visual: spec.visual, rate: rate, multiplier: multiplier, tapFrames: tapFrames)
         session.setIfChanged(\.telemetry.dspComparePeakFraction, m.peak)
         session.setIfChanged(\.telemetry.dspCompareKernelFill, m.fill)

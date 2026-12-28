@@ -11,17 +11,6 @@
 namespace quantap::file {
 namespace {
 
-uint16_t readBE16(const uint8_t* p) {
-    return (static_cast<uint16_t>(p[0]) << 8) | static_cast<uint16_t>(p[1]);
-}
-
-uint32_t readBE32(const uint8_t* p) {
-    return (static_cast<uint32_t>(p[0]) << 24) |
-           (static_cast<uint32_t>(p[1]) << 16) |
-           (static_cast<uint32_t>(p[2]) << 8) |
-           static_cast<uint32_t>(p[3]);
-}
-
 double readIEEE80(const uint8_t* bytes) {
     const int sign = (bytes[0] & 0x80) != 0 ? -1 : 1;
     const int exp = (static_cast<int>(bytes[0] & 0x7F) << 8) | static_cast<int>(bytes[1]);
@@ -37,116 +26,6 @@ double readIEEE80(const uint8_t* bytes) {
     }
     return static_cast<double>(sign) * std::ldexp(static_cast<double>(mant), exp - 16383 - 63);
 }
-
-std::string trimNullTerminated(const uint8_t* data, size_t len) {
-    size_t end = len;
-    while (end > 0 && data[end - 1] == '\0') {
-        --end;
-    }
-    return std::string(reinterpret_cast<const char*>(data), end);
-}
-
-class AIFFDecoder final : public AudioDecoder {
-  public:
-    AIFFDecoder(
-        FILE* fp,
-        AudioFileInfo info,
-        AudioFileMetadata meta,
-        uint64_t dataOffset,
-        uint16_t bytesPerSample,
-        bool littleEndian,
-        bool isFloat)
-        : mFile(fp),
-          mInfo(info),
-          mMeta(std::move(meta)),
-          mDataOffset(dataOffset),
-          mBytesPerSample(bytesPerSample),
-          mBlockAlign(static_cast<uint16_t>(bytesPerSample * info.channels)),
-          mLittleEndian(littleEndian),
-          mIsFloat(isFloat) {}
-
-    ~AIFFDecoder() override {
-        if (mFile != nullptr) {
-            std::fclose(mFile);
-            mFile = nullptr;
-        }
-    }
-
-    AIFFDecoder(const AIFFDecoder&) = delete;
-    AIFFDecoder& operator=(const AIFFDecoder&) = delete;
-
-    const AudioFileInfo& info() const override { return mInfo; }
-    const AudioFileMetadata& metadata() const override { return mMeta; }
-
-    uint64_t readFramesS32(int32_t* outInterleaved, uint64_t frames) override {
-        if (mFile == nullptr || outInterleaved == nullptr || frames == 0 || mFrame >= mInfo.totalFrames) {
-            return 0;
-        }
-        const uint64_t toRead = std::min(frames, mInfo.totalFrames - mFrame);
-        const size_t totalBytes = static_cast<size_t>(toRead) * mBlockAlign;
-        if (mScratch.size() < totalBytes) {
-            mScratch.resize(totalBytes);
-        }
-        const size_t gotBytes = std::fread(mScratch.data(), 1, totalBytes, mFile);
-        const uint64_t gotFrames = gotBytes / mBlockAlign;
-        const uint16_t ch = mInfo.channels;
-        for (uint64_t f = 0; f < gotFrames; ++f) {
-            const uint8_t* framePtr = mScratch.data() + static_cast<size_t>(f) * mBlockAlign;
-            for (uint16_t c = 0; c < ch; ++c) {
-                const uint8_t* s = framePtr + static_cast<size_t>(c) * mBytesPerSample;
-                int32_t v = 0;
-                if (mIsFloat && mBytesPerSample == 4) {
-                    const uint32_t bits = mLittleEndian ? readLE32(s) : readBE32(s);
-                    float flt = 0.0f;
-                    std::memcpy(&flt, &bits, 4);
-                    v = floatToS32(flt);
-                } else if (mBytesPerSample == 2) {
-                    const uint32_t u = mLittleEndian
-                                           ? (static_cast<uint32_t>(s[0]) | (static_cast<uint32_t>(s[1]) << 8))
-                                           : ((static_cast<uint32_t>(s[0]) << 8) | static_cast<uint32_t>(s[1]));
-                    v = static_cast<int32_t>(u << 16);
-                } else if (mBytesPerSample == 3) {
-                    const uint32_t u = mLittleEndian
-                                           ? (static_cast<uint32_t>(s[0]) | (static_cast<uint32_t>(s[1]) << 8) | (static_cast<uint32_t>(s[2]) << 16))
-                                           : ((static_cast<uint32_t>(s[0]) << 16) | (static_cast<uint32_t>(s[1]) << 8) | static_cast<uint32_t>(s[2]));
-                    v = static_cast<int32_t>(u << 8);
-                } else if (mBytesPerSample == 4) {
-                    v = static_cast<int32_t>(mLittleEndian ? readLE32(s) : readBE32(s));
-                }
-                outInterleaved[static_cast<size_t>(f) * ch + c] = v;
-            }
-        }
-        mFrame += gotFrames;
-        return gotFrames;
-    }
-
-    bool seekToFrame(uint64_t frame) override {
-        if (mFile == nullptr) {
-            return false;
-        }
-        const uint64_t clamped = std::min(frame, mInfo.totalFrames);
-        const auto pos = static_cast<off_t>(mDataOffset + clamped * mBlockAlign);
-        if (fseeko(mFile, pos, SEEK_SET) != 0) {
-            return false;
-        }
-        mFrame = clamped;
-        return true;
-    }
-
-    uint64_t currentFrame() const override { return mFrame; }
-
-  private:
-    FILE* mFile = nullptr;
-    AudioFileInfo mInfo{};
-    AudioFileMetadata mMeta{};
-    uint64_t mDataOffset = 0;
-    uint16_t mBytesPerSample = 0;
-    uint16_t mBlockAlign = 0;
-    bool mLittleEndian = false;
-    bool mIsFloat = false;
-    uint64_t mFrame = 0;
-    std::vector<uint8_t> mScratch;
-};
 
 bool supportsAiffExtension(const char* ext) {
     return ext != nullptr &&
@@ -211,6 +90,10 @@ std::unique_ptr<AudioDecoder> openAiffFile(const char* path, bool loadMetadata, 
         const uint64_t remainingFile = fileSize - bodyStart;
 
         if (std::memcmp(hdr, "COMM", 4) == 0 && chunkSize >= 18) {
+            if (haveComm) {
+                std::fclose(fp);
+                return nullptr;
+            }
             const size_t toRead = static_cast<size_t>(std::min<uint64_t>({chunkSize, remainingFile, 4096u}));
             if (toRead < 18) {
                 std::fclose(fp);
@@ -221,9 +104,9 @@ std::unique_ptr<AudioDecoder> openAiffFile(const char* path, bool loadMetadata, 
                 std::fclose(fp);
                 return nullptr;
             }
-            channels = readBE16(comm.data());
-            totalFrames = readBE32(comm.data() + 2);
-            bitsPerSample = readBE16(comm.data() + 6);
+            const uint16_t parsedChannels = readBE16(comm.data());
+            const uint32_t parsedFrames = readBE32(comm.data() + 2);
+            const uint16_t parsedBits = readBE16(comm.data() + 6);
             const double rawRate = readIEEE80(comm.data() + 8);
             if (!std::isfinite(rawRate) ||
                 rawRate < static_cast<double>(kMinFileSampleRate) ||
@@ -231,25 +114,41 @@ std::unique_ptr<AudioDecoder> openAiffFile(const char* path, bool loadMetadata, 
                 std::fclose(fp);
                 return nullptr;
             }
-            sampleRate = static_cast<uint32_t>(std::llround(rawRate));
-            if (isAifc && toRead >= 22) {
-                const uint8_t* comp = comm.data() + 18;
-                if (std::memcmp(comp, "NONE", 4) == 0) {
-                    littleEndian = false;
-                    isFloat = false;
-                    haveComm = true;
-                } else if (std::memcmp(comp, "sowt", 4) == 0) {
-                    littleEndian = true;
-                    isFloat = false;
-                    haveComm = true;
-                } else if (std::memcmp(comp, "fl32", 4) == 0) {
-                    littleEndian = false;
-                    isFloat = true;
-                    haveComm = true;
+            const uint32_t parsedRate = static_cast<uint32_t>(std::llround(rawRate));
+            bool parsedLE = littleEndian;
+            bool parsedIsFloat = isFloat;
+            bool parsedValid = false;
+            if (isAifc) {
+                if (toRead >= 22) {
+                    const uint8_t* comp = comm.data() + 18;
+                    if (std::memcmp(comp, "NONE", 4) == 0) {
+                        parsedLE = false;
+                        parsedIsFloat = false;
+                        parsedValid = true;
+                    } else if (std::memcmp(comp, "sowt", 4) == 0) {
+                        parsedLE = true;
+                        parsedIsFloat = false;
+                        parsedValid = true;
+                    } else if (std::memcmp(comp, "fl32", 4) == 0) {
+                        parsedLE = false;
+                        parsedIsFloat = true;
+                        parsedValid = true;
+                    }
                 }
             } else {
-                haveComm = true;
+                parsedValid = true;
             }
+            if (!parsedValid) {
+                std::fclose(fp);
+                return nullptr;
+            }
+            channels = parsedChannels;
+            totalFrames = parsedFrames;
+            bitsPerSample = parsedBits;
+            sampleRate = parsedRate;
+            littleEndian = parsedLE;
+            isFloat = parsedIsFloat;
+            haveComm = true;
         } else if (std::memcmp(hdr, "SSND", 4) == 0 && chunkSize >= 8 && remainingFile >= 8) {
             uint8_t ssnd[8]{};
             if (std::fread(ssnd, 1, 8, fp) != 8) {
@@ -299,8 +198,8 @@ std::unique_ptr<AudioDecoder> openAiffFile(const char* path, bool loadMetadata, 
     }
 
     const uint16_t bytesPerSample = static_cast<uint16_t>(bitsPerSample / 8);
-    if (!haveComm || !haveSsnd || channels == 0 || bytesPerSample < 2 || bytesPerSample > 4 ||
-        (isFloat && bytesPerSample != 4)) {
+    if (!haveComm || !haveSsnd || channels == 0 || (bitsPerSample % 8) != 0 ||
+        bytesPerSample < 2 || bytesPerSample > 4 || (isFloat && bytesPerSample != 4)) {
         std::fclose(fp);
         return nullptr;
     }
@@ -324,7 +223,8 @@ std::unique_ptr<AudioDecoder> openAiffFile(const char* path, bool loadMetadata, 
         std::fclose(fp);
         return nullptr;
     }
-    return std::make_unique<AIFFDecoder>(fp, info, std::move(meta), dataOffset, bytesPerSample, littleEndian, isFloat);
+    return std::make_unique<PCMFileDecoder>(
+        fp, info, std::move(meta), dataOffset, bytesPerSample, static_cast<uint16_t>(blockAlign), littleEndian, isFloat);
 }
 
 } // namespace

@@ -88,22 +88,6 @@ extension HALAudioDevice {
             quantap_mix_hal_copy_device_ids(buf, cap, count)
         }
     }
-
-    static func mixHALCopyDeviceName(_ device: AudioObjectID) -> (OSStatus, String) {
-        var status: OSStatus = noErr
-        let name = QuantapCString.fill(256) { buf, n in
-            status = quantap_mix_hal_copy_device_name(device, buf, UInt32(n))
-        }
-        return status == noErr ? (status, name) : (status, "")
-    }
-
-    static func deviceName(_ device: AudioObjectID) throws -> String {
-        let (status, name) = mixHALCopyDeviceName(device)
-        guard status == noErr else {
-            throw CaptureError.osStatus("Read device name", status)
-        }
-        return name.isEmpty ? "Output" : name
-    }
 }
 
 extension StreamSession {

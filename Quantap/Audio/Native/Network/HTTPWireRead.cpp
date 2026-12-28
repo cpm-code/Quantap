@@ -115,8 +115,9 @@ ParsedHead* parseHead(const uint8_t* headerData, int32_t headerLen, ParsedHead* 
             pos = lineEnd + 2;
         }
         const size_t colon = line.find(':');
-        if (colon == std::string::npos) {
-            continue;
+        // RFC 9112 §5.1: require ':' with no whitespace immediately before it.
+        if (colon == std::string::npos || colon == 0 || isLineWs(line[colon - 1])) {
+            return nullptr;
         }
         std::string key = std::string(trim(line.substr(0, colon), isLineWs));
         std::string value = std::string(trim(line.substr(colon + 1), isLineWs));
@@ -166,6 +167,9 @@ bool validUtf8(const uint8_t* data, int32_t len) {
     while (i < len) {
         const uint8_t c = data[i];
         if (c <= 0x7F) {
+            if ((c < 0x20 && c != '\t' && c != '\r' && c != '\n') || c == 0x7F) {
+                return false;
+            }
             ++i;
             continue;
         }

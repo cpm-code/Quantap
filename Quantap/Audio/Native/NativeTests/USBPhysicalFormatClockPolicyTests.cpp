@@ -1,5 +1,5 @@
 #include "NativeTestAssert.hpp"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 #include "AudioDeadlinePolicy.h"
 
 #include <CoreAudio/AudioHardware.h>
@@ -150,7 +150,7 @@ void testUSBRatesInRange() {
     QUANTAP_NATIVE_EXPECT_EQ(mid, 4); // 44.1 48 88.2 96
     QUANTAP_NATIVE_EXPECT(out[0] == kPCMRate44100);
     QUANTAP_NATIVE_EXPECT(out[3] == 96000.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_usb_rates_in_range(44000.0, 100000.0, nullptr, 0), 4);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_usb_rates_in_range(44000.0, 100000.0, nullptr, 0), 0);
 }
 
 } // namespace

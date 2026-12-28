@@ -1,3 +1,4 @@
+import AVFoundation
 @testable import Quantap
 import Testing
 
@@ -305,10 +306,104 @@ struct DSPConvolutionIRTests {
             soloDelta: false, outputRateLabel: "88.2 k", delaySeconds: 0.5, delayRemainingSeconds: 0.4
         )
         let snapB = snapA.withLiveDelay(remaining: 0.1)
-        let plotA = DSPHearingSketch.make(snapA)
-        let plotB = DSPHearingSketch.make(snapB)
-        #expect(plotA.traces.map(\DSPHearingTrace.samples) == plotB.traces.map(\DSPHearingTrace.samples))
+        let plotA = DSPExplainerSketch.make(snapA)
+        let plotB = DSPExplainerSketch.make(snapB)
+        #expect(plotA.traces.map(\DSPExplainerTrace.samples) == plotB.traces.map(\DSPExplainerTrace.samples))
         #expect(abs((plotA.peakFraction) - (plotB.peakFraction)) <= 1e-12)
         #expect(plotA.caption == plotB.caption)
+    }
+
+    private func writeFloat32WAV(left: [Float], right: [Float]? = nil, sampleRate: Double = 48_000) throws -> URL {
+        let channels: AVAudioChannelCount = right == nil ? 1 : 2
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels))
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quantap-ir-\(UUID().uuidString).wav")
+        let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(left.count)))
+        buffer.frameLength = AVAudioFrameCount(left.count)
+        guard let chans = buffer.floatChannelData else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        for i in left.indices {
+            chans[0][i] = left[i]
+            if let right { chans[1][i] = right[i] }
+        }
+        try file.write(from: buffer)
+        return url
+    }
+
+    @MainActor
+    @Test func convolutionIRImportAutoAppliesNegativeTrimForHotMonoAndStereoIRs() throws {
+        // 1. Hot mono impulse (+6.02 dB passband peak -> conservative -6.1 dB trim)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: 48_000) == -6.1)
+        let hotURL = try writeFloat32WAV(left: [2.0, 0, 0, 0])
+        defer { try? FileManager.default.removeItem(at: hotURL) }
+        let hotImported = DSPConvolutionImport.importFile(at: hotURL)
+        guard case .success(let hotResult) = hotImported else {
+            Issue.record("expected hot mono IR import to succeed, got \(hotImported)")
+            return
+        }
+        defer { DSPConvolutionStore.remove(id: hotResult.meta.id) }
+        #expect(hotResult.autoTrimDb == -6.1)
+        #expect(hotResult.caption.contains("auto trim -6.1 dB"))
+
+        let session = StreamSession(preview: .idle)
+        let outcome = session.applyImportedIRResult(hotImported)
+        guard case .applied(let caption, _) = outcome else {
+            Issue.record("expected applyImportedIRResult to apply")
+            return
+        }
+        #expect(session.dsp.dspTone.trimDb == -6.1)
+        #expect(caption.contains("auto trim -6.1 dB"))
+
+        // 2. Asymmetric hot stereo IR where Right > Left (L = 0 dB, R = +6.02 dB -> -6.1 dB)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [1.0], right: [2.0], sampleRate: 48_000) == -6.1)
+
+        // 3. Unity (0 dB) and pre-attenuated (-6.02 dB) IRs stay at 0 dB (never auto-boosted)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [1.0], right: nil, sampleRate: 48_000) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [0.5], right: [0.25], sampleRate: 48_000) == 0)
+        let preAttenURL = try writeFloat32WAV(left: [0.5, 0, 0, 0])
+        defer { try? FileManager.default.removeItem(at: preAttenURL) }
+        let preAttenImported = DSPConvolutionImport.importFile(at: preAttenURL)
+        guard case .success(let preAttenResult) = preAttenImported else {
+            Issue.record("expected pre-attenuated IR import to succeed, got \(preAttenImported)")
+            return
+        }
+        defer { DSPConvolutionStore.remove(id: preAttenResult.meta.id) }
+        #expect(preAttenResult.autoTrimDb == 0)
+        #expect(!preAttenResult.caption.contains("auto trim"))
+        _ = session.applyImportedIRResult(preAttenImported)
+        #expect(session.dsp.dspTone.trimDb == 0)
+
+        // 4. Extreme gain (+40 dB) clamps to valid minimum trimDb
+        let extremeTrim = DSPConvolutionImport.recommendedAutoTrimDb(left: [100.0], right: nil, sampleRate: 48_000)
+        #expect(extremeTrim == DSPToneCurve.clampTrimDb(-40.0))
+        #expect(extremeTrim == DSPToneCurve.minTrimDb)
+
+        // 5. Multi-tap IR with time-domain sample peaks <= 1.0 but +6.02 dB passband gain
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [0.5, 0.5, 0.5, 0.5], right: nil, sampleRate: 48_000) == -6.1)
+
+        // 6. Stereo WAV file import where Right > Left applies conservative trim from louder channel
+        let stereoURL = try writeFloat32WAV(left: [1.0, 0, 0, 0], right: [2.0, 0, 0, 0])
+        defer { try? FileManager.default.removeItem(at: stereoURL) }
+        let stereoImported = DSPConvolutionImport.importFile(at: stereoURL)
+        guard case .success(let stereoResult) = stereoImported else {
+            Issue.record("expected stereo IR import to succeed, got \(stereoImported)")
+            return
+        }
+        defer { DSPConvolutionStore.remove(id: stereoResult.meta.id) }
+        #expect(stereoResult.autoTrimDb == -6.1)
+        #expect(stereoResult.caption.contains("auto trim -6.1 dB"))
+
+        // 7. Threshold boundary (< 0.05 dB ignored, >= 0.05 dB trimmed) and degenerate inputs
+        let tinyBoost = pow(10.0, 0.02 / 20.0)
+        let smallBoost = pow(10.0, 0.08 / 20.0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [tinyBoost], right: nil, sampleRate: 48_000) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [smallBoost], right: nil, sampleRate: 48_000) == -0.1)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [], right: nil, sampleRate: 48_000) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [0, 0, 0, 0], right: nil, sampleRate: 48_000) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: 0) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: .nan) == 0)
+        #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: 20) == 0)
     }
 }

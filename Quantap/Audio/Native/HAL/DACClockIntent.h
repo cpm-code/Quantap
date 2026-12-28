@@ -10,6 +10,7 @@ double quantap_dac_clock_intent_mix(void* _Nullable ctx, double hz, int write);
 uint64_t quantap_dac_clock_intent_arm_off(void* _Nullable ctx, double mixHz, int* _Nullable cleared);
 void quantap_dac_clock_intent_arm_on(void* _Nullable ctx);
 int quantap_dac_clock_intent_note(void* _Nullable ctx, double hz, double* _Nullable outHz);
+void quantap_dac_clock_intent_forget(void* _Nullable ctx);
 
 typedef struct QuantapLocalDACEndpointRecord {
     int32_t wireBitsValue;

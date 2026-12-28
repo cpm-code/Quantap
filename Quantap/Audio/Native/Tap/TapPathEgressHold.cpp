@@ -15,7 +15,7 @@
 #include "TapABLInt24Peaks.hpp"
 #include "TapIntegerIngressPlanar.hpp"
 #include "TapIntegerIngressInterleaved.hpp"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 
 #include <sched.h>
 #include <time.h>
@@ -262,12 +262,10 @@ extern "C" void quantap_tap_path_take_ingress_peaks(QuantapTapPath* path, float*
 
 extern "C" void quantap_tap_path_set_spectrum(
     QuantapTapPath* path,
-    QuantapSpectrumTapFn fn,
-    void* ctx,
+    QuantapSpectrumTapFn,
+    void*,
     uint32_t* armed) {
     if (path == nullptr) return;
-    path->spectrumCtx.store(ctx, std::memory_order_relaxed);
-    path->spectrumFn.store(fn, std::memory_order_release);
     path->spectrumArmed.store(armed, std::memory_order_release);
 }
 

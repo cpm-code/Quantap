@@ -82,7 +82,7 @@ C_FIELD_RE = re.compile(r"^\s*.+?\s+(\w+)\s*(?:\[[^\]]*\])?\s*;\s*$")
 METER_STRUCTS = (
     ("Quantap/Audio/Spectrum/SpectrumFrame.swift", "struct SpectrumMeters", "swift"),
     (
-        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferDoor.h",
+        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferBridge.h",
         "typedef struct QuantapSpectrumMeters",
         "c",
     ),
@@ -90,19 +90,19 @@ METER_STRUCTS = (
 FRAME_STRUCTS = (
     ("Quantap/Audio/Spectrum/SpectrumFrame.swift", "struct SpectrumFrame", "swift"),
     (
-        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferDoor.h",
+        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferBridge.h",
         "typedef struct QuantapSpectrumFrameScalars",
         "c",
     ),
     ("Quantap/Audio/Spectrum/SpectrumFrame.swift", "struct SpectrumChrome", "swift"),
     (
-        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferDoor.h",
+        "Quantap/Audio/Native/Spectrum/SpectrumSharedBufferBridge.h",
         "typedef struct QuantapSpectrumChrome",
         "c",
     ),
 )
 TICK_OUT = (
-    "Quantap/Audio/Native/Spectrum/AnalyserUtilityGatherDoor.h",
+    "Quantap/Audio/Native/Spectrum/AnalyserUtilityGatherBridge.h",
     "typedef struct QuantapSpectrumPumpUtilityTickOut",
 )
 FFT_SIZE_FILE = "Quantap/Audio/Spectrum/SpectrumFeed.swift"

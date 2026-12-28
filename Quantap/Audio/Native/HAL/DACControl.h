@@ -95,24 +95,32 @@ enum {
 
 typedef struct QuantapDACDeadline QuantapDACDeadline;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_control_dac_bind(
     QuantapControl* loop, QuantapDACDeadline* _Nullable deadline, uint32_t device);
+#endif
 uint64_t quantap_control_dac_set_volume(QuantapControl* loop, const QuantapDACVolumeRequest* req);
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint64_t quantap_control_dac_handoff(QuantapControl* loop, const QuantapDACVolumeRequest* req);
+#endif
 uint64_t quantap_control_dac_volume_mode_switch(
     QuantapControl* loop, const QuantapDACVolumeRequest* req, void* _Nullable ctx);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_control_dac_copy_last_volume(QuantapControl* loop, QuantapDACVolumeRequest* _Nullable out);
 uint64_t quantap_control_dac_snap_gain(QuantapControl* loop, float gain);
 uint64_t quantap_control_dac_fade(QuantapControl* loop, float gain, double seconds);
 uint64_t quantap_control_dac_fade_frames(QuantapControl* loop, float gain, int frames);
+#endif
 uint64_t quantap_control_dac_enter_silent(QuantapControl* loop, double fadeSeconds);
 uint64_t quantap_control_dac_enter_silent_frames(QuantapControl* loop, int frames);
 uint64_t quantap_control_dac_resume(QuantapControl* loop, float softwareGain);
 void quantap_control_dac_snapshot(QuantapControl* loop, QuantapDACControlSnapshot* out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint64_t quantap_control_system_output_route(QuantapControl* loop, uint32_t device);
 uint64_t quantap_control_system_output_restore(QuantapControl* loop);
 void quantap_control_system_output_restore_now(QuantapControl* loop);
+#endif
 void quantap_control_system_output_set_record_path(QuantapControl* loop, const char* path);
 
 QUANTAP_C_BRIDGE_END

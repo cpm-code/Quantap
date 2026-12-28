@@ -1,7 +1,7 @@
 import Foundation
 
 extension CaptureChrome {
-    /// Source Out hop facts, including the C++ silence door verdict.
+    /// Source Out hop facts, including the C++ silence bridge verdict.
     var tapHop: TapHopChromeSnapshot {
         TapHopChromeSnapshot(
             huntCadence: huntCadence,

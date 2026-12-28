@@ -1,0 +1,3 @@
+# Ratchet baseline for MainActor.assumeIsolated in Quantap/.
+# Update downward with: python3 scripts/check-swift-concurrency-escapes.py --write-baseline
+7

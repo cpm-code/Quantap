@@ -564,7 +564,16 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
     consumePrerollReset();
     const Transport& t = loadTransport();
     applyGainCommands(!t.usbPassthrough);
-    if (t.usbPassthrough && (gapFading || gapRestoreGain > kGainSilent)) {
+    if ((t.usbPassthrough & quantapDACTransportPassDoP) != 0) {
+        const float target = fadeFramesTotal > 0 ? fadeTo : outputGain;
+        outputGain = (target > 0.5f) ? 1.0f : 0.0f;
+        fadeFrom = outputGain;
+        fadeTo = outputGain;
+        fadeFramesTotal = 0;
+        fadeFramesLeft = 0;
+        renderedSeq.store(activeRenderSeq, std::memory_order_release);
+        clearGap();
+    } else if (t.usbPassthrough && (gapFading || gapRestoreGain > kGainSilent)) {
         outputGain = 1.f;
         fadeFrom = 1.f;
         fadeTo = 1.f;

@@ -17,7 +17,7 @@ extension MusicPlaybackSnapshot {
     }
 }
 
-extension QuantapSignalPathPaint {
+extension QuantapSignalPathPresentation {
     private static func mock(
         generation: UInt64,
         hunting: Bool = false,
@@ -31,7 +31,7 @@ extension QuantapSignalPathPaint {
         dspFilterName: String = "",
         egressDetail: String = "96 kHz",
         volumeIsDAC: Bool = true
-    ) -> QuantapSignalPathPaint {
+    ) -> QuantapSignalPathPresentation {
         make(
             generation: generation,
             hunting: hunting,
@@ -50,11 +50,11 @@ extension QuantapSignalPathPaint {
         )
     }
 
-    static func mockL(generation: UInt64 = 1) -> QuantapSignalPathPaint {
+    static func mockL(generation: UInt64 = 1) -> QuantapSignalPathPresentation {
         mock(generation: generation)
     }
 
-    static func mockM(generation: UInt64 = 2) -> QuantapSignalPathPaint {
+    static func mockM(generation: UInt64 = 2) -> QuantapSignalPathPresentation {
         mock(
             generation: generation,
             hunting: true,
@@ -65,7 +65,7 @@ extension QuantapSignalPathPaint {
         )
     }
 
-    static func mockN(generation: UInt64 = 3) -> QuantapSignalPathPaint {
+    static func mockN(generation: UInt64 = 3) -> QuantapSignalPathPresentation {
         mock(
             generation: generation,
             sourceDetail: "24-bit lock",
@@ -76,11 +76,11 @@ extension QuantapSignalPathPaint {
         )
     }
 
-    static func mockO(generation: UInt64 = 4) -> QuantapSignalPathPaint {
+    static func mockO(generation: UInt64 = 4) -> QuantapSignalPathPresentation {
         mock(generation: generation, volumeIsDAC: false)
     }
 
-    static func mockP(generation: UInt64 = 5) -> QuantapSignalPathPaint {
+    static func mockP(generation: UInt64 = 5) -> QuantapSignalPathPresentation {
         mock(
             generation: generation,
             hunting: true,

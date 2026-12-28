@@ -36,6 +36,7 @@ typedef struct QuantapHuntPackEngineLive {
     int32_t confirm24;
 } QuantapHuntPackEngineLive;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hunt_pack_engine_live_note(const QuantapHuntPackEngineLive* _Nullable live);
 int quantap_hunt_pack_engine_live_copy(QuantapHuntPackEngineLive* _Nullable out);
 
@@ -48,6 +49,7 @@ void quantap_hunt_pack_engine_live_note_from_plan(
     void* _Nullable tapPath,
     const struct QuantapTapPathPlan* _Nullable plan);
 void quantap_hunt_pack_engine_live_clear_pointers(void);
+#endif
 
 /// Folds bit depth to 16 or 24 for pack comparison, or 0 if unknown.
 int quantap_mix_hunt_pack_grid_bits(int bits);

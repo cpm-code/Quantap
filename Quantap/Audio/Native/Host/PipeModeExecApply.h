@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,16 +59,20 @@ enum {
     quantapPipeModeExecHostApplyPlan = 923
 };
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Publish the session the host steps write back into. Null clears it.
 void quantap_pipe_mode_exec_bind_session(QuantapPipeModeExecStepSession* _Nullable session);
+#endif
 
 struct QuantapSessionExecutionPipeModeStepEffect;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Run synchronous steps until WaitSourceRate/RestoreReady (or Mute/Prepare/Decide when `deferPlanApply` is set).
 int32_t quantap_pipe_mode_exec_run_segment(
     QuantapPipeModeExecStepSession* _Nullable session,
     int32_t* _Nullable cursor,
     struct QuantapSessionExecutionPipeModeStepEffect* _Nullable effect);
+#endif
 
 /// Run a yielded Mute or Prepare step on the main actor after control loop returns.
 void quantap_pipe_mode_exec_apply_yielded_step(
@@ -76,6 +80,7 @@ void quantap_pipe_mode_exec_apply_yielded_step(
     QuantapPipeModeExecStepSession* _Nullable session,
     int32_t step);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 for host step duties that use `hostAwait` (WaitSource, RestoreReady).
 int32_t quantap_pipe_mode_exec_host_step_needs_host_await(int32_t action);
 
@@ -92,6 +97,7 @@ void quantap_pipe_mode_action_apply_flow(
     void* _Nullable ctx,
     const QuantapPipeModeActionPlan* _Nullable plan,
     const char* _Nullable reason);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -119,9 +125,11 @@ typedef struct QuantapPipeModeExecPrepareSampleBindOut {
     double mixHz;
 } QuantapPipeModeExecPrepareSampleBindOut;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_mode_exec_prepare_sample_bind(
     const QuantapPipeModeExecStepSession* _Nullable session,
     QuantapPipeModeExecPrepareSampleBindOut* _Nullable bindOut);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -136,10 +144,12 @@ typedef struct QuantapPipeModeExecPerformFacts {
     const char* _Nullable reason;
 } QuantapPipeModeExecPerformFacts;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_pipe_mode_exec_perform_is_duty(int32_t op);
 
 /// Route a plan step perform: hostAwait steps and MuteDone only.
 void quantap_pipe_mode_exec_perform_step(void* _Nullable ctx, int32_t op);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

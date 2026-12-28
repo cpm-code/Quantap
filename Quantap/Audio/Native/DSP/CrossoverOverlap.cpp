@@ -16,7 +16,6 @@ struct XOJob {
     double* low = nullptr;
     double* high = nullptr;
     int frames = 0;
-    int ftz = 0;
 };
 
 void runJob(const XOJob& job) {

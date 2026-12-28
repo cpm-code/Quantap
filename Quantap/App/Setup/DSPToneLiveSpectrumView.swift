@@ -77,11 +77,17 @@ enum DSPToneLiveSpectrumSampler {
     }
 
     struct ColumnMapKey: Equatable {
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let binCount: Int
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let fftSize: Int
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let pixels: Int
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let sampleRate: Double
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let minHz: Double
+        // periphery:ignore - ColumnMapKey cache key via synthesized Equatable
         let maxHz: Double
     }
 

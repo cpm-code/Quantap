@@ -1,11 +1,11 @@
 #include "GridHuntTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntInternal.hpp"
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
-#include "LiveMeterPaintDoor.h"
-#include "StagePathPaintDoor.h"
+#include "LiveMeterPresentationBridge.h"
+#include "StagePathPresentationBridge.h"
 
 #include <cstring>
 
@@ -188,15 +188,15 @@ void testLockedSilentBurstStaysBitPerfectAndDoesNotStep() {
     lockedSilent.silent = 1;
     lockedSilent.tapHasGridLock = 1;
     lockedSilent.slidingOn = 1;
-    QuantapTapHopChromePaint out{};
-    quantap_tap_hop_chrome_paint(&lockedSilent, "bit-perfect", &out);
+    QuantapTapHopChromePresentation out{};
+    quantap_tap_hop_chrome_presentation(&lockedSilent, "bit-perfect", &out);
     QUANTAP_NATIVE_EXPECT(std::strcmp(out.label, "bit-perfect") == 0);
     QUANTAP_NATIVE_EXPECT_EQ(out.showsBitPerfect, 1);
     QuantapTapHopChromeFacts huntingSilent{};
     huntingSilent.musicPlaying = 1;
     huntingSilent.huntActive = 1;
     huntingSilent.silent = 1;
-    quantap_tap_hop_chrome_paint(&huntingSilent, "bit-perfect", &out);
+    quantap_tap_hop_chrome_presentation(&huntingSilent, "bit-perfect", &out);
     QUANTAP_NATIVE_EXPECT(std::strcmp(out.label, "silent") == 0);
 }
 

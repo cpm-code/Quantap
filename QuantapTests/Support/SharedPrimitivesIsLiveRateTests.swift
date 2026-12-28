@@ -71,7 +71,7 @@ extension SharedPrimitivesTests {
     }
 
     @Test func hALOutputDescriptionAndFloatClient() throws {
-        // Production FindNext lives in AudioHALAUHAL (DACAUHALDoor).
+        // Production FindNext lives in AudioHALAUHAL (DACAUHALBridge).
         var component: AudioComponent?
         #expect(quantap_dac_auhal_find_hal_output(&component) == noErr)
         let found = try #require(component)

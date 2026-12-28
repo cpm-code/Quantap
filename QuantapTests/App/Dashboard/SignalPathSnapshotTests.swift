@@ -189,9 +189,9 @@ struct SignalPathSnapshotTests {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
-        session.isStreaming = true
+        session.setIsStreaming(true)
         for phase in GridSessionPhase.allCases {
             session.gridHuntState = phase
             let mix = session.signalPathSnapshot.hopsList.first { $0.hopID == .mix }
@@ -205,7 +205,7 @@ struct SignalPathSnapshotTests {
                 #expect(mix?.detailText != "Cadence")
             }
         }
-        session.isStreaming = false
+        session.setIsStreaming(false)
         for phase in GridSessionPhase.allCases {
             session.gridHuntState = phase
             let mix = session.signalPathSnapshot.hopsList.first { $0.hopID == .mix }
@@ -219,14 +219,13 @@ struct SignalPathSnapshotTests {
         session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.flac"), info: info, metadata: nil)]
         session.localLibrary.currentIndex = 0
         session.setInputSource(.localFiles)
-        session.localLibrary.isPlaying = true
-        session.localLibrary.isPaused = false
-        session.isStreaming = true
-        session.dsp.isUpsamplingEnabled = true
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: nil)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(true)
         session.captureModel.signalPathDSPLiveAttached = true
         session.format = StreamFormat(sampleRate: 705_600, bitDepth: 32, channels: 2)
-        session.lan.outputMode = .localDAC
-        session.devices.selectedMonitorID = 2
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
         session.volume.hardwareVolumeAvailable = true
         session.volume.outputVolumeMode = .hardware
         var dac = QuantapSourceToSinkDACChrome()
@@ -240,5 +239,197 @@ struct SignalPathSnapshotTests {
         }
         let dspHop = snap.hopsList.first { $0.hopID == .dsp }
         #expect(dspHop?.tone == Int32(quantapSignalPathToneBlue), "dsp detail=\(dspHop?.detailText ?? "nil") tone=\(dspHop?.tone ?? -1)")
+    }
+
+    @MainActor @Test func localLibrarySignalPathDirectPCMDSPOffPaintsCodecAndRateGreen() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 60, codec: "FLAC")
+        let cfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 16, dspOn: false, multiplier: 1, dopEnabled: false)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.flac"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: cfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.captureModel.signalPathDSPLiveAttached = false
+        session.format = StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 44_100
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        #expect(!snap.hopsList.contains { $0.hopID == .dsp })
+        let source = snap.hopsList.first { $0.hopID == .source }
+        #expect(source?.detailText == "16-bit FLAC · 44.1 kHz")
+        #expect(source?.tone == Int32(quantapSignalPathToneGreen))
+        let egress = snap.hopsList.first { $0.hopID == .egress }
+        #expect(egress?.detailText == "44.1 kHz")
+        for hopID: SignalPathHopID in [.library, .source, .egress, .sink, .volume] {
+            #expect(snap.hopsList.first { $0.hopID == hopID }?.tone == Int32(quantapSignalPathToneGreen), "\(hopID)")
+        }
+    }
+
+    @MainActor @Test func localLibrarySignalPathDirectDoPPaintsDSDDoPAndCarrierEgress() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 176_400, bitsPerSample: 24, channels: 2, totalFrames: 176_400 * 60, codec: "DSD64")
+        let cfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: true)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.dsf"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: cfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.captureModel.signalPathDSPLiveAttached = false
+        session.format = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 176_400
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        #expect(session.localLibrary.isDoPActive)
+        #expect(!snap.hopsList.contains { $0.hopID == .dsp })
+        let source = snap.hopsList.first { $0.hopID == .source }
+        #expect(source?.detailText == "24-bit DSD64 · DoP · 176.4 kHz")
+        #expect(source?.tone == Int32(quantapSignalPathToneGreen))
+        let egress = snap.hopsList.first { $0.hopID == .egress }
+        #expect(egress?.detailText == "176.4 kHz")
+        #expect(egress?.tone == Int32(quantapSignalPathToneGreen))
+    }
+
+    @MainActor @Test func localLibrarySignalPathDSDToPCMPaintsDecimationArrow() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 176_400, bitsPerSample: 24, channels: 2, totalFrames: 176_400 * 60, codec: "DSD64")
+        let cfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: false)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.dsf"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: cfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.captureModel.signalPathDSPLiveAttached = false
+        session.format = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 176_400
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        #expect(!session.localLibrary.isDoPActive)
+        let source = snap.hopsList.first { $0.hopID == .source }
+        #expect(source?.detailText == "24-bit DSD64 → PCM · 176.4 kHz")
+        #expect(source?.tone == Int32(quantapSignalPathToneGreen))
+    }
+
+    @MainActor @Test func refreshSignalPathChromeInvalidatesCacheWhenDoPTogglesAtSameSampleRate() {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+        let info = LocalAudioFileInfo(sampleRate: 176_400, bitsPerSample: 24, channels: 2, totalFrames: 176_400 * 60, codec: "DSD64")
+        let pcmCfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: false)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.dsf"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: pcmCfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.format = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 176_400
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        session.refreshSignalPathChrome(dacChrome: dac)
+        let genPCM = session.captureModel.signalPathChrome.generation
+        #expect(session.captureModel.signalPathChrome.hopsList.first { $0.hopID == .source }?.detailText.contains("DSD64 → PCM") == true)
+
+        session.localLibrary.isDoPActive = true
+        session.refreshSignalPathChrome(dacChrome: dac)
+        let genDoP = session.captureModel.signalPathChrome.generation
+        #expect(genDoP != genPCM)
+        #expect(session.captureModel.signalPathChrome.hopsList.first { $0.hopID == .source }?.detailText.contains("DSD64 · DoP") == true)
+    }
+
+    @MainActor @Test func localLibrarySignalPathIgnoresMusicPlaybackConflicts() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 60, codec: "FLAC")
+        let cfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: false)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.flac"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: cfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.captureModel.signalPathDSPLiveAttached = false
+        session.format = StreamFormat(sampleRate: 44_100, bitDepth: 16, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = true
+        session.volume.outputVolumeMode = .hardware
+        session.music.musicPlaybackConflicts = [
+            MusicPlaybackConflict(
+                kind: .soundCheck,
+                found: "on",
+                want: "off",
+                logLine: "Music settings: Sound Check is on"
+            ),
+        ]
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 44_100
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        for hopID: SignalPathHopID in [.library, .source, .egress, .sink, .volume] {
+            let hop = snap.hopsList.first { $0.hopID == hopID }
+            #expect(hop?.tone == Int32(quantapSignalPathToneGreen))
+        }
+    }
+
+    @MainActor @Test func localLibraryDoPSoftwareVolumeLockPaintsFixedDoPGreen() {
+        let session = StreamSession(preview: .streaming)
+        let info = LocalAudioFileInfo(sampleRate: 176_400, bitsPerSample: 24, channels: 2, totalFrames: 176_400 * 60, codec: "DSD64")
+        let cfg = DownstreamPlaybackConfig(outputDevice: 2, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: true)
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/01.dsf"), info: info, metadata: nil)]
+        session.localLibrary.currentIndex = 0
+        session.setInputSource(.localFiles)
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: cfg)
+        session.setIsStreaming(true)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.format = StreamFormat(sampleRate: 176_400, bitDepth: 24, channels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.setSelectedMonitorID(2)
+        session.volume.hardwareVolumeAvailable = false
+        session.volume.outputVolumeMode = .software
+        var dac = QuantapSourceToSinkDACChrome()
+        dac.physicalHz = 176_400
+        dac.egressAccepting = 1
+        dac.live = 1
+
+        #expect(session.volume.isDoPSoftwareVolumeLocked)
+        let snap = session.signalPathSnapshot(chrome: session.captureChrome, dacChrome: dac)
+        let volume = snap.hopsList.first { $0.hopID == .volume }
+        #expect(volume?.detailText == "Fixed (DoP)")
+        #expect(volume?.tone == Int32(quantapSignalPathToneGreen))
     }
 }

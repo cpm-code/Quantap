@@ -1,6 +1,6 @@
 #include "SpectrumTraceBuildInternal.hpp"
 #include "AudioDeadlinePolicy.h"
-#include "HostDiagPaintDoor.h"
+#include "HostDiagPresentationBridge.h"
 #include "SpectrumFFTRing.h"
 #include <algorithm>
 #include <cmath>

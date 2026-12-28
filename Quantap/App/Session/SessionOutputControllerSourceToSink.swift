@@ -4,11 +4,11 @@ import Foundation
 
 extension SessionOutputController {
     func copySourceToSinkDeadline() -> OpaquePointer? {
-        SourceToSinkDeadlineDoor.copyDeadline()
+        SourceToSinkDeadlineBridge.copyDeadline()
     }
 
     func hasSourceToSinkDeadline() -> Bool {
-        SourceToSinkDeadlineDoor.hasDeadline()
+        SourceToSinkDeadlineBridge.hasDeadline()
     }
 
     func copySourceToSinkSourceChrome(_ chrome: inout QuantapSourceToSinkSourceChrome) -> Bool {
@@ -32,8 +32,8 @@ extension SessionOutputController {
         SessionExecutionControl.activeLoop.controlLoopRef
     }
 
-    func sourceToSinkClockIntentCtx() -> UnsafeMutableRawPointer {
-        session.hostPipeCommitCtx()
+    func sourceToSinkClockIntentCtx() -> UnsafeMutableRawPointer? {
+        session?.hostPipeCommitCtx()
     }
 
     var sourceToSinkLive: Bool {
@@ -103,16 +103,17 @@ extension SessionOutputController {
     }
 
     func setSourceToSinkEgressAccepting(_ on: Bool) {
-        SourceToSinkDeadlineDoor.setEgressAccepting(on)
+        SourceToSinkDeadlineBridge.setEgressAccepting(on)
     }
 
     func setSourceToSinkEgressLead(frames: Int) {
-        SourceToSinkDeadlineDoor.setEgressLead(frames: frames)
+        SourceToSinkDeadlineBridge.setEgressLead(frames: frames)
     }
 
     func logSourceToSinkStatus() {
+        guard let session else { return }
         var status = QuantapDACStatus()
-        guard SourceToSinkDeadlineDoor.copyStatus(&status) else { return }
+        guard SourceToSinkDeadlineBridge.copyStatus(&status) else { return }
         if let line = session.sourceToSinkStatusLog.next(status, streaming: session.enginePlaying) {
             QuantapLog.mixClock(.general, line, component: .dac)
         }

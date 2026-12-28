@@ -1,4 +1,6 @@
 #include "AudioDecoder.hpp"
+#include "AudioDecoderPCM.hpp"
+#include "ReplayGainParse.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -6,16 +8,133 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace quantap::file {
 namespace {
 
-constexpr size_t kMaxArtworkBytes = 16 * 1024 * 1024;
 constexpr uint32_t kReadChunkFrames = 16384;
+constexpr uint64_t kMaxMP4MetaBytes = 4u * 1024u * 1024u;
+
+bool readFileMP4BoxHeader(
+    FILE* fp,
+    uint64_t offset,
+    uint64_t endOffset,
+    uint64_t* outPayloadOffset,
+    uint64_t* outPayloadSize,
+    uint64_t* outNextOffset,
+    char outType[4]) {
+    if (offset >= endOffset || endOffset - offset < 8 ||
+        offset > static_cast<uint64_t>(std::numeric_limits<off_t>::max())) {
+        return false;
+    }
+    if (fseeko(fp, static_cast<off_t>(offset), SEEK_SET) != 0) {
+        return false;
+    }
+    uint8_t hdr[8]{};
+    if (std::fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr)) {
+        return false;
+    }
+    const uint32_t size32 = readBE32(hdr);
+    std::memcpy(outType, hdr + 4, 4);
+    uint64_t headerSize = 8;
+    uint64_t boxSize = size32;
+    if (size32 == 1) {
+        if (endOffset - offset < 16) {
+            return false;
+        }
+        uint8_t ext[8]{};
+        if (std::fread(ext, 1, sizeof(ext), fp) != sizeof(ext)) {
+            return false;
+        }
+        headerSize = 16;
+        boxSize = readBE64(ext);
+        if (boxSize < headerSize) {
+            return false;
+        }
+    } else if (size32 == 0) {
+        boxSize = endOffset - offset;
+    } else if (boxSize < headerSize) {
+        return false;
+    }
+    if (boxSize > endOffset - offset) {
+        return false;
+    }
+    *outPayloadOffset = offset + headerSize;
+    *outPayloadSize = boxSize - headerSize;
+    *outNextOffset = offset + boxSize;
+    return true;
+}
+
+void readALACReplayGainFromMP4Boxes(const char* path, AudioFileMetadata& out) {
+    FILE* fp = std::fopen(path, "rb");
+    if (fp == nullptr) {
+        return;
+    }
+    if (fseeko(fp, 0, SEEK_END) != 0) {
+        std::fclose(fp);
+        return;
+    }
+    const off_t fileLenSigned = ftello(fp);
+    if (fileLenSigned < 8) {
+        std::fclose(fp);
+        return;
+    }
+    const auto fileSize = static_cast<uint64_t>(fileLenSigned);
+    uint64_t moovOff = 0;
+    while (moovOff < fileSize) {
+        uint64_t moovPayload = 0;
+        uint64_t moovSize = 0;
+        uint64_t moovNext = 0;
+        char moovType[4]{};
+        if (!readFileMP4BoxHeader(fp, moovOff, fileSize, &moovPayload, &moovSize, &moovNext, moovType)) {
+            break;
+        }
+        if (detail::mp4TypeEqualsRG(moovType, "moov")) {
+            uint64_t udtaOff = moovPayload;
+            const uint64_t moovEnd = moovPayload + moovSize;
+            while (udtaOff < moovEnd) {
+                uint64_t udtaPayload = 0;
+                uint64_t udtaSize = 0;
+                uint64_t udtaNext = 0;
+                char udtaType[4]{};
+                if (!readFileMP4BoxHeader(fp, udtaOff, moovEnd, &udtaPayload, &udtaSize, &udtaNext, udtaType)) {
+                    break;
+                }
+                if (detail::mp4TypeEqualsRG(udtaType, "udta")) {
+                    uint64_t metaOff = udtaPayload;
+                    const uint64_t udtaEnd = udtaPayload + udtaSize;
+                    while (metaOff < udtaEnd) {
+                        uint64_t metaPayload = 0;
+                        uint64_t metaSize = 0;
+                        uint64_t metaNext = 0;
+                        char metaType[4]{};
+                        if (!readFileMP4BoxHeader(fp, metaOff, udtaEnd, &metaPayload, &metaSize, &metaNext, metaType)) {
+                            break;
+                        }
+                        if (detail::mp4TypeEqualsRG(metaType, "meta") && metaSize >= 8 && metaSize <= kMaxMP4MetaBytes) {
+                            std::vector<uint8_t> buf(static_cast<size_t>(metaSize));
+                            if (fseeko(fp, static_cast<off_t>(metaPayload), SEEK_SET) == 0 &&
+                                std::fread(buf.data(), 1, buf.size(), fp) == buf.size()) {
+                                parseMP4MetaReplayGain(buf.data(), buf.size(), out);
+                            }
+                        }
+                        metaOff = metaNext;
+                    }
+                }
+                udtaOff = udtaNext;
+            }
+        }
+        moovOff = moovNext;
+    }
+    std::fclose(fp);
+}
 
 std::string cfStringToStdString(CFStringRef str) {
     if (str == nullptr) {
@@ -52,23 +171,6 @@ std::string dictStringValue(CFDictionaryRef dict, const char* key) {
         return {};
     }
     return cfStringToStdString(static_cast<CFStringRef>(rawVal));
-}
-
-void parseSlashPair(const std::string& raw, uint32_t& primary, uint32_t& total) {
-    if (raw.empty()) {
-        return;
-    }
-    const size_t slash = raw.find('/');
-    const unsigned long first = std::strtoul(raw.substr(0, slash).c_str(), nullptr, 10);
-    if (first > 0 && first <= 65535) {
-        primary = static_cast<uint32_t>(first);
-    }
-    if (slash != std::string::npos && slash + 1 < raw.size()) {
-        const unsigned long second = std::strtoul(raw.substr(slash + 1).c_str(), nullptr, 10);
-        if (second > 0 && second <= 65535) {
-            total = static_cast<uint32_t>(second);
-        }
-    }
 }
 
 uint16_t alacBitsPerSample(UInt32 formatFlags) {
@@ -142,6 +244,9 @@ class ALACDecoder final : public AudioDecoder {
         if (mInfo.totalFrames > 0 && frame > mInfo.totalFrames) {
             frame = mInfo.totalFrames;
         }
+        if (frame > static_cast<uint64_t>(INT64_MAX)) {
+            frame = static_cast<uint64_t>(INT64_MAX);
+        }
         if (ExtAudioFileSeek(mExtFile, static_cast<SInt64>(frame)) != noErr) {
             return false;
         }
@@ -157,6 +262,27 @@ class ALACDecoder final : public AudioDecoder {
     AudioFileMetadata mMetadata{};
     uint64_t mCurrentFrame = 0;
 };
+
+void applyReplayGainFromDict(CFDictionaryRef dict, AudioFileMetadata& out) {
+    if (dict == nullptr) {
+        return;
+    }
+    CFDictionaryApplyFunction(
+        dict,
+        [](const void* rawKey, const void* rawVal, void* rawCtx) {
+            if (rawKey == nullptr || rawVal == nullptr ||
+                CFGetTypeID(rawKey) != CFStringGetTypeID() ||
+                CFGetTypeID(rawVal) != CFStringGetTypeID()) {
+                return;
+            }
+            const std::string key = cfStringToStdString(static_cast<CFStringRef>(rawKey));
+            const std::string val = cfStringToStdString(static_cast<CFStringRef>(rawVal));
+            if (!key.empty() && !val.empty()) {
+                applyReplayGainTag(key.c_str(), val.c_str(), *static_cast<AudioFileMetadata*>(rawCtx));
+            }
+        },
+        &out);
+}
 
 void readALACMetadata(ExtAudioFileRef extFile, bool loadMetadata, bool loadCover, AudioFileMetadata& out) {
     AudioFileID audioFile = nullptr;
@@ -182,6 +308,7 @@ void readALACMetadata(ExtAudioFileRef extFile, bool loadMetadata, bool loadCover
             parseSlashPair(dictStringValue(dict, kAFInfoDictionary_TrackNumber), out.trackNumber, out.trackTotal);
             uint32_t discTotal = 0;
             parseSlashPair(dictStringValue(dict, "disc number"), out.discNumber, discTotal);
+            applyReplayGainFromDict(dict, out);
             CFRelease(dict);
         }
     }
@@ -191,7 +318,7 @@ void readALACMetadata(ExtAudioFileRef extFile, bool loadMetadata, bool loadCover
         if (AudioFileGetProperty(audioFile, kAudioFilePropertyAlbumArtwork, &artSize, &artData) == noErr &&
             artData != nullptr) {
             const CFIndex len = CFDataGetLength(artData);
-            if (len > 0 && static_cast<size_t>(len) <= kMaxArtworkBytes) {
+            if (len > 0 && static_cast<size_t>(len) <= kMaxEmbeddedCoverBytes) {
                 const uint8_t* ptr = CFDataGetBytePtr(artData);
                 if (ptr != nullptr) {
                     out.coverBytes.assign(ptr, ptr + len);
@@ -207,8 +334,45 @@ bool supportsALACExtension(const char* ext) {
     return ext != nullptr && std::strcmp(ext, "m4a") == 0;
 }
 
+bool hasMP4BoxHeader(const char* path) {
+    FILE* fp = std::fopen(path, "rb");
+    if (fp == nullptr) {
+        return false;
+    }
+    uint8_t header[8] = {};
+    const size_t got = std::fread(header, 1, sizeof(header), fp);
+    if (got < sizeof(header)) {
+        std::fclose(fp);
+        return false;
+    }
+    // Reject non-BMFF files (e.g. fuzzed fLaC) before AudioToolboxCore dispatches its own decoders.
+    const uint32_t boxSize = readBE32(header);
+    if (boxSize == 1) {
+        uint8_t ext[8] = {};
+        const size_t gotExt = std::fread(ext, 1, sizeof(ext), fp);
+        std::fclose(fp);
+        if (gotExt < sizeof(ext)) {
+            return false;
+        }
+        if (readBE64(ext) < 16) {
+            return false;
+        }
+    } else {
+        std::fclose(fp);
+        if (boxSize != 0 && boxSize < 8) {
+            return false;
+        }
+    }
+    return std::memcmp(header + 4, "ftyp", 4) == 0 ||
+           std::memcmp(header + 4, "moov", 4) == 0 ||
+           std::memcmp(header + 4, "wide", 4) == 0 ||
+           std::memcmp(header + 4, "free", 4) == 0 ||
+           std::memcmp(header + 4, "skip", 4) == 0 ||
+           std::memcmp(header + 4, "mdat", 4) == 0;
+}
+
 std::unique_ptr<AudioDecoder> openALAC(const char* path, bool loadMetadata, bool loadCover) {
-    if (path == nullptr || path[0] == '\0') {
+    if (path == nullptr || path[0] == '\0' || !hasMP4BoxHeader(path)) {
         return nullptr;
     }
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(
@@ -250,6 +414,10 @@ std::unique_ptr<AudioDecoder> openALAC(const char* path, bool loadMetadata, bool
         return nullptr;
     }
 
+    if (fileFmt.mChannelsPerFrame != 1 && fileFmt.mChannelsPerFrame != 2) {
+        ExtAudioFileDispose(extFile);
+        return nullptr;
+    }
     AudioFileInfo info{};
     info.sampleRate = static_cast<uint32_t>(std::llround(fileFmt.mSampleRate));
     info.bitsPerSample = bits;
@@ -279,6 +447,9 @@ std::unique_ptr<AudioDecoder> openALAC(const char* path, bool loadMetadata, bool
     AudioFileMetadata meta{};
     if (loadMetadata || loadCover) {
         readALACMetadata(extFile, loadMetadata, loadCover, meta);
+    }
+    if (loadMetadata) {
+        readALACReplayGainFromMP4Boxes(path, meta);
     }
 
     return std::make_unique<ALACDecoder>(extFile, info, std::move(meta));

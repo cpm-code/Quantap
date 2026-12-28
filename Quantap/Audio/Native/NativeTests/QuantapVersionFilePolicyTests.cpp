@@ -1,5 +1,5 @@
 #include "NativeTestAssert.hpp"
-#include "QuantapVersionDoor.h"
+#include "QuantapVersionBridge.h"
 #include <cstring>
 #include <string>
 #include <vector>
@@ -230,7 +230,7 @@ static int runQuantapVersionFilePolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(QuantapVersionFilePolicyTests) {
+QUANTAP_NATIVE_TEST(QuantapVersionFilePolicyTests) {
     if (runQuantapVersionFilePolicyTestsBase() != 0) return 1;
     if (sub_ControlRunPolicyTests::runControlRunPolicyTests() != 0) return 1;
     if (sub_QuantapNowPolicyTests::runQuantapNowPolicyTests() != 0) return 1;

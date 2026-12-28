@@ -9,7 +9,7 @@ enum HopCardSlot: String, CaseIterable, Hashable {
     case httpRx
     case dac
 
-    var doorSlot: Int32 {
+    var bridgeSlot: Int32 {
         switch self {
         case .music: Int32(quantapHopCardSlotMusic.rawValue)
         case .tap: Int32(quantapHopCardSlotTap.rawValue)
@@ -82,12 +82,12 @@ enum HopCardOverflow {
         var presentMask: Int32 = 0
         var userMask: Int32 = 0
         for slot in HopCardSlot.allCases {
-            let bit = Int32(1) << slot.doorSlot
+            let bit = Int32(1) << slot.bridgeSlot
             if present.contains(slot) { presentMask |= bit }
             if userCollapsed.contains(slot) { userMask |= bit }
         }
         let hide = quantap_hop_card_overflow_hide_mask(Double(totalWidth), presentMask, userMask, Double(musicHugWidth))
-        return Set(HopCardSlot.allCases.filter { hide & (Int32(1) << $0.doorSlot) != 0 })
+        return Set(HopCardSlot.allCases.filter { hide & (Int32(1) << $0.bridgeSlot) != 0 })
     }
 }
 
@@ -286,12 +286,12 @@ enum ListenButtonChrome {
     static func hover(
         streaming: Bool,
         canStart: Bool,
-        liveChain: LiveChainBoringFacts,
+        liveChain: LiveChainHealthFacts,
         firstRun: FirstRunFacts,
         blocked: String
     ) -> String {
         if streaming {
-            return LiveChainBoringChecklist.listenHover(liveChain, streaming: true)
+            return LiveChainHealthChecklist.listenHover(liveChain, streaming: true)
                 ?? "Stop Listen (⌘↩). Music monitoring stays up."
         }
         return FirstRunChecklist.listenHover(firstRun, streaming: false)

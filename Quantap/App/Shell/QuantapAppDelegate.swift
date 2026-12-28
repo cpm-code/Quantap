@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         MenuBarStatusController.shared.teardown()
         session?.output.restoreRoutingOnQuit()
@@ -64,8 +65,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuantapLog.write(QuantapVersionLog.amount, .app, .info, versionLine)
         QuantapLog.fieldTrace(versionLine, amount: QuantapVersionLog.amount)
         LiveScroll.start()
+        TextEntryFocus.shared.install()
         VolumeArrowKeyFocus.shared.install()
-        MenuBarStatusController.shared.install(session: session ?? StreamSession.hosted)
+        let activeSession = session ?? StreamSession.hosted
+        session = activeSession
+        AppSettingsStore.shared.onShowTestOutputDisabled = { [weak activeSession] in
+            guard let activeSession else { return }
+            AppSettingsStore.enforceTestOutputVisibility(showTestOutput: false, session: activeSession)
+        }
+        MenuBarStatusController.shared.install(session: activeSession)
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
         nc.addObserver(self, selector: #selector(fenceHostingSizing(_:)), name: NSWindow.didBecomeMainNotification, object: nil)
@@ -78,10 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    @objc private func systemDidWake(_ note: Notification) {
-        MainActor.assumeIsolated {
-            session?.handleSystemDidWake()
-        }
+    @objc private func systemDidWake(_: Notification) {
+        session?.handleSystemDidWake()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -102,15 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// One-shot per window after `contentMinSize` is published; leaving sizing active remeasures on every constraint pass and skips HAL IO.
     @objc private func fenceHostingSizing(_ note: Notification) {
-        MainActor.assumeIsolated {
-            guard let window = note.object as? NSWindow else { return }
-            let id = ObjectIdentifier(window)
-            guard !fencedHostingWindows.contains(id) else { return }
-            let kept = window.contentMinSize
-            guard kept.width >= 1, kept.height >= 1, let content = window.contentView, HostingMinSizeFence.apply(in: content) else { return }
-            window.contentMinSize = kept
-            fencedHostingWindows.insert(id)
-        }
+        guard let window = note.object as? NSWindow else { return }
+        let id = ObjectIdentifier(window)
+        guard !fencedHostingWindows.contains(id) else { return }
+        let kept = window.contentMinSize
+        guard kept.width >= 1, kept.height >= 1, let content = window.contentView, HostingMinSizeFence.apply(in: content) else { return }
+        window.contentMinSize = kept
+        fencedHostingWindows.insert(id)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -121,10 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func windowWillClose(_ note: Notification) {
-        MainActor.assumeIsolated {
-            guard let closing = note.object as? NSWindow else { return }
-            fencedHostingWindows.remove(ObjectIdentifier(closing))
-            QuantapWindowClose.scheduleTerminateIfLastDashboard(closing: closing)
-        }
+        guard let closing = note.object as? NSWindow else { return }
+        fencedHostingWindows.remove(ObjectIdentifier(closing))
+        QuantapWindowClose.scheduleTerminateIfLastDashboard(closing: closing)
     }
 }

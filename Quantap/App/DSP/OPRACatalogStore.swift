@@ -31,7 +31,7 @@ final class OPRACatalogStore: Identifiable {
         self.databaseURL = databaseURL
         self.networkFetch = networkFetch
         let dir = directory ?? QuantapPaths.applicationSupportDirectory().appendingPathComponent("OPRA", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? QuantapPaths.ensureDirectory(dir)
         fileURL = dir.appendingPathComponent("database_v1.jsonl")
         metaURL = dir.appendingPathComponent("cache-meta.json")
     }
@@ -44,7 +44,7 @@ final class OPRACatalogStore: Identifiable {
     }
 
     static func defaultNetworkFetch(url: URL) async throws -> Data {
-        let result = await HTTPFetchDoor.get(
+        let result = await HTTPFetchBridge.get(
             url: url, headers: catalogRequestHeaders(), timeout: 60,
             maxBytes: 32_000_000, noRedirect: false, queue: fetchQueue
         )
@@ -81,9 +81,9 @@ final class OPRACatalogStore: Identifiable {
         let fetchedAt = Date()
         let parsed: OPRACatalog.Snapshot
         do {
-            parsed = try await Task.detached(priority: .userInitiated) {
+            parsed = try await runDetachedCancellableThrowing(priority: .userInitiated) {
                 try OPRACatalog.parseJSONL(data, fetchedAt: fetchedAt)
-            }.value
+            }
         } catch {
             guard !Task.isCancelled else { return }
             await noteRefreshFailure(error)
@@ -96,12 +96,12 @@ final class OPRACatalogStore: Identifiable {
         let jsonlURL = fileURL
         let stampURL = metaURL
         do {
-            try await Task.detached(priority: .utility) {
-                try data.write(to: jsonlURL, options: .atomic)
+            try await runDetachedCancellableThrowing(priority: .utility) {
+                try QuantapPaths.writeAtomically(data, to: jsonlURL)
                 let meta = ["fetchedAt": QuantapJSON.iso8601String(from: fetchedAt)]
                 let metaData = try JSONSerialization.data(withJSONObject: meta)
-                try metaData.write(to: stampURL, options: .atomic)
-            }.value
+                try QuantapPaths.writeAtomically(metaData, to: stampURL)
+            }
         } catch {
             lastError = error.localizedDescription
         }
@@ -125,9 +125,9 @@ final class OPRACatalogStore: Identifiable {
         defer { if showSpinner { isRefreshing = false } }
         let jsonlURL = fileURL
         let stampURL = metaURL
-        let snap = await Task.detached(priority: .userInitiated) {
+        let snap = await runDetachedCancellable(priority: .userInitiated) {
             Self.readCache(fileURL: jsonlURL, metaURL: stampURL)
-        }.value
+        }
         guard !Task.isCancelled, let snap else { return }
         snapshot = snap
         isStale = Date().timeIntervalSince(snap.fetchedAt) >= OPRACatalog.staleAfter

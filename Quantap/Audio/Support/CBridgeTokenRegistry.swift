@@ -27,8 +27,6 @@ nonisolated enum CBridgeTokenRegistry {
         var entries: [UInt: Entry] = [:]
     }
 
-    private struct LookupBox: @unchecked Sendable { let object: AnyObject? }
-
     private static let state = Mutex(State())
 
     /// Sequential registry tokens stay well below heap / stack pointer ranges on 64-bit macOS.
@@ -82,7 +80,7 @@ nonisolated enum CBridgeTokenRegistry {
 
     static func unregister(_ id: UInt) {
         guard id != 0 else { return }
-        let removed = state.withLock { LookupBox(object: $0.entries.removeValue(forKey: id)?.object) }
+        let removed = state.withLock { UncheckedSendableBox<AnyObject?>($0.entries.removeValue(forKey: id)?.object) }
         _ = removed
     }
 
@@ -90,7 +88,7 @@ nonisolated enum CBridgeTokenRegistry {
         guard let ctx else { return }
         let id = UInt(bitPattern: ctx)
         guard id != 0, !looksLikeRawPointer(id) else { return }
-        let removed = state.withLock { LookupBox(object: $0.entries.removeValue(forKey: id)?.object) }
+        let removed = state.withLock { UncheckedSendableBox<AnyObject?>($0.entries.removeValue(forKey: id)?.object) }
         _ = removed
     }
 
@@ -98,8 +96,8 @@ nonisolated enum CBridgeTokenRegistry {
         guard let ctx else { return nil }
         let id = UInt(bitPattern: ctx)
         guard id != 0, !looksLikeRawPointer(id) else { return nil }
-        let removed = state.withLock { LookupBox(object: $0.entries.removeValue(forKey: id)?.object) }
-        return removed.object as? T
+        let removed = state.withLock { UncheckedSendableBox<AnyObject?>($0.entries.removeValue(forKey: id)?.object) }
+        return removed.value as? T
     }
 
     static let releaseCallback: @convention(c) (UnsafeMutableRawPointer?) -> Void = { ctx in
@@ -122,7 +120,7 @@ nonisolated enum CBridgeTokenRegistry {
         if looksLikeRawPointer(id) {
             return nil
         }
-        return state.withLock { LookupBox(object: $0.entries[id]?.object) }.object as? T
+        return state.withLock { UncheckedSendableBox<AnyObject?>($0.entries[id]?.object) }.value as? T
     }
 
     static func lookup<T: AnyObject>(_ ctx: UnsafeMutableRawPointer?, as type: T.Type = T.self) -> T? {

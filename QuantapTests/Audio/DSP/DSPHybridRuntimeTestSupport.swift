@@ -2,14 +2,9 @@ import Foundation
 @testable import Quantap
 
 final class DSPHybridRuntime: @unchecked Sendable {
-    let phase: DSPPhase
     let multiplier: Int
-    private(set) var sampleRate: Double
     let blockFrames: Int
     let outFrames: Int
-    let passband: DSPPassband
-    let allowImaging: Bool
-    let knobs: DSPAdvancedKnobs
     let spectralMix: Bool
     /// High-rate samples to delay min-phase so its peak matches linear-phase.
     let alignmentDelay: Int
@@ -28,7 +23,7 @@ final class DSPHybridRuntime: @unchecked Sendable {
         sampleRate: Double,
         passband: DSPPassband = .brickWall,
         allowImaging: Bool = false,
-        knobs: DSPAdvancedKnobs = .default
+        parameters: DSPAdvancedParameters = .default
     ) {
         guard phase.usesDualInterpolators else { return nil }
         let L = max(multiplier, 1)
@@ -41,19 +36,14 @@ final class DSPHybridRuntime: @unchecked Sendable {
             Int32(filterLength),
             passband.designCode,
             allowImaging ? 1 : 0,
-            knobs.prototype.designCode,
-            knobs.convolve.appliesSpectralMix(phase: phase) ? 1 : 0,
-            knobs.hybridSplit == .hpss ? 1 : 0,
+            parameters.prototype.designCode,
+            parameters.convolve.appliesSpectralMix(phase: phase) ? 1 : 0,
+            parameters.hybridSplit == .hpss ? 1 : 0,
             &info
         ) else { return nil }
-        self.phase = phase
         self.multiplier = L
-        self.sampleRate = sampleRate
         self.blockFrames = blockFrames
-        self.passband = passband
-        self.allowImaging = allowImaging
-        self.knobs = knobs
-        spectralMix = knobs.convolve.appliesSpectralMix(phase: phase)
+        spectralMix = parameters.convolve.appliesSpectralMix(phase: phase)
         outFrames = blockFrames * L
         alignmentDelay = Int(info.alignmentDelay)
         mixDelayLength = Int(info.mixDelay)
@@ -64,19 +54,6 @@ final class DSPHybridRuntime: @unchecked Sendable {
     }
 
     deinit { quantap_hybrid_destroy(cpp) }
-
-    func adoptTapRate(_ rate: Double) {
-        if DSPLive.adoptTapRateSkip(current: sampleRate, proposed: rate) {
-            return
-        }
-        let sr = max(rate, 1.0)
-        sampleRate = sr
-        quantap_hybrid_retune(cpp, sr)
-    }
-
-    func reset() {
-        quantap_hybrid_reset(cpp)
-    }
 
     func render(
         inL: UnsafePointer<Double>,

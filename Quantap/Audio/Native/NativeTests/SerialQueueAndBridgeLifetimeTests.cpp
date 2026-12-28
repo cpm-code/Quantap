@@ -1,13 +1,13 @@
 #include "Control.h"
-#include "HTTPFetchDoor.h"
-#include "HTTPServeDoor.h"
-#include "HTTPWireDoor.h"
+#include "HTTPFetchBridge.h"
+#include "HTTPServeBridge.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
 #include "QuantapRTLog.h"
-#include "QuantapRTLogDrainDoor.h"
-#include "SSDPWireDoor.h"
+#include "QuantapRTLogDrainBridge.h"
+#include "SSDPWireBridge.h"
 #include "SerialQueueDispatch.hpp"
-#include "USBChainDoor.h"
+#include "USBChainBridge.h"
 
 #include <atomic>
 #include <cerrno>
@@ -235,16 +235,16 @@ void testReentrantCallbacksAndRTLogDrainAndHTTPFetchReject() {
 
     for (int i = 0; i < 12; ++i) {
         auto canary = std::make_unique<GuardedCanary>();
-        QuantapRTLogDrainDoor* door = quantap_rt_log_drain_door_create();
-        quantap_rt_log_drain_door_set_health(
-            door, [](void* c, const char*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
-        quantap_rt_log_drain_door_set_dsp(
-            door, [](void* c, const char*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
-        quantap_rt_log_drain_door_set_probe(
-            door, [](void* c, const QuantapRTLogRecord*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
-        quantap_rt_log_drain_door_once(door);
-        quantap_rt_log_drain_door_stop(door);
-        quantap_rt_log_drain_door_destroy(door);
+        QuantapRTLogDrainBridge* bridge = quantap_rt_log_drain_bridge_create();
+        quantap_rt_log_drain_bridge_set_health(
+            bridge, [](void* c, const char*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
+        quantap_rt_log_drain_bridge_set_dsp(
+            bridge, [](void* c, const char*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
+        quantap_rt_log_drain_bridge_set_probe(
+            bridge, [](void* c, const QuantapRTLogRecord*) { static_cast<GuardedCanary*>(c)->touch(); }, canary.get());
+        quantap_rt_log_drain_bridge_once(bridge);
+        quantap_rt_log_drain_bridge_stop(bridge);
+        quantap_rt_log_drain_bridge_destroy(bridge);
         canary.reset();
     }
 
@@ -258,7 +258,7 @@ void testReentrantCallbacksAndRTLogDrainAndHTTPFetchReject() {
         0,
         1,
         fetchQ,
-        [](int32_t, const uint8_t*, int32_t, int32_t err, void* ctx) {
+        [](int32_t, const uint8_t*, int32_t, int32_t err, const char*, void* ctx) {
             static_cast<std::atomic<int32_t>*>(ctx)->store(err, std::memory_order_release);
         },
         &gotError);
@@ -269,7 +269,7 @@ void testReentrantCallbacksAndRTLogDrainAndHTTPFetchReject() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SerialQueueAndBridgeLifetimeTests) {
+QUANTAP_NATIVE_TEST_VOID(SerialQueueAndBridgeLifetimeTests) {
     testSerialQueueDispatchReentrancyAndOwnedAsync();
     testPCMHTTPServerOffQueueMidPumpDestroy();
     testControlMainNotifyAndNudgeDestroyChurn();

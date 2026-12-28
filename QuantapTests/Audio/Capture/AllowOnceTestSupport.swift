@@ -104,24 +104,6 @@ func musicProcessTapBind(hasLoopbackUID: Bool) -> MusicProcessTap {
     return kind == quantapTapInstallBindDeviceStream ? .deviceStream : .none
 }
 
-extension TapSlidingGridTests {}
-
-extension CaptureTCCTests {
-    static func factsJSON(
-        rendererKey: String,
-        heldKey: String,
-        rendererValue: String = "hold",
-        extra: String = ""
-    ) -> Data {
-        let tail = extra.isEmpty ? "" : ",\(extra)"
-        return Data("""
-        {"track":"Bluebird","reason":"native log","fromHz":44100,"toHz":96000,"bits":24,"mixHz":96000,
-         "cadenceAtSet":44100,"cadenceAtResolve":96000,"lostAtSet":false,"lostAtResolve":false,
-         "\(rendererKey)":"\(rendererValue)","\(heldKey)":true,"durationMs":400,"tapClock":"tap-clock mix-set"\(tail)}
-        """.utf8)
-    }
-}
-
 struct TapLSBVote {
     var voter = QuantapTapGridWindowVoter()
     let analyzer = AudioFormatAnalyzer(maxSamples: AudioFormatAnalyzer.windowFrames)

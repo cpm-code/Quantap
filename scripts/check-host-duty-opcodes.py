@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from gate_lib import ROOT, run_gate_main
+
 NATIVE = ROOT / "Quantap" / "Audio" / "Native"
 PAT = re.compile(r"quantap\w+\s*=\s*(\d+)")
+
+
 def duty_symbols(path: Path) -> list[tuple[str, int]]:
     text = path.read_text()
     out: list[tuple[str, int]] = []
@@ -24,25 +26,30 @@ def duty_symbols(path: Path) -> list[tuple[str, int]]:
             continue
         out.append((sym, val))
     return out
-def main() -> int:
+
+
+def scan() -> list[str]:
     by_val: dict[int, list[str]] = {}
     files = sorted(p for p in NATIVE.rglob("*Session.h") if "NativeTests" not in p.parts) + [
         NATIVE / "Host" / "PipeModeExecApply.h",
-        NATIVE / "Tap" / "TapHALDoor.h",
-        NATIVE / "HAL" / "EgressRateDoor.h",
+        NATIVE / "Tap" / "TapHALBridge.h",
+        NATIVE / "HAL" / "EgressRateBridge.h",
     ]
     for path in files:
         if not path.is_file():
             continue
         for sym, val in duty_symbols(path):
             by_val.setdefault(val, []).append(f"{path.name}:{sym}")
-    dupes = {v: syms for v, syms in by_val.items() if len(syms) > 1}
-    if dupes:
-        print("check-host-duty-opcodes: duplicate duty ids:", file=sys.stderr)
-        for val in sorted(dupes):
-            print(f"  {val}: {dupes[val]}", file=sys.stderr)
-        return 1
-    print("check-host-duty-opcodes: ok")
-    return 0
+    return [
+        f"  duplicate duty id {val}: {syms}"
+        for val, syms in sorted(by_val.items())
+        if len(syms) > 1
+    ]
+
+
+def main() -> int:
+    return run_gate_main("check-host-duty-opcodes", scan, description=__doc__)
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

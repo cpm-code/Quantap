@@ -29,9 +29,10 @@ private func pipeModePlanDidClamp(
     _ work: UnsafeMutablePointer<QuantapPipeModeHostWork>?
 ) {
     guard let ctx, let work else { return }
-    nonisolated(unsafe) let hostWork = work
+    let workBits = UInt(bitPattern: work)
     guard let session = CBridgeTokenRegistry.lookup(UInt(bitPattern: ctx), as: StreamSession.self) else { return }
     MainActor.assumeIsolated {
+        guard let hostWork = UnsafeMutablePointer<QuantapPipeModeHostWork>(bitPattern: workBits) else { return }
         session.applyPipeModePlanClamp(hostWork)
     }
 }
@@ -146,16 +147,16 @@ extension StreamSession {
     func finishPipeModePlan(_ slot: PipeModePlanMemory, reason: String) {
         let result = slot.result.pointee
         if result.enabledValid != 0 {
-            dsp.isUpsamplingEnabled = result.isUpsamplingEnabled != 0
+            dsp.setIsUpsamplingEnabled(result.isUpsamplingEnabled != 0)
         }
         if result.multiplierValid != 0 {
-            dsp.upsampleMultiplier = Int(result.upsampleMultiplier)
+            dsp.setUpsampleMultiplier(Int(result.upsampleMultiplier))
         }
         if result.generationValid != 0 {
             dsp.dspPipeGeneration = result.dspPipeGeneration
         }
         if result.pipeModeValid != 0 {
-            pipeMode = isMusicSource
+            pipeMode = playbackEngine.usesHostPackedPipe
                 ? PipeModeState(nativePipeModeCode: result.pipeMode)
                 : (dsp.isUpsamplingEnabled ? .mixTimesLReady : .mixReady)
         }
@@ -204,7 +205,7 @@ extension StreamSession {
         if pan { volume.applyPanAndPublishDecibels() }
         if result.publishDelay != 0 { analyser.publishDSPDelayVisual() }
         if result.syncAB != 0 { syncDSPABCompareAfterLiveChange() }
-        if !isMusicSource {
+        if !playbackEngine.usesHostPackedPipe {
             pipeMode = dsp.isUpsamplingEnabled ? .mixTimesLReady : .mixReady
             if result.spawn != 0 {
                 _ = playbackEngine.handleControlSession(op: Int32(quantapControlSessionSettings))

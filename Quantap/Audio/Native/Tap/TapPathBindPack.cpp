@@ -22,36 +22,6 @@ void tapPathBindPack(QuantapTapHandoff* handoff, int slotIndex) {
     path->packHandoffSlot = slotIndex;
 }
 
-/// The pack thread is joined. A probe still parked (2) is dropped here; one the
-/// meter is classifying (3) reads handoff storage, so wait for it to finish.
-void tapPathDetachProbeBorrows(QuantapTapHandoff* handoff) {
-    if (handoff == nullptr || handoff->fn != quantapTapPathConsume) return;
-    auto* path = static_cast<QuantapTapPath*>(handoff->ctx);
-    if (path == nullptr) return;
-    for (int i = 0; i < 2; i++) {
-        ProbeSlot* slot = &path->probe[i];
-        for (;;) {
-            const int s = slot->state.load(std::memory_order_acquire);
-            if (s == 0) break;
-            if (s == 2) {
-                int parked = 2;
-                if (slot->state.compare_exchange_strong(parked, 1, std::memory_order_acq_rel)) {
-                    if (slot->borrowHandoff == handoff) {
-                        releaseProbeBorrow(slot);
-                        slot->state.store(0, std::memory_order_release);
-                    } else {
-                        slot->state.store(2, std::memory_order_release);
-                    }
-                    break;
-                }
-                continue;
-            }
-            // The borrower holds the slot only while copying/releasing; yield until it settles.
-            sched_yield();
-        }
-    }
-}
-
 int32_t loadPCMWord(const uint8_t* p, int container, int bits, int alignedHigh);
 
 bool widenTapIntegerABLToPlanarFloatNeon(
@@ -70,9 +40,16 @@ bool widenTapIntegerABLToPlanarFloatNeon(
     if (plan.planar) {
         const auto* left = (const uint8_t*)abl->mBuffers[0].mData;
         const auto* right = left;
+        size_t availBytes = static_cast<size_t>(abl->mBuffers[0].mDataByteSize);
         if (channels > 1 && abl->mNumberBuffers > 1 && abl->mBuffers[1].mData != nullptr) {
             right = (const uint8_t*)abl->mBuffers[1].mData;
+            availBytes = std::min(availBytes, static_cast<size_t>(abl->mBuffers[1].mDataByteSize));
         }
+        const size_t maxFrames = availBytes / static_cast<size_t>(container);
+        if (static_cast<size_t>(frames) > maxFrames) {
+            frames = static_cast<int>(maxFrames);
+        }
+        if (frames <= 0) return false;
         int i = 0;
         if (container == 2) {
             const auto* l16 = reinterpret_cast<const int16_t*>(left);
@@ -111,6 +88,11 @@ bool widenTapIntegerABLToPlanarFloatNeon(
     }
     const auto* src = (const uint8_t*)abl->mBuffers[0].mData;
     const int stride = container * channels;
+    const size_t maxFrames = static_cast<size_t>(abl->mBuffers[0].mDataByteSize) / static_cast<size_t>(stride);
+    if (static_cast<size_t>(frames) > maxFrames) {
+        frames = static_cast<int>(maxFrames);
+    }
+    if (frames <= 0) return false;
     int i = 0;
     if (channels == 2 && container == 2) {
         const auto* s16 = reinterpret_cast<const int16_t*>(src);

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 protocol FormatFollowDepthPick: RawRepresentable, CaseIterable, Equatable, Hashable, Codable, Sendable
     where RawValue == Int {
@@ -16,13 +17,9 @@ extension FormatFollowDepthPick {
 }
 
 enum FormatTapPolicyPaint {
-    static func decodeField<T>(_ field: T) -> String {
-        quantapBridgedFixedCString(field)
-    }
-
-    static func depthPaint(_ code: Int32) -> QuantapTapDepthPaint {
-        var out = QuantapTapDepthPaint()
-        quantap_tap_depth_paint(code, &out)
+    static func depthPaint(_ code: Int32) -> QuantapTapDepthPresentation {
+        var out = QuantapTapDepthPresentation()
+        quantap_tap_depth_presentation(code, &out)
         return out
     }
 }
@@ -107,8 +104,6 @@ func tapGridWindowVoterAbsorb(
     guard committed != 0 else { return nil }
     return AudioFormatAnalyzer.WindowCommit(
         window: TapGridProbe(grid: outWindow),
-        padZeros: Int(outPadZeros),
-        padConsidered: Int(outPadConsidered),
         depthKind: tapGridWindowDepthKind(outDepth)
     )
 }
@@ -135,16 +130,16 @@ extension QuantapTapDepthKind: Equatable, CaseIterable {
         [.perfect16, .perfect24, .modified24]
     }
 
-    private var depthPainted: QuantapTapDepthPaint {
+    private var depthPainted: QuantapTapDepthPresentation {
         FormatTapPolicyPaint.depthPaint(Int32(rawValue))
     }
 
     var confirmToken: String {
-        FormatTapPolicyPaint.decodeField(depthPainted.confirmTokenBuf)
+        quantapBridgedFixedCString(depthPainted.confirmTokenBuf)
     }
 
     var windowName: String {
-        FormatTapPolicyPaint.decodeField(depthPainted.windowNameBuf)
+        quantapBridgedFixedCString(depthPainted.windowNameBuf)
     }
 
     var isBitPerfect: Bool {
@@ -165,12 +160,12 @@ enum TapPayloadKind: Equatable, Sendable, CaseIterable {
     case float24
     case modified24
 
-    fileprivate func paint() -> QuantapTapPayloadPaint {
-        quantap_tap_payload_paint(doorCode)
+    fileprivate func paint() -> QuantapTapPayloadPresentation {
+        quantap_tap_payload_presentation(bridgeCode)
     }
 
     var badge: String {
-        FormatTapPolicyPaint.decodeField(paint().badge)
+        quantapBridgedFixedCString(paint().badge)
     }
 
     var isInt16: Bool {
@@ -178,7 +173,7 @@ enum TapPayloadKind: Equatable, Sendable, CaseIterable {
     }
 
     var cleanHopWord: String {
-        FormatTapPolicyPaint.decodeField(paint().cleanHopWord)
+        quantapBridgedFixedCString(paint().cleanHopWord)
     }
 
     var saveCaseBitDepth: Int? {
@@ -187,25 +182,25 @@ enum TapPayloadKind: Equatable, Sendable, CaseIterable {
     }
 
     func nativeBitDepth(fallback: Int) -> Int {
-        Int(quantap_tap_payload_native_bit_depth(doorCode, Int32(pipeInt(fallback))))
+        Int(quantap_tap_payload_native_bit_depth(bridgeCode, Int32(pipeInt(fallback))))
     }
 
     func hopNativeBits(confirmed: Bool, modified: Bool, musicBits: Int) -> Int {
-        Int(quantap_packed_hop_native_bits(doorCode, confirmed ? 1 : 0, modified ? 1 : 0, pipeInt(musicBits)))
+        Int(quantap_packed_hop_native_bits(bridgeCode, confirmed ? 1 : 0, modified ? 1 : 0, pipeInt(musicBits)))
     }
 
-    init(doorCode: Int32) {
-        self = policyFromCode(doorCode) ?? .unknown
+    init(bridgeCode: Int32) {
+        self = policyFromCode(bridgeCode) ?? .unknown
     }
 
-    var doorCode: Int32 {
+    var bridgeCode: Int32 {
         policyCode(self)
     }
 
     init(badge: String?) {
         let code = badge?.withCString { quantap_tap_payload_from_badge($0) }
             ?? quantap_tap_payload_from_badge(nil)
-        self.init(doorCode: code)
+        self.init(bridgeCode: code)
     }
 }
 
@@ -281,7 +276,7 @@ struct TapProbeFileSink {
 extension TapProbeLog {
     func append(_ text: String) {
         guard let data = text.data(using: .utf8) else { return }
-        fileSink.append(data)
+        fileSinkLock.withLock { $0.append(data) }
     }
 
     func appendSamples(_ samples: [TapProbeSample]) {
@@ -302,7 +297,7 @@ extension TapProbeLog {
     }
 
     func rotateIfNeeded() {
-        fileSink.rotateIfNeeded()
+        fileSinkLock.withLock { $0.rotateIfNeeded() }
     }
 
     static func formatUTCStamp(_ wall: timespec) -> String {

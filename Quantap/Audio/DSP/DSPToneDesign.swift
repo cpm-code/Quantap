@@ -95,8 +95,26 @@ enum DSPToneGraphicKernel {
         Int(quantap_tone_graphic_tap_count_for_rate(sampleRate))
     }
 
-    static func make(nodes: [DSPToneGraphicNode], sampleRate: Double) -> [Double] {
-        var ir = [Double](repeating: 0, count: tapCount(sampleRate: sampleRate))
+    static func make(
+        nodes: [DSPToneGraphicNode],
+        sampleRate: Double,
+        linearPhaseSOSCoeffs: [Double]? = nil
+    ) -> [Double] {
+        let totalTaps = tapCount(sampleRate: sampleRate)
+        var ir = [Double](repeating: 0, count: totalTaps)
+        if let sos = linearPhaseSOSCoeffs, !sos.isEmpty, sos.count.isMultiple(of: 5) {
+            let nSections = Int32(sos.count / 5)
+            let ok = sos.withUnsafeBufferPointer { s in
+                ir.withUnsafeMutableBufferPointer { o in
+                    guard let base = o.baseAddress else { return Int32(0) }
+                    return quantap_tone_graphic_make(s.baseAddress, nil, -nSections, sampleRate, base)
+                }
+            }
+            guard ok != 0 else { return [] }
+            let oddLen = max(totalTaps - 1, 0)
+            let trimmed = Array(ir.prefix(oddLen))
+            return trimmed.allSatisfy { $0 == 0 } ? [] : trimmed
+        }
         let hz = nodes.map(\.hz)
         let db = nodes.map(\.db)
         hz.withUnsafeBufferPointer { h in
@@ -136,6 +154,7 @@ struct DSPToneDesign: Sendable {
         let sections: [DSPToneSOS]
         let graphicIR: [Double]
         let graphicIRR: [Double]
+        var linearPEQActive = false
         if clamped.usesConvolution {
             if let meta = clamped.convolution,
                let pair = DSPConvolutionImport.sourceRateIR(meta, sourceRate: sr) {
@@ -151,8 +170,6 @@ struct DSPToneDesign: Sendable {
             graphicIRR = []
             sections = []
         } else {
-            graphicIR = []
-            graphicIRR = []
             var built: [DSPToneSOS] = []
             var droppedBand = false
             for band in clamped.bands {
@@ -163,6 +180,19 @@ struct DSPToneDesign: Sendable {
                 built.append(contentsOf: made)
             }
             sections = droppedBand ? [] : built
+            let builtSOS = sections.flatMap { [$0.b0, $0.b1, $0.b2, $0.a1, $0.a2] }
+            if clamped.linearPhase, clamped.isShaping, !builtSOS.isEmpty {
+                let linearIR = DSPToneGraphicKernel.make(
+                    nodes: [],
+                    sampleRate: sr,
+                    linearPhaseSOSCoeffs: builtSOS
+                )
+                graphicIR = linearIR
+                linearPEQActive = !linearIR.isEmpty
+            } else {
+                graphicIR = []
+            }
+            graphicIRR = []
         }
         var classified = QuantapToneDesignClass()
         quantap_tone_design_classify(
@@ -175,7 +205,7 @@ struct DSPToneDesign: Sendable {
             &classified
         )
         let bypass = classified.bypass != 0
-        let kindLabel = quantapBridgedFixedCString(classified.kind)
+        let kindLabel = linearPEQActive ? "linear-peq" : quantapBridgedFixedCString(classified.kind)
         return DSPToneDesign(
             curve: clamped,
             sampleRate: sr,
@@ -249,13 +279,14 @@ struct DSPToneDesign: Sendable {
     }
 
     func withToneBlob<R>(_ body: (UnsafePointer<QuantapToneBlob>) -> R) -> R {
-        sosCoeffs.withUnsafeBufferPointer { sos in
+        let usesFIR = !graphicIR.isEmpty
+        return sosCoeffs.withUnsafeBufferPointer { sos in
             graphicIR.withUnsafeBufferPointer { ir in
                 graphicIRR.withUnsafeBufferPointer { irR in
                     kindLabel.withCString { kind in
                         var blob = QuantapToneBlob(
-                            sos: sos.baseAddress,
-                            nSections: Int32(sections.count),
+                            sos: usesFIR ? nil : sos.baseAddress,
+                            nSections: usesFIR ? 0 : Int32(sections.count),
                             ir: ir.baseAddress,
                             nTaps: Int32(graphicIR.count),
                             trimGain: trimGain,

@@ -171,13 +171,9 @@ enum DACIntegerFill {
     static func narrowedToInt24(_ sample: Int32) -> Int32 {
         quantap_narrowed_to_int24(sample)
     }
-
-    static func signExtend24(_ v: Int32) -> Int32 {
-        quantap_dac_integer_sign_extend_24(v)
-    }
 }
 
-enum DACControlSnapshotDoor {
+enum DACControlSnapshotBridge {
     static func read(_ loop: OpaquePointer?) -> QuantapDACControlSnapshot {
         guard let loop else { return QuantapDACControlSnapshot() }
         var snap = QuantapDACControlSnapshot()
@@ -191,17 +187,10 @@ enum DACControlSnapshotDoor {
 }
 
 struct DeadlineTransportSnapshot: Equatable {
-    var ring: UnsafeMutableRawPointer?
     var sampleRate: Double
-    var channels: Int32
     var bytesPerFrame: Int32
     var clientIsFloat: Int32
     var containerBytes: Int32
-    var bits: Int32
-    var alignedHigh: Int32
-    var live: Int32
-    var egressAccepting: Int32
-    var usbPassthrough: Int32
 }
 
 typealias DACDeviceGrid = QuantapDACDeviceGrid

@@ -7,7 +7,7 @@
 #include "SourceToSinkClockTest.h"
 
 #include "DSPBlock.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 
 namespace {
 
@@ -100,7 +100,7 @@ void testABHoldThenCompareStillPlays() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimTrackABTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimTrackABTests) {
     testNextTrackKeepsTheLockAndTheDACPlays();
     testABHoldThenCompareStillPlays();
 }

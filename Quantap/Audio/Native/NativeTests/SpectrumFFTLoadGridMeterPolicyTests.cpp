@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "SpectrumFFTInternal.h"
 #include "SpectrumFFTInternal.hpp"
 
 #include <cmath>
@@ -248,7 +249,7 @@ void testExactGridWordsRoundTripInFloat() {
 
 int runSpectrumFFTLoadGridMeterPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(SpectrumFFTLoadGridMeterPolicyTests) {
+QUANTAP_NATIVE_TEST(SpectrumFFTLoadGridMeterPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testLoadGridMatchesQuantizeThenLoad();
     testGridLoadHushAtInt16NotInt24();

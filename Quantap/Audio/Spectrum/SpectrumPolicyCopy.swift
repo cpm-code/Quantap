@@ -181,7 +181,7 @@ extension QuantapSpectrumSourceOut: CaseIterable, Equatable {
 
     private func paint() -> (picker: String, help: String) {
         QuantapCString.fillPair(16, 240) { p, pn, h, hn in
-            quantap_spectrum_source_out_paint(Int32(rawValue), p, pn, h, hn)
+            quantap_spectrum_source_out_presentation(Int32(rawValue), p, pn, h, hn)
         }
     }
 
@@ -218,7 +218,7 @@ extension QuantapSpectrumDSPAlign: CaseIterable, Equatable {
 
     private func paint() -> (persist: String, help: String) {
         QuantapCString.fillPair(16, 160) { p, pn, h, hn in
-            quantap_spectrum_dsp_align_paint(Int32(rawValue), p, pn, h, hn)
+            quantap_spectrum_dsp_align_presentation(Int32(rawValue), p, pn, h, hn)
         }
     }
 
@@ -332,10 +332,6 @@ enum SpectrumRecordingFloor {
             )
         }
         return ok != 0 ? level : nil
-    }
-
-    static func exactLevelDb(bits: Int) -> Double {
-        quantap_spectrum_recording_floor_exact_level_db(Int32(bits))
     }
 
     static func levelDb(bits: Int) -> Double {

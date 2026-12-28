@@ -1,8 +1,9 @@
 #include "DSPBlock.h"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockInternal.hpp"
 #include "DSPCrossfeedTestSupport.hpp"
-#include "DSPKernelDoor.h"
-#include "LivePipelineDoor.h"
+#include "DSPKernelBridge.h"
+#include "LivePipelineBridge.h"
 #include "DACClockIntent.h"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
@@ -150,23 +151,23 @@ void testProcessAllocatesNothing() {
     QUANTAP_NATIVE_EXPECT_EQ(counts.total(), (uint64_t)0);
 }
 
-void stageCrossfeed(int32_t code) {
+void stageCrossfeed(Slot& slot, int32_t code) {
     QuantapSourceToSinkLiveRun live{};
     live.limitCeilingDb = -1.0;
     live.crossfeedCode = code;
-    quantap_source_to_sink_stage_dsp_kernel(nullptr, live);
+    quantap::sourcesink::stageDSPState(&slot, nullptr, live);
 }
 
 void testLiveRunCarriesCrossfeedToRun() {
     Slot slot{};
     QuantapDSPRun* run = quantap_dsp_run_create();
     slot.hal.dspRun = run;
-    stageCrossfeed(7);
+    stageCrossfeed(slot, 7);
     quantap::sourcesink::applyStagedDSPSettings(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.dspLive.crossfeedCode, 7);
     quantap::sourcesink::halApplyLiveRunCommands(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(run->crossfeed.load(std::memory_order_acquire), 7);
-    stageCrossfeed(0x7fc);
+    stageCrossfeed(slot, 0x7fc);
     quantap::sourcesink::applyStagedDSPSettings(&slot);
     quantap::sourcesink::halApplyLiveRunCommands(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(run->crossfeed.load(std::memory_order_acquire), 0);
@@ -175,7 +176,7 @@ void testLiveRunCarriesCrossfeedToRun() {
     quantap_dsp_run_set_crossfeed(nullptr, 2);
     slot.hal.dspRun = nullptr;
     quantap_dsp_run_destroy(run);
-    stageCrossfeed(0);
+    stageCrossfeed(slot, 0);
 }
 
 void testCrossfeedChangeNeedsNoRebuild() {
@@ -186,7 +187,7 @@ void testCrossfeedChangeNeedsNoRebuild() {
     slot.settings.dspOutputBits = 24;
     slot.settings.dspOutputCeilingBits = 32;
     slot.facts.confirmBits = 24;
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     QuantapDSPRun* run = quantap_dsp_run_create();
     slot.hal.dspRun = run;
     slot.hal.dspMultiplier = 2;
@@ -194,11 +195,11 @@ void testCrossfeedChangeNeedsNoRebuild() {
     const quantap::sourcesink::DSPWidths built = quantap::sourcesink::dspWidths(&slot);
     slot.hal.dspEmitBits = built.emitBits;
     slot.hal.dspRingBpf = built.ringBpf;
-    stageCrossfeed(0);
+    stageCrossfeed(slot, 0);
     quantap::sourcesink::applyStagedDSPSettings(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halDSPNeedsConfigure(&slot), 0);
     for (int32_t code : {1, 2, 3, 7, 0}) {
-        stageCrossfeed(code);
+        stageCrossfeed(slot, code);
         quantap::sourcesink::applyStagedDSPSettings(&slot);
         QUANTAP_NATIVE_EXPECT_EQ(slot.dspLive.crossfeedCode, code);
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halDSPNeedsConfigure(&slot), 0);
@@ -241,7 +242,7 @@ void testEndpointPatchWithoutCrossfeedKeepsIt() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedPipelineTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedPipelineTests) {
     testMonoIsBitExactThroughWholeGraph();
     testStereoChangesThroughGraph();
     testAnalyserTapShowsCrossfedSignal();

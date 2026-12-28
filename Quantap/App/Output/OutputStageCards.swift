@@ -25,7 +25,7 @@ extension StageStatusView {
                 isFollow: DACPhysicalDepth.isFollow,
                 enabled: { DACPhysicalDepth.isEnabled($0, advertised: advertised, packedBits: packed) },
                 onSelect: { bits in
-                    MainActor.assumeIsolated { session.volume.setDACPhysicalBits(bits) }
+                    session.volume.setDACPhysicalBits(bits)
                 }
             )
         }

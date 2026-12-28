@@ -7,7 +7,7 @@ extension DashboardStabilityTests {
         #expect(QuantapSetupWindow.title == "Setup"); #expect(QuantapSetupWindow.id == "quantap-setup")
         #expect(SetupWindowSection.allCases == [.firstListen, .liveChain, .settingsOverview, .logging, .liveValues, .clearActions])
         #expect(SetupWindowSection.allCases.allSatisfy { !SetupWindowChrome.title(for: $0).isEmpty })
-        #expect(SetupWindowChrome.title(for: .liveChain) == LiveChainBoringChecklist.title)
+        #expect(SetupWindowChrome.title(for: .liveChain) == LiveChainHealthChecklist.title)
         var facts = Self.firstRunFacts(); let idleLive = Self.liveChainFacts()
         #expect(!(SetupWindowChrome.shows(
             .firstListen,
@@ -39,12 +39,12 @@ extension DashboardStabilityTests {
             firstRunDismissed: false,
             liveChainFacts: openLive
         )), "Live chain parked — Setup section stays off even while streaming")
-        let boringLive = Self.liveChainFacts(boring: true)
+        let healthyLive = Self.liveChainFacts(boring: true)
         #expect(!(SetupWindowChrome.shows(
             .liveChain,
             firstRunFacts: facts,
             firstRunDismissed: false,
-            liveChainFacts: boringLive
+            liveChainFacts: healthyLive
         )), "Live chain parked — Setup section stays off when complete")
 
         #expect(SetupClearChrome.useHistoryTitle == "Use track sample-rate history"); #expect(!(SetupClearChrome.useHistoryDefault))
@@ -454,7 +454,6 @@ extension DashboardStabilityTests {
         #expect(DashboardReserve.sessionLogListHeight == 180)
         #expect(DashboardReserve.sessionEventCap == 80)
         #expect(DashboardReserve.noticeMinHeight > 0)
-        #expect(DashboardReserve.bitExactBannerMinHeight > 0)
         #expect(DashboardReserve.captionLineMinHeight > 0)
     }
 

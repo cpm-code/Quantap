@@ -53,7 +53,7 @@ struct DSPLastStagePolicyTests {
     }
 
     /// Exclusive reclaim / cold claim: same dual as Ready USB / prepareLocalDACSink (holdsPipeReadyUSB).
-    /// may-write-clock coverage lives in NativeTests MixPlaybackDoorDevicePickPolicyTests.
+    /// may-write-clock coverage lives in NativeTests MixPlaybackBridgeDevicePickPolicyTests.
     @Test func holdsPipeReadyUSBStreamingAndMonitoringDual() {
         // Streaming: idle Start-before-park + hunt/held hold.
         for hold in [GridSessionPhase.idle, .hunting, .held] {

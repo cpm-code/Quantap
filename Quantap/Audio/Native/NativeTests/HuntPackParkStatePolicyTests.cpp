@@ -1,14 +1,14 @@
 #include "HuntPackParkState.h"
 
-#include "CaptureChromePaintDoor.h"
+#include "CaptureChromePresentationBridge.h"
 #include "PlayPathFacts.h"
 #include "NativeTestAssert.hpp"
 #include "ReclockState.h"
 #include "TrackRateNotify.h"
 #include "HuntPackFormat.h"
-#include "HuntPackRebuildDoor.h"
+#include "HuntPackRebuildBridge.h"
 
-namespace sub_HuntPackFormatRebuildDoorPolicyTests {
+namespace sub_HuntPackFormatRebuildBridgePolicyTests {
 namespace {
 
 void testNativeAndPipe() {
@@ -92,14 +92,14 @@ void testApplySteps() {
 
 } // namespace
 
-int runHuntPackFormatRebuildDoorPolicyTests() {
+int runHuntPackFormatRebuildBridgePolicyTests() {
     const int start = quantap::native_test::failureCount();
     testNativeAndPipe();
     testRebuildPlanRows();
     testApplySteps();
     return quantap::native_test::failureCount() - start;
 }
-} // namespace sub_HuntPackFormatRebuildDoorPolicyTests
+} // namespace sub_HuntPackFormatRebuildBridgePolicyTests
 
 namespace {
 
@@ -224,8 +224,8 @@ int runHuntPackParkStatePolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(HuntPackParkStatePolicyTests) {
+QUANTAP_NATIVE_TEST(HuntPackParkStatePolicyTests) {
     if (runHuntPackParkStatePolicyTestsBase() != 0) return 1;
-    if (sub_HuntPackFormatRebuildDoorPolicyTests::runHuntPackFormatRebuildDoorPolicyTests() != 0) return 1;
+    if (sub_HuntPackFormatRebuildBridgePolicyTests::runHuntPackFormatRebuildBridgePolicyTests() != 0) return 1;
     return 0;
 }

@@ -189,7 +189,7 @@ QuantapFanout* quantap_fanout_create(void* source, void* http) {
     return fanOwned.release();
 }
 
-void quantap_fanout_set_lead_frames(QuantapFanout* fan, int frames) {
+void quantap_fanout_set_lead_frames(QuantapFanout* fan, int frames) QUANTAP_RT {
     if (fan == nullptr) return;
     fan->leadFrames.store(std::max(frames, 0), std::memory_order_release);
 }
@@ -198,7 +198,7 @@ void quantap_fanout_set_format(
     QuantapFanout* fan,
     int bytesPerFrame,
     int chunkFrames,
-    double emptySeconds) {
+    double emptySeconds) QUANTAP_RT {
     if (fan == nullptr) return;
     fan->bpf.store(std::max(bytesPerFrame, 1), std::memory_order_release);
     fan->chunkFrames.store(std::max(chunkFrames, 1), std::memory_order_release);
@@ -218,7 +218,7 @@ void quantap_fanout_stop(QuantapFanout* fan) {
     quantapFanoutAwaitIdle(fan);
 }
 
-int quantap_fanout_is_running(const QuantapFanout* fan) {
+int quantap_fanout_is_running(const QuantapFanout* fan) QUANTAP_RT {
     return fan != nullptr && fan->running.load(std::memory_order_acquire) != 0 ? 1 : 0;
 }
 
@@ -288,7 +288,7 @@ extern "C" {
 /// Probe up to 32 evenly spaced frames for meter peaks. Skipped entirely
 /// when neither peak is wanted.
 static void quantapProbePeaks(
-    const uint8_t* base, int n, int bpf, int channels, int bits, int isFloat, float* peakL, float* peakR) {
+    const uint8_t* base, int n, int bpf, int channels, int bits, int isFloat, float* peakL, float* peakR) QUANTAP_RT {
     if (peakL == nullptr && peakR == nullptr) return;
     const int frames = bpf > 0 ? n / bpf : 0;
     if (frames <= 0) return;
@@ -339,7 +339,7 @@ int quantap_pcm_ring_read(
     int bits,
     int isFloat,
     float* peakL,
-    float* peakR) {
+    float* peakR) QUANTAP_RT {
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;
     auto* pcm = (LockFreePCMRingBuffer*)ring;
@@ -368,7 +368,7 @@ int quantap_pcm_ring_write(
     int isFloat,
     int* dropped,
     float* peakL,
-    float* peakR) {
+    float* peakR) QUANTAP_RT {
     if (dropped) *dropped = 0;
     if (peakL) *peakL = 0;
     if (peakR) *peakR = 0;

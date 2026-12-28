@@ -255,7 +255,7 @@ void testSoftKeepPlanSameIdentityNoKeep() {
 
 int runTrackRateNotifyPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(TrackRateNotifyPolicyTests) {
+QUANTAP_NATIVE_TEST(TrackRateNotifyPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testLockedSeedDisagreesIgnoresNonWalkSeed();
     testMayKeepLockAcrossTrackOnlyWhenOwnsLockRate();

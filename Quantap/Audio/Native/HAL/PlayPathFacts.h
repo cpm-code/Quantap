@@ -1,6 +1,6 @@
 #pragma once
 
-/// Play-path facts and formats shared by Source→Sink, the play-path door and
+/// Play-path facts and formats shared by Source→Sink, the play-path bridge and
 /// the session execution chrome. One read of the session; C++ branches on it.
 
 #include <stdint.h>

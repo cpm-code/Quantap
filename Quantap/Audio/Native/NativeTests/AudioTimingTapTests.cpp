@@ -223,7 +223,7 @@ void testTapWindowAndSessionMax() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AudioTimingTapTests) {
+QUANTAP_NATIVE_TEST_VOID(AudioTimingTapTests) {
     testHandoffWait();
     testHandoffWaitFromStamp();
     testPackTotalAtLeastParts();

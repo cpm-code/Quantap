@@ -65,7 +65,9 @@ double quantap_grid_hunt_order_hz(int index);
 int quantap_grid_hunt_set_order(const double* rates, int count);
 void quantap_grid_hunt_reset_order(void);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_grid_hunt_start_hz(double dbHz, int hasDb);
+#endif
 
 double quantap_grid_hunt_park_start_hz(
     double dbHz, int hasDb, double lastLockedHz, int hasLastLocked);
@@ -74,14 +76,18 @@ double quantap_grid_hunt_park_candidate_hz(
     double preselectedHz, int hasPreselected,
     int forceColdStart,
     double dbSeedHz, int hasDbSeed);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_grid_hunt_park_was_seeded(
     int hasDbSeed);
 double quantap_grid_hunt_park_from_tap_rearm_hz(double candidateHz);
+#endif
 double quantap_grid_hunt_cadence_window_seconds(double candidateHz);
 /// Post-cadence off allowance in IOProc units (reads the hunt-wait dial for candidateHz).
 int quantap_grid_hunt_lock_confirm_needed(
     double candidateHz);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_grid_hunt_src_clear_out_windows(double hz);
+#endif
 void quantap_grid_hunt_reset_src_clear_out_windows(void);
 
 /// Per-rate-family IOProc dials (2048-frame units, clamped to [family default, 64]; clean <= scrub).
@@ -102,11 +108,13 @@ enum {
     quantapIOProcOpScrubFrames = 8
 };
 int quantap_grid_ioproc_count(double hz, int dial);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_ioproc_set(double hz, int dial, int count);
 void quantap_grid_ioproc_reset_dials(void);
 int quantap_grid_ioproc_min(void);
 int quantap_grid_ioproc_max(void);
 int quantap_grid_ioproc_scrub_frames(double hz);
+#endif
 int quantap_grid_ioproc_dial(int op, double hz, int dial, int value);
 
 enum {
@@ -115,6 +123,7 @@ enum {
     quantapKeepProveLeave = 2,
     quantapKeepProveDrop = 3
 };
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Returns 1 when pack rate/depth match candidate (unset packHz or 0 depth counts as matching).
 int quantap_grid_hunt_pack_matches_candidate(
     double packHz,
@@ -133,6 +142,7 @@ double quantap_grid_hunt_tap_native_jump_hz(
 
 /// Canonical rate matching tapHz when it differs from candidateHz, else 0.
 double quantap_grid_hunt_tap_native_file_hz(double tapHz, double candidateHz);
+#endif
 
 /// Returns 1 on hard residual or a canonical file-rate change from lockHz; soft cadence blips return 0.
 int quantap_grid_hunt_locked_rate_punch(
@@ -140,6 +150,7 @@ int quantap_grid_hunt_locked_rate_punch(
     double lockHz,
     int hardResidual);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Returns 1 when hardResidual is set and ioprocBadCount covers at least 1/8 of ioprocFrames (or frames <= 0).
 int quantap_grid_hunt_is_dense_hard(
     int hardResidual,
@@ -148,13 +159,16 @@ int quantap_grid_hunt_is_dense_hard(
 
 /// Exact 1 Hz rate match on pre-DSP packHz (unset packHz counts as matching).
 int quantap_grid_hunt_pack_at_candidate(double packHz, double candidateHz);
+#endif
 
 /// Sentinel (-1); park verdicts depend on live windows rather than elapsed wall time.
 int quantap_grid_hunt_park_to_ms(void);
 
 int quantap_grid_hunt_is_delivering(double measuredHz, int lost, int silent);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 when `tapPeak` is finite and above live-meter silence (real TAP energy).
 int quantap_grid_hunt_tap_has_energy(float tapPeak);
+#endif
 int quantap_grid_hunt_is_alive_at_candidate(
     double measuredHz,
     int lost,

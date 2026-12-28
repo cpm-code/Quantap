@@ -18,17 +18,19 @@ typedef struct QuantapLoudnessDesign {
     double trebleBoostDb;
     double headroomDb;
     double headroomGain;
-    /// 3 biquad sections, 5 coefficients each: (b0, b1, b2, a1, a2) normalized (a0 = 1).
-    double coeffs[15];
+    /// 4 biquad sections, 5 coefficients each: (b0, b1, b2, a1, a2) normalized (a0 = 1).
+    double coeffs[20];
     int32_t enabled;
     int32_t active;
 } QuantapLoudnessDesign;
 
 uint64_t quantap_loudness_code_make(int32_t enabled, double attenDb, int32_t strengthPct);
 int32_t quantap_loudness_code_enabled(uint64_t code);
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_loudness_code_atten_db(uint64_t code);
 int32_t quantap_loudness_code_strength_pct(uint64_t code);
 uint64_t quantap_loudness_code_clamp(uint64_t code);
+#endif
 
 void quantap_loudness_design(uint64_t code, double sampleRate, QuantapLoudnessDesign* _Nullable out);
 

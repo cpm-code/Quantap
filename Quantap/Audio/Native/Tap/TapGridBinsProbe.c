@@ -231,12 +231,15 @@ void quantap_synthetic_fill_packed(
     uint8_t* out) {
     if (!cycleL || countL <= 0 || !cycleR || countR <= 0 || !cursor || !out || frames <= 0) return;
     int bpp = depthBits <= 16 ? 2 : (depthBits >= 32 ? 4 : 3);
-    int cur = *cursor;
+    uint32_t curL = (uint32_t)(*cursor % countL);
+    if (*cursor < 0 && (*cursor % countL) != 0) curL = (uint32_t)((*cursor % countL) + countL);
+    uint32_t curR = (uint32_t)(*cursor % countR);
+    if (*cursor < 0 && (*cursor % countR) != 0) curR = (uint32_t)((*cursor % countR) + countR);
     uint8_t* p = out;
     int i = 0;
     for (; i < frames;) {
-        int idxL = cur % countL;
-        int idxR = decorrelated ? (cur % countR) : idxL;
+        int idxL = (int)curL;
+        int idxR = decorrelated ? (int)curR : idxL;
         if (i + 4 <= frames && idxL + 4 <= countL && (!decorrelated || idxR + 4 <= countR)) {
             if (depthBits <= 16) {
                 int16x4x2_t lr16;
@@ -244,7 +247,8 @@ void quantap_synthetic_fill_packed(
                 lr16.val[1] = decorrelated ? vqmovn_s32(vld1q_s32(cycleR + idxR)) : lr16.val[0];
                 vst2_s16((int16_t*)p, lr16);
                 p += 16;
-                cur += 4;
+                curL = (curL + 4u) % (uint32_t)countL;
+                curR = (curR + 4u) % (uint32_t)countR;
                 i += 4;
                 continue;
             } else if (depthBits >= 32) {
@@ -253,21 +257,23 @@ void quantap_synthetic_fill_packed(
                 lr32.val[1] = decorrelated ? vld1q_s32(cycleR + idxR) : lr32.val[0];
                 vst2q_s32((int32_t*)p, lr32);
                 p += 32;
-                cur += 4;
+                curL = (curL + 4u) % (uint32_t)countL;
+                curR = (curR + 4u) % (uint32_t)countR;
                 i += 4;
                 continue;
             }
         }
-        int32_t left = cycleL[cur % countL];
-        int32_t right = decorrelated ? cycleR[cur % countR] : left;
-        cur++;
+        int32_t left = cycleL[idxL];
+        int32_t right = decorrelated ? cycleR[idxR] : left;
+        curL = (curL + 1u) % (uint32_t)countL;
+        curR = (curR + 1u) % (uint32_t)countR;
         i++;
         quantap_synthetic_store_packed(left, depthBits, p);
         p += bpp;
         quantap_synthetic_store_packed(right, depthBits, p);
         p += bpp;
     }
-    *cursor = cur;
+    *cursor = (int)curL;
 }
 
 const char* quantap_grid_off_why(

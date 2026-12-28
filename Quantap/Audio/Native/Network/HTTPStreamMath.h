@@ -2,8 +2,6 @@
 
 #include <stdint.h>
 
-#include "HTTPStreamPump.h"
-
 #include "QuantapCBridge.h"
 
 QUANTAP_C_BRIDGE_BEGIN
@@ -19,7 +17,9 @@ uint32_t quantap_wav_data_size(int unknownLength);
 
 /// Unknown length is `0xFFFFFFFF` without adding 36 (avoids overflow to 35).
 uint32_t quantap_wav_riff_size(int unknownLength);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int64_t quantap_http_stream_advance_bytes_sent(int64_t currentSent, int32_t chunkBytes);
+#endif
 
 int quantap_wav_header_write(
     uint8_t* _Nullable out,
@@ -29,6 +29,7 @@ int quantap_wav_header_write(
     int bytesPerFrame,
     int bitDepth,
     int unknownLength);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_wav_header_write_ieee_float(
     uint8_t* _Nullable out,
     int outCap,
@@ -37,6 +38,7 @@ int quantap_wav_header_write_ieee_float(
     int bytesPerFrame,
     int bitDepth,
     int unknownLength);
+#endif
 
 double quantap_http_pace_loopback_lead_seconds(void);
 
@@ -49,6 +51,7 @@ int64_t quantap_http_pace_allowed_bytes(
     int64_t alreadySent,
     double leadSeconds);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Parse RIFF WAVE header: 0 = incomplete, 1 = ready (`*consumedBytes` = 0 for raw PCM; populates fmt if present).
 int quantap_wav_consume_header(
     const uint8_t* _Nullable bytes,
@@ -58,6 +61,7 @@ int quantap_wav_consume_header(
     int* _Nonnull outChannels,
     uint32_t* _Nonnull outRate,
     int* _Nonnull outDepth);
+#endif
 
 enum {
     quantapHTTPStreamBodyWAV = 0,
@@ -68,9 +72,11 @@ int quantap_http_stream_body_sends_wav_header(int body);
 int quantap_http_stream_body_stream_path(int body, char* _Nullable out, int cap);
 int quantap_http_stream_body_content_type(
     int body, const char* _Nullable dlnaMime, char* _Nullable out, int cap);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_http_lpcm_content_type_parse(
     const char* _Nullable head, int* _Nullable outBps, double* _Nullable outRate, int* _Nullable outChannels);
 int quantap_http_pull_content_type_allows_audio(const char* _Nullable head);
+#endif
 int quantap_http_stream_body_protocol_info(
     int body, const char* _Nullable dlnaMime, char* _Nullable out, int cap);
 int quantap_http_stream_body_didl_lite(

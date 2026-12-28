@@ -7,22 +7,28 @@
 #include <atomic>
 #include <cstdint>
 
-/// 3-band minimum-phase ISO 226:2023 equal-loudness processor (all state inline, no heap).
+/// 4-band minimum-phase ISO 226:2023 equal-loudness processor (all state inline, no heap).
 struct QuantapLoudness {
-    static constexpr int kSections = 3;
+    static constexpr int kSections = 4;
     static constexpr int kCoeffs = kSections * 5;
+    static constexpr int kSlewDesignStride = 32;
 
     std::atomic<uint64_t> requested{0};
     double sampleRate = kPCMRate48000;
     uint64_t code = 0;
     int32_t primed = 0;
     int32_t slewLeft = 0;
+    int32_t slewCountdown = 0;
     int32_t fadeFrames = 1;
     int32_t slewFrames = 1;
 
     double coeffs[kCoeffs] = {};
-    double coeffsTo[kCoeffs] = {};
-    double coeffsStep[kCoeffs] = {};
+    double attenCur = 0.0;
+    double attenTo = 0.0;
+    double attenStep = 0.0;
+    double strengthCur = 0.0;
+    double strengthTo = 0.0;
+    double strengthStep = 0.0;
     double gain = 1.0;
     double gainTo = 1.0;
     double gainStep = 0.0;

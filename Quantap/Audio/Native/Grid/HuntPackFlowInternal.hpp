@@ -2,12 +2,12 @@
 
 #include "HostHuntPackCallbacks.h"
 
-const QuantapHostHuntPack* huntPackHostTable();
+bool copyHuntPackHostTable(QuantapHostHuntPack* out);
 
 inline void huntPackLog(void* ctx, int amount, const char* message) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
-    if (host != nullptr && host->logMixClock != nullptr && message != nullptr) {
-        host->logMixClock(ctx, amount, message);
+    QuantapHostHuntPack host{};
+    if (copyHuntPackHostTable(&host) && host.logMixClock != nullptr && message != nullptr) {
+        host.logMixClock(ctx, amount, message);
     }
 }
 

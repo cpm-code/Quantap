@@ -157,6 +157,15 @@ final class MusicCardArtModel {
         missedKey = ""
     }
 
+    func clearForLocalCover() {
+        coverURL = nil
+        followKey = ""
+        albumKey = ""
+        coverOwnerKey = ""
+        resetTransientKeys()
+        abandonFetch()
+    }
+
     func follow(artist: String, title: String, cardLine: String, album: String, durationMs: Int = 0) {
         guard let query = MusicInsightQuery.request(artist: artist, title: title, cardLine: cardLine, album: album, durationMs: durationMs) else {
             coverURL = nil; followKey = ""; albumKey = ""; coverOwnerKey = ""; resetTransientKeys()
@@ -231,17 +240,51 @@ final class MusicCardArtModel {
         coverFetchTask.run { [weak self] token in
             let customFetch = Self.coverHTTPFetch
             let fetch = customFetch ?? { await MusicInsightURLFetch.data(for: $0) }
+            let version = QuantapVersion.current()?.markedVersion ?? "0"
+            let userAgent = "Quantap/\(version) (com.quantap.app)"
             let lookup: MusicInsightCoverLookup
-            if customFetch == nil,
-               case .found(let song) = await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch),
-               let url = MusicInsightArtwork.itunesDisplayURL(song.artwork) {
-                lookup = .found(url)
-            } else {
-                var attempt = await MusicInsightClient.cover(query, country: country, fetch: fetch)
-                if case .failed = attempt, let self, coverFetchTask.isCurrent(token) {
-                    attempt = await MusicInsightClient.cover(query, country: country, fetch: fetch)
+            if customFetch == nil {
+                let catalogResult = await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch)
+                switch catalogResult {
+                case .found(let song):
+                    if let url = MusicInsightArtwork.itunesDisplayURL(song.artwork) {
+                        lookup = .found(url)
+                    } else {
+                        lookup = await MusicInsightClient.coverWaterfall(
+                            query,
+                            country: country,
+                            userAgent: userAgent,
+                            sources: [.musicBrainzArchive, .deezer, .audioDB, .wikipedia],
+                            rateLimitMusicBrainz: true,
+                            fetch: fetch
+                        )
+                    }
+                case .missing:
+                    lookup = await MusicInsightClient.coverWaterfall(
+                        query,
+                        country: country,
+                        userAgent: userAgent,
+                        sources: [.musicBrainzArchive, .deezer, .audioDB, .wikipedia],
+                        rateLimitMusicBrainz: true,
+                        fetch: fetch
+                    )
+                case .failed:
+                    lookup = await MusicInsightClient.coverWaterfall(
+                        query,
+                        country: country,
+                        userAgent: userAgent,
+                        rateLimitMusicBrainz: true,
+                        fetch: fetch
+                    )
                 }
-                lookup = attempt
+            } else {
+                lookup = await MusicInsightClient.coverWaterfall(
+                    query,
+                    country: country,
+                    userAgent: userAgent,
+                    rateLimitMusicBrainz: false,
+                    fetch: fetch
+                )
             }
             guard let self, coverFetchTask.isCurrent(token), followKey == cacheKey else { return }
             inFlightKey = ""
@@ -268,45 +311,125 @@ struct MusicCardCover: View {
     @State private var pendingFollow = false
 
     var body: some View {
-        Button {
-            openWindow(id: MusicInsightWindow.id)
-        } label: {
-            if session.playbackEngine.usesEmbeddedCoverArt {
-                if let localCover = session.playbackEngine.embeddedCoverImage {
-                    coverImage(Image(nsImage: localCover))
+        Group {
+            if session.playbackEngine.usesAppIconCoverArt {
+                let presentation = session.playbackEngine.sourceCardPresentation
+                bitExactCardFace(presentation: presentation)
+                    .accessibilityLabel("Quantap bit-exact test")
+                    .infoHover(
+                        presentation?.hoverBody ?? "Injecting bit-exact test signal into the audio path.",
+                        title: presentation?.hoverTitle ?? "Bit-Exact Test"
+                    )
+            } else {
+                Button {
+                    openWindow(id: MusicInsightWindow.id)
+                } label: {
+                    if session.playbackEngine.usesEmbeddedCoverArt,
+                       let localCover = session.playbackEngine.embeddedCoverImage {
+                        coverImage(Image(nsImage: localCover))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                    } else {
+                        AsyncImage(url: model.coverURL) { phase in
+                            switch phase {
+                            case .success(let image):
+                                coverImage(image)
+                            default:
+                                coverPlaceholder
+                            }
+                        }
+                        .id(model.coverURL?.absoluteString ?? "empty")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
-                } else {
-                    RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
-                        .fill(.quaternary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                AsyncImage(url: model.coverURL) { phase in
-                    switch phase {
-                    case .success(let image):
-                        coverImage(image)
-                    default:
-                        RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
-                            .fill(.quaternary)
                     }
                 }
-                .id(model.coverURL?.absoluteString ?? "empty")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
+                .buttonStyle(.plain)
+                .accessibilityLabel("Album art")
+                .accessibilityHint(MusicInsightWindow.openHint)
+                .infoHover(artHover, title: MusicInsightWindow.artHoverTitle)
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Album art")
-        .accessibilityHint(MusicInsightWindow.openHint)
-        .infoHover(artHover, title: MusicInsightWindow.artHoverTitle)
         .onAppear(perform: follow)
         .onChange(of: session.inputSource) { _, _ in follow() }
         .onChange(of: session.musicCardTrackName) { _, _ in follow() }
         .onChange(of: session.music.musicAlbumName) { _, _ in follow() }
+        .onChange(of: session.playbackEngine.usesAppIconCoverArt) { _, _ in follow() }
+        .onChange(of: session.playbackEngine.embeddedCoverImage != nil) { _, _ in follow() }
+        .onChange(of: session.playbackEngine.isLoadingEmbeddedCoverArt) { _, _ in follow() }
         .onReceive(NotificationCenter.default.publisher(for: LiveScroll.didChange)) { _ in
             if pendingFollow, LiveScroll.allowsLayout { follow() }
         }
+    }
+
+    private func bitExactCardFace(presentation: AudioSourceCardPresentation?) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
+                .fill(.quaternary.opacity(0.45))
+            VStack(spacing: 8) {
+                if Bundle.main.bundleURL.pathExtension == "app",
+                   let icon = NSImage(named: NSImage.applicationIconName) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 84, height: 84)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 46, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+                if let formatText = presentation?.formatText, !formatText.isEmpty {
+                    Text(formatText)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                if let rows = presentation?.rows, !rows.isEmpty {
+                    VStack(spacing: 3) {
+                        ForEach(rows, id: \.label) { row in
+                            HStack(spacing: 6) {
+                                Text(row.label)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Text(row.value)
+                                    .font(.caption2.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var coverPlaceholder: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: MusicCardArtChrome.cornerRadius, style: .continuous)
+                .fill(.quaternary)
+            if Bundle.main.bundleURL.pathExtension == "app",
+               let icon = NSImage(named: NSImage.applicationIconName) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .saturation(0)
+                    .opacity(0.16)
+                    .padding(26)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(.secondary.opacity(0.28))
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -327,9 +450,15 @@ struct MusicCardCover: View {
     }
 
     private func follow() {
-        if session.playbackEngine.usesEmbeddedCoverArt {
+        if session.playbackEngine.usesAppIconCoverArt {
             pendingFollow = false
-            model.coverURL = nil
+            model.clearForLocalCover()
+            return
+        }
+        if session.playbackEngine.usesEmbeddedCoverArt,
+           session.playbackEngine.embeddedCoverImage != nil || session.playbackEngine.isLoadingEmbeddedCoverArt {
+            pendingFollow = false
+            model.clearForLocalCover()
             return
         }
         guard LiveScroll.allowsLayout else {
@@ -337,12 +466,13 @@ struct MusicCardCover: View {
             return
         }
         pendingFollow = false
+        let input = session.playbackEngine.trackInsightInput
         model.follow(
-            artist: session.music.track?.artist ?? "",
-            title: session.music.track?.name ?? "",
-            cardLine: session.musicCardTrackName,
-            album: session.music.musicAlbumName,
-            durationMs: session.music.lastTrackDurationMs
+            artist: input.artist,
+            title: input.title,
+            cardLine: input.cardLine,
+            album: input.album,
+            durationMs: input.durationMs
         )
     }
 }

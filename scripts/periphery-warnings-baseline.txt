@@ -1,0 +1,3 @@
+# Ratchet-only ceiling for Periphery warnings (scripts/periphery-report.sh).
+# Update downward when dead code is removed; never raise without review.
+0

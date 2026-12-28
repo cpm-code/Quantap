@@ -6,6 +6,7 @@ import Observation
 
 extension SessionVolumeController {
     var outputVolumePathCaption: String {
+        guard let session else { return "" }
         if selectedVolumeProfile.isUnknown {
             return usesHardwareVolume
                 ? "Unmeasured DAC · USB map unknown — keep the slider low"
@@ -13,7 +14,7 @@ extension SessionVolumeController {
         }
         return OutputVolumePathCaption.line(
             usesHardwareVolume: usesHardwareVolume,
-            kind: session.volume.hardwareVolumeKind,
+            kind: hardwareVolumeKind,
             client: session.devices.dacHALClientKind,
             integerDeclined: session.devices.dacIntegerClientDeclined
         )
@@ -21,16 +22,19 @@ extension SessionVolumeController {
 
     /// Labels what the DAC receives (egress), not a stale 24-in-int32 default while DSP handoff is int32.
     var dacClientBadge: String? {
-        session.devices.dacClientBadge(packedPipeBits: session.packedPipeBits)
+        guard let session else { return nil }
+        return session.devices.dacClientBadge(packedPipeBits: session.packedPipeBits)
     }
 
     var dacClientBadgeHelp: String? {
-        session.devices.dacClientBadgeHelp(packedPipeBits: session.packedPipeBits)
+        guard let session else { return nil }
+        return session.devices.dacClientBadgeHelp(packedPipeBits: session.packedPipeBits)
     }
 
     var outputVolumeModeHelp: String {
+        guard let session else { return "" }
         if usesHardwareVolume {
-            switch session.volume.hardwareVolumeKind {
+            switch hardwareVolumeKind {
             case .usbDAC:
                 if session.devices.dacIntegerClientDeclined {
                     return "USB chip volume on \(session.devices.monitorOutputName). Integer format was declined; PCM stays full-scale."
@@ -48,14 +52,14 @@ extension SessionVolumeController {
     }
 
     var selectedVolumeProfile: DACVolumeProfile {
-        session.devices.selectedVolumeProfile
+        session?.devices.selectedVolumeProfile ?? .unknown
     }
 
     var cappedOutputVolume: Double {
         HALDeviceVolume.clampScalar(
-            session.volume.outputVolume,
+            outputVolume,
             allowAboveSafety: false,
-            safetyPercent: session.diagnostics.bitExactDiagnosticActive ? 100 : session.volume.outputVolumeSafetyPercent
+            safetyPercent: session?.diagnostics.bitExactDiagnosticActive == true ? 100 : outputVolumeSafetyPercent
         )
     }
 
@@ -63,21 +67,22 @@ extension SessionVolumeController {
     var localDACHoldGain: Float {
         HALDeviceVolume.linearGain(
             scalar: hardwareUnitScalar(),
-            muted: session.volume.outputMuted,
+            muted: outputMuted,
             range: volumeDecibelRange,
-            stages: session.volume.volumeAttenuatorStages
+            stages: volumeAttenuatorStages
         )
     }
 
     var localDACGain: Float {
         HALDeviceVolume.restorePCMGain(
             hardware: usesHardwareVolume,
-            silent: HALDeviceVolume.chipMuted(scalar: hardwareUnitScalar(), muted: session.volume.outputMuted),
+            silent: HALDeviceVolume.chipMuted(scalar: hardwareUnitScalar(), muted: outputMuted),
             hold: localDACHoldGain
         )
     }
 
     var isRendererLive: Bool {
+        guard let session else { return false }
         if session.usesLocalDAC {
             return session.output.sourceToSinkLive
         }
@@ -122,8 +127,6 @@ struct HALVolumeCaps: Equatable, Sendable {
     var isWireless: Bool
     var decibelMin: Float?
     var decibelMax: Float?
-    var currentScalar: Float?
-    var currentDecibels: Float?
     var serialAttenuatorStages: Int = 1
 
     var decibelRange: ClosedRange<Float>? {
@@ -139,8 +142,6 @@ struct HALVolumeCaps: Equatable, Sendable {
         isWireless: false,
         decibelMin: nil,
         decibelMax: nil,
-        currentScalar: nil,
-        currentDecibels: nil,
         serialAttenuatorStages: 1
     )
 

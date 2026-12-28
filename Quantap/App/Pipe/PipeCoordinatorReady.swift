@@ -20,20 +20,28 @@ extension StreamSession {
         _ = makeSessionExecutionPlayBindings()
         var session = QuantapPipeReadyHandoffSession()
         samplePipeReadyHandoff(&session)
-        var restore = QuantapRestoreFacts(
+        let restore = QuantapRestoreFacts(
             huntPhase: TrackRateRace.sessionPhase(gridHuntState),
             streaming: enginePlaying ? 1 : 0,
             held: 0,
             gain: Float(volume.localDACGain),
             volume: volume.dacVolumeRequest(allowClientRestart: false)
         )
-        let ctx = hostPipeCommitCtx()
-        var didRestore: Int32 = 0
+        struct HandoffState: Sendable {
+            var session: QuantapPipeReadyHandoffSession
+            var restore: QuantapRestoreFacts
+            var didRestore: Int32 = 0
+        }
+        let state = Mutex(HandoffState(session: session, restore: restore))
+        let ctxBits = UInt(bitPattern: hostPipeCommitCtx())
         await runHostPipeCommitFlow {
-            quantap_pipe_ready_handoff_flow_presampled(ctx, &session, &restore, &didRestore)
+            state.withLock { s in
+                let ctx = UnsafeMutableRawPointer(bitPattern: ctxBits)!
+                quantap_pipe_ready_handoff_flow_presampled(ctx, &s.session, &s.restore, &s.didRestore)
+            }
         }
         syncSessionOrchestrationChrome()
-        if didRestore != 0 {
+        if state.withLock({ $0.didRestore }) != 0 {
             volume.applyPanAndPublishDecibels()
         }
     }
@@ -70,8 +78,12 @@ extension StreamSession {
 }
 
 /// Bridges `gridHuntState` and `gridLockedHz` so Main writes and control-loop waits read without actor hops.
-final class PipeSourceSnapshot: @unchecked Sendable {
-    private let state = UnsafeMutablePointer<QuantapPipeSourceSnapshot>.allocate(capacity: 1)
+final class PipeSourceSnapshot: Sendable {
+    private let stateBits: UInt
+    private var state: UnsafeMutablePointer<QuantapPipeSourceSnapshot> {
+        UnsafeMutablePointer<QuantapPipeSourceSnapshot>(bitPattern: stateBits)!
+    }
+
     private struct Signal: Sendable {
         var token: UInt64 = 0
         /// Stashed on Main when arming — publish must not touch MainActor `shared`.
@@ -81,8 +93,10 @@ final class PipeSourceSnapshot: @unchecked Sendable {
     private let signalState = Mutex(Signal())
 
     init() {
-        state.initialize(to: QuantapPipeSourceSnapshot())
-        quantap_pipe_source_snapshot_bind(state)
+        let ptr = UnsafeMutablePointer<QuantapPipeSourceSnapshot>.allocate(capacity: 1)
+        ptr.initialize(to: QuantapPipeSourceSnapshot())
+        stateBits = UInt(bitPattern: ptr)
+        quantap_pipe_source_snapshot_bind(ptr)
     }
 
     deinit {
@@ -140,7 +154,7 @@ enum PipeCoordinator {
         "DSPCoordinatorSettings.swift",
         "DSPCoordinatorEndpoint.swift",
         "StreamSessionDiagnostic.swift",
-        "SessionDSPModelKnobs.swift",
+        "SessionDSPModelParameters.swift",
     ]
 
     static let ceilingWriters: Set<String> = [
@@ -169,11 +183,3 @@ final class HostCancelFlag: Sendable {
 }
 
 let hostPipeCommitFlowQueue = DispatchQueue.quantapSerial(label: "quantap.pipe-commit-flow")
-
-final class HostQueuedBody: @unchecked Sendable {
-    let body: () -> Void
-
-    init(_ body: @escaping () -> Void) {
-        self.body = body
-    }
-}

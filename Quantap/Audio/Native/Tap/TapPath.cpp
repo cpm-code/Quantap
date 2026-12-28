@@ -9,7 +9,7 @@
 #include "TapGridBins.h"
 #include "QuantapRTLog.h"
 #include "QuantapAtomic.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "SourceToSinkHTTPFeed.hpp"
 
 #include <atomic>
@@ -30,7 +30,7 @@
 #include "TapGridConvert.hpp"
 #include "TapPathInternal.hpp"
 #include "TapPackRatePolicy.hpp"
-#include "HALPressureDoor.h"
+#include "HALPressureBridge.h"
 
 extern "C" uint64_t quantap_tap_path_cadence_encode(double hz, int lost) {
     double use = 0;

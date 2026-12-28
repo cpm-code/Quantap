@@ -70,7 +70,7 @@ enum MixHuntChrome {
     static func hopPaint(
         _ tap: TapHopChromeSnapshot,
         cleanWord: String = "bit-perfect"
-    ) -> QuantapTapHopChromePaint {
+    ) -> QuantapTapHopChromePresentation {
         var facts = QuantapTapHopChromeFacts()
         facts.huntActive = tap.huntCadence.huntActive ? 1 : 0
         facts.gridOffMusicLive = tap.huntCadence.gridOffMusicLive ? 1 : 0
@@ -87,9 +87,9 @@ enum MixHuntChrome {
         facts.gridPhaseIdle = tap.gridPhase == .idle ? 1 : 0
         facts.silence = tap.silence
         facts.noData = tap.noData ? 1 : 0
-        var out = QuantapTapHopChromePaint()
+        var out = QuantapTapHopChromePresentation()
         cleanWord.withCString { ptr in
-            quantap_tap_hop_chrome_paint(&facts, ptr, &out)
+            quantap_tap_hop_chrome_presentation(&facts, ptr, &out)
         }
         return out
     }
@@ -202,11 +202,11 @@ enum MixHuntChrome {
         }
     }
 
-    /// Label, hover and tone the C++ silence door paints on `card`, or nil.
+    /// Label, hover and tone the C++ silence bridge paints on `card`, or nil.
     static func silencePaint(_ code: Int32, card: Int32) -> (label: String, help: String, tone: CaptureChrome.Tone)? {
         var tone: Int32 = -1
         let (label, help) = QuantapCString.fillPair(32, 256) { labelBuf, labelCap, helpBuf, helpCap in
-            tone = quantap_silence_paint(code, card, labelBuf, labelCap, helpBuf, helpCap)
+            tone = quantap_silence_presentation(code, card, labelBuf, labelCap, helpBuf, helpCap)
         }
         guard tone >= 0 else { return nil }
         return (label, help, tone == 3 ? .red : tone == 2 ? .orange : .secondary)

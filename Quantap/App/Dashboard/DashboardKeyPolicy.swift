@@ -9,9 +9,105 @@ final class TextEntryFocus {
     static let shared = TextEntryFocus()
 
     private(set) var fields: Set<String> = []
+    private(set) var appKitTextEditing = false
+    private(set) var hasActiveSheet = false
+    @ObservationIgnored private var installed = false
+    @ObservationIgnored private var observedWindowID: ObjectIdentifier?
+    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+
+    static func isAppKitTextEditing(in window: NSWindow?) -> Bool {
+        window?.firstResponder is NSTextView
+    }
+
+    static func hasActiveSheet(in window: NSWindow?) -> Bool {
+        window?.attachedSheet != nil || window?.sheetParent != nil
+    }
+
+    func install() {
+        guard !installed else {
+            observeFirstResponder(in: NSApp?.keyWindow)
+            refreshAppKitTextEditing()
+            refreshHasActiveSheet()
+            return
+        }
+        installed = true
+        observe(NSText.didBeginEditingNotification) { [weak self] _ in
+            self?.appKitTextEditing = true
+        }
+        observe(NSText.didEndEditingNotification) { [weak self] endedID in
+            guard let self else { return }
+            let currentID = (NSApp?.keyWindow?.firstResponder as? NSTextView).map(ObjectIdentifier.init)
+            let next = currentID != nil && currentID != endedID
+            if appKitTextEditing != next {
+                appKitTextEditing = next
+            }
+        }
+        observe(NSWindow.willBeginSheetNotification) { [weak self] windowID in
+            guard let self else { return }
+            if let keyWindow = NSApp?.keyWindow, ObjectIdentifier(keyWindow) == windowID {
+                if !hasActiveSheet { hasActiveSheet = true }
+            } else {
+                refreshHasActiveSheet()
+            }
+        }
+        observe(NSWindow.didEndSheetNotification) { [weak self] _ in
+            self?.refreshHasActiveSheet()
+        }
+        observe(NSWindow.didBecomeKeyNotification) { [weak self] windowID in
+            let target = NSApp?.windows.first { ObjectIdentifier($0) == windowID } ?? NSApp?.keyWindow
+            self?.observeFirstResponder(in: target)
+            self?.refreshAppKitTextEditing(in: target)
+            self?.refreshHasActiveSheet(in: target)
+        }
+        observe(NSWindow.didResignKeyNotification) { [weak self] _ in
+            let keyWindow = NSApp?.keyWindow
+            self?.observeFirstResponder(in: keyWindow)
+            self?.refreshAppKitTextEditing(in: keyWindow)
+            self?.refreshHasActiveSheet(in: keyWindow)
+        }
+        observe(NSApplication.didBecomeActiveNotification) { [weak self] _ in
+            let keyWindow = NSApp?.keyWindow
+            self?.observeFirstResponder(in: keyWindow)
+            self?.refreshAppKitTextEditing(in: keyWindow)
+            self?.refreshHasActiveSheet(in: keyWindow)
+        }
+        let keyWindow = NSApp?.keyWindow
+        observeFirstResponder(in: keyWindow)
+        refreshAppKitTextEditing(in: keyWindow)
+        refreshHasActiveSheet(in: keyWindow)
+    }
+
+    func uninstall() {
+        guard installed else { return }
+        installed = false
+        observedWindowID = nil
+        teardownBag.tearDown()
+        appKitTextEditing = false
+        hasActiveSheet = false
+    }
+
+    func refreshAppKitTextEditing(in window: NSWindow? = NSApp?.keyWindow) {
+        let next = Self.isAppKitTextEditing(in: window)
+        if appKitTextEditing != next {
+            appKitTextEditing = next
+        }
+    }
+
+    func refreshHasActiveSheet(in window: NSWindow? = NSApp?.keyWindow) {
+        let next = Self.hasActiveSheet(in: window)
+        if hasActiveSheet != next {
+            hasActiveSheet = next
+        }
+    }
+
+    func isTyping(in keyWindow: NSWindow?) -> Bool {
+        // Read appKitTextEditing unconditionally so SwiftUI registers @Observable tracking.
+        let editing = appKitTextEditing
+        return !fields.isEmpty || editing || Self.isAppKitTextEditing(in: keyWindow)
+    }
 
     var isTyping: Bool {
-        !fields.isEmpty
+        isTyping(in: NSApp?.keyWindow)
     }
 
     func set(_ field: String, focused: Bool) {
@@ -24,6 +120,36 @@ final class TextEntryFocus {
 
     func reset() {
         fields.removeAll()
+        appKitTextEditing = false
+        hasActiveSheet = false
+    }
+
+    private func observeFirstResponder(in window: NSWindow?) {
+        let nextID = window.map(ObjectIdentifier.init)
+        guard nextID != observedWindowID else { return }
+        observedWindowID = nextID
+        guard let window else {
+            teardownBag.setCustomTeardown(forKey: "firstResponderKVO", nil)
+            return
+        }
+        let observation = UncheckedSendableBox(
+            window.observe(\.firstResponder, options: [.initial, .new]) { [weak self] observed, _ in
+                MainActor.assumeIsolated {
+                    self?.refreshAppKitTextEditing(in: observed)
+                }
+            }
+        )
+        teardownBag.setCustomTeardown(forKey: "firstResponderKVO") {
+            observation.value.invalidate()
+        }
+    }
+
+    private func observe(_ name: Notification.Name, handler: @escaping @MainActor (ObjectIdentifier?) -> Void) {
+        let observer = MainNotificationObserver(name: name) { note in
+            let objectID = (note.object as AnyObject?).map(ObjectIdentifier.init)
+            handler(objectID)
+        }
+        teardownBag.addObserver(observer)
     }
 }
 
@@ -39,11 +165,12 @@ enum VolumeArrowKeyWindow: Equatable, Sendable, CaseIterable {
     case setup
     case menuBar
     case notes
+    case library
     case other
 
     static func classify(title: String, identifier: String?, titled: Bool) -> Self {
         if identifier == MusicInsightWindow.id || title == MusicInsightWindow.title { return .notes }
-        if identifier == LocalLibraryWindow.id || title == LocalLibraryWindow.title { return .other }
+        if identifier == LocalLibraryWindow.id || title == LocalLibraryWindow.title { return .library }
         if identifier == QuantapSetupWindow.id || title == QuantapSetupWindow.title { return .setup }
         if MusicInsightWindow.isDashboard(title: title, identifier: identifier) { return .dashboard }
         return titled ? .other : .menuBar
@@ -60,8 +187,13 @@ enum VolumeArrowKeyGate {
     static let downKeyCode: UInt16 = 125
     static let upKeyCode: UInt16 = 126
 
-    static func binds(showsDAC: Bool, window: VolumeArrowKeyWindow) -> Bool {
-        showsDAC && window != .notes
+    static func binds(
+        showsDAC: Bool,
+        window: VolumeArrowKeyWindow,
+        hasAttachedSheet: Bool = false,
+        textInputActive: Bool = false
+    ) -> Bool {
+        showsDAC && window != .notes && window != .library && !hasAttachedSheet && !textInputActive
     }
 
     static func binds(
@@ -69,14 +201,16 @@ enum VolumeArrowKeyGate {
         showsRemote: Bool,
         remoteLoaded: Bool,
         diagnosticHold: Bool,
-        window: VolumeArrowKeyWindow
+        window: VolumeArrowKeyWindow,
+        hasAttachedSheet: Bool = false,
+        textInputActive: Bool = false
     ) -> Bool {
         BitExactChrome.volumeNudgeEnabled(
             showsDAC: showsDAC,
             showsRemote: showsRemote,
             remoteLoaded: remoteLoaded,
             diagnosticHold: diagnosticHold
-        ) && window != .notes
+        ) && window != .notes && window != .library && !hasAttachedSheet && !textInputActive
     }
 }
 
@@ -151,11 +285,7 @@ final class VolumeArrowKeyFocus {
         observe(NSMenu.didBeginTrackingNotification, menuTracking: true)
         observe(NSMenu.didEndTrackingNotification, menuTracking: false)
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let keyCode = event.keyCode
-            let modifiers = event.modifierFlags.rawValue
-            let consume = MainActor.assumeIsolated {
-                self?.handleArrow?(keyCode, NSEvent.ModifierFlags(rawValue: modifiers)) == true
-            }
+            let consume = self?.handleArrow?(event.keyCode, event.modifierFlags) == true
             return consume ? nil : event
         }
         teardownBag.setEventMonitor(monitor, forKey: "keyDown")
@@ -170,13 +300,11 @@ final class VolumeArrowKeyFocus {
     }
 
     private func observe(_ name: Notification.Name, menuTracking: Bool? = nil) {
-        let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if let menuTracking { self.menuTracking = menuTracking } else { self.refresh() }
-            }
+        let observer = MainNotificationObserver(name: name) { [weak self] _ in
+            guard let self else { return }
+            if let menuTracking { self.menuTracking = menuTracking } else { refresh() }
         }
-        teardownBag.addObserver(token)
+        teardownBag.addObserver(observer)
     }
 }
 
@@ -342,7 +470,9 @@ extension VolumeArrowKeyGate {
         stepperFocused: Bool = false,
         showsRemote: Bool = false,
         remoteLoaded: Bool = true,
-        diagnosticHold: Bool = false
+        diagnosticHold: Bool = false,
+        hasAttachedSheet: Bool = false,
+        textInputActive: Bool = false
     ) -> VolumeArrowNudge? {
         let extras = flags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.function, .numericPad])
@@ -352,7 +482,9 @@ extension VolumeArrowKeyGate {
             showsRemote: showsRemote,
             remoteLoaded: remoteLoaded,
             diagnosticHold: diagnosticHold,
-            window: window
+            window: window,
+            hasAttachedSheet: hasAttachedSheet,
+            textInputActive: textInputActive
         ) else { return nil }
         switch keyCode {
         case downKeyCode: return VolumeArrowNudge(steps: -1, coarse: coarse)
@@ -371,7 +503,9 @@ extension VolumeArrowKeyGate {
         stepperFocused: Bool = false,
         showsRemote: Bool = false,
         remoteLoaded: Bool = true,
-        diagnosticHold: Bool = false
+        diagnosticHold: Bool = false,
+        hasAttachedSheet: Bool = false,
+        textInputActive: Bool = false
     ) -> Int? {
         guard let result = nudge(
             keyCode: keyCode,
@@ -383,7 +517,9 @@ extension VolumeArrowKeyGate {
             stepperFocused: stepperFocused,
             showsRemote: showsRemote,
             remoteLoaded: remoteLoaded,
-            diagnosticHold: diagnosticHold
+            diagnosticHold: diagnosticHold,
+            hasAttachedSheet: hasAttachedSheet,
+            textInputActive: textInputActive
         ), !result.coarse else { return nil }
         return result.steps
     }
@@ -393,18 +529,23 @@ extension VolumeArrowKeyFocus {
     func bind(_ session: StreamSession) {
         handleArrow = { [weak self, weak session] keyCode, flags in
             guard let self, let session else { return false }
+            let keyWindow = NSApp?.keyWindow
             let window = window
+            let hasSheet = TextEntryFocus.hasActiveSheet(in: keyWindow)
+            let textFirstResponder = TextEntryFocus.isAppKitTextEditing(in: keyWindow)
             guard let nudge = VolumeArrowKeyGate.nudge(
                 keyCode: keyCode,
                 flags: flags,
-                typing: TextEntryFocus.shared.isTyping,
+                typing: TextEntryFocus.shared.isTyping(in: keyWindow),
                 showsDAC: session.showsDAC,
                 window: window,
                 menuTracking: menuTracking,
                 stepperFocused: stepperFocused,
                 showsRemote: session.showsRemoteRendererVolume,
                 remoteLoaded: session.volume.remoteRendererVolumeLoaded,
-                diagnosticHold: session.diagnostics.bitExactDiagnosticActive
+                diagnosticHold: session.diagnostics.bitExactDiagnosticActive,
+                hasAttachedSheet: hasSheet,
+                textInputActive: textFirstResponder
             ) else { return false }
             session.volume.nudgeOutputVolume(nudge.steps, coarse: nudge.coarse)
             return true

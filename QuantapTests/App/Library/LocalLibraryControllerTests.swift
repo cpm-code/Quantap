@@ -177,10 +177,10 @@ struct LocalLibraryControllerTests {
 
     @Test func roundTripSourceSwitchClearsStaleState() {
         let session = StreamSession(preview: .idle)
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.captureModel.tapIOStartArmed = true
         session.captureModel.signalPathDSPLiveAttached = true
-        session.music.musicPlaying = true
+        session.music.setMusicPlaying(true)
 
         session.setInputSource(.localFiles)
         #expect(!session.isMusicSource)
@@ -190,7 +190,7 @@ struct LocalLibraryControllerTests {
         #expect(session.music.track == nil)
         #expect(!session.music.musicPlaying)
 
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.captureModel.tapIOStartArmed = true
         session.captureModel.signalPathDSPLiveAttached = true
 
@@ -370,6 +370,7 @@ struct LocalLibraryControllerTests {
             let np = LocalLibraryNowPlayingController(backend: spy)
             let controller = makeController(defaults: defaults, nowPlaying: np)
             let session = StreamSession(preview: .idle)
+            session.setInputSource(.localFiles)
             controller.session = session
             let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 120, codec: "ALAC")
             let meta = makeMetadata(title: "Blue in Green", artist: "Miles Davis", album: "Kind of Blue", trackNumber: 3)
@@ -423,7 +424,7 @@ struct LocalLibraryControllerTests {
         }
     }
 
-    @Test func alacMetadataAndArtworkExtractionViaFilePlaybackDoor() async throws {
+    @Test func alacMetadataAndArtworkExtractionViaFilePlaybackBridge() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("quantap-alac-meta-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -480,7 +481,7 @@ struct LocalLibraryControllerTests {
         ]
         try await exporter.export(to: taggedURL, as: .m4a)
 
-        let probed = try #require(FilePlaybackDoor.probeMetadata(path: taggedURL.path, loadCover: true))
+        let probed = try #require(FilePlaybackBridge.probeMetadata(path: taggedURL.path, loadCover: true))
         #expect(probed.info.codec == "ALAC")
         #expect(probed.info.sampleRate == 44_100)
         #expect(probed.info.bitsPerSample == 16)
@@ -518,6 +519,7 @@ struct LocalLibraryControllerTests {
         try withIsolatedDefaults { defaults in
             let controller = makeController(defaults: defaults)
             let session = StreamSession(preview: .idle)
+            session.setInputSource(.localFiles)
             controller.session = session
             controller.queue = [
                 LocalQueueItem(url: URL(fileURLWithPath: "/bad1.flac")),
@@ -525,7 +527,7 @@ struct LocalLibraryControllerTests {
             ]
             controller.currentIndex = 0
             controller.repeatMode = .all
-            controller.isPlaying = true
+            controller.setPlaybackRunning(playing: true, paused: false)
 
             controller.handleTrackOpenFailure(at: 0, fileName: "bad1.flac", reason: "test")
             #expect(controller.consecutiveSkipFailures == 1)
@@ -558,8 +560,7 @@ struct LocalLibraryControllerTests {
             let controller = makeController(defaults: defaults, store: store)
             controller.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/track.flac"))]
             controller.currentIndex = 0
-            controller.isPlaying = true
-            controller.isPaused = false
+            controller.setPlaybackActive(playing: true, paused: false, config: nil)
             controller.currentSeconds = 63.5
             controller.pendingResumeSeconds = 0
 
@@ -611,11 +612,10 @@ struct LocalLibraryControllerTests {
         )
         let status = LocalFilePlaybackStatus(
             active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
-            sampleRate: 44_100, bitsPerSample: 16, channels: 2,
-            currentFrame: 0, totalFrames: 44_100 * 10, transitionGen: 1, peakL: 0, peakR: 0
+            sampleRate: 44_100, currentFrame: 0, totalFrames: 44_100 * 10, transitionGen: 1
         )
-        controller.fileDoor = FilePlaybackControlDoor(
-            start: { path, _, _, _, _, _, _, _ in
+        controller.fileBridge = FilePlaybackControlBridge(
+            start: { path, _, _, _, _, _, _, _, _, _, _, _ in
                 beginOp("start:\(path)")
                 if path == "/a.flac" { Thread.sleep(forTimeInterval: 0.03) }
                 endOp()
@@ -630,9 +630,9 @@ struct LocalLibraryControllerTests {
                 endOp()
             },
             seek: { _ in true },
-            reconfigure: { _, _, _, _ in true },
-            advanceFormatSwitch: { _, _ in true },
-            setNext: { next in
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { next, _, _, _ in
                 beginOp("setNext:\(next ?? "nil")")
                 Thread.sleep(forTimeInterval: 0.03)
                 endOp()
@@ -711,28 +711,26 @@ struct LocalLibraryControllerTests {
 
         let controller = makeController(defaults: defaults)
         let session = StreamSession(liveRuntimeWithoutHAL: true)
-        session.lan.outputMode = .localRenderer
+        session.lan.setOutputModeState(.localRenderer)
         controller.session = session
-        controller.fileDoor = FilePlaybackControlDoor(
-            start: { _, _, _, _, _, _, _, _ in true },
+        controller.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
             stop: {},
             setPaused: { _ in },
             seek: { _ in true },
-            reconfigure: { _, _, _, _ in true },
-            advanceFormatSwitch: { _, _ in true },
-            setNext: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { _, _, _, _ in true },
             status: {
                 LocalFilePlaybackStatus(
                     active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
-                    sampleRate: 44_100, bitsPerSample: 16, channels: 2,
-                    currentFrame: 0, totalFrames: 44_100, transitionGen: 1, peakL: 0, peakR: 0
+                    sampleRate: 44_100, currentFrame: 0, totalFrames: 44_100, transitionGen: 1
                 )
             }
         )
         controller.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/a.flac"))]
         controller.currentIndex = 0
-        controller.isPlaying = true
-        controller.isPaused = true
+        controller.setPlaybackActive(playing: true, paused: true, config: nil)
 
         controller.togglePlayPause()
         let resumeTask = try #require(controller.httpOutputTask)
@@ -777,5 +775,8 @@ struct LocalLibraryControllerTests {
         #expect(!store.isReady)
         #expect(store.createPlaylist(name: "Unwritable") == nil)
         #expect(!store.renamePlaylist(id: UUID(), name: "Unwritable"))
+        #expect(!store.deletePlaylist(id: UUID()))
+        #expect(!store.addTrack(path: "/music/a.flac", toPlaylist: UUID()))
+        #expect(!store.removeTrack(at: 0, fromPlaylist: UUID()))
     }
 }

@@ -1,5 +1,5 @@
 /// C ABI domain umbrellas only: import `<Domain>Bridge.h` files, never `.hpp`, Internal headers, or heavy C++ types.
-/// Each domain umbrella imports its own `.h` C ABI doors.
+/// Each domain umbrella imports its own `.h` C ABI bridges.
 
 #include "Audio/Native/Support/SupportBridge.h"
 #include "Audio/Native/DSP/DSPBridge.h"

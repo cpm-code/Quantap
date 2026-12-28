@@ -52,7 +52,7 @@ enum SignalPathHopID: String, Equatable, Sendable, CaseIterable {
     }
 }
 
-extension QuantapSignalPathHopPaint {
+extension QuantapSignalPathHopPresentation {
     init(id: SignalPathHopID, detail: String, tone: Int32) {
         self.init()
         self.id = id.policyCode
@@ -94,23 +94,23 @@ extension QuantapSignalPathHopPaint {
     }
 }
 
-extension QuantapSignalPathPaint: Equatable {
-    public static func == (lhs: QuantapSignalPathPaint, rhs: QuantapSignalPathPaint) -> Bool {
+extension QuantapSignalPathPresentation: Equatable {
+    public static func == (lhs: QuantapSignalPathPresentation, rhs: QuantapSignalPathPresentation) -> Bool {
         guard lhs.generation == rhs.generation, lhs.hopCount == rhs.hopCount else { return false }
         return lhs.hopsList == rhs.hopsList
     }
 
-    var hopsList: [QuantapSignalPathHopPaint] {
+    var hopsList: [QuantapSignalPathHopPresentation] {
         (0..<Int(hopCount)).map { index in
             withUnsafePointer(to: hops) { ptr in
-                ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { $0[index] }
+                ptr.withMemoryRebound(to: QuantapSignalPathHopPresentation.self, capacity: 8) { $0[index] }
             }
         }
     }
 
     mutating func replaceHop(_ hopID: SignalPathHopID, detail: String, tone: Int32? = nil) {
         withUnsafeMutablePointer(to: &hops) { ptr in
-            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPresentation.self, capacity: 8) { buf in
                 for index in 0..<Int(hopCount) where SignalPathHopID(policyCode: buf[index].id) == hopID {
                     quantapBridgedCopyFixedCString(&buf[index].detail, detail)
                     if let tone {
@@ -129,7 +129,7 @@ extension QuantapSignalPathPaint: Equatable {
         bitsPerSample: Int
     ) {
         let count = Int(hopCount)
-        var kept: [QuantapSignalPathHopPaint] = []
+        var kept: [QuantapSignalPathHopPresentation] = []
         kept.reserveCapacity(count)
         let active = playing && !paused
         let sourceDetail: String = {
@@ -141,7 +141,7 @@ extension QuantapSignalPathPaint: Equatable {
             return paused ? "paused" : "idle"
         }()
         withUnsafePointer(to: hops) { ptr in
-            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPresentation.self, capacity: 8) { buf in
                 for index in 0..<count {
                     var hop = buf[index]
                     let hopID = SignalPathHopID(policyCode: hop.id)
@@ -162,7 +162,7 @@ extension QuantapSignalPathPaint: Equatable {
         }
         hopCount = Int32(kept.count)
         withUnsafeMutablePointer(to: &hops) { ptr in
-            ptr.withMemoryRebound(to: QuantapSignalPathHopPaint.self, capacity: 8) { buf in
+            ptr.withMemoryRebound(to: QuantapSignalPathHopPresentation.self, capacity: 8) { buf in
                 for index in 0..<kept.count {
                     buf[index] = kept[index]
                 }
@@ -171,24 +171,24 @@ extension QuantapSignalPathPaint: Equatable {
     }
 }
 
-extension QuantapSignalPathHopPaint: Equatable {
-    public static func == (lhs: QuantapSignalPathHopPaint, rhs: QuantapSignalPathHopPaint) -> Bool {
+extension QuantapSignalPathHopPresentation: Equatable {
+    public static func == (lhs: QuantapSignalPathHopPresentation, rhs: QuantapSignalPathHopPresentation) -> Bool {
         lhs.id == rhs.id && lhs.tone == rhs.tone && lhs.detailText == rhs.detailText
     }
 }
 
-typealias SignalPathSnapshot = QuantapSignalPathPaint
-typealias SignalPathHop = QuantapSignalPathHopPaint
+typealias SignalPathSnapshot = QuantapSignalPathPresentation
+typealias SignalPathHop = QuantapSignalPathHopPresentation
 
-extension QuantapSignalPathPaint {
-    static var idle: QuantapSignalPathPaint {
-        var out = QuantapSignalPathPaint()
+extension QuantapSignalPathPresentation {
+    static var idle: QuantapSignalPathPresentation {
+        var out = QuantapSignalPathPresentation()
         quantap_signal_path_idle(&out)
         return out
     }
 
     static func paintsOn(sessionEnabled: Bool, livePipelineAttached: Bool) -> Bool {
-        quantap_signal_path_paints_on(sessionEnabled ? 1 : 0, livePipelineAttached ? 1 : 0) != 0
+        quantap_signal_path_presentations_on(sessionEnabled ? 1 : 0, livePipelineAttached ? 1 : 0) != 0
     }
 
     static func sinkDetail(deviceName: String) -> String {
@@ -207,7 +207,7 @@ extension QuantapSignalPathPaint {
     ) -> String {
         QuantapCString.fill(80) { dst, cap in
             (matchedPreset ?? "").withCString { name in
-                quantap_signal_path_dsp_filter_name(name, Int32(convolve.doorCode), Int32(phase.doorCode), Int32(multiplier), dst, cap)
+                quantap_signal_path_dsp_filter_name(name, Int32(convolve.bridgeCode), Int32(phase.bridgeCode), Int32(multiplier), dst, cap)
             }
         }
     }
@@ -251,7 +251,7 @@ extension QuantapSignalPathPaint {
         sinkDetail: String,
         sinkArmed: Bool,
         volumeIsDAC: Bool
-    ) -> QuantapSignalPathPaint {
+    ) -> QuantapSignalPathPresentation {
         var facts = QuantapSignalPathFacts()
         facts.generation = generation
         facts.hunting = hunting ? 1 : 0
@@ -276,8 +276,8 @@ extension QuantapSignalPathPaint {
         quantapBridgedCopyFixedCString(&facts.sinkDetail, sinkDetail)
         facts.sinkArmed = sinkArmed ? 1 : 0
         facts.volumeIsDAC = volumeIsDAC ? 1 : 0
-        var paint = QuantapSignalPathPaint()
-        quantap_signal_path_paint(&facts, &paint)
+        var paint = QuantapSignalPathPresentation()
+        quantap_signal_path_presentation(&facts, &paint)
         return paint
     }
 }

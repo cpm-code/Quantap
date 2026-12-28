@@ -1,8 +1,9 @@
 #include "NativeTestAssert.hpp"
+#include "HardLeaveCommitExecutionInternal.h"
 #include "AudioDeadlineShared.h"
 #include "PolicyTablesSourceToSink.h"
-#include "FilePlaybackDoor.h"
-#include "GridSessionDoor.h"
+#include "FilePlaybackBridge.h"
+#include "GridSessionBridge.h"
 #include "TrackRateNotify.h"
 
 extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw);
@@ -20,14 +21,14 @@ extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw);
 #include <cstring>
 #include <vector>
 #include "SourceToSinkClockTest.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "QuantapNow.h"
-#include "TapDepthDoor.h"
+#include "TapDepthBridge.h"
 #include <cstdint>
 #include "SourceToSinkPostLockPlayFromZeroTestSupport.hpp"
 #include "DACDeadline.h"
 #include "HTTPIdleRearm.h"
-#include "OutputPolicyDoor.h"
+#include "OutputPolicyBridge.h"
 #include "SourceToSinkControl.hpp"
 
 namespace sub_0 {
@@ -53,18 +54,18 @@ void testMarkOnlyWhenPlaying() {
     quantap::sourcesink::markDeviceChangeResumeIfPlaying(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.resumeAfterDeviceChange.load(), 0);
 
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     quantap::sourcesink::markDeviceChangeResumeIfPlaying(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.resumeAfterDeviceChange.load(), 1);
 
-    slot.playing = 0;
+    quantap::sourcesink::slotLoopState(&slot).playing = 0;
     quantap::sourcesink::clearDeviceChangeResumeOnStop(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.resumeAfterDeviceChange.load(), 0);
 }
 
 void testUserOrSleepStopClearsResume() {
     quantap::sourcesink::Slot slot{};
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     quantap::sourcesink::markDeviceChangeResumeIfPlaying(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.resumeAfterDeviceChange.load(), 1);
     quantap::sourcesink::clearDeviceChangeResumeOnStop(&slot);
@@ -73,7 +74,7 @@ void testUserOrSleepStopClearsResume() {
 
 void testStartClearsResumeUnlessCancel() {
     quantap::sourcesink::Slot slot{};
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     quantap::sourcesink::markDeviceChangeResumeIfPlaying(&slot);
 
     slot.cancel.store(1, std::memory_order_release);
@@ -105,7 +106,7 @@ void testUnplugTearsDownWhenAUHALStopFails(double locked) {
     }
     initLockedSlot(*live.slot, 1, locked, mixMultiplier(locked));
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
-    live.slot->playing = 1;
+    quantap::sourcesink::slotLoopState(live.slot).playing = 1;
     live.slot->hal.output = kOut;
     quantap::sourcesink::publishHuntLock(live.slot);
     QUANTAP_NATIVE_EXPECT_EQ(live.slot->hal.unitRunning, 1);
@@ -145,15 +146,15 @@ void testRejectedDeviceChangePostStillStops() {
         quantap_source_to_sink_test_clear_slots();
         return;
     }
-    slot->playing = 1;
+    quantap::sourcesink::slotLoopState(slot).playing = 1;
     slot->busy.store(1);
-    slot->job = Job::kStart;
+    quantap::sourcesink::slotLoopState(slot).job = Job::kStart;
     slot->hal.tap = 4;
     slot->hal.unitRunning = 1;
     fillControlQueue(control);
     quantap_sourcesink_note_device_change_stop();
-    QUANTAP_NATIVE_EXPECT_EQ(slot->playing, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slot->job), static_cast<int>(Job::kArmed));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(slot).playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(slot).job), static_cast<int>(Job::kArmed));
     QUANTAP_NATIVE_EXPECT_EQ(slot->resumeAfterDeviceChange.load(), 1);
     quantap_control_destroy(control);
     quantap_source_to_sink_test_clear_slots();
@@ -178,24 +179,24 @@ void testIsPlayingFollowsLiveSlotAndQueuedStart() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_execution_is_playing(1), 0);
 
-    slot->pendingKick = 1;
+    quantap::sourcesink::setPendingKick(slot, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 1);
-    slot->pendingKick = 0;
-    slot->playing = 1;
+    quantap::sourcesink::setPendingKick(slot, 0);
+    quantap::sourcesink::slotLoopState(slot).playing = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_execution_is_playing(0), 1);
-    slot->playing = 0;
-    slot->job = Job::kStart;
+    quantap::sourcesink::slotLoopState(slot).playing = 0;
+    quantap::sourcesink::slotLoopState(slot).job = Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 1);
-    slot->job = Job::kStop;
+    quantap::sourcesink::slotLoopState(slot).job = Job::kStop;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
 
-    slot->job = Job::kStart;
-    slot->playing = 1;
+    quantap::sourcesink::slotLoopState(slot).job = Job::kStart;
+    quantap::sourcesink::slotLoopState(slot).playing = 1;
     slot->plan.count = 1;
-    slot->plan.ops[0] = quantapStartIngestOpStartRenderer;
-    slot->opIndex = 0;
-    slot->opSub = OpSub::kWaiting;
+    slot->plan.ops[0] = kStartIngestOpStartRenderer;
+    quantap::sourcesink::slotLoopState(slot).opIndex = 0;
+    quantap::sourcesink::slotLoopState(slot).opSub = OpSub::kWaiting;
     slot->hal.unitRunning = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->facts.lockedHz = kPCMRate44100;
@@ -204,7 +205,7 @@ void testIsPlayingFollowsLiveSlotAndQueuedStart() {
     slot->rateWaits = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->plan.blockedWaitSheet = 1;
-    slot->opSub = OpSub::kEntry;
+    quantap::sourcesink::slotLoopState(slot).opSub = OpSub::kEntry;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing(), 0);
     slot->plan.blockedWaitSheet = 0;
     slot->hal.unitRunning = 1;
@@ -216,7 +217,7 @@ void testIsPlayingFollowsLiveSlotAndQueuedStart() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkDeviceChangeResumeTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkDeviceChangeResumeTests) {
     testSilenceOnlyWhenTheBoundOutputIsGone();
     testMayResumeOnlyOnARealDAC();
     testMarkOnlyWhenPlaying();
@@ -279,7 +280,7 @@ struct LiveSlot {
             if (hunt != nullptr) {
                 quantap_grid_hunt_set_proven_rate(hunt, kLock48);
                 quantap_grid_hunt_open_egress(hunt);
-                QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
+                QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 1);
             }
         }
         if (withFan != 0) {
@@ -363,7 +364,7 @@ void testHardLeaveCommitWipeClearsLiveSlotRingsAndResetsDSP() {
 
     live.expectRingsEmpty();
     expectResetRequested(live.slot->hal.dspRun, resets);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 0);
     QUANTAP_NATIVE_EXPECT(deadline->prerollEpoch.load(std::memory_order_acquire) > prerollBefore);
     float gain = 1.f;
     quantap_dac_deadline_gain_snapshot(deadline, &gain, nullptr, nullptr, nullptr, nullptr);
@@ -424,7 +425,7 @@ void testBarrierWipeClearsSourceToSinkRingsWhenBindingIngressNil() {
     assertBarrierClearsSlot(0);
 }
 
-void testHardLeaveWipeDoorClearsSourceToSinkSlotRings() {
+void testHardLeaveWipeBridgeClearsSourceToSinkSlotRings() {
     LiveSlot live;
     if (!live.arm(1, 0, 1)) {
         live.teardown();
@@ -439,11 +440,11 @@ void testHardLeaveWipeDoorClearsSourceToSinkSlotRings() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkHardLeaveWipeBeltPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkHardLeaveWipeBeltPolicyTests) {
     testHardLeaveCommitWipeClearsLiveSlotRingsAndResetsDSP();
     testHardLeaveWipeMixLEgressReadIsNotPreLeaveTail();
     testBarrierWipeClearsSourceToSinkRingsWhenBindingIngressNil();
-    testHardLeaveWipeDoorClearsSourceToSinkSlotRings();
+    testHardLeaveWipeBridgeClearsSourceToSinkSlotRings();
 }
 
 } // namespace sub_1
@@ -504,7 +505,7 @@ int listenAccepting(int playing, uint64_t word) {
     Slot slot{};
     initLockedSlot(slot, 0, kLock44, kL);
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
-    slot.playing = playing;
+    quantap::sourcesink::slotLoopState(&slot).playing = playing;
     primeEgress(slot);
     slot.hal.cadenceWord = word;
     halListen(&slot);
@@ -526,7 +527,7 @@ void testHALListenHoldsLostOrMismatched() {
 
 int readMatches(double parkHz, double measuredHz, int lost) {
     Slot slot{};
-    slot.parkHz = parkHz;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = parkHz;
     publishCadence(slot, measuredHz, lost);
     halReadCadence(&slot);
     return slot.facts.cadenceMatches;
@@ -557,7 +558,7 @@ void testSourceToSinkSeekPlaysFromZero() {
     // Start re-reads the (unpublished) cadence word; restore matched facts.
     slot.facts.cadenceMatches = 1;
     slot.facts.cadenceLost = 0;
-    slot.playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    quantap::sourcesink::musicState(&slot).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
     slot.hal.pid = 4242;
     slot.hal.tap = 99;
     slot.hal.ioArmed = 1;
@@ -574,7 +575,7 @@ void testSourceToSinkSeekPlaysFromZero() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenOwnerPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkListenOwnerPolicyTests) {
     testListenActionRows();
     testListenActionMatrix();
     testHALListenHoldsLostOrMismatched();
@@ -617,19 +618,19 @@ void testListenStaysMutedAfterScrubReArmsOpeningFill() {
     prepareSeekSlot(slot, 1);
     QUANTAP_NATIVE_EXPECT_EQ(slotKeepsOpeningFill(&slot), 0);
     halRestartTrackFromZeroAfterHunt(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSpliceStep, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).postLockSpliceStep, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
     QUANTAP_NATIVE_EXPECT_EQ(slotKeepsOpeningFill(&slot), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.huntSeekLeftoverWipe, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).huntSeekLeftoverWipe, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_music_post_lock_restart_paused(), 1);
     primeEgress(slot);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_listen_holds_for_post_lock_restart(
-            slot.playFromZeroCause, slot.postLockSpliceStep, slotKeepsOpeningFill(&slot),
-            slot.huntSeekLeftoverWipe),
+            quantap::sourcesink::musicState(&slot).playFromZeroCause, quantap::sourcesink::musicState(&slot).postLockSpliceStep, slotKeepsOpeningFill(&slot),
+            quantap::sourcesink::musicState(&slot).huntSeekLeftoverWipe),
         1);
-    slot.job = Job::kArmed;
-    slot.listenEgressPolls = 0;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 0;
     if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
@@ -644,18 +645,18 @@ void testListenGoesLiveWhenNoRestartIsPending() {
     quantap_music_post_lock_set_restart_paused(0);
     Slot slot{};
     prepareSeekSlot(slot, 1);
-    slot.playFromZeroCause = quantapPlayFromZeroCauseNone;
-    slot.postLockSpliceStep = 0;
+    quantap::sourcesink::musicState(&slot).playFromZeroCause = quantapPlayFromZeroCauseNone;
+    quantap::sourcesink::musicState(&slot).postLockSpliceStep = 0;
     primeEgress(slot);
-    slot.job = Job::kArmed;
-    slot.listenEgressPolls = 0;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 0;
     if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_listen_holds_for_post_lock_restart(
-            slot.playFromZeroCause, slot.postLockSpliceStep, slotKeepsOpeningFill(&slot),
-            slot.huntSeekLeftoverWipe),
+            quantap::sourcesink::musicState(&slot).playFromZeroCause, quantap::sourcesink::musicState(&slot).postLockSpliceStep, slotKeepsOpeningFill(&slot),
+            quantap::sourcesink::musicState(&slot).huntSeekLeftoverWipe),
         0);
     halListen(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
@@ -667,18 +668,18 @@ void testListenStaysLiveForKeptFillWithoutSplice() {
     prepareSeekSlot(slot, 1);
     slotArmOpeningFillAt(&slot, slot.facts.lockedHz);
     QUANTAP_NATIVE_EXPECT_EQ(slotKeepsOpeningFill(&slot), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.postLockSpliceStep, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).postLockSpliceStep, 0);
     primeEgress(slot);
-    slot.job = Job::kArmed;
-    slot.listenEgressPolls = 0;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 0;
     if (auto* deadline = slot.hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_listen_holds_for_post_lock_restart(
-            slot.playFromZeroCause, slot.postLockSpliceStep, slotKeepsOpeningFill(&slot),
-            slot.huntSeekLeftoverWipe),
+            quantap::sourcesink::musicState(&slot).playFromZeroCause, quantap::sourcesink::musicState(&slot).postLockSpliceStep, slotKeepsOpeningFill(&slot),
+            quantap::sourcesink::musicState(&slot).huntSeekLeftoverWipe),
         0);
     halListen(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
@@ -692,14 +693,14 @@ void testSlotIsPlayingWaitTapDSPAndUnplugRecoveryConsume() {
         live.release();
         return;
     }
-    live.slot->job = Job::kStart;
+    quantap::sourcesink::slotLoopState(live.slot).job = Job::kStart;
     live.slot->hal.unitRunning = 0;
-    live.slot->opSub = OpSub::kWaiting;
-    live.slot->opIndex = 0;
+    quantap::sourcesink::slotLoopState(live.slot).opSub = OpSub::kWaiting;
+    quantap::sourcesink::slotLoopState(live.slot).opIndex = 0;
     live.slot->plan.count = 1;
-    live.slot->plan.ops[0] = quantapStartIngestOpWaitTapDSP;
+    live.slot->plan.ops[0] = kStartIngestOpWaitTapDSP;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 0);
-    live.slot->opSub = OpSub::kEntry;
+    quantap::sourcesink::slotLoopState(live.slot).opSub = OpSub::kEntry;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_is_playing_for(live.control), 1);
 
     live.slot->unplugRecoveryDevice = 777;
@@ -716,9 +717,9 @@ void testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor() {
         return;
     }
     constexpr uint32_t kDAC = 117u;
-    live.slot->playing = 1;
-    live.slot->job = Job::kArmed;
-    live.slot->pendingMonitor = 0;
+    quantap::sourcesink::slotLoopState(live.slot).playing = 1;
+    quantap::sourcesink::slotLoopState(live.slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(live.slot).pendingMonitor = 0;
     live.slot->settings.outputDevice = kDAC;
     live.slot->hal.unit = nullptr;
     live.slot->hal.deadline = nullptr;
@@ -730,8 +731,8 @@ void testReopenLocalDACWhenReturningFromRemoteRendererNoMonitor() {
     payload.outputDevice = kDAC;
     quantap::sourcesink::onSession(&live.control->loop, payload);
 
-    QUANTAP_NATIVE_EXPECT_EQ(live.slot->pendingKick, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(live.slot->job), static_cast<int>(Job::kStop));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotPendingKick(live.slot), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(live.slot).job), static_cast<int>(Job::kStop));
 
     quantap_http_idle_rearm_reset_facts();
     live.release();
@@ -746,26 +747,28 @@ void testFileUpstreamDeviceChangeMarksResumeAndSleepStopsWithoutMusicJob() {
     }
     live.slot->upstreamSource.store(static_cast<int32_t>(UpstreamSource::kFile), std::memory_order_release);
     live.slot->facts.gridPhase = quantapTrackRatePhaseIdle;
-    live.slot->pubGridPhase.store(quantapTrackRatePhaseIdle, std::memory_order_release);
-    live.slot->playing = 1;
-    live.slot->pubPlaying.store(1, std::memory_order_release);
-    live.slot->job = Job::kIdle;
+    slotLoopState(live.slot).playing = 1;
+    slotLoopState(live.slot).job = Job::kIdle;
+    updatePublishedState(live.slot, [](PublishedSlotState& s) {
+        s.gridPhase = quantapTrackRatePhaseIdle;
+        s.slotPlaying = 1;
+    });
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_session_may_program_pipe_ready_usb_now(), 1);
 
     noteDeviceChangeStop(live.slot);
-    QUANTAP_NATIVE_EXPECT_EQ(live.slot->playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(slotLoopState(live.slot).playing, 0);
     QUANTAP_NATIVE_EXPECT_EQ(live.slot->resumeAfterDeviceChange.load(std::memory_order_acquire), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_device_change_should_resume(117u, 0), 1);
 
-    live.slot->playing = 1;
-    live.slot->pubPlaying.store(1, std::memory_order_release);
-    live.slot->job = Job::kIdle;
+    slotLoopState(live.slot).playing = 1;
+    slotLoopState(live.slot).job = Job::kIdle;
+    updatePublishedState(live.slot, [](PublishedSlotState& s) { s.slotPlaying = 1; });
     live.slot->power.enterSleep();
     (void)quantap_sourcesink_sleep_stop_entry(live.slot);
-    QUANTAP_NATIVE_EXPECT_EQ(live.slot->playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(live.slot).playing, 0);
     QUANTAP_NATIVE_EXPECT_EQ(live.slot->resumeAfterDeviceChange.load(std::memory_order_acquire), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(live.slot->job), static_cast<int>(Job::kIdle));
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(live.slot).job), static_cast<int>(Job::kIdle));
     live.slot->power.beginWake();
     live.slot->power.clearSleepStop();
 
@@ -775,7 +778,7 @@ void testFileUpstreamDeviceChangeMarksResumeAndSleepStopsWithoutMusicJob() {
 
 } // namespace listen_post_lock_restart_test
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenPostLockRestartTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkListenPostLockRestartTests) {
     listen_post_lock_restart_test::testListenHoldsPolicyRows();
     listen_post_lock_restart_test::testListenStaysMutedAfterScrubReArmsOpeningFill();
     listen_post_lock_restart_test::testListenGoesLiveWhenNoRestartIsPending();

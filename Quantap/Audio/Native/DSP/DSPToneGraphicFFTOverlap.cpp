@@ -10,7 +10,6 @@ struct GraphicJob {
     double* samples = nullptr;
     int count = 0;
     int kind = 0;
-    int ftz = 0;
 };
 
 void runGraphicJob(const GraphicJob& job) {

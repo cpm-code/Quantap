@@ -1,7 +1,7 @@
 #include "AudioDeadlinePolicyInternal.hpp"
 #include <cmath>
 #include <cstdio>
-#include "PCMRingMeterDoor.h"
+#include "PCMRingMeterBridge.h"
 #include <memory>
 #include <new>
 #include <atomic>
@@ -10,6 +10,8 @@
 #include <CoreAudio/CoreAudioTypes.h>
 #include <CoreAudio/HostTime.h>
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 
 extern "C" {
 
@@ -196,7 +198,8 @@ int quantap_stream_bytes_per_frame(int channels, int bitDepth) {
     int ch = channels > 1 ? channels : 1;
     int width = bitDepth / 8;
     if (width < 1) width = 1;
-    return ch * width;
+    const int64_t prod = static_cast<int64_t>(ch) * static_cast<int64_t>(width);
+    return static_cast<int>(std::min<int64_t>(prod, INT_MAX));
 }
 
 int quantap_stream_frames_per_second(double sampleRate) {

@@ -247,12 +247,15 @@ void quantap_hunt_identity_commit(
     const QuantapHuntIdentityCommitInput* _Nullable input,
     QuantapHuntIdentityPlan* _Nullable out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hunt_identity_keep_plan(
     const QuantapHuntIdentityKeepInput* _Nullable input,
     QuantapHuntIdentityPlan* _Nullable out);
+#endif
 
 /// Stash commit action + gapless flag for next music play-kick.
 void quantap_hunt_identity_note_notify_action(int32_t action, int gaplessAlbumKeep);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Returns 1 and clears stashed note.
 int quantap_hunt_identity_take_notify_action(int32_t* _Nullable out);
 int quantap_hunt_identity_taken_gapless_album_keep(void);
@@ -262,6 +265,7 @@ void quantap_hunt_identity_clear_notify_action(void);
 int quantap_hunt_identity_adjust_play_kick_may_mix_park(int mayMixPark, int32_t action);
 /// 0 for same-rate gapless keep (keeps FIR); 1 otherwise.
 int quantap_hunt_identity_play_kick_may_reset_fir(int32_t action, int gaplessAlbumKeep);
+#endif
 
 /// 1: stash playerInfo while delivering lock on album change; 0: commit on arrival.
 int quantap_music_notify_hold_while_delivering(

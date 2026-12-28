@@ -24,7 +24,6 @@ struct HALHealth: Equatable {
     var huntUs: Double = 0
     var ioCallbacks: UInt64 = 0
     var ingestOn = false
-    var lastEvent: String?
     var lastEventAt: Date?
 
     var totalOverloads: Int {
@@ -134,18 +133,12 @@ extension HALHealth {
 typealias FiiOHIDKind = QuantapFiiOHIDKind
 
 enum FiiOHID {
-    static var vendorID: Int {
-        Int(quantap_fiio_hid_vendor_id())
-    }
-
     typealias Kind = FiiOHIDKind
 
     struct Snapshot: Equatable, Sendable {
         var vendorID: Int
         var productID: Int
-        var product: String
         var usagePage: Int
-        var usage: Int
         var maxInput: Int
         var maxOutput: Int
         var maxFeature: Int
@@ -186,9 +179,7 @@ enum FiiOHID {
         return Snapshot(
             vendorID: Int(snap.vendorID),
             productID: Int(snap.productID),
-            product: quantapBridgedFixedCString(snap.product),
             usagePage: Int(snap.usagePage),
-            usage: Int(snap.usage),
             maxInput: Int(snap.maxInput),
             maxOutput: Int(snap.maxOutput),
             maxFeature: Int(snap.maxFeature),
@@ -226,14 +217,6 @@ extension HALAudioDevice {
         outputChannels = Int(outCh)
         availableRates = Array(rates.prefix(max(0, Int(rateCount))))
         cachedTransportType = Self.transportType(objectID)
-    }
-
-    static func channelCount(_ device: AudioObjectID, scope: AudioObjectPropertyScope) -> Int {
-        var total: Int32 = 0
-        guard quantap_hal_device_stream_channel_count(device, scope, &total) == noErr else {
-            return 0
-        }
-        return Int(total)
     }
 }
 

@@ -1,4 +1,5 @@
 #include "Control.h"
+#include "DSPBlockXInternal.h"
 #include "DACControl.h"
 #include "DSPBlock.h"
 #include "DSPBlockInternal.hpp"
@@ -40,11 +41,11 @@ double runCeilingDb(const QuantapDSPRun* run) {
     return db;
 }
 
-void stageLive(double ceilingDb, int32_t solo) {
+void stageLive(Slot& slot, double ceilingDb, int32_t solo) {
     QuantapSourceToSinkLiveRun live{};
     live.limitCeilingDb = ceilingDb;
     live.soloDelta = solo;
-    quantap_source_to_sink_stage_dsp_kernel(nullptr, live);
+    quantap::sourcesink::stageDSPState(&slot, nullptr, live);
 }
 
 void testUnstagedCeilingIsMinusOne() {
@@ -54,7 +55,7 @@ void testUnstagedCeilingIsMinusOne() {
 
 void testLiveRunTakesStagedCeilingAndSolo() {
     Slot slot{};
-    stageLive(-0.3, 1);
+    stageLive(slot, -0.3, 1);
     quantap::sourcesink::applyStagedDSPSettings(&slot);
     QUANTAP_NATIVE_EXPECT_DBL(quantap::sourcesink::liveCeilingDb(&slot), -0.3);
     quantap::sourcesink::halApplyLiveRunCommands(&slot);
@@ -64,7 +65,7 @@ void testLiveRunTakesStagedCeilingAndSolo() {
     QUANTAP_NATIVE_EXPECT_DBL(runCeilingDb(run), -0.3);
     QUANTAP_NATIVE_EXPECT_EQ(run->solo.load(std::memory_order_acquire), 1);
     const uint64_t epoch = run->ceilingEpoch.load(std::memory_order_acquire);
-    stageLive(-0.05, 0);
+    stageLive(slot, -0.05, 0);
     quantap::sourcesink::applyStagedDSPSettings(&slot);
     quantap::sourcesink::halApplyLiveRunCommands(&slot);
     QUANTAP_NATIVE_EXPECT_DBL(runCeilingDb(run), -0.05);
@@ -72,7 +73,7 @@ void testLiveRunTakesStagedCeilingAndSolo() {
     QUANTAP_NATIVE_EXPECT(run->ceilingEpoch.load(std::memory_order_acquire) > epoch);
     slot.hal.dspRun = nullptr;
     quantap_dsp_run_destroy(run);
-    stageLive(-1.0, 0);
+    stageLive(slot, -1.0, 0);
 }
 
 quantap::sourcesink::DSPWidths widthsFor(int32_t pick, int32_t ceiling) {
@@ -94,7 +95,7 @@ void testOutputPickClampedToCeiling() {
 void testOutputPickChangeNeedsRebuild() {
     Slot slot{};
     setDSPSlot(slot, 24, 32);
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     slot.hal.dspRun = reinterpret_cast<QuantapDSPRun*>(&slot);
     slot.hal.dspMultiplier = 2;
     slot.hal.dspParkHz = kPCMRate44100;
@@ -162,7 +163,7 @@ void testExhaustedHuntResweepsOnlyWithAudio() {
 void testFilterOnlyRebuildKeepsAU() {
     Slot slot{};
     setDSPSlot(slot, 24, 32);
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     const auto widths = quantap::sourcesink::dspWidths(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
     slot.hal.dspRun = reinterpret_cast<QuantapDSPRun*>(&slot);
@@ -177,9 +178,9 @@ void testFilterOnlyRebuildKeepsAU() {
     slot.hal.dspEmitBits = 32;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
     slot.hal.dspEmitBits = widths.emitBits;
-    slot.parkHz = kPCMRate48000;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate48000;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     slot.hal.unitRunning = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dspRebuildKeepsAU(&slot, 2, widths), false);
 }
@@ -289,11 +290,11 @@ void testMidPlayRebuildResumesIngest() {
         return diag.ingestOn;
     };
     QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 0);
-    slot.playing = 1;
-    slot.job = quantap::sourcesink::Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = quantap::sourcesink::Job::kStart;
     quantap::sourcesink::halReopenEgress(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 0);
-    slot.job = quantap::sourcesink::Job::kMonitor;
+    quantap::sourcesink::slotLoopState(&slot).job = quantap::sourcesink::Job::kMonitor;
     quantap::sourcesink::halReopenEgress(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(ingestOn(), 1);
     slot.hal.dspRun = nullptr;

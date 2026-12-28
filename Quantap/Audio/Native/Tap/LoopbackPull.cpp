@@ -2,6 +2,7 @@
 #include "QuantapThreadPolicy.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 
 extern "C" {
@@ -64,11 +65,12 @@ OSStatus quantapLoopbackAURender(
     if (pull == nullptr || pull->unit == nullptr || pull->abl == nullptr) return kAudio_ParamError;
     int buffers = pull->interleaved ? 1 : pull->channels;
     int cap = pull->bufferCount > 0 ? pull->totalBytes / pull->bufferCount : 0;
-    int bytes = (int)inNumberFrames * pull->bytesPerFrame;
-    if (buffers > pull->bufferCount || bytes > cap || bytes < 0) return kAudio_ParamError;
+    const uint64_t bytes64 = static_cast<uint64_t>(inNumberFrames) * static_cast<uint64_t>(pull->bytesPerFrame);
+    if (buffers > pull->bufferCount || bytes64 > static_cast<uint64_t>(std::max(cap, 0))) return kAudio_ParamError;
+    const UInt32 bytes = static_cast<UInt32>(bytes64);
     for (int i = 0; i < buffers; i++) {
         pull->abl->mBuffers[i].mNumberChannels = pull->interleaved ? (UInt32)pull->channels : 1;
-        pull->abl->mBuffers[i].mDataByteSize = (UInt32)bytes;
+        pull->abl->mBuffers[i].mDataByteSize = bytes;
     }
     OSStatus err = AudioUnitRender(
         pull->unit, ioActionFlags, inTimeStamp, inBusNumber, inNumberFrames, pull->abl);

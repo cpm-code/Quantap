@@ -28,10 +28,6 @@ enum InfoHover {
         hide(from: view)
     }
 
-    static func stop() {
-        controller.stop()
-    }
-
     static func updateIfShowing(title: String?, text: String, from view: NSView) {
         controller.updateIfShowing(title: title, text: text, from: view)
     }
@@ -111,11 +107,9 @@ final class InfoHoverController {
     private func start() {
         guard !teardownBag.hasObservers else { return }
         let nc = NotificationCenter.default
-        let scrollObs = nc.addObserver(forName: LiveScroll.didChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                if !LiveScroll.allowsPaint {
-                    self?.dismiss()
-                }
+        let scrollObs = MainNotificationObserver(name: LiveScroll.didChange, center: nc) { [weak self] _ in
+            if !LiveScroll.allowsPaint {
+                self?.dismiss()
             }
         }
         teardownBag.addObserver(scrollObs, center: nc)
@@ -126,15 +120,15 @@ final class InfoHoverController {
             NSWindow.didMoveNotification,
             NSMenu.didBeginTrackingNotification,
         ] {
-            let obs = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.dismiss() }
+            let obs = MainNotificationObserver(name: name, center: nc) { [weak self] _ in
+                self?.dismiss()
             }
             teardownBag.addObserver(obs, center: nc)
         }
         let monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]
         ) { [weak self] event in
-            MainActor.assumeIsolated { self?.dismiss() }
+            self?.dismiss()
             return event
         }
         teardownBag.setEventMonitor(monitor, forKey: "mouse")
@@ -288,8 +282,8 @@ final class HoverTrackingNSView: NSView {
         nil
     }
 
-    @objc private func liveScrollDidChange(_ notification: Notification) {
-        MainActor.assumeIsolated { publishIfIdle() }
+    @objc private func liveScrollDidChange(_: Notification) {
+        publishIfIdle()
     }
 
     private func startObservingScrollIfNeeded() {

@@ -4,11 +4,13 @@
 
 #include <stdint.h>
 
+#include "AudioHALProperty.hpp"
+
 #if QUANTAP_TEST_HOOKS
 #include "AudioHALNominalTest.h"
 #endif
 
-/// Public C door symbols stay for the Swift bridge; C++ callers use these bodies.
+/// Public C bridge symbols stay for the Swift bridge; C++ callers use these bodies.
 namespace quantap {
 namespace hal {
 
@@ -26,11 +28,7 @@ inline int32_t getMainProperty(
     T* out,
     AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal,
     AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
-    if (out == nullptr) return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
-    if (object == 0) return static_cast<int32_t>(kAudioHardwareBadObjectError);
-    AudioObjectPropertyAddress address{selector, scope, element};
-    UInt32 size = static_cast<UInt32>(sizeof(T));
-    return AudioObjectGetPropertyData(object, &address, 0, nullptr, &size, out);
+    return getPod(object, selector, scope, out, element);
 }
 
 template <typename T>
@@ -40,10 +38,7 @@ inline int32_t setMainProperty(
     const T& value,
     AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal,
     AudioObjectPropertyElement element = kAudioObjectPropertyElementMain) {
-    if (object == 0) return static_cast<int32_t>(kAudioHardwareBadObjectError);
-    AudioObjectPropertyAddress address{selector, scope, element};
-    return AudioObjectSetPropertyData(
-        object, &address, 0, nullptr, static_cast<UInt32>(sizeof(T)), &value);
+    return setPod(object, selector, scope, value, element);
 }
 
 inline int32_t setNominalSampleRate(uint32_t device, double rate) {

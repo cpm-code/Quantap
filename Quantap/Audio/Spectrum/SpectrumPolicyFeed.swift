@@ -3,54 +3,54 @@ import Foundation
 
 typealias SpectrumSmoothing = QuantapSpectrumSmoothing
 
-extension QuantapSpectrumSmoothing: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumSmoothing: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumSmoothing] {
         [.none, .twelfth, .sixth, .third, .octave]
     }
 
     static let `default`: QuantapSpectrumSmoothing = .none
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_smoothing_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_smoothing_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_smoothing_parse(raw)
     }
 
     var fractionOfOctave: Double {
-        spectrumKnobPainted.numeric
+        spectrumParameterPresented.numeric
     }
 }
 
 typealias SpectrumChannel = QuantapSpectrumChannel
 
-extension QuantapSpectrumChannel: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumChannel: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumChannel] {
         [.sum, .left, .right, .both, .difference]
     }
 
     static let `default`: QuantapSpectrumChannel = .sum
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_channel_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_channel_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_channel_parse(raw)
     }
 
     /// L&R: the complement (Right) is drawn underneath the primary.
     var drawsUnderlay: Bool {
-        spectrumKnobPainted.flagB != 0
+        spectrumParameterPresented.flagB != 0
     }
 
     var complement: SpectrumChannel {
-        SpectrumChannel(rawValue: QuantapSpectrumChannel.RawValue(spectrumKnobPainted.flagA)) ?? .right
+        SpectrumChannel(rawValue: QuantapSpectrumChannel.RawValue(spectrumParameterPresented.flagA)) ?? .right
     }
 
     var fftKernel: Int32 {
-        spectrumKnobPainted.intNumeric
+        spectrumParameterPresented.intNumeric
     }
 }
 
@@ -68,57 +68,57 @@ extension SpectrumMode {
 
 typealias SpectrumSecondary = QuantapSpectrumSecondary
 
-extension QuantapSpectrumSecondary: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumSecondary: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumSecondary] {
         [.none, .realtimeMax, .allTimeMax]
     }
 
     static let `default`: QuantapSpectrumSecondary = .none
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_secondary_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_secondary_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_secondary_parse(raw)
     }
 }
 
 typealias SpectrumMetering = QuantapSpectrumMetering
 
-extension QuantapSpectrumMetering: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumMetering: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumMetering] {
         [.dbfs, .dbfs30, .dbfs15, .k20, .k14, .k12, .lufsML, .lufsSL]
     }
 
     static let `default`: QuantapSpectrumMetering = .dbfs
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_metering_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_metering_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_metering_parse(raw)
     }
 
     var floorDb: Double {
-        spectrumKnobPainted.numeric
+        spectrumParameterPresented.numeric
     }
 
     var ceilingDb: Double {
-        Double(spectrumKnobPainted.intNumeric)
+        Double(spectrumParameterPresented.intNumeric)
     }
 
     var rmsBiasDb: Double {
-        spectrumKnobPainted.flagA != 0 ? Double(spectrumKnobPainted.intNumeric) : 0
+        spectrumParameterPresented.flagA != 0 ? Double(spectrumParameterPresented.intNumeric) : 0
     }
 
     var usesKSystemRMS: Bool {
-        spectrumKnobPainted.flagA != 0
+        spectrumParameterPresented.flagA != 0
     }
 
     var usesLUFS: Bool {
-        spectrumKnobPainted.flagB != 0
+        spectrumParameterPresented.flagB != 0
     }
 
     var rmsTauSeconds: Double {
@@ -139,9 +139,9 @@ extension QuantapSpectrumPushWork: CaseIterable, Equatable {
         [.metersAndFFT, .fftOnly, .metersOnly]
     }
 
-    static func paint(code: Int32) -> QuantapSpectrumKnobPaint {
-        var out = QuantapSpectrumKnobPaint()
-        quantap_spectrum_push_work_paint(code, &out)
+    static func paint(code: Int32) -> QuantapSpectrumParameterPresentation {
+        var out = QuantapSpectrumParameterPresentation()
+        quantap_spectrum_push_work_presentation(code, &out)
         return out
     }
 
@@ -156,24 +156,24 @@ extension QuantapSpectrumPushWork: CaseIterable, Equatable {
 
 typealias SpectrumFFTJob = QuantapSpectrumFFTJob
 
-extension QuantapSpectrumFFTJob: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumFFTJob: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumFFTJob] {
         [.tap, .dsp, .shaped, .compare, .hold, .tone, .solo]
     }
 
     static let `default`: SpectrumFFTJob = .tap
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_fft_job_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_fft_job_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_fft_job_parse(raw)
     }
 
     var help: String {
-        let painted = SpectrumPolicyKnobs.decodeField(spectrumKnobPainted.helpBuf)
-        if spectrumKnobPainted.flagA != 0 {
+        let painted = quantapBridgedFixedCString(spectrumParameterPresented.helpBuf)
+        if spectrumParameterPresented.flagA != 0 {
             return CaptureChrome.GridVoteHop.spectrumSourceShortHelp + painted
         }
         return painted
@@ -182,23 +182,23 @@ extension QuantapSpectrumFFTJob: CaseIterable, Equatable, SpectrumKnobPersisted 
 
 typealias SpectrumFFTFanout = QuantapSpectrumFFTFanout
 
-extension QuantapSpectrumFFTFanout: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumFFTFanout: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumFFTFanout] {
         [.serial, .concurrent]
     }
 
     static let `default`: SpectrumFFTFanout = .concurrent
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_fft_fanout_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_fft_fanout_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_fft_fanout_parse(raw)
     }
 
     var usesConcurrentPerform: Bool {
-        spectrumKnobPainted.flagA != 0
+        spectrumParameterPresented.flagA != 0
     }
 
     static func plan(readyHops: Int) -> SpectrumFFTFanout {
@@ -209,19 +209,11 @@ extension QuantapSpectrumFFTFanout: CaseIterable, Equatable, SpectrumKnobPersist
         min(max(readyHops, 1), SpectrumFFTJob.allCases.count)
     }
 
-    func apply(count: Int, body: (Int) -> Void) {
+    func apply(count: Int, body: @Sendable (Int) -> Void) {
         let n = max(count, 0)
         if n == 0 { return }
         if usesConcurrentPerform {
-            withoutActuallyEscaping(body) { execute in
-                struct Work: @unchecked Sendable {
-                    let body: (Int) -> Void
-                }
-                let work = Work(body: execute)
-                DispatchQueue.concurrentPerform(iterations: n) { i in
-                    work.body(i)
-                }
-            }
+            DispatchQueue.concurrentPerform(iterations: n, execute: body)
         } else {
             for i in 0..<n {
                 body(i)
@@ -229,7 +221,7 @@ extension QuantapSpectrumFFTFanout: CaseIterable, Equatable, SpectrumKnobPersist
         }
     }
 
-    static func run(count: Int, body: (Int) -> Void) {
+    static func run(count: Int, body: @Sendable (Int) -> Void) {
         plan(readyHops: count).apply(count: count, body: body)
     }
 }

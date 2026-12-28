@@ -63,6 +63,13 @@ int halPark(Slot* slot);
 int halAdoptTapNominal(Slot* slot);
 void halEnsureMixPark(Slot* slot, const char* reason);
 int halMixDumpIsLoopback(const Slot* slot);
+int halDeviceIsLoopback(
+    AudioObjectID device,
+    char* outUID,
+    size_t uidCap,
+    bool assumeOnQueryFail,
+    bool* outIdentified = nullptr);
+int halCurrentEgressBpf(const Slot* slot, int packedEgress);
 int halDefaultOnMixDump(const Slot* slot);
 void halLogSourceToSinkRoute(Slot* slot, const char* why);
 int halLaunchRoute(Slot* slot);
@@ -73,6 +80,7 @@ void halKickMusicOutputGraph(Slot* slot, int32_t force = 0);
 void halMaybeSilentSourceNudge(Slot* slot, float tapPeak);
 void halQueuePauseHoldReopen(Slot* slot);
 void halPauseHoldFreezeFIR(Slot* slot);
+void halPauseHoldThawFIR(Slot* slot);
 void halMuteKeptFillForSeek(Slot* slot);
 bool halPauseHoldMayReopen(const Slot* slot, const QuantapGridHuntDecision& last, int gated, double audioLockedHz);
 bool halPauseHoldDefersDAC(const Slot* slot);
@@ -81,13 +89,10 @@ void halHuntStepTo(Slot* slot, double hz, int32_t triedMask);
 void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz);
 /// Control-loop only.
 void halMusicPlayKick(Slot* slot);
-/// Control-loop only (idempotent).
-void halAllowMixParkRun(Slot* slot);
 QuantapMixClockRoute halMixRoute(const Slot* slot);
 int halMix(Slot* slot, int mixPath = quantapMixPathStartIngest);
 int halSetOutputClock(Slot* slot, double rate);
 int32_t queueOnControlLoop(Slot* slot, QuantapControlRunFn fn);
-int32_t allowMixParkEntry(void* raw);
 int32_t musicPlayKickEntry(void* raw);
 Yield halStartRenderer(Slot* slot);
 int halOpenDAC(Slot* slot);
@@ -126,12 +131,22 @@ struct DownstreamConfigRequest {
     int32_t multiplier = 1;
     bool restoreGain = true;
     bool publishDirectLock = true;
+    bool dopPassthrough = false;
     const char* why = "downstream";
 };
 bool halConfigureDownstream(Slot* slot, const DownstreamConfigRequest& req);
+bool halResolveRestorePlaybackGain(Slot* slot, float* outGain, bool* outMuted);
 void halRestorePlaybackGain(Slot* slot, const char* why);
 void halOutputRestoreGain(Slot* slot, const char* why);
+bool halDoPShouldMute(Slot* slot);
 void applyStagedDSPSettings(Slot* slot);
+void movePreClaimDSPIntoSlot(Slot* slot);
+void stageDSPState(Slot* slot, const QuantapLivePipelineKernelSnap* kernel, const QuantapSourceToSinkLiveRun& live);
+void stageDSPLoudness(Slot* slot, uint64_t code);
+void stageDSPCrossfeed(Slot* slot, int32_t code);
+void stageDSPLimitCeiling(Slot* slot, double db);
+void resetPreClaimDSPStaging();
+Slot* withLiveSlotForDSPStaging(const std::function<void(Slot*)>& fn);
 /// Capture-parity Mix Hz (monitor may have stamped Mix×L).
 void halPublishDSPMixRate(Slot* slot);
 int halDSPNeedsConfigure(const Slot* slot);
@@ -147,6 +162,7 @@ void halStopFileForPowerSleep(Slot* slot);
 inline std::atomic<int> gQuitCloseStarted{0};
 inline bool halQuitCloseStarted() { return gQuitCloseStarted.load(std::memory_order_acquire) != 0; }
 void halResetDownstreamBoundary(Slot* slot);
+bool runOnSlotControlLoop(Slot* slot, const std::function<void()>& fn);
 UpstreamSource halPreferredUpstreamSource();
 UpstreamSource slotUpstreamSource(const Slot* slot);
 void halSetUpstreamSource(Slot* slot, UpstreamSource next);
@@ -164,5 +180,27 @@ inline int32_t dacChromeUnitAttached(const Slot& slot) {
 }
 
 inline int32_t dacChromeSessionPlaying(const Slot& slot) {
-    return slot.playing != 0 ? 1 : 0;
+    return slotPlayingForReader(&slot) != 0 ? 1 : 0;
+}
+
+/// Returns the ring in field, creating and publishing one under gTapPathMu if it is empty.
+inline QuantapPCMRing* ensureHALRing(Slot* slot, QuantapPCMRing* HAL::* field) {
+    if (slot == nullptr) {
+        return nullptr;
+    }
+    if (QuantapPCMRing* existing = copyHALPointer(slot, field)) {
+        return existing;
+    }
+    QuantapPCMRing* created = quantap_pcm_ring_storage_create(kRingBytes);
+    if (created == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(gTapPathMu);
+    if (slot->hal.*field == nullptr) {
+        slot->hal.*field = created;
+        return created;
+    }
+    QuantapPCMRing* existing = slot->hal.*field;
+    quantap_pcm_ring_storage_destroy(created);
+    return existing;
 }

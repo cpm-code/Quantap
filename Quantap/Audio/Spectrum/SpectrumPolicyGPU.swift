@@ -33,30 +33,6 @@ extension MetalHandle where Value == any MTLBuffer {
     }
 }
 
-extension MetalHandle where Value == any MTLTexture {
-    init(_ value: Value) {
-        self.init(wrapping: value)
-    }
-}
-
-extension MetalHandle where Value == any MTLCommandBuffer {
-    init(_ value: Value) {
-        self.init(wrapping: value)
-    }
-}
-
-extension MetalHandle where Value == (any MTLRenderCommandEncoder)? {
-    init(_ value: Value) {
-        self.init(wrapping: value)
-    }
-}
-
-extension MetalHandle where Value == MTLRenderPassDescriptor {
-    init(_ value: Value) {
-        self.init(wrapping: value)
-    }
-}
-
 final nonisolated class MetalVertexPool: Sendable {
     static let minimumBytes = 65_536
 

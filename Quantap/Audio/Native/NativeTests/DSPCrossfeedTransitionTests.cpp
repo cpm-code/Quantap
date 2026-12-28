@@ -238,7 +238,7 @@ void testRequestFromAnotherThreadIsSafe() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedTransitionTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedTransitionTests) {
     testFirstBlockSnapsWithoutRamp();
     testFrameCountsFollowRate();
     testOffToOnFadesOverFifteenMilliseconds();

@@ -10,10 +10,6 @@ struct DACIntegerLayout: Equatable, Sendable {
     var alignedHigh: Bool
     var channels: Int
 
-    var bytesPerFrame: Int {
-        planar ? containerBytes : containerBytes * max(channels, 1)
-    }
-
     var clientLabel: String {
         let planarTag = planar ? " planar" : ""
         let payload = payloadBits >= 16 ? payloadBits : bits
@@ -167,7 +163,7 @@ enum DACIOPhaseMachine: Equatable, Sendable {
     }
 
     static func alreadySettled(
-        phase: DACIOPhase,
+        phase _: DACIOPhase,
         targetHz: Double,
         wantHz: Double,
         downstream: Downstream
@@ -188,7 +184,7 @@ enum DACIOPhaseMachine: Equatable, Sendable {
         wantHz: Double,
         mixHz: Double,
         finalHz: Double,
-        downstream: Downstream
+        downstream _: Downstream
     ) -> Bool {
         quantap_dacio_should_skip_mix_pending_final(wantHz, mixHz, finalHz) != 0
     }

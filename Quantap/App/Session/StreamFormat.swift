@@ -92,10 +92,6 @@ struct StreamFormat: Equatable, Hashable, Sendable, CustomStringConvertible {
         StreamFormat(sampleRate: sampleRate, bitDepth: contentBits, channels: channels, isFloat: isFloat)
     }
 
-    var hopWidth: HopWidth {
-        HopWidth.native(bitDepth)
-    }
-
     var shortLabel: String {
         "\(depthLabel) \(rateLabel)"
     }
@@ -185,5 +181,20 @@ enum UnitVolumeDACBump: Equatable, Sendable {
         case .dacFull: "On · DAC volume is already full"
         case .bumped(let db): String(format: "On · DAC %+.1f dB", db)
         }
+    }
+
+    static func scalar(slider: Double, bumpDb: Double, range: ClosedRange<Float>, ceilingDb: Float) -> Double {
+        quantap_unit_volume_bump_scalar(slider, bumpDb, range.lowerBound, range.upperBound, ceilingDb)
+    }
+
+    static func capPinsDecibels(slider: Double, lowersDb: Double, range: ClosedRange<Float>, ceilingDb: Float) -> Bool {
+        quantap_volume_peq_cap_pins_db(slider, lowersDb, range.lowerBound, range.upperBound, ceilingDb) != 0
+    }
+
+    static func capMarkPercent(lowersDb: Double, range: ClosedRange<Float>, ceilingDb: Float, safetyPercent: Int) -> Int? {
+        let percent = quantap_volume_peq_cap_mark_percent(
+            lowersDb, range.lowerBound, range.upperBound, ceilingDb, Int32(safetyPercent)
+        )
+        return percent < 0 ? nil : Int(percent)
     }
 }

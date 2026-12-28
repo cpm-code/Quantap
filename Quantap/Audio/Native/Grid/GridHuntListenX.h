@@ -44,11 +44,13 @@ int quantap_grid_hunt_should_log_decision(
 double quantap_grid_hunt_cadence_tight_tol(void);
 /// Good cadence windows required before IOProc vote (1).
 int quantap_grid_hunt_cadence_tight_windows(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 when measured is within 2% of want (lost -> 0).
 int quantap_grid_hunt_cadence_tight_allows(
     double measuredHz,
     double wantHz,
     int lost);
+#endif
 /// 1 when measuredHz is outside lockedHz's 2% band (lost/unread/non-finite -> 0).
 int quantap_grid_hunt_measured_outside_lock_band(
     double measuredHz,
@@ -61,6 +63,7 @@ typedef struct QuantapGridHuntCadenceTightAdvance {
     uint64_t seenSeq;
 } QuantapGridHuntCadenceTightAdvance;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 QuantapGridHuntCadenceTightAdvance quantap_grid_hunt_advance_cadence_tight(
     int previousTightWindows,
     uint64_t lastSeenSeq,
@@ -73,6 +76,7 @@ int quantap_grid_hunt_sliding_dwell_expired(
     uint64_t offStartNs,
     uint64_t nowNs,
     double candidateHz);
+#endif
 
 typedef struct QuantapGridHuntSensors {
     double measuredHz;

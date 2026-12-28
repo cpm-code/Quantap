@@ -14,7 +14,10 @@ if [[ -z "$plist" || ! -f "$plist" ]]; then
   exit 1
 fi
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$script_dir/.." && pwd)"
+# shellcheck source=lib/release-version.sh
+source "$script_dir/lib/release-version.sh"
 
 set_string() {
   local key="$1"
@@ -28,34 +31,18 @@ set_string() {
 
 if [[ -n "$xcconfig" ]]; then
   if [[ "${QUANTAP_HOLD_REVISION:-}" == "YES" ]]; then
-    short="$(python3 - "$xcconfig" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-vals = {}
-for name in ("QUANTAP_MAJOR", "QUANTAP_MINOR", "QUANTAP_REVISION"):
-    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
-    if len(found) != 1:
-        sys.exit(2)
-    vals[name] = found[0]
-print(f"{vals['QUANTAP_MAJOR']}.{vals['QUANTAP_MINOR']}.{vals['QUANTAP_REVISION']}")
-PY
-)"
+    version_fields="$(read_version_xcconfig "$xcconfig")"
+    IFS=' ' read -r major minor revision maturity _mark <<<"$version_fields"
+    short="${major}.${minor}.${revision}"
   else
     short="$("$root/scripts/bump-version.sh" build "$xcconfig")"
+    version_fields="$(read_version_xcconfig "$xcconfig")"
+    IFS=' ' read -r _maj _min _rev maturity _mark <<<"$version_fields"
   fi
   short="${short%% *}"
   revision="${short##*.}"
   set_string CFBundleShortVersionString "$short"
   set_string CFBundleVersion "$revision"
-  maturity="$(python3 - "$xcconfig" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-found = re.findall(r"^QUANTAP_MATURITY = (alpha|beta|gold)$", text, flags=re.M)
-if len(found) != 1:
-    sys.exit(2)
-print(found[0])
-PY
-)"
   set_string QuantapMaturity "$maturity"
 fi
 

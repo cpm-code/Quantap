@@ -105,7 +105,7 @@ void testSpectrumRingFillSourceToSinkNullGuards() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkABPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkABPolicyTests) {
     testABHelpersAndAlignmentMath();
     testHALApplyABRoutesDualHoldAndDropCompare();
     testSpectrumRingFillSourceToSinkNullGuards();

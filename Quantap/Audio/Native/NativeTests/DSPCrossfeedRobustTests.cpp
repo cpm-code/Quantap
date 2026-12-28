@@ -102,7 +102,8 @@ void expectRecoversAfter(double bad) {
     Stereo poisoned = noise(512, 12);
     poisoned.l[100] = bad;
     run(xf.get(), poisoned, 512);
-    QUANTAP_NATIVE_EXPECT(std::isfinite(xf->y) && std::isfinite(xf->bassY) && std::isfinite(xf->crossPrev));
+    QUANTAP_NATIVE_EXPECT(std::isfinite(xf->y) && std::isfinite(xf->y1) && std::isfinite(xf->y1Prev) &&
+                          std::isfinite(xf->bassY) && std::isfinite(xf->crossPrev));
     auto fresh = make(fs, 3);
     Stereo next = noise(512, 13);
     Stereo want = next;
@@ -185,7 +186,7 @@ void testStageHasNoHeapAndFixedRing() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedRobustTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedRobustTests) {
     testOffIsBitExactPassThrough();
     testOffWithBassBitIsStillOff();
     testOffAgainIsBitExactAfterFadeOut();

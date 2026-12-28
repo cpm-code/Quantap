@@ -271,7 +271,7 @@ void testAdvanceCadenceTightCases() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(GridHuntPolicyCadencePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(GridHuntPolicyCadencePolicyTests) {
     testBitPerfectBitsFromConfirmAndFolded();
     testPlayWindowsAndBitPerfectBars();
     testPackAtCandidateIsMixRateNotDSPMultiply();

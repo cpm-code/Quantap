@@ -84,6 +84,9 @@ extension SpectrumPumpTests {
     @Test func enableArmsOnlyWhileWantedAndOffResets() {
         let fix = SpectrumPumpHarness()
         defer { fix.shutdown() }
+        fix.pump.notePanelShown(true)
+        fix.pump.notePumpWanted(true)
+        fix.pump.finishSpectrumQueue()
         fix.write(.tap, frames: fix.fftN, rate: fix.tapRate, amplitude: 0.5)
         fix.pump.runTick()
         #expect(fix.store.snapshot().hopSeq == 1)

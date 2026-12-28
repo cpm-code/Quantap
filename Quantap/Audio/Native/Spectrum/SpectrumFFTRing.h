@@ -10,13 +10,17 @@ QuantapSpectrumRing* _Nullable quantap_spectrum_ring_create(
     int capacityFrames,
     int maxWriteFrames);
 void quantap_spectrum_ring_destroy(QuantapSpectrumRing* _Nullable ring);
-uint32_t* _Nullable quantap_spectrum_ring_armed_word(QuantapSpectrumRing* _Nullable ring);
-int quantap_spectrum_ring_is_armed(const QuantapSpectrumRing* _Nullable ring);
-void quantap_spectrum_ring_set_armed(QuantapSpectrumRing* _Nullable ring, int on);
-void quantap_spectrum_ring_clear(QuantapSpectrumRing* _Nullable ring);
-uint64_t quantap_spectrum_ring_published_count(const QuantapSpectrumRing* _Nullable ring);
-uint64_t quantap_spectrum_ring_published_source_cursor(const QuantapSpectrumRing* _Nullable ring);
-double quantap_spectrum_ring_published_sample_rate(const QuantapSpectrumRing* _Nullable ring);
+#if defined(__cplusplus) || !defined(__OBJC__)
+uint32_t* _Nullable quantap_spectrum_ring_armed_word(QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
+#endif
+int quantap_spectrum_ring_is_armed(const QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
+void quantap_spectrum_ring_set_armed(QuantapSpectrumRing* _Nullable ring, int on) QUANTAP_RT;
+#if defined(__cplusplus) || !defined(__OBJC__)
+void quantap_spectrum_ring_clear(QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
+#endif
+uint64_t quantap_spectrum_ring_published_count(const QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
+uint64_t quantap_spectrum_ring_published_source_cursor(const QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
+double quantap_spectrum_ring_published_sample_rate(const QuantapSpectrumRing* _Nullable ring) QUANTAP_RT;
 
 void quantap_spectrum_ring_write_interleaved(
     QuantapSpectrumRing* _Nullable ring,
@@ -24,7 +28,7 @@ void quantap_spectrum_ring_write_interleaved(
     int frames,
     double sampleRate,
     int hasSourceCursorEnd,
-    uint64_t sourceCursorEnd);
+    uint64_t sourceCursorEnd) QUANTAP_RT;
 void quantap_spectrum_ring_write_planar_double(
     QuantapSpectrumRing* _Nullable ring,
     const double* _Nullable left,
@@ -32,13 +36,15 @@ void quantap_spectrum_ring_write_planar_double(
     int frames,
     double sampleRate,
     int hasSourceCursorEnd,
-    uint64_t sourceCursorEnd);
+    uint64_t sourceCursorEnd) QUANTAP_RT;
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_spectrum_ring_copy_latest(
     const QuantapSpectrumRing* _Nullable ring,
     float* _Nullable dest,
     int maxFrames,
     double* _Nullable outSampleRate,
-    uint64_t* _Nullable outSeq);
+    uint64_t* _Nullable outSeq) QUANTAP_RT;
+#endif
 int quantap_spectrum_ring_copy_ending(
     const QuantapSpectrumRing* _Nullable ring,
     uint64_t end,
@@ -47,20 +53,22 @@ int quantap_spectrum_ring_copy_ending(
     int stride,
     int phase,
     double* _Nullable outSampleRate,
-    uint64_t* _Nullable outSeq);
+    uint64_t* _Nullable outSeq) QUANTAP_RT;
 uint64_t quantap_spectrum_ring_source_cursor(
     const QuantapSpectrumRing* _Nullable ring,
-    uint64_t end);
+    uint64_t end) QUANTAP_RT;
 
 int quantap_spectrum_block_average_decimate(
     const float* _Nullable source,
     int sourceFrames,
     int stride,
     float* _Nullable dest,
-    int maxFrames);
+    int maxFrames) QUANTAP_RT;
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Positive finite amplitude to dB. Calls inline `ampToDb`.
 /// Non-finite, non-positive, and a non-finite product are −∞.
 double quantap_spectrum_amp_to_db(double amp);
+#endif
 /// Log-frequency fraction in [0, 1]. Calls inline `spectrumAxisT` (the column
 /// map's log). Non-finite or non-positive `fMin` is 20 Hz.
 double quantap_spectrum_axis_t(double hz, double fMin, double fMax);

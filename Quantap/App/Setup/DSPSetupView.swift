@@ -7,7 +7,7 @@ struct DSPSetupView: View {
     @State var showSaveDSPConfig = false
     @State var dspConfigName = ""
     @State var dspConfigSaveFailed = false
-    @AppStorage("quantap.crossfeedLastPreset") private var lastCrossfeedPreset: Int = 2
+    @AppStorage("quantap.crossfeedLastPreset", store: AppSettingsStore.defaults) private var lastCrossfeedPreset: Int = 2
 
     private var resolvedLastCrossfeedPreset: Int32 {
         (1...3).contains(lastCrossfeedPreset) ? Int32(lastCrossfeedPreset) : 2
@@ -60,7 +60,7 @@ struct DSPSetupView: View {
         }
         .presetSaveAlerts(
             title: "Save DSP preset",
-            message: "Saves the current knobs. Shipped names are reserved.",
+            message: "Saves the current parameters. Shipped names are reserved.",
             gateKey: "dspPresetName",
             maxCount: DSPUserConfig.maxCount,
             isPresented: $showSaveDSPConfig,
@@ -169,7 +169,7 @@ struct DSPSetupView: View {
             accessory: { EmptyView() },
             toolbar: { headerToolbar }
         ) {
-            DSPHearingLiveCard(session: session, snap: snap)
+            DSPExplainerLiveCard(session: session, snap: snap)
             let oneXLive = state == .controls && session.resolvedDSPLiveL() == 1
             if let notice = state.notice {
                 DashboardSectionNoticeView(notice: notice.chrome(for: .interpolator))
@@ -349,7 +349,7 @@ struct DSPSetupView: View {
                     }
                 }
             ),
-            help: "Headphones only. Feeds a delayed, low-passed share of each side into the other so the stereo image sits in front of you. Mono content passes unchanged. Saved per output.",
+            help: "For headphones. Blends a subtle delayed share of each channel into the other for a more natural front soundstage. Saved per output.",
             title: "Crossfeed"
         )
         .disabled(!BitExactChrome.dspControlsLive(
@@ -404,9 +404,11 @@ struct DSPSetupView: View {
                 .labelsHidden()
                 .disabled(preset == 0)
                 .infoHover(
-                    "Headphones only. Feeds a delayed, low-passed share of each side into the other so the stereo "
-                        + "image sits in front of you. Mono content passes unchanged. Saved per output.",
-                    title: "Crossfeed"
+                    "Subtle: minimal fatigue relief (−9 dB, 220 µs).\n"
+                        + "Natural: Meier-style ~30° studio monitors (−6.5 dB, 261 µs).\n"
+                        + "Speaker: stronger nearfield acoustic blend (−5 dB, 310 µs).\n"
+                        + "2nd-order head-shadow filter; mono passes unchanged.",
+                    title: "Crossfeed presets"
                 )
                 Toggle(isOn: .mainActor(
                     get: { bassCentre },
@@ -444,7 +446,7 @@ struct DSPSetupView: View {
     }
 }
 
-/// Isolated so 10 Hz fill updates do not rebuild the DSP knobs.
+/// Isolated so 10 Hz fill updates do not rebuild the DSP parameters.
 private struct DSPFillRowView: View {
     var session: StreamSession
     var split: Bool

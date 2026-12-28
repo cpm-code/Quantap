@@ -1,6 +1,7 @@
 #include "SpectrumFFTInternal.hpp"
+#include "SpectrumFFTInternal.h"
 #include <memory>
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "SpectrumPresentClock.hpp"
 
 #include <cstddef>

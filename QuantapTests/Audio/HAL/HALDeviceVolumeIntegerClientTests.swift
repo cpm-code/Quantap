@@ -74,9 +74,7 @@ extension HALDeviceVolumeTests {
         let live = FiiOHID.Snapshot(
             vendorID: 0x2972,
             productID: 0x53,
-            product: "FiiO KA3",
             usagePage: 12,
-            usage: 1,
             maxInput: 8,
             maxOutput: 7,
             maxFeature: 0,

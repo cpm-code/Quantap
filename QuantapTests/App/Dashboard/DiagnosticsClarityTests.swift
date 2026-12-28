@@ -315,4 +315,50 @@ struct DiagnosticsClarityTests {
         session.clearEvents()
         #expect(session.diagnostics.events.isEmpty)
     }
+
+    @Test @MainActor func libraryModeDiagnosticsSummaryOmitsTapAndShowsDoPBypass() {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+        session.setInputSource(.localFiles)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.localLibrary.isDoPActive = true
+
+        let dopReport = DiagnosticsSummaryReport.build(session: session)
+        #expect(dopReport.contains("Source Library"))
+        #expect(dopReport.contains("Library:"))
+        #expect(dopReport.contains("DoP 1.1"))
+        #expect(dopReport.contains("DSP: bypassed (DoP 1.1)"))
+        #expect(!dopReport.contains("Tap:"))
+        #expect(!dopReport.contains("Music:"))
+        #expect(dopReport.contains("UI:"))
+
+        // publishSourceToSinkHALHealth accepts nil in Library mode without crashing.
+        session.analyser.publishSourceToSinkHALHealth(nil)
+        #expect(session.telemetry.halHealth.ioCallbacks == 0)
+
+        // DSPLoopHealth surfaces limiter, loudness, and PEQ delay telemetry.
+        var chrome = QuantapSourceToSinkDSPChrome()
+        chrome.dspOn = 1
+        chrome.running = 1
+        chrome.blocks = 10
+        chrome.tapRate = 48_000
+        chrome.blockFrames = 1_024
+        chrome.limitGain = 0.5
+        chrome.limitTruePeakIn = 1.2
+        chrome.limitOversampling = 4
+        chrome.limitDetectionRate = 192_000
+        chrome.loudnessActive = 1
+        chrome.peqDelaySamples = 1_023
+        var health = DSPLoopHealth()
+        health.applySourceToSinkChrome(chrome, live: true, priorPeak: 0, priorLimitGainPeak: 1.0)
+        #expect(health.loudnessActive)
+        #expect(health.peqDelaySamples == 1_023)
+        #expect(health.limitOversampling == 4)
+        #expect(abs(health.limitGain - 0.5) < 1e-6)
+        #expect(abs(health.limitGainPeak - 0.5) < 1e-6)
+    }
 }

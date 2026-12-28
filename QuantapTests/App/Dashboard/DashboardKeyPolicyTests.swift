@@ -22,7 +22,7 @@ struct DashboardKeyPolicyTests {
     }
 
     @Test func volumeArrowKeyWindowClassifyCoversEveryCase() {
-        #expect(Set(VolumeArrowKeyWindow.allCases).count == 5)
+        #expect(Set(VolumeArrowKeyWindow.allCases).count == 6)
         let cases: [(String, String?, Bool, VolumeArrowKeyWindow, String)] = [
             ("Quantap", "dashboard", true, .dashboard, ""),
             ("Quantap", nil, true, .dashboard, ""),
@@ -30,6 +30,9 @@ struct DashboardKeyPolicyTests {
             (QuantapSetupWindow.title, nil, true, .setup, "Setup title alone is enough while Live chain / First Listen is open"),
             (MusicInsightWindow.title, MusicInsightWindow.id, true, .notes, ""),
             (MusicInsightWindow.title, nil, true, .notes, ""),
+            (LocalLibraryWindow.title, LocalLibraryWindow.id, true, .library, ""),
+            (LocalLibraryWindow.title, nil, true, .library, "Library title alone classifies as library"),
+            ("Quantap", LocalLibraryWindow.id, true, .library, "Library id wins over a stale dashboard title"),
             ("", nil, false, .menuBar, "menu-bar extra panel is borderless"),
             ("About Quantap", nil, true, .other, ""),
             ("Quantap", MusicInsightWindow.id, true, .notes, "Notes id wins over a stale dashboard title"),
@@ -40,14 +43,17 @@ struct DashboardKeyPolicyTests {
         }
     }
 
-    @Test func volumeArrowKeyGateBindsInForegroundExceptNotes() {
+    @Test func volumeArrowKeyGateBindsInForegroundExceptNotesAndLibrary() {
         for window in VolumeArrowKeyWindow.allCases {
             #expect(!(VolumeArrowKeyGate.binds(showsDAC: false, window: window)), "\(window): no Local DAC → no volume arrows")
         }
-        for window in VolumeArrowKeyWindow.allCases where window != .notes {
+        for window in VolumeArrowKeyWindow.allCases where window != .notes && window != .library {
             #expect(VolumeArrowKeyGate.binds(showsDAC: true, window: window), "\(window)")
+            #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: window, hasAttachedSheet: true)), "\(window): sheet blocks volume arrows")
+            #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: window, textInputActive: true)), "\(window): NSTextView blocks volume arrows")
         }
         #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: .notes)), "Notes keeps ↑/↓ for moving the caret")
+        #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: .library)), "Library keeps ↑/↓ for list navigation")
     }
 
     @Test func volumeNudgeCapLouderBlockedUsesScalarNotRoundedPercent() {
@@ -157,6 +163,11 @@ extension DashboardKeyPolicyTests {
             typing: false
         ) == nil)
         #expect(BareKeyEquivalent.shortcut(
+            .downArrow,
+            enabled: VolumeArrowKeyGate.binds(showsDAC: true, window: .library),
+            typing: false
+        ) == nil)
+        #expect(BareKeyEquivalent.shortcut(
             .upArrow,
             enabled: VolumeArrowKeyGate.binds(showsDAC: true, window: .dashboard),
             typing: true
@@ -217,6 +228,18 @@ extension DashboardKeyPolicyTests {
         focus.refresh(keyWindow: notes)
         #expect(focus.window == .notes)
         #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: focus.window)), "Notes key window must not steal selection arrows for volume")
+
+        let library = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: true
+        )
+        library.title = LocalLibraryWindow.title
+        library.identifier = NSUserInterfaceItemIdentifier(LocalLibraryWindow.id)
+        focus.refresh(keyWindow: library)
+        #expect(focus.window == .library)
+        #expect(!(VolumeArrowKeyGate.binds(showsDAC: true, window: focus.window)), "Library key window must not steal navigation arrows for volume")
 
         let panel = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
@@ -386,15 +409,15 @@ extension DashboardKeyPolicyTests {
         session.volume.nudgeOutputVolume(1, coarse: true)
         #expect(abs(session.volume.outputVolume - HALDeviceVolume.safetyScalar) <= 0.0001)
 
-        session.lan.outputMode = .remoteRenderer
-        session.lan.selectedRenderer = try DLNARenderer(
+        session.lan.setOutputModeState(.remoteRenderer)
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "LSX",
             location: #require(URL(string: "http://192.168.86.200:9000/DeviceDescription.xml")),
             controlURL: URL(string: "http://192.168.86.200:9000/AVTransport/ctrl"),
             connectionManagerURL: nil,
             renderingControlURL: URL(string: "http://192.168.86.200:9000/RenderingControl/ctrl"),
             kind: .remoteRenderer
-        )
+        ))
         session.volume.remoteRendererVolumeLoaded = true
         session.volume.remoteRendererVolumePercent = 50
         session.volume.nudgeOutputVolume(1, coarse: true)
@@ -431,6 +454,45 @@ extension DashboardKeyPolicyTests {
         #expect(TextEntryFocus.shared === TextEntryFocus.shared)
         TextEntryFocus.shared.reset()
         #expect(!(TextEntryFocus.shared.isTyping))
+    }
+
+    @Test func textEntryFocusSuppressesBareKeysWhenNSTextViewIsFirstResponder() {
+        let focus = TextEntryFocus()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 240, height: 120),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+        window.contentView?.addSubview(textView)
+        #expect(!(TextEntryFocus.isAppKitTextEditing(in: window)))
+        #expect(!(focus.isTyping(in: window)))
+        #expect(window.makeFirstResponder(textView))
+        #expect(TextEntryFocus.isAppKitTextEditing(in: window))
+        #expect(focus.isTyping(in: window))
+        #expect(BareKeyEquivalent.shortcut("i", typing: focus.isTyping(in: window)) == nil)
+        #expect(BareKeyEquivalent.shortcut("p", typing: focus.isTyping(in: window)) == nil)
+        #expect(VolumeArrowKeyGate.step(
+            keyCode: VolumeArrowKeyGate.downKeyCode,
+            flags: [],
+            typing: focus.isTyping(in: window),
+            showsDAC: true,
+            window: .dashboard,
+            menuTracking: false,
+            textInputActive: TextEntryFocus.isAppKitTextEditing(in: window)
+        ) == nil)
+        #expect(VolumeArrowKeyGate.step(
+            keyCode: VolumeArrowKeyGate.upKeyCode,
+            flags: [],
+            typing: false,
+            showsDAC: true,
+            window: .dashboard,
+            menuTracking: false,
+            hasAttachedSheet: true
+        ) == nil)
+        #expect(window.makeFirstResponder(nil))
+        #expect(!(focus.isTyping(in: window)))
     }
 
     @Test func focusScrollAllowsTabAndAssistiveOnly() {

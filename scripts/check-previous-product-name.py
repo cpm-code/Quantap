@@ -26,7 +26,7 @@ PREVIOUS_RE = re.compile(re.escape(PREVIOUS), re.IGNORECASE)
 
 # Leftover virtual-device recognition only.
 ALLOWED = {
-    "Quantap/Audio/Native/Host/HostDiagPaintDoor.cpp": re.compile(
+    "Quantap/Audio/Native/Host/HostDiagPresentationBridge.cpp": re.compile(
         r'n\.find\(\s*"' + re.escape(PREVIOUS) + r'"\s*\)'
     ),
 }
@@ -91,7 +91,7 @@ def self_test() -> None:
     assert PREVIOUS_RE.search("AirAudio leftover")
     assert PREVIOUS_RE.search(PREVIOUS)
     assert not PREVIOUS_RE.search("Quantap")
-    allowed = ALLOWED["Quantap/Audio/Native/Host/HostDiagPaintDoor.cpp"]
+    allowed = ALLOWED["Quantap/Audio/Native/Host/HostDiagPresentationBridge.cpp"]
     assert allowed.search('n.find("airaudio") != std::string::npos')
     assert not allowed.search('return "airaudio";')
 

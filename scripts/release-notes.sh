@@ -30,28 +30,9 @@ if [[ ! -f "$xcconfig" ]]; then
   exit 1
 fi
 
-version=""
-maturity=""
-# shellcheck disable=SC2154
-eval "$(python3 - "$xcconfig" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-vals = {}
-for name in ("QUANTAP_MAJOR", "QUANTAP_MINOR", "QUANTAP_REVISION"):
-    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
-    if len(found) != 1:
-        print(f"echo missing {name} >&2; exit 1")
-        sys.exit(0)
-    vals[name] = found[0]
-major, minor, revision = vals["QUANTAP_MAJOR"], vals["QUANTAP_MINOR"], vals["QUANTAP_REVISION"]
-print(f"version={major}.{minor}.{revision}")
-found = re.findall(r"^QUANTAP_MATURITY = (alpha|beta|gold)$", text, flags=re.M)
-if len(found) != 1:
-    print("echo missing QUANTAP_MATURITY >&2; exit 1")
-    sys.exit(0)
-print(f"maturity={found[0]}")
-PY
-)"
+version_fields="$(read_version_xcconfig "$xcconfig")"
+IFS=' ' read -r major minor revision maturity _mark <<<"$version_fields"
+version="${major}.${minor}.${revision}"
 case "$maturity" in
   alpha)
     mark="α"
@@ -105,7 +86,7 @@ else
 fi
 
 bullets=""
-subjects="$(git log --reverse --first-parent --pretty=tformat:%s $range)"
+subjects="$(git log --reverse --first-parent --pretty=tformat:%s "$range")"
 while IFS= read -r subject; do
   subject="${subject#"${subject%%[![:space:]]*}"}"
   subject="${subject%"${subject##*[![:space:]]}"}"

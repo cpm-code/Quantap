@@ -13,7 +13,7 @@
 #include "ControlClock.hpp"
 #include "ControlLoop.hpp"
 #include "ControlTestHelpers.hpp"
-#include "DACAUHALDoorVolume.h"
+#include "DACAUHALBridgeVolume.h"
 #include "DACControl.h"
 #include "PolicyTables.h"
 
@@ -314,7 +314,7 @@ void testFillIntegerUnderrunTaperAndNEONBitExactParity() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DACFillFloatRampPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DACFillFloatRampPolicyTests) {
     testRampLayoutsMatchTheScalarGain();
     testEmptyFillStaysSilent();
     testFillIntegerUnderrunTaperAndNEONBitExactParity();
@@ -373,7 +373,7 @@ void testForcedTerminationHookAttemptsMute() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DACQuitClosePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DACQuitClosePolicyTests) {
     testRestoreAdmitsOnlyAfterMuteAndStop();
     testForcedTerminationHookAttemptsMute();
 }
@@ -514,7 +514,7 @@ void testLiveExternalChangePublishesAndIgnoresEchoAndSoftwarePark() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DACVolumeExternalReadbackPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DACVolumeExternalReadbackPolicyTests) {
     testExternalFeatureUnitChangePublishesSliderScalar();
     testOwnWriteIsNotReadopted();
     testSoftwareModeParkAtZeroIsNotAdopted();

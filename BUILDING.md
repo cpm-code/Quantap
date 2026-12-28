@@ -56,7 +56,7 @@ xcodebuild -project Quantap.xcodeproj -scheme Quantap -configuration Debug \
   ./scripts/format-sources.sh
   ```
 
-- **Modular Native C++23 build:** Compile all 10 Native C++23 domain static archives (`libquantap_<Domain>.a`) independently with:
+- **Modular Native C++23 build:** Compile all 11 Native C++23 domain static archives (`libquantap_<Domain>.a`) independently with:
 
   ```bash
   ./scripts/build-native-modules.sh
@@ -81,14 +81,15 @@ All automated gates run unsigned without live TCC, Music, or DAC hardware:
   - File-length caps (`scripts/check-filesplit-caps.py` — 800-line ceiling) and `PartN` peel ban (`scripts/check-no-partn-peels.py`)
   - Xcode target membership (`scripts/check-xcode-target-membership.py`) and `SWIFT_TREAT_WARNINGS_AS_ERRORS` (`scripts/check-swift-warnings-as-errors.py`)
   - RT no-alloc / no-lock contract (`scripts/check-rt-contract.py`, `scripts/check-nslock-off-rt-paths.py`)
+  - Session ownership, source boundary, concurrency escapes, and testing inventory (`scripts/check-session-ownership.py`, `scripts/check-source-boundary.py`, `scripts/check-swift-concurrency-escapes.py`, `scripts/check-testing-inventory.py`)
   - Privacy & git identity preflight (`scripts/check-privacy-preflight.py`)
 - **Style & static analysis (strict):**
   - [`scripts/check-swift-style.sh`](scripts/check-swift-style.sh) (`swiftlint --strict` + `swiftformat --lint`)
   - [`scripts/check-cxx-style.sh`](scripts/check-cxx-style.sh) (`clang-format --dry-run -Werror`, `clang-tidy` via `compile_commands.json`, `cppcheck --enable=warning`)
 - **Test suites:**
-  - Native C++23 policy, ASan, TSan, and deadline suites (`scripts/run-native-cpp-tests.sh`)
-  - `QuantapCoreTests` (hostless pure-Swift package/framework tests) and `QuantapTests` (`TEST_HOST` → `Quantap.app`)
-- **Report-only:** [`scripts/periphery-report.sh`](scripts/periphery-report.sh). SonarQube for IDE / SonarLint is IDE-only (or optional `QUANTAP_SONAR_SCAN=1` with a local SonarQube server).
+  - Native C++23 policy, ASan, TSan, RTSan (`QUANTAP_NATIVE_RTSAN=1`), parser fuzzer smoke (`scripts/fuzz-parsers.sh`), and deadline suites (`scripts/run-native-cpp-tests.sh`)
+  - `QuantapCoreTests` (hostless pure-Swift package/framework tests) and `QuantapTests` (`TEST_HOST` → `Quantap.app`, using isolated `AppSettingsStore.defaults` suite `com.quantap.app.xctest` and loopback-only test sockets so CI triggers zero macOS permission prompts)
+- **Hard gate in `local-ci.sh`:** [`scripts/periphery-report.sh`](scripts/periphery-report.sh) + [`scripts/check-periphery-baseline.py`](scripts/check-periphery-baseline.py) (`0 / 0` unused symbols). SonarQube for IDE / SonarLint is IDE-only (or optional `QUANTAP_SONAR_SCAN=1` with a local SonarQube server).
 
 Details on test targets, harnesses, and how to add tests: [`docs/testing.md`](docs/testing.md).
 
@@ -99,7 +100,7 @@ Details on test targets, harnesses, and how to add tests: [`docs/testing.md`](do
 | Path | What it holds |
 | --- | --- |
 | `Quantap/` | Main macOS app (SwiftUI + `Audio/Native` C++23 DSP/HAL/control) — [`docs/source-layout.md`](docs/source-layout.md) |
-| `QuantapCore/` | Pure-Swift core types and policies (`LockedBoundedCache`, `QuantapCoreDisplayMode`, `QuantapCorePanelOrder`, `QuantapCoreWAV`) |
+| `QuantapCore/` | Pure-Swift core types and policies (`LockedBoundedCache`, `QuantapCorePanelOrder`) |
 | `QuantapTests/` | App-hosted Swift Testing suite mirroring `Quantap/` domains |
 | `QuantapCoreTests/` | Hostless Swift Testing suite for `QuantapCore` |
 | `project.yml` | Declarative XcodeGen spec for `Quantap`, `QuantapCore`, `QuantapTests`, and `QuantapCoreTests` |

@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace quantap::file {
@@ -29,34 +30,38 @@ std::string lowercaseExtension(const char* path) {
     return ext;
 }
 
-const AudioDecoderBackend* findBackendForExt(const std::string& ext) {
+std::optional<AudioDecoderBackend> findBackendForExt(const std::string& ext) {
     if (ext.empty()) {
-        return nullptr;
+        return std::nullopt;
     }
     std::lock_guard<std::mutex> lock(gRegistryMu);
     // Custom backends override built-ins so decoders can be swapped or extended cleanly.
     for (auto it = gCustomBackends.rbegin(); it != gCustomBackends.rend(); ++it) {
         if (it->supportsExtension != nullptr && it->supportsExtension(ext.c_str())) {
-            return &(*it);
+            return *it;
         }
     }
     const auto& flac = flacBackend();
     if (flac.supportsExtension != nullptr && flac.supportsExtension(ext.c_str())) {
-        return &flac;
+        return flac;
     }
     const auto& wav = wavBackend();
     if (wav.supportsExtension != nullptr && wav.supportsExtension(ext.c_str())) {
-        return &wav;
+        return wav;
     }
     const auto& aiff = aiffBackend();
     if (aiff.supportsExtension != nullptr && aiff.supportsExtension(ext.c_str())) {
-        return &aiff;
+        return aiff;
     }
     const auto& alac = alacBackend();
     if (alac.supportsExtension != nullptr && alac.supportsExtension(ext.c_str())) {
-        return &alac;
+        return alac;
     }
-    return nullptr;
+    const auto& dsd = dsdBackend();
+    if (dsd.supportsExtension != nullptr && dsd.supportsExtension(ext.c_str())) {
+        return dsd;
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -72,18 +77,25 @@ void AudioDecoderRegistry::resetToDefaults() {
 }
 
 bool AudioDecoderRegistry::supportsPath(const char* path) {
-    return findBackendForExt(lowercaseExtension(path)) != nullptr;
+    return findBackendForExt(lowercaseExtension(path)).has_value();
 }
 
 std::unique_ptr<AudioDecoder> AudioDecoderRegistry::openFile(
     const char* path,
     bool loadMetadata,
-    bool loadCover) {
+    bool loadCover,
+    bool dopEnabled) {
     if (path == nullptr || path[0] == '\0') {
         return nullptr;
     }
-    const auto* backend = findBackendForExt(lowercaseExtension(path));
-    if (backend == nullptr || backend->open == nullptr) {
+    const auto backend = findBackendForExt(lowercaseExtension(path));
+    if (!backend) {
+        return nullptr;
+    }
+    if (dopEnabled && backend->openDoP != nullptr) {
+        return backend->openDoP(path, loadMetadata, loadCover, true);
+    }
+    if (backend->open == nullptr) {
         return nullptr;
     }
     return backend->open(path, loadMetadata, loadCover);

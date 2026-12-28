@@ -3,7 +3,7 @@ import Foundation
 @testable import Quantap
 import Testing
 
-// Test-only door: production DACAUHALPolicy façades were removed.
+// Test-only bridge: production DACAUHALPolicy façades were removed.
 
 extension DACAUHALPolicy {
     static func initializeSucceeded(_ status: OSStatus) -> Bool {

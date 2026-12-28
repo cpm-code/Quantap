@@ -1,4 +1,5 @@
 #include "GridHuntInternal.hpp"
+#include <algorithm>
 #include <sched.h>
 
 static bool isArmStateCmd(uint32_t kind) {
@@ -14,6 +15,7 @@ static void applyOverflowLocked(QuantapGridHunt* hunt) {
     // applied next drain (possibly twice; latest-value commands are idempotent).
     const uint32_t mask = hunt->overflowMask.exchange(0, std::memory_order_acq_rel);
     if (mask == 0) return;
+    const uint64_t floorTicket = hunt->appliedArmTicket.load(std::memory_order_acquire);
     uint64_t bestTicket = 0;
     QuantapGridHunt::HuntCmd bestArm{};
     bool haveArm = false;
@@ -22,6 +24,7 @@ static void applyOverflowLocked(QuantapGridHunt* hunt) {
         if ((mask & (1u << k)) == 0) continue;
         QuantapGridHunt::HuntCmd cmd{};
         if (!hunt->overflow[k].tryRead(cmd)) continue;
+        if (cmd.armTicket != 0 && cmd.armTicket < floorTicket) continue;
         if (!haveArm || cmd.armTicket >= bestTicket) {
             haveArm = true;
             bestTicket = cmd.armTicket;
@@ -32,11 +35,14 @@ static void applyOverflowLocked(QuantapGridHunt* hunt) {
         applyHuntCmdBody(hunt, bestArm);
         if (bestTicket != 0) hunt->appliedArmTicket.store(bestTicket, std::memory_order_release);
     }
-    const uint32_t tailKinds[] = {kHuntCmdTried, kHuntCmdDedupe, kHuntCmdSilence, kHuntCmdOpen};
+    const uint64_t tailFloor = std::max(floorTicket, bestTicket);
+    const uint32_t tailKinds[] = {kHuntCmdTried, kHuntCmdDedupe};
     for (uint32_t kind : tailKinds) {
         if ((mask & (1u << kind)) == 0) continue;
         QuantapGridHunt::HuntCmd cmd{};
-        if (hunt->overflow[kind].tryRead(cmd)) applyHuntCmdBody(hunt, cmd);
+        if (!hunt->overflow[kind].tryRead(cmd)) continue;
+        if (cmd.armTicket != 0 && cmd.armTicket < tailFloor) continue;
+        applyHuntCmdBody(hunt, cmd);
     }
 }
 
@@ -45,8 +51,15 @@ static void drainLocked(QuantapGridHunt* hunt) {
     for (size_t i = 0; i < QuantapGridHunt::kCmdSlots; ++i) {
         QuantapGridHunt::HuntCmd c{};
         if (!hunt->cmds.tryPop(c)) break;
+        const uint64_t appliedTicket = hunt->appliedArmTicket.load(std::memory_order_acquire);
+        if ((isArmStateCmd(c.kind) || c.kind == kHuntCmdTried || c.kind == kHuntCmdDedupe) &&
+            c.armTicket != 0 && c.armTicket < appliedTicket) {
+            continue;
+        }
         applyHuntCmdBody(hunt, c);
-        if (c.armTicket != 0) hunt->appliedArmTicket.store(c.armTicket, std::memory_order_release);
+        if (isArmStateCmd(c.kind) && c.armTicket != 0) {
+            hunt->appliedArmTicket.store(c.armTicket, std::memory_order_release);
+        }
     }
     applyOverflowLocked(hunt);
     publishHuntState(hunt);
@@ -56,9 +69,18 @@ static void stashOverflow(QuantapGridHunt* hunt, const QuantapGridHunt::HuntCmd&
     if (c.kind >= 9) return;
     {
         quantap::support::UnfairLockGuard guard(hunt->overflowLock);
+        const bool slotPending =
+            (hunt->overflowMask.load(std::memory_order_acquire) & (1u << c.kind)) != 0;
+        if (slotPending && c.armTicket != 0) {
+            const QuantapGridHunt::HuntCmd& existing = hunt->overflow[c.kind].writerView();
+            if (existing.armTicket != 0 && c.armTicket < existing.armTicket) {
+                hunt->droppedCmds.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+        }
         hunt->overflow[c.kind].write(c);
+        hunt->overflowMask.fetch_or(1u << c.kind, std::memory_order_release);
     }
-    hunt->overflowMask.fetch_or(1u << c.kind, std::memory_order_release);
     hunt->droppedCmds.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -67,9 +89,16 @@ void postHuntCmd(QuantapGridHunt* hunt, const QuantapGridHunt::HuntCmd& c) {
     if (hunt == nullptr) return;
     QuantapGridHunt::HuntCmd queued = c;
     if (isArmStateCmd(c.kind)) {
-        uint64_t ticket = (hunt->postedArm.load(std::memory_order_relaxed) >> 8) + 1;
+        const uint64_t ticket = hunt->nextCmdTicket.fetch_add(1, std::memory_order_relaxed) + 1;
         queued.armTicket = ticket;
-        hunt->postedArm.store((ticket << 8) | (c.kind & 0xffu), std::memory_order_release);
+        const uint64_t nextWord = (ticket << 8) | (c.kind & 0xffu);
+        uint64_t cur = hunt->postedArm.load(std::memory_order_relaxed);
+        while ((cur >> 8) < ticket &&
+               !hunt->postedArm.compare_exchange_weak(
+                   cur, nextWord, std::memory_order_release, std::memory_order_relaxed)) {
+        }
+    } else if (c.kind == kHuntCmdTried || c.kind == kHuntCmdDedupe) {
+        queued.armTicket = hunt->nextCmdTicket.fetch_add(1, std::memory_order_relaxed) + 1;
     }
     // Once anything overflowed, keep coalescing so queued commands never outdate overflow.
     if (hunt->overflowMask.load(std::memory_order_acquire) == 0 && hunt->cmds.tryPush(queued)) {
@@ -172,10 +201,6 @@ static void applyHuntCmdBody(QuantapGridHunt* hunt, const QuantapGridHunt::HuntC
         hunt->lockedBits = 0;
         hunt->triedMask = 0;
         clearWalkFields(hunt, 1);
-        break;
-    case kHuntCmdSilence:
-        break;
-    case kHuntCmdOpen:
         break;
     case kHuntCmdDedupe:
         hunt->dedupedSameRateRepark = huntOn(c.onFlag);

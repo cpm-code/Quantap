@@ -37,7 +37,7 @@ extension StreamSession {
         if (duties & quantapPipeCommitDutyPublishFormat) != 0 {
             let pipe = analyser.pipeFormat(for: analyser.tapClockFormat())
             format = pipe
-            lan.dlnaFormat = pipe
+            lan.setDLNAFormat(pipe)
         }
     }
 

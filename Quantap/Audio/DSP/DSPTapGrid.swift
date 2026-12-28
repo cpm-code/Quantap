@@ -99,10 +99,10 @@ enum OPRAApply {
 
     static func kind(forOPRA type: String) -> DSPToneKind? {
         let code = type.withCString { quantap_opra_kind($0) }
-        return toneKind(fromDoorCode: code)
+        return toneKind(fromBridgeCode: code)
     }
 
-    private static func toneKind(fromDoorCode code: Int32) -> DSPToneKind? {
+    private static func toneKind(fromBridgeCode code: Int32) -> DSPToneKind? {
         guard let kind = QuantapDSPToneKind(rawValue: code) else { return nil }
         switch kind {
         case .peak: return .peak

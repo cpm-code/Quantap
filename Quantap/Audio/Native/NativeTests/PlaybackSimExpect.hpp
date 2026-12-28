@@ -1,12 +1,13 @@
 #pragma once
 
 #include "NativeTestAssert.hpp"
+#include "DSPBlockXInternal.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "PlaybackSimProbe.hpp"
 #include "PlaybackSimWorld.hpp"
 #include "DSPBlockX.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 
 #include <cstdio>
 #include <source_location>
@@ -70,7 +71,7 @@ inline void expectBitPerfectUntil(World& w, uint64_t endNs) {
 
 inline void expectLiveAt(World& w, double hz) {
     quantap::sourcesink::Slot& s = w.slot();
-    QUANTAP_NATIVE_EXPECT_EQ(s.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&s).liveRateHandoff, 0);
     QUANTAP_NATIVE_EXPECT_EQ(s.facts.gridPhase, quantapTrackRatePhasePlaying);
     QUANTAP_NATIVE_EXPECT(w.maxHandoffPolls() < 80);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::session_path_test::accepting(s), 1);

@@ -18,14 +18,6 @@ enum MusicInsightFeedback {
         case image
         case section
         case pressing
-
-        var policyCode: Int32 {
-            switch self {
-            case .image: 0
-            case .section: 1
-            case .pressing: 2
-            }
-        }
     }
 
     enum Verdict: String, Codable, Equatable, Sendable, CaseIterable {
@@ -37,11 +29,17 @@ enum MusicInsightFeedback {
         var id: String
         var artist: String
         var album: String
+        // periphery:ignore - Codable/Equatable Event schema field
         var title: String
+        // periphery:ignore - Codable/Equatable Event schema field
         var source: String
+        // periphery:ignore - Codable/Equatable Event schema field
         var itemID: String
+        // periphery:ignore - Codable/Equatable Event schema field
         var kind: Kind
+        // periphery:ignore - Codable/Equatable Event schema field
         var verdict: Verdict
+        // periphery:ignore - Codable/Equatable Event schema field
         var at: Date
     }
 
@@ -59,9 +57,9 @@ enum MusicInsightFeedback {
     }
 
     static func load() -> Store {
-        let data = AppSettingsStore.defaults.data(forKey: defaultsKey)
-        return cache.withLock { cached in
-            loadLocked(&cached, data: data)
+        cache.withLock { cached in
+            let data = AppSettingsStore.defaults.data(forKey: defaultsKey)
+            return loadLocked(&cached, data: data)
         }
     }
 
@@ -119,8 +117,8 @@ enum MusicInsightFeedback {
     }
 
     private static func mutate<T>(_ body: (inout Store) -> T) -> T {
-        let data = AppSettingsStore.defaults.data(forKey: defaultsKey)
-        return cache.withLock { cached in
+        cache.withLock { cached in
+            let data = AppSettingsStore.defaults.data(forKey: defaultsKey)
             var store = loadLocked(&cached, data: data)
             let result = body(&store)
             saveLocked(&cached, store: store)
@@ -129,8 +127,8 @@ enum MusicInsightFeedback {
     }
 
     static func reset() {
-        AppSettingsStore.defaults.removeObject(forKey: defaultsKey)
         cache.withLock { cached in
+            AppSettingsStore.defaults.removeObject(forKey: defaultsKey)
             cached = CachedStore(rawData: nil, hasLoaded: true, store: Store())
         }
     }
@@ -254,11 +252,9 @@ enum MusicInsightFeedback {
         static let pressing = "pressing"
         static let credits = "credits"
         static let background = "background"
-        static let artwork = "artwork"
         static let editorialAlbum = "editorialAlbum"
         static let editorialTrack = "editorialTrack"
         static let albumNotes = "albumNotes"
         static let artist = "artist"
-        static let version = "version"
     }
 }

@@ -350,8 +350,8 @@ extension SpectrumPolicyTests {
         #expect(SpectrumLegendItem.peak.help.contains("Off → Peak (1.7 s hold) → Max"))
     }
 
-    @Test func peakAndChannelChipStateRestoresFromStoredKnobs() {
-        // Saved legend bits never disagree with the knobs: the knob wins on restore.
+    @Test func peakAndChannelChipStateRestoresFromStoredParameters() {
+        // Saved legend bits never disagree with the parameters: the parameter wins on restore.
         var stored = SpectrumMode.default
         stored.secondary = SpectrumSecondary.clamped(SpectrumSecondary.allTimeMax.persistName)
         stored.channel = SpectrumChannel.clamped(SpectrumChannel.both.persistName)

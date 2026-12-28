@@ -7,17 +7,17 @@ final class QuantapShellChromeTests {
     private var prior: Any?
 
     init() {
-        prior = UserDefaults.standard.object(forKey: QuantapChrome.defaultsKey)
-        UserDefaults.standard.removeObject(forKey: QuantapChrome.defaultsKey)
+        prior = AppSettingsStore.defaults.object(forKey: QuantapChrome.defaultsKey)
+        AppSettingsStore.defaults.removeObject(forKey: QuantapChrome.defaultsKey)
     }
 
     isolated deinit {
         if let flag = prior as? Bool {
-            UserDefaults.standard.set(flag, forKey: QuantapChrome.defaultsKey)
+            AppSettingsStore.defaults.set(flag, forKey: QuantapChrome.defaultsKey)
         } else if prior == nil {
-            UserDefaults.standard.removeObject(forKey: QuantapChrome.defaultsKey)
+            AppSettingsStore.defaults.removeObject(forKey: QuantapChrome.defaultsKey)
         } else {
-            UserDefaults.standard.set(prior, forKey: QuantapChrome.defaultsKey)
+            AppSettingsStore.defaults.set(prior, forKey: QuantapChrome.defaultsKey)
         }
     }
 
@@ -25,11 +25,11 @@ final class QuantapShellChromeTests {
         #expect(QuantapChrome.defaultsKey == "quantap.liquidGlassChrome")
         #expect(abs((QuantapChrome.classicCardOpacity) - 0.35) <= 0.000_1)
         #expect(QuantapChrome.defaultPrefersGlass)
-        UserDefaults.standard.removeObject(forKey: QuantapChrome.defaultsKey)
+        AppSettingsStore.defaults.removeObject(forKey: QuantapChrome.defaultsKey)
         #expect(QuantapChrome.prefersGlass)
         QuantapChrome.prefersGlass = false
         #expect(!(QuantapChrome.prefersGlass))
-        #expect(UserDefaults.standard.bool(forKey: QuantapChrome.defaultsKey) == false)
+        #expect(AppSettingsStore.defaults.bool(forKey: QuantapChrome.defaultsKey) == false)
         QuantapChrome.prefersGlass = true
         #expect(QuantapChrome.prefersGlass)
     }
@@ -55,9 +55,6 @@ final class QuantapShellChromeTests {
 
     @Test func symbolScaleIsConsistent() {
         #expect(abs((QuantapChrome.Symbol.menuBar) - 12) <= 0.01)
-        #expect(abs((QuantapChrome.Symbol.cardHeader) - 12) <= 0.01)
-        #expect(abs((QuantapChrome.Symbol.panel) - 13) <= 0.01)
-        #expect(QuantapChrome.Symbol.statusBadge >= 10)
     }
 }
 
@@ -82,12 +79,10 @@ extension QuantapShellChromeTests {
             window.orderOut(nil)
         }
         InfoHover.schedule(title: "Loopback", text: "Mix stays at the file rate.", from: view)
-        let shown = testingExpectation(description: "hover panel")
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            shown.fulfill()
+        let deadline = Date().addingTimeInterval(2.0)
+        while !InfoHover.isVisible, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
-        await testingWait(for: [shown], timeout: 2)
         #expect(InfoHover.isVisible)
         let panel = NSApp.windows.first {
             $0.ignoresMouseEvents && $0.styleMask.contains(.nonactivatingPanel)

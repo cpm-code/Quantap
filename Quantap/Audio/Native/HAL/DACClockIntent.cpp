@@ -1,13 +1,16 @@
 #include "DACClockIntent.h"
 #include "AudioDeadlinePolicy.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "LocalDACProgramInternal.hpp"
 #include "LocalDACProgramTest.h"
 #include "QuantapRTLog.h"
 #include "DACDeadline.h"
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "DACDeadlineInternal.hpp"
 #include "UnfairLock.hpp"
+
+#include <mutex>
+#include <unordered_map>
 
 namespace {
 
@@ -21,44 +24,29 @@ struct ClockIntent {
     int sessionOn = 1;
 };
 
-struct ClockSlot {
-    void* ctx = nullptr;
-    ClockIntent intent;
-    int used = 0;
-};
-
-ClockSlot gClockSlots[4];
-quantap::support::UnfairLock gClockMu;
+std::unordered_map<void*, ClockIntent> gClockSlots;
+std::mutex gClockMu;
 
 ClockIntent* clockLocked(void* ctx) {
     if (ctx == nullptr) return nullptr;
-    for (ClockSlot& slot : gClockSlots) {
-        if (slot.used != 0 && slot.ctx == ctx) return &slot.intent;
+    auto it = gClockSlots.find(ctx);
+    if (it != gClockSlots.end()) {
+        return &it->second;
     }
-    for (ClockSlot& slot : gClockSlots) {
-        if (slot.used == 0) {
-            slot.used = 1;
-            slot.ctx = ctx;
-            slot.intent = ClockIntent{};
-            return &slot.intent;
-        }
-    }
-    gClockSlots[0].ctx = ctx;
-    gClockSlots[0].intent = ClockIntent{};
-    return &gClockSlots[0].intent;
+    return &gClockSlots.emplace(ctx, ClockIntent{}).first->second;
 }
 
 } // namespace
 
 double quantap_dac_clock_intent_mix(void* ctx, double hz, int write) {
-    quantap::support::UnfairLockGuard lock(gClockMu);
+    std::lock_guard<std::mutex> lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent != nullptr && write != 0) intent->mixHz = hz;
     return intent != nullptr ? intent->mixHz : 0;
 }
 
 uint64_t quantap_dac_clock_intent_arm_off(void* ctx, double mixHz, int* cleared) {
-    quantap::support::UnfairLockGuard lock(gClockMu);
+    std::lock_guard<std::mutex> lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent == nullptr) {
         if (cleared != nullptr) *cleared = 0;
@@ -80,7 +68,7 @@ uint64_t quantap_dac_clock_intent_arm_off(void* ctx, double mixHz, int* cleared)
 }
 
 void quantap_dac_clock_intent_arm_on(void* ctx) {
-    quantap::support::UnfairLockGuard lock(gClockMu);
+    std::lock_guard<std::mutex> lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     if (intent == nullptr) return;
     intent->epoch += 1;
@@ -95,7 +83,7 @@ void quantap_dac_clock_intent_arm_on(void* ctx) {
 }
 
 int quantap_dac_clock_intent_note(void* ctx, double hz, double* outHz) {
-    quantap::support::UnfairLockGuard lock(gClockMu);
+    std::lock_guard<std::mutex> lock(gClockMu);
     ClockIntent* intent = clockLocked(ctx);
     const double minRate = quantap_pcm_min_rate();
     const double next = hz >= minRate ? quantap_sanitized_rate(hz, minRate) : 0;
@@ -104,6 +92,12 @@ int quantap_dac_clock_intent_note(void* ctx, double hz, double* outHz) {
     if (quantap_hal_rate_matches(intent->finalHz, next) != 0) return 0;
     intent->finalHz = next;
     return 1;
+}
+
+void quantap_dac_clock_intent_forget(void* ctx) {
+    if (ctx == nullptr) return;
+    std::lock_guard<std::mutex> lock(gClockMu);
+    gClockSlots.erase(ctx);
 }
 
 extern "C" void quantap_local_dac_endpoint_record_apply_patch(
@@ -180,8 +174,8 @@ extern "C" {
 
 static void ioPhaseStore(QuantapDACDeadline* deadline, int phase, double targetHz) {
     if (!deadline) return;
-    deadline->ioPhase = phase;
-    deadline->ioPhaseTargetHz = targetHz;
+    quantap::support::UnfairLockGuard guard(deadline->ioPhaseMu);
+    deadline->ioPhasePub.write(QuantapDACDeadline::IOPhaseSnap{phase, targetHz});
 }
 
 void quantap_dac_deadline_io_phase_read(
@@ -191,13 +185,17 @@ void quantap_dac_deadline_io_phase_read(
         if (outTargetHz) *outTargetHz = 0.0;
         return;
     }
-    if (outPhase) *outPhase = deadline->ioPhase;
-    if (outTargetHz) *outTargetHz = deadline->ioPhaseTargetHz;
+    const QuantapDACDeadline::IOPhaseSnap snap = deadline->ioPhasePub.read();
+    if (outPhase) *outPhase = snap.phase;
+    if (outTargetHz) *outTargetHz = snap.targetHz;
 }
 
 void quantap_dac_deadline_io_phase_apply_mute_stop(QuantapDACDeadline* deadline) {
     if (!deadline) return;
-    deadline->ioPhase = quantap_dacio_after_mute_stop();
+    quantap::support::UnfairLockGuard guard(deadline->ioPhaseMu);
+    QuantapDACDeadline::IOPhaseSnap next = deadline->ioPhasePub.writerView();
+    next.phase = quantap_dacio_after_mute_stop();
+    deadline->ioPhasePub.write(next);
 }
 
 void quantap_dac_deadline_io_phase_apply_clock_program_began(

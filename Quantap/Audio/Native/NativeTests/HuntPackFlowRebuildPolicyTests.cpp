@@ -3,7 +3,7 @@
 #include "TrackRateNotify.h"
 #include <cstdio>
 #include <cstring>
-#include "GridHuntMixExecutionDoor.h"
+#include "GridHuntMixExecutionBridge.h"
 #include "NativeTestFixedLog.hpp"
 #include "InterpolatorDSP.h"
 #include <cmath>
@@ -239,7 +239,7 @@ void testBitDepthFallsBack() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HuntPackFlowRebuildPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HuntPackFlowRebuildPolicyTests) {
     testSkipDoesNotLog();
     testDSPOffRebuildThenRestamp();
     testDSPOnAdoptRebuildAdopt();
@@ -465,7 +465,7 @@ void testArmOrder() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HuntPackFlowRunPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HuntPackFlowRunPolicyTests) {
     testUnregistered();
     testSkipPicker();
     testPreselectedDedupe();
@@ -548,7 +548,7 @@ void testUnpartitionedL1ProcessDualMatchesProcess() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(InterpolatorWriteThroughPolicyTests) {
+QUANTAP_NATIVE_TEST(InterpolatorWriteThroughPolicyTests) {
     testUnpartitionedL1ProcessIsBitIdenticalAcrossInstances();
     testUnpartitionedL1ProcessDualMatchesProcess();
     return 0;

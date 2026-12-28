@@ -166,12 +166,13 @@ void LockFreePCMRingBuffer::setConsumerWake(QuantapWake* wake) {
     if (old == nullptr || old == wake) return;
     // Dekker pair with endProducerWrite: it sees the waiter, or we see the new epoch.
     mEpochWaiters.fetch_add(1, std::memory_order_seq_cst);
-    const uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
-    while ((epoch & 1ull) != 0ull && mProducerEpoch.load(std::memory_order_seq_cst) == epoch) {
+    uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+    while ((epoch & 1ull) != 0ull) {
         if (mEpochIdle)
             mEpochIdle.wait();
         else
             sched_yield();
+        epoch = mProducerEpoch.load(std::memory_order_seq_cst);
     }
     mEpochWaiters.fetch_sub(1, std::memory_order_acq_rel);
 }

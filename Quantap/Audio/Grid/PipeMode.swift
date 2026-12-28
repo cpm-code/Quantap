@@ -16,10 +16,6 @@ enum PipeModeState: String, Equatable, Sendable, CaseIterable {
     var isDSPOnReady: Bool {
         self == .mixTimesLReady
     }
-
-    var logName: String {
-        rawValue
-    }
 }
 
 enum PipeModeTarget: String, Equatable, Sendable, CaseIterable {
@@ -132,7 +128,7 @@ enum PipeModeReadyHandoff {
     static func sourceRateConfirmed(
         ownsLockRate: Bool,
         lockedHz: Double,
-        cadenceMatchesLocked: Bool
+        cadenceMatchesLocked _: Bool
     ) -> Bool {
         quantap_pipe_mode_source_rate_confirmed(ownsLockRate ? 1 : 0, lockedHz) != 0
     }

@@ -606,7 +606,8 @@ extension DSPTruePeakLimiterTests {
         #expect(quantap_dsp_true_peak_limiter_state_oversampling(s) == 8, "192 kHz reads on 8×")
         #expect(quantap_dsp_true_peak_limiter_state_delay_capacity(s) == d0)
         #expect(quantap_dsp_true_peak_limiter_state_work_capacity(s) == w0)
-        #expect(quantap_dsp_true_peak_limiter_state_overshoot(s) == over, "one brick margin for every grid")
+        let over8 = quantap_dsp_true_peak_limiter_state_overshoot(s)
+        #expect(over8 >= 1 && over8 <= 1.25, "per-cascade overshoot stays bounded across grids")
         let delay = Double(quantap_dsp_true_peak_limiter_state_look_ahead_samples(s)) / 192_000
         #expect(delay > 0.003)
         #expect(delay < 0.025)

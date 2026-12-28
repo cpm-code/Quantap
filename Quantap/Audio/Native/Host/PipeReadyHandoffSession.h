@@ -67,8 +67,10 @@ typedef struct QuantapPipeReadyHandoffSession {
     int32_t targetChannels;   // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapPipeReadyHandoffSession;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Next host op. A null session returns Done.
 void quantap_pipe_ready_handoff_flow(void* _Nullable ctx);
+#endif
 
 typedef struct QuantapRestoreFacts {
     int32_t huntPhase;              // cppcheck-suppress uninitMemberVarNoCtor
@@ -84,10 +86,12 @@ void quantap_pipe_ready_handoff_flow_presampled(
     const QuantapRestoreFacts* _Nullable restore,
     int32_t* _Nullable outRestored);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_play_path_finish_restore(int held);
 /// 0/1 when C++ finished restore. -1 when the host perform wrote the session.
 int quantap_restore_run(void* _Nullable ctx, int32_t op);
 int quantap_restore_run_held(void* _Nullable ctx, int32_t op, int32_t held);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -99,11 +103,13 @@ void quantap_pipe_ready_handoff_sample_fill(
     QuantapPipeReadyHandoffSession* _Nonnull session,
     int32_t firstFill);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Runs a host-ready perform op. Returns 1 when handled here.
 int quantap_pipe_ready_handoff_perform(
     void* _Nullable ctx,
     QuantapPipeReadyHandoffSession* _Nullable session,
     int32_t op);
+#endif
 
 #ifdef __cplusplus
 }

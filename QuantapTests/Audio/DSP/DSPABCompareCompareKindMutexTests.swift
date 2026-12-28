@@ -32,7 +32,7 @@ extension DSPABCompareTests {
             (Int32(quantapDSPABBlockPEQNeedsShaping), 0, 0),
             (Int32(quantapDSPABBlockPresetMissing), 0, 0),
             (Int32(quantapDSPABBlockPresetDSPOff), 0, 0),
-            (Int32(quantapDSPABBlockPresetSameKnobs), 0, 0),
+            (Int32(quantapDSPABBlockPresetSameParameters), 0, 0),
             (Int32(quantapDSPABBlockPresetDifferentL), 8, 4),
             (Int32(quantapDSPABBlockPEQNotShaping), 0, 0),
         ]
@@ -46,7 +46,7 @@ extension DSPABCompareTests {
         #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPEQNeedsShaping)) == "Load a curve first.")
         #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPresetMissing)) == "That preset is gone.")
         #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPresetDSPOff)) == "That DSP preset turns DSP off — use Hold.")
-        #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPresetSameKnobs)) == "That DSP preset is the current knobs.")
+        #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPresetSameParameters)) == "That DSP preset is the current parameters.")
         #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPresetDifferentL), liveL: 8, wantL: 4) == "Same pipe clock only — live is 8×, that preset is 4×.")
         #expect(DSPABCopy.blockMessage(code: Int32(quantapDSPABBlockPEQNotShaping)) == "That PEQ preset is flat.")
     }
@@ -377,7 +377,7 @@ extension DSPABCompareTests {
 
     @Test func dSPPresetEligibility() throws {
         let linear = try #require(DSPUserConfig.factory.first { $0.phase == .linear })
-        #expect(DSPABCompare.verdictShort(.dsp(linear.id), shaping: true, dspPreset: linear, matches: true, presetL: 4) == .block(Int32(quantapDSPABBlockPresetSameKnobs), liveL: 4, wantL: 4))
+        #expect(DSPABCompare.verdictShort(.dsp(linear.id), shaping: true, dspPreset: linear, matches: true, presetL: 4) == .block(Int32(quantapDSPABBlockPresetSameParameters), liveL: 4, wantL: 4))
         var off = linear
         off.isUpsamplingEnabled = false
         #expect(DSPABCompare.verdictShort(.dsp(linear.id), shaping: true, dspPreset: off, presetL: 4) == .block(Int32(quantapDSPABBlockPresetDSPOff), liveL: 4, wantL: 4))

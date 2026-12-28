@@ -277,7 +277,7 @@ void testRemoveFadeKeepsExactSamplesAndDitheredFade() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(TapGridDitherPackPolicyTests) {
+QUANTAP_NATIVE_TEST(TapGridDitherPackPolicyTests) {
     testOffGridPlanarAndStrided();
     testNonFiniteAndClip();
     testNarrowExact24To16();
@@ -301,16 +301,21 @@ AudioBufferList makeSilentABL(int bytesPerBuffer) {
 void testTeardownWaitsForInflightIOProc() {
     QuantapTapHandoff* handoff = quantap_tap_handoff_create(nullptr, nullptr);
     QUANTAP_NATIVE_EXPECT(handoff != nullptr);
+    std::atomic<bool> started{false};
     std::atomic<bool> stop{false};
     AudioBufferList abl = makeSilentABL(256);
     std::thread io([&] {
         while (!stop.load(std::memory_order_acquire)) {
+            started.store(true, std::memory_order_release);
             (void)quantapTapIOProc(
                 0, nullptr, &abl, nullptr, nullptr, nullptr, handoff);
         }
     });
-    // ioInflight is scoped to quantapTapIOProc (HandoffIOScope); polling after
-    // return always sees zero. Teardown retire+quiesce must drain any in-flight call.
+    while (!started.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    // ioInflight is scoped to quantapTapIOProc (HandoffIOScope); teardown
+    // retire+quiesce must drain any in-flight call.
     std::thread teardown([&] { quantap_tap_handoff_teardown(handoff); });
     stop.store(true, std::memory_order_release);
     io.join();
@@ -332,13 +337,34 @@ void testRetiredIOProcDoesNotTouchSlots() {
 }
 
 void testFinishDestroyDrainsPendingBeforeFree() {
-    QuantapTapHandoff* handoff = quantap_tap_handoff_create(nullptr, nullptr);
+    struct GateCtx {
+        std::atomic<bool> entered{false};
+        std::atomic<bool> release{false};
+        std::atomic<int> consumed{0};
+    } gate;
+    auto consume = [](void* raw, const AudioBufferList*) {
+        auto* g = static_cast<GateCtx*>(raw);
+        if (!g->entered.exchange(true, std::memory_order_acq_rel)) {
+            while (!g->release.load(std::memory_order_acquire)) {
+                __asm__ __volatile__("yield");
+            }
+        }
+        g->consumed.fetch_add(1, std::memory_order_release);
+    };
+    QuantapTapHandoff* handoff = quantap_tap_handoff_create(consume, &gate);
     QUANTAP_NATIVE_EXPECT(handoff != nullptr);
     AudioBufferList abl = makeSilentABL(256);
-    QUANTAP_NATIVE_EXPECT(
-        quantap_tap_handoff_belt_ensure_pending(handoff, &abl, quantapTapHandoffBeltEnsureMaxCalls) > 0);
+    (void)quantapTapIOProc(0, nullptr, &abl, nullptr, nullptr, nullptr, handoff);
+    while (!gate.entered.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    // Worker is blocked on slot 1, so slot 2 stays pending deterministically.
+    (void)quantapTapIOProc(0, nullptr, &abl, nullptr, nullptr, nullptr, handoff);
+    QUANTAP_NATIVE_EXPECT(quantap_tap_handoff_pending(handoff) > 0);
     quantap_tap_handoff_retire(handoff);
+    gate.release.store(true, std::memory_order_release);
     quantap_tap_handoff_finish_destroy(handoff);
+    QUANTAP_NATIVE_EXPECT_EQ(gate.consumed.load(std::memory_order_acquire), 2);
 }
 
 void testLoopbackPublishStopsAfterRetire() {
@@ -358,15 +384,15 @@ void testLoopbackPublishStopsAfterRetire() {
 
 } // namespace
 
-void testTapHandoffDoorPolicy(void) {
+void testTapHandoffBridgePolicy(void) {
     testTeardownWaitsForInflightIOProc();
     testRetiredIOProcDoesNotTouchSlots();
     testFinishDestroyDrainsPendingBeforeFree();
     testLoopbackPublishStopsAfterRetire();
 }
 
-QUANTAP_NATIVE_BELT_VOID(TapHandoffDoorPolicyTests) {
-    testTapHandoffDoorPolicy();
+QUANTAP_NATIVE_TEST_VOID(TapHandoffBridgePolicyTests) {
+    testTapHandoffBridgePolicy();
 }
 
 } // namespace sub_1
@@ -588,7 +614,7 @@ void testSilenceMatchesTheWordWalk() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapInt24PeakSilencePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapInt24PeakSilencePolicyTests) {
     testInt24PeaksMatchTheOneSampleWalk();
     testSilenceMatchesTheWordWalk();
 }
@@ -724,7 +750,7 @@ void testInterleavedRejectsNullData() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapIntegerIngressInterleavedPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapIntegerIngressInterleavedPolicyTests) {
     testInterleavedKnownInt16();
     testInterleavedInt24Min();
     testInterleavedMatrix();

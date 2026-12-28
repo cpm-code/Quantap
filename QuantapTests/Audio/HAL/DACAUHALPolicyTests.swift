@@ -1,4 +1,4 @@
-// Test-only door: production DACAUHALPolicy façades were removed.
+// Test-only bridge: production DACAUHALPolicy façades were removed.
 
 import AudioToolbox
 import Foundation

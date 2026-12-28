@@ -9,13 +9,13 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "DACControl.h"
-#include "HALPropertyDoor.h"
-#include "MixClockWriteExecutionDoor.h"
-#include "MixHALDoor.h"
-#include "MixPlaybackDoor.h"
+#include "HALPropertyBridge.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "MixHALBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
-#include "RendererCapabilitiesDoor.h"
-#include "USBPhysicalFormatDoor.h"
+#include "RendererCapabilitiesBridge.h"
+#include "USBPhysicalFormatBridge.h"
 
 namespace mixhal {
 
@@ -96,11 +96,5 @@ double refreshLoopbackClock(QuantapControl* loop, uint32_t loopback);
 int fillClockRouteDevices(QuantapMixClockRoute& route);
 void publishRoute(QuantapControl* loop, const QuantapMixHALEngineIds* ids);
 int32_t applyPhysical(uint32_t device, double rate, const QuantapMixHALEngineIds* ids);
-int32_t setNominal(
-    QuantapControl* loop,
-    uint32_t device,
-    double rate,
-    int32_t authority,
-    const QuantapMixHALEngineIds* ids);
 
 } // namespace mixhal

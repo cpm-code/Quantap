@@ -20,7 +20,6 @@ struct LockedPlayingEgressOpen {
 
 struct LockedPlayingEgressSession {
     var seq: UInt64
-    let pin: Int
     var sensors: QuantapGridHuntSensors
 }
 
@@ -36,7 +35,7 @@ func prepareLockedPlayingEgressOpen(
     let seq = quantapArmHuntSettled(hunt, candidateHz: open.hz, startNs: open.startNs)
     let pin = Int(quantapTapIOProcFrames)
     let sensors = QuantapGridHuntSensors.fixture(measuredHz: open.hz, packHz: open.hz, tapHz: open.hz, absorb: 1, tapPeak: 1, ioprocBudget: 32, ioprocFrames: Int32(pin), ioprocFirstOff: -1)
-    return LockedPlayingEgressSession(seq: seq, pin: pin, sensors: sensors)
+    return LockedPlayingEgressSession(seq: seq, sensors: sensors)
 }
 
 @discardableResult
@@ -45,8 +44,7 @@ func driveLockedWindows(
     session: inout LockedPlayingEgressSession,
     count: Int,
     startNs: UInt64,
-    nsStep: UInt64 = 30_000_000,
-    sourceLocation: SourceLocation = #_sourceLocation
+    nsStep: UInt64 = 30_000_000
 ) -> QuantapGridHuntDecision {
     var last = QuantapGridHuntDecision()
     for n in 1...count {

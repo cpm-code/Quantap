@@ -1,13 +1,13 @@
 #include "ReadyOutputSession.h"
 
-#include "GridSessionDoor.h"
-#include "FilePlaybackDoor.h"
-#include "HTTPWireDoor.h"
+#include "GridSessionBridge.h"
+#include "FilePlaybackBridge.h"
+#include "HTTPWireBridge.h"
 #include "HostPipeCommitCallbacks.h"
-#include "UPnPDoor.h"
+#include "UPnPBridge.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "NativeTestAssert.hpp"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
 #include "TrackRateNotify.h"
@@ -301,7 +301,7 @@ void testPipelineEnsureMediaPreservesLiveHTTPPipeNote() {
     uninstallProbe();
 }
 
-QUANTAP_NATIVE_BELT_VOID(ReadyOutputFlowPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(ReadyOutputFlowPolicyTests) {
     testPipeReadyUSBGateNowFailsClosedWithoutStores();
     testPipeReadyUSBGateNowOpensForNonMusicUpstreamWithoutGridPhaseSpoofing();
     testPipeReadyUSBGateNowBoundHuntingClosesDespiteStreamingPath();

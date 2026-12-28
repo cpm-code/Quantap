@@ -412,10 +412,6 @@ enum SessionCoordinatorKind: String, Equatable, Sendable, CaseIterable {
     case hunt
     case egress
     case fanout
-
-    var logName: String {
-        rawValue
-    }
 }
 
 enum EgressCoordinatorSurface {
@@ -484,14 +480,16 @@ enum DSPCoordinator {
         "DSPCoordinatorEndpoint.swift",
         "DSPCoordinatorAB.swift",
         "DSPCoordinatorTone.swift",
-        "SessionDSPModelKnobs.swift",
+        "DSPCoordinatorControlWire.swift",
+        "DSPCoordinatorReplayGain.swift",
+        "SessionDSPModelParameters.swift",
         "StreamSessionPipeMode.swift",
         "HostPipeSwiftDispatch.swift",
     ]
     static let pipeIntentFiles: Set<String> = [
         "DSPCoordinatorSettings.swift",
         "DSPCoordinatorEndpoint.swift",
-        "SessionDSPModelKnobs.swift",
+        "SessionDSPModelParameters.swift",
     ]
 }
 

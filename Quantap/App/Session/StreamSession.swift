@@ -3,6 +3,7 @@ import CoreAudio
 import Foundation
 import Observation
 import os
+import Synchronization
 
 struct SessionEvent: Identifiable, Equatable {
     enum Kind: CaseIterable { case info, stream, format, error, health }
@@ -15,11 +16,16 @@ struct SessionEvent: Identifiable, Equatable {
 
 /// Track metadata buffered during `LiveScroll.pauseForTrackChange` so SwiftUI layout does not stall HAL IO.
 struct PendingTrackChrome: Equatable, Sendable {
-    var trackKey: String?
     var title: String?
     var album: String?
     var clearAlbum: Bool
     var invalidateMusicLog: Bool
+}
+
+struct SessionAsyncEpoch: Equatable, Sendable {
+    let sourceEpoch: UInt64
+    let rendererEpoch: UInt64
+    let deviceEpoch: UInt64
 }
 
 @MainActor
@@ -44,12 +50,20 @@ final class StreamSession {
     @ObservationIgnored let gridHunt = SessionGridHuntController()
     @ObservationIgnored let localLibrary = LocalLibraryController()
     @ObservationIgnored let playbackEngine = PlaybackEngine()
+    @ObservationIgnored let engineBridge = SessionEngineBridge()
+    @ObservationIgnored let transitions = SessionTransitionCoordinator()
     @ObservationIgnored nonisolated let hostPipeCommitScratch = HostPipeCommitScratch()
     @ObservationIgnored nonisolated let hostPipeToken: UInt
 
     let isPreview: Bool
 
-    var inputSource: InputSourceMode = .appleMusic
+    private(set) var inputSource: InputSourceMode = .appleMusic
+
+    func applyInputSourceMode(_ mode: InputSourceMode) {
+        guard inputSource != mode else { return }
+        inputSource = mode
+        bumpSourceEpoch()
+    }
 
     var format: StreamFormat = .fallback
     var inputFormat: StreamFormat?
@@ -61,7 +75,7 @@ final class StreamSession {
     var outputFadeInMs = StreamSession.outputFadeDefaultInMs
     var outputFadeOutMs = StreamSession.outputFadeDefaultOutMs
     var allowLossyIntro = false
-    var isStreaming = false {
+    private(set) var isStreaming = false {
         didSet {
             reclock.setStreaming(isStreaming)
             output.updateStreamingScheduler()
@@ -70,6 +84,11 @@ final class StreamSession {
             }
             applyDigTraceBudget()
         }
+    }
+
+    func setIsStreaming(_ value: Bool) {
+        guard isStreaming != value else { return }
+        isStreaming = value
     }
 
     /// C++ owns the play latch. Preview has no slot, so chrome keeps the local flag.
@@ -122,7 +141,7 @@ final class StreamSession {
     var gridHuntParkEpoch: UInt64 {
         get {
             access(keyPath: \.gridHuntParkEpoch)
-            return MixClockHuntEpochDoor.read(SessionExecutionControl.activeLoop.controlLoopRef)
+            return MixClockHuntEpochBridge.read(SessionExecutionControl.activeLoop.controlLoopRef)
         }
         set {
             withMutation(keyPath: \.gridHuntParkEpoch) {}
@@ -150,7 +169,25 @@ final class StreamSession {
     let meterStore = VUMeterStore()
     let spectrumStore = SpectrumStore()
     @ObservationIgnored let buffer = PCMRingBuffer()
-    @ObservationIgnored nonisolated(unsafe) var httpIdleRearmPack: UnsafeMutableRawPointer?
+    @ObservationIgnored private let httpIdleRearmPackBits = Mutex<UInt>(0)
+    @ObservationIgnored var httpIdleRearmPack: UnsafeMutableRawPointer? {
+        get {
+            let bits = httpIdleRearmPackBits.withLock { $0 }
+            return bits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: bits)
+        }
+        set {
+            httpIdleRearmPackBits.withLock { $0 = newValue.map { UInt(bitPattern: $0) } ?? 0 }
+        }
+    }
+
+    nonisolated func takeHTTPIdleRearmPack() -> UnsafeMutableRawPointer? {
+        let bits = httpIdleRearmPackBits.withLock { current -> UInt in
+            defer { current = 0 }
+            return current
+        }
+        return bits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: bits)
+    }
+
     @ObservationIgnored let httpRing = PCMRingBuffer()
     @ObservationIgnored var rendererFillCeilingSeconds = PCMRingBuffer.minLiveSeconds + PCMRingBuffer.liveSlackSeconds
     @ObservationIgnored lazy var meterPump = VUMeterPump(
@@ -196,7 +233,58 @@ final class StreamSession {
     @ObservationIgnored var hopTxBytes = 0
     @ObservationIgnored var hopRxBytes = 0
 
+    @ObservationIgnored private(set) var sourceEpoch: UInt64 = 0
+    @ObservationIgnored private(set) var rendererEpoch: UInt64 = 0
+    @ObservationIgnored private(set) var deviceEpoch: UInt64 = 0
+
     @ObservationIgnored let teardownBag = DeinitTeardownBag()
+
+    func captureAsyncEpoch() -> SessionAsyncEpoch {
+        SessionAsyncEpoch(sourceEpoch: sourceEpoch, rendererEpoch: rendererEpoch, deviceEpoch: deviceEpoch)
+    }
+
+    func matchesAsyncEpoch(_ captured: SessionAsyncEpoch) -> Bool {
+        sourceEpoch == captured.sourceEpoch && rendererEpoch == captured.rendererEpoch && deviceEpoch == captured.deviceEpoch
+    }
+
+    func bumpSourceEpoch() {
+        sourceEpoch &+= 1
+    }
+
+    func bumpRendererEpoch() {
+        rendererEpoch &+= 1
+    }
+
+    func bumpDeviceEpoch() {
+        deviceEpoch &+= 1
+    }
+
+    var isCurrentDACDoPEnabled: Bool {
+        guard lan.outputMode == .localDAC,
+              let uid = selectedMonitorUIDString,
+              !uid.isEmpty
+        else { return false }
+        return devices.dopEnabledByDACUID[uid] == true
+    }
+
+    func setCurrentDACDoPEnabled(_ enabled: Bool, defaults: UserDefaults = AppSettingsStore.defaults) {
+        guard let uid = selectedMonitorUIDString, !uid.isEmpty else { return }
+        var map = devices.dopEnabledByDACUID
+        map[uid] = enabled
+        devices.setDoPEnabledByDACUID(map)
+        if !isPreview, let data = DoPStore.data(from: map) {
+            defaults.set(data, forKey: StreamSession.dacDoPEnabledByUIDKey)
+        }
+        if localLibrary.isPlaying {
+            if localLibrary.currentTrack?.info?.isDSD == true {
+                localLibrary.reconfigureActivePlaybackIfNeeded()
+            } else {
+                localLibrary.syncPreArmedNext()
+            }
+        } else if localLibrary.currentTrack?.info?.isDSD == true {
+            localLibrary.refreshIdlePipeFormatChrome()
+        }
+    }
 
     init(preview layout: PreviewLayout? = nil, liveRuntimeWithoutHAL: Bool = false) {
         QuantapHostCallbacksInstall.registerIfNeeded()
@@ -243,13 +331,21 @@ final class StreamSession {
         completeHostedStartup()
     }
 
+    @ObservationIgnored let installedHostedCallbacks = Mutex(false)
+
     deinit {
-        let ring = httpIdleRearmPack
-        httpIdleRearmPack = nil
+        let ring = takeHTTPIdleRearmPack()
         output.unbindHTTPIdleRearmPack(ring)
+        if installedHostedCallbacks.withLock({ $0 }) {
+            TapProbeLog.shared.onRaceSummary = nil
+            TapProbeLog.shared.onDiagLine = nil
+            LiveScroll.onTrackChangeEnded = nil
+        }
+        transitions.tearDown()
         teardownBag.tearDown()
         mixHALListenerStop()
         clearPlayPath()
+        forgetSourceToSinkClockIntent()
         CBridgeTokenRegistry.unregister(hostPipeToken)
     }
 
@@ -277,7 +373,7 @@ final class StreamSession {
     }
 }
 
-enum SourceToSinkDeadlineDoor {
+enum SourceToSinkDeadlineBridge {
     static func copyDeadline() -> OpaquePointer? {
         quantap_source_to_sink_copy_deadline_for(SessionExecutionControl.activeLoop.controlLoopRef)
     }
@@ -310,7 +406,6 @@ enum SourceToSinkDeadlineDoor {
     static func playRendererRing(
         _ ring: OpaquePointer?,
         format: StreamFormat,
-        device: AudioDeviceID,
         accepting: Bool
     ) -> Bool {
         guard let ring else { return false }
@@ -350,7 +445,7 @@ enum SourceToSinkDeadlineDoor {
     }
 }
 
-enum SourceToSinkControlDoor {
+enum SourceToSinkControlBridge {
     static func bind(_ loop: OpaquePointer?) -> Bool {
         guard let loop else { return false }
         return quantap_source_to_sink_bind_dac_control(loop) != 0
@@ -359,11 +454,6 @@ enum SourceToSinkControlDoor {
     static func setVolume(_ loop: OpaquePointer?, _ req: inout QuantapDACVolumeRequest) -> UInt64 {
         guard let loop else { return 0 }
         return quantap_control_dac_set_volume(loop, &req)
-    }
-
-    static func handoff(_ loop: OpaquePointer?, _ req: inout QuantapDACVolumeRequest) -> UInt64 {
-        guard let loop else { return 0 }
-        return quantap_control_dac_handoff(loop, &req)
     }
 
     static func enterSilent(_ loop: OpaquePointer?, seconds: Double) -> UInt64 {
@@ -379,15 +469,5 @@ enum SourceToSinkControlDoor {
     static func resume(_ loop: OpaquePointer?, _ gain: Float) -> UInt64 {
         guard let loop else { return 0 }
         return quantap_control_dac_resume(loop, gain)
-    }
-
-    static func fade(_ loop: OpaquePointer?, to target: Float, over seconds: Double) -> UInt64 {
-        guard let loop else { return 0 }
-        return quantap_control_dac_fade(loop, target, seconds)
-    }
-
-    static func fadeFrames(_ loop: OpaquePointer?, to target: Float, _ frames: Int) -> UInt64 {
-        guard let loop else { return 0 }
-        return quantap_control_dac_fade_frames(loop, target, Int32(frames))
     }
 }

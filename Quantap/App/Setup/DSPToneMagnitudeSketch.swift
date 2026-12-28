@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-private final class GhostTraceCache {
+private final class MagnitudeTraceCache {
     var curve: DSPToneCurve?
     var sampleRate: Double = 0
     var minHz: Double = 0
@@ -54,10 +54,10 @@ struct DSPToneMagnitudeSketch: View {
     @State private var dragStartQ: Double? = nil
     @State private var dragDidMove = false
     @State private var isOptionDrag = false
-    @State private var playbackCache = GhostTraceCache()
-    @State private var previewCache = GhostTraceCache()
-    @State private var ghostCache = GhostTraceCache()
-    @State private var soloCache = GhostTraceCache()
+    @State private var playbackCache = MagnitudeTraceCache()
+    @State private var previewCache = MagnitudeTraceCache()
+    @State private var ghostCache = MagnitudeTraceCache()
+    @State private var soloCache = MagnitudeTraceCache()
 
     private var magnitudeHelp: (title: String, text: String) {
         if curve.usesConvolution {

@@ -109,7 +109,7 @@ extension GridProveMaskTests {
     @Test func softCrossTrackRingsWipeLeavesDACHoldAlone() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 96_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.mixLocalDACHoldCause = .none
         #expect(GridHardLeaveHarness.seedPackRing(session) > 0)
         session.wipePlayPath()
@@ -130,7 +130,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("session hunt")
@@ -168,7 +168,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("session hunt")
@@ -202,7 +202,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("session hunt")

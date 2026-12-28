@@ -13,4 +13,13 @@ enum QuantapPaths {
     static func isOwnVirtualDevice(_ name: String) -> Bool {
         name.withCString { quantap_paths_is_own_virtual_device($0) != 0 }
     }
+
+    static func ensureDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    static func writeAtomically(_ data: Data, to url: URL) throws {
+        try ensureDirectory(url.deletingLastPathComponent())
+        try data.write(to: url, options: .atomic)
+    }
 }

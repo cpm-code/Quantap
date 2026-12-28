@@ -1,8 +1,8 @@
 #include "AudioTimingAcc.hpp"
-#include "AudioTimingDoor.h"
+#include "AudioTimingBridge.h"
 #include "ControlTestHelpers.hpp"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "NativeTestAssert.hpp"
 #include "QuantapNow.h"
 
@@ -297,7 +297,7 @@ void testLiveDelayResetPeaksAndStageHelp() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AudioTimingDACTests) {
+QUANTAP_NATIVE_TEST_VOID(AudioTimingDACTests) {
     testDACRenderRowAt44100And48000();
     testEgressLatencyFromAvailFrames();
     testLimiterLatency3200At768k();

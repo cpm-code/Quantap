@@ -1,11 +1,11 @@
 #include "NativeTestAssert.hpp"
 #include "PlaybackSimExpect.hpp"
 #include "PlaybackSimWorld.hpp"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "SourceToSinkInternal.hpp"
 #include "PipeReadyHandoffSession.h"
 #include "SessionExecutionPlayPath.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "SourceToSinkClockTest.h"
 #include <cstdio>
 #include "PlaybackSimFirstPlaySupport.hpp"
@@ -53,7 +53,7 @@ uint64_t runDSPOnMidPlay(int tapFrames, Trace* trace = nullptr) {
     QUANTAP_NATIVE_EXPECT(staleEgress > 0);
     int sawHandoff = 0;
     w.runUntil(w.now() + kAfterNs, [&w, &sawHandoff] {
-        if (w.slot().liveRateHandoff != 0) {
+        if (quantap::sourcesink::musicState(&w.slot()).liveRateHandoff != 0) {
             QUANTAP_NATIVE_EXPECT_EQ(w.slot().facts.gridPhase, quantapTrackRatePhaseHandingOff);
             sawHandoff = 1;
         }
@@ -92,7 +92,7 @@ uint64_t runDSPOffMidPlay(int tapFrames, Trace* trace = nullptr) {
         quantap::sourcesink::kConfigureOffWiped, kOffTailNs);
     QUANTAP_NATIVE_EXPECT(w.hookFired());
     QUANTAP_NATIVE_EXPECT(w.hookIngressBytes() > 0);
-    QUANTAP_NATIVE_EXPECT(w.slot().liveRateHandoff != 0);
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::musicState(&w.slot()).liveRateHandoff != 0);
     QUANTAP_NATIVE_EXPECT_EQ(w.slot().facts.gridPhase, quantapTrackRatePhaseHandingOff);
     expectBitPerfectUntil(w, w.now() + kAfterNs);
     expectHealthy(w, "S2 dsp-off 768k->96k");
@@ -103,7 +103,7 @@ uint64_t runDSPOffMidPlay(int tapFrames, Trace* trace = nullptr) {
     return w.probe().digest();
 }
 
-void testSilenceDoorReplaysDSPSwitches() {
+void testSilenceBridgeReplaysDSPSwitches() {
     for (int frames : {512, 2048}) {
         if (!quantap::native_test::claimSelfShardCase()) continue;
         Trace on;
@@ -139,11 +139,11 @@ void testDSPOffMidPlayNoStaleAudio() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_SELF_SHARDED(PlaybackSimDSPHandoffTests) {
+QUANTAP_NATIVE_TEST_SELF_SHARDED(PlaybackSimDSPHandoffTests) {
     const int start = quantap::native_test::failureCount();
     testDSPOnMidPlayNoStaleAudio();
     testDSPOffMidPlayNoStaleAudio();
-    testSilenceDoorReplaysDSPSwitches();
+    testSilenceBridgeReplaysDSPSwitches();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_0
@@ -221,17 +221,17 @@ void holdForSwitch(World& w, const char* label) {
 // Mode switch from USB skips PCM level while control holds.
 void restartOn(World& w, uint32_t device, const char* what, float gain = kVolume) {
     w.act("stop", [](Slot& s) {
-        s.job = quantap::sourcesink::Job::kStop;
-        s.sub = quantap::sourcesink::JobSub::kInit;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStop;
+        quantap::sourcesink::slotLoopState(&s).sub = quantap::sourcesink::JobSub::kInit;
         quantap::sourcesink::stopStep(&s);
     });
     w.runUntil(w.now() + 100 * kMs);
-    QUANTAP_NATIVE_EXPECT(w.slot().job != quantap::sourcesink::Job::kStop);
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::slotLoopState(&w.slot()).job != quantap::sourcesink::Job::kStop);
     w.capture(true);
     w.act("start", [device](Slot& s) {
         s.settings.outputDevice = device;
-        s.job = quantap::sourcesink::Job::kStart;
-        s.playing = 1;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStart;
+        quantap::sourcesink::slotLoopState(&s).playing = 1;
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halOpenDAC(&s), 0);
         quantap::sourcesink::halListen(&s);
     });
@@ -335,7 +335,7 @@ void testPipeReadyRestoreThenSoftwareSwitch() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimDeviceLossTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimDeviceLossTests) {
     testUnplugHoldsThenReplugRecovers();
     testOtherDACAppearsRetargets();
     testUSBStopStartThenSoftwareSwitch();
@@ -381,8 +381,8 @@ void testConfirmedDifferentRateSkipKeepsNewRateFill() {
         quantap::sourcesink::halMusicPlayKickApply(&s, k48);
     });
     QUANTAP_NATIVE_EXPECT_EQ(spt::accepting(w.slot()), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(w.slot().openingFillArmed, 1);
-    QUANTAP_NATIVE_EXPECT_NEAR(w.slot().openingFillHz, k48);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&w.slot()).openingFillArmed, 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::musicState(&w.slot()).openingFillHz, k48);
     QUANTAP_NATIVE_EXPECT(w.slot().facts.lockedHz < quantap_pcm_min_rate());
     QUANTAP_NATIVE_EXPECT_EQ(w.slot().facts.gridPhase, quantapTrackRatePhaseHunting);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocksAtKick);
@@ -393,19 +393,19 @@ void testConfirmedDifferentRateSkipKeepsNewRateFill() {
     QUANTAP_NATIVE_EXPECT(w.huntLocked());
     const uint64_t lockAt = w.now();
     const double huntSec = static_cast<double>(lockAt - kickAt) * 1e-9;
-    QUANTAP_NATIVE_EXPECT_EQ(w.slot().openingFillArmed, 1);
-    QUANTAP_NATIVE_EXPECT_NEAR(w.slot().openingFillHz, k48);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&w.slot()).openingFillArmed, 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::musicState(&w.slot()).openingFillHz, k48);
     QUANTAP_NATIVE_EXPECT_EQ(spt::accepting(w.slot()), 0);
     std::fprintf(stderr, "playback-sim different-rate skip: hunt=%.1f ms fillHz=%.0f\n", huntSec * 1e3,
-                 w.slot().openingFillHz);
+                 quantap::sourcesink::musicState(&w.slot()).openingFillHz);
 
     const size_t lockIdx = w.probe().actionCount();
     w.act("48 lock", [](quantap::sourcesink::Slot&) {});
     w.runUntil(w.now() + 2500 * kMs);
     expectLiveAt(w, kEgress48);
     expectHealthy(w, "different-rate skip");
-    QUANTAP_NATIVE_EXPECT_EQ(w.slot().openingFillArmed, 1);
-    QUANTAP_NATIVE_EXPECT_NEAR(w.slot().openingFillHz, k48);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&w.slot()).openingFillArmed, 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::musicState(&w.slot()).openingFillHz, k48);
     // Mute from lock is remaining 1M-tap delay + DAC open; from skip it is full delay + open.
     const double groupDelaySec =
         static_cast<double>(quantap_dsp_sinc_tap_length_default() - 1) / (2.0 * kEgress48);
@@ -428,7 +428,7 @@ void testConfirmedDifferentRateSkipKeepsNewRateFill() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimDifferentRateSkipTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimDifferentRateSkipTests) {
     testConfirmedDifferentRateSkipKeepsNewRateFill();
 }
 
@@ -459,7 +459,7 @@ constexpr Scenario kScenarios[] = {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_SELF_SHARDED(PlaybackSimFirstPlayTests) {
+QUANTAP_NATIVE_TEST_SELF_SHARDED(PlaybackSimFirstPlayTests) {
     const int start = quantap::native_test::failureCount();
     const auto t0 = std::chrono::steady_clock::now();
     int ran = 0;

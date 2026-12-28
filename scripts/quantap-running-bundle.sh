@@ -1,7 +1,6 @@
 #!/bin/bash
 # Resolve running Quantap.app bundle paths. Release builds use private DerivedData
 # and write under build/Quantap/<version>/ — only a live Xcode Debug session must quit.
-set -euo pipefail
 
 quantap_running_pids() {
   {
@@ -14,7 +13,7 @@ quantap_running_pids() {
 quantap_bundle_path_for_pid() {
   local pid="$1"
   local exe
-  exe="$(lsof -Fn -a -p "$pid" -d txt 2>/dev/null | awk '/^n/ && !found {print substr($0, 2); found=1}')"
+  exe="$({ lsof -Fn -a -p "$pid" -d txt 2>/dev/null || true; } | awk '/^n/ && !found {print substr($0, 2); found=1}')"
   [[ -z "$exe" ]] && return 0
   case "$exe" in
     */Quantap.app/Contents/MacOS/Quantap) ;;

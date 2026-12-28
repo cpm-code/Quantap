@@ -160,10 +160,6 @@ int clockAlreadyImpl(
 
 } // namespace
 
-int clockAlready(uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits) {
-    return clockAlreadyImpl(device, rate, bitDepth, matchPipe, hasWant, wantBits, nullptr);
-}
-
 int setOutputSampleRate(
     uint32_t device, double rate, int bitDepth, int matchPipe, int hasWant, int wantBits, int mixDump) {
     if (device == 0 || !(rate >= quantap_pcm_min_rate())) return 0;

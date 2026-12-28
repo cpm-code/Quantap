@@ -1,24 +1,31 @@
 #pragma once
 
 #include <atomic>
+#include <cassert>
 #include <cstdint>
+#include <functional>
 #include <mutex>
+
+#include "PCMRingBridge.h"
 
 #include <CoreAudio/AudioHardware.h>
 #include <AudioUnit/AudioUnit.h>
 
 #include "ControlPrivate.hpp"
+#include "LoopOwned.hpp"
+#include "RTHandoff.hpp"
 #include "SourceToSink.h"
+#include "SourceToSinkInternalState.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "AudioDeadlineShared.h"
 #include "Control.h"
-#include "DSPKernelDoor.h"
-#include "LivePipelineDoor.h"
-#include "StartIngestExecutionDoor.h"
+#include "DSPKernelBridge.h"
+#include "LivePipelineBridge.h"
+#include "StartIngestExecutionBridge.h"
 #include "PolicyTables.h"
 #include "QuantapNow.h"
-#include "SilenceKindDoor.h"
-#include "USBPhysicalFormatDoor.h"
+#include "SilenceKindBridge.h"
+#include "USBPhysicalFormatBridge.h"
 
 struct QuantapGridHuntDecision;
 struct QuantapGridHunt;
@@ -36,42 +43,10 @@ using ::kCadenceLostBit;
 using ::kCadenceMilliMask;
 constexpr intptr_t kRingBytes = 8 * 1024 * 1024;
 
-extern std::mutex gDSPStageMu;
-extern QuantapLivePipelineKernelSnap gStagedDSPKernel;
-extern QuantapSourceToSinkLiveRun gStagedLiveRun;
 /// Guards hal.path and hal.dspRun create/destroy against Analyser readers.
 extern std::mutex gTapPathMu;
-extern int gStagedDSPPending;
+uint64_t nextHALObjectID();
 inline thread_local int gHALListenDepth = 0;
-enum class Yield { kContinue,
-                   kPaused,
-                   kOpDone,
-                   kStop };
-
-enum class PauseHoldPhase : int32_t {
-    kIdle = 0,
-    kQueued = 1,
-};
-
-enum class Job : int32_t {
-    kIdle = 0,
-    kMonitor,
-    kArmed,
-    kStart,
-    kStop,
-};
-
-enum class JobSub : int32_t {
-    kInit = 0,
-    kAdvance = 1,
-    kRunOp = 2,
-};
-
-enum class OpSub : int32_t {
-    kEntry = 0,
-    kWaiting = 1,
-    kReady = 2,
-};
 
 struct Facts {
     int32_t tapInstalled = 0;
@@ -132,7 +107,9 @@ struct HAL {
     void* aggregateDict = nullptr;
     AudioDeviceIOProcID proc = nullptr;
     QuantapTapPath* path = nullptr;
+    uint64_t pathID = 0;
     QuantapTapHandoff* handoff = nullptr;
+    uint64_t handoffID = 0;
     QuantapSyntheticTapFeed* syntheticFeed = nullptr;
     double syntheticSampleRate = 0;
     QuantapPCMRing* egressRing = nullptr;
@@ -141,6 +118,7 @@ struct HAL {
     AudioUnit unit = nullptr;
     QuantapDSPLiveGraph* dspGraph = nullptr;
     QuantapDSPRun* dspRun = nullptr;
+    uint64_t dspRunID = 0;
     QuantapToneEQ* dspTone = nullptr;
     double dspParkHz = 0;
     int32_t dspMultiplier = 0;
@@ -172,12 +150,7 @@ struct HAL {
     int32_t integerDeclined = 0;
     int32_t integerDeclineStatus = 0;
     double integerDeclineRateHz = 0;
-};
-
-enum class UpstreamSource : int32_t {
-    kMusicTap = 0,
-    kFile = 1,
-    kSyntheticTest = 2,
+    int dopPassthrough = 0;
 };
 
 inline constexpr int kSourceVUEmptyHoldTicks = 6;
@@ -201,6 +174,28 @@ inline float sourceVUHeldPeak(float current, float* peak, int* emptyTicks, int e
     return shown;
 }
 
+struct SourceChromeSnapshot {
+    Facts facts{};
+    int32_t sourceDepthHeld24 = 0;
+    int32_t tapInstalled = 0;
+    double parkHz = 0;
+    int32_t ioArmed = 0;
+    int32_t huntSweeps = 0;
+    int32_t dspOn = 0;
+    int32_t multiplier = 1;
+    double egressHz = 0;
+    int32_t liveRateHandoff = 0;
+    uint32_t outputDevice = 0;
+    int32_t endpointBits = 0;
+    int32_t dspOutputCeilingBits = 0;
+    int32_t dspEmitBits = 0;
+    int32_t dspRingBpf = 0;
+    int32_t auClientContainerBytes = 0;
+    int32_t auClientBits = 0;
+    int32_t auClientAlignedHigh = 0;
+    int32_t auClientIsFloat = 0;
+};
+
 struct Slot {
     bool occupied = false;
     QuantapControl* control = nullptr;
@@ -211,54 +206,43 @@ struct Slot {
     HAL hal{};
     std::atomic<int32_t> busy{0};
     std::atomic<int32_t> cancel{0};
-    Job job = Job::kIdle;
-    int32_t playing = 0;
-    int32_t sourceDepthHeld24 = 0;
-    int32_t pendingKick = 0;
-    int32_t pendingMonitor = 0;
-    JobSub sub = JobSub::kInit;
-    int32_t opIndex = 0;
-    OpSub opSub = OpSub::kEntry;
+    quantap::support::LoopOwned<SlotJobState> loopState;
+    SourceStateVariant sourceState{MusicTapSourceState{}};
     int32_t parkSkip = 0;
     int32_t rateWaits = 0;
     int32_t retargetClockWait = 0;
     int32_t tapAttempts = 0;
     int32_t tapMax = 0;
     uint64_t waitToken = 0;
-    double parkHz = 0, pendingTrackHz = 0;
+    std::atomic<double> pendingTrackHz{0.0};
+    std::mutex vuMu;
     float vuPeakL = 0.f;
     int vuEmptyL = 0;
     float vuPeakR = 0.f;
     int vuEmptyR = 0;
+    StagedDSPState stagedDSP;
     QuantapLivePipelineKernelSnap dspKernel{};
-    QuantapSourceToSinkLiveRun dspLive = [] {
-        QuantapSourceToSinkLiveRun r{};
-        r.limitCeilingDb = -1.0;
-        return r;
-    }();
+    QuantapSourceToSinkLiveRun dspLive = defaultLiveRun();
     int32_t dspKernelStaged = 0;
-    uint64_t lastMusicIOProbeNs = 0;
-    uint64_t lastSilentNudgeNs = 0;
-    int32_t silentNudgeCount = 0;
+    std::atomic<int32_t> silentNudgeQueued{0};
+    std::atomic<float> silentNudgePeak{0.f};
     std::atomic<int32_t> pauseHoldPhase{static_cast<int32_t>(PauseHoldPhase::kIdle)};
     int32_t pauseHoldFIRFrozen = 0;
-    std::atomic<int32_t> pubOccupied{0};
+    std::atomic<int32_t> pauseHoldFreezeQueued{0};
+    std::atomic<int32_t> pauseHoldFreezeWant{0};
+    mutable std::mutex publishedMu;
+    Seqlock<PublishedSlotState> published;
+    std::atomic<int32_t> pendingKick{0};
     std::atomic<int32_t> upstreamSource{static_cast<int32_t>(UpstreamSource::kMusicTap)};
     std::atomic<int32_t> preSyntheticUpstreamSource{static_cast<int32_t>(UpstreamSource::kMusicTap)};
-    std::atomic<int32_t> pubGridPhase{0};
-    std::atomic<double> pubLockedHz{0};
-    std::atomic<int32_t> pubPlaying{0};
-    std::atomic<uint32_t> pubOutput{0};
     std::atomic<int32_t> huntWaitAudio{0};
-    int32_t huntSweeps = 0;
     std::atomic<uint32_t> musicControlsSeq{0};
-    void* spectrumArmedPath = nullptr;
+    uint64_t spectrumArmedPathID = 0;
     uint32_t* spectrumArmedWord = nullptr;
     int32_t spectrumLogged = 0;
-    void* dspSpectrumLoggedRun = nullptr;
-    void* dspSpectrumLoggedRunB = nullptr;
-    void* dspSpectrumSyncRun = nullptr;
-    int32_t listenEgressPolls = 0, listenHoldPolls = 0, listenEgressWaitArmed = 0, listenHoldFaded = 0, liveRateHandoff = 0, playFromZeroCause = 0, postLockClockArmed = 0, postLockSeekTries = 0, postLockSpliceStep = 0, openingFillArmed = 0, huntSeekLeftoverWipe = 0, powerHoldPolls = 0;
+    uint64_t dspSpectrumLoggedRunID = 0;
+    uint64_t dspSpectrumLoggedRunBID = 0;
+    uint64_t dspSpectrumSyncRunID = 0;
     struct PowerFSM {
         std::atomic<int32_t> systemAsleep{0};
         /// Wake clears only after sleep Stop has been queued (or user Start).
@@ -303,41 +287,174 @@ struct Slot {
     std::atomic<int32_t> depthPromoteQueued{0};
     std::atomic<int32_t> preparedMusicBits{0};
     std::atomic<uint32_t> unplugRecoveryDevice{0};
-    double openingFillHz = 0;
-    double postLockPreSeekSec = 0.0;
-    uint64_t postLockRestartNs = 0, postLockSeekNs = 0, trackStartNs = 0;
-    QuantapSilenceDoorState silence{};
-    uintptr_t chromePathID = 0;
+    std::mutex chromeMu;
+    std::mutex drainEndMu;
+    SourceChromeSnapshot chromeSnap{};
+    bool chromeSnapValid = false;
+    QuantapSilenceBridgeState silence{};
+    uint64_t chromePathID = 0;
     uint64_t chromeLastCallbacks = 0;
     uint64_t chromeLastCallbackNs = 0;
 };
 
-inline void publishHuntLock(Slot* slot) {
-    if (slot == nullptr) return;
-    slot->pubGridPhase.store(slot->facts.gridPhase, std::memory_order_release);
-    slot->pubLockedHz.store(slot->facts.lockedHz, std::memory_order_release);
-    slot->pubPlaying.store(slot->playing, std::memory_order_release);
-    slot->pubOutput.store(slot->hal.output, std::memory_order_release);
-    slot->pubOccupied.store(slot->occupied ? 1 : 0, std::memory_order_release);
+/// Plain control-loop fields stay private to that thread; other threads read the drain snapshot.
+void publishPlayingSnapshots(Slot* slot);
+void publishSourceChromeSnapshot(Slot* slot);
+SourceChromeSnapshot copySourceChromeSnapshot(Slot* slot);
+
+inline SlotJobState& slotLoopState(Slot* slot) {
+    assert(slot != nullptr);
+    return slot->loopState.get(slot->loop);
 }
 
-inline int slotKeepsOpeningFill(const Slot* slot) {
+inline const SlotJobState& slotLoopState(const Slot* slot) {
+    assert(slot != nullptr);
+    return slot->loopState.get(slot->loop);
+}
+
+inline MusicTapSourceState* musicStateIf(Slot* slot) {
+    return slot != nullptr ? std::get_if<MusicTapSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline const MusicTapSourceState* musicStateIf(const Slot* slot) {
+    return slot != nullptr ? std::get_if<MusicTapSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline MusicTapSourceState& musicState(Slot* slot) {
+    assert(slot != nullptr && std::holds_alternative<MusicTapSourceState>(slot->sourceState));
+    return std::get<MusicTapSourceState>(slot->sourceState);
+}
+
+inline const MusicTapSourceState& musicState(const Slot* slot) {
+    assert(slot != nullptr && std::holds_alternative<MusicTapSourceState>(slot->sourceState));
+    return std::get<MusicTapSourceState>(slot->sourceState);
+}
+
+inline FileSourceState* fileStateIf(Slot* slot) {
+    return slot != nullptr ? std::get_if<FileSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline const FileSourceState* fileStateIf(const Slot* slot) {
+    return slot != nullptr ? std::get_if<FileSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline SyntheticSourceState* syntheticStateIf(Slot* slot) {
+    return slot != nullptr ? std::get_if<SyntheticSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline const SyntheticSourceState* syntheticStateIf(const Slot* slot) {
+    return slot != nullptr ? std::get_if<SyntheticSourceState>(&slot->sourceState) : nullptr;
+}
+
+inline void resetSourceState(Slot* slot, UpstreamSource source) {
+    if (slot == nullptr) {
+        return;
+    }
+    switch (source) {
+    case UpstreamSource::kMusicTap:
+        slot->sourceState.emplace<MusicTapSourceState>();
+        break;
+    case UpstreamSource::kFile:
+        slot->sourceState.emplace<FileSourceState>();
+        break;
+    case UpstreamSource::kSyntheticTest:
+        slot->sourceState.emplace<SyntheticSourceState>();
+        break;
+    }
+}
+
+inline PublishedSlotState copyPublishedState(const Slot* slot) {
+    if (slot == nullptr) {
+        return PublishedSlotState{};
+    }
+    return slot->published.read();
+}
+
+template <typename Fn>
+inline void updatePublishedState(Slot* slot, Fn&& fn) {
+    if (slot == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(slot->publishedMu);
+    PublishedSlotState next = slot->published.writerView();
+    fn(next);
+    slot->published.write(next);
+}
+
+inline bool isOnControlLoop(const Slot* slot) {
+    return slot == nullptr || slot->loop == nullptr ||
+           slot->loop->mode() != quantap::control::ControlLoop::Mode::kThreaded ||
+           slot->loop->isLoopThread();
+}
+
+inline void setPendingKick(Slot* slot, int32_t value) {
+    if (slot == nullptr) {
+        return;
+    }
+    updatePublishedState(slot, [slot, value](PublishedSlotState& s) {
+        slot->pendingKick.store(value, std::memory_order_release);
+        s.pendingKick = value;
+    });
+}
+
+inline int32_t slotPendingKick(const Slot* slot) {
     if (slot == nullptr) {
         return 0;
     }
+    return slot->pendingKick.load(std::memory_order_acquire) != 0 ? 1 : 0;
+}
+
+inline bool isOffLoop(const Slot* slot) {
+    return slot != nullptr && !isOnControlLoop(slot);
+}
+
+inline int32_t slotPlayingForReader(const Slot* slot) {
+    if (slot == nullptr) {
+        return 0;
+    }
+    if (isOffLoop(slot)) {
+        return copyPublishedState(slot).slotPlaying;
+    }
+    return slotLoopState(slot).playing;
+}
+
+inline void publishHuntLock(Slot* slot) {
+    if (slot == nullptr) return;
+    const int32_t phase = slot->facts.gridPhase;
+    const double lockedHz = slot->facts.lockedHz;
+    const int32_t playing = isOnControlLoop(slot) ? slot->loopState.get(slot->loop).playing : copyPublishedState(slot).slotPlaying;
+    const uint32_t output = slot->hal.output;
+    const int32_t occupied = slot->occupied ? 1 : 0;
+    const int32_t upstream = slot->upstreamSource.load(std::memory_order_acquire);
+    updatePublishedState(slot, [=](PublishedSlotState& s) {
+        s.gridPhase = phase;
+        s.lockedHz = lockedHz;
+        s.slotPlaying = playing;
+        s.outputDevice = output;
+        s.occupied = occupied;
+        s.upstreamSource = upstream;
+    });
+}
+
+inline int slotKeepsOpeningFill(const Slot* slot) {
+    const MusicTapSourceState* music = musicStateIf(slot);
+    if (music == nullptr) {
+        return 0;
+    }
     return quantap_sourcesink_keep_opening_fill_at(
-        slot->openingFillArmed, slot->openingFillHz, slot->facts.lockedHz, slot->parkHz);
+        music->openingFillArmed, music->openingFillHz, slot->facts.lockedHz, slotLoopState(slot).parkHz);
 }
 
 void slotTrimKeptFillDSPLead(Slot* slot);
 void halTeardownDACOutput(Slot* slot, bool detachTimingHealth);
 
 inline void slotArmOpeningFillAt(Slot* slot, double hz) {
-    if (slot == nullptr || hz < quantap_pcm_min_rate()) {
+    MusicTapSourceState* music = musicStateIf(slot);
+    if (music == nullptr || hz < quantap_pcm_min_rate()) {
         return;
     }
-    slot->openingFillArmed = 1;
-    slot->openingFillHz = hz;
+    music->openingFillArmed = 1;
+    music->openingFillHz = hz;
     slotTrimKeptFillDSPLead(slot);
 }
 
@@ -346,11 +463,12 @@ inline void slotArmOpeningFill(Slot* slot) {
 }
 
 inline void slotClearOpeningFill(Slot* slot) {
-    if (slot == nullptr) {
+    MusicTapSourceState* music = musicStateIf(slot);
+    if (music == nullptr) {
         return;
     }
-    slot->openingFillArmed = 0;
-    slot->openingFillHz = 0;
+    music->openingFillArmed = 0;
+    music->openingFillHz = 0;
 }
 
 template <typename T, void (*ReleaseFn)(T*)>
@@ -392,11 +510,65 @@ inline RetainedRef<T, ReleaseFn> retainFrom(void* field) noexcept {
     return RetainedRef<T, ReleaseFn>(ptr);
 }
 
+/// Cross-thread access to slot->hal.* pointers goes through these, under gTapPathMu.
+template <typename T>
+inline T* copyHALPointer(Slot* slot, T* HAL::* field) {
+    if (slot == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(gTapPathMu);
+    return slot->hal.*field;
+}
+
+template <typename T, void (*RetainFn)(T*), void (*ReleaseFn)(T*)>
+inline RetainedRef<T, ReleaseFn> retainHALPointer(Slot* slot, T* HAL::* field) {
+    std::lock_guard<std::mutex> lock(gTapPathMu);
+    return retainFrom<T, RetainFn, ReleaseFn>(slot != nullptr ? slot->hal.*field : nullptr);
+}
+
+inline void setHALObjectIDLocked(Slot* slot, QuantapTapPath* HAL::*, QuantapTapPath* value) {
+    slot->hal.pathID = value != nullptr ? nextHALObjectID() : 0;
+}
+
+inline void setHALObjectIDLocked(Slot* slot, QuantapTapHandoff* HAL::*, QuantapTapHandoff* value) {
+    slot->hal.handoffID = value != nullptr ? nextHALObjectID() : 0;
+}
+
+inline void setHALObjectIDLocked(Slot* slot, QuantapDSPRun* HAL::*, QuantapDSPRun* value) {
+    slot->hal.dspRunID = value != nullptr ? nextHALObjectID() : 0;
+}
+
+template <typename T>
+inline void setHALObjectIDLocked(Slot*, T* HAL::*, T*) {}
+
+template <typename T>
+inline void storeHALPointer(Slot* slot, T* HAL::* field, T* value) {
+    if (slot == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(gTapPathMu);
+    slot->hal.*field = value;
+    setHALObjectIDLocked(slot, field, value);
+}
+
+template <typename T>
+inline T* takeHALPointer(Slot* slot, T* HAL::* field) {
+    if (slot == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(gTapPathMu);
+    T* value = slot->hal.*field;
+    slot->hal.*field = nullptr;
+    setHALObjectIDLocked(slot, field, static_cast<T*>(nullptr));
+    return value;
+}
+
 #include "SourceToSinkInternalHAL.hpp"
 
 } // namespace sourcesink
 } // namespace quantap
 
 quantap::sourcesink::Slot* sourceToSinkSlotForMixSet(void);
+extern "C" int32_t quantap_sourcesink_sleep_stop_entry(void* raw);
 
 #include "SourceToSinkDSPWidths.hpp"

@@ -92,6 +92,7 @@ typedef struct QuantapDownstreamPipeFacts {
     int32_t tapChannels;           // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapDownstreamPipeFacts;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_run_rebuild_downstream(void* _Nullable ctx);
 
 /// `skipHostChrome` 1 skips the host perform and leaves `quantap_downstream_host` reads for the caller.
@@ -102,6 +103,7 @@ void quantap_run_rebuild_downstream_with_facts(
 
 int quantap_packed_pipe_apply(
     double rate, int bits, int channels, int bytesPerFrame, int contentBits);
+#endif
 
 /// Null `open` reads chrome/faded only; non-null `open` returns whether Ready output should run.
 void quantap_downstream_host(
@@ -181,6 +183,7 @@ void quantap_packed_pipe_rebuild_mix_live_sample_bind(
 #pragma clang assume_nonnull begin
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_packed_pipe_rebuild_perform_is_duty(int32_t op);
 
 void quantap_packed_pipe_rebuild_perform(
@@ -189,6 +192,7 @@ void quantap_packed_pipe_rebuild_perform(
 void quantap_packed_pipe_rebuild_apply_effect(
     void* _Nullable ctx,
     uint32_t duties);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

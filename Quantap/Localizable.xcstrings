@@ -2565,13 +2565,13 @@
         }
       }
     },
-    "Saves the current knobs. Shipped names are reserved." : {
+    "Saves the current parameters. Shipped names are reserved." : {
       "extractionState" : "stale",
       "localizations" : {
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saves the current knobs. Shipped names are reserved."
+            "value" : "Saves the current parameters. Shipped names are reserved."
           }
         }
       },

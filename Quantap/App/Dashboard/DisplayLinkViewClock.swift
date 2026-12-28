@@ -8,28 +8,20 @@ private final class DisplayLinkClockDriver: NSObject {
     var onAppHide: (() -> Void)?
     var onScreenSleepChanged: ((Bool) -> Void)?
 
-    @objc func chromeDidChange(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            onChromeChange?()
-        }
+    @objc func chromeDidChange(_: Notification) {
+        onChromeChange?()
     }
 
-    @objc func appDidHide(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            onAppHide?()
-        }
+    @objc func appDidHide(_: Notification) {
+        onAppHide?()
     }
 
-    @objc func screensDidSleep(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            onScreenSleepChanged?(true)
-        }
+    @objc func screensDidSleep(_: Notification) {
+        onScreenSleepChanged?(true)
     }
 
-    @objc func screensDidWake(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            onScreenSleepChanged?(false)
-        }
+    @objc func screensDidWake(_: Notification) {
+        onScreenSleepChanged?(false)
     }
 }
 
@@ -274,9 +266,9 @@ final class DisplayLinkViewClock<View: NSView> {
             tick: displayVsyncWaitTick,
             context: CBridgeTokenRegistry.rawContext(driverToken)
         )
-        nonisolated(unsafe) let handle = vsyncWait
+        let handleBits = vsyncWait.map { UInt(bitPattern: $0) } ?? 0
         teardownBag.setCustomTeardown(forKey: "vsyncWait", runPrevious: false) {
-            SpectrumPlotPaint.stopDisplayVsyncWait(handle)
+            SpectrumPlotPaint.stopDisplayVsyncWait(handleBits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: handleBits))
         }
         appliedHertz = vsyncWait != nil ? Float(hz) : 0
     }

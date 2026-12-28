@@ -240,12 +240,6 @@ extension EgressClockTests {
         #expect(PipeModeEgress.mayProgramPipeReadyUSB(holdsUntilLock: false), "handingOff Ready USB stays allowed (engine-serial; unmute gated)")
     }
 
-    static func physicalASBD(rate: Double) -> AudioStreamBasicDescription {
-        var asbd = AudioStreamBasicDescription()
-        asbd.mSampleRate = rate
-        return asbd
-    }
-
     @Test func listenStartGateUsesFinalEgressNotMixOnlyForParkSilentResume() {
         let mix = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
         let mixL = EgressClock.listenStartRenderingFormat(sessionPlay: mix, mixHz: StreamFormat.cdRate, dspOn: true, multiplier: 16)

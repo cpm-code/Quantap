@@ -94,6 +94,7 @@ void quantap_sliding_grid_commit_depth_window(QuantapSlidingGrid* grid) {
     grid->depthConsidered = 0;
     grid->depthMaterialStrays = 0;
     grid->depthNonZero = 0;
+    publishSlidingGridStatus(grid);
 }
 
 int quantap_sliding_grid_depth_bits_folded(const QuantapSlidingGrid* grid) {
@@ -165,14 +166,6 @@ void feedChannelFloatScalar(
         const float residual = sampleResidualOnly(sample);
         feedOneFloatFused(grid, sample, residual, cadenceGood, &t);
     }
-}
-
-float sampleResidual(float sample, float* scaledOut) {
-    const QuantapGridThresholds t = quantap_grid_thresholds();
-    const float scaled = sample * t.scale24;
-    if (scaledOut != nullptr) *scaledOut = scaled;
-    const float rounded = std::nearbyintf(scaled);
-    return std::fabs(scaled - rounded);
 }
 
 float sampleResidualOnly(float sample) {

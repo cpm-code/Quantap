@@ -1,6 +1,6 @@
 #pragma once
 
-#include "HALPropertyDoor.h"
+#include "HALPropertyBridge.h"
 #include "SerialQueueDispatch.hpp"
 
 #include <Block.h>
@@ -151,6 +151,9 @@ class HALScopedPropertyListener {
         mHookCtx = nullptr;
         RemoveFn remove = mRemove;
         mRemove = nullptr;
+        const bool onCallbackThread =
+            detail::listenerBlockDepth() > 0 ||
+            (queue != nullptr && quantap::support::isOnSerialQueue(queue));
 
         if (block != nullptr && object != 0 && queue != nullptr && remove != nullptr) {
             (void)remove(
@@ -159,7 +162,7 @@ class HALScopedPropertyListener {
                 &address,
                 queue,
                 reinterpret_cast<AudioObjectPropertyListenerBlock>(block));
-            if (!inBlock && detail::listenerBlockDepth() == 0) {
+            if (!onCallbackThread) {
                 quantap::support::drainSerialQueue(queue);
             }
         }
@@ -171,9 +174,7 @@ class HALScopedPropertyListener {
             return;
         }
         // Defer Block_release onto listener queue if running/queued on it.
-        if (queue != nullptr &&
-            (inBlock || detail::listenerBlockDepth() > 0 ||
-             quantap::support::isOnSerialQueue(queue))) {
+        if (queue != nullptr && (inBlock || onCallbackThread)) {
             auto packOwned = std::make_unique<BlockRelease>();
             packOwned->block = block;
             packOwned->mRetain = std::move(retained);

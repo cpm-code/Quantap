@@ -12,6 +12,7 @@ struct DSPToneConvolution: Equatable, Codable, Hashable, Sendable {
     var fileName: String
     var fileSampleRate: Double
     var channelCount: Int
+    // periphery:ignore - part of Codable/Equatable/Hashable IR metadata
     var tapCountAtFileRate: Int
 
     var channelLabel: String {
@@ -84,8 +85,7 @@ enum DSPConvolutionStore {
             right.withUnsafeBytes { data.append(contentsOf: $0) }
         }
         let dest = url(for: id)
-        try FileManager.default.createDirectory(at: directory(), withIntermediateDirectories: true)
-        try data.write(to: dest, options: .atomic)
+        try QuantapPaths.writeAtomically(data, to: dest)
         DSPConvolutionImport.invalidateCache(id: id)
         DSPParametricEQ.clearTraceCache()
         if let stamp = diskStamp(for: dest.path) {
@@ -103,7 +103,11 @@ enum DSPConvolutionStore {
         if let hit = rawCache.value(for: id), hit.stamp == stamp {
             return (hit.sampleRate, hit.left, hit.right)
         }
-        guard let data = try? Data(contentsOf: path), data.count > 24 else { return nil }
+        let maxBytes = 24 + maxTaps * 8 * 2
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path.path),
+              let fileSize = attrs[.size] as? Int,
+              fileSize > 24, fileSize <= maxBytes,
+              let data = try? Data(contentsOf: path), data.count > 24 else { return nil }
         let magic = String(bytes: data.prefix(4), encoding: .utf8) ?? ""
         guard magic == "QIR1" else { return nil }
         // Copy bytes into locals because Data.load(as:) can trap on unaligned storage.
@@ -115,10 +119,10 @@ enum DSPConvolutionStore {
         func doubles(atOffset offset: Int) -> [Double]? {
             readDoubles(data, at: bodyStart + offset, count: tapN)
         }
-        guard let left = doubles(atOffset: 0) else { return nil }
+        guard let left = doubles(atOffset: 0), left.allSatisfy(\.isFinite) else { return nil }
         let right: [Double]?
         if channels == 2 {
-            guard let r = doubles(atOffset: tapN * 8) else { return nil }
+            guard let r = doubles(atOffset: tapN * 8), r.allSatisfy(\.isFinite) else { return nil }
             right = r
         } else {
             right = nil
@@ -199,6 +203,46 @@ enum DSPConvolutionImport {
         var meta: DSPToneConvolution
         var caption: String
         var truncated: Bool
+        var autoTrimDb: Double = 0
+    }
+
+    static func channelPeakDb(_ ir: [Double], sampleRate: Double) -> Double {
+        guard !ir.isEmpty, sampleRate.isFinite, sampleRate > DSPToneBand.minHz * 2 else { return 0 }
+        let placeholder = DSPToneConvolution(
+            id: UUID(),
+            name: "",
+            fileName: "",
+            fileSampleRate: sampleRate,
+            channelCount: 1,
+            tapCountAtFileRate: ir.count
+        )
+        let design = DSPToneDesign(
+            curve: DSPToneCurve(on: true, trimDb: 0, bands: [], graphicNodes: [], convolution: placeholder),
+            sampleRate: sampleRate,
+            sections: [],
+            sosCoeffs: [],
+            graphicIR: ir,
+            graphicIRR: [],
+            trimGain: 1.0,
+            bypass: false,
+            kindLabel: "convolution"
+        )
+        let db = design.peakMagnitude(
+            minHz: DSPToneBand.minHz,
+            maxHz: max(DSPToneBand.minHz + 1, sampleRate * 0.5),
+            count: 512
+        ).db
+        return db.isFinite ? db : 0
+    }
+
+    static func recommendedAutoTrimDb(left: [Double], right: [Double]?, sampleRate: Double) -> Double {
+        var peakDb = channelPeakDb(left, sampleRate: sampleRate)
+        if let right {
+            peakDb = max(peakDb, channelPeakDb(right, sampleRate: sampleRate))
+        }
+        guard peakDb.isFinite, peakDb >= 0.05 else { return 0 }
+        let rounded = -ceil(peakDb * 10.0) / 10.0
+        return DSPToneCurve.clampTrimDb(rounded)
     }
 
     static func importFile(at url: URL) -> Swift.Result<Result, Failure> {
@@ -226,6 +270,7 @@ enum DSPConvolutionImport {
                 return .failure(.empty)
             }
             let channelCount = Int(format.channelCount)
+            guard channelCount >= 1 else { return .failure(.unreadable) }
             var left = [Double](repeating: 0, count: n)
             left.withUnsafeMutableBufferPointer { dst in
                 quantap_ir_copy_float(chans[0], dst.baseAddress, Int32(n))
@@ -249,11 +294,15 @@ enum DSPConvolutionImport {
                 channelCount: right == nil ? 1 : 2,
                 tapCountAtFileRate: n
             )
+            let autoTrimDb = recommendedAutoTrimDb(left: left, right: right, sampleRate: sr)
             var caption = "Imported IR · \(name) · \(meta.channelLabel) · \(n) taps"
+            if autoTrimDb < 0 {
+                caption += String(format: " · auto trim %.1f dB", autoTrimDb)
+            }
             if truncated {
                 caption += " (trimmed to \(DSPConvolutionStore.maxTaps))"
             }
-            return .success(Result(meta: meta, caption: caption, truncated: truncated))
+            return .success(Result(meta: meta, caption: caption, truncated: truncated, autoTrimDb: autoTrimDb))
         } catch let e as Failure {
             return .failure(e)
         } catch {
@@ -278,7 +327,9 @@ enum DSPConvolutionImport {
 
     private struct ResampledKey: Equatable, Hashable, Sendable {
         var id: UUID
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var stamp: FileStatStamp
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var rateBits: UInt64
     }
 

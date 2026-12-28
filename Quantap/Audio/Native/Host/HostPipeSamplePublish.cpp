@@ -1,11 +1,12 @@
+#include "HostCopyHelpers.hpp"
 #include "HostPipeCommitCallbacks.h"
 
 #include "AudioDeadlinePolicy.h"
 #include "DSPMultiplierSession.h"
 #include "DSPPrepareCommitSession.h"
 #include "DSPTapClockAdoptSession.h"
-#include "EgressRateDoor.h"
-#include "MixPlaybackDoor.h"
+#include "EgressRateBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PackedPipeRebuildSession.h"
 #include "PipeCommitSession.h"
 #include "PipeModeHopSession.h"
@@ -13,14 +14,12 @@
 #include "PipeReadyHandoffSession.h"
 #include "QuantapRTLog.h"
 #include "ReadyOutputSession.h"
-#include "SessionOrchestrationDoor.h"
+#include "SessionOrchestrationBridge.h"
 #include "UnfairLock.hpp"
 
 #include <pthread.h>
 #include <cstring>
 #include <vector>
-
-extern "C" void quantap_host_pipe_apply_pending_performs(void* raw);
 
 namespace {
 
@@ -87,34 +86,14 @@ PublishedSampleStore gSamples;
 quantap::support::UnfairLock gPendingMu;
 std::vector<PendingPerform> gPending;
 
-void copyCapped(char* dst, int cap, const char* src) {
-    if (dst == nullptr || cap <= 0) {
-        return;
-    }
-    dst[0] = '\0';
-    if (src == nullptr) {
-        return;
-    }
-    std::strncpy(dst, src, static_cast<size_t>(cap - 1));
-    dst[cap - 1] = '\0';
-}
+using quantap::host::copyCapped;
 
 int copyInts(int* dst, const int* src, int32_t count) {
-    if (count <= 0 || src == nullptr) {
-        return 0;
-    }
-    const int n = count > kCap ? kCap : count;
-    std::memcpy(dst, src, static_cast<size_t>(n) * sizeof(int));
-    return n;
+    return quantap::host::copyInts(dst, kCap, src, count);
 }
 
 int copyDoubles(double* dst, const double* src, int32_t count) {
-    if (count <= 0 || src == nullptr) {
-        return 0;
-    }
-    const int n = count > kCap ? kCap : count;
-    std::memcpy(dst, src, static_cast<size_t>(n) * sizeof(double));
-    return n;
+    return quantap::host::copyDoubles(dst, kCap, src, count);
 }
 
 int formatMatches(
@@ -710,6 +689,20 @@ int quantap_host_pipe_enqueue_perform_if_off_main(void* ctx, int32_t action) {
     return 1;
 }
 
+namespace {
+
+void applyPendingPerforms(std::vector<PendingPerform>& pending) {
+    for (PendingPerform& item : pending) {
+        if (item.hasEffect != 0) {
+            quantap_host_perform_effect(item.ctx, item.action, &item.effect);
+        } else {
+            quantap_host_perform(item.ctx, item.action);
+        }
+    }
+}
+
+} // namespace
+
 void quantap_host_pipe_drain_pending_performs(void) {
     if (pthread_main_np() == 0) {
         return;
@@ -722,19 +715,5 @@ void quantap_host_pipe_drain_pending_performs(void) {
     if (pending.empty()) {
         return;
     }
-    quantap_host_pipe_apply_pending_performs(&pending);
-}
-
-extern "C" void quantap_host_pipe_apply_pending_performs(void* raw) {
-    auto* pending = static_cast<std::vector<PendingPerform>*>(raw);
-    if (pending == nullptr) {
-        return;
-    }
-    for (PendingPerform& item : *pending) {
-        if (item.hasEffect != 0) {
-            quantap_host_perform_effect(item.ctx, item.action, &item.effect);
-        } else {
-            quantap_host_perform(item.ctx, item.action);
-        }
-    }
+    applyPendingPerforms(pending);
 }

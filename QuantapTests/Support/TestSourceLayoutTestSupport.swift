@@ -66,26 +66,6 @@ enum TestSourceLayout {
         guard !rel.hasPrefix("/") else { return rel }
         return prefix + rel
     }
-
-    static func url(
-        named name: String,
-        under folder: String,
-        repoRoot: URL = TestSourceLayout.repoRoot()
-    ) -> URL {
-        let root = repoRoot.appendingPathComponent(folder, isDirectory: true)
-        let direct = root.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: direct.path) { return direct }
-        if let enumr = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) {
-            while let url = enumr.nextObject() as? URL {
-                if url.lastPathComponent == name { return url }
-            }
-        }
-        return direct
-    }
 }
 
 /// Test names for the Swift Music Insight types.

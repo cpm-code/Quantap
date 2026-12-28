@@ -1,29 +1,31 @@
 #include "SessionExecutionRunnerRun.h"
+#include "SessionExecutionRunnerRunInternal.h"
+#include "HardLeaveCommitExecutionInternal.h"
 #include "SessionExecutionControlState.h"
 #include "SessionExecutionInternal.h"
-#include "GridHuntJobSpawnExecutionDoor.h"
+#include "GridHuntJobSpawnExecutionBridge.h"
 #include "GridHuntListen.h"
 #include "HardLeaveCommitExecution.h"
-#include "HardLeaveDoor.h"
-#include "MusicPostLockDoor.h"
+#include "HardLeaveBridge.h"
+#include "MusicPostLockBridge.h"
 #include "QuantapRTLog.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionPlayPath.h"
-#include "StartIngestExecutionDoor.h"
+#include "StartIngestExecutionBridge.h"
 #include <cstring>
 #include "DACDeadline.h"
 #include "GridHuntApplyOrchestrator.h"
-#include "GridHuntPlayExecutionDoor.h"
-#include "GridProveApplyExecutionDoor.h"
-#include "GridSessionDoor.h"
-#include "KeepLeaveDoor.h"
-#include "MusicRateSeedDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "GridProveApplyExecutionBridge.h"
+#include "GridSessionBridge.h"
+#include "KeepLeaveBridge.h"
+#include "MusicRateSeedBridge.h"
 #include "ReclockState.h"
 #include "TrackRateNotify.h"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "SourceToSink.h"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "PipeModeExecApply.h"
 
 extern "C" {
@@ -78,7 +80,6 @@ void quantap_session_execution_run_job_spawn(
         case quantapGridHuntJobSpawnOpSetParkInFlight:
             run_ctx->gridHuntParkJobInFlight = 1;
             quantap_session_execution_job_spawn_note_park_in_flight(run_ctx);
-            quantap_session_execution_park_job_peel_overlay_ack();
             break;
         default:
             break;

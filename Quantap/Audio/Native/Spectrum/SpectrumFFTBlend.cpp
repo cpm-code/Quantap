@@ -1,9 +1,10 @@
 #include "AudioDeadlinePolicy.h"
+#include "SpectrumFFTInternal.h"
 #include <memory>
 #include "QuantapTestHooks.h"
 #include "SpectrumFFTInternal.hpp"
-#include "SpectrumSharedBufferDoor.h"
-#include "MixPlaybackDoor.h"
+#include "SpectrumSharedBufferBridge.h"
+#include "MixPlaybackBridge.h"
 
 #include <cmath>
 #include <limits>
@@ -172,50 +173,50 @@ QuantapSpectrumRing* quantap_spectrum_ring_create(int capacityFrames, int maxWri
 void quantap_spectrum_ring_destroy(QuantapSpectrumRing* ring) {
     auto owned = std::unique_ptr<QuantapSpectrumRing>(ring);
 }
-uint32_t* quantap_spectrum_ring_armed_word(QuantapSpectrumRing* ring) {
+uint32_t* quantap_spectrum_ring_armed_word(QuantapSpectrumRing* ring) QUANTAP_RT {
     return ring ? &ring->armedFlag : nullptr;
 }
-int quantap_spectrum_ring_is_armed(const QuantapSpectrumRing* ring) {
+int quantap_spectrum_ring_is_armed(const QuantapSpectrumRing* ring) QUANTAP_RT {
     return (ring && quantap_atomic_load32(&ring->armedFlag) != 0) ? 1 : 0;
 }
-void quantap_spectrum_ring_set_armed(QuantapSpectrumRing* ring, int on) {
+void quantap_spectrum_ring_set_armed(QuantapSpectrumRing* ring, int on) QUANTAP_RT {
     if (!ring) return;
     quantap_atomic_store32(&ring->armedFlag, on != 0 ? 1u : 0u);
     if (on == 0) spectrumRingClearImpl(ring);
 }
-void quantap_spectrum_ring_clear(QuantapSpectrumRing* ring) { spectrumRingClearImpl(ring); }
-uint64_t quantap_spectrum_ring_published_count(const QuantapSpectrumRing* ring) {
+void quantap_spectrum_ring_clear(QuantapSpectrumRing* ring) QUANTAP_RT { spectrumRingClearImpl(ring); }
+uint64_t quantap_spectrum_ring_published_count(const QuantapSpectrumRing* ring) QUANTAP_RT {
     if (!ring || spectrumRingClearPending(ring)) return 0;
     return quantap_atomic_load64(&ring->framesWritten);
 }
-uint64_t quantap_spectrum_ring_published_source_cursor(const QuantapSpectrumRing* ring) {
+uint64_t quantap_spectrum_ring_published_source_cursor(const QuantapSpectrumRing* ring) QUANTAP_RT {
     if (!ring || spectrumRingClearPending(ring)) return 0;
     return quantap_atomic_load64(&ring->sourceCursor);
 }
-double quantap_spectrum_ring_published_sample_rate(const QuantapSpectrumRing* ring) {
+double quantap_spectrum_ring_published_sample_rate(const QuantapSpectrumRing* ring) QUANTAP_RT {
     return spectrumRingPublishedSampleRateImpl(ring);
 }
 void quantap_spectrum_ring_write_interleaved(
-    QuantapSpectrumRing* ring, const float* src, int frames, double sampleRate, int hasEnd, uint64_t end) {
+    QuantapSpectrumRing* ring, const float* src, int frames, double sampleRate, int hasEnd, uint64_t end) QUANTAP_RT {
     spectrumRingWriteInterleavedImpl(ring, src, frames, sampleRate, hasEnd, end);
 }
 void quantap_spectrum_ring_write_planar_double(
-    QuantapSpectrumRing* ring, const double* left, const double* right, int frames, double sampleRate, int hasEnd, uint64_t end) {
+    QuantapSpectrumRing* ring, const double* left, const double* right, int frames, double sampleRate, int hasEnd, uint64_t end) QUANTAP_RT {
     spectrumRingWritePlanarDoubleImpl(ring, left, right, frames, sampleRate, hasEnd, end);
 }
 int quantap_spectrum_ring_copy_latest(
-    const QuantapSpectrumRing* ring, float* dest, int maxFrames, double* outRate, uint64_t* outSeq) {
+    const QuantapSpectrumRing* ring, float* dest, int maxFrames, double* outRate, uint64_t* outSeq) QUANTAP_RT {
     return spectrumRingCopyLatestImpl(ring, dest, maxFrames, outRate, outSeq);
 }
 int quantap_spectrum_ring_copy_ending(
-    const QuantapSpectrumRing* ring, uint64_t end, float* dest, int maxFrames, int stride, int phase, double* outRate, uint64_t* outSeq) {
+    const QuantapSpectrumRing* ring, uint64_t end, float* dest, int maxFrames, int stride, int phase, double* outRate, uint64_t* outSeq) QUANTAP_RT {
     return spectrumRingCopyEndingImpl(ring, end, dest, maxFrames, stride, phase, outRate, outSeq);
 }
-uint64_t quantap_spectrum_ring_source_cursor(const QuantapSpectrumRing* ring, uint64_t end) {
+uint64_t quantap_spectrum_ring_source_cursor(const QuantapSpectrumRing* ring, uint64_t end) QUANTAP_RT {
     return spectrumRingSourceCursorAt(ring, end);
 }
 int quantap_spectrum_block_average_decimate(
-    const float* source, int sourceFrames, int stride, float* dest, int maxFrames) {
+    const float* source, int sourceFrames, int stride, float* dest, int maxFrames) QUANTAP_RT {
     return spectrumBlockAverageDecimateImpl(source, sourceFrames, stride, dest, maxFrames);
 }
 double quantap_spectrum_amp_to_db(double amp) {

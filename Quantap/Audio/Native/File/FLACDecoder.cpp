@@ -1,5 +1,7 @@
 #include "AudioDecoder.hpp"
+#include "AudioDecoderPCM.hpp"
 #include "ID3v2Parser.hpp"
+#include "ReplayGainParse.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -27,18 +29,6 @@ std::string toUpperAscii(const char* data, uint32_t len) {
         return static_cast<char>(std::toupper(c));
     });
     return out;
-}
-
-uint32_t parseLeadingUint(const std::string& value) {
-    if (value.empty()) {
-        return 0;
-    }
-    char* end = nullptr;
-    const unsigned long parsed = std::strtoul(value.c_str(), &end, 10);
-    if (end == value.c_str()) {
-        return 0;
-    }
-    return static_cast<uint32_t>(parsed);
 }
 
 void parseVorbisComments(const drflac_metadata* pMetadata, AudioFileMetadata& meta) {
@@ -70,14 +60,17 @@ void parseVorbisComments(const drflac_metadata* pMetadata, AudioFileMetadata& me
         } else if (key == "GENRE" && meta.genre.empty()) {
             meta.genre = val;
         } else if (key == "TRACKNUMBER" && meta.trackNumber == 0) {
-            meta.trackNumber = parseLeadingUint(val);
-            if (const auto slash = val.find('/'); slash != std::string::npos && meta.trackTotal == 0) {
-                meta.trackTotal = parseLeadingUint(val.substr(slash + 1));
+            uint32_t total = 0;
+            parseSlashPair(val, meta.trackNumber, total);
+            if (meta.trackTotal == 0) {
+                meta.trackTotal = total;
             }
         } else if ((key == "TRACKTOTAL" || key == "TOTALTRACKS") && meta.trackTotal == 0) {
             meta.trackTotal = parseLeadingUint(val);
         } else if (key == "DISCNUMBER" && meta.discNumber == 0) {
             meta.discNumber = parseLeadingUint(val);
+        } else {
+            applyReplayGainTag(key.c_str(), val.c_str(), meta);
         }
     }
 }

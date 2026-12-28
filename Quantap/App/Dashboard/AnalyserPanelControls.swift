@@ -35,7 +35,9 @@ enum AnalyserChromeMetrics {
     }
 
     private struct MenuWidthKey: Hashable {
+        // periphery:ignore - MenuWidthKey cache lookup via synthesized Hashable/Equatable
         let sizeRaw: UInt
+        // periphery:ignore - MenuWidthKey cache lookup via synthesized Hashable/Equatable
         let labels: [String]
     }
 

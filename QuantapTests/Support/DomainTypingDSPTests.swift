@@ -222,12 +222,6 @@ extension DomainTypingTests {
         #expect(!(UPnPSOAPAction.none.isContentDirectoryQuery))
         #expect(!(UPnPSOAPAction.other("Browse").isContentDirectoryQuery))
         #expect(!(UPnPSOAPAction.getSystemUpdateID.isContentDirectoryQuery))
-        for action in UPnPSOAPAction.soapCases {
-            #expect(!(action.isAVTransportNoop), "\(action)")
-        }
-        #expect(!(UPnPSOAPAction.none.isAVTransportNoop))
-        #expect(!(UPnPSOAPAction.play.isAVTransportNoop))
-        #expect(!(UPnPSOAPAction.other("Seek").isAVTransportNoop))
         #expect(UPnPSOAPAction.parse("GetSearchCapabilities") == .getSearchCapabilities)
         #expect(UPnPSOAPAction.parse("GetSortCapabilities") == .getSortCapabilities)
         #expect(!(UPnPSOAPAction.none.isSOAPWire))
@@ -288,7 +282,7 @@ extension DomainTypingTests {
         #expect(RemoteRendererPCMDepthMenuSelection.parse("20") == .bits(StreamFormat.pcmWidth(20)))
         #expect(RemoteRendererPCMDepthMenuSelection.parse("8") == .bits(16))
         #expect(RemoteRendererPCMDepthMenuSelection.parse("0") == .bits(16))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("-1") == .bits(16))
+        #expect(RemoteRendererPCMDepthMenuSelection.parse("-1") == nil)
         #expect(RemoteRendererPCMDepthMenuSelection.parse("31") == .bits(24))
         #expect(RemoteRendererPCMDepthMenuSelection.parse("33") == .bits(32))
         #expect(RemoteRendererPCMDepthMenuSelection.parse("24.9") == nil)
@@ -459,16 +453,12 @@ extension QuantapMusicPlayerState {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension UPnPSOAPAction {
     /// Spec SOAPACTION / `u:` tag. `none` / `other` are parse-only chrome.
     var isSOAPWire: Bool {
         quantap_soap_action_is_wire(policyCode) != 0
-    }
-
-    var isAVTransportNoop: Bool {
-        quantap_soap_action_is_av_noop(policyCode) != 0
     }
 
     var isContentDirectoryQuery: Bool {

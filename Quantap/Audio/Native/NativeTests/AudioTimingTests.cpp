@@ -224,7 +224,7 @@ void testSeqlock() {
 
 int runAudioTimingTestsMore();
 
-QUANTAP_NATIVE_BELT(AudioTimingTests) {
+QUANTAP_NATIVE_TEST(AudioTimingTests) {
     const int start = quantap::native_test::failureCount();
     testWindowRollover();
     testAvgMaxSession();

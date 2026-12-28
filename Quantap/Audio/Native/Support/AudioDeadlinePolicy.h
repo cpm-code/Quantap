@@ -22,11 +22,15 @@ enum {
 };
 
 double quantap_pcm_min_rate(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_pcm_max_rate(void);
 int quantap_pcm_rate_count(void);
+#endif
 double quantap_pcm_rate_at(int index);
 double quantap_pcm_live_rate_or(double rate, double fallback);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dac_max_slice_frames(void);
+#endif
 double quantap_sanitized_rate(double rate, double fallback);
 void quantap_rate_label(double sampleRate, int framesPerSecond, char* buf, int cap);
 int quantap_pcm_width(int bits);
@@ -61,6 +65,7 @@ int quantap_packed_depth(
     int always24,
     int rendererMax,
     int dspOutputBits);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dsp_egress_ring_bytes_per_frame(
     int musicBits,
     int rendererMaxBits,
@@ -74,6 +79,7 @@ int quantap_sourcesink_park_play_ring_bytes_per_frame(int musicBits, int endpoin
 int quantap_sourcesink_park_ring_container_bytes(int musicBits, int endpointBits);
 int quantap_sourcesink_listen_egress_multiplier(int dspPackedEgress, int settingsMultiplier);
 int quantap_dsp_egress_deadline_aligned_high(int ringBytesPerFrame, int emitBits);
+#endif
 int quantap_packed_hop_code(
     int nativeBits,
     int dspOn,
@@ -84,15 +90,19 @@ int quantap_held_same_rate_keep_live(
     double liveRate,
     double nextRate,
     int streaming);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_source_depth_held24(int playing, int atStart, int held24, int confirmBits);
 int quantap_source_depth_for_play(int playing, int atStart, int held24, int confirmBits);
+#endif
 
 const char* quantap_always24_help(void);
 const char* quantap_always24_help_for_dsp(int dspOn);
 const char* quantap_always32_help_for_dsp(int dspOn);
 
 int32_t quantap_always24_log_format(int32_t on, int32_t dspOn, char* buf, int32_t cap);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_always32_log_format(int32_t on, int32_t dspOn, char* buf, int32_t cap);
+#endif
 
 int quantap_format_contains_rate(
     double rate,

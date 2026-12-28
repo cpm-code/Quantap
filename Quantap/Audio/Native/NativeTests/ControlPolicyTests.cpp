@@ -11,8 +11,8 @@
 #include "ControlSnapshot.hpp"
 #include "ControlTestHelpers.hpp"
 #include "DACQuitClose.h"
-#include "GridHuntPlayExecutionDoor.h"
-#include "MusicPostLockDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "MusicPostLockBridge.h"
 #include "NativeTestAssert.hpp"
 #include "SourceToSinkInternal.hpp"
 #include "TrackRateNotify.h"
@@ -373,7 +373,7 @@ void testConcurrentStopThreadAndQuitCloseDoNotRace() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(ControlPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(ControlPolicyTests) {
     testQueueFIFOAndFull();
     testQueueManyProducersKeepPerProducerOrder();
     testSnapshotReadsAreNeverTorn();

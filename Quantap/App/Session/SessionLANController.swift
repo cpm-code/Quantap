@@ -6,26 +6,29 @@ import os
 @MainActor
 @Observable
 final class SessionLANController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     @ObservationIgnored let ssdp = SSDPAdvertiser()
     @ObservationIgnored let browser = SSDPBrowser()
     @ObservationIgnored let teardownBag = DeinitTeardownBag()
 
     var renderers: [DLNARenderer] = []
-    var selectedRenderer: DLNARenderer? {
+    private(set) var selectedRenderer: DLNARenderer? {
         didSet {
             noteHTTPIdleRearmOutput()
+            if oldValue?.id != selectedRenderer?.id {
+                session?.bumpRendererEpoch()
+            }
             let sameBox: Bool = if let previous = oldValue, let next = selectedRenderer {
                 previous.sameRemoteBox(as: next)
             } else {
                 false
             }
             if !sameBox {
-                session?.output.remoteHTTPSawGet = false
+                session?.output.setRemoteHTTPSawGet(false)
                 if oldValue?.isRemoteRenderer == true,
                    !(outputMode == .remoteRenderer && lanMonitorEnabled) {
-                    session?.output.monitorLive = false
+                    session?.output.setMonitorLive(false)
                 }
             }
             if !sameBox
@@ -35,30 +38,34 @@ final class SessionLANController {
         }
     }
 
-    var outputMode: OutputMode = .localDAC {
+    private(set) var outputMode: OutputMode = .localDAC {
         didSet {
             noteHTTPIdleRearmOutput()
             if oldValue != outputMode {
+                session?.bumpRendererEpoch()
                 session?.volume.syncRemoteRendererVolumeFromSelection()
             }
         }
     }
 
-    var lanMonitorEnabled = true {
-        didSet { noteHTTPIdleRearmOutput() }
+    private(set) var lanMonitorEnabled = true {
+        didSet {
+            noteHTTPIdleRearmOutput()
+            if oldValue != lanMonitorEnabled {
+                session?.bumpRendererEpoch()
+            }
+        }
     }
 
     var lanAdapters: [LANIPv4Interface] = []
     var selectedLANAdapterName = ""
     @ObservationIgnored var cachedLANIPv4 = "127.0.0.1"
 
-    var dlnaFormat: StreamFormat?
-    var dlnaStatus: DLNATransportStatus = .idle
+    private(set) var dlnaFormat: StreamFormat?
+    private(set) var dlnaStatus: DLNATransportStatus = .idle
     var dmrState: DMRTransportState = .stopped
     var serverDescriptionURL: URL?
     var serverLANURL: URL?
-    var rendererLocation: URL?
-    var rendererControlURL: URL?
     var dmrURI = ""
     var streamURL: URL?
     var httpStreamBody: HTTPStreamBody = .default
@@ -81,7 +88,38 @@ final class SessionLANController {
 
     deinit {
         teardownBag.tearDown()
+        ssdp.stop()
         browser.stop()
+    }
+
+    func setDLNAFormat(_ next: StreamFormat?) {
+        if dlnaFormat != next {
+            dlnaFormat = next
+        }
+    }
+
+    func setDLNAStatus(_ next: DLNATransportStatus) {
+        if dlnaStatus != next {
+            dlnaStatus = next
+        }
+    }
+
+    func setSelectedRenderer(_ next: DLNARenderer?) {
+        if selectedRenderer != next {
+            selectedRenderer = next
+        }
+    }
+
+    func setOutputModeState(_ next: OutputMode) {
+        if outputMode != next {
+            outputMode = next
+        }
+    }
+
+    func setLANMonitorEnabledState(_ next: Bool) {
+        if lanMonitorEnabled != next {
+            lanMonitorEnabled = next
+        }
     }
 
     func noteHTTPIdleRearmOutput() {
@@ -105,8 +143,9 @@ final class SessionLANController {
                 session?.log(.stream, line)
             }
         }
-        ssdp.onDatagram = { [weak self] data, host in
-            self?.browser.ingestPacket(data, sourceHost: host)
+        let browser = browser
+        ssdp.onDatagram = { data, host in
+            browser.ingestPacket(data, sourceHost: host)
         }
     }
 
@@ -119,7 +158,7 @@ final class SessionLANController {
             httpWAVUnknownLength = stored
         }
         if let stored = defaults.object(forKey: StreamSession.lanMonitorEnabledKey) as? Bool {
-            lanMonitorEnabled = stored
+            setLANMonitorEnabledState(stored)
         }
         if let stored = defaults.string(forKey: StreamSession.lanAdapterBSDNameKey) {
             selectedLANAdapterName = stored
@@ -174,10 +213,10 @@ final class SessionLANController {
     }
 
     private func scheduleLANPathRebind(ipChanged: Bool, pinnedAdapterChanged: Bool) {
-        guard session.bringUpStarted else { return }
+        guard session?.bringUpStarted == true else { return }
         let task = Task { @MainActor [weak self] in
             let result = await SessionExecutionControl.active.wait(timeout: 400_000_000)
-            guard result != .cancelled, let self else { return }
+            guard result != .cancelled, let self, session != nil else { return }
             teardownBag.storeTask(nil, forKey: "lanPathRebind")
             let previousURL = streamURL
             publishLANStreamEndpoints()
@@ -201,11 +240,11 @@ final class SessionLANController {
         switch outputMode {
         case .localDAC:
             if selectedRenderer?.isLocalDAC != true {
-                selectedRenderer = .localDAC
+                setSelectedRenderer(.localDAC)
             }
         case .localRenderer:
             if selectedRenderer != local {
-                selectedRenderer = local
+                setSelectedRenderer(local)
             }
         case .remoteRenderer:
             if let selected = selectedRenderer, selected.isRemoteRenderer,
@@ -221,7 +260,7 @@ final class SessionLANController {
                     keepRemoteRendererMatch(match, previous: selectedRenderer, logOutput: false)
                 }
             } else if !keepsLiveRemoteSelection {
-                selectedRenderer = nil
+                setSelectedRenderer(nil)
             }
         @unknown default:
             break
@@ -252,7 +291,7 @@ final class SessionLANController {
             return
         }
         if selectedRenderer != match {
-            selectedRenderer = match
+            setSelectedRenderer(match)
         }
         loadRemoteRendererCeilingChoices()
     }
@@ -265,7 +304,7 @@ final class SessionLANController {
         }
         selectedLANAdapterName = next
         LANAddress.preferredBSDName = next.isEmpty ? nil : next
-        if !session.isPreview {
+        if session?.isPreview != true {
             AppSettingsStore.defaults.set(next, forKey: StreamSession.lanAdapterBSDNameKey)
         }
         refreshLANAdapters()
@@ -274,6 +313,7 @@ final class SessionLANController {
     }
 
     func publishLANStreamEndpoints() {
+        guard let session else { return }
         ssdp.refreshMembership()
         ssdp.setServer(location: session.http.descriptionURL)
         ssdp.setRenderer(location: session.localRenderer.lanLocation)
@@ -283,13 +323,13 @@ final class SessionLANController {
     }
 
     func rearmRemoteRendererIfStreaming() async {
-        guard session.isStreaming, session.usesRemoteHTTP else { return }
+        guard let session, session.isStreaming, session.usesRemoteHTTP else { return }
         session.output.cancelBindTask()
         await session.output.armRendererURILoggingFailure(play: true)
     }
 
     func scheduleRemoteRendererRearmIfStreaming() {
-        guard session.isStreaming, session.usesRemoteHTTP else { return }
+        guard let session, session.isStreaming, session.usesRemoteHTTP else { return }
         session.output.cancelBindTask()
         session.output.armRendererURITask.run { [weak self] _ in
             await self?.rearmRemoteRendererIfStreaming()
@@ -305,20 +345,22 @@ final class SessionLANController {
         let previousURL = streamURL
         publishLANStreamEndpoints()
         rearmRemoteRendererIfStreamURLChanged(from: previousURL)
-        browser.search(reset: true)
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            browser.search(reset: true)
+        }
         if selectedLANAdapterName.isEmpty {
-            session.log(.stream, "Network → all attached (\(lanAdapters.count) IPv4). Find remote renderers.")
-        } else if session.isLANAdapterMissing {
-            session.log(.stream, "Network → \(selectedLANAdapterName) (unplugged). Plug the USB dongle, then Find remote renderers.")
+            session?.log(.stream, "Network → all attached (\(lanAdapters.count) IPv4). Find remote renderers.")
+        } else if session?.isLANAdapterMissing == true {
+            session?.log(.stream, "Network → \(selectedLANAdapterName) (unplugged). Plug the USB dongle, then Find remote renderers.")
         } else {
             let ip = LANAddress.ipv4()
             let pretty = LANAddress.displayName(bsd: selectedLANAdapterName)
-            session.log(.stream, "Network → \(pretty) (\(selectedLANAdapterName) · \(ip)). SSDP and stream URL stay on this NIC.")
+            session?.log(.stream, "Network → \(pretty) (\(selectedLANAdapterName) · \(ip)). SSDP and stream URL stay on this NIC.")
         }
     }
 
     func handleSystemDidWake() {
-        guard session.bringUpStarted else { return }
+        guard session?.bringUpStarted == true else { return }
         refreshLANAdapters()
         let previousURL = streamURL
         publishLANStreamEndpoints()
@@ -331,6 +373,6 @@ final class SessionLANController {
 
 extension SessionLANController {
     func mergeRenderers(_ discovered: [DLNARenderer]) {
-        mergeRenderers(discovered, localDevice: session.localRenderer.device)
+        mergeRenderers(discovered, localDevice: session?.localRenderer.device)
     }
 }

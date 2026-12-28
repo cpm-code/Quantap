@@ -26,10 +26,6 @@ int quantap_tap_handoff_is_retired(const QuantapTapHandoff* _Nullable handoff);
 int quantap_tap_handoff_pending(const QuantapTapHandoff* _Nullable handoff);
 uint64_t quantap_tap_handoff_dropped(const QuantapTapHandoff* _Nullable handoff);
 int quantap_tap_handoff_retire_epoch(const QuantapTapHandoff* _Nullable handoff);
-int quantap_tap_handoff_probe_holds(const QuantapTapHandoff* _Nullable handoff);
-/// Pack thread only: take a second hold on the packing slot so its PCM stays pinned after pack.
-int quantap_tap_handoff_borrow_packing(QuantapTapHandoff* _Nullable handoff);
-void quantap_tap_handoff_release_borrow(QuantapTapHandoff* _Nullable handoff, int slotIndex);
 
 OSStatus quantapTapIOProc(
     UInt32 inDevice,

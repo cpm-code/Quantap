@@ -2,9 +2,9 @@
 
 #include <stdint.h>
 
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "SpectrumFFTRing.h"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 
 #include "QuantapCBridge.h"
 
@@ -71,7 +71,9 @@ typedef struct QuantapSourceToSinkSourceChrome {
     int32_t zeroData;
 } QuantapSourceToSinkSourceChrome;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_source_to_sink_busy(const struct QuantapControl* _Nullable control);
+#endif
 
 void quantap_source_to_sink_test_clear_slots(void);
 
@@ -83,6 +85,11 @@ typedef struct QuantapSourceToSinkDSPChrome {
     float tonePeak;
     float deltaPeak;
     float limitGain;
+    float limitTruePeakIn;
+    int32_t limitOversampling;
+    double limitDetectionRate;
+    int32_t loudnessActive;
+    int32_t peqDelaySamples;
     int32_t laneHold;
     int32_t laneCompare;
     int32_t compareReady;
@@ -118,6 +125,7 @@ void quantap_source_to_sink_test_set_chrome(
     const QuantapSourceToSinkDSPChrome* _Nullable dsp,
     const QuantapSourceToSinkSourceChrome* _Nullable source);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Returns 0: Stop leaves System Default on the mix dump so Music does not reopen the Local DAC.
 int32_t quantap_source_to_sink_stop_restores_system_default(void);
 
@@ -128,9 +136,11 @@ int32_t quantap_source_to_sink_read_spectrum(
     float* _Nonnull dst,
     int32_t maxFrames,
     double* _Nullable rate);
+#endif
 
 void quantap_source_to_sink_set_dsp_chrome_wanted(int wanted);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Drains DSP chrome into armed spectrum rings; `*lanes` bit 0 = hearing B, bit 1 = B primed.
 int32_t quantap_spectrum_ring_fill_source_to_sink_dsp(QuantapSpectrumRing* _Nullable dspFeed,
                                                       QuantapSpectrumRing* _Nullable dspBFeed,
@@ -138,6 +148,7 @@ int32_t quantap_spectrum_ring_fill_source_to_sink_dsp(QuantapSpectrumRing* _Null
                                                       QuantapSpectrumRing* _Nullable toneFeed,
                                                       QuantapSpectrumRing* _Nullable shapedFeed,
                                                       int32_t* _Nullable lanes);
+#endif
 
 int32_t quantap_source_to_sink_take_vu_peaks(
     float* _Nullable tapL,
@@ -148,6 +159,7 @@ int32_t quantap_source_to_sink_take_vu_peaks(
 
 int32_t quantap_source_to_sink_swift_routes_launch_hijack(void);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_source_to_sink_note_music_playing(void);
 int32_t quantap_source_to_sink_note_music_playing_at(double confirmedHz);
 
@@ -156,6 +168,7 @@ int32_t quantap_source_to_sink_may_set_mix(void);
 int32_t quantap_source_to_sink_may_set_mix_for_control(const struct QuantapControl* _Nullable control);
 
 void quantap_source_to_sink_wipe_live_slot(const char* _Nullable why);
+#endif
 
 typedef struct QuantapPlayPathWipe {
     struct QuantapFanout* _Nullable fanout;
@@ -167,6 +180,7 @@ typedef struct QuantapPlayPathWipe {
     int32_t silenceSlot;
 } QuantapPlayPathWipe;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_source_to_sink_wipe_play_path(const QuantapPlayPathWipe* _Nullable wipe, const char* _Nullable why);
 
 int32_t quantap_source_to_sink_resolve_multiplier(
@@ -174,6 +188,7 @@ int32_t quantap_source_to_sink_resolve_multiplier(
     double nativeHz,
     uint32_t dacMaxRateHz,
     int32_t dspOn);
+#endif
 
 /// Live DSP parameters applied without graph rebuild (`abOutput`: `quantapDSPABOutput*`, `abKind`: `quantapDSPABKind*`).
 typedef struct QuantapSourceToSinkLiveRun {
@@ -228,18 +243,24 @@ typedef struct QuantapSourceToSinkDACChrome {
 } QuantapSourceToSinkDACChrome;
 
 int32_t quantap_source_to_sink_copy_dac_chrome(QuantapSourceToSinkDACChrome* _Nullable out);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_source_to_sink_live_handoff_idle(void);
+#endif
 
 int32_t quantap_source_to_sink_bind_dac_control(struct QuantapControl* _Nullable control);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_source_to_sink_may_accept_egress(void);
+#endif
 struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline(void);
 struct QuantapDACDeadline* _Nullable quantap_source_to_sink_copy_deadline_for(const struct QuantapControl* _Nullable control);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_source_to_sink_arm_http_feed(void);
 void quantap_source_to_sink_arm_http_feed_from_path(
     const struct QuantapHardLeaveCommitBindings* _Nullable path);
 void quantap_source_to_sink_disarm_http_feed(void);
+#endif
 
 /// Redirects the live DAC deadline to `ring` while preserving the integer AUHAL client.
 int32_t quantap_source_to_sink_play_renderer_ring(

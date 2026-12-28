@@ -85,7 +85,6 @@ enum DSPKernelGuideTopic: Hashable, Identifiable {
 
     func matchesLive(
         isUpsampling: Bool,
-        taps: Int,
         phase: DSPPhase,
         soloDelta: Bool,
         passband: DSPPassband,
@@ -253,6 +252,7 @@ struct AudioCaptureSource: Identifiable, Hashable, Sendable {
     }
 
     var kind: Kind
+    // periphery:ignore - part of Hashable AudioCaptureSource
     var name: String
 
     var id: String {

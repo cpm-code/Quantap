@@ -136,6 +136,6 @@ enum GridHardLeaveHarness {
         quantap_hunt_egress_set_dsp_gate_flushed(0)
         quantap_hunt_egress_set_pending_open(0)
         session.http.stop()
-        session.isStreaming = false
+        session.setIsStreaming(false)
     }
 }

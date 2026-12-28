@@ -171,7 +171,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("session hunt")
@@ -212,7 +212,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("session hunt")
@@ -246,7 +246,7 @@ extension GridProveMaskTests {
             session.gridHunt.gridHuntTask = nil
             session.captureModel.tapIOStartArmed = false
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         guard let hunt = quantap_grid_hunt_create() else {
             Issue.record("hunt")

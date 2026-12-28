@@ -6,8 +6,8 @@ Every maintained Quantap document lives here. If a doc is not listed on this pag
 
 | Document | What it covers |
 | --- | --- |
-| [`README.md`](../README.md) | What Quantap is, requirements, BlackHole 2ch setup, quick start, outputs, DSP & EQ, Analyser & meters, volume safety, Notes, and glossary |
-| [`field-checklist.md`](field-checklist.md) | Hands-on smoke checklist (hunt, DSP, Analyser, Signal Path, outputs, Curves, Notes) before calling a build field-proven |
+| [`README.md`](../README.md) | What Quantap is, requirements, BlackHole 2ch setup, quick start, Local Library, DSD/DoP 1.1, Profiles & Settings Inspector, outputs, DSP/EQ/Crossfeed/Equal-Loudness, Analyser & meters, volume safety, Notes, and glossary |
+| [`field-checklist.md`](field-checklist.md) | Hands-on smoke checklist (hunt, DSP, Local Library, DSD/DoP 1.1, Profiles, Crossfeed, Analyser, Signal Path, outputs, Curves, Notes) before calling a build field-proven |
 
 In-app help (tooltips, info popovers, DSP guide pages, and Settings descriptions) complements these guides and is kept in sync with the app.
 

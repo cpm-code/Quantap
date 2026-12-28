@@ -21,7 +21,6 @@ enum OPRABrowserChrome {
 enum OPRACatalog {
     static let defaultDatabaseURL = URL(string: "https://raw.githubusercontent.com/opra-project/OPRA/main/dist/database_v1.jsonl")!
     static let repoURL = URL(string: "https://github.com/opra-project/OPRA")!
-    static let licenseURL = URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!
     static let blurb = "OPRA is an open, community-maintained directory of headphone EQ compensation curves (CC BY-SA 4.0)."
 
     static var refreshInterval: TimeInterval {
@@ -54,7 +53,6 @@ enum OPRACatalog {
         var productID: String
         var author: String
         var details: String?
-        var link: String?
         var gainDb: Double
         var bands: [Band]
     }
@@ -157,7 +155,6 @@ enum OPRACatalog {
                     productID: (dataObj["product_id"] as? String) ?? "",
                     author: author,
                     details: dataObj["details"] as? String,
-                    link: dataObj["link"] as? String,
                     gainDb: gain,
                     bands: bands
                 ))

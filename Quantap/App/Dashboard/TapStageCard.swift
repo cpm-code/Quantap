@@ -57,14 +57,12 @@ extension StageStatusView {
                     }
                 },
                 onSelect: { bits in
-                    MainActor.assumeIsolated {
-                        switch bits {
-                        case 24: session.setAlways24BitPipe(true)
-                        case 32: session.setAlways32BitPipe(true)
-                        default:
-                            session.setAlways24BitPipe(false)
-                            session.setAlways32BitPipe(false)
-                        }
+                    switch bits {
+                    case 24: session.setAlways24BitPipe(true)
+                    case 32: session.setAlways32BitPipe(true)
+                    default:
+                        session.setAlways24BitPipe(false)
+                        session.setAlways32BitPipe(false)
                     }
                 }
             )
@@ -78,14 +76,14 @@ extension StageStatusView {
                 id: .tapOut,
                 width: session.tapIdentifiedWidth.significantBitsLabel,
                 signal: session.tapQualityLabel,
-                scrubDot: CaptureChrome.showsScrubWitness(
+                scrubDot: CaptureChrome.showsScrubActivity(
                     sawOffUnitDyadic: session.telemetry.tapIoprocSawOffUnitDyadic,
                     tapHasGridLock: GridSession.ownsLockRate(session.gridHuntState),
                     slidingOff: chrome.slidingOff,
                     gridOffMusicLive: chrome.huntCadence.gridOffMusicLive,
                     scrubProving: chrome.scrubProving
                 ),
-                lossyIntroDot: session.lossyIntroWitnessActive,
+                lossyIntroDot: session.lossyIntroActivityActive,
                 color: chrome.qualityTone.color,
                 help: CaptureChrome.GridVoteHop.hopHoverHelp(qualityDetail: chrome.qualityHelp(handoff24: session.showsHandoff24Badge))
             ),
@@ -106,8 +104,9 @@ extension StageStatusView {
     private var localSourceCardBody: some View {
         let library = session.localLibrary
         let info = library.currentTrack?.info
+        let isDSDDecimated = info?.isDSD == true && !library.isDoPActive
         let status: String = if library.isPlaying {
-            library.isPaused ? "Paused" : "Direct"
+            library.isPaused ? "Paused" : (library.isDoPActive ? "Direct DoP" : (isDSDDecimated ? "DSD→PCM" : "Direct"))
         } else {
             "Idle"
         }
@@ -139,7 +138,7 @@ extension StageStatusView {
             iconColor: statusColor,
             format: format,
             rows: [
-                ("Mode", "Direct PCM"),
+                ("Mode", library.isDoPActive ? "DoP (DSD over PCM)" : (isDSDDecimated ? "DSD → PCM (Kaiser-15 · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel))" : "Direct PCM")),
                 ("Codec", codecText),
                 ("Track", trackText),
             ],
@@ -168,7 +167,7 @@ extension StageStatusView {
             musicSettingsClean: session.music.lastMusicPlaybackSnapshot?.looksConfirmedLossless == true
         )
         return StageCard(
-            title: session.usesLoopback ? "Loopback" : "Source",
+            title: session.playbackEngine.capturesFromLoopback ? "Loopback" : "Source",
             systemImage: DashboardSymbol.tap,
             status: tapStatus,
             statusColor: tapColor,

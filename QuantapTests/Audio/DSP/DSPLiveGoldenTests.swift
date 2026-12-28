@@ -9,7 +9,7 @@ struct DSPLiveGoldenTests {
     let liveL = DSPLive.defaultMultiplier
     let liveRate = DSPLive.fallbackRate
 
-    @Test func liveConstantsAreTheProductionKnobs() {
+    @Test func liveConstantsAreTheProductionParameters() {
         #expect(DSPLive.blockFrames == 4_096)
         #expect(DSPLive.defaultMultiplier == 4)
         #expect(DSPLive.allowedMultipliers == [2, 4, 8, 16])
@@ -172,55 +172,55 @@ struct DSPLiveGoldenTests {
         }
     }
 
-    @Test func liveAdvancedKnobBranchesProcessABlock() {
-        let branches: [(DSPPhase, DSPAdvancedKnobs)] = [
+    @Test func liveAdvancedParameterBranchesProcessABlock() {
+        let branches: [(DSPPhase, DSPAdvancedParameters)] = [
             (
                 .minimum,
-                DSPAdvancedKnobs(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .polyphase)
+                DSPAdvancedParameters(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .polyphase)
             ),
             (
                 .intermediate,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .cepstral, hybridSplit: .complementary, convolve: .polyphase)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .cepstral, hybridSplit: .complementary, convolve: .polyphase)
             ),
             (
                 .minimum,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
             ),
             (
                 .linear,
-                DSPAdvancedKnobs(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
+                DSPAdvancedParameters(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
             ),
             (
                 .gaussian,
-                DSPAdvancedKnobs(prototype: .kaiser, phaseMath: .cepstral, hybridSplit: .hpss, convolve: .halfband)
+                DSPAdvancedParameters(prototype: .kaiser, phaseMath: .cepstral, hybridSplit: .hpss, convolve: .halfband)
             ),
             (
                 .hybridBands,
-                DSPAdvancedKnobs(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .polyphase)
+                DSPAdvancedParameters(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .polyphase)
             ),
             (
                 .hybridTransient,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .spectralMix)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .spectralMix)
             ),
             (
                 .hybridBands,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .spectralMix)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .spectralMix)
             ),
             (
                 .hybridTransient,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .halfband)
             ),
             (
                 .minimum,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
             ),
             (
                 .gaussian,
-                DSPAdvancedKnobs(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .bandwidthMix)
+                DSPAdvancedParameters(prototype: .kaiser, phaseMath: .soxLerp, hybridSplit: .hpss, convolve: .bandwidthMix)
             ),
             (
                 .hybridTransient,
-                DSPAdvancedKnobs(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
+                DSPAdvancedParameters(prototype: .hann, phaseMath: .soxLerp, hybridSplit: .complementary, convolve: .bandwidthMix)
             ),
         ]
         var interleaved = [Float](repeating: 0, count: liveBlock * 2)
@@ -230,18 +230,18 @@ struct DSPLiveGoldenTests {
             interleaved[i * 2 + 1] = s
         }
         interleaved[8] = 0.9
-        for (phase, knobs) in branches {
+        for (phase, parameters) in branches {
             guard let pipe = DSPLivePipeline(
                 phase: phase,
                 filterLength: liveTaps,
                 multiplier: liveL,
                 sampleRate: liveRate,
-                knobs: knobs
+                parameters: parameters
             ) else {
-                Issue.record("live \(phase) \(knobs)")
+                Issue.record("live \(phase) \(parameters)")
                 return
             }
-            #expect(pipe.knobs == knobs, "\(phase)")
+            #expect(pipe.parameters == parameters, "\(phase)")
             #expect(pipe.outFrames == liveBlock * liveL, "\(phase)")
             var packed = [UInt8](repeating: 0, count: pipe.packedBytes)
             let words = DSPLiveWordFixtures.words(fromFloat: interleaved, frames: liveBlock)
@@ -250,7 +250,7 @@ struct DSPLiveGoldenTests {
                     pipe.processWords(src.baseAddress!, packed24: dest.baseAddress!)
                 }
             }
-            #expect(packed.contains { $0 != 0 }, "\(phase) \(knobs.convolve) silence")
+            #expect(packed.contains { $0 != 0 }, "\(phase) \(parameters.convolve) silence")
             #expect(peaks.peakL.isFinite && peaks.peakR.isFinite, "\(phase)")
         }
     }

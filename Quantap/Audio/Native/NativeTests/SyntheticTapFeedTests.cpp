@@ -14,7 +14,7 @@
 #include <functional>
 #include <limits>
 #include <vector>
-#include "TrackRateStoreDoor.h"
+#include "TrackRateStoreBridge.h"
 #include <sqlite3.h>
 #include <cstdio>
 #include <filesystem>
@@ -211,7 +211,7 @@ void testTapContainerBytes() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_container_bytes(0, 0, 0, 0, 0), 2);
 }
 
-QUANTAP_NATIVE_BELT_VOID(SyntheticTapFeedTests) {
+QUANTAP_NATIVE_TEST_VOID(SyntheticTapFeedTests) {
     testSynthFeedNextDeadlinePacing();
     testSyntheticTapFeedManualStepAndWrapBitExact();
     testSyntheticTapFeedGuardBranches();
@@ -429,7 +429,7 @@ void testConcurrentRememberLookup() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TrackRateStoreDoorPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TrackRateStoreBridgePolicyTests) {
     testCreateRejectsNullAndEmptyPath();
     testBusyTimeoutAndRecreatePolicy();
     testInitDoesNotOpenUntilWarmOpenOrFirstUse();
@@ -510,7 +510,7 @@ void testTryLockFailsWhileAnotherThreadHoldsIt() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(UnfairLockLifetimeTests) {
+QUANTAP_NATIVE_TEST_VOID(UnfairLockLifetimeTests) {
     testGuardUnlocksOnScopeExit();
     testEarlyUnlockLetsTheSameThreadLockAgain();
     testTwoThreadsCannotOverlapTheCriticalSection();
@@ -647,7 +647,7 @@ void testPackedInt24FullScaleNegative() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(WidenTapIntegerABLPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(WidenTapIntegerABLPolicyTests) {
     testPackedInt24MatchesScalarOnRemaindersAndUnaligned();
     testPlanarInt16And24In32MatchScalar();
     testPackedInt24FullScaleNegative();

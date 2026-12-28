@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 
-extern "C" void quantap_dsp_make_kaiser_sinc(double* taps, long count, long multiplier, double cutoff);
+#include "UpsamplerDSP.h"
 
 TruePeakLimiter::TruePeakLimiter() {
     struct SharedHalfbandTables {
@@ -30,8 +30,9 @@ TruePeakLimiter::TruePeakLimiter() {
     for (int k = 0; k < kMaxStages; ++k) {
         mKernel[k] = tables.kernel[k];
         mPoly[k] = tables.poly[k];
+        mStageOvershoot[k] = stageOvershoot(k + 1);
     }
-    mOvershoot = sharedOvershoot();
+    mOvershoot = mStageOvershoot[kMaxStages - 1];
     setCeilingDb(kDefaultCeilingDb);
 }
 
@@ -44,21 +45,23 @@ int TruePeakLimiter::polyDelay(int taps) {
     return (taps + 1) / 4;
 }
 
-double TruePeakLimiter::sharedOvershoot() {
-    // Constant worst-case passband gain across all cascades so SetRate never moves the brick.
-    static const double over = [] {
+double TruePeakLimiter::stageOvershoot(int stages) {
+    static const struct StageOvershoots {
+        double values[kMaxStages];
+    } table = [] {
         std::vector<double> kernels[kMaxStages];
         for (int k = 0; k < kMaxStages; ++k) {
             kernels[k].assign(static_cast<size_t>(kStageTaps[k]), 0.0);
             makeHalfband(kernels[k].data(), kStageTaps[k]);
         }
-        double peak = 1.0;
-        for (int os = kOSMin; os <= kOSMax; os *= 2) {
-            peak = std::max(peak, cascadePassbandPeak(kernels, stagesFor(os)));
+        StageOvershoots out{};
+        for (int s = 1; s <= kMaxStages; ++s) {
+            out.values[s - 1] = cascadePassbandPeak(kernels, s);
         }
-        return peak;
+        return out;
     }();
-    return over;
+    const int idx = std::clamp(stages, 1, kMaxStages) - 1;
+    return table.values[idx];
 }
 
 int TruePeakLimiter::oversamplingFor(double outputRate) {
@@ -210,6 +213,10 @@ void TruePeakLimiter::setRate(double outputRate, int multiplier) {
     if (os != mOS || mStages != stagesFor(os) || std::fabs(outputRate - prevOutputRate) > 1e-6) {
         mOS = os;
         mStages = stagesFor(os);
+        mOvershoot = mStageOvershoot[std::clamp(mStages, 1, kMaxStages) - 1];
+        mBrick = mCeiling / std::max(1.0, mOvershoot);
+        mBrickCurrent = mBrick;
+        mBrickStep = 0.0;
         clearCascadeHistory();
     }
     configureCascade();
@@ -264,7 +271,7 @@ void TruePeakLimiter::recomputeWindow() {
     mBox = box;
     if (mEnabled) {
         mOutputDelay = laIn + mCascadeDelay;
-        mTapDelay = mOutputDelay / mL;
+        mTapDelay.store(mOutputDelay / mL, std::memory_order_release);
     }
     if (changed && mPrepared) {
         resetEnvelope();
@@ -332,7 +339,7 @@ void TruePeakLimiter::setEnabled(bool on) {
     mEnabled = on;
     if (!on) {
         mOutputDelay = 0;
-        mTapDelay = 0;
+        mTapDelay.store(0, std::memory_order_release);
         mG = 1.0;
         mLastGain = 1.0f;
         mTruePeakIn = 0.0f;

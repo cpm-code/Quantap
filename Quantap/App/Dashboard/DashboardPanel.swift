@@ -3,6 +3,7 @@ import QuartzCore
 import SwiftUI
 
 enum DashboardSymbol {
+    static let profiles = "square.stack.3d.up"
     static let outputs = "dot.radiowaves.left.and.right"
     static let remoteRenderer = "dot.radiowaves.up.forward"
     static let network = "network"
@@ -115,7 +116,7 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
         self.toolbar = toolbar()
         self.content = content
         self.id = id
-        _expanded = AppStorage(wrappedValue: defaultExpanded, id.storageKey)
+        _expanded = AppStorage(wrappedValue: defaultExpanded, id.storageKey, store: AppSettingsStore.defaults)
     }
 
     var body: some View {
@@ -179,7 +180,7 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
             expanded.toggle()
         } label: {
             titleLabel
-                .frame(width: titleColumnWidth, alignment: .leading)
+                .frame(minWidth: titleColumnWidth ?? (isNested ? nil : DashboardHeaderLayout.topLevelTitleWidth), alignment: .leading)
                 .padding(.leading, DashboardHeaderLayout.expanderContentGap)
                 .frame(
                     minHeight: isNested
@@ -254,6 +255,12 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
                     size: isNested
                         ? DashboardHeaderLayout.nestedTitleIconSize
                         : DashboardHeaderLayout.titleIconSize
+                )
+                .frame(
+                    width: isNested
+                        ? DashboardHeaderLayout.nestedTitleIconWidth
+                        : DashboardHeaderLayout.titleIconWidth,
+                    alignment: .center
                 )
             }
             Text(title)

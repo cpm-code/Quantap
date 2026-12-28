@@ -1,19 +1,20 @@
 #include "NativeTestAssert.hpp"
+#include "HardLeaveCommitExecutionInternal.h"
 #include "PlayPathFacts.h"
-#include "MusicPostLockDoor.h"
-#include "PipeModeDoor.h"
+#include "MusicPostLockBridge.h"
+#include "PipeModeBridge.h"
 #include "ReclockState.h"
-#include "HardLeaveDoor.h"
-#include "KeepLeaveDoor.h"
+#include "HardLeaveBridge.h"
+#include "KeepLeaveBridge.h"
 #include "SessionExecutionControlState.h"
 #include "SessionExecutionPlayPath.h"
-#include "SessionOrchestrationDoor.h"
+#include "SessionOrchestrationBridge.h"
 #include "SessionOrchestrationState.h"
 #include "TrackRateNotify.h"
 #include "GridHuntApplyOrchestrator.h"
 #include "SessionExecutionRunnerRun.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "StartIngestExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "DACDeadline.h"
 
 namespace sub_SessionExecutionSnapshotPolicyTests {
@@ -323,7 +324,7 @@ static int runSessionOrchestrationStatePolicyTestsBase() {
     return quantap::native_test::failureCount() - before;
 }
 
-QUANTAP_NATIVE_BELT(SessionOrchestrationStatePolicyTests) {
+QUANTAP_NATIVE_TEST(SessionOrchestrationStatePolicyTests) {
     if (runSessionOrchestrationStatePolicyTestsBase() != 0) return 1;
     if (sub_SessionExecutionSnapshotPolicyTests::runSessionExecutionSnapshotPolicyTests() != 0) return 1;
     return 0;

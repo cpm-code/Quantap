@@ -9,19 +9,19 @@ extension DSPLivePipeline {
         multiplier: Int,
         passband: DSPPassband,
         allowImaging: Bool,
-        knobs: DSPAdvancedKnobs,
+        parameters: DSPAdvancedParameters,
         blockFrames: Int
     ) -> Bool {
         var proposed = QuantapLivePipelineKernelSnap()
-        proposed.phase = phase.doorCode
+        proposed.phase = phase.bridgeCode
         proposed.filterLength = Int32(filterLength)
         proposed.multiplier = Int32(multiplier)
         proposed.passband = passband.designCode
         proposed.allowImaging = allowImaging ? 1 : 0
-        proposed.prototype = knobs.prototype.designCode
-        proposed.phaseMath = knobs.phaseMath.doorCode
-        proposed.hybridSplit = knobs.hybridSplit.doorCode
-        proposed.convolve = knobs.convolve.doorCode
+        proposed.prototype = parameters.prototype.designCode
+        proposed.phaseMath = parameters.phaseMath.bridgeCode
+        proposed.hybridSplit = parameters.hybridSplit.bridgeCode
+        proposed.convolve = parameters.convolve.bridgeCode
         proposed.blockFrames = Int32(blockFrames)
         return quantap_dsp_live_graph_matches(graph, &proposed) != 0
     }
@@ -30,7 +30,7 @@ extension DSPLivePipeline {
 extension DSPAdvancedGoldenTests {
     @Test func dSPListeningStoryIsPlain() {
         let off = dspPaintStory(snap(enabled: false))
-        #expect(off.headline == "As Music decoded")
+        #expect(off.headline == "Direct from source")
         #expect(off.timing.contains("No extra wait"), "\(off.timing)")
         #expect(!(off.headline.contains("HP-TPDF")), "\(off.headline)")
         #expect(off.extra.contains("Saved:"), "\(off.extra)")
@@ -43,10 +43,10 @@ extension DSPAdvancedGoldenTests {
         #expect(!(unity.chips.contains("packed bits")))
 
         let min = dspPaintStory(snap())
-        #expect(min.headline.contains("With Music"), "\(min.headline)")
+        #expect(min.headline.contains("On time"), "\(min.headline)")
         #expect(min.ring.lowercased().contains("after"), "\(min.ring)")
         #expect(!(min.headline.contains("HP-TPDF")), "\(min.headline)")
-        #expect(min.pipelineFilter.contains("with Music"), "\(min.pipelineFilter)")
+        #expect(min.pipelineFilter.contains("on time"), "\(min.pipelineFilter)")
         #expect(min.chips.contains("176.4 kHz"))
         #expect(min.chips.contains("Limit −0.1 dBFS"))
         #expect(min.extra.contains("−0.1 dBFS"), "\(min.extra)")
@@ -61,7 +61,7 @@ extension DSPAdvancedGoldenTests {
         #expect(dspPaintStory(margin).chips.contains("Limit −0.3 dBFS"))
 
         let linear = dspPaintStory(snap(phase: .linear, delaySeconds: 1.5))
-        #expect(linear.headline.contains("Later than Music"), "\(linear.headline)")
+        #expect(linear.headline.contains("Delayed"), "\(linear.headline)")
         #expect(linear.ring.lowercased().contains("before"), "\(linear.ring)")
         #expect(linear.chips.contains("Wait 1.50 s"), "\(linear.chips.joined(separator: ","))")
 
@@ -71,8 +71,8 @@ extension DSPAdvancedGoldenTests {
 
         #expect(snap().setupLive.kernel)
         #expect(!(snap(enabled: false).setupLive.kernel))
-        #expect(DSPPhase.minimum.hearingPickerLabel.contains("With Music"))
-        #expect(DSPPhase.minimum.hearingPickerLabel.contains("min-phase"))
+        #expect(DSPPhase.minimum.explainerPickerLabel.contains("On time"))
+        #expect(DSPPhase.minimum.explainerPickerLabel.contains("min-phase"))
         #expect(DSPPhaseMenuSection.allCases.count == 3)
         let hearing: [DSPPhaseMenuSection: String] = [
             .phase: "Timing (phase)",
@@ -115,10 +115,10 @@ extension DSPAdvancedGoldenTests {
     }
 }
 
-func dspPaintStory(_ snap: DSPComboSnapshot) -> QuantapDSPHearingStoryPaint {
+func dspPaintStory(_ snap: DSPComboSnapshot) -> QuantapDSPExplainerStoryPresentation {
     var facts = snap.hearingFacts()
-    var paint = QuantapDSPHearingStoryPaint()
-    quantap_dsp_hearing_story_paint(&facts, &paint)
+    var paint = QuantapDSPExplainerStoryPresentation()
+    quantap_dsp_explainer_story_presentation(&facts, &paint)
     return paint
 }
 
@@ -126,15 +126,15 @@ func dspPaintHold(
     multiplier: Int,
     outputRateLabel: String,
     toneShaping: Bool = false
-) -> QuantapDSPHearingStoryPaint {
-    var facts = QuantapDSPHearingFacts()
-    facts.mode = Int32(quantapDSPHearingStoryHold)
+) -> QuantapDSPExplainerStoryPresentation {
+    var facts = QuantapDSPExplainerFacts()
+    facts.mode = Int32(quantapDSPExplainerStoryHold)
     facts.enabled = 1
     facts.multiplier = Int32(max(multiplier, 1))
     facts.toneShaping = toneShaping ? 1 : 0
     quantapBridgedCopyFixedCString(&facts.outputRateLabel, outputRateLabel)
-    var paint = QuantapDSPHearingStoryPaint()
-    quantap_dsp_hearing_story_paint(&facts, &paint)
+    var paint = QuantapDSPExplainerStoryPresentation()
+    quantap_dsp_explainer_story_presentation(&facts, &paint)
     return paint
 }
 
@@ -144,17 +144,17 @@ func dspPaintCompare(
     outputRateLabel: String,
     peqOff: Bool,
     filling: Bool = false
-) -> QuantapDSPHearingStoryPaint {
-    var facts = QuantapDSPHearingFacts()
-    facts.mode = Int32(quantapDSPHearingStoryCompare)
+) -> QuantapDSPExplainerStoryPresentation {
+    var facts = QuantapDSPExplainerFacts()
+    facts.mode = Int32(quantapDSPExplainerStoryCompare)
     facts.enabled = 1
     facts.multiplier = Int32(max(multiplier, 1))
     facts.abPEQOff = peqOff ? 1 : 0
     facts.abFilling = filling ? 1 : 0
     quantapBridgedCopyFixedCString(&facts.outputRateLabel, outputRateLabel)
     quantapBridgedCopyFixedCString(&facts.abName, name)
-    var paint = QuantapDSPHearingStoryPaint()
-    quantap_dsp_hearing_story_paint(&facts, &paint)
+    var paint = QuantapDSPExplainerStoryPresentation()
+    quantap_dsp_explainer_story_presentation(&facts, &paint)
     return paint
 }
 

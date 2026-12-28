@@ -5,14 +5,25 @@ import Observation
 @Observable
 final class AppSettingsStore {
     static let shared = AppSettingsStore()
+    private nonisolated static let xctestSuiteName = "com.quantap.app.xctest"
+    private nonisolated static let isXCTestRun: Bool = {
+        let active = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if active {
+            UserDefaults(suiteName: xctestSuiteName)?.removePersistentDomain(forName: xctestSuiteName)
+        }
+        return active
+    }()
+
     nonisolated static var defaults: UserDefaults {
-        .standard
+        if isXCTestRun, let suite = UserDefaults(suiteName: xctestSuiteName) {
+            return suite
+        }
+        return .standard
     }
 
     enum Key {
         static let prefersGlassChrome = QuantapChrome.defaultsKey
         static let showTestOutput = "showTestOutput"
-        static let panelOrder = DashboardPanelOrder.storageKey
     }
 
     struct ExportPayload: Codable, Equatable, Sendable {
@@ -22,9 +33,18 @@ final class AppSettingsStore {
     }
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var suppressPersistence = false
+    @ObservationIgnored var onShowTestOutputDisabled: (() -> Void)?
+
+    static func enforceTestOutputVisibility(showTestOutput: Bool, session: StreamSession) {
+        if !showTestOutput, session.lan.outputMode == .localRenderer {
+            session.output.setOutputMode(.localDAC)
+        }
+    }
 
     var prefersGlassChrome: Bool {
         didSet {
+            guard !suppressPersistence else { return }
             defaults.set(prefersGlassChrome, forKey: Key.prefersGlassChrome)
             if self === Self.shared {
                 MenuBarStatusController.shared.sync()
@@ -33,14 +53,24 @@ final class AppSettingsStore {
     }
 
     var showTestOutput: Bool {
-        didSet { defaults.set(showTestOutput, forKey: Key.showTestOutput) }
+        didSet {
+            if !suppressPersistence {
+                defaults.set(showTestOutput, forKey: Key.showTestOutput)
+            }
+            if !showTestOutput {
+                onShowTestOutputDisabled?()
+            }
+        }
     }
 
     var panelOrder: [DashboardPanelID] {
-        didSet { DashboardPanelOrder.save(panelOrder, defaults: defaults) }
+        didSet {
+            guard !suppressPersistence else { return }
+            DashboardPanelOrder.save(panelOrder, defaults: defaults)
+        }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = AppSettingsStore.defaults) {
         self.defaults = defaults
         prefersGlassChrome = defaults.object(forKey: Key.prefersGlassChrome) as? Bool ?? QuantapChrome.defaultPrefersGlass
         showTestOutput = defaults.object(forKey: Key.showTestOutput) as? Bool ?? false
@@ -48,12 +78,17 @@ final class AppSettingsStore {
     }
 
     func resetUIState() {
+        suppressPersistence = true
+        defer { suppressPersistence = false }
         defaults.removeObject(forKey: Key.prefersGlassChrome)
         defaults.removeObject(forKey: Key.showTestOutput)
         DashboardPanelOrder.reset(defaults: defaults)
         prefersGlassChrome = QuantapChrome.defaultPrefersGlass
         showTestOutput = false
         panelOrder = DashboardPanelOrder.defaultOrder
+        if self === Self.shared {
+            MenuBarStatusController.shared.sync()
+        }
     }
 
     func applyPanelMove(_ id: DashboardPanelID, _ action: DashboardPanelMove) {
@@ -65,8 +100,10 @@ final class AppSettingsStore {
     }
 
     func resetPanelOrder() {
+        suppressPersistence = true
+        defer { suppressPersistence = false }
         DashboardPanelOrder.reset(defaults: defaults)
-        commitPanelOrder(DashboardPanelOrder.defaultOrder)
+        panelOrder = DashboardPanelOrder.defaultOrder
     }
 
     private func commitPanelOrder(_ next: [DashboardPanelID]) {
@@ -108,14 +145,6 @@ final class AppSettingsStore {
 
     func string(forKey key: String) -> String? {
         defaults.string(forKey: key)
-    }
-
-    func stringArray(forKey key: String) -> [String]? {
-        defaults.stringArray(forKey: key)
-    }
-
-    func object(forKey key: String) -> Any? {
-        defaults.object(forKey: key)
     }
 
     func set(_ value: Any?, forKey key: String) {

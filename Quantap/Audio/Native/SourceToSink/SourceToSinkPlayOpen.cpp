@@ -1,28 +1,30 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "SourceToSinkSettingsLog.hpp"
 
 #include "AudioDeadlinePolicy.h"
 #include "AudioHALProperty.hpp"
 #include "AudioTimingAcc.hpp"
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "LocalDACProgramInternal.hpp"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include "DACControl.h"
 #include "DSPBlock.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "DSPQuantizer.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "MixClockPlan.hpp"
 #include "PolicyTables.h"
-#include "MixPlaybackDoor.h"
-#include "TapHALDoor.h"
-#include "MixHALDoor.h"
+#include "MixPlaybackBridge.h"
+#include "TapHALBridge.h"
+#include "MixHALBridge.h"
 #include "LocalDACProgram.h"
 #include "SourceToSinkClockTest.h"
 #include "GridHuntListen.h"
 #include "TapPath.h"
 #include "TapPathHandoff.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "QuantapRTLog.h"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -60,19 +62,20 @@ static int halReuseMatchingDSP(Slot* slot) {
     if (slot->settings.dspOn == 0 || slot->hal.dspRun == nullptr) {
         return 1;
     }
+    const SlotJobState& ls = slotLoopState(slot);
     auto* run = slot->hal.dspRun;
-    quantap_dsp_run_set_egress_lead(run, quantap_dsp_run_ingress_preroll_frames(slot->parkHz));
+    quantap_dsp_run_set_egress_lead(run, quantap_dsp_run_ingress_preroll_frames(ls.parkHz));
     halApplyLiveRunCommands(slot);
     halPublishDSPMixRate(slot);
     halPublish(slot);
     halPrepare(slot);
     quantap_dsp_run_set_ingest(
-        run, quantap_sourcesink_dsp_feed_ingest_on(slot->playing, slot->job == Job::kStart ? 1 : 0));
+        run, quantap_sourcesink_dsp_feed_ingest_on(ls.playing, ls.job == Job::kStart ? 1 : 0));
     quantap_rt_log_notef_at(
         quantapLogAmountGeneral,
         quantapLogComponentDSP,
         "play dsp-reuse park=%.0f L=%d emit=%d bpf=%d",
-        slot->parkHz,
+        ls.parkHz,
         slot->hal.dspMultiplier,
         slot->hal.dspEmitBits,
         slot->hal.dspRingBpf);
@@ -132,7 +135,7 @@ static int halOpenDACKeepExistingUnit(Slot* slot) {
     const double keepEgress = quantap_sourcesink_open_client_hz(
         0,
         quantap_sourcesink_locked_egress_hz(
-            slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : slot->parkHz,
+            slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : slotLoopState(slot).parkHz,
             slot->settings.dspOn,
             appliedMultiplier(slot)));
     double liveNominal = 0;
@@ -149,9 +152,13 @@ static int halOpenDACKeepExistingUnit(Slot* slot) {
     const bool clientRateMismatch =
         !(slot->hal.clientHz >= quantap_pcm_min_rate()) ||
         quantap_hal_rate_matches(slot->hal.clientHz, keepEgress) == 0;
+    const bool dopClientInvalid =
+        slot->hal.dopPassthrough != 0 &&
+        (slot->hal.auClientIsFloat != 0 || slot->hal.auClientBits < 24);
     if (slot->hal.unitUninitialized != 0 ||
         slot->retargetClockWait != 0 ||
         clientRateMismatch ||
+        dopClientInvalid ||
         quantap_sourcesink_live_rate_handoff_should_set_nominal(keepCurrent, keepEgress) != 0) {
         auto* keepUnit = slot->hal.unit;
         if (halStopRunningAU(slot) == 0) {
@@ -273,7 +280,7 @@ int halOpenDAC(Slot* slot) {
     if (slot->settings.outputDevice != 0) {
         slot->hal.output = slot->settings.outputDevice;
     }
-    slot->pubOutput.store(slot->hal.output, std::memory_order_release);
+    updatePublishedState(slot, [id = slot->hal.output](PublishedSlotState& s) { s.outputDevice = id; });
     slot->hal.liveDACMaxHz = halReadLiveDACMaxHz(slot->hal.output);
     if (slot->hal.unit != nullptr) {
         if (slot->hal.output != 0 && slot->hal.unitDevice != 0 && slot->hal.unitDevice != slot->hal.output) {
@@ -340,6 +347,7 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
     const int dsp = slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr ? 1 : 0;
     const int packedEgress = quantap_source_to_sink_dsp_deadline_packed_egress(
         dsp, slot->hal.dspRun != nullptr ? 1 : 0, slot->hal.egressRing != nullptr ? 1 : 0);
+    const int requireInteger = (packedEgress != 0 || slot->hal.dopPassthrough != 0) ? 1 : 0;
     const int wantInteger = quantap_source_to_sink_au_want_integer_client(0);
     QuantapPhysicalASBD physical{};
     int hasPhysical = 0;
@@ -357,8 +365,8 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
             }
             blocked = integerClientBlock(egress, dacMax, atRate, 0);
         }
-        // Mix×L packed egress cannot fall back to float.
-        if (blocked != nullptr && packedEgress != 0) {
+        // Mix×L packed egress and DoP passthrough cannot fall back to float.
+        if (blocked != nullptr && requireInteger != 0) {
             return halFailIntegerClient(
                 slot, egress, hasPhysical != 0 ? physical.sampleRate : 0, blocked);
         }
@@ -384,10 +392,13 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
                             applied.client.mSampleRate, wantInteger, isFloat,
                             (unsigned)applied.client.mBytesPerFrame, (unsigned)applied.client.mBitsPerChannel,
                             applied.triedInteger);
-    // Mix×L packed egress is integer only; never play int words as float.
+    // Mix×L packed egress and DoP passthrough are integer only; never play int words as float.
     const char* why = wantInteger != 0 ? integerClientBlock(egress, 0, 1, isFloat) : nullptr;
-    if (why != nullptr && packedEgress != 0) {
+    if (why != nullptr && requireInteger != 0) {
         return halFailIntegerClient(slot, egress, physical.sampleRate, why);
+    }
+    if (slot->hal.dopPassthrough != 0 && applied.client.mBitsPerChannel < 24) {
+        return halFailIntegerClient(slot, egress, physical.sampleRate, "dop-bits-under-24");
     }
     halNoteAUClient(slot, applied.client);
     if (why != nullptr) {
@@ -402,7 +413,7 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
             unit, static_cast<UInt32>(quantapTapMaxIOFrames)) != noErr) {
         return 1;
     }
-    if (initializeAUWithOptionalFloatFallback(slot, unit, egress, packedEgress, applied, isFloat) != 0) {
+    if (initializeAUWithOptionalFloatFallback(slot, unit, egress, requireInteger, applied, isFloat) != 0) {
         return 1;
     }
     slot->hal.unitUninitialized = 0;
@@ -453,6 +464,8 @@ void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
     }
     slot->hal.unitRunning = 0;
     slot->hal.unitDevice = 0;
+    slot->hal.dopPassthrough = 0;
+    quantap::dac::setUSBPassthrough(slot->hal.deadline, 0);
     slot->preparedMusicBits.store(0, std::memory_order_release);
     int unhogged = 1;
     if (prevUnitDevice != 0 && dacprog::unhogOutput(prevUnitDevice) == 0) {

@@ -41,11 +41,13 @@ inline void logSourceToSinkSettings(
     } else if (stageSnap != nullptr) {
         snap = *stageSnap;
     }
-    const int32_t job = slot != nullptr ? static_cast<int32_t>(slot->job) : -1;
-    const int32_t playing = slot != nullptr ? slot->playing : -1;
+    const bool offLoop = isOffLoop(slot);
+    const SlotJobState* ls = (slot != nullptr && !offLoop) ? &slotLoopState(slot) : nullptr;
+    const int32_t job = ls != nullptr ? static_cast<int32_t>(ls->job) : -1;
+    const int32_t playing = ls != nullptr ? ls->playing : (slot != nullptr ? copyPublishedState(slot).slotPlaying : -1);
     const int32_t dspOn = slot != nullptr ? slot->settings.dspOn : -1;
-    const int32_t pendingMon = slot != nullptr ? slot->pendingMonitor : -1;
-    const double parkHz = slot != nullptr ? slot->parkHz : -1.0;
+    const int32_t pendingMon = ls != nullptr ? ls->pendingMonitor : -1;
+    const double parkHz = ls != nullptr ? ls->parkHz : -1.0;
     const int32_t multHAL = slot != nullptr ? slot->hal.dspMultiplier : -1;
     const double lockedHz = slot != nullptr ? slot->facts.lockedHz : -1.0;
     const double limitDb =

@@ -290,14 +290,6 @@ enum PlotLineCanvas {
 }
 
 extension PlotLineCanvas {
-    static var tonePlotMinDb: Double {
-        quantap_dsp_tone_plot_min_db()
-    }
-
-    static var tonePlotMaxDb: Double {
-        quantap_dsp_tone_plot_max_db()
-    }
-
     static let tonePlotMajorHz: [Double] = QuantapCBuffer.fill(4, default: 0) {
         quantap_dsp_tone_plot_major_hz($0, $1)
     }

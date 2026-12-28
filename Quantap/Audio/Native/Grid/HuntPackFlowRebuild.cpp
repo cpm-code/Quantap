@@ -1,14 +1,14 @@
 #include "HuntPackFlowInternal.hpp"
 #include "AudioDeadlinePolicy.h"
-#include "GridSessionDoor.h"
-#include "HuntPackRebuildDoor.h"
-#include "MixPlaybackDoor.h"
+#include "GridSessionBridge.h"
+#include "HuntPackRebuildBridge.h"
+#include "MixPlaybackBridge.h"
 #include <cstring>
 #include "FixedText.hpp"
-#include "CaptureChromePaintDoor.h"
+#include "CaptureChromePresentationBridge.h"
 #include "GridHuntListen.h"
-#include "GridHuntMixExecutionDoor.h"
-#include "KeepLeaveDoor.h"
+#include "GridHuntMixExecutionBridge.h"
+#include "KeepLeaveBridge.h"
 #include "PolicyTables.h"
 #include "DACDeadline.h"
 #include "SessionExecutionPlayPath.h"
@@ -31,7 +31,8 @@ int huntPackFormatMatches(const QuantapHuntPackFormat* a, const QuantapHuntPackF
 }
 
 double huntPackReadSensor(void* ctx) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr) {
         return 0;
     }
@@ -59,7 +60,7 @@ double huntPackReadSensor(void* ctx) {
     return quantap_hunt_pack_sensor_hz(up, has, ring, bufferHz, requestedHz);
 }
 
-void huntPackApplyDoor(
+void huntPackApplyBridge(
     void* ctx,
     int up,
     int plan,
@@ -70,7 +71,8 @@ void huntPackApplyDoor(
     const QuantapHuntPackFormat* target,
     const char* reason,
     const char* dspReason) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || target == nullptr) {
         return;
     }
@@ -117,7 +119,8 @@ void huntPackApplyDoor(
 } // namespace
 
 void huntPackRunRebuild(void* ctx, QuantapHuntPackRebuildArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr) {
         return;
     }
@@ -176,7 +179,7 @@ void huntPackRunRebuild(void* ctx, QuantapHuntPackRebuildArgs* args) {
     copyCStr(reason, sizeof reason, args->reason != nullptr ? args->reason : "");
     char dspReason[224];
     (void)formatInto(dspReason, "{} dsp egress", reason);
-    huntPackApplyDoor(ctx, up, plan, mixPackOK, dspLive, bufferMatches, native.sampleRate, &target, reason, dspReason);
+    huntPackApplyBridge(ctx, up, plan, mixPackOK, dspLive, bufferMatches, native.sampleRate, &target, reason, dspReason);
 
     if (host->syncTapPackPlan != nullptr) {
         host->syncTapPackPlan(ctx);
@@ -205,13 +208,15 @@ int gRegistered = 0;
 struct ParkInFlight {
     void* ctx;
     explicit ParkInFlight(void* inCtx) : ctx(inCtx) {
-        const QuantapHostHuntPack* host = huntPackHostTable();
+        QuantapHostHuntPack hostTable{};
+        const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
         if (host != nullptr && host->setParkJobInFlight != nullptr) {
             host->setParkJobInFlight(ctx, 1);
         }
     }
     ~ParkInFlight() {
-        const QuantapHostHuntPack* host = huntPackHostTable();
+        QuantapHostHuntPack hostTable{};
+        const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
         if (host != nullptr && host->setParkJobInFlight != nullptr) {
             host->setParkJobInFlight(ctx, 0);
         }
@@ -222,14 +227,15 @@ struct ParkInFlight {
 
 } // namespace
 
-const QuantapHostHuntPack* huntPackHostTable() {
-    static thread_local QuantapHostHuntPack tlsSnapshot{};
+bool copyHuntPackHostTable(QuantapHostHuntPack* out) {
     quantap::support::UnfairLockGuard lock(gHostMu);
     if (gRegistered == 0) {
-        return nullptr;
+        return false;
     }
-    tlsSnapshot = gHost;
-    return &tlsSnapshot;
+    if (out != nullptr) {
+        *out = gHost;
+    }
+    return true;
 }
 
 extern "C" void quantap_host_hunt_pack_register(const QuantapHostHuntPack* table) {
@@ -244,7 +250,7 @@ extern "C" void quantap_host_hunt_pack_register(const QuantapHostHuntPack* table
 }
 
 extern "C" void quantap_hunt_pack_flow_run(int32_t kind, void* ctx, void* args) {
-    if (huntPackHostTable() == nullptr) {
+    if (!copyHuntPackHostTable(nullptr)) {
         return;
     }
     switch (kind) {
@@ -287,7 +293,8 @@ extern "C" void quantap_hunt_pack_flow_run(int32_t kind, void* ctx, void* args) 
 }
 
 void huntPackRunPark(void* ctx, QuantapHuntPackParkArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr) {
         return;
     }
@@ -348,7 +355,7 @@ void huntPackRunPark(void* ctx, QuantapHuntPackParkArgs* args) {
     }
 }
 
-int huntPackDigitallySilent(void* ctx, const QuantapHostHuntPack* host) {
+static int huntPackDigitallySilent(void* ctx, const QuantapHostHuntPack* host) {
     if (host != nullptr && host->digitallySilent != nullptr) {
         return host->digitallySilent(ctx);
     }
@@ -356,7 +363,8 @@ int huntPackDigitallySilent(void* ctx, const QuantapHostHuntPack* host) {
 }
 
 void huntPackRunArm(void* ctx) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr) {
         return;
     }
@@ -511,7 +519,8 @@ extern "C" void quantap_hunt_pack_stamp_plan(
 }
 
 void huntPackRunStamp(void* ctx, const QuantapHuntPackStampArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr) {
         return;
     }
@@ -563,7 +572,8 @@ void huntPackRunStamp(void* ctx, const QuantapHuntPackStampArgs* args) {
 }
 
 void huntPackRunApplyNative(void* ctx, const QuantapHuntPackNativeArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr || host->storeTapHuntNativeHz == nullptr) {
         return;
     }
@@ -576,7 +586,8 @@ void huntPackRunApplyNative(void* ctx, const QuantapHuntPackNativeArgs* args) {
 }
 
 void huntPackRunRefreshTap(void* ctx, const QuantapHuntPackRefreshTapArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr) {
         return;
     }
@@ -598,7 +609,8 @@ void huntPackRunRefreshTap(void* ctx, const QuantapHuntPackRefreshTapArgs* args)
 }
 
 void huntPackRunRefreshMusic(void* ctx, const QuantapHuntPackRefreshMusicArgs* args) {
-    const QuantapHostHuntPack* host = huntPackHostTable();
+    QuantapHostHuntPack hostTable{};
+    const QuantapHostHuntPack* host = copyHuntPackHostTable(&hostTable) ? &hostTable : nullptr;
     if (host == nullptr || args == nullptr) {
         return;
     }

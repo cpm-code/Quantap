@@ -1,10 +1,11 @@
 #include "LocalDACProgramInternal.hpp"
 
 #include "AudioHALProperty.hpp"
-#include "HALPropertyDoor.h"
+#include "HALPropertyBridge.h"
 #include "LocalDACProgramTest.h"
-#include "MixHALDoor.h"
-#include "TapHALDoor.h"
+#include "MixHALBridge.h"
+#include "MixPlaybackBridge.h"
+#include "TapHALBridge.h"
 
 #include <CoreAudio/AudioHardware.h>
 
@@ -16,7 +17,6 @@
 #include <unistd.h>
 #include <vector>
 #include "FixedText.hpp"
-#include "TextOps.hpp"
 
 namespace quantap {
 namespace dacprog {
@@ -55,10 +55,6 @@ struct Script {
 Script gScript{};
 
 namespace {
-
-int containsBlackhole(const char* text) {
-    return (text != nullptr && quantap::textOps::asciiIcontains(text, "blackhole")) ? 1 : 0;
-}
 
 inline void insertRate(double* list, int* n, int cap, double rate) {
     quantap::hal::insertRate(list, n, cap, rate, quantap_pcm_min_rate());
@@ -155,7 +151,7 @@ int loopbackDriverFromProbe(
     if (channelGetFailed != 0) return 0;
     if (inCh == 0 && outCh == 0) return 0;
     if (haveName == 0 && haveUID == 0) return 0;
-    return containsBlackhole(name) || containsBlackhole(uid);
+    return quantap_hal_name_is_loopback_driver(name, uid);
 }
 
 int loopbackDriver(uint32_t device) {

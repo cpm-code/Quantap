@@ -368,7 +368,7 @@ void connectionCancelRun(void* ctx) {
 
 void pumpReceive(void* ctx);
 
-void armReadable(ReceiveJob* job) {
+static void armReadable(ReceiveJob* job) {
     if (job->readable.isActive()) return;
     const int curFd = activeFd(job->conn);
     if (curFd < 0) return deliverReceive(job, ECANCELED, 1);

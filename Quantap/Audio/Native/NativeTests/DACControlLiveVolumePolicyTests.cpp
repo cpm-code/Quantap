@@ -1,7 +1,7 @@
 #include "TapPathTestSupport.hpp"
 #include "ControlLoop.hpp"
 #include "ControlTestHelpers.hpp"
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "DACControl.h"
 #include "DACDeadline.h"
 #include "NativeTestAssert.hpp"
@@ -95,7 +95,7 @@ inline QuantapDACVolumeRequest softwareReq(float gain, int mutes) {
 #include "GridHuntListen.h"
 #include "LockFreePCMRingBuffer.h"
 #include "PolicyTables.h"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <vector>
 
@@ -209,7 +209,7 @@ void testRebindSameDeviceKeepsSoftwareHandoff() {
 
 int runDACControlLiveVolumePolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(DACControlLiveVolumePolicyTests) {
+QUANTAP_NATIVE_TEST(DACControlLiveVolumePolicyTests) {
     const int start = quantap::native_test::failureCount();
     testMuteFlagDoesNotMuteWhenEgressAccepting();
     testMuteFlagBehaviorTable();

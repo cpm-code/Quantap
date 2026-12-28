@@ -52,7 +52,6 @@ enum TapBlockGrid: CaseIterable, Equatable, Sendable {
 
     static let scale16 = 32_768.0
     static let scale24 = 8_388_608.0
-    static let scale32 = 2_147_483_648.0
 
     @inline(__always)
     static func of(_ x: Double) -> TapBlockGrid {
@@ -142,16 +141,6 @@ struct TapGenericSample: Equatable, Sendable {
 }
 
 enum TapGridSkip {
-    static func line(measuredHz: Double, packHz: Double, lost: Bool) -> String {
-        if lost {
-            return String(format: "grid-skip cadence-lost tap=%.0f pack=%.0f", measuredHz, packHz)
-        }
-        if measuredHz < StreamFormat.minRate {
-            return String(format: "grid-skip unmeasured pack=%.0f", packHz)
-        }
-        return String(format: "grid-skip cadence tap=%.0f pack=%.0f", measuredHz, packHz)
-    }
-
     static func uiLine(measuredHz: Double, packHz: Double, lost: Bool) -> String {
         if lost {
             return String(format: "Source grid skip · cadence lost (was %.0f Hz)", measuredHz)

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,8 +10,8 @@ struct LocalLibraryView: View {
     private static let headerHeight: CGFloat = 34
 
     var session: StreamSession
-    @State private var selectedEntryID: String?
     @State private var showsQueue = true
+    @State private var showPlaybackOptions = false
     @State private var isDropTargeted = false
     @State private var sortOrder: [KeyPathComparator<LocalLibraryEntry>] = []
 
@@ -30,14 +29,14 @@ struct LocalLibraryView: View {
 
     var body: some View {
         NavigationSplitView {
-            sidebar
+            LocalLibrarySidebarView(library: library)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
         } detail: {
             HSplitView {
                 browserPane
                     .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                 if showsQueue {
-                    queuePane
+                    LocalLibraryQueuePaneView(library: library, headerHeight: Self.headerHeight)
                         .frame(minWidth: 200, maxWidth: 300, maxHeight: .infinity)
                 }
             }
@@ -71,14 +70,17 @@ struct LocalLibraryView: View {
                         Label("Rescan", systemImage: "arrow.clockwise")
                     }
                 }
-                .help("Rescan reachable folders into library index (\(library.indexedTrackCount) indexed)")
+                .infoHover("Rescan reachable folders into library index (\(library.indexedTrackCount) indexed)", title: "Rescan")
                 .disabled(library.isIndexing || library.roots.isEmpty)
+            }
+            ToolbarItem(placement: .automatic) {
+                playbackOptionsToolbarButton
             }
             ToolbarItem(placement: .automatic) {
                 Toggle(isOn: $showsQueue) {
                     Label("Up Next", systemImage: "list.bullet")
                 }
-                .help("Show or hide the Up Next queue")
+                .infoHover("Show or hide the Up Next queue", title: "Up Next")
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
@@ -94,101 +96,13 @@ struct LocalLibraryView: View {
         }
         .onKeyPress(.space) {
             guard !TextEntryFocus.shared.isTyping,
-                  !(NSApp.keyWindow?.firstResponder is NSTextView),
                   !library.queue.isEmpty
             else { return .ignored }
             library.togglePlayPause()
             return .handled
         }
+        .quantapChromeRoot()
         .frame(minWidth: 780, minHeight: 500)
-    }
-
-    private var sidebar: some View {
-        List {
-            Section("Folders & Volumes") {
-                if library.roots.isEmpty {
-                    Text("No folders added")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
-                ForEach(library.roots) { root in
-                    HStack(spacing: 6) {
-                        Image(systemName: root.isReachable ? "folder.fill" : "externaldrive.badge.xmark")
-                            .foregroundStyle(root.isReachable ? Color.accentColor : Color.secondary)
-                        Text(root.name)
-                            .lineLimit(1)
-                            .foregroundStyle(root.isReachable ? .primary : .secondary)
-                    }
-                    .contentShape(Rectangle())
-                    .listRowBackground(
-                        library.selectedPlaylistID == nil && library.currentRoot?.id == root.id
-                            ? Color.accentColor.opacity(0.18)
-                            : Color.clear
-                    )
-                    .onTapGesture {
-                        library.selectRoot(root)
-                    }
-                    .contextMenu {
-                        Button("Remove", role: .destructive) {
-                            library.removeRoot(root)
-                        }
-                    }
-                }
-            }
-            Section("Playlists") {
-                if library.playlists.isEmpty {
-                    Text("No playlists")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
-                ForEach(library.playlists) { playlist in
-                    HStack(spacing: 6) {
-                        Image(systemName: "music.note.list")
-                            .foregroundStyle(Color.accentColor)
-                        Text(playlist.name)
-                            .lineLimit(1)
-                    }
-                    .contentShape(Rectangle())
-                    .listRowBackground(
-                        library.selectedPlaylistID == playlist.id
-                            ? Color.accentColor.opacity(0.18)
-                            : Color.clear
-                    )
-                    .onTapGesture {
-                        library.selectPlaylist(playlist.id)
-                    }
-                    .contextMenu {
-                        Button("Play") {
-                            library.playPlaylist(id: playlist.id)
-                        }
-                        Button("Delete", role: .destructive) {
-                            library.deletePlaylist(id: playlist.id)
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Button {
-                    library.addFolderViaPanel()
-                } label: {
-                    Label("Add", systemImage: "plus")
-                }
-                .buttonStyle(.borderless)
-                Spacer()
-                Button {
-                    library.createPlaylist()
-                } label: {
-                    Label("Playlist", systemImage: "music.note.list")
-                }
-                .buttonStyle(.borderless)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.bar)
-        }
     }
 
     private var browserPane: some View {
@@ -196,11 +110,7 @@ struct LocalLibraryView: View {
             headerBar
                 .frame(maxWidth: .infinity, minHeight: Self.headerHeight, maxHeight: Self.headerHeight, alignment: .leading)
             Divider()
-            if library.displayedEntries.isEmpty {
-                emptyBrowserState
-            } else {
-                entryTable
-            }
+            browserContent
             if let err = library.lastError {
                 Divider()
                 HStack {
@@ -218,6 +128,39 @@ struct LocalLibraryView: View {
     }
 
     @ViewBuilder
+    private var browserContent: some View {
+        if !library.isSearching, library.activeSection == .albums, library.selectedAlbum == nil {
+            if library.albums.isEmpty {
+                emptyBrowserState
+            } else {
+                LocalLibraryAlbumGridView(
+                    albums: library.albums,
+                    artworkReloadToken: library.artworkReloadToken,
+                    onOpen: { library.openAlbum($0) },
+                    onPlay: { library.playAlbum($0) }
+                )
+            }
+        } else if !library.isSearching, library.activeSection == .artists, library.selectedArtist == nil {
+            if library.artists.isEmpty {
+                emptyBrowserState
+            } else {
+                LocalLibraryArtistListView(
+                    artists: library.artists,
+                    onOpen: { library.openArtist($0) }
+                )
+            }
+        } else if library.displayedEntries.isEmpty {
+            emptyBrowserState
+        } else {
+            LocalLibraryEntryTableView(
+                library: library,
+                rows: sortedDisplayedEntries,
+                sortOrder: $sortOrder
+            )
+        }
+    }
+
+    @ViewBuilder
     private var headerBar: some View {
         if library.isSearching {
             HStack {
@@ -230,6 +173,59 @@ struct LocalLibraryView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+        } else if library.activeSection == .albums {
+            if let album = library.selectedAlbum {
+                LocalLibrarySectionHeaderView(
+                    title: album.album,
+                    subtitle: album.artist,
+                    trackCount: library.sectionEntries.count,
+                    onBack: { library.clearSectionDetail() },
+                    onPlayAll: { playDisplayedEntries() }
+                )
+            } else {
+                HStack {
+                    Image(systemName: "square.grid.2x2")
+                        .foregroundStyle(Color.accentColor)
+                    Text("Albums")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("\(library.albums.count) albums")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+        } else if library.activeSection == .artists {
+            if let artist = library.selectedArtist {
+                LocalLibrarySectionHeaderView(
+                    title: artist.artist,
+                    subtitle: nil,
+                    trackCount: library.sectionEntries.count,
+                    onBack: { library.clearSectionDetail() },
+                    onPlayAll: { playDisplayedEntries() }
+                )
+            } else {
+                HStack {
+                    Image(systemName: "music.mic")
+                        .foregroundStyle(Color.accentColor)
+                    Text("Artists")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("\(library.artists.count) artists")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+        } else if library.activeSection == .hiRes {
+            LocalLibraryHiResHeaderView(
+                selectedCodec: library.hiResCodecFilter,
+                trackCount: library.sectionEntries.count,
+                onSelectCodec: { library.setHiResCodecFilter($0) },
+                onPlayAll: { playDisplayedEntries() }
+            )
         } else if let pid = library.selectedPlaylistID,
                   let playlist = library.playlists.first(where: { $0.id == pid }) {
             HStack {
@@ -245,100 +241,14 @@ struct LocalLibraryView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         } else {
-            breadcrumbBar
+            LocalLibraryBreadcrumbBar(library: library)
         }
     }
 
-    private var entryTable: some View {
-        let rows = sortedDisplayedEntries
-        return Table(rows, selection: $selectedEntryID, sortOrder: $sortOrder) {
-            TableColumn("#", value: \.sortTrackNumber) { (entry: LocalLibraryEntry) in
-                Text(entry.displayTrackNumber)
-            }
-            .width(min: 28, ideal: 34, max: 44)
-
-            TableColumn("Title", value: \.displayTitle) { (entry: LocalLibraryEntry) in
-                let unsupported = entry.info?.unsupportedReason
-                HStack(spacing: 6) {
-                    Image(systemName: entry.isDirectory ? "folder.fill" : (unsupported != nil ? "exclamationmark.triangle" : "waveform"))
-                        .foregroundStyle(entry.isDirectory ? Color.accentColor : (unsupported != nil ? Color.orange : Color.secondary))
-                    Text(entry.displayTitle)
-                        .lineLimit(1)
-                        .foregroundStyle(unsupported != nil ? .secondary : .primary)
-                }
-                .help(unsupported ?? "")
-            }
-            .width(min: 160, ideal: 240)
-
-            TableColumn("Artist", value: \.displayArtist)
-                .width(min: 100, ideal: 140)
-
-            TableColumn("Album", value: \.displayAlbum)
-                .width(min: 100, ideal: 140)
-
-            TableColumn("Format", value: \.displayFormat)
-                .width(min: 110, ideal: 145)
-
-            TableColumn("Duration", value: \.sortDurationSeconds) { (entry: LocalLibraryEntry) in
-                Text(entry.displayDuration)
-            }
-            .width(min: 52, ideal: 60, max: 72)
-        }
-        .contextMenu(forSelectionType: String.self) { ids in
-            if let first = ids.first,
-               let entry = rows.first(where: { $0.id == first }) {
-                if entry.isDirectory {
-                    Button("Open Folder") { library.openDirectory(entry.url) }
-                } else {
-                    Button("Play Now") { library.playTrackFromDisplayedList(entry, orderedEntries: rows) }
-                    Button("Play Next") { library.enqueueNext(entry) }
-                    Button("Add to Queue") { library.appendToQueue(entry) }
-                    if !library.playlists.isEmpty {
-                        Menu("Add to Playlist") {
-                            ForEach(library.playlists) { playlist in
-                                Button(playlist.name) {
-                                    library.addToPlaylist(entry, playlistID: playlist.id)
-                                }
-                            }
-                        }
-                    }
-                    if let pid = library.selectedPlaylistID,
-                       !library.isSearching,
-                       let idx = library.playlistEntries.firstIndex(where: { $0.id == entry.id }) {
-                        Divider()
-                        Button("Remove from Playlist", role: .destructive) {
-                            library.removeFromPlaylist(at: idx, playlistID: pid)
-                        }
-                    }
-                }
-            }
-        } primaryAction: { ids in
-            if let first = ids.first,
-               let entry = rows.first(where: { $0.id == first }) {
-                library.playTrackFromDisplayedList(entry, orderedEntries: rows)
-            }
-        }
-    }
-
-    private var breadcrumbBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(Array(library.breadcrumbs.enumerated()), id: \.offset) { idx, url in
-                    if idx > 0 {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Button(url.lastPathComponent) {
-                        library.openDirectory(url)
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(idx == library.breadcrumbs.count - 1 ? .semibold : .regular))
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
+    private func playDisplayedEntries() {
+        let rows = sortedDisplayedEntries.filter { !$0.isDirectory }
+        guard let first = rows.first else { return }
+        library.playTrackFromDisplayedList(first, orderedEntries: rows)
     }
 
     private var emptyBrowserState: some View {
@@ -359,94 +269,105 @@ struct LocalLibraryView: View {
 
     private var emptyMessage: String {
         if library.isSearching { return "No matching tracks" }
-        if library.selectedPlaylistID != nil { return "Playlist is empty" }
-        if library.roots.isEmpty { return "Add a folder or drag FLAC, ALAC, WAV, or AIFF files here" }
-        return "No FLAC, ALAC, WAV, or AIFF files in this folder"
+        switch library.activeSection {
+        case .albums:
+            return library.selectedAlbum == nil ? "No albums indexed yet" : "No tracks in this album"
+        case .artists:
+            return library.selectedArtist == nil ? "No artists indexed yet" : "No tracks for this artist"
+        case .hiRes:
+            if let codec = library.hiResCodecFilter {
+                return "No hi-res \(codec) tracks indexed"
+            }
+            return "No hi-res tracks indexed yet (24-bit+ or 88.2 kHz+)"
+        case .playlist:
+            return "Playlist is empty"
+        case .folders:
+            if library.roots.isEmpty { return "Add a folder or drag FLAC, ALAC, WAV, AIFF, DSD (.dsf/.dff), or .cue files here" }
+            return "No FLAC, ALAC, WAV, AIFF, DSD, or .cue files in this folder"
+        }
     }
 
-    private var queuePane: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Up Next")
-                    .font(.caption.weight(.semibold))
-                Spacer()
-                if !library.queue.isEmpty {
-                    Button("Clear") { library.clearQueue() }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: Self.headerHeight, maxHeight: Self.headerHeight)
-            Divider()
-            if library.queue.isEmpty {
-                VStack {
-                    Spacer()
-                    Text("Queue is empty")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(library.queue) { item in
-                        let isCurrent = library.currentTrack?.id == item.id
-                        HStack(spacing: 6) {
-                            Image(systemName: isCurrent ? "speaker.wave.2.fill" : "music.note")
-                                .font(.caption)
-                                .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.displayTitle)
-                                    .font(.caption.weight(isCurrent ? .semibold : .regular))
-                                    .lineLimit(1)
-                                if !item.displayArtist.isEmpty {
-                                    Text(item.displayArtist)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                            Button {
-                                if let idx = library.queue.firstIndex(where: { $0.id == item.id }) {
-                                    library.removeFromQueue(at: idx)
-                                }
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) {
-                            if let idx = library.queue.firstIndex(where: { $0.id == item.id }) {
-                                library.playQueueItem(at: idx)
-                            }
-                        }
-                    }
-                    .onMove { source, destination in
-                        library.moveQueueItems(fromOffsets: source, toOffset: destination)
-                    }
-                }
-            }
+    private var replayGainStatusSummary: String {
+        session.dsp.replayGainMode.shortLabel
+    }
+
+    private var playbackOptionsHoverText: String {
+        var lines = ["ReplayGain: \(replayGainStatusSummary)"]
+        if let badge = ReplayGainMath.badgeText(appliedDb: session.dsp.activeReplayGainDb) {
+            lines.append("Applied: \(badge)")
+        } else if session.dsp.replayGainMode != .off, !session.dsp.isUpsamplingEnabled {
+            lines.append("Bypassed while DSP is off")
         }
+        return lines.joined(separator: "\n")
+    }
+
+    private var playbackOptionsToolbarButton: some View {
+        Button {
+            showPlaybackOptions.toggle()
+        } label: {
+            Label("ReplayGain", systemImage: "slider.horizontal.3")
+        }
+        .infoHover(playbackOptionsHoverText, title: "ReplayGain")
+        .popover(isPresented: $showPlaybackOptions, arrowEdge: .bottom) {
+            playbackOptionsPopover
+        }
+    }
+
+    private var playbackOptionsPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("ReplayGain")
+                    .font(.headline)
+                Spacer()
+                if let badge = ReplayGainMath.badgeText(appliedDb: session.dsp.activeReplayGainDb) {
+                    DashboardCapsuleBadge(text: badge, color: .accentColor, fillOpacity: 0.14)
+                } else if session.dsp.replayGainMode != .off, !session.dsp.isUpsamplingEnabled {
+                    Text("Bypassed · DSP off")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if session.dsp.replayGainMode == .off {
+                    Text("Bit-perfect")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Picker(
+                "ReplayGain",
+                selection: Binding(
+                    get: { session.dsp.replayGainMode },
+                    set: { session.setReplayGainMode($0) }
+                )
+            ) {
+                ForEach(ReplayGainMode.allCases) { mode in
+                    Text(mode.shortLabel).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Toggle(
+                "Prevent clipping",
+                isOn: Binding(
+                    get: { session.dsp.replayGainPreventClipping },
+                    set: { session.setReplayGainPreventClipping($0) }
+                )
+            )
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .disabled(session.dsp.replayGainMode == .off)
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            accepted = true
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                guard let data = item as? Data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil)
-                else { return }
-                Task { @MainActor in
-                    library.addDroppedURLs([url])
-                }
-            }
+        let typeID = UTType.fileURL.identifier
+        guard providers.contains(where: { $0.hasItemConformingToTypeIdentifier(typeID) }) else {
+            return false
         }
-        return accepted
+        let lib = library
+        LocalLibraryDropDecoder.collectFileURLs(from: providers) { urls in
+            lib.addDroppedURLs(urls)
+        }
+        return true
     }
 }

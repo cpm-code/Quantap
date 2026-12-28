@@ -1,4 +1,5 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "SourceToSinkChrome.hpp"
 #include "SourceToSinkSettingsLog.hpp"
 #include "SourceToSink.h"
@@ -14,7 +15,7 @@
 #include "TapPathHandoff.h"
 #include "TapSlidingGrid.h"
 #include "TrackRateNotify.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "DACDeadline.h"
 
 #include <cmath>
@@ -70,55 +71,55 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
     if (slot == nullptr) {
         return 0;
     }
+    const quantap::sourcesink::SourceChromeSnapshot snap =
+        quantap::sourcesink::copySourceChromeSnapshot(slot);
     if (quantap::sourcesink::slotUpstreamSource(slot) == quantap::sourcesink::UpstreamSource::kFile) {
         *out = {};
-        const double rate = slot->facts.lockedHz >= quantap_pcm_min_rate() ? slot->facts.lockedHz : 0.0;
+        const double rate = snap.facts.lockedHz >= quantap_pcm_min_rate() ? snap.facts.lockedHz : 0.0;
         out->rate = rate;
         out->lockedHz = rate;
-        out->bits = slot->facts.sourceBits >= 16 ? slot->facts.sourceBits : 24;
-        out->playing = slot->playing;
-        out->gridPhase = slot->playing != 0 ? quantapTrackRatePhasePlaying : quantapTrackRatePhaseIdle;
-        out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
+        out->bits = snap.facts.sourceBits >= 16 ? snap.facts.sourceBits : 24;
+        const int32_t filePlaying = quantap::sourcesink::slotPlayingForReader(slot);
+        out->playing = filePlaying;
+        out->gridPhase = filePlaying != 0 ? quantapTrackRatePhasePlaying : quantapTrackRatePhaseIdle;
+        out->dspOn = snap.dspOn;
         {
             std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
             out->dspLive = slot->hal.dspRun != nullptr ? 1 : 0;
         }
-        out->egressHz = quantap::sourcesink::halEgressRate(slot);
-        out->multiplier = quantap::sourcesink::appliedMultiplier(slot);
+        out->egressHz = snap.egressHz;
+        out->multiplier = snap.multiplier;
         return 1;
     }
-    quantap::sourcesink::halPublishSourceFacts(slot);
     *out = {};
-    const double park = slot->parkHz;
-    const double locked = slot->facts.lockedHz;
-    const double candidate = slot->facts.candidateHz;
+    const double park = snap.parkHz;
+    const double locked = snap.facts.lockedHz;
+    const double candidate = snap.facts.candidateHz;
     out->rate = locked >= quantap_pcm_min_rate()      ? locked
                 : candidate >= quantap_pcm_min_rate() ? candidate
                 : park >= quantap_pcm_min_rate()      ? park
                                                       : 0;
-    out->bits = slot->facts.sourceBits >= 16 ? slot->facts.sourceBits : 24;
-    out->confirmWindows = slot->facts.confirmWindows;
-    out->confirmBits = slot->facts.confirmBits;
+    out->bits = snap.facts.sourceBits >= 16 ? snap.facts.sourceBits : 24;
+    out->confirmWindows = snap.facts.confirmWindows;
+    out->confirmBits = snap.facts.confirmBits;
     const int playDepth = quantap_source_depth_for_play(
-        slot->playing,
-        slot->facts.gridPhase == quantapTrackRatePhaseHunting ? 1 : 0,
-        slot->sourceDepthHeld24,
-        slot->facts.confirmBits);
+        quantap::sourcesink::slotPlayingForReader(slot),
+        snap.facts.gridPhase == quantapTrackRatePhaseHunting ? 1 : 0,
+        snap.sourceDepthHeld24,
+        snap.facts.confirmBits);
     out->payloadKind = playDepth == 16 || playDepth == 24 ? playDepth : 0;
-    out->slidingOn = slot->facts.slidingOn;
-    out->slidingOff = slot->facts.slidingOff;
-    out->slidingBuilding = slot->facts.slidingBuilding;
-    out->tapInstalled = slot->hal.tap != 0 ? 1 : 0;
-    slot->facts.tapInstalled = out->tapInstalled;
-    slot->facts.processTapInstalled = out->tapInstalled;
-    out->ioArmed = slot->hal.ioArmed;
-    out->playing = slot->playing;
-    out->gridPhase = slot->facts.gridPhase;
-    out->lockedHz = slot->facts.lockedHz;
-    out->huntArmed = slot->facts.huntArmed;
-    out->huntSweeps = slot->huntSweeps;
+    out->slidingOn = snap.facts.slidingOn;
+    out->slidingOff = snap.facts.slidingOff;
+    out->slidingBuilding = snap.facts.slidingBuilding;
+    out->tapInstalled = snap.tapInstalled;
+    out->ioArmed = snap.ioArmed;
+    out->playing = quantap::sourcesink::slotPlayingForReader(slot);
+    out->gridPhase = snap.facts.gridPhase;
+    out->lockedHz = snap.facts.lockedHz;
+    out->huntArmed = snap.facts.huntArmed;
+    out->huntSweeps = snap.huntSweeps;
     out->musicControlsSeq = slot->musicControlsSeq.load(std::memory_order_relaxed);
-    out->dspOn = slot->settings.dspOn != 0 ? 1 : 0;
+    out->dspOn = snap.dspOn;
     quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
     {
         std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
@@ -126,8 +127,8 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
         path = quantap::sourcesink::retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(
             slot->hal.path);
     }
-    out->egressHz = quantap::sourcesink::halEgressRate(slot);
-    out->multiplier = quantap::sourcesink::appliedMultiplier(slot);
+    out->egressHz = snap.egressHz;
+    out->multiplier = snap.multiplier;
     out->paintSlidingOnly = 0;
     if (path) {
         QuantapTapSlidingStatus status{};
@@ -139,14 +140,14 @@ int32_t quantap_source_to_sink_copy_source_chrome(QuantapSourceToSinkSourceChrom
         out->offBurstHard = (int32_t)status.offBurstHard;
         out->offIoprocTotal = (int32_t)status.offIoprocTotal;
     }
-    quantap::sourcesink::fillSourceDisplay(slot, out);
+    quantap::sourcesink::fillSourceDisplay(slot, out, &snap);
     return 1;
 }
 
 static void logDACWhyTransition(const quantap::sourcesink::Slot* slot, const QuantapDACStatus& st) {
     static int s_lastWhy = -1;
     static int s_lastUnder = -1;
-    if (slot->playing == 0 || (st.reason == s_lastWhy && st.underrunStreak == s_lastUnder)) {
+    if (quantap::sourcesink::slotPlayingForReader(slot) == 0 || (st.reason == s_lastWhy && st.underrunStreak == s_lastUnder)) {
         return;
     }
     const int prevWhy = s_lastWhy;
@@ -182,7 +183,7 @@ static void logDACStatusTransitionAndHealth(
     static long long s_lastHAL = 0;
     static QuantapDSPRunPipelineDiag s_lastDSP{};
     static uint64_t s_lastHealthNs = 0;
-    if (slot->playing == 0 || st.callbacks == s_lastDACCallbacks || st.callbacks % 50 != 0 ||
+    if (quantap::sourcesink::slotPlayingForReader(slot) == 0 || st.callbacks == s_lastDACCallbacks || st.callbacks % 50 != 0 ||
         quantap_rt_log_allows(quantapLogAmountGeneral) == 0) {
         return;
     }
@@ -201,6 +202,7 @@ static void logDACStatusTransitionAndHealth(
     s_lastHAL = st.halFrames;
     s_lastHealthNs = now;
     quantap::sourcesink::RetainedRef<QuantapDSPRun, quantap_dsp_run_release> run;
+    uint64_t dspRunID = 0;
     quantap::sourcesink::RetainedRef<QuantapTapPath, quantap_tap_path_release> path;
     size_t inB = 0;
     size_t outB = 0;
@@ -212,6 +214,7 @@ static void logDACStatusTransitionAndHealth(
         std::lock_guard<std::mutex> lock(quantap::sourcesink::gTapPathMu);
         run = quantap::sourcesink::retainFrom<QuantapDSPRun, quantap_dsp_run_retain, quantap_dsp_run_release>(
             slot->hal.dspRun);
+        dspRunID = slot->hal.dspRunID;
         path = quantap::sourcesink::retainFrom<QuantapTapPath, quantap_tap_path_retain, quantap_tap_path_release>(
             slot->hal.path);
         auto* egressR = slot->hal.egressRing;
@@ -230,8 +233,8 @@ static void logDACStatusTransitionAndHealth(
         quantap_dsp_run_pipeline_diag(run.get(), &dsp);
     }
     const int egressBpf = dsp.packedBpf > 0 ? dsp.packedBpf : 8;
-    static void* s_lastRun = nullptr;
-    if (std::exchange(s_lastRun, run.get()) != run.get()) s_lastDSP = {};
+    static uint64_t s_lastRunID = 0;
+    if (std::exchange(s_lastRunID, dspRunID) != dspRunID) s_lastDSP = {};
     const uint64_t dBlk = dsp.blocks - s_lastDSP.blocks;
     const uint64_t dBy = dsp.egressBytes - s_lastDSP.egressBytes;
     const uint64_t dGate = dsp.egressGated - s_lastDSP.egressGated;
@@ -311,13 +314,20 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     if (path) {
         quantap_tap_path_take_ingress_peaks(path.get(), &tl, &tr);
     }
-    const float outL = quantap::sourcesink::sourceVUHeldPeak(
-        tl, &slot->vuPeakL, &slot->vuEmptyL, quantap::sourcesink::kSourceVUEmptyHoldTicks);
-    const float outR = quantap::sourcesink::sourceVUHeldPeak(
-        tr, &slot->vuPeakR, &slot->vuEmptyR, quantap::sourcesink::kSourceVUEmptyHoldTicks);
+    float outL = 0.f;
+    float outR = 0.f;
+    {
+        std::lock_guard<std::mutex> lock(slot->vuMu);
+        outL = quantap::sourcesink::sourceVUHeldPeak(
+            tl, &slot->vuPeakL, &slot->vuEmptyL, quantap::sourcesink::kSourceVUEmptyHoldTicks);
+        outR = quantap::sourcesink::sourceVUHeldPeak(
+            tr, &slot->vuPeakR, &slot->vuEmptyR, quantap::sourcesink::kSourceVUEmptyHoldTicks);
+    }
     if (tapL != nullptr) *tapL = outL;
     if (tapR != nullptr) *tapR = outR;
-    const int wantDSP = slot->settings.dspOn != 0 ? 1 : 0;
+    const int wantDSP = quantap::sourcesink::isOffLoop(slot)
+                            ? quantap::sourcesink::copySourceChromeSnapshot(slot).dspOn
+                            : (slot->settings.dspOn != 0 ? 1 : 0);
     if (dspOn != nullptr) *dspOn = wantDSP;
     float dl = 0.f;
     float dr = 0.f;
@@ -332,9 +342,10 @@ int32_t quantap_source_to_sink_take_vu_peaks(
     if (deadline) {
         logDACStatusTransitionAndHealth(slot, deadline.get(), dl, dr);
     }
-    static int s_vuNoted = 0;
-    if (s_vuNoted == 0 && (tl > 0.00005f || tr > 0.00005f || dl > 0.00005f || dr > 0.00005f)) {
-        s_vuNoted = 1;
+    static std::atomic<int> s_vuNoted{0};
+    if ((tl > 0.00005f || tr > 0.00005f || dl > 0.00005f || dr > 0.00005f) &&
+        s_vuNoted.load(std::memory_order_relaxed) == 0 &&
+        s_vuNoted.exchange(1, std::memory_order_relaxed) == 0) {
         quantap_rt_log_notef_at(quantapLogAmountDebug, quantapLogComponentDSP,
                                 "play vu first peak tap=%.4g/%.4g dsp=%.4g/%.4g on=%d",
                                 (double)tl, (double)tr, (double)dl, (double)dr, wantDSP);
@@ -347,15 +358,24 @@ int32_t quantap_source_to_sink_swift_routes_launch_hijack(void) {
     if (slot == nullptr) {
         return 1;
     }
-    return slot->settings.outputDevice != 0 ? 0 : 1;
+    const uint32_t outputDevice = quantap::sourcesink::isOffLoop(slot)
+                                      ? quantap::sourcesink::copySourceChromeSnapshot(slot).outputDevice
+                                      : slot->settings.outputDevice;
+    return outputDevice != 0 ? 0 : 1;
 }
 
 int32_t quantap_source_to_sink_note_music_playing_at(double confirmedHz) {
     quantap::sourcesink::Slot* slot = sourceToSinkSlotForMixSet();
-    if (slot == nullptr || slot->hal.tap == 0) {
+    if (slot == nullptr) {
         return 0;
     }
-    slot->pendingTrackHz = confirmedHz;
+    const int32_t tapInstalled = quantap::sourcesink::isOffLoop(slot)
+                                     ? quantap::sourcesink::copySourceChromeSnapshot(slot).tapInstalled
+                                     : (slot->hal.tap != 0 ? 1 : 0);
+    if (tapInstalled == 0) {
+        return 0;
+    }
+    slot->pendingTrackHz.store(confirmedHz, std::memory_order_release);
     return quantap::sourcesink::queueOnControlLoop(slot, quantap::sourcesink::musicPlayKickEntry);
 }
 

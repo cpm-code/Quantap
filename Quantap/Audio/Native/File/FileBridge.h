@@ -1,5 +1,5 @@
 #pragma once
 
-/// File decoder and local file playback C ABI doors. Imported once by Quantap-Bridging-Header.h.
-#include "FileDecoderDoor.h"
-#include "FilePlaybackDoor.h"
+/// File decoder and local file playback C ABI bridges. Imported once by Quantap-Bridging-Header.h.
+#include "FileDecoderBridge.h"
+#include "FilePlaybackBridge.h"

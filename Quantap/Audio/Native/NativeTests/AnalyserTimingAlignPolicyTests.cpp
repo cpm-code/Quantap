@@ -1,7 +1,7 @@
-#include "AnalyserUtilityGatherDoor.h"
-#include "AnalyserUtilityGatherDoorInternal.hpp"
-#include "SpectrumPolicyDoor.h"
-#include "SpectrumPumpPublishDoor.h"
+#include "AnalyserUtilityGatherBridge.h"
+#include "AnalyserUtilityGatherBridgeInternal.hpp"
+#include "SpectrumPolicyBridge.h"
+#include "SpectrumPumpPublishBridge.h"
 
 #include "NativeTestAssert.hpp"
 
@@ -288,7 +288,7 @@ void testDSPOffSourceStaysOnNewestTap() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AnalyserTimingAlignPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(AnalyserTimingAlignPolicyTests) {
     testSixtySecondsOfTicksStayOnTheRingHead();
     testLateArmAndDroppedBlocksKeepSoloOnTheDelta();
     testRingOverrunResetsAllLanesTogether();

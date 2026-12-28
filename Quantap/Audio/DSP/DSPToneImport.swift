@@ -7,7 +7,7 @@ enum DSPToneImport {
         case graphicEQ
         case json
 
-        var doorCode: Int32 {
+        var bridgeCode: Int32 {
             policyCode(self)
         }
     }
@@ -24,7 +24,7 @@ enum DSPToneImport {
             default: Int32(curve.graphicNodes.count)
             }
             return QuantapCString.fill(160) {
-                quantap_tone_import_caption(format.doorCode, Int32(droppedFilters), n, $0, $1)
+                quantap_tone_import_caption(format.bridgeCode, Int32(droppedFilters), n, $0, $1)
             }
         }
 
@@ -183,7 +183,7 @@ enum DSPToneImport {
         var nodes: [(Double, Double)] = []
         for chunk in body.split(separator: ";") {
             let parts = chunk.split { $0.isWhitespace }.compactMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
-            guard parts.count >= 2 else { continue }
+            guard parts.count >= 2, parts[0].isFinite, parts[1].isFinite else { continue }
             nodes.append((parts[0], parts[1]))
         }
         return nodes.isEmpty ? nil : nodes

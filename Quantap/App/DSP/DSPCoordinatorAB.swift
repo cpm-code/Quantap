@@ -115,13 +115,15 @@ extension StreamSession {
         applyDSPABSlots()
     }
 
-    func parkDSPABHearing() {
+    func parkDSPABHearing(postSettings: Bool = true) {
         dspAB.dspABBypass = false
         dspAB.dspToneABBypass = false
         dspAB.dspABCompareDesigning = false
         dspAB.dspABCompareReady = false
         dspAB.dspABPipeCompare = false
-        postSourceToSinkControlSettingsIfOwned()
+        if postSettings {
+            postSourceToSinkControlSettingsIfOwned()
+        }
     }
 
     func setDSPABBankSlot(_ bank: DSPABBank, _ slot: DSPABSlot) {
@@ -140,11 +142,10 @@ extension StreamSession {
             dspAB.dspABInterpSlot = slot
         } else {
             dspAB.dspABPEQSlot = slot
-            dspAB.abCompareToneGen &+= 1
         }
         applyDSPABSlots()
         let title = bank == .interpolator ? "Interpolator" : "PEQ"
-        log(.format, "\(title) \(dspAB.dspABHearingLabel(bank)) — \(dspAB.dspABCostCaption).")
+        log(.format, "\(title) \(dspAB.dspABExplainerLabel(bank)) — \(dspAB.dspABCostCaption).")
     }
 
     func setDSPABBankPreset(_ bank: DSPABBank, _ id: UUID) {
@@ -164,11 +165,10 @@ extension StreamSession {
         } else {
             dspAB.dspABPEQPresetID = id
             dspAB.dspABPEQSlot = .preset
-            dspAB.abCompareToneGen &+= 1
         }
         applyDSPABSlots()
         let title = bank == .interpolator ? "Interpolator" : "PEQ"
-        let label = dspAB.dspABHearingLabel(bank)
+        let label = dspAB.dspABExplainerLabel(bank)
         log(.format, "\(title) \(label) — \(dspAB.dspABCostCaption).")
     }
 
@@ -176,15 +176,15 @@ extension StreamSession {
         volume.unitVolumeCurveToken &+= 1
         guard dsp.isUpsamplingEnabled else {
             dspAB.resetABState()
-            parkDSPABHearing()
-            stageSourceToSinkCompareTone()
+            parkDSPABHearing(postSettings: false)
+            reconcileCompareTone(forcePostSettings: true)
             stageSourceToSinkHearingTone()
             return
         }
         guard dspAB.abArmed else {
-            parkDSPABHearing()
+            parkDSPABHearing(postSettings: false)
             analyser.publishDSPDelayVisual()
-            stageSourceToSinkCompareTone()
+            reconcileCompareTone(forcePostSettings: true)
             stageSourceToSinkHearingTone()
             volume.syncUnitVolumeDACBump()
             return
@@ -196,10 +196,53 @@ extension StreamSession {
         analyser.publishDSPDelayVisual()
         stageSourceToSinkHearingTone()
         if restageCompareTone {
-            stageSourceToSinkCompareTone()
+            reconcileCompareTone(forcePostSettings: true)
+        } else {
+            postSourceToSinkControlSettingsIfOwned()
         }
-        postSourceToSinkControlSettingsIfOwned()
         volume.syncUnitVolumeDACBump()
+    }
+
+    func reconcileCompareTone(
+        rate: Double? = nil,
+        forceRestage: Bool = false,
+        forcePostSettings: Bool = false
+    ) {
+        let stagingHz = resolvedToneStagingRate(rate)
+        let intentRate = stagingHz ?? (rate ?? dsp.toneSampleRate)
+        let activeCurve: DSPToneCurve? = if dspAB.dspABPEQSlot == .preset {
+            dspAB.dspABPEQPresetID.flatMap { peqConfig(id: $0)?.curve }
+        } else {
+            nil
+        }
+        let intent = CompareToneIntent(
+            armed: dspAB.abArmed,
+            slot: dspAB.dspABPEQSlot,
+            presetID: dspAB.dspABPEQPresetID,
+            curve: activeCurve,
+            sampleRate: intentRate,
+            replayGainDb: dsp.activeReplayGainDb
+        )
+        let prev = dspAB.lastStagedCompareIntent
+        let changed = forceRestage || intent != prev
+        if changed {
+            let shouldBumpGen = forceRestage
+                || (intent.armed && (
+                    intent.slot != prev?.slot
+                        || intent.presetID != prev?.presetID
+                        || intent.curve != prev?.curve
+                        || (intent.slot != .live && intent.replayGainDb != prev?.replayGainDb)
+                        || (intent.slot != .live && (prev?.armed != true || intent.sampleRate != prev?.sampleRate))
+                ))
+                || (prev != nil && (intent.slot != prev?.slot || intent.presetID != prev?.presetID || intent.curve != prev?.curve))
+            dspAB.applyReconciledCompareTone(intent: intent, bumpGen: shouldBumpGen)
+            if let stagingHz {
+                stageSourceToSinkCompareTone(rate: stagingHz)
+            }
+        }
+        if changed || forcePostSettings {
+            postSourceToSinkControlSettingsIfOwned()
+        }
     }
 
     private func resolvedToneStagingRate(_ rate: Double?) -> Double? {
@@ -222,12 +265,16 @@ extension StreamSession {
             output.stageSourceToSinkCompareTone(nil, rate: hz)
             return
         }
-        let design: DSPToneDesign = if dspAB.dspABPEQSlot == .preset,
-                                       let id = dspAB.dspABPEQPresetID,
-                                       let curve = peqConfig(id: id)?.curve {
-            DSPToneDesign.make(curve: curve, sampleRate: hz)
+        let design: DSPToneDesign
+        if dspAB.dspABPEQSlot == .preset,
+           let id = dspAB.dspABPEQPresetID,
+           let curve = peqConfig(id: id)?.curve {
+            design = DSPToneDesign.make(curve: applyingActiveReplayGain(to: curve), sampleRate: hz)
         } else {
-            bypassToneDesign(sampleRate: hz)
+            let bypassWithRG = applyingActiveReplayGain(to: .default)
+            design = bypassWithRG.on
+                ? DSPToneDesign.make(curve: bypassWithRG, sampleRate: hz)
+                : bypassToneDesign(sampleRate: hz)
         }
         design.withToneBlob { blob in
             self.output.stageSourceToSinkCompareTone(blob, rate: hz)
@@ -238,7 +285,7 @@ extension StreamSession {
     func stageSourceToSinkHearingTone(rate: Double? = nil) {
         guard let hz = resolvedToneStagingRate(rate) else { return }
         let planned = DSPSourceToSinkHearingTone.plan(
-            dspTone: dsp.dspTone,
+            dspTone: liveToneCurveForDSP,
             soloBand: dsp.toneSoloBandIndex,
             peqSlot: .live,
             peqPreset: nil,
@@ -257,6 +304,9 @@ extension StreamSession {
         let engine = output.sourceToSinkToneRate()
         if engine.stale, engine.hz >= StreamFormat.minRate {
             stageSourceToSinkHearingTone(rate: engine.hz)
+            if dspAB.abArmed, dspAB.dspABPEQSlot != .live {
+                reconcileCompareTone(rate: engine.hz, forceRestage: true)
+            }
         }
     }
 
@@ -328,24 +378,28 @@ extension StreamSession {
         return nil
     }
 
-    func dropDSPABInterpPreset(reason: String) {
+    func dropDSPABInterpPreset(reason: String, applySlots: Bool = true) {
         if dspAB.dspABInterpSlot == .preset {
             dspAB.dspABInterpSlot = .live
         }
         if let id = dspAB.dspABInterpPresetID,
            case .block(let code, _, _) = dspABCompareVerdict(.dsp(id)),
-           code == quantapDSPABBlockPresetSameKnobs {
+           code == quantapDSPABBlockPresetSameParameters {
             dspAB.dspABInterpPresetID = nil
         }
-        applyDSPABSlots()
+        if applySlots {
+            applyDSPABSlots()
+        }
         log(.format, reason)
     }
 
-    func dropDSPABPEQPreset(reason: String) {
+    func dropDSPABPEQPreset(reason: String, applySlots: Bool = true) {
         if dspAB.dspABPEQSlot == .preset {
             dspAB.dspABPEQSlot = .live
         }
-        applyDSPABSlots()
+        if applySlots {
+            applyDSPABSlots()
+        }
         log(.format, reason)
     }
 
@@ -353,15 +407,13 @@ extension StreamSession {
         if dspAB.dspABInterpSlot == .preset, let id = dspAB.dspABInterpPresetID {
             let verdict = dspABCompareVerdict(.dsp(id))
             if case .block = verdict {
-                dropDSPABInterpPreset(reason: verdict.message)
-                return
+                dropDSPABInterpPreset(reason: verdict.message, applySlots: false)
             }
         }
         if dspAB.dspABPEQSlot == .preset, let id = dspAB.dspABPEQPresetID {
             let verdict = dspABCompareVerdict(.peq(id))
             if case .block = verdict {
-                dropDSPABPEQPreset(reason: verdict.message)
-                return
+                dropDSPABPEQPreset(reason: verdict.message, applySlots: false)
             }
         }
         applyDSPABSlots()

@@ -1,6 +1,6 @@
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntInternal.hpp"
-#include "MusicRateSeedDoor.h"
+#include "MusicRateSeedBridge.h"
 
 #include <cmath>
 
@@ -51,9 +51,6 @@ static int defaultCount(double hz, int dial) {
     return kDefault[0][dial];
 }
 
-void pushNote(const char* text) {
-    quantap_rt_log_push_note(quantapLogAmountGeneral, quantapLogComponentHunt, text);
-}
 int unitsOf(int frames) {
     const int pin = pinFrames();
     if (frames <= 0 || pin <= 0) return 0;

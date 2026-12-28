@@ -156,7 +156,8 @@ void quantap_pipe_mode_hop_bind_reason(
 #pragma clang assume_nonnull begin
 #endif
 
-/// Logs, prefs, and multipliers stay in the door; session HAL/fields fall through to the host.
+#if defined(__cplusplus) || !defined(__OBJC__)
+/// Logs, prefs, and multipliers stay in the bridge; session HAL/fields fall through to the host.
 void quantap_pipe_mode_hop_perform(
     void* _Nullable ctx,
     QuantapPipeModeHopSession* _Nullable session,
@@ -167,6 +168,7 @@ void quantap_pipe_mode_hop_collect_effect(
     QuantapPipeModeHopEffect* _Nullable out);
 
 void quantap_pipe_mode_hop_bind_effect(const QuantapPipeModeHopEffect* _Nullable effect);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

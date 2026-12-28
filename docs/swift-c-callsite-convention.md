@@ -14,11 +14,11 @@ Tests under `QuantapTests/` may call the C export to lock bits. That is not a se
 
 ## What the tree does
 
-The live check is `python3 scripts/check-swift-c-calls.py` (also `--list` and `--list-multi`). On current `main` that reports **0** duplicate owner rows, **0** multi-entry owners, and **499** locked forwarders (plus auto-registered `GeneratedCBridge` wrappers in `Quantap/Audio/Bridge/GeneratedBridge.swift`, verified against `scripts/gen-swift-c-bridge.py --check`):
+The live check is `python3 scripts/check-swift-c-calls.py` (also `--list` and `--list-multi`). On current `main` that reports **0** duplicate owner rows, **0** multi-entry owners, and **499** locked forwarders (bridged C declarations are audited via `scripts/gen-swift-c-bridge.py --check`):
 
 | Shape | Belt |
 | --- | --- |
-| One owner, and that owner calls no other C function | The pattern. Owners are listed in `scripts/swift-c-forwarders.txt` (499 rows), plus `GeneratedCBridge` in `Quantap/Audio/Bridge/GeneratedBridge.swift`. |
+| One owner, and that owner calls no other C function | The pattern. Owners are listed in `scripts/swift-c-forwarders.txt` (499 rows). |
 | One owner, and that owner also calls other C functions | Grandfather list `scripts/swift-c-call-multi.txt` — empty; `MULTI_CAP` is **0**. |
 | Two or more owners | Grandfather list `scripts/swift-c-call-duplicates.txt` — empty; `DUP_CAP` is **0**. |
 

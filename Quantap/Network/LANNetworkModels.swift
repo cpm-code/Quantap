@@ -7,7 +7,6 @@ import SystemConfiguration // links SCNetworkInterface for C++ `quantap_lan_inte
 struct LANIPv4Interface: Equatable, Identifiable, Sendable {
     var name: String
     var ip: String
-    var inAddr: in_addr_t
     var id: String {
         "\(name)|\(ip)"
     }
@@ -57,10 +56,6 @@ enum LANAddress {
         interfaceInfo(bsd).name ?? bsd
     }
 
-    static func interfaceType(bsd: String) -> String? {
-        interfaceInfo(bsd).type
-    }
-
     private static func interfaceInfo(_ bsd: String) -> (name: String?, type: String?) {
         var ok: Int32 = 0
         let (pretty, kind) = QuantapCString.fillPair(128, 128) { nBuf, nn, tBuf, _ in
@@ -75,7 +70,7 @@ enum LANAddress {
         return systemImage(bsd: bsd, interfaceType: info.type, displayName: info.name ?? bsd)
     }
 
-    static func systemImage(bsd: String, interfaceType: String?, displayName: String) -> String {
+    static func systemImage(bsd _: String, interfaceType: String?, displayName: String) -> String {
         QuantapCString.fill(32) { buf, n in
             QuantapCString.withCStrings(interfaceType ?? "", displayName) { typ, disp in
                 quantap_lan_system_image(typ, disp, buf, n)
@@ -90,8 +85,7 @@ enum LANAddress {
             let row = rows[i]
             return LANIPv4Interface(
                 name: quantapBridgedFixedCString(row.name),
-                ip: quantapBridgedFixedCString(row.ip),
-                inAddr: row.inAddr
+                ip: quantapBridgedFixedCString(row.ip)
             )
         }
     }
@@ -191,24 +185,43 @@ struct DLNARenderer: Identifiable, Equatable, Hashable, Sendable {
     )
 }
 
-final class SSDPBrowser: @unchecked Sendable {
-    private let handle: OpaquePointer
+final class SSDPBrowser: Sendable {
+    private struct State: Sendable {
+        var bonjour: NWBrowser?
+        var retrySearchWhenLocalNetworkReady = false
+        var searchGeneration = 0
+        var seenThisSearch: Set<String> = []
+    }
+
+    private let handleRef: SendableOpaquePointer
+    private var handle: OpaquePointer {
+        handleRef.pointer
+    }
+
     private let callbackToken: UInt
-    private var bonjour: NWBrowser?
-    private var retrySearchWhenLocalNetworkReady = false
     private let queue = DispatchQueue(label: "com.quantap.ssdp.ui")
+    private let queueKey = DispatchSpecificKey<Void>()
+    private let state = Mutex(State())
     private let renderersLock = Mutex<[DLNARenderer]>([])
-    private var searchGeneration = 0
-    private var seenThisSearch: Set<String> = []
+    private let onUpdateLock = Mutex<(@Sendable ([DLNARenderer]) -> Void)?>(nil)
+    private let onSearchLock = Mutex<(@Sendable (String) -> Void)?>(nil)
     var renderers: [DLNARenderer] {
         renderersLock.withLock { $0 }
     }
 
-    var onUpdate: (([DLNARenderer]) -> Void)?
-    var onSearch: ((String) -> Void)?
+    var onUpdate: (@Sendable ([DLNARenderer]) -> Void)? {
+        get { onUpdateLock.withLock { $0 } }
+        set { onUpdateLock.withLock { $0 = newValue } }
+    }
+
+    var onSearch: (@Sendable (String) -> Void)? {
+        get { onSearchLock.withLock { $0 } }
+        set { onSearchLock.withLock { $0 = newValue } }
+    }
 
     init() {
-        handle = quantap_ssdp_browser_create()
+        queue.setSpecific(key: queueKey, value: ())
+        handleRef = SendableOpaquePointer(quantap_ssdp_browser_create())
         callbackToken = CBridgeTokenRegistry.allocate()
         CBridgeTokenRegistry.bind(callbackToken, to: self)
         installSearchHandler()
@@ -294,9 +307,11 @@ final class SSDPBrowser: @unchecked Sendable {
     private func add(_ renderer: DLNARenderer) {
         queue.async { [weak self] in
             guard let self else { return }
-            seenThisSearch.insert(renderer.id)
-            if let udn = renderer.udn, !udn.isEmpty {
-                seenThisSearch.insert(Self.udnKey(udn))
+            state.withLock { s in
+                s.seenThisSearch.insert(renderer.id)
+                if let udn = renderer.udn, !udn.isEmpty {
+                    s.seenThisSearch.insert(Self.udnKey(udn))
+                }
             }
             let list: [DLNARenderer]? = renderersLock.withLock { current in
                 if let index = current.firstIndex(where: {
@@ -318,21 +333,38 @@ final class SSDPBrowser: @unchecked Sendable {
 
     deinit {
         CBridgeTokenRegistry.unregister(callbackToken)
-        bonjour?.stateUpdateHandler = nil
-        bonjour?.cancel()
-        bonjour = nil
+        onUpdateLock.withLock { $0 = nil }
+        onSearchLock.withLock { $0 = nil }
+        let cancelBonjour: () -> Void = {
+            let browser = self.state.withLock { s -> NWBrowser? in
+                let old = s.bonjour
+                s.bonjour = nil
+                return old
+            }
+            browser?.stateUpdateHandler = nil
+            browser?.cancel()
+        }
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            cancelBonjour()
+        } else {
+            queue.sync(execute: cancelBonjour)
+        }
         quantap_ssdp_browser_destroy(handle)
     }
 
     func stop() {
         queue.async { [weak self] in
             guard let self else { return }
-            retrySearchWhenLocalNetworkReady = false
-            searchGeneration += 1
-            seenThisSearch = []
-            bonjour?.stateUpdateHandler = nil
-            bonjour?.cancel()
-            bonjour = nil
+            let browser = state.withLock { s -> NWBrowser? in
+                s.retrySearchWhenLocalNetworkReady = false
+                s.searchGeneration += 1
+                s.seenThisSearch = []
+                let old = s.bonjour
+                s.bonjour = nil
+                return old
+            }
+            browser?.stateUpdateHandler = nil
+            browser?.cancel()
             quantap_ssdp_browser_stop(handle)
         }
     }
@@ -341,17 +373,25 @@ final class SSDPBrowser: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             startBonjourProbeLocked()
-            retrySearchWhenLocalNetworkReady = true
-            if reset {
-                searchGeneration += 1
-                seenThisSearch = []
-                let generation = searchGeneration
+            let generation = state.withLock { s -> Int? in
+                s.retrySearchWhenLocalNetworkReady = true
+                guard reset else { return nil }
+                s.searchGeneration += 1
+                s.seenThisSearch = []
+                return s.searchGeneration
+            }
+            if let generation {
                 queue.asyncAfter(deadline: .now() + 5) { [weak self] in
-                    guard let self, searchGeneration == generation else { return }
+                    guard let self else { return }
+                    let seen = state.withLock { s -> Set<String>? in
+                        guard s.searchGeneration == generation else { return nil }
+                        return s.seenThisSearch
+                    }
+                    guard let seen else { return }
                     let list = renderersLock.withLock { current -> [DLNARenderer] in
                         current.removeAll { renderer in
-                            if self.seenThisSearch.contains(renderer.id) { return false }
-                            if let udn = renderer.udn, !udn.isEmpty, self.seenThisSearch.contains(Self.udnKey(udn)) {
+                            if seen.contains(renderer.id) { return false }
+                            if let udn = renderer.udn, !udn.isEmpty, seen.contains(Self.udnKey(udn)) {
                                 return false
                             }
                             return true
@@ -379,15 +419,30 @@ final class SSDPBrowser: @unchecked Sendable {
     }
 
     private func startBonjourProbeLocked() {
-        guard bonjour == nil else { return }
+        let hasExisting = state.withLock { $0.bonjour != nil }
+        guard !hasExisting else { return }
         let browser = NWBrowser(for: .bonjour(type: "_upnp._tcp", domain: nil), using: .tcp)
-        bonjour = browser
+        let installed = state.withLock { s -> Bool in
+            guard s.bonjour == nil else { return false }
+            s.bonjour = browser
+            return true
+        }
+        guard installed else {
+            browser.cancel()
+            return
+        }
         browser.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
-            queue.async {
-                guard case .ready = state, self.retrySearchWhenLocalNetworkReady else { return }
-                self.retrySearchWhenLocalNetworkReady = false
-                self.startSearchLocked()
+            queue.async { [weak self] in
+                guard let self, case .ready = state else { return }
+                let shouldRetry = self.state.withLock { s -> Bool in
+                    guard s.retrySearchWhenLocalNetworkReady else { return false }
+                    s.retrySearchWhenLocalNetworkReady = false
+                    return true
+                }
+                if shouldRetry {
+                    startSearchLocked()
+                }
             }
         }
         browser.start(queue: queue)

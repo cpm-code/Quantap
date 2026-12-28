@@ -6,31 +6,24 @@ import Testing
 extension HALDeviceVolumeTests {
     @Test func deadlineTransportSnapshotEquatableSkip() {
         let base = DeadlineTransportSnapshot(
-            ring: nil,
             sampleRate: StreamFormat.cdRate,
-            channels: 2,
             bytesPerFrame: 8,
             clientIsFloat: 0,
-            containerBytes: 4,
-            bits: 32,
-            alignedHigh: 1,
-            live: 1,
-            egressAccepting: 1,
-            usbPassthrough: 0
+            containerBytes: 4
         )
         #expect(base == base)
         var rate = base
         rate.sampleRate = 96_000
         #expect(base != rate)
-        var live = base
-        live.live = 0
-        #expect(base != live)
-        var usb = base
-        usb.usbPassthrough = 1
-        #expect(base != usb)
-        var bits = base
-        bits.bits = 24
-        #expect(base != bits)
+        var bpf = base
+        bpf.bytesPerFrame = 4
+        #expect(base != bpf)
+        var isFloat = base
+        isFloat.clientIsFloat = 1
+        #expect(base != isFloat)
+        var container = base
+        container.containerBytes = 8
+        #expect(base != container)
     }
 
     @Test func dACSoftReopenRequiresMatchedClient() {

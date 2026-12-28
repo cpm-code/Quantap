@@ -134,7 +134,8 @@ void testPartialTapInstallCleanupResetsAllOwnedResources() {
     slot.hal.aggregateDict = (void*)quantap_tap_install_create_aggregate_dict(
         "00000000-0000-0000-0000-000000000004", "00000000-0000-0000-0000-000000000005");
     slot.hal.path = quantap_tap_path_create();
-    slot.spectrumArmedPath = slot.hal.path;
+    slot.hal.pathID = 1u;
+    slot.spectrumArmedPathID = slot.hal.pathID;
     slot.hal.egressRing = quantap::sourcesink::halEnsureRing(nullptr);
     slot.hal.handoff = quantap_tap_handoff_create(quantapTapPathConsume, slot.hal.path);
     QUANTAP_NATIVE_EXPECT(slot.hal.description != nullptr);
@@ -147,7 +148,7 @@ void testPartialTapInstallCleanupResetsAllOwnedResources() {
     QUANTAP_NATIVE_EXPECT(slot.hal.description == nullptr);
     QUANTAP_NATIVE_EXPECT(slot.hal.aggregateDict == nullptr);
     QUANTAP_NATIVE_EXPECT(slot.hal.path == nullptr);
-    QUANTAP_NATIVE_EXPECT(slot.spectrumArmedPath == nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(slot.spectrumArmedPathID, 0u);
     QUANTAP_NATIVE_EXPECT(slot.hal.egressRing == nullptr);
     QUANTAP_NATIVE_EXPECT(slot.hal.handoff == nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(slot.hal.tap, 0u);
@@ -169,7 +170,7 @@ static int runTapInstallDescriptionPolicyTestsBase() {
     return quantap::native_test::failureCount() - before;
 }
 
-QUANTAP_NATIVE_BELT(TapInstallDescriptionPolicyTests) {
+QUANTAP_NATIVE_TEST(TapInstallDescriptionPolicyTests) {
     if (runTapInstallDescriptionPolicyTestsBase() != 0) return 1;
     if (sub_PolicyTablesTapInstallPolicyTests::runPolicyTablesTapInstallPolicyTests() != 0) return 1;
     return 0;

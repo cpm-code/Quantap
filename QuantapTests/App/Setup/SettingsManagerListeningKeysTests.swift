@@ -7,7 +7,6 @@ struct SettingsManagerListeningKeysTests {
     @Test func listeningKeysMatchStreamSessionConstants() {
         let keys: [(String, String)] = [
             (StreamSession.outputVolumeKey, "outputVolume"),
-            (StreamSession.outputVolumeAnalogDbKey, "outputVolumeAnalogDb"),
             (StreamSession.outputVolumeModeKey, "outputVolumeMode"),
             (StreamSession.outputVolumeSafetyPercentKey, "outputVolumeSafetyPercent"),
             (StreamSession.outputBalanceKey, "outputBalance"),

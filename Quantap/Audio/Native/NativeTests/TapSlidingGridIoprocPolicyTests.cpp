@@ -276,7 +276,7 @@ void testLiveRateHopResetsGoodRunAndScalesTheDepthWindow() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridIoprocPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridIoprocPolicyTests) {
     testIoprocYesWithSomeOffUnitDyadicMarksScrubDot();
     testIoprocVoteIsNoOnOneOffUnitDyadicSample();
     testIOProcFirstOffIsTheEarliestLane();

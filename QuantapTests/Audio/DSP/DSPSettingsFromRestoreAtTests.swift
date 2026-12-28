@@ -6,7 +6,7 @@ extension DSPSettingsTests {
         for mode in DSPMultiplierMode.allCases where mode != .times1 {
             for phase in DSPPhase.allCases {
                 for convolve in DSPConvolve.allCases {
-                    let knobs = DSPPersistedKnobs.restored(
+                    let parameters = DSPPersistedParameters.restored(
                         isUpsamplingEnabled: true,
                         upsampleMultiplierMode: Int(mode.rawValue),
                         upsampleFilterLength: DSPSincKernel.TapLength.default,
@@ -19,15 +19,15 @@ extension DSPSettingsTests {
                         dspHybridSplitRaw: DSPHybridSplit.hpss.persistName,
                         dspConvolveRaw: convolve.persistName
                     )
-                    let settings = DSPSettings.fromRestore(knobs: knobs, upsampleMultiplier: 1, ceilingDb: DSPLimitCeiling.tight.db)
-                    #expect(settings.dspSoloDelta == knobs.dspSoloDelta, "\(mode) \(phase) \(convolve) solo")
-                    #expect(settings.advanced.convolve == knobs.advanced.convolve, "\(mode) \(phase) \(convolve) convolve")
-                    #expect(settings.dspPhase == knobs.dspPhase)
-                    #expect(settings.dspPassband == knobs.dspPassband)
+                    let settings = DSPSettings.fromRestore(parameters: parameters, upsampleMultiplier: 1, ceilingDb: DSPLimitCeiling.tight.db)
+                    #expect(settings.dspSoloDelta == parameters.dspSoloDelta, "\(mode) \(phase) \(convolve) solo")
+                    #expect(settings.advanced.convolve == parameters.advanced.convolve, "\(mode) \(phase) \(convolve) convolve")
+                    #expect(settings.dspPhase == parameters.dspPhase)
+                    #expect(settings.dspPassband == parameters.dspPassband)
                     #expect(settings.dspAllowImaging)
-                    #expect(settings.advanced.prototype == knobs.advanced.prototype)
-                    #expect(settings.advanced.phaseMath == knobs.advanced.phaseMath)
-                    #expect(settings.advanced.hybridSplit == knobs.advanced.hybridSplit)
+                    #expect(settings.advanced.prototype == parameters.advanced.prototype)
+                    #expect(settings.advanced.phaseMath == parameters.advanced.phaseMath)
+                    #expect(settings.advanced.hybridSplit == parameters.advanced.hybridSplit)
                     #expect(settings.upsampleMultiplierMode == mode)
                     #expect(settings.upsampleMultiplier == 1)
                     #expect(settings.limitCeiling == .tight)
@@ -39,7 +39,7 @@ extension DSPSettingsTests {
 
     @MainActor
     @Test func fromRestoreKeepsHalfbandAtUnresolvedL() {
-        let knobs = DSPPersistedKnobs.restored(
+        let parameters = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: Int(DSPMultiplierMode.times2.rawValue),
             upsampleFilterLength: DSPSincKernel.TapLength.default,
@@ -49,8 +49,8 @@ extension DSPSettingsTests {
             dspSoloDelta: false,
             dspConvolveRaw: DSPConvolve.halfband.persistName
         )
-        #expect(knobs.advanced.convolve == .halfband)
-        let settings = DSPSettings.fromRestore(knobs: knobs, upsampleMultiplier: 1, ceilingDb: nil)
+        #expect(parameters.advanced.convolve == .halfband)
+        let settings = DSPSettings.fromRestore(parameters: parameters, upsampleMultiplier: 1, ceilingDb: nil)
         #expect(settings.advanced.convolve == .halfband)
         #expect(!(settings.dspSoloDelta))
         let session = StreamSession(preview: .idle)
@@ -60,7 +60,7 @@ extension DSPSettingsTests {
 
     @MainActor
     @Test func fromRestoreKeepsSpectralMixSoloAtUnresolvedL() {
-        let knobs = DSPPersistedKnobs.restored(
+        let parameters = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: Int(DSPMultiplierMode.auto.rawValue),
             upsampleFilterLength: DSPSincKernel.TapLength.default,
@@ -70,9 +70,9 @@ extension DSPSettingsTests {
             dspSoloDelta: true,
             dspConvolveRaw: DSPConvolve.spectralMix.persistName
         )
-        #expect(knobs.advanced.convolve == .spectralMix)
-        #expect(knobs.dspSoloDelta)
-        let settings = DSPSettings.fromRestore(knobs: knobs, upsampleMultiplier: 1, ceilingDb: nil)
+        #expect(parameters.advanced.convolve == .spectralMix)
+        #expect(parameters.dspSoloDelta)
+        let settings = DSPSettings.fromRestore(parameters: parameters, upsampleMultiplier: 1, ceilingDb: nil)
         #expect(settings.advanced.convolve == .spectralMix)
         #expect(settings.dspSoloDelta)
         let session = StreamSession(preview: .idle)

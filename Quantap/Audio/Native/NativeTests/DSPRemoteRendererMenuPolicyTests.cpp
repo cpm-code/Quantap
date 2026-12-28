@@ -1,4 +1,4 @@
-#include "DSPKnobPaintDoor.h"
+#include "DSPParameterPresentationBridge.h"
 #include "NativeTestAssert.hpp"
 
 namespace {
@@ -23,6 +23,6 @@ void testMenuRejectsJunkAndOverflow() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPRemoteRendererMenuPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPRemoteRendererMenuPolicyTests) {
     testMenuRejectsJunkAndOverflow();
 }

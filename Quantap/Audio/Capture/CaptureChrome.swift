@@ -32,7 +32,7 @@ enum SourceIoprocRow {
         lost: Int32
     ) -> String {
         QuantapCString.fill(64) { buf, cap in
-            _ = quantap_source_ioproc_row_paint(taken, used, budget, measuredHz, expectedHz, lost, buf, cap)
+            _ = quantap_source_ioproc_row_presentation(taken, used, budget, measuredHz, expectedHz, lost, buf, cap)
         }
     }
 }
@@ -191,7 +191,7 @@ struct CaptureChrome: Equatable, Sendable {
         )
     }
 
-    static func showsScrubWitness(
+    static func showsScrubActivity(
         sawOffUnitDyadic: Bool,
         tapHasGridLock: Bool = false,
         slidingOff: Bool = false,

@@ -19,8 +19,9 @@ struct TimingGridView: View {
         let rows: [Row]
     }
 
-    @AppStorage("diagnosticsTimingGridHeight") private var gridHeight = 210.0
+    @AppStorage("diagnosticsTimingGridHeight", store: AppSettingsStore.defaults) private var gridHeight = 210.0
     @Environment(\.dashboardPanelExpanded) private var panelExpanded
+    // periphery:ignore - bound via $dragStart in TimingGridLiveTable resize gesture
     @State private var dragStart: CGFloat?
     @State private var snapshotState: Snapshot?
 
@@ -76,7 +77,7 @@ struct TimingGridView: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-            Text("Idle — press Start to measure per-stage compute (µs / % of block) and audio wait (ms).")
+            Text("Idle — press Start or play a Library track to measure per-stage compute (µs / % of block) and audio wait (ms).")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -119,7 +120,7 @@ struct TimingGridView: View {
     }
 
     static func copyText() -> String {
-        QuantapCString.fill(4_096) { ptr, cap in
+        QuantapCString.fill(8_192) { ptr, cap in
             _ = quantap_timing_copy_text(ptr, cap)
         }
     }

@@ -173,14 +173,6 @@ final class SRCKernelTable {
 
     deinit { quantap_src_table_kernel_table_destroy(ptr) }
 
-    var inRate: Double {
-        quantap_src_table_kernel_in_rate(ptr)
-    }
-
-    var outRate: Double {
-        quantap_src_table_kernel_out_rate(ptr)
-    }
-
     var halfWidth: Int {
         Int(quantap_src_table_kernel_half_width(ptr))
     }

@@ -4,7 +4,7 @@
 #include "DACDeadline.h"
 #include "DSPEngineControlSession.h"
 #include "HostPipeCommitCallbacks.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "HostPipeDSPChromeBridge.h"
 #include "HostPostLockInternal.hpp"
 #include "PCMFanoutRT.h"
 #include "PolicyTablesAudio.h"

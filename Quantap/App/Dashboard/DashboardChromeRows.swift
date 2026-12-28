@@ -42,6 +42,8 @@ struct DashboardIcon: View {
 
 enum DashboardHeaderLayout {
     static let titleIconSize: CGFloat = 17
+    static let titleIconWidth: CGFloat = 24
+    static let topLevelTitleWidth: CGFloat = 148
     static let titleFont: Font = .title3.weight(.semibold)
     static let headerMinHeight: CGFloat = 28
     static let closedVerticalPadding: CGFloat = 6
@@ -51,10 +53,11 @@ enum DashboardHeaderLayout {
     static let expanderHitLeading: CGFloat = 20
     static let nestedSectionTitleWidth: CGFloat = 168
 
-    static let nestedTitleFont: Font = titleFont
-    static let nestedTitleIconSize: CGFloat = titleIconSize
-    static let nestedExpanderPointSize: CGFloat = expanderPointSize
-    static let nestedHeaderMinHeight: CGFloat = headerMinHeight
+    static let nestedTitleFont: Font = .headline
+    static let nestedTitleIconSize: CGFloat = 15
+    static let nestedTitleIconWidth: CGFloat = 20
+    static let nestedExpanderPointSize: CGFloat = 14
+    static let nestedHeaderMinHeight: CGFloat = 24
     static let nestedContentTopGap: CGFloat = 6
     static let nestedClosedVerticalPadding: CGFloat = 2
 }

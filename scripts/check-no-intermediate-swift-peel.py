@@ -2,7 +2,7 @@
 """Fail the known intermediate Swift peel mistakes.
 
 When session-execution HAL moves off Swift, the runner should call one C++
-door. These names were the last intermediate-wiring mistakes; they must not
+bridge. These names were the last intermediate-wiring mistakes; they must not
 return.
 
 Usage:

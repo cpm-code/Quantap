@@ -47,10 +47,6 @@ enum HALDeviceVolume {
         )
     }()
 
-    static var percentMin: Int {
-        chromePlan.percentMin
-    }
-
     static var percentMax: Int {
         chromePlan.percentMax
     }
@@ -194,20 +190,6 @@ enum HALDeviceVolume {
         quantap_volume_scalar_preserving_analog(analogDecibels, newRange.lowerBound, newRange.upperBound, Int32(clamping: newStages))
     }
 
-    static func scalarPreservingAnalog(
-        from scalar: Double,
-        oldRange: ClosedRange<Float>,
-        oldStages: Int,
-        newRange: ClosedRange<Float>,
-        newStages: Int
-    ) -> Double {
-        scalarPreservingAnalog(
-            analogDecibels: analogDecibels(scalar: scalar, range: oldRange, stages: oldStages),
-            newRange: newRange,
-            newStages: newStages
-        )
-    }
-
     static func isSafeToReleasePCM(
         loudestDecibels: Float?,
         targetDecibels: Float,
@@ -248,7 +230,7 @@ enum HALDeviceVolume {
         quantap_dac_volume_write_plan(chipMuted ? 1 : 0, wasMuted ? 1 : 0)
     }
 
-    static func bitPerfectPCMGain(analogMuted: Bool, analogSafe: Bool, hold: Float) -> Float {
+    static func bitPerfectPCMGain(analogMuted _: Bool, analogSafe _: Bool, hold _: Float) -> Float {
         quantap_dac_volume_bit_perfect_pcm_gain()
     }
 

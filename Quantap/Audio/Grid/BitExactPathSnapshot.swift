@@ -333,7 +333,6 @@ struct BitExactPathSnapshot: Equatable, Sendable {
 
 struct EngineDiagnosticSnapshot: Equatable, Sendable {
     var dspEnabled: Bool
-    var dspABBypass: Bool
     var toneABBypass: Bool
     var toneShaping: Bool
     var outputVolume: Double

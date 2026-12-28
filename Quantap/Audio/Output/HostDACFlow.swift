@@ -24,10 +24,6 @@ enum EgressClockReason: String, Equatable, Sendable, CaseIterable {
     var clockOnly: Bool {
         quantap_egress_clock_clock_only(policyCode(self)) != 0
     }
-
-    var logName: String {
-        rawValue
-    }
 }
 
 struct DACIOSnapshot: Equatable, Sendable {

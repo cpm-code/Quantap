@@ -65,21 +65,21 @@ extension StreamSession {
         SetupSettingsBridge.perform(action, session: self)
     }
 
-    var liveChainBoringFacts: LiveChainBoringFacts {
+    var liveChainHealthFacts: LiveChainHealthFacts {
         let clockMatches = !telemetry.tapCadenceLost
             && (telemetry.tapCadenceExpectedHz <= 0
                 || telemetry.tapCadenceMeasuredHz <= 0
                 || abs(telemetry.tapCadenceMeasuredHz - telemetry.tapCadenceExpectedHz)
                 <= max(telemetry.tapCadenceExpectedHz * 0.005, 50.0))
-        return LiveChainBoringFacts(
+        return LiveChainHealthFacts(
             isStreaming: isStreaming,
             isPreview: isPreview,
             phase: phase,
             mic: CaptureMicrophoneGate.permission(),
             tccMinted: captureModel.tapTCCClientMinted,
             tapInstalled: captureModel.isTapAllowed,
-            usesProcessTap: !usesLoopback,
-            musicPlaying: music.musicPlaying,
+            usesProcessTap: playbackEngine.usesProcessTapCapture,
+            musicPlaying: isSourcePlaying,
             tapSilent: telemetry.tapSilent,
             gridConfirmed: isTapSlidingOnGrid,
             modified24: telemetry.tapModified24,
@@ -93,6 +93,10 @@ extension StreamSession {
             usesLocalRenderer: usesLocalRenderer,
             remoteMode: lan.outputMode == .remoteRenderer
         )
+    }
+
+    var isSourcePlaying: Bool {
+        playbackEngine.isSourcePlaying
     }
 
     var isMusicSource: Bool {
@@ -163,21 +167,21 @@ extension StreamSession {
         let sinkFacts = outputSinkFacts
         let sinkArmed = OutputSinkChrome.sinkArmed(sinkFacts)
         let volumeIsDAC = DACVolumeMode.isLive(mode: volume.outputVolumeMode, hardwareAvailable: volume.hardwareVolumeAvailable)
-        let filterName = QuantapSignalPathPaint.dspFilterName(
+        let filterName = QuantapSignalPathPresentation.dspFilterName(
             matchedPreset: dsp.matchedDSPUserConfig?.name,
             convolve: dsp.dspConvolve,
             phase: dsp.dspPhase,
             multiplier: dsp.upsampleMultiplier
         )
-        let snapshot = QuantapSignalPathPaint.make(
+        let snapshot = QuantapSignalPathPresentation.make(
             generation: precomputedGeneration ?? signalPathGeneration(chrome: chrome, dacChrome: dacChrome),
             hunting: hunting,
-            musicConflicts: music.musicPlaybackConflicts,
-            musicSnapshot: music.lastMusicPlaybackSnapshot,
+            musicConflicts: playbackEngine.activeSource.showsSettingsConflictBadge ? music.musicPlaybackConflicts : [],
+            musicSnapshot: playbackEngine.activeSource.showsSettingsConflictBadge ? music.lastMusicPlaybackSnapshot : nil,
             mixDetail: mixDetail,
             sourceDetail: sourceDetail,
             sourceProven: sourceProven,
-            dspOn: quantap_signal_path_dsp_paints_live(
+            dspOn: quantap_signal_path_dsp_presents_live(
                 signalPathDSPOn ? 1 : 0,
                 hunting ? 1 : 0,
                 (dacChrome.map { $0.egressAccepting != 0 } ?? output.sourceToSinkEgressAccepting) ? 1 : 0
@@ -251,8 +255,6 @@ extension StreamSession {
     ) -> UInt64 {
         var hasher = Hasher()
         hasher.combine(chrome.streaming)
-        hasher.combine(localLibrary.isPlaying)
-        hasher.combine(localLibrary.isPaused)
         hasher.combine(chrome.gridPhase)
         hasher.combine(chrome.slidingOn)
         hasher.combine(chrome.silent)
@@ -272,18 +274,21 @@ extension StreamSession {
         hasher.combine(dsp.matchedDSPUserConfig?.name ?? "")
         hasher.combine(volume.outputVolumeMode.rawValue)
         hasher.combine(volume.hardwareVolumeAvailable)
-        for conflict in music.musicPlaybackConflicts {
-            hasher.combine(conflict.id)
+        hasher.combine(volume.isDoPSoftwareVolumeLocked)
+        if playbackEngine.activeSource.showsSettingsConflictBadge {
+            for conflict in music.musicPlaybackConflicts {
+                hasher.combine(conflict.id)
+            }
+            hasher.combine(music.lastMusicPlaybackSnapshot?.losslessEnabled)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.streamQuality?.rawValue)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.downloadQuality?.rawValue)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.atmos?.rawValue)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.soundCheck)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.soundEnhancer)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.transitions)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.eqEnabled)
+            hasher.combine(music.lastMusicPlaybackSnapshot?.soundVolume)
         }
-        hasher.combine(music.lastMusicPlaybackSnapshot?.losslessEnabled)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.streamQuality?.rawValue)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.downloadQuality?.rawValue)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.atmos?.rawValue)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.soundCheck)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.soundEnhancer)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.transitions)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.eqEnabled)
-        hasher.combine(music.lastMusicPlaybackSnapshot?.soundVolume)
         hasher.combine(dsp.dspPipeGeneration)
         hasher.combine(gridHunt.signalPathHadProvenLock)
         hasher.combine(Int(pipeModeEgressRate().rounded()))
@@ -307,6 +312,7 @@ extension StreamSession {
         hasher.combine(inputSource.rawValue)
         hasher.combine(localLibrary.isPlaying)
         hasher.combine(localLibrary.isPaused)
+        hasher.combine(localLibrary.isDoPActive)
         hasher.combine(localLibrary.activeCodecLabel)
         hasher.combine(Int((localLibrary.currentTrack?.info?.sampleRate ?? 0).rounded()))
         hasher.combine(localLibrary.currentTrack?.info?.bitsPerSample ?? 0)
@@ -368,7 +374,7 @@ extension StreamSession {
     }
 
     var signalPathDSPOn: Bool {
-        QuantapSignalPathPaint.paintsOn(
+        QuantapSignalPathPresentation.paintsOn(
             sessionEnabled: dsp.isUpsamplingEnabled,
             livePipelineAttached: captureModel.signalPathDSPLiveAttached
         )

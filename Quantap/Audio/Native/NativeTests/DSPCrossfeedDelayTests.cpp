@@ -27,6 +27,7 @@ std::unique_ptr<QuantapCrossfeed> tapsFor(double d) {
     xf.slewLeft = 2;
     xf.delayTo = d;
     xf.gbTo = xf.gb;
+    xf.bTo = xf.b;
     xf.a1To = xf.a1;
     xf.depthTo = xf.depth;
     xf.fadeAt = xf.fadeGoal = xf.fadeFrames;
@@ -130,15 +131,15 @@ void testFractionalDelayErrorBelowMinus46dB() {
 
 void testDelayHoldsAtTopRate() {
     const QuantapCrossfeedDesign d = design(3, 768000);
-    // The 650 Hz low-pass alone carries ~245 µs at 768 kHz; the line adds the other ~65 µs.
-    QUANTAP_NATIVE_EXPECT_NEAR_EPS(d.delaySamples, (310e-6 - 1 / (2 * 768000 * d.w0)) * 768000, 1e-9);
+    // The 2nd-order 950 Hz low-pass alone carries ~215 µs at 768 kHz; the line adds the other ~95 µs.
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(d.delaySamples, (310e-6 - 1 / (768000 * d.w0)) * 768000, 1e-9);
     QUANTAP_NATIVE_EXPECT(d.delaySamples > 40);
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(groupDelayDC(contralateral(3, 768000)) / 768000, 310e-6, 1e-11);
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedDelayTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedDelayTests) {
     testContralateralGroupDelayIsTauEveryPresetAndRate();
     testGroupDelayIndependentOfBlockSize();
     testLagrangeTapsSumToOneAndReproduceLines();
@@ -165,11 +166,11 @@ struct Golden {
 
 // Captured from this implementation; any change to the maths or ramps moves them.
 constexpr Golden kGoldens[] = {
-    {"subtle 44.1k", kPCMRate44100, 1, 0x3a9737332857de47ULL},
-    {"natural 48k", kPCMRate48000, 2, 0xce73ec638236cc81ULL},
-    {"wide 96k", 96000, 3, 0x35418da64fc97724ULL},
-    {"wide+bass 192k", 192000, 7, 0xf2a3a522f9848caeULL},
-    {"natural+bass 384k", 384000, 6, 0xc3dd8f70a36a9f88ULL},
+    {"subtle 44.1k", kPCMRate44100, 1, 0x3c28678c2314885eULL},
+    {"natural 48k", kPCMRate48000, 2, 0xa8d89e0054709808ULL},
+    {"wide 96k", 96000, 3, 0xc8d0c21b87d78ed2ULL},
+    {"wide+bass 192k", 192000, 7, 0xece0f95f81496353ULL},
+    {"natural+bass 384k", 384000, 6, 0x53ae68dc29c30a7dULL},
 };
 
 Stereo goldenInput(double fs) {
@@ -206,7 +207,7 @@ void testTransitionSequenceMatchesGolden() {
     run(xf.get(), s, 256, 3000, 5500);
     quantap_crossfeed_request(xf.get(), 0);
     run(xf.get(), s, 256, 5500, 8192);
-    expectGolden("transition 48k", fnv(s), 0x2c0cf1309b4cf2dcULL);
+    expectGolden("transition 48k", fnv(s), 0x2d9df956e2256a13ULL);
 }
 
 void testGoldenSamples() {
@@ -214,9 +215,9 @@ void testGoldenSamples() {
     Stereo s = impulseLeft(64);
     run(xf.get(), s, 64);
     const QuantapCrossfeedDesign d = design(2, kPCMRate48000);
-    // Contralateral impulse: the first sample is g·b·h0 where h0 is tap 0 of the delay.
+    // Contralateral impulse: the first sample is g·b²·h0 where h0 is tap 0 of the delay.
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(s.l[0] + s.r[0], 1.0, 1e-15);
-    QUANTAP_NATIVE_EXPECT_NEAR_EPS(s.r[0], d.gb * xf->taps[0] * (xf->tapBase == 0 ? 1.0 : 0.0), 1e-15);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(s.r[0], d.gb * d.b * xf->taps[0] * (xf->tapBase == 0 ? 1.0 : 0.0), 1e-15);
     double sum = 0;
     for (double x : s.r) sum += x;
     QUANTAP_NATIVE_EXPECT(sum > 0);
@@ -225,7 +226,7 @@ void testGoldenSamples() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedGoldenTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedGoldenTests) {
     testSteadyOutputMatchesGoldens();
     testTransitionSequenceMatchesGolden();
     testGoldenSamples();
@@ -282,16 +283,16 @@ void testPresetTable() {
     const QuantapCrossfeedDesign n = design(quantapCrossfeedNatural, kPCMRate48000);
     const QuantapCrossfeedDesign w = design(quantapCrossfeedWide, kPCMRate48000);
     QUANTAP_NATIVE_EXPECT_DBL(s.tauSeconds, 220e-6);
-    QUANTAP_NATIVE_EXPECT_DBL(s.cutoffHz, 750.0);
-    QUANTAP_NATIVE_EXPECT_DBL(s.feedRatio, 0.40);
+    QUANTAP_NATIVE_EXPECT_DBL(s.cutoffHz, 1100.0);
+    QUANTAP_NATIVE_EXPECT_DBL(s.feedRatio, std::pow(10.0, -9.0 / 20.0));
     QUANTAP_NATIVE_EXPECT_DBL(n.tauSeconds, 261e-6);
-    QUANTAP_NATIVE_EXPECT_DBL(n.cutoffHz, 700.0);
-    QUANTAP_NATIVE_EXPECT_DBL(n.feedRatio, 0.50);
+    QUANTAP_NATIVE_EXPECT_DBL(n.cutoffHz, 1000.0);
+    QUANTAP_NATIVE_EXPECT_DBL(n.feedRatio, std::pow(10.0, -6.5 / 20.0));
     QUANTAP_NATIVE_EXPECT_DBL(w.tauSeconds, 310e-6);
-    QUANTAP_NATIVE_EXPECT_DBL(w.cutoffHz, 650.0);
+    QUANTAP_NATIVE_EXPECT_DBL(w.cutoffHz, 950.0);
     QUANTAP_NATIVE_EXPECT_DBL(w.feedRatio, std::pow(10.0, -5.0 / 20.0));
-    QUANTAP_NATIVE_EXPECT_NEAR_EPS(dB(s.feedRatio), -7.96, 0.01);
-    QUANTAP_NATIVE_EXPECT_NEAR_EPS(dB(n.feedRatio), -6.02, 0.01);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(dB(s.feedRatio), -9.0, 1e-9);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(dB(n.feedRatio), -6.5, 1e-9);
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(dB(w.feedRatio), -5.0, 1e-9);
     QUANTAP_NATIVE_EXPECT_EQ(s.preset, 1);
     QUANTAP_NATIVE_EXPECT_EQ(w.preset, 3);
@@ -311,7 +312,7 @@ void testLowPassCoefficientsMatchBilinearClosedForm() {
     for (double fs : kRates) {
         for (int32_t p : kPresets) {
             const QuantapCrossfeedDesign d = design(p, fs);
-            const double w0 = std::tan(M_PI * d.cutoffHz / fs);
+            const double w0 = std::tan(M_PI * d.cutoffHz / fs) / std::sqrt(std::sqrt(2.0) - 1.0);
             QUANTAP_NATIVE_EXPECT_DBL(d.w0, w0);
             QUANTAP_NATIVE_EXPECT_DBL(d.a1, (w0 - 1) / (w0 + 1));
             QUANTAP_NATIVE_EXPECT_DBL(d.b, w0 / (1 + w0));
@@ -327,7 +328,7 @@ void testDelayPlusLowPassDelayEqualsTau() {
     for (double fs : kRates) {
         for (int32_t p : kPresets) {
             const QuantapCrossfeedDesign d = design(p, fs);
-            const double lowPass = 1 / (2 * fs * d.w0);
+            const double lowPass = 1 / (fs * d.w0);
             QUANTAP_NATIVE_EXPECT(d.delaySamples > 0);
             QUANTAP_NATIVE_EXPECT_NEAR_EPS(d.delaySamples / fs + lowPass, d.tauSeconds, 1e-15);
         }
@@ -411,7 +412,7 @@ void testTimingConstants() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedMathTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedMathTests) {
     testCodeMakeRoundTripsEveryPresetAndBass();
     testCodeOffDropsBassBit();
     testCodeClampDropsUnknownBitsAndBadPresets();
@@ -598,7 +599,7 @@ void testBassCentreBarelyTouchesHighFrequencies() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPCrossfeedResponseTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPCrossfeedResponseTests) {
     testMonoBitExactEveryPresetRateAndBass();
     testMidSumUnchangedForStereo();
     testHardLeftDCContraOverIpsiIsFeedRatio();

@@ -6,8 +6,8 @@
 #include "DACClockIntent.h"
 #include "DACControl.h"
 #include "DSPMultiplierSession.h"
-#include "LivePipelineDoor.h"
-#include "PipeModeDoor.h"
+#include "LivePipelineBridge.h"
+#include "PipeModeBridge.h"
 #include "PipeModeExecApply.h"
 #include "PipeModeHopSession.h"
 #include "SourceToSink.h"
@@ -156,6 +156,7 @@ void quantap_pipe_mode_plan_apply_exec(
     QuantapPipeModeHostWork* _Nullable work,
     QuantapPipeModePlanResult* _Nullable result);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_mode_plan_apply_hop(
     const QuantapPipeModeHopEffect* _Nullable effect,
     QuantapPipeModeHostWork* _Nullable work,
@@ -163,6 +164,7 @@ void quantap_pipe_mode_plan_apply_hop(
 
 int32_t quantap_pipe_mode_plan_apply_bound_hop(
     const QuantapPipeModeHopEffect* _Nullable effect);
+#endif
 
 void quantap_pipe_mode_plan_commit_posts(
     const QuantapPipeModeHostWork* _Nullable work,

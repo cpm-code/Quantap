@@ -1,9 +1,10 @@
 #include "AudioDeadlineShared.h"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockInternal.hpp"
 #include "DSPToneEQ.h"
-#include "DSPToneCurveDoor.h"
-#include "FileDecodeEncodeDoor.h"
-#include "MixPlaybackDoor.h"
+#include "DSPToneCurveBridge.h"
+#include "FileDecodeEncodeBridge.h"
+#include "MixPlaybackBridge.h"
 #include "NativeTestAssert.hpp"
 #include "PCMRateConverter.h"
 #include "UpsamplerDSP.h"
@@ -258,7 +259,7 @@ void testOrfanidisHighFreqPeakAndSOSNaNRecovery() {
 
 } // namespace quantap_tone_mailbox_tests
 
-QUANTAP_NATIVE_BELT_VOID(DSPToneMailboxTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPToneMailboxTests) {
     quantap_tone_mailbox_tests::testFullRingKeepsNewestChange();
     quantap_tone_mailbox_tests::testDetachAppliesHeldChange();
     quantap_tone_mailbox_tests::testCrossfadeScratchFollowsTheLiveBlock();

@@ -61,7 +61,7 @@ struct HALMonitorPickTests {
         let airpods = device(0xE50B_0107, "AirPods Pro")
         let refused = [hdmi, displayPort, airplay, bluetooth, airpods]
         session.devices.monitorDevices = [dac, speakers] + refused
-        session.devices.selectedMonitorID = dac.id
+        session.devices.setSelectedMonitorID(dac.id)
         session.devices.monitorOutputName = dac.displayName
         session.volume.userChoseHardware = true
         #expect(session.devices.listedMonitorDevices.map(\.id) == [dac.id, speakers.id])
@@ -78,7 +78,7 @@ struct HALMonitorPickTests {
         }
 
         session.devices.captureKind = .loopback
-        session.devices.selectedLoopbackID = speakers.id
+        session.devices.setSelectedLoopbackID(speakers.id)
         session.devices.setMonitorOutput(speakers.id)
         #expect(session.devices.selectedMonitorID == dac.id)
 

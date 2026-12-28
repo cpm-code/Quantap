@@ -140,12 +140,12 @@ def write_docs() -> None:
 
 
 def self_test() -> None:
-    line = format_line("App/Setup/", ["SettingsManagerDoorTests", "SettingsManagerTests"])
+    line = format_line("App/Setup/", ["SettingsManagerBridgeTests", "SettingsManagerTests"])
     match = FOLDER_RE.match(line)
     assert match is not None
     assert match.group(1) == "App/Setup/"
     assert int(match.group(2)) == 2
-    assert STEM_RE.findall(match.group(3)) == ["SettingsManagerDoorTests", "SettingsManagerTests"]
+    assert STEM_RE.findall(match.group(3)) == ["SettingsManagerBridgeTests", "SettingsManagerTests"]
 
 
 def main() -> int:

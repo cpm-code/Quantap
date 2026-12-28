@@ -2,6 +2,7 @@
 
 #include "DACDeadline.h"
 #include "AudioDeadlineShared.h"
+#include "EgressRateBridge.h"
 #include "PCMRateConverter.h"
 #include "LockFreePCMRingBuffer.hpp"
 #include "GridHuntListen.h"
@@ -199,14 +200,19 @@ struct QuantapDACDeadline : DACGainState {
     int seenPrerollEpoch = 0;
     Dither dither;
 
-    /// Engine queue only; chrome reads via `quantap_dacio_read`.
-    int ioPhase = 0;
-    double ioPhaseTargetHz = 0;
+    struct IOPhaseSnap {
+        int phase = quantapDACIOPhaseReady;
+        double targetHz = 0.0;
+    };
+
+    /// Multi-writer phase snapshot; readers use lock-free seqlock reads.
+    quantap::support::UnfairLock ioPhaseMu;
+    Seqlock<IOPhaseSnap> ioPhasePub;
 
     /// Serializes control-thread seqlock writers; never taken on render.
-    quantap::support::UnfairLock writerGate;
-    void lockWriters() { writerGate.lock(); }
-    void unlockWriters() { writerGate.unlock(); }
+    mutable quantap::support::UnfairLock writerGate;
+    void lockWriters() const { writerGate.lock(); }
+    void unlockWriters() const { writerGate.unlock(); }
 
     template <typename Edit>
     void editTransport(Edit&& edit) {
@@ -321,3 +327,8 @@ struct QuantapDACDeadline : DACGainState {
         const uint8_t* packed) QUANTAP_RT;
     OSStatus render(AudioBufferList* abl, UInt32 inFrames, uint64_t outNs = 0) QUANTAP_RT;
 };
+
+namespace quantap::dac {
+bool isDoPPassthrough(const QuantapDACDeadline* deadline);
+void setUSBPassthrough(QuantapDACDeadline* deadline, int usbPassthrough);
+} // namespace quantap::dac

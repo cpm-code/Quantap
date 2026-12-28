@@ -4,8 +4,8 @@ import Testing
 
 extension UPnPDiscoveryTests {
     @Test func namedAdapterDoesNotFallBackToOtherNICs() {
-        let wifi = LANIPv4Interface(name: "en0", ip: "192.168.86.12", inAddr: 0)
-        let usb = LANIPv4Interface(name: "en8", ip: "192.168.2.10", inAddr: 0)
+        let wifi = LANIPv4Interface(name: "en0", ip: "192.168.86.12")
+        let usb = LANIPv4Interface(name: "en8", ip: "192.168.2.10")
         let nics = [wifi, usb]
         #expect(LANAddress.activeInterfaces(preferring: nil, from: nics).map(\.name) == ["en0", "en8"])
         #expect(LANAddress.activeInterfaces(preferring: "en8", from: nics).map(\.ip) == ["192.168.2.10"])
@@ -29,9 +29,9 @@ extension UPnPDiscoveryTests {
         #expect(LANAddress.preferredBSDName == nil)
         #expect(LANAddress.ipv4(preferring: "") == LANAddress.ipv4(preferring: nil))
         #expect(LANAddress.activeInterfaces(preferring: "", from: [
-            LANIPv4Interface(name: "en0", ip: "10.0.0.1", inAddr: 0),
+            LANIPv4Interface(name: "en0", ip: "10.0.0.1"),
         ]).map(\.name) == ["en0"])
-        let nic = LANIPv4Interface(name: "en99fake", ip: "10.0.0.8", inAddr: 0)
+        let nic = LANIPv4Interface(name: "en99fake", ip: "10.0.0.8")
         #expect(nic.id == "en99fake|10.0.0.8")
         #expect(LANAddress.ipv4(preferring: "en9999notreal") == "127.0.0.1")
         let pretty = LANAddress.displayName(bsd: nic.name)
@@ -212,7 +212,7 @@ extension UPnPDiscoveryTests {
     }
 }
 
-/// Test-only reads of the renderer description C exports the SSDP browser door uses.
+/// Test-only reads of the renderer description C exports the SSDP browser bridge uses.
 enum UPnPDevice {
     static func parseRenderer(xml: String, location: URL) -> DLNARenderer? {
         var name = [CChar](repeating: 0, count: 512), control = name, cm = name, rc = name, udn = name

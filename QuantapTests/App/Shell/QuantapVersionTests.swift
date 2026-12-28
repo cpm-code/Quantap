@@ -233,7 +233,7 @@ struct QuantapVersionTests: @unchecked Sendable {
         let text = try xcconfig()
         let parsed = try #require(parseVersionFile(text))
         #expect(parsed.major == 0)
-        #expect(parsed.minor == 2)
+        #expect(parsed.minor == 3)
         #expect(parsed.revision > 0)
         #expect(parsed.built == nil)
         #expect(parsed.maturity == .beta)
@@ -330,7 +330,7 @@ private func versionKey(_ version: QuantapVersion?) -> String? {
     version.map { "\($0.major).\($0.minor).\($0.revision)|\($0.built ?? "-")|\($0.gitCommit ?? "-")|\($0.maturity)" }
 }
 
-/// Test-only wrappers around the version-file C doors.
+/// Test-only wrappers around the version-file C bridges.
 func parseVersionFile(_ text: String) -> QuantapVersion? {
     var version = QuantapVersion()
     return text.withCString { quantap_version_file_parse($0, &version) } != 0 ? version : nil

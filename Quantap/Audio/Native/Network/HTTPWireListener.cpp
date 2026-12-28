@@ -7,7 +7,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "HTTPWireRead.hpp"
 #include "UnfairLock.hpp"
 #include <cstring>
@@ -347,8 +347,12 @@ extern "C" int32_t quantap_http_read_verdict(
     case VerdictKind::kRequest:
         *out_verdict_kind = quantapHTTPReadRequest;
         *out_method_kind = static_cast<int32_t>(v.mHead.mMethod);
-        copyCStr(out_method_other, static_cast<size_t>(method_other_cap), v.mHead.mMethodOther.c_str());
-        copyCStr(out_path, static_cast<size_t>(path_cap), v.mHead.mPath.c_str());
+        if (method_other_cap > 0) {
+            copyCStr(out_method_other, static_cast<size_t>(method_other_cap), v.mHead.mMethodOther.c_str());
+        }
+        if (path_cap > 0) {
+            copyCStr(out_path, static_cast<size_t>(path_cap), v.mHead.mPath.c_str());
+        }
         quantap::httpWire::read::packHeaderPairs(v.mHead.mHeaders, header_pairs, header_pairs_cap);
         if (body_out != nullptr && body_out_cap > 0 && !v.mBody.empty()) {
             const int32_t copyLen = std::min(body_out_cap, static_cast<int32_t>(v.mBody.size()));

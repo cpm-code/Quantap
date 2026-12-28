@@ -7,9 +7,9 @@ path followed by a text check, does not exercise behaviour.
 Two play-path locks stay, because those callbacks cannot run under XCTest:
 
   QuantapTests/Audio/Support/AudioDeadlineTests.swift
-    testCallbackSourceDoesNotEnterSwiftOrTakeALock
+    callbackSourceDoesNotEnterSwiftOrTakeALock
   QuantapTests/Audio/Support/AudioDeadlineDSPTests.swift
-    testDSPIngressSourcePacksInt32
+    dSPIngressSourcePacksInt32
 
 Rule: docs/testing.md (Adding tests).
 
@@ -27,6 +27,7 @@ from gate_lib import (
     ROOT,
     rel_posix,
     run_gate_main,
+    strip_swift,
     swift_skip_comment,
     swift_skip_string,
     swift_strip_comments_preserve_strings,
@@ -38,18 +39,33 @@ TEST_ROOT = ROOT / "QuantapTests"
 ALLOWED = {
     (
         "QuantapTests/Audio/Support/AudioDeadlineTests.swift",
-        "testCallbackSourceDoesNotEnterSwiftOrTakeALock",
+        "callbackSourceDoesNotEnterSwiftOrTakeALock",
     ),
     (
         "QuantapTests/Audio/Support/AudioDeadlineDSPTests.swift",
-        "testDSPIngressSourcePacksInt32",
+        "dSPIngressSourcePacksInt32",
     ),
 }
 
 SWIFT_LITERAL = re.compile(r'"[^"\n]*\.swift"')
 READS_FILE = re.compile(r"contentsOf")
 SOURCE_CALL = re.compile(r"(?<![\w])source\s*\(\s*\"[^\"]*\.swift\"", re.DOTALL)
-FUNC_DECL = re.compile(r"\bfunc\s+(test\w+)\b")
+FUNC_DECL = re.compile(
+    r"@Test(?:\([^)]*\))?\s+(?:@\w+(?:\([^)]*\))?\s+)*func\s+([A-Za-z_]\w*)"
+    r"|\bfunc\s+(test\w+)\b"
+)
+
+
+def _is_string_start(text: str, i: int) -> bool:
+    if text[i] == '"':
+        return True
+    if text[i] == "#":
+        j = i
+        while j < len(text) and text[j] == "#":
+            j += 1
+        return j < len(text) and text[j] == '"'
+    return False
+
 
 def find_funcs(text: str) -> list[tuple[str, str, int]]:
     """Return (name, body, line) for every function. Body includes nested funcs."""
@@ -61,7 +77,7 @@ def find_funcs(text: str) -> list[tuple[str, str, int]]:
         if text.startswith("//", i) or text.startswith("/*", i):
             i = swift_skip_comment(text, i)
             continue
-        if text[i] == '"':
+        if _is_string_start(text, i):
             i = swift_skip_string(text, i)
             continue
         if text[i] == "{":
@@ -84,7 +100,7 @@ def find_funcs(text: str) -> list[tuple[str, str, int]]:
                 if text.startswith("//", j) or text.startswith("/*", j):
                     j = swift_skip_comment(text, j)
                     continue
-                if text[j] == '"':
+                if _is_string_start(text, j):
                     j = swift_skip_string(text, j)
                     continue
                 if text[j] == "{":
@@ -94,7 +110,7 @@ def find_funcs(text: str) -> list[tuple[str, str, int]]:
                         if text.startswith("//", k) or text.startswith("/*", k):
                             k = swift_skip_comment(text, k)
                             continue
-                        if text[k] == '"':
+                        if _is_string_start(text, k):
                             k = swift_skip_string(text, k)
                             continue
                         if text[k] == "{":
@@ -112,6 +128,8 @@ def find_funcs(text: str) -> list[tuple[str, str, int]]:
             continue
         i += 1
     return found
+
+
 def violation(name: str, body: str) -> str | None:
     """Why this function is a source-grep, or None."""
     if name == "source":
@@ -122,16 +140,19 @@ def violation(name: str, body: str) -> str | None:
     if READS_FILE.search(stripped) and SWIFT_LITERAL.search(stripped):
         return "reads a .swift file (contentsOf) and can assert on its text"
     return None
+
+
 def scan_text(path: str, text: str) -> list[str]:
     """Violations in one test file. path is repo-relative, using slashes."""
-    declared = len(FUNC_DECL.findall(text))
+    declared = {m.group(1) or m.group(2) for m in FUNC_DECL.finditer(strip_swift(text))}
     funcs = find_funcs(text)
-    found_tests = sum(1 for name, _, _ in funcs if name.startswith("test"))
-    if found_tests < declared:
+    found_names = {name for name, _, _ in funcs}
+    missing = declared - found_names
+    if missing:
         return [
             (
-                f"source-grep: {path}: lexer found {found_tests} test funcs, "
-                f"source declares {declared}. Fail closed."
+                f"source-grep: {path}: lexer missed test func(s): "
+                f"{', '.join(sorted(missing))}. Fail closed."
             )
         ]
     messages: list[str] = []
@@ -146,17 +167,33 @@ def scan_text(path: str, text: str) -> list[str]:
             "Call the code. Do not read a .swift file and grep, contains, or regex it."
         )
     return messages
+
+
 def scan_tree() -> list[str]:
     messages: list[str] = []
     for path in sorted(TEST_ROOT.rglob("*.swift")):
         rel = rel_posix(path)
         messages.extend(scan_text(rel, path.read_text(encoding="utf-8")))
     return messages
+
+
 def self_test() -> int:
     bad_read = '''
     func testReadsSwift() {
         let text = try String(contentsOf: root.appendingPathComponent("Foo.swift"), encoding: .utf8)
         XCTAssertTrue(text.contains("let"))
+    }
+    '''
+    bad_swift_testing_read = '''
+    @Test func readsSwiftViaAttribute() {
+        let text = try String(contentsOf: root.appendingPathComponent("Foo.swift"), encoding: .utf8)
+        #expect(text.contains("let"))
+    }
+    '''
+    bad_swift_testing_named = '''
+    @Test("checks foo") func readsSwiftWithLabel() {
+        let text = try String(contentsOf: root.appendingPathComponent("Foo.swift"), encoding: .utf8)
+        #expect(text.contains("let"))
     }
     '''
     bad_helper_call = '''
@@ -176,6 +213,12 @@ def self_test() -> int:
         XCTAssertTrue(text.contains("rate"))
     }
     '''
+    ok_swift_testing_json = '''
+    @Test("reads fixture") func readsFixtureJSON() {
+        let text = try String(contentsOf: url.appendingPathComponent("cases.json"), encoding: .utf8)
+        #expect(text.contains("rate"))
+    }
+    '''
     ok_name_only = '''
     func testNamesAFile() {
         XCTAssertTrue(files.contains("AnalyserPanel.swift"))
@@ -184,23 +227,34 @@ def self_test() -> int:
     ok_comment = '''
     func testCommentMentionsSource() {
         // String(contentsOf: "Foo.swift") is not a read
+        /* outer /* nested */ still comment */
         let text = try String(contentsOf: url, encoding: .utf8)
         XCTAssertFalse(text.isEmpty)
     }
     '''
+    ok_raw_string_brace = '''
+    @Test func rawStringWithBrace() {
+        let s = #"not a { brace } "#
+        #expect(!s.isEmpty)
+    }
+    '''
     allowed_body = '''
-    func testCallbackSourceDoesNotEnterSwiftOrTakeALock() throws {
+    @Test func callbackSourceDoesNotEnterSwiftOrTakeALock() throws {
         let text = try String(contentsOf: root.appendingPathComponent("AudioCaptureEngine.swift"), encoding: .utf8)
-        XCTAssertFalse(text.contains("malloc"))
+        #expect(!(text.contains("malloc")))
     }
     '''
     cases = [
         ("bad read", "QuantapTests/ExampleTests.swift", bad_read, True),
+        ("bad @Test read", "QuantapTests/ExampleTests.swift", bad_swift_testing_read, True),
+        ("bad @Test(\"...\") read", "QuantapTests/ExampleTests.swift", bad_swift_testing_named, True),
         ("bad helper call", "QuantapTests/ExampleTests.swift", bad_helper_call, True),
         ("bad helper def", "QuantapTests/ExampleTests.swift", bad_helper_def, True),
         ("json read", "QuantapTests/ExampleTests.swift", ok_json, False),
+        ("@Test json read", "QuantapTests/ExampleTests.swift", ok_swift_testing_json, False),
         ("filename assert", "QuantapTests/ExampleTests.swift", ok_name_only, False),
         ("comment mention", "QuantapTests/ExampleTests.swift", ok_comment, False),
+        ("@Test raw string", "QuantapTests/ExampleTests.swift", ok_raw_string_brace, False),
         (
             "allowed lock",
             "QuantapTests/Audio/Support/AudioDeadlineTests.swift",
@@ -211,8 +265,8 @@ def self_test() -> int:
             "same read outside the lock",
             "QuantapTests/Audio/Support/AudioDeadlineTests.swift",
             allowed_body.replace(
-                "testCallbackSourceDoesNotEnterSwiftOrTakeALock",
-                "testNewSourceGrep",
+                "callbackSourceDoesNotEnterSwiftOrTakeALock",
+                "newSourceGrep",
             ),
             True,
         ),

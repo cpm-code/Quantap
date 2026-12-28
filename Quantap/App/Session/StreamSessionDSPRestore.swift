@@ -1,14 +1,14 @@
 import Foundation
 
 extension StreamSession {
-    func restoreDSP() {
+    func restoreDSP(applyBoundProfile: Bool = true) {
         let defaults = AppSettingsStore.defaults
         var sampleIn = makeDSPRestoreSamplePolicyIn(defaults: defaults)
         let plan = decideDSPRestore(&sampleIn)
         guard plan.noop == 0 else { return }
         let ceiling: Double? = plan.hasStoredCeiling != 0 ? plan.storedCeilingDb : nil
         applyDSPSettings(.fromRestore(
-            knobs: plan.restoredKnobs,
+            parameters: plan.restoredParameters,
             upsampleMultiplier: dsp.upsampleMultiplier,
             ceilingDb: ceiling
         ))
@@ -32,6 +32,8 @@ extension StreamSession {
         dsp.dspToneUserConfigs = DSPToneUserConfig.decodeList(
             from: defaults.data(forKey: StreamSession.dspToneUserConfigsKey)
         )
+        loadOutputProfiles(defaults: defaults)
+        devices.setDoPEnabledByDACUID(DoPStore.load(from: defaults.data(forKey: StreamSession.dacDoPEnabledByUIDKey)))
         if dsp.dspUserConfigs.count != decoded.count, plan.isPreview == 0 {
             persistDSPUserConfigs()
         }
@@ -40,10 +42,42 @@ extension StreamSession {
         dsp.dspLoudnessRefDb = min(0.0, max(-50.0, storedRefDb))
         let storedStrength = defaults.object(forKey: StreamSession.dspLoudnessStrengthKey) as? Double ?? 0.50
         dsp.dspLoudnessStrength = min(1.0, max(0.0, storedStrength))
+        if let rawRG = defaults.string(forKey: StreamSession.replayGainModeKey),
+           let mode = ReplayGainMode(rawValue: rawRG) {
+            dsp.setReplayGainMode(mode)
+        } else {
+            dsp.setReplayGainMode(.off)
+        }
+        if let prevent = defaults.object(forKey: StreamSession.replayGainPreventClippingKey) as? Bool {
+            dsp.setReplayGainPreventClipping(prevent)
+        } else {
+            dsp.setReplayGainPreventClipping(true)
+        }
+        if let rawLP = defaults.object(forKey: StreamSession.dsdPCMLowPassKey) as? Int {
+            dsp.setDSDPCMLowPass(DSDPCMLowPass.clamped(rawLP))
+        } else {
+            dsp.setDSDPCMLowPass(.auto)
+        }
+        if let rawGain = defaults.object(forKey: StreamSession.dsdPCMGainKey) as? Int {
+            dsp.setDSDPCMGain(DSDPCMGain.clamped(rawGain))
+        } else {
+            dsp.setDSDPCMGain(.db0)
+        }
+        if let rawPhase = defaults.object(forKey: StreamSession.dsdPCMFilterPhaseKey) as? Int {
+            dsp.setDSDPCMFilterPhase(DSDPCMFilterPhase.clamped(rawPhase))
+        } else {
+            dsp.setDSDPCMFilterPhase(.linear)
+        }
         volume.unitVolumeCurveToken &+= 1
         analyser.publishDSPDelayVisual()
         volume.syncUnitVolumeDACBump()
         pushLoudnessToLiveDSP()
+        if applyBoundProfile {
+            applySavedOutputProfileIfBound()
+        } else {
+            setDSPCrossfeed(0)
+            output.setSyncOffsetMs(0)
+        }
     }
 
     private func decideDSPRestore(
@@ -64,17 +98,17 @@ extension StreamSession {
             if !dither.isEmpty { defaults.set(dither, forKey: StreamSession.dspDitherKey) }
         }
         if plan.rewriteTaps != 0 {
-            defaults.set(Int(plan.restoredKnobs.upsampleFilterLengthValue), forKey: StreamSession.upsampleFilterLengthKey)
+            defaults.set(Int(plan.restoredParameters.upsampleFilterLengthValue), forKey: StreamSession.upsampleFilterLengthKey)
         }
         if plan.rewriteMode != 0 {
-            defaults.set(Int(plan.restoredKnobs.upsampleMultiplierModeValue), forKey: StreamSession.upsampleMultiplierModeKey)
+            defaults.set(Int(plan.restoredParameters.upsampleMultiplierModeValue), forKey: StreamSession.upsampleMultiplierModeKey)
         }
         if plan.rewriteConvolve != 0 {
             let convolve = quantapBridgedFixedCString(plan.convolvePersistBuf)
             if !convolve.isEmpty { defaults.set(convolve, forKey: StreamSession.dspConvolveKey) }
         }
         if plan.rewriteSolo != 0 {
-            defaults.set(Int(plan.restoredKnobs.dspSoloDeltaFlag), forKey: StreamSession.dspSoloDeltaKey)
+            defaults.set(Int(plan.restoredParameters.dspSoloDeltaFlag), forKey: StreamSession.dspSoloDeltaKey)
         }
         if plan.rewriteCeiling != 0 {
             defaults.set(appliedCeilingDb, forKey: StreamSession.dspLimitCeilingDbKey)
@@ -149,9 +183,9 @@ extension StreamSession {
             sampleIn.hasStoredSolo = 1
             sampleIn.storedSolo = storedSolo ? 1 : 0
         }
-        sampleIn.usesLocalDAC = usesLocalDAC ? 1 : 0
+        sampleIn.usesLocalDAC = usesLocalDACEndpointPrefs ? 1 : 0
         sampleIn.isPreview = isPreview ? 1 : 0
-        if usesLocalDAC, !isPreview {
+        if usesLocalDACEndpointPrefs, !isPreview {
             let uid = devices.monitorUID(for: devices.selectedMonitorID)
             let records = LocalDACEndpointRecord.records(from: defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
             if let enabled = LocalDACEndpointRecord.record(in: records, uid: uid)?.dspEnabled {
@@ -283,7 +317,7 @@ extension StreamSession {
         }
         if (duties & quantapDSPMultiplierDutyApply) != 0 {
             let live = Int(active.liveMultiplier)
-            dsp.upsampleMultiplier = live
+            dsp.setUpsampleMultiplier(live)
             adoptDSPLastStage(multiplier: live)
             postSourceToSinkControlSettingsIfOwned()
             analyser.publishDSPDelayVisual()
@@ -351,22 +385,8 @@ extension StreamSession {
             }
             persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspMultiplierMode: Int(next.rawValue)))
             lan.updateSelectedRemoteRendererProfile { $0.dspMultiplierMode = next }
-            if !isMusicSource {
-                let cfg = playbackEngine.resolveFilePlaybackConfig(forSampleRate: playbackEngine.activeSource.sourceFormat?.sampleRate)
-                dsp.upsampleMultiplier = Int(cfg.multiplier)
-                adoptDSPLastStage(multiplier: Int(cfg.multiplier))
-                analyser.publishDSPDelayVisual()
-                playbackEngine.applyDownstreamChange(reason: "multiplier mode", multiplierMode: clamped)
-                return
-            }
-            if let fmt = analyser.musicFormatForDSPHop() {
-                computeAndApplyDSPMultiplier(for: fmt)
-            }
-            applyRememberedMusicChain()
-        } else if !isMusicSource {
-            return
         }
-        postSourceToSinkControlSettingsIfOwned(forcedMultiplierMode: clamped)
+        playbackEngine.activeSource.applyMultiplierModeChange(changed: plan.noop == 0, mode: clamped, in: playbackEngine)
     }
 
     private func decideDSPMultiplierMode(

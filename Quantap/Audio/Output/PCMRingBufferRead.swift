@@ -200,10 +200,13 @@ extension UPnPSOAPAction {
     }
 }
 
-final nonisolated class PCMFanout: @unchecked Sendable {
+final nonisolated class PCMFanout: Sendable {
     private let source: PCMRingBuffer
     private let httpRing: PCMRingBuffer
-    private let fan: OpaquePointer
+    private let fanHandle: SendableOpaquePointer
+    private var fan: OpaquePointer {
+        fanHandle.pointer
+    }
 
     var rawFanout: OpaquePointer {
         fan
@@ -212,10 +215,10 @@ final nonisolated class PCMFanout: @unchecked Sendable {
     init(source: PCMRingBuffer, httpRing: PCMRingBuffer) {
         self.source = source
         self.httpRing = httpRing
-        fan = quantap_fanout_create(
+        fanHandle = SendableOpaquePointer(quantap_fanout_create(
             source.rawRingPointer(),
             httpRing.rawRingPointer()
-        )!
+        )!)
         publishFormat(source.format)
     }
 

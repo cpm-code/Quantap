@@ -19,6 +19,8 @@ void clearSignal(QuantapCrossfeed* xf) QUANTAP_RT {
     xf->sidePrev = 0;
     xf->bassY = 0;
     xf->crossPrev = 0;
+    xf->y1 = 0;
+    xf->y1Prev = 0;
     xf->y = 0;
 }
 
@@ -38,6 +40,7 @@ void loadTaps(QuantapCrossfeed* xf) QUANTAP_RT {
 
 void setParams(QuantapCrossfeed* xf, const QuantapCrossfeedDesign& d) QUANTAP_RT {
     xf->gb = xf->gbTo = d.gb;
+    xf->b = xf->bTo = d.b;
     xf->a1 = xf->a1To = d.a1;
     xf->delay = xf->delayTo = d.delaySamples;
     xf->depth = xf->depthTo = d.bassDepth;
@@ -48,9 +51,10 @@ void setParams(QuantapCrossfeed* xf, const QuantapCrossfeedDesign& d) QUANTAP_RT
 }
 
 void slewTo(QuantapCrossfeed* xf, const QuantapCrossfeedDesign& d) QUANTAP_RT {
-    if (xf->gb == d.gb && xf->a1 == d.a1 && xf->delay == d.delaySamples && xf->depth == d.bassDepth) {
+    if (xf->gb == d.gb && xf->b == d.b && xf->a1 == d.a1 && xf->delay == d.delaySamples && xf->depth == d.bassDepth) {
         xf->slewLeft = 0;
         xf->gbTo = d.gb;
+        xf->bTo = d.b;
         xf->a1To = d.a1;
         xf->delayTo = d.delaySamples;
         xf->depthTo = d.bassDepth;
@@ -58,10 +62,12 @@ void slewTo(QuantapCrossfeed* xf, const QuantapCrossfeedDesign& d) QUANTAP_RT {
     }
     const double n = (double)xf->slewFrames;
     xf->gbTo = d.gb;
+    xf->bTo = d.b;
     xf->a1To = d.a1;
     xf->delayTo = d.delaySamples;
     xf->depthTo = d.bassDepth;
     xf->gbStep = (xf->gbTo - xf->gb) / n;
+    xf->bStep = (xf->bTo - xf->b) / n;
     xf->a1Step = (xf->a1To - xf->a1) / n;
     xf->delayStep = (xf->delayTo - xf->delay) / n;
     xf->depthStep = (xf->depthTo - xf->depth) / n;
@@ -99,17 +105,20 @@ void retarget(QuantapCrossfeed* xf, int32_t code) QUANTAP_RT {
 }
 
 bool stateFinite(const QuantapCrossfeed* xf) QUANTAP_RT {
-    return std::isfinite(xf->y) && std::isfinite(xf->bassY) && std::isfinite(xf->crossPrev) && std::isfinite(xf->sidePrev);
+    return std::isfinite(xf->y) && std::isfinite(xf->y1) && std::isfinite(xf->y1Prev) &&
+           std::isfinite(xf->bassY) && std::isfinite(xf->crossPrev) && std::isfinite(xf->sidePrev);
 }
 
 void stepParams(QuantapCrossfeed* xf) QUANTAP_RT {
     if (--xf->slewLeft == 0) {
         xf->gb = xf->gbTo;
+        xf->b = xf->bTo;
         xf->a1 = xf->a1To;
         xf->delay = xf->delayTo;
         xf->depth = xf->depthTo;
     } else {
         xf->gb += xf->gbStep;
+        xf->b += xf->bStep;
         xf->a1 += xf->a1Step;
         xf->delay += xf->delayStep;
         xf->depth += xf->depthStep;
@@ -155,26 +164,32 @@ namespace {
 
 // Fixed-parameter kernel (ramped frames pass n=1 so output is block-size independent).
 void kernel(QuantapCrossfeed* __restrict xf, double* __restrict left, double* __restrict right, int n) QUANTAP_RT {
-    const double gb = xf->gb, a1 = xf->a1, depth = xf->depth, weight = xf->weight;
+    const double gb = xf->gb, b = xf->b, a1 = xf->a1, depth = xf->depth, weight = xf->weight;
     const double bassB = xf->bassB, bassA1 = xf->bassA1;
     const double h0 = xf->taps[0], h1 = xf->taps[1], h2 = xf->taps[2], h3 = xf->taps[3];
     const uint32_t base = xf->tapBase;
-    double sidePrev = xf->sidePrev, bassY = xf->bassY, crossPrev = xf->crossPrev, y = xf->y;
+    double sidePrev = xf->sidePrev, bassY = xf->bassY, crossPrev = xf->crossPrev;
+    double y1 = xf->y1, y1Prev = xf->y1Prev, y = xf->y;
     uint32_t w = xf->write;
     double* ring = xf->ring;
     constexpr uint32_t mask = QuantapCrossfeed::kMask;
     for (int i = 0; i < n; ++i) {
-        const double l = left[i];
-        const double r = right[i];
+        const double lRaw = left[i];
+        const double rRaw = right[i];
+        // Leave NaN/Inf untouched so runFadeSlewProcess resets state; clamp huge finite values against overflow.
+        const double l = std::isfinite(lRaw) ? std::max(-1e6, std::min(1e6, lRaw)) : lRaw;
+        const double r = std::isfinite(rRaw) ? std::max(-1e6, std::min(1e6, rRaw)) : rRaw;
         const double side = l - r;
         bassY = flushTiny(bassB * (side + sidePrev) - bassA1 * bassY);
         sidePrev = side;
         const double centred = side - depth * bassY;
-        ring[w & mask] = centred;
+        ring[w & mask] = std::isfinite(centred) ? std::max(-1e6, std::min(1e6, centred)) : centred;
         const uint32_t at = w - base;
         const double delayed = h0 * ring[at & mask] + h1 * ring[(at - 1) & mask] + h2 * ring[(at - 2) & mask] + h3 * ring[(at - 3) & mask];
-        y = flushTiny(gb * (delayed + crossPrev) - a1 * y);
+        y1 = flushTiny(b * (delayed + crossPrev) - a1 * y1);
         crossPrev = delayed;
+        y = flushTiny(gb * (y1 + y1Prev) - a1 * y);
+        y1Prev = y1;
         ++w;
         const double t = weight * ((side - centred) * 0.5 + y);
         if (t != 0) {
@@ -185,6 +200,8 @@ void kernel(QuantapCrossfeed* __restrict xf, double* __restrict left, double* __
     xf->sidePrev = sidePrev;
     xf->bassY = bassY;
     xf->crossPrev = crossPrev;
+    xf->y1 = y1;
+    xf->y1Prev = y1Prev;
     xf->y = y;
     xf->write = w;
 }
@@ -204,12 +221,12 @@ struct Preset {
     double feedRatio;
 };
 
-// Subtle −8 dB, Natural −6 dB, Wide −5 dB of LF crossfeed (gx = 10^(−5/20)).
+// Subtle −9.0 dB, Natural −6.5 dB, Speaker −5.0 dB of LF crossfeed.
 constexpr Preset kPresets[4] = {
     {0, 0, 0},
-    {220e-6, 750, 0.40},
-    {261e-6, 700, 0.50},
-    {310e-6, 650, 0.5623413251903491},
+    {220e-6, 1100, 0.35481338923357547},
+    {261e-6, 1000, 0.4731512589614805},
+    {310e-6, 950, 0.5623413251903491},
 };
 
 constexpr double kMaxDelaySeconds = 0.001;
@@ -270,10 +287,12 @@ void quantap_crossfeed_design(int32_t code, double sampleRate, QuantapCrossfeedD
     out->cutoffHz = p.cutoffHz;
     out->feedRatio = std::clamp(p.feedRatio, 0.0, kMaxFeedRatio);
     out->crossGain = out->feedRatio / (1 + out->feedRatio);
-    firstOrderLowPass(p.cutoffHz, fs, &out->w0, &out->a1, &out->b);
+    // 2nd-order critically damped (Q=0.5, 12 dB/oct): -3 dB pole warp & exact DC group delay.
+    out->w0 = std::tan(M_PI * p.cutoffHz / fs) / std::sqrt(std::sqrt(2.0) - 1.0);
+    out->a1 = (out->w0 - 1.0) / (out->w0 + 1.0);
+    out->b = out->w0 / (1.0 + out->w0);
     out->gb = out->crossGain * out->b;
-    // Bilinear one-pole LF group delay is exactly 1 / (2·fs·w0) seconds.
-    const double lowPassDelay = 1 / (2 * fs * out->w0);
+    const double lowPassDelay = 1.0 / (fs * out->w0);
     const double extra = std::max(0.0, p.tau - lowPassDelay);
     out->delaySamples = std::min(extra * fs, kMaxDelaySeconds * fs);
 }

@@ -344,17 +344,20 @@ inline void packPsycho16(
     constexpr double kScale16 = 32768.0;
     constexpr double kMin16 = -32768.0;
     constexpr double kMax16 = 32767.0;
-    constexpr double kC0 = 1.623;
-    constexpr double kC1 = -0.982;
-    constexpr double kC2 = 0.109;
+    const bool useOrder9 = state->sampleRate <= 48000.0;
+    const int order = useOrder9 ? 9 : 3;
+    static constexpr double kW9[9] = {
+        2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
+    static constexpr double kF3[3] = {1.623, -0.982, 0.109};
     uint32_t rng = state->ditherState;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < order; ++k) {
         if (!std::isfinite(state->psychoErrL[k])) state->psychoErrL[k] = 0.0;
         if (!std::isfinite(state->psychoErrR[k])) state->psychoErrR[k] = 0.0;
     }
-    float64x2_t e0 = {state->psychoErrL[0], state->psychoErrR[0]};
-    float64x2_t e1 = {state->psychoErrL[1], state->psychoErrR[1]};
-    float64x2_t e2 = {state->psychoErrL[2], state->psychoErrR[2]};
+    float64x2_t err[9]{};
+    for (int k = 0; k < order; ++k) {
+        err[k] = float64x2_t{state->psychoErrL[k], state->psychoErrR[k]};
+    }
     const float64x2_t vScale = vdupq_n_f64(kScale16);
     const float64x2_t vMin = vdupq_n_f64(kMin16);
     const float64x2_t vMax = vdupq_n_f64(kMax16);
@@ -364,15 +367,24 @@ inline void packPsycho16(
         const double tL = quantap::ditherUniform(rng) - quantap::ditherUniform(rng);
         const double tR = quantap::ditherUniform(rng) - quantap::ditherUniform(rng);
         const float64x2_t vS = {std::isfinite(sL) ? sL : 0.0, std::isfinite(sR) ? sR : 0.0};
-        const float64x2_t fb =
-            vfmaq_n_f64(vfmaq_n_f64(vmulq_n_f64(e0, kC0), e1, kC1), e2, kC2);
+        float64x2_t fb = vdupq_n_f64(0.0);
+        if (useOrder9) {
+            for (int k = 0; k < 9; ++k) {
+                fb = vfmaq_n_f64(fb, err[k], kW9[k]);
+            }
+        } else {
+            for (int k = 0; k < 3; ++k) {
+                fb = vfmaq_n_f64(fb, err[k], kF3[k]);
+            }
+        }
         const float64x2_t vIdeal = vsubq_f64(vmulq_f64(vS, vScale), fb);
         const float64x2_t vQ = vminq_f64(
             vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vIdeal, float64x2_t{tL, tR}))));
         const float64x2_t rawErr = vminq_f64(vErrMax, vmaxq_f64(vErrMin, vsubq_f64(vQ, vIdeal)));
-        e2 = e1;
-        e1 = e0;
-        e0 = rawErr;
+        for (int k = order - 1; k > 0; --k) {
+            err[k] = err[k - 1];
+        }
+        err[0] = rawErr;
         return vmovn_s64(vcvtq_s64_f64(vQ));
     };
     int i = 0;
@@ -392,12 +404,10 @@ inline void packPsycho16(
         packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
     }
     state->ditherState = rng;
-    state->psychoErrL[0] = vgetq_lane_f64(e0, 0);
-    state->psychoErrR[0] = vgetq_lane_f64(e0, 1);
-    state->psychoErrL[1] = vgetq_lane_f64(e1, 0);
-    state->psychoErrR[1] = vgetq_lane_f64(e1, 1);
-    state->psychoErrL[2] = vgetq_lane_f64(e2, 0);
-    state->psychoErrR[2] = vgetq_lane_f64(e2, 1);
+    for (int k = 0; k < order; ++k) {
+        state->psychoErrL[k] = vgetq_lane_f64(err[k], 0);
+        state->psychoErrR[k] = vgetq_lane_f64(err[k], 1);
+    }
 }
 
 template <bool Pack32, int ShiftLeft>
@@ -481,7 +491,7 @@ void packStereoQuantized(
     uint8_t* p = dest;
     if constexpr (Bits16) {
         if (state->mode == quantapDitherModePsychoacoustic &&
-            state->outputBits <= 16 && state->sampleRate <= 48000.0) {
+            state->outputBits <= 16 && state->sampleRate <= 96000.0) {
             packPsycho16<Pack32, ShiftLeft>(state, left, right, frames, p);
             return;
         }

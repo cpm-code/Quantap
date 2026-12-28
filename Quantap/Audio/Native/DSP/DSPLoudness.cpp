@@ -19,7 +19,7 @@ constexpr double kRefPhon = 80.0;
 constexpr double kMinPhon = 20.0;
 constexpr double kMaxAttenDb = 40.0;
 
-// ISO 226:2003/2023 parameters at 30 Hz, 80 Hz, 1000 Hz, and 14000 Hz.
+// ISO 226:2003/2023 parameters at 30 Hz, 80 Hz, 1000 Hz, 3150 Hz, and 14000 Hz.
 struct ISO226Band {
     double freqHz;
     double alpha;
@@ -30,6 +30,7 @@ struct ISO226Band {
 constexpr ISO226Band kISO30Hz{30.0, 0.506, -34.2, 60.4};
 constexpr ISO226Band kISO80Hz{80.0, 0.371, -13.1, 29.8};
 constexpr ISO226Band kISO1kHz{1000.0, 0.250, 0.0, 2.4};
+constexpr ISO226Band kISO3150Hz{3150.0, 0.201, 6.2, -4.0};
 constexpr ISO226Band kISO14kHz{14000.0, 0.258, -14.0, 28.0};
 
 double iso226SPL(const ISO226Band& b, double phon) QUANTAP_RT {
@@ -43,6 +44,12 @@ double iso226DeltaFromRef(const ISO226Band& b, double phon) QUANTAP_RT {
     return std::max(0.0, atCur - atRef);
 }
 
+double iso226SignedDeltaFromRef(const ISO226Band& b, double phon) QUANTAP_RT {
+    const double atCur = iso226SPL(b, phon) - iso226SPL(kISO1kHz, phon);
+    const double atRef = iso226SPL(b, kRefPhon) - iso226SPL(kISO1kHz, kRefPhon);
+    return atCur - atRef;
+}
+
 void setIdentity(double* c) QUANTAP_RT {
     c[0] = 1.0;
     c[1] = 0.0;
@@ -51,8 +58,33 @@ void setIdentity(double* c) QUANTAP_RT {
     c[4] = 0.0;
 }
 
-void designShelf(bool highShelf, double fc, double q, double gainDb, double fs, double* c) QUANTAP_RT {
+// 2nd-order peaking EQ for ISO 226:2023 presence contour (3.15 kHz).
+void designMatchedPeak(double fc, double q, double gainDb, double fs, double* c) QUANTAP_RT {
     if (std::abs(gainDb) < 1e-6 || fc >= 0.45 * fs) {
+        setIdentity(c);
+        return;
+    }
+    const double w0 = 2.0 * M_PI * fc / fs;
+    const double sqrtG = std::pow(10.0, gainDb / 40.0);
+    const double alpha = std::sin(w0) / (2.0 * std::max(q, 0.1));
+    const double cosW0 = std::cos(w0);
+    const double rb0 = 1.0 + alpha * sqrtG;
+    const double rb1 = -2.0 * cosW0;
+    const double rb2 = 1.0 - alpha * sqrtG;
+    const double ra0 = 1.0 + alpha / sqrtG;
+    const double ra1 = -2.0 * cosW0;
+    const double ra2 = 1.0 - alpha / sqrtG;
+    const double invRa0 = 1.0 / ra0;
+    c[0] = rb0 * invRa0;
+    c[1] = rb1 * invRa0;
+    c[2] = rb2 * invRa0;
+    c[3] = ra1 * invRa0;
+    c[4] = ra2 * invRa0;
+}
+
+void designShelf(bool highShelf, double fc, double q, double gainDb, double fs, double* c) QUANTAP_RT {
+    const double nyqLimit = highShelf ? 0.49 * fs : 0.45 * fs;
+    if (std::abs(gainDb) < 1e-6 || fc >= nyqLimit) {
         setIdentity(c);
         return;
     }
@@ -114,14 +146,41 @@ void clearState(QuantapLoudness* ld) QUANTAP_RT {
     std::memset(ld->stateR, 0, sizeof(ld->stateR));
 }
 
+void designLoudnessCoeffs(double attenDb, double strength, double fs, double* coeffs) QUANTAP_RT {
+    for (int s = 0; s < QuantapLoudness::kSections; ++s) {
+        setIdentity(coeffs + s * 5);
+    }
+    if (attenDb <= 0.0 || strength <= 0.0) {
+        return;
+    }
+    const double phon = std::clamp(kRefPhon - attenDb, kMinPhon, kRefPhon);
+    const double d30 = iso226DeltaFromRef(kISO30Hz, phon) * strength;
+    const double d80 = iso226DeltaFromRef(kISO80Hz, phon) * strength;
+    const double d3150 = std::clamp(iso226SignedDeltaFromRef(kISO3150Hz, phon) * strength, -4.0, 4.0);
+    const double d14k = iso226DeltaFromRef(kISO14kHz, phon) * strength;
+
+    const double gMid = d80;
+    const double gSub = std::max(0.0, d30 - 0.85 * gMid);
+    const double gHigh = d14k;
+
+    designShelf(false, 38.0, 0.65, gSub, fs, coeffs + 0);
+    designShelf(false, 105.0, 0.55, gMid, fs, coeffs + 5);
+    designMatchedPeak(3150.0, 1.2, d3150, fs, coeffs + 10);
+    designShelf(true, 7500.0, 0.65, gHigh, fs, coeffs + 15);
+}
+
 void setParams(QuantapLoudness* ld, const QuantapLoudnessDesign& d) QUANTAP_RT {
     for (int i = 0; i < QuantapLoudness::kCoeffs; ++i) {
-        ld->coeffs[i] = ld->coeffsTo[i] = d.coeffs[i];
-        ld->coeffsStep[i] = 0.0;
+        ld->coeffs[i] = d.coeffs[i];
     }
+    ld->attenCur = ld->attenTo = d.attenDb;
+    ld->attenStep = 0.0;
+    ld->strengthCur = ld->strengthTo = d.strength;
+    ld->strengthStep = 0.0;
     ld->gain = ld->gainTo = d.headroomGain;
     ld->gainStep = 0.0;
     ld->slewLeft = 0;
+    ld->slewCountdown = 0;
 }
 
 void slewTo(QuantapLoudness* ld, const QuantapLoudnessDesign& d) QUANTAP_RT {
@@ -130,13 +189,14 @@ void slewTo(QuantapLoudness* ld, const QuantapLoudnessDesign& d) QUANTAP_RT {
         return;
     }
     const double n = (double)ld->slewFrames;
-    for (int i = 0; i < QuantapLoudness::kCoeffs; ++i) {
-        ld->coeffsTo[i] = d.coeffs[i];
-        ld->coeffsStep[i] = (d.coeffs[i] - ld->coeffs[i]) / n;
-    }
+    ld->attenTo = d.attenDb;
+    ld->attenStep = (d.attenDb - ld->attenCur) / n;
+    ld->strengthTo = d.strength;
+    ld->strengthStep = (d.strength - ld->strengthCur) / n;
     ld->gainTo = d.headroomGain;
     ld->gainStep = (d.headroomGain - ld->gain) / n;
     ld->slewLeft = ld->slewFrames;
+    ld->slewCountdown = 0;
 }
 
 void snap(QuantapLoudness* ld, uint64_t code) QUANTAP_RT {
@@ -179,15 +239,21 @@ bool stateFinite(const QuantapLoudness* ld) QUANTAP_RT {
 
 void stepParams(QuantapLoudness* ld) QUANTAP_RT {
     if (--ld->slewLeft == 0) {
-        for (int i = 0; i < QuantapLoudness::kCoeffs; ++i) {
-            ld->coeffs[i] = ld->coeffsTo[i];
-        }
+        ld->attenCur = ld->attenTo;
+        ld->strengthCur = ld->strengthTo;
         ld->gain = ld->gainTo;
+        designLoudnessCoeffs(ld->attenCur, ld->strengthCur, ld->sampleRate, ld->coeffs);
+        ld->slewCountdown = 0;
     } else {
-        for (int i = 0; i < QuantapLoudness::kCoeffs; ++i) {
-            ld->coeffs[i] += ld->coeffsStep[i];
-        }
+        ld->attenCur += ld->attenStep;
+        ld->strengthCur += ld->strengthStep;
         ld->gain += ld->gainStep;
+        if (ld->slewCountdown <= 0) {
+            designLoudnessCoeffs(ld->attenCur, ld->strengthCur, ld->sampleRate, ld->coeffs);
+            ld->slewCountdown = QuantapLoudness::kSlewDesignStride;
+        } else {
+            --ld->slewCountdown;
+        }
     }
 }
 
@@ -213,6 +279,8 @@ void kernel(QuantapLoudness* __restrict ld, double* __restrict left, double* __r
     float64x2_t s1_1 = {ld->stateL[3], ld->stateR[3]};
     float64x2_t s2_0 = {ld->stateL[4], ld->stateR[4]};
     float64x2_t s2_1 = {ld->stateL[5], ld->stateR[5]};
+    float64x2_t s3_0 = {ld->stateL[6], ld->stateR[6]};
+    float64x2_t s3_1 = {ld->stateL[7], ld->stateR[7]};
 
     for (int i = 0; i < n; ++i) {
         const float64x2_t dry = {left[i], right[i]};
@@ -231,6 +299,11 @@ void kernel(QuantapLoudness* __restrict ld, double* __restrict left, double* __r
         s2_0 = flush2(vsubq_f64(vfmaq_n_f64(s2_1, x, c[11]), vmulq_n_f64(y, c[13])));
         s2_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[12]), vmulq_n_f64(y, c[14])));
 
+        x = y;
+        y = vfmaq_n_f64(s3_0, x, c[15]);
+        s3_0 = flush2(vsubq_f64(vfmaq_n_f64(s3_1, x, c[16]), vmulq_n_f64(y, c[18])));
+        s3_1 = flush2(vsubq_f64(vmulq_n_f64(x, c[17]), vmulq_n_f64(y, c[19])));
+
         const float64x2_t out = vfmaq_f64(dry, vsubq_f64(y, dry), vw);
         left[i] = vgetq_lane_f64(out, 0);
         right[i] = vgetq_lane_f64(out, 1);
@@ -242,12 +315,16 @@ void kernel(QuantapLoudness* __restrict ld, double* __restrict left, double* __r
     ld->stateL[3] = vgetq_lane_f64(s1_1, 0);
     ld->stateL[4] = vgetq_lane_f64(s2_0, 0);
     ld->stateL[5] = vgetq_lane_f64(s2_1, 0);
+    ld->stateL[6] = vgetq_lane_f64(s3_0, 0);
+    ld->stateL[7] = vgetq_lane_f64(s3_1, 0);
     ld->stateR[0] = vgetq_lane_f64(s0_0, 1);
     ld->stateR[1] = vgetq_lane_f64(s0_1, 1);
     ld->stateR[2] = vgetq_lane_f64(s1_0, 1);
     ld->stateR[3] = vgetq_lane_f64(s1_1, 1);
     ld->stateR[4] = vgetq_lane_f64(s2_0, 1);
     ld->stateR[5] = vgetq_lane_f64(s2_1, 1);
+    ld->stateR[6] = vgetq_lane_f64(s3_0, 1);
+    ld->stateR[7] = vgetq_lane_f64(s3_1, 1);
 }
 
 } // namespace
@@ -357,18 +434,7 @@ void quantap_loudness_design(uint64_t code, double sampleRate, QuantapLoudnessDe
     }
     out->active = 1;
 
-    const double phon = std::clamp(kRefPhon - attenDb, kMinPhon, kRefPhon);
-    const double d30 = iso226DeltaFromRef(kISO30Hz, phon) * strength;
-    const double d80 = iso226DeltaFromRef(kISO80Hz, phon) * strength;
-    const double d14k = iso226DeltaFromRef(kISO14kHz, phon) * strength;
-
-    const double gMid = d80;
-    const double gSub = std::max(0.0, d30 - 0.85 * gMid);
-    const double gHigh = d14k;
-
-    designShelf(false, 38.0, 0.65, gSub, fs, out->coeffs + 0);
-    designShelf(false, 105.0, 0.55, gMid, fs, out->coeffs + 5);
-    designShelf(true, 7500.0, 0.65, gHigh, fs, out->coeffs + 10);
+    designLoudnessCoeffs(attenDb, strength, fs, out->coeffs);
 
     const double fHi = 0.48 * fs;
     double maxDb = std::max(0.0, cascadeGainDbAt(out->coeffs, 0.0, fs));

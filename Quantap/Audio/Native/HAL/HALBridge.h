@@ -1,21 +1,21 @@
 #pragma once
 
-/// HAL C ABI doors. Imported once by Quantap-Bridging-Header.h.
-/// `scripts/check-swift-c-calls.py` reads these doors through the umbrella.
+/// HAL C ABI bridges. Imported once by Quantap-Bridging-Header.h.
+/// `scripts/check-swift-c-calls.py` reads these bridges through the umbrella.
 #include "DACDeadline.h"
-#include "MixHALDoor.h"
-#include "OutputRestoreDoor.h"
+#include "MixHALBridge.h"
+#include "OutputRestoreBridge.h"
 #include "DACControl.h"
 #include "DACQuitClose.h"
-#include "EgressRateDoor.h"
-#include "USBPhysicalFormatDoor.h"
-#include "USBChainDoor.h"
-#include "DACCardDoor.h"
-#include "DeviceWatchDoor.h"
-#include "DACAUHALDoor.h"
+#include "EgressRateBridge.h"
+#include "USBPhysicalFormatBridge.h"
+#include "USBChainBridge.h"
+#include "DACCardBridge.h"
+#include "DeviceWatchBridge.h"
+#include "DACAUHALBridge.h"
 #include "PlayPathFacts.h"
 #include "MixHALFlow.h"
-#include "OutputPolicyDoor.h"
+#include "OutputPolicyBridge.h"
 #include "DACClockIntent.h"
-#include "HALPressureDoor.h"
-#include "HALPropertyDoor.h"
+#include "HALPressureBridge.h"
+#include "HALPropertyBridge.h"

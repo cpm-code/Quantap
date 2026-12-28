@@ -2,10 +2,11 @@
 #include "NativeTestAssert.hpp"
 #include "GridHuntListen.h"
 #include "HTTPStreamMath.h"
+#include "HTTPStreamPump.h"
 #include "HTTPIdleRearm.h"
 #include "HuntPackFormat.h"
-#include "OutputPolicyDoor.h"
-#include "PCMRingDoor.h"
+#include "OutputPolicyBridge.h"
+#include "PCMRingBridge.h"
 
 #include <cmath>
 #include <vector>
@@ -319,7 +320,7 @@ void testIdleRearmFacts() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HTTPStreamPumpPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HTTPStreamPumpPolicyTests) {
     resetHuntEgressOpen();
     testPumpScratch();
     testPumpIdleDelay();

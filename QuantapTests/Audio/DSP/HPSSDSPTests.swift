@@ -11,14 +11,14 @@ struct HPSSDSPTests {
         }
         defer { quantap_hpss_destroy(atCap) }
         #expect(Int(quantap_hpss_fft_n(atCap)) == frames)
-        #expect(Int(quantap_hpss_hop(atCap)) == frames / 2)
+        #expect(Int(quantap_hpss_hop(atCap)) == frames / 4)
         guard let live = quantap_hpss_create(DSPLive.blockFrames) else {
             Issue.record("quantap_hpss_create live")
             return
         }
         defer { quantap_hpss_destroy(live) }
         #expect(Int(quantap_hpss_fft_n(live)) == frames)
-        #expect(Int(quantap_hpss_hop(live)) == frames / 2)
+        #expect(Int(quantap_hpss_hop(live)) == frames / 4)
     }
 
     @Test func sortedWindowTracksTheLiveMultisetAndItsMedian() {

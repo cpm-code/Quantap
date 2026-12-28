@@ -1,7 +1,7 @@
 #include "GridHuntProveTick.h"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntInternal.hpp"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 
 void quantap_grid_hunt_prove_log_leave(
     QuantapGridHunt* hunt,

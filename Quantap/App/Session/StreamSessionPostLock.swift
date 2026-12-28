@@ -97,39 +97,6 @@ enum HALBufferProbe {
         }
         return "hal-buf \(side) rate=\(hz) req=\(requested) granted=\(granted) range=[\(minimum),\(maximum)] status=\(status)"
     }
-
-    static func log(
-        side: String,
-        device: AudioObjectID,
-        rate: Double,
-        requested: UInt32,
-        status: String
-    ) {
-        let snap = read(device)
-        QuantapLog.fieldTrace(
-            line(
-                side: side,
-                rate: rate,
-                requested: requested,
-                granted: snap.granted,
-                minimum: snap.minimum,
-                maximum: snap.maximum,
-                status: status
-            ),
-            component: .source
-        )
-    }
-
-    static func granted(_ device: AudioObjectID) -> UInt32 {
-        read(device).granted
-    }
-
-    private static func read(_ device: AudioObjectID) -> (granted: UInt32, minimum: UInt32, maximum: UInt32) {
-        guard device != 0 else { return (0, 0, 0) }
-        var snap = QuantapTapBufferSnap()
-        _ = quantap_tap_buffer_read(device, &snap)
-        return (snap.granted, snap.minimum, snap.maximum)
-    }
 }
 
 enum TapTeardownAdmit {

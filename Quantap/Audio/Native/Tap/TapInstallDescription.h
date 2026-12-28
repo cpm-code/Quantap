@@ -27,8 +27,10 @@ extern const char* const quantap_tap_install_aggregate_uid_defaults_key;
 /// Bind intent before UID resolution (loopback present + Allow stream-0); returns `BindNone` unless both are set.
 int quantap_tap_install_bind_kind(int hasLoopbackUID, int permitBindStream0);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Mute when `muteMixdownWhenNoStream0` is set, including dump stream-0 Create.
 int quantap_tap_install_mute_behavior(int muteMixdownWhenNoStream0);
+#endif
 
 typedef struct QuantapTapInstallDescriptionInput {
     uint32_t process;
@@ -46,6 +48,7 @@ typedef struct QuantapTapInstallDescriptionFacts {
     int muteBehavior;
 } QuantapTapInstallDescriptionFacts;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Pure policy / layout — no `CATapDescription` allocation.
 int quantap_tap_install_description_facts(
     const QuantapTapInstallDescriptionInput* _Nonnull input,
@@ -65,5 +68,6 @@ void quantap_tap_install_store_aggregate_uid(char* _Nonnull out, size_t cap, int
 CFDictionaryRef _Nullable quantap_tap_install_create_aggregate_dict(
     const char* _Nonnull tapUUIDUtf8,
     const char* _Nonnull aggregateUIDUtf8);
+#endif
 
 QUANTAP_C_BRIDGE_END

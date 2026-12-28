@@ -1,6 +1,8 @@
 #pragma once
 
 #include "AudioDecoder.hpp"
+#include "AudioDecoderPCM.hpp"
+#include "ReplayGainParse.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -11,18 +13,10 @@
 
 namespace quantap::file {
 
-inline constexpr size_t kMaxEmbeddedCoverBytes = 12u * 1024u * 1024u;
 inline constexpr size_t kMaxID3ChunkBytes = 16u * 1024u * 1024u;
 inline constexpr size_t kMaxMetaFieldBytes = 64u * 1024u;
 
 namespace detail {
-
-inline uint32_t readBE32ID3(const uint8_t* p) {
-    return (static_cast<uint32_t>(p[0]) << 24) |
-           (static_cast<uint32_t>(p[1]) << 16) |
-           (static_cast<uint32_t>(p[2]) << 8) |
-           static_cast<uint32_t>(p[3]);
-}
 
 inline uint32_t readSynchsafe32(const uint8_t* p) {
     return (static_cast<uint32_t>(p[0] & 0x7Fu) << 21) |
@@ -63,13 +57,14 @@ inline void appendUtf8(std::string& out, uint32_t cp) {
     }
 }
 
-inline std::string decodeID3Text(const uint8_t* data, size_t len) {
-    if (data == nullptr || len <= 1) {
+inline std::string decodeID3TextSlice(
+    uint8_t enc,
+    const uint8_t* p,
+    size_t n,
+    bool defaultLittleEndian = false) {
+    if (p == nullptr || n == 0) {
         return {};
     }
-    const uint8_t enc = data[0];
-    const uint8_t* p = data + 1;
-    size_t n = std::min(len - 1, kMaxMetaFieldBytes);
     if (enc == 0) {
         while (n > 0 && p[n - 1] == 0) {
             --n;
@@ -95,7 +90,7 @@ inline std::string decodeID3Text(const uint8_t* data, size_t len) {
         return std::string(reinterpret_cast<const char*>(p), n);
     }
     if (enc == 1 || enc == 2) {
-        bool littleEndian = false;
+        bool littleEndian = (enc == 1) ? defaultLittleEndian : false;
         size_t pos = 0;
         if (enc == 1 && n >= 2) {
             if (p[0] == 0xFF && p[1] == 0xFE) {
@@ -133,6 +128,61 @@ inline std::string decodeID3Text(const uint8_t* data, size_t len) {
     return {};
 }
 
+inline std::string decodeID3Text(const uint8_t* data, size_t len) {
+    if (data == nullptr || len <= 1) {
+        return {};
+    }
+    return decodeID3TextSlice(data[0], data + 1, std::min(len - 1, kMaxMetaFieldBytes));
+}
+
+inline void parseTxxxFrame(const uint8_t* data, size_t len, AudioFileMetadata& meta) {
+    if (data == nullptr || len <= 1) {
+        return;
+    }
+    const uint8_t enc = data[0];
+    if (enc > 3) {
+        return;
+    }
+    const uint8_t* p = data + 1;
+    const size_t n = std::min(len - 1, kMaxMetaFieldBytes);
+    size_t descLen = 0;
+    size_t valStart = 0;
+    bool found = false;
+    bool descLittleEndian = false;
+    if (enc == 1 || enc == 2) {
+        if (enc == 1 && n >= 2 && p[0] == 0xFF && p[1] == 0xFE) {
+            descLittleEndian = true;
+        }
+        for (size_t i = 0; i + 1 < n; i += 2) {
+            if (p[i] == 0 && p[i + 1] == 0) {
+                descLen = i;
+                valStart = i + 2;
+                found = true;
+                break;
+            }
+        }
+    } else {
+        const void* nul = std::memchr(p, 0, n);
+        if (nul != nullptr) {
+            descLen = static_cast<size_t>(static_cast<const uint8_t*>(nul) - p);
+            valStart = descLen + 1;
+            found = true;
+        }
+    }
+    if (!found || valStart >= n) {
+        return;
+    }
+    const std::string desc = decodeID3TextSlice(enc, p, descLen, descLittleEndian);
+    if (desc.empty()) {
+        return;
+    }
+    const std::string val = decodeID3TextSlice(enc, p + valStart, n - valStart, descLittleEndian);
+    if (val.empty()) {
+        return;
+    }
+    applyReplayGainTag(desc.c_str(), val.c_str(), meta);
+}
+
 inline size_t skipID3String(const uint8_t* p, size_t len, uint8_t enc) {
     if (enc == 1 || enc == 2) {
         for (size_t i = 0; i + 1 < len; i += 2) {
@@ -148,15 +198,6 @@ inline size_t skipID3String(const uint8_t* p, size_t len, uint8_t enc) {
         }
     }
     return len;
-}
-
-inline uint32_t parseID3LeadingUint(const std::string& s) {
-    if (s.empty()) {
-        return 0;
-    }
-    char* end = nullptr;
-    const unsigned long v = std::strtoul(s.c_str(), &end, 10);
-    return end == s.c_str() ? 0u : static_cast<uint32_t>(v);
 }
 
 inline void parseApicFrame(
@@ -248,7 +289,7 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
     if ((flags & 0x40u) != 0 && version >= 3 && pos + 4 <= end) {
         const uint32_t extSize = (version == 4)
                                      ? detail::readSynchsafe32(base + pos)
-                                     : detail::readBE32ID3(base + pos);
+                                     : readBE32(base + pos);
         const size_t advance = (version == 4) ? extSize : (static_cast<size_t>(extSize) + 4u);
         if (advance > end - pos) {
             return;
@@ -282,7 +323,7 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
             std::memcpy(id, base + pos, 4);
             frameSize = (version == 4)
                             ? detail::readSynchsafe32(base + pos + 4)
-                            : detail::readBE32ID3(base + pos + 4);
+                            : readBE32(base + pos + 4);
             frameFlags[0] = base[pos + 8];
             frameFlags[1] = base[pos + 9];
             headerLen = 10;
@@ -335,7 +376,11 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
             detail::parseApicFrame(body, bodyLen, version == 2, loadCover, meta, hasFrontCover);
             continue;
         }
-        if (id[0] != 'T' || std::strcmp(id, "TXXX") == 0 || std::strcmp(id, "TXX") == 0) {
+        if (std::strcmp(id, "TXXX") == 0 || std::strcmp(id, "TXX") == 0) {
+            detail::parseTxxxFrame(body, bodyLen, meta);
+            continue;
+        }
+        if (id[0] != 'T') {
             continue;
         }
         const std::string val = detail::decodeID3Text(body, bodyLen);
@@ -355,12 +400,13 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
         } else if ((std::strcmp(id, "TCON") == 0 || std::strcmp(id, "TCO") == 0) && meta.genre.empty()) {
             meta.genre = val;
         } else if ((std::strcmp(id, "TRCK") == 0 || std::strcmp(id, "TRK") == 0) && meta.trackNumber == 0) {
-            meta.trackNumber = detail::parseID3LeadingUint(val);
-            if (const auto slash = val.find('/'); slash != std::string::npos && meta.trackTotal == 0) {
-                meta.trackTotal = detail::parseID3LeadingUint(val.substr(slash + 1));
+            uint32_t total = 0;
+            parseSlashPair(val, meta.trackNumber, total);
+            if (meta.trackTotal == 0) {
+                meta.trackTotal = total;
             }
         } else if ((std::strcmp(id, "TPOS") == 0 || std::strcmp(id, "TPA") == 0) && meta.discNumber == 0) {
-            meta.discNumber = detail::parseID3LeadingUint(val);
+            meta.discNumber = parseLeadingUint(val);
         }
     }
 }

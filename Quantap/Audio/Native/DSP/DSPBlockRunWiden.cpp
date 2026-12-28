@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockLane.hpp"
 #include "QuantapDbLin.hpp"
 #include "QuantapPCMWord.hpp"

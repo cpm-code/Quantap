@@ -1,5 +1,4 @@
 #include "UPnPDMRRendererInternal.hpp"
-
 #include "QuantapPCMWord.hpp"
 
 #include <algorithm>
@@ -79,20 +78,7 @@ void preparePCMEmit(
     }
     owned->assign(src, src + len);
     if (bigEndianBps != 0) {
-        if (bigEndianBps == 2) {
-            for (size_t off = 0; off + 1 < len; off += 2) {
-                std::swap((*owned)[off], (*owned)[off + 1]);
-            }
-        } else if (bigEndianBps == 3) {
-            for (size_t off = 0; off + 2 < len; off += 3) {
-                std::swap((*owned)[off], (*owned)[off + 2]);
-            }
-        } else if (bigEndianBps == 4) {
-            for (size_t off = 0; off + 3 < len; off += 4) {
-                std::swap((*owned)[off], (*owned)[off + 3]);
-                std::swap((*owned)[off + 1], (*owned)[off + 2]);
-            }
-        }
+        quantap::pcm::swapSampleEndianness(owned->data(), len, bigEndianBps);
     }
     const int bps = bigEndianBps != 0 ? bigEndianBps : pcmBytesPerSample(bits, bytesPerFrame, channels);
     applyVolume(owned->data(), owned->size(), bps, volume, muted);

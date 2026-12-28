@@ -12,32 +12,19 @@ OUT="build/native-modules"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-INC=(
-  -IQuantap/Audio/Native
-  -IQuantap/Audio/Native/Control
-  -IQuantap/Audio/Native/DSP
-  -IQuantap/Audio/Native/File
-  -IQuantap/Audio/Native/Grid
-  -IQuantap/Audio/Native/HAL
-  -IQuantap/Audio/Native/Host
-  -IQuantap/Audio/Native/Network
-  -IQuantap/Audio/Native/SourceToSink
-  -IQuantap/Audio/Native/Spectrum
-  -IQuantap/Audio/Native/Support
-  -IQuantap/Audio/Native/Tap
-  -IQuantap/Audio/Native/ThirdParty
-)
-
 MANIFEST_OUT="$(python3 -c '
 import json, subprocess, sys
 m = json.loads(subprocess.check_output([sys.executable, "scripts/native-build-manifest.py"]))
 print(m["cxx_std"])
 print(" ".join(m["subdirs"]))
 print(" ".join(m["objcxx_files"]))
+print(" ".join(m["include_flags"]))
 ')"
 CXX_STD="$(echo "$MANIFEST_OUT" | sed -n '1p')"
 read -ra DOMAINS <<< "$(echo "$MANIFEST_OUT" | sed -n '2p')"
 OBJCXX_FILES=" $(echo "$MANIFEST_OUT" | sed -n '3p') "
+read -ra INC <<< "$(echo "$MANIFEST_OUT" | sed -n '4p')"
+INC+=(-IQuantap/Audio/Native/ThirdParty)
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 
 for dom in "${DOMAINS[@]}"; do

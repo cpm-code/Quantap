@@ -94,6 +94,7 @@ struct CBridgeTokenRegistryTests {
 
             let tiny = TinyHTTPServer(label: "com.quantap.test.cbridge.tiny")
             weakTiny = tiny
+            quantap_http_tcp_server_set_bind_address(tiny.serverRaw, "127.0.0.1")
             try tiny.start()
             tiny.stop()
 

@@ -1,9 +1,12 @@
+import AppKit
 import SwiftUI
 
 struct DSPABOutlineBox: View {
     var session: StreamSession
     @State private var abxTrialCount = 10
     @State private var confirmEarlyFinish = false
+    @State private var copiedReport = false
+    @State private var copyFeedbackToken: Int = 0
 
     var body: some View {
         let armed = session.dspAB.abArmed
@@ -83,7 +86,7 @@ struct DSPABOutlineBox: View {
             .labelsHidden()
             .fixedSize()
             .disabled(!armed)
-            .infoHover("Switch live listening between System A and System B (or X during blind ABX). Shortcuts: A, B, X.", title: "Listen")
+            .infoHover("Switch live listening between A, B, or X (during blind ABX). Keys: A, B, X.", title: "Listen")
             .background {
                 Group {
                     Button("") { session.setDSPABListen(.a) }
@@ -153,10 +156,36 @@ struct DSPABOutlineBox: View {
             }
         } else if abx.isRevealed {
             HStack(spacing: 10) {
-                Text(String(format: "Score %d / %d · p = %.3f", abx.correctCount, abx.trials.count, abx.pValue))
+                Text("Score \(abx.correctCount) / \(abx.trials.count) · \(abx.formattedShortPValue)")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(abx.pValue < 0.05 ? .green : .primary)
                 Spacer(minLength: 8)
+                Button {
+                    let report = abx.reportText(
+                        systemA: systemASummary,
+                        systemB: systemBSummary,
+                        bTrimDb: session.dspAB.abCompareGainDb
+                    )
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report, forType: .string)
+                    copyFeedbackToken &+= 1
+                    let token = copyFeedbackToken
+                    copiedReport = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1_500))
+                        if copyFeedbackToken == token {
+                            copiedReport = false
+                        }
+                    }
+                } label: {
+                    if copiedReport {
+                        Label("Copied", systemImage: "checkmark")
+                    } else {
+                        Text("Copy Report")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Button("New Run") { session.startDSPABX(trials: abxTrialCount) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -182,17 +211,44 @@ struct DSPABOutlineBox: View {
         }
     }
 
-    @ViewBuilder
-    private var systemSummaryRows: some View {
+    private var currentCrossfeedLabel: String {
         let presetCode = DSPCrossfeedCode.preset(session.dsp.dspCrossfeed)
         let baseLabel = DSPCrossfeedCode.presets.first { $0.code == presetCode }?.label ?? "Off"
-        let xfeedName = presetCode != 0 && DSPCrossfeedCode.bassCentre(session.dsp.dspCrossfeed)
+        return presetCode != 0 && DSPCrossfeedCode.bassCentre(session.dsp.dspCrossfeed)
             ? "\(baseLabel) + Bass"
             : baseLabel
+    }
+
+    private func bankMenuLabel(_ bank: DSPABBank, prefix: String) -> String {
+        switch session.dspAB.dspABSlot(bank) {
+        case .live: "\(prefix): Same"
+        case .bypass: "\(prefix): Bypass"
+        case .preset: "\(prefix): \(session.dspAB.dspABPresetName(bank) ?? "Preset")"
+        }
+    }
+
+    private var compareCrossfeedLabel: String {
+        let code = session.dspAB.abCompareCrossfeedCode
+        if code < 0 {
+            return "Xfeed: Same"
+        }
+        return "Xfeed: \(DSPCrossfeedCode.presets.first { $0.code == code }?.label ?? "Off")"
+    }
+
+    private var systemASummary: String {
+        "PEQ: \(session.dspAB.dspABLiveName(.peq)), Xfeed: \(currentCrossfeedLabel), Filter: \(session.dspAB.dspABLiveName(.interpolator))"
+    }
+
+    private var systemBSummary: String {
+        "\(bankMenuLabel(.peq, prefix: "PEQ")), \(compareCrossfeedLabel), \(bankMenuLabel(.interpolator, prefix: "Filter"))"
+    }
+
+    @ViewBuilder
+    private var systemSummaryRows: some View {
         GridRow {
             rowLabel("System A")
             systemACell(prefix: "PEQ", value: session.dspAB.dspABLiveName(.peq))
-            systemACell(prefix: "Xfeed", value: xfeedName)
+            systemACell(prefix: "Xfeed", value: currentCrossfeedLabel)
             systemACell(prefix: "Filter", value: session.dspAB.dspABLiveName(.interpolator))
         }
         GridRow {

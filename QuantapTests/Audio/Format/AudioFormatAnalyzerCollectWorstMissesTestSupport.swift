@@ -17,27 +17,30 @@ extension AudioFormatAnalyzer {
         bestFr: inout [Int],
         bestCh: inout [Int]
     ) {
-        let n = min(count, lastProbeCount)
         let slots = bestE.count
-        guard n > 0, stride > 0, slots > 0 else { return }
-        residual.withUnsafeBufferPointer { resBuf in
-            fixed.withUnsafeBufferPointer { fixBuf in
-                guard let res = resBuf.baseAddress, let fix = fixBuf.baseAddress else { return }
-                Self.collectWorstMisses(
-                    residual: res,
-                    fixed: fix,
-                    floats: floats,
-                    stride: stride,
-                    count: n,
-                    planar: planar,
-                    channel: channel,
-                    channels: channels,
-                    bestF: &bestF,
-                    bestW: &bestW,
-                    bestE: &bestE,
-                    bestFr: &bestFr,
-                    bestCh: &bestCh
-                )
+        guard stride > 0, slots > 0 else { return }
+        withScratchRead { _, _, residual, fixed, _, lastProbeCount in
+            let n = min(count, lastProbeCount)
+            guard n > 0 else { return }
+            residual.withUnsafeBufferPointer { resBuf in
+                fixed.withUnsafeBufferPointer { fixBuf in
+                    guard let res = resBuf.baseAddress, let fix = fixBuf.baseAddress else { return }
+                    Self.collectWorstMisses(
+                        residual: res,
+                        fixed: fix,
+                        floats: floats,
+                        stride: stride,
+                        count: n,
+                        planar: planar,
+                        channel: channel,
+                        channels: channels,
+                        bestF: &bestF,
+                        bestW: &bestW,
+                        bestE: &bestE,
+                        bestFr: &bestFr,
+                        bestCh: &bestCh
+                    )
+                }
             }
         }
     }
@@ -157,25 +160,27 @@ extension AudioFormatAnalyzer {
         bestCh: inout [Int],
         bestLSB: inout [Int]
     ) {
-        let n = min(count, lastProbeCount)
-        guard n > 0 else { return }
-        fixed.withUnsafeBufferPointer { fixBuf in
-            guard let fix = fixBuf.baseAddress else { return }
-            Self.collectWorstMaterialLSB(
-                fixed: fix,
-                floats: floats,
-                stride: stride,
-                count: n,
-                planar: planar,
-                channel: channel,
-                channels: channels,
-                bestF: &bestF,
-                bestW: &bestW,
-                bestE: &bestE,
-                bestFr: &bestFr,
-                bestCh: &bestCh,
-                bestLSB: &bestLSB
-            )
+        withScratchRead { _, _, _, fixed, _, lastProbeCount in
+            let n = min(count, lastProbeCount)
+            guard n > 0 else { return }
+            fixed.withUnsafeBufferPointer { fixBuf in
+                guard let fix = fixBuf.baseAddress else { return }
+                Self.collectWorstMaterialLSB(
+                    fixed: fix,
+                    floats: floats,
+                    stride: stride,
+                    count: n,
+                    planar: planar,
+                    channel: channel,
+                    channels: channels,
+                    bestF: &bestF,
+                    bestW: &bestW,
+                    bestE: &bestE,
+                    bestFr: &bestFr,
+                    bestCh: &bestCh,
+                    bestLSB: &bestLSB
+                )
+            }
         }
     }
 }

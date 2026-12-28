@@ -202,13 +202,31 @@ void testHeadroomCoversDCAndUltrasonic192kHz() {
     }
 }
 
+void testFourBandPresenceAndHighShelfActiveAcrossRates() {
+    const uint64_t code = quantap_loudness_code_make(1, 25.0, 100);
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
+        QuantapLoudnessDesign d{};
+        quantap_loudness_design(code, rate, &d);
+        QUANTAP_NATIVE_EXPECT_EQ(d.active, 1);
+        // Band 3 (3.15 kHz presence peak) and Band 4 (7.5 kHz high shelf) must be active (non-identity).
+        const bool presenceActive = std::abs(d.coeffs[10] - 1.0) > 1e-5 || std::abs(d.coeffs[11]) > 1e-5;
+        const bool shelfActive = std::abs(d.coeffs[15] - 1.0) > 1e-5 || std::abs(d.coeffs[16]) > 1e-5;
+        QUANTAP_NATIVE_EXPECT(presenceActive);
+        QUANTAP_NATIVE_EXPECT(shelfActive);
+        for (int i = 0; i < QuantapLoudness::kCoeffs; ++i) {
+            QUANTAP_NATIVE_EXPECT(std::isfinite(d.coeffs[i]));
+        }
+    }
+}
+
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPLoudnessTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPLoudnessTests) {
     testCodePackAndClamp();
     testOffAndFlatAreBitExact();
     testISO226ResponseAndHeadroomAcrossRates();
     testClickFreeFadeAndSlew();
     testMidActiveSlew();
     testHeadroomCoversDCAndUltrasonic192kHz();
+    testFourBandPresenceAndHighShelfActiveAcrossRates();
 }

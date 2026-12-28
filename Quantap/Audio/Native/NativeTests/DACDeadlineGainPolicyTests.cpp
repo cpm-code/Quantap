@@ -263,7 +263,7 @@ namespace sub_DACDeadlineGainPolicyTestsMore {
 int runDACDeadlineGainPolicyTestsMore();
 }
 
-QUANTAP_NATIVE_BELT(DACDeadlineGainPolicyTests) {
+QUANTAP_NATIVE_TEST(DACDeadlineGainPolicyTests) {
     openHuntEgressForDACRender();
     const int start = quantap::native_test::failureCount();
     testHuntFadeOutIsOneBlockAndATimedFadeUsesTheTransportRate();

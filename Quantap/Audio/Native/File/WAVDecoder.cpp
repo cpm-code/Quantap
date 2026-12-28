@@ -12,15 +12,6 @@
 namespace quantap::file {
 namespace {
 
-uint16_t readLE16(const uint8_t* p) {
-    return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
-}
-
-uint64_t readLE64(const uint8_t* p) {
-    return static_cast<uint64_t>(readLE32(p)) |
-           (static_cast<uint64_t>(readLE32(p + 4)) << 32);
-}
-
 bool isExtensiblePCM(const uint8_t* subFormat) {
     static const uint8_t kSubPCM[16] = {
         0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
@@ -33,14 +24,6 @@ bool isExtensibleFloat(const uint8_t* subFormat) {
         0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
         0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
     return std::memcmp(subFormat, kSubFloat, 16) == 0;
-}
-
-std::string trimNullTerminated(const uint8_t* data, size_t len) {
-    size_t end = len;
-    while (end > 0 && data[end - 1] == '\0') {
-        --end;
-    }
-    return std::string(reinterpret_cast<const char*>(data), end);
 }
 
 void parseInfoChunk(FILE* fp, uint64_t size, AudioFileMetadata& meta) {
@@ -83,107 +66,14 @@ void parseInfoChunk(FILE* fp, uint64_t size, AudioFileMetadata& meta) {
         } else if (std::memcmp(hdr, "IGNR", 4) == 0 && meta.genre.empty()) {
             meta.genre = val;
         } else if (std::memcmp(hdr, "ITRK", 4) == 0 && meta.trackNumber == 0) {
-            meta.trackNumber = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+            uint32_t total = 0;
+            parseSlashPair(val, meta.trackNumber, total);
+            if (meta.trackTotal == 0) {
+                meta.trackTotal = total;
+            }
         }
     }
 }
-
-class WAVDecoder final : public AudioDecoder {
-  public:
-    WAVDecoder(
-        FILE* fp,
-        AudioFileInfo info,
-        AudioFileMetadata meta,
-        uint64_t dataOffset,
-        uint16_t bytesPerSample,
-        uint16_t blockAlign,
-        bool isFloat)
-        : mFile(fp),
-          mInfo(info),
-          mMeta(std::move(meta)),
-          mDataOffset(dataOffset),
-          mBytesPerSample(bytesPerSample),
-          mBlockAlign(blockAlign),
-          mIsFloat(isFloat) {}
-
-    ~WAVDecoder() override {
-        if (mFile != nullptr) {
-            std::fclose(mFile);
-            mFile = nullptr;
-        }
-    }
-
-    WAVDecoder(const WAVDecoder&) = delete;
-    WAVDecoder& operator=(const WAVDecoder&) = delete;
-
-    const AudioFileInfo& info() const override { return mInfo; }
-    const AudioFileMetadata& metadata() const override { return mMeta; }
-
-    uint64_t readFramesS32(int32_t* outInterleaved, uint64_t frames) override {
-        if (mFile == nullptr || outInterleaved == nullptr || frames == 0 || mFrame >= mInfo.totalFrames) {
-            return 0;
-        }
-        const uint64_t toRead = std::min(frames, mInfo.totalFrames - mFrame);
-        const size_t totalBytes = static_cast<size_t>(toRead) * mBlockAlign;
-        if (mScratch.size() < totalBytes) {
-            mScratch.resize(totalBytes);
-        }
-        const size_t gotBytes = std::fread(mScratch.data(), 1, totalBytes, mFile);
-        const uint64_t gotFrames = gotBytes / mBlockAlign;
-        const uint16_t ch = mInfo.channels;
-        for (uint64_t f = 0; f < gotFrames; ++f) {
-            const uint8_t* framePtr = mScratch.data() + static_cast<size_t>(f) * mBlockAlign;
-            for (uint16_t c = 0; c < ch; ++c) {
-                const uint8_t* s = framePtr + static_cast<size_t>(c) * mBytesPerSample;
-                int32_t v = 0;
-                if (mIsFloat && mBytesPerSample == 4) {
-                    float flt = 0.0f;
-                    std::memcpy(&flt, s, 4);
-                    v = floatToS32(flt);
-                } else if (mBytesPerSample == 2) {
-                    const uint32_t u = static_cast<uint32_t>(s[0]) | (static_cast<uint32_t>(s[1]) << 8);
-                    v = static_cast<int32_t>(u << 16);
-                } else if (mBytesPerSample == 3) {
-                    const uint32_t u = static_cast<uint32_t>(s[0]) |
-                                       (static_cast<uint32_t>(s[1]) << 8) |
-                                       (static_cast<uint32_t>(s[2]) << 16);
-                    v = static_cast<int32_t>(u << 8);
-                } else if (mBytesPerSample == 4) {
-                    v = static_cast<int32_t>(readLE32(s));
-                }
-                outInterleaved[static_cast<size_t>(f) * ch + c] = v;
-            }
-        }
-        mFrame += gotFrames;
-        return gotFrames;
-    }
-
-    bool seekToFrame(uint64_t frame) override {
-        if (mFile == nullptr) {
-            return false;
-        }
-        const uint64_t clamped = std::min(frame, mInfo.totalFrames);
-        const auto pos = static_cast<off_t>(mDataOffset + clamped * mBlockAlign);
-        if (fseeko(mFile, pos, SEEK_SET) != 0) {
-            return false;
-        }
-        mFrame = clamped;
-        return true;
-    }
-
-    uint64_t currentFrame() const override { return mFrame; }
-
-  private:
-    FILE* mFile = nullptr;
-    AudioFileInfo mInfo{};
-    AudioFileMetadata mMeta{};
-    uint64_t mDataOffset = 0;
-    uint16_t mBytesPerSample = 0;
-    uint16_t mBlockAlign = 0;
-    bool mIsFloat = false;
-    uint64_t mFrame = 0;
-    std::vector<uint8_t> mScratch;
-};
 
 bool supportsWAVExtension(const char* ext) {
     return ext != nullptr && (std::strcmp(ext, "wav") == 0 || std::strcmp(ext, "wave") == 0);
@@ -258,6 +148,10 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
                 haveDs64 = true;
             }
         } else if (std::memcmp(hdr, "fmt ", 4) == 0 && chunkSize >= 16) {
+            if (haveFmt) {
+                std::fclose(fp);
+                return nullptr;
+            }
             const size_t toRead = static_cast<size_t>(std::min<uint64_t>({chunkSize, remainingFile, 4096u}));
             if (toRead < 16) {
                 std::fclose(fp);
@@ -269,25 +163,37 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
                 return nullptr;
             }
             const uint16_t tag = readLE16(fmt.data());
-            channels = readLE16(fmt.data() + 2);
-            sampleRate = readLE32(fmt.data() + 4);
-            blockAlign = readLE16(fmt.data() + 12);
-            bitsPerSample = readLE16(fmt.data() + 14);
+            const uint16_t parsedChannels = readLE16(fmt.data() + 2);
+            const uint32_t parsedRate = readLE32(fmt.data() + 4);
+            const uint16_t parsedBlockAlign = readLE16(fmt.data() + 12);
+            const uint16_t parsedBits = readLE16(fmt.data() + 14);
+            bool parsedIsFloat = false;
+            bool parsedValid = false;
             if (tag == 1) {
-                isFloat = false;
-                haveFmt = true;
+                parsedIsFloat = false;
+                parsedValid = true;
             } else if (tag == 3) {
-                isFloat = true;
-                haveFmt = true;
+                parsedIsFloat = true;
+                parsedValid = true;
             } else if (tag == 0xFFFE && toRead >= 40) {
                 if (isExtensiblePCM(fmt.data() + 24)) {
-                    isFloat = false;
-                    haveFmt = true;
+                    parsedIsFloat = false;
+                    parsedValid = true;
                 } else if (isExtensibleFloat(fmt.data() + 24)) {
-                    isFloat = true;
-                    haveFmt = true;
+                    parsedIsFloat = true;
+                    parsedValid = true;
                 }
             }
+            if (!parsedValid) {
+                std::fclose(fp);
+                return nullptr;
+            }
+            channels = parsedChannels;
+            sampleRate = parsedRate;
+            blockAlign = parsedBlockAlign;
+            bitsPerSample = parsedBits;
+            isFloat = parsedIsFloat;
+            haveFmt = true;
         } else if (std::memcmp(hdr, "data", 4) == 0) {
             dataOffset = bodyStart;
             dataSize = std::min<uint64_t>(chunkSize, remainingFile);
@@ -324,8 +230,9 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
     }
 
     const uint16_t bytesPerSample = static_cast<uint16_t>(bitsPerSample / 8);
-    if (!haveFmt || !haveData || channels == 0 || bytesPerSample < 2 || bytesPerSample > 4 ||
-        (isFloat && bytesPerSample != 4) || blockAlign < channels * bytesPerSample) {
+    if (!haveFmt || !haveData || channels == 0 || (bitsPerSample % 8) != 0 ||
+        bytesPerSample < 2 || bytesPerSample > 4 || (isFloat && bytesPerSample != 4) ||
+        blockAlign < channels * bytesPerSample) {
         std::fclose(fp);
         return nullptr;
     }
@@ -345,7 +252,7 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
         std::fclose(fp);
         return nullptr;
     }
-    return std::make_unique<WAVDecoder>(fp, info, std::move(meta), dataOffset, bytesPerSample, blockAlign, isFloat);
+    return std::make_unique<PCMFileDecoder>(fp, info, std::move(meta), dataOffset, bytesPerSample, blockAlign, true, isFloat);
 }
 
 } // namespace

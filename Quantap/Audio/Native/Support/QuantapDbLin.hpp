@@ -14,4 +14,10 @@ inline float dbToLin(float db) QUANTAP_RT { return std::pow(10.0f, db / 20.0f); 
 
 inline double linToDb(double lin) QUANTAP_RT { return 20.0 * std::log10(lin); }
 
+inline double dbPerBit() QUANTAP_RT { return 20.0 * std::log10(2.0); }
+
+inline double bitFloorExactDb(int bits) QUANTAP_RT {
+    return -dbPerBit() * static_cast<double>(bits > 0 ? bits : 1);
+}
+
 } // namespace quantap

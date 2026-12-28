@@ -1,7 +1,8 @@
 #pragma once
 
-#include "UPnPControlDoor.h"
-#include "UPnPDoor.h"
+#include "UPnPControlBridge.h"
+#include "UPnPBridge.h"
+#include "SerialQueueSources.hpp"
 
 #include <dispatch/dispatch.h>
 
@@ -25,6 +26,7 @@ struct QuantapDMRState {
     std::string uri;
     std::vector<uint8_t> header;
     bool headerReady = false;
+    bool httpHeadersDone = false;
     std::vector<uint8_t> carry;
     std::vector<uint8_t> carryScratch;
     std::vector<uint8_t> pauseHold;
@@ -46,6 +48,8 @@ struct QuantapDMRState {
     std::atomic<int32_t> hintChannels{2};
     std::atomic<int32_t> volume{100};
     std::atomic<int32_t> muted{0};
+    std::atomic<int64_t> headerTimeoutNs{10LL * 1000 * 1000 * 1000};
+    quantap::support::SerialOneShotTimer headerTimer;
 
     QuantapDMRState() = default;
     QuantapDMRState(const QuantapDMRState&) = delete;
@@ -85,6 +89,17 @@ enum class ChunkState : uint8_t {
     kDone,
 };
 
+struct ChunkDecoder {
+    ChunkState state = ChunkState::kSizeLine;
+    size_t remaining = 0;
+    std::string line;
+    size_t trailerLines = 0;
+    size_t trailerBytes = 0;
+};
+
+bool decodeChunkedBytes(
+    ChunkDecoder* decoder, const uint8_t* data, size_t len, std::vector<uint8_t>* out);
+
 int32_t emit(QuantapDMRState* r, int32_t kind, const QuantapDMREvent& ev);
 void note(QuantapDMRState* r, int isError, const std::string& text);
 uint16_t streamPort(QuantapDMRState* r);
@@ -109,7 +124,7 @@ int64_t headerContentLength(const std::string& head);
 int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, URIParts* parts, std::string* path, int* port);
 
 void stopPull(QuantapDMRState* r);
-void failPull(QuantapDMRState* r, QuantapHTTPTcpConnection* conn);
+void failPull(QuantapDMRState* r, uint64_t generation, QuantapHTTPTcpConnection* conn);
 void finishPullClean(QuantapDMRState* r, uint64_t generation);
 void resumePausedPull(QuantapDMRState* r);
 int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& uri, const char* lanIPv4);

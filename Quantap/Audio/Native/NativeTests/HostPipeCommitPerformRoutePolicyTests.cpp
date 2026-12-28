@@ -1,10 +1,10 @@
 #include "DSPMultiplierSession.h"
 #include "DSPPrepareCommitSession.h"
 #include "DSPTapClockAdoptSession.h"
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPipeCommitPerformRoute.h"
-#include "HostPipeCommitDispatchDoor.h"
+#include "HostPipeCommitDispatchBridge.h"
 #include "PackedPipeRebuildSession.h"
 #include "PipeCommitSession.h"
 #include "ReadyOutputSession.h"
@@ -24,7 +24,7 @@ void testPipeModeExecPerformKindPredicates() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_host_pipe_perform_is_pipe_mode_exec_duty(quantapPipeModeExecHostStepMuteDone), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_family(quantapPipeModeExecHostStepMuteDone),
-                             quantapHostPipePerformFamilyPipeModeExec);
+                             kHostPipePerformFamilyPipeModeExec);
 }
 
 void testHostPerformAndSampleRoutedGates() {
@@ -37,26 +37,26 @@ void testHostPerformAndSampleRoutedGates() {
 void testHostSampleKindMapsToPerformFamily() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_host_pipe_sample_family(quantapHostSamplePipeModeExecPrepare),
-        quantapHostPipePerformFamilyPipeModeExec);
+        kHostPipePerformFamilyPipeModeExec);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_host_pipe_sample_family(quantapHostSamplePrepareTail),
-        quantapHostPipePerformFamilyDSPPrepareCommit);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_family(999), quantapHostPipePerformFamilyUnknown);
+        kHostPipePerformFamilyDSPPrepareCommit);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_family(999), kHostPipePerformFamilyUnknown);
 }
 
 void testSwiftNoOpPerformPredicates() {
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyPipeMuteSwitch), 1);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyPipeMuteSwitch), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyReadyOutput), 1);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyReadyOutput), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyDSPTapClockAdopt), 1);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyDSPTapClockAdopt), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyPipeReadyHandoff), 1);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyPipeReadyHandoff), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyEgress), 1);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyEgress), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_perform_family_is_swift_no_op(quantapHostPipePerformFamilyPackedPipeRebuild), 0);
+        quantap_host_pipe_perform_family_is_swift_no_op(kHostPipePerformFamilyPackedPipeRebuild), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_host_pipe_perform_action_is_swift_no_op(quantapPipeMuteSwitchHostFadeThenWipe), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -163,8 +163,8 @@ void testHostPipeSwiftDispatchIndices() {
         quantap_host_pipe_perform_swift_dispatch_index(quantapPipeCommitHostApplyEffect),
         quantapHostPipePerformDispatchPipeCommit);
     // Retired remembered-chain (270–284) and clamp (521–524) duty ranges stay unrouted.
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_family(275), quantapHostPipePerformFamilyUnknown);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_family(522), quantapHostPipePerformFamilyUnknown);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_family(275), kHostPipePerformFamilyUnknown);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_perform_family(522), kHostPipePerformFamilyUnknown);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_host_pipe_sample_swift_dispatch_index(quantapHostSampleReadyOutput), -1);
     QUANTAP_NATIVE_EXPECT_EQ(quantapHostPipeSampleDispatchCount, 14);
@@ -173,12 +173,12 @@ void testHostPipeSwiftDispatchIndices() {
 
 void testHostPipeSampleExpectedKindForFamily() {
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_sample_expected_kind_for_family(quantapHostPipePerformFamilyPipeMuteSwitch),
+        quantap_host_pipe_sample_expected_kind_for_family(kHostPipePerformFamilyPipeMuteSwitch),
         quantapHostSampleMuteSwitch);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_host_pipe_sample_expected_kind_for_family(quantapHostPipePerformFamilyDSPPrepareCommit),
+        quantap_host_pipe_sample_expected_kind_for_family(kHostPipePerformFamilyDSPPrepareCommit),
         0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_expected_kind_for_family(quantapHostPipePerformFamilyUnknown), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_host_pipe_sample_expected_kind_for_family(kHostPipePerformFamilyUnknown), 0);
 }
 
 void testHostPipeSampleVariantInFamily() {
@@ -363,16 +363,16 @@ void testHostPerformRangesDoNotOverlap() {
     for (int32_t action : probeIds) {
         const int32_t family = quantap_host_pipe_perform_family(action);
         if (action == 101 || action == 110 || action == 886 || action == 899) {
-            QUANTAP_NATIVE_EXPECT_EQ(family, quantapHostPipePerformFamilyUnknown);
+            QUANTAP_NATIVE_EXPECT_EQ(family, kHostPipePerformFamilyUnknown);
             continue;
         }
-        QUANTAP_NATIVE_EXPECT(family != quantapHostPipePerformFamilyUnknown);
+        QUANTAP_NATIVE_EXPECT(family != kHostPipePerformFamilyUnknown);
     }
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HostPipeCommitPerformRoutePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HostPipeCommitPerformRoutePolicyTests) {
     testPipeModeExecPerformKindPredicates();
     testHostPerformAndSampleRoutedGates();
     testHostSampleKindMapsToPerformFamily();

@@ -7,11 +7,15 @@ import Synchronization
 
 extension SessionDSPModel {
     var dspSectionBody: DSPSectionBody {
-        session.dsp.sectionBody(block: session.dspEnableBlock(), diagnosticHold: session.diagnostics.bitExactDiagnosticActive)
+        guard let session else {
+            return sectionBody(block: nil, diagnosticHold: false)
+        }
+        return session.dsp.sectionBody(block: session.dspEnableBlock(), diagnosticHold: session.diagnostics.bitExactDiagnosticActive)
     }
 
     var dspEndpointName: String {
-        DSPEndpointChrome.title(
+        guard let session else { return "" }
+        return DSPEndpointChrome.title(
             facts: session.outputSinkFacts,
             ownerLabel: session.output.pipeCeiling.ownerLabel,
             generation: session.output.pipeCeiling.generation,
@@ -20,6 +24,7 @@ extension SessionDSPModel {
     }
 
     var dspEndpointCaption: String {
+        guard let session else { return "" }
         let caps = session.analyser.endpointCaps()
         return DSPEndpointChrome.caption(
             facts: session.outputSinkFacts,
@@ -33,15 +38,15 @@ extension SessionDSPModel {
     }
 
     var dacCapsSummary: String {
-        session.devices.dacCapsSummary
+        session?.devices.dacCapsSummary ?? ""
     }
 
     var dacCapsHelp: String {
-        session.devices.dacCapsHelp
+        session?.devices.dacCapsHelp ?? ""
     }
 
     var remoteCapsSummary: String {
-        guard session.usesRemoteHTTP else { return "—" }
+        guard let session, session.usesRemoteHTTP else { return "—" }
         let advertised = session.lan.advertisedRemoteCaps.isUnknown
             ? "Renderer did not advertise supported rates"
             : session.lan.advertisedRemoteCaps.detailLabel
@@ -52,7 +57,7 @@ extension SessionDSPModel {
     }
 
     var remoteRendererPCMRateMenuSelection: RemoteRendererPCMRateMenuSelection {
-        guard session.lan.selectedRenderer?.isRemoteRenderer == true else { return .choose }
+        guard let session, session.lan.selectedRenderer?.isRemoteRenderer == true else { return .choose }
         if let rate = session.lan.remoteRendererMaxRateChoice {
             return .hertz(Int(rate.rounded()))
         }
@@ -60,7 +65,7 @@ extension SessionDSPModel {
     }
 
     var remoteRendererPCMDepthMenuSelection: RemoteRendererPCMDepthMenuSelection {
-        guard session.lan.selectedRenderer?.isRemoteRenderer == true else { return .choose }
+        guard let session, session.lan.selectedRenderer?.isRemoteRenderer == true else { return .choose }
         if let depth = session.lan.remoteRendererMaxDepthChoice {
             return .bits(depth)
         }
@@ -69,6 +74,7 @@ extension SessionDSPModel {
 
     /// Profile DSP intent (may be on while live DSP is still waiting for a ceiling).
     var remoteRendererDSPMenuSelection: DSPRemoteRendererMenuSelection {
+        guard let session else { return .off }
         guard let profile = session.lan.selectedRemoteRendererProfile() else {
             return session.dsp.isUpsamplingEnabled ? .mode(session.dsp.upsampleMultiplierMode) : .off
         }
@@ -77,6 +83,7 @@ extension SessionDSPModel {
     }
 
     var dspToggleHelp: String {
+        guard let session else { return "" }
         let caps = session.analyser.endpointCaps()
         let maxHz = caps.rates.max() ?? 0
         let cap = maxHz >= StreamFormat.minRate
@@ -92,10 +99,12 @@ extension SessionDSPModel {
 
     /// DAC HAL caps for the local monitor card only.
     var dacPipeCaps: RendererCapabilities {
-        session.devices.dacCaps.isUnknown ? session.output.rendererCaps : session.devices.dacCaps
+        guard let session else { return .unknown }
+        return session.devices.dacCaps.isUnknown ? session.output.rendererCaps : session.devices.dacCaps
     }
 
     var matchedDSPUserConfig: DSPUserConfig? {
+        guard let session else { return nil }
         let settings = session.dspSettings
         let configs = session.dsp.dspUserConfigs
         if let key = matchedConfigKey, key.settings == settings, key.configs == configs {
@@ -109,7 +118,26 @@ extension SessionDSPModel {
     }
 
     var dspComboSnapshot: DSPComboSnapshot {
-        DSPComboSnapshot(
+        guard let session else {
+            return DSPComboSnapshot(
+                enabled: false,
+                multiplierMode: upsampleMultiplierMode,
+                multiplier: upsampleMultiplier,
+                taps: upsampleFilterLength,
+                phase: dspPhase,
+                passband: dspPassband,
+                allowImaging: dspAllowImaging,
+                prototype: dspPrototype,
+                phaseMath: dspPhaseMath,
+                hybridSplit: dspHybridSplit,
+                convolve: dspConvolve,
+                soloDelta: dspSoloDelta,
+                outputRateLabel: "",
+                delaySeconds: 0,
+                delayRemainingSeconds: 0
+            )
+        }
+        return DSPComboSnapshot(
             enabled: session.dsp.isUpsamplingEnabled,
             multiplierMode: session.dsp.upsampleMultiplierMode,
             multiplier: DSPComboSnapshot.effectiveMultiplier(
@@ -132,7 +160,6 @@ extension SessionDSPModel {
             limitCeilingDb: session.dsp.dspLimitCeiling.db,
             delaySeconds: session.telemetry.dspDelaySeconds,
             delayRemainingSeconds: 0,
-            toneOn: session.dsp.isUpsamplingEnabled && session.dsp.dspTone.on,
             toneShaping: session.dsp.isUpsamplingEnabled && session.dspAB.isHearingToneShaping,
             toneABBypass: session.dsp.isUpsamplingEnabled && (
                 session.dspAB.dspToneABBypass
@@ -143,14 +170,14 @@ extension SessionDSPModel {
         )
     }
 
-    func dspHearingStory(_ snap: DSPComboSnapshot) -> QuantapDSPHearingStoryPaint {
+    func dspExplainerStory(_ snap: DSPComboSnapshot) -> QuantapDSPExplainerStoryPresentation {
         var facts = snap.hearingFacts()
-        if snap.enabled, session.dspAB.abEffectiveListenIsB {
+        if let session, snap.enabled, session.dspAB.abEffectiveListenIsB {
             switch session.dspAB.dspABEffectiveOutput {
             case Int32(quantapDSPABOutputHold):
-                facts.mode = Int32(quantapDSPHearingStoryHold)
+                facts.mode = Int32(quantapDSPExplainerStoryHold)
             case Int32(quantapDSPABOutputDual):
-                facts.mode = Int32(quantapDSPHearingStoryCompare)
+                facts.mode = Int32(quantapDSPExplainerStoryCompare)
                 facts.abPEQOff = (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass) ? 1 : 0
                 facts.abFilling = (session.dspAB.dspABCompareDesigning || !session.dspAB.dspABCompareReady) ? 1 : 0
                 quantapBridgedCopyFixedCString(&facts.abName, session.dspAB.dspABCompareName)
@@ -158,21 +185,21 @@ extension SessionDSPModel {
                 break
             }
         }
-        var paint = QuantapDSPHearingStoryPaint()
-        quantap_dsp_hearing_story_paint(&facts, &paint)
+        var paint = QuantapDSPExplainerStoryPresentation()
+        quantap_dsp_explainer_story_presentation(&facts, &paint)
         return paint
     }
 
     var toneNyquist: Double {
-        let rate = session.resolvedTapHz
-        return rate / 2
+        toneSampleRate / 2
     }
 
     var toneSampleRate: Double {
-        session.resolvedTapHz
+        session?.resolvedTapHz ?? StreamFormat.cdRate
     }
 
     var matchedDSPToneUserConfig: DSPToneUserConfig? {
+        guard let session else { return nil }
         let curve = session.dsp.dspTone
         let configs = session.dsp.dspToneUserConfigs
         if let key = matchedToneConfigKey, key.curve == curve, key.configs == configs {
@@ -186,7 +213,7 @@ extension SessionDSPModel {
     }
 
     var tonePeakCaption: String {
-        guard session.dsp.isUpsamplingEnabled, session.dspAB.isHearingToneShaping else { return "" }
+        guard let session, session.dsp.isUpsamplingEnabled, session.dspAB.isHearingToneShaping else { return "" }
         let peak = max(session.telemetry.dspTonePeak, 0)
         if peak >= 0.99 { return "Peak after curve: clipping" }
         if peak < 0.001 { return "Peak after curve: silence" }
@@ -200,6 +227,7 @@ extension SessionDSPModel {
     }
 
     func unitVolumeHearingCurve() -> DSPToneCurve? {
+        guard let session else { return nil }
         if let solo = session.dsp.toneSoloBandIndex {
             return session.dsp.dspTone.soloing(band: solo)
         }
@@ -208,6 +236,7 @@ extension SessionDSPModel {
 
     /// Average level of the heard curve versus a flat bypass. Negative means quieter.
     func cachedUnitVolumeLevelDb() -> Double {
+        guard let session else { return 0 }
         let rate = toneSampleRate
         if session.volume.unitVolumeLevelToken == session.volume.unitVolumeCurveToken, LocalDACClock.rateMatches(session.volume.unitVolumeLevelRate, rate) {
             return session.volume.unitVolumeLevelDb
@@ -229,7 +258,7 @@ extension SessionDSPModel {
     }
 }
 
-extension QuantapDSPHearingStoryPaint {
+extension QuantapDSPExplainerStoryPresentation {
     var headline: String {
         quantapBridgedFixedCString(headlineBuf)
     }
@@ -481,7 +510,7 @@ extension RendererCapabilities {
 
     private static let capsLabelsCache = Mutex<[RendererCapabilities: CapsLabels]>([:])
 
-    func capsLabelPaint() -> QuantapRendererCapsLabelPaint {
+    func capsLabelPaint() -> QuantapRendererCapsLabelPresentation {
         formatArrays { ratesPtr, rateCount, _, modeDepths, modeCount, depths, depthCount in
             var facts = QuantapRendererCapsLabelFacts()
             facts.isUnknown = isUnknown ? 1 : 0
@@ -494,8 +523,8 @@ extension RendererCapabilities {
             facts.depthCount = depthCount
             facts.modeDepths = modeDepths
             facts.modeCount = modeCount
-            var paint = QuantapRendererCapsLabelPaint()
-            quantap_renderer_caps_label_paint(&facts, &paint)
+            var paint = QuantapRendererCapsLabelPresentation()
+            quantap_renderer_caps_label_presentation(&facts, &paint)
             return paint
         }
     }
@@ -552,5 +581,50 @@ extension RendererCapabilities {
             }
         }
         return (0..<Int(count)).map { Int(out[$0]) }
+    }
+}
+
+extension RendererCapabilities {
+    static func usbGrid(maxRate: Double, maxDepth: Int) -> RendererCapabilities {
+        fromBridged(rateCap: 16, depthCap: 8, modeCap: 128, userCeiling: true) {
+            rPtr, rCap, rCount, dPtr, dCap, dCount, mPtr, mCap, mCount, _, _ in
+            quantap_renderer_usb_grid(maxRate, pipeInt(maxDepth), rPtr, rCap, &rCount, dPtr, dCap, &dCount, mPtr, mCap, &mCount)
+            return true
+        } ?? .unknown
+    }
+
+    func maxBitDepth(at rate: Double) -> Int? {
+        formatArrays { _, _, modeRates, modeDepths, modeCount, depths, depthCount in
+            let bits = quantap_renderer_max_bit_depth(rate, modeRates, modeDepths, modeCount, depths, depthCount)
+            return bits < 0 ? nil : Int(bits)
+        }
+    }
+
+    func cap(_ source: StreamFormat) -> StreamFormat {
+        var outRate: Double = source.sampleRate
+        var outDepth: Int32 = 0
+        var outChannels: Int32 = 0
+        formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+            quantap_renderer_cap(source.sampleRate, pipeInt(source.bitDepth), pipeInt(source.channels), pcmRateOpen ? 1 : 0, pipeInt(channels), ratesPtr, rateCount, depths, depthCount, modeRates, modeDepths, modeCount, &outRate, &outDepth, &outChannels)
+        }
+        return StreamFormat.live(sampleRate: outRate, bitDepth: Int(outDepth), channels: Int(outChannels))
+    }
+
+    func containsRate(_ rate: Double) -> Bool {
+        formatArrays { ratesPtr, rateCount, modeRates, _, modeCount, _, depthCount in
+            quantap_format_contains_rate(rate, isUnknown ? 1 : 0, pcmRateOpen ? 1 : 0, noSharedModes ? 1 : 0, ratesPtr, rateCount, modeRates, modeCount, depthCount) != 0
+        }
+    }
+
+    func accepts(_ format: StreamFormat) -> Bool {
+        formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+            quantap_renderer_accepts(format.sampleRate, pipeInt(format.bitDepth), pipeInt(format.channels), format.isFloat ? 1 : 0, isUnknown ? 1 : 0, pcmRateOpen ? 1 : 0, noSharedModes ? 1 : 0, ratesPtr, rateCount, depths, depthCount, modeRates, modeDepths, modeCount) != 0
+        }
+    }
+
+    func accepts24(at rate: Double) -> Bool {
+        formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
+            quantap_format_accepts24(rate, isUnknown ? 1 : 0, pcmRateOpen ? 1 : 0, noSharedModes ? 1 : 0, ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount) != 0
+        }
     }
 }

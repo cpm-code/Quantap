@@ -35,7 +35,7 @@ extension QuantapHTTPMethod {
     }
 
     var token: String {
-        QuantapCString.fill(48) { quantap_http_method_token_paint(self, $0, $1) }
+        QuantapCString.fill(48) { quantap_http_method_token_presentation(self, $0, $1) }
     }
 
     var isPost: Bool {
@@ -80,11 +80,9 @@ struct HTTPRequest: Equatable {
     }
 }
 
-private typealias OpaquePointerHandle = UncheckedSendableBox<OpaquePointer?>
-
 final nonisolated class TinyHTTPServer: Sendable {
     private struct State: Sendable {
-        var server = OpaquePointerHandle(nil)
+        var server: SendableOpaquePointer?
         var onRequest: (@Sendable (HTTPRequest, HTTPTCPConnection) -> Void)?
     }
 
@@ -94,7 +92,7 @@ final nonisolated class TinyHTTPServer: Sendable {
     private let requestCB: QuantapHTTPTCPRequestCallback
 
     var serverRaw: OpaquePointer? {
-        state.withLock { $0.server }.value
+        state.withLock { $0.server?.pointer }
     }
 
     var onRequest: (@Sendable (HTTPRequest, HTTPTCPConnection) -> Void)? {
@@ -113,7 +111,7 @@ final nonisolated class TinyHTTPServer: Sendable {
         }
         CBridgeTokenRegistry.bind(token, to: self)
         let raw = Self.createRaw(queue, requestCB, CBridgeTokenRegistry.rawContext(token))
-        state.withLock { $0.server = OpaquePointerHandle(raw) }
+        state.withLock { $0.server = raw.map(SendableOpaquePointer.init) }
     }
 
     private static func createRaw(
@@ -208,19 +206,17 @@ final nonisolated class TinyHTTPServer: Sendable {
 }
 
 final class HTTPTCPConnection: Sendable {
-    private let handle: OpaquePointerHandle
+    private let handle: SendableOpaquePointer
 
     init(takingOwnership conn: OpaquePointer) {
-        handle = OpaquePointerHandle(conn)
+        handle = SendableOpaquePointer(conn)
     }
 
     deinit {
-        if let raw = handle.value {
-            quantap_http_tcp_connection_release(raw)
-        }
+        quantap_http_tcp_connection_release(handle.pointer)
     }
 
     var rawHandle: OpaquePointer? {
-        handle.value
+        handle.pointer
     }
 }

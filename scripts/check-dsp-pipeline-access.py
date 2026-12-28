@@ -10,7 +10,7 @@ Fails when production Swift (excluding tests) mentions ``dspPipeline`` outside:
 2. ``Quantap/Audio/Capture/AudioCaptureEngineDSPLivePipelineOwner.swift`` — owner module.
 
 Normative API: ``AudioCaptureEngineDSPLivePipelineOwner.swift`` /
-``spectrumDSPSnapshot()`` / ``withDSPLivePipelineLocked``. C++ door:
+``spectrumDSPSnapshot()`` / ``withDSPLivePipelineLocked``. C++ bridge:
 ``quantap_dsp_live_pipeline_access_requires_snapshot``.
 
 Usage:

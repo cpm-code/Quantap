@@ -80,7 +80,6 @@ void setPlanLocked(QuantapTapPath* path, const QuantapTapPathPlan& plan) {
     // Bit tests Play: drop remaining Music TAP frames so drainTapSpectrumFeed cannot overwrite the synthetic Analyser write with paused zeros.
     if (next.muteMusicSpectrum && path->spectrumRing != nullptr) {
         path->spectrumRing->wipe();
-        path->spectrumLastFeedPlanar = -1;
     }
 }
 

@@ -2,7 +2,7 @@
 
 #include "AudioDeadlinePolicy.h"
 #include "QuantapThreadPolicy.hpp"
-#include "SyntheticPatternDoor.h"
+#include "SyntheticPatternBridge.h"
 #include "TapGridBins.h"
 #include "TapPath.h"
 
@@ -24,12 +24,13 @@ struct PlanarStereoABL {
 };
 
 uint64_t nanosToMachAbs(uint64_t ns) {
-    static mach_timebase_info_data_t s_tb = {0, 0};
-    if (s_tb.denom == 0) {
-        (void)mach_timebase_info(&s_tb);
-    }
-    if (s_tb.numer == 0) return ns;
-    return static_cast<uint64_t>((static_cast<__uint128_t>(ns) * s_tb.denom) / s_tb.numer);
+    static const mach_timebase_info_data_t kTimebase = [] {
+        mach_timebase_info_data_t tb = {0, 0};
+        (void)mach_timebase_info(&tb);
+        return tb;
+    }();
+    if (kTimebase.numer == 0) return ns;
+    return static_cast<uint64_t>((static_cast<__uint128_t>(ns) * kTimebase.denom) / kTimebase.numer);
 }
 
 } // namespace

@@ -29,7 +29,7 @@ inline World::World(const Config& cfg)
     mControl = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
     mSlot.control = mControl;
     mPath = quantap_tap_path_create();
-    mSlot.hal.path = mPath;
+    quantap::sourcesink::storeHALPointer(&mSlot, &quantap::sourcesink::HAL::path, mPath);
     quantap_sourcesink_test_set_interleave(&World::onInterleave, this);
     mLeft.resize(static_cast<size_t>(cfg.tapFrames));
     mRight.resize(static_cast<size_t>(cfg.tapFrames));
@@ -53,7 +53,7 @@ inline World::~World() {
         quantap_control_destroy(mControl);
     }
     spt::shutdownSlot(mSlot);
-    mSlot.hal.path = nullptr;
+    quantap::sourcesink::storeHALPointer(&mSlot, &quantap::sourcesink::HAL::path, static_cast<QuantapTapPath*>(nullptr));
     quantap_tap_path_destroy(mPath);
     spt::disableHarness();
     storeAudioHuntUnproven(mGatedBefore);
@@ -63,8 +63,8 @@ inline World::~World() {
 inline bool World::start() {
     if (mControl == nullptr || mPath == nullptr || spt::startLocked(mSlot) != 0) return false;
     pinMixDevice();
-    mSlot.job = quantap::sourcesink::Job::kArmed;
-    mSlot.playing = 1;
+    quantap::sourcesink::slotLoopState(&mSlot).job = quantap::sourcesink::Job::kArmed;
+    quantap::sourcesink::slotLoopState(&mSlot).playing = 1;
     attachMixClock();
     mProbe.noteAction(mNow, "start");
     mMark = counts();
@@ -87,9 +87,9 @@ inline bool World::startHunting() {
     mSlot.settings.followsMusic = 1;
     mSlot.facts.lockedHz = 0;
     mSlot.facts.gridPhase = quantapTrackRatePhaseHunting;
-    mSlot.parkHz = mCfg.mixHz;
-    mSlot.job = quantap::sourcesink::Job::kStart;
-    mSlot.playing = 1;
+    quantap::sourcesink::slotLoopState(&mSlot).parkHz = mCfg.mixHz;
+    quantap::sourcesink::slotLoopState(&mSlot).job = quantap::sourcesink::Job::kStart;
+    quantap::sourcesink::slotLoopState(&mSlot).playing = 1;
     attachMixClock();
     bindHunt();
     quantap::sourcesink::halPublish(&mSlot);
@@ -140,7 +140,7 @@ inline void World::maybeKickDACAfterHuntLock() {
     } else if (mSlot.settings.dspOn != 0 && mSlot.hal.dspRun != nullptr) {
         quantap::sourcesink::halPublishDSPMixRate(&mSlot);
     }
-    mSlot.job = quantap::sourcesink::Job::kArmed;
+    quantap::sourcesink::slotLoopState(&mSlot).job = quantap::sourcesink::Job::kArmed;
     quantap::sourcesink::halListen(&mSlot);
     barrier();
     pumpControl();
@@ -191,7 +191,7 @@ inline void World::dacEvent() {
     auto* unit = mSlot.hal.unit;
     AudioStreamBasicDescription f{};
     OSStatus status = noErr;
-    double rate = mSlot.parkHz;
+    double rate = quantap::sourcesink::slotLoopState(&mSlot).parkHz;
     if (mDACGone) {
         mNextDACNs += static_cast<uint64_t>(static_cast<double>(mCfg.dacFrames) * 1e9 / rate);
         return;
@@ -226,10 +226,10 @@ inline void World::dacEvent() {
     }
     mProbe.onRender(mNow, rate, mDecL.data(), mDecR.data(), frames);
     const int accepting = spt::accepting(mSlot);
-    if (mSlot.liveRateHandoff != 0) mMaxPolls = std::max(mMaxPolls, mSlot.listenEgressPolls);
-    if (accepting == 1 && mSlot.liveRateHandoff == 0 && haveFormat) checkOneRate(f.mSampleRate);
+    if (quantap::sourcesink::musicState(&mSlot).liveRateHandoff != 0) mMaxPolls = std::max(mMaxPolls, quantap::sourcesink::musicState(&mSlot).listenEgressPolls);
+    if (accepting == 1 && quantap::sourcesink::musicState(&mSlot).liveRateHandoff == 0 && haveFormat) checkOneRate(f.mSampleRate);
     // Count ingest-off only while hunt gate is open (gated renders write zeros).
-    if (accepting == 1 && mSlot.liveRateHandoff == 0 && mSlot.playing != 0 && mSlot.settings.dspOn != 0 && !mInjectIngestOff &&
+    if (accepting == 1 && quantap::sourcesink::musicState(&mSlot).liveRateHandoff == 0 && quantap::sourcesink::slotLoopState(&mSlot).playing != 0 && mSlot.settings.dspOn != 0 && !mInjectIngestOff &&
         mSlot.hal.dspRun != nullptr && quantap_audio_hunt_egress_gated() == 0) {
         QuantapDSPRunPipelineDiag d{};
         quantap_dsp_run_pipeline_diag(mSlot.hal.dspRun, &d);
@@ -237,7 +237,7 @@ inline void World::dacEvent() {
     }
     char line[160];
     std::snprintf(line, sizeof(line), "dac hz=%.0f rc=%d acc=%d handoff=%d polls=%d eB=%zu",
-                  rate, rc, accepting, mSlot.liveRateHandoff, mSlot.listenEgressPolls,
+                  rate, rc, accepting, quantap::sourcesink::musicState(&mSlot).liveRateHandoff, quantap::sourcesink::musicState(&mSlot).listenEgressPolls,
                   spt::ringAvail(mSlot.hal.egressRing));
     mProbe.log(mNow, line);
     mNextDACNs += static_cast<uint64_t>(static_cast<double>(frames) * 1e9 / rate);
@@ -268,12 +268,18 @@ inline void World::barrier() {
     if (run == nullptr) return;
     // Healthy ingress wait doesn't tick ingressStarve, so quiesce is asleep or 1 ingest-off lap.
     const auto t0 = std::chrono::steady_clock::now();
+#if defined(QUANTAP_NATIVE_TSAN_BUILD) || defined(QUANTAP_NATIVE_ASAN_BUILD) || defined(QUANTAP_NATIVE_RTSAN_BUILD)
+    const auto giveUp = t0 + std::chrono::seconds(20);
+#else
     const auto giveUp = t0 + std::chrono::seconds(5);
+#endif
     QuantapDSPRunPipelineDiag first{};
     quantap_dsp_run_pipeline_diag(run, &first);
     uint64_t stableBlocks = first.blocks;
     int stableSleeps = 0;
     bool sawAwake = false;
+    const int blockFrames = mSlot.dspKernel.blockFrames > 0 ? mSlot.dspKernel.blockFrames : 512;
+    const size_t blockInBytes = static_cast<size_t>(blockFrames) * 8u;
     while (std::chrono::steady_clock::now() <= giveUp) {
         QuantapDSPRunPipelineDiag d{};
         quantap_dsp_run_pipeline_diag(run, &d);
@@ -282,16 +288,25 @@ inline void World::barrier() {
             sched_yield();
             continue;
         }
+        const size_t leadFrames = d.egressLeadFrames > 0 ? static_cast<size_t>(d.egressLeadFrames) : 0u;
+        const size_t ingressNeed = blockInBytes + leadFrames * 8u;
+        const size_t egressBpf = d.packedBpf > 0 ? static_cast<size_t>(d.packedBpf) : 8u;
+        const size_t egressNeed = static_cast<size_t>(blockFrames) * egressBpf;
+        const bool runnableIngress =
+            mSlot.hal.ingressRing != nullptr &&
+            mSlot.hal.egressRing != nullptr &&
+            spt::ringAvail(mSlot.hal.ingressRing) >= ingressNeed &&
+            quantap_pcm_ring_storage_free_space(static_cast<QuantapPCMRing*>(mSlot.hal.egressRing)) >= egressNeed;
         const bool sleeping = quantap_dsp_run_test_asleep(run) != 0;
         if (!sleeping || d.blocks != first.blocks) sawAwake = true;
-        if (sleeping && d.blocks == stableBlocks) {
+        if (sleeping && !runnableIngress && d.blocks == stableBlocks) {
             ++stableSleeps;
             const bool kickQuiet = !sawAwake &&
                                    std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(5);
             if (stableSleeps >= 2 && (sawAwake || kickQuiet)) return;
         } else {
             stableBlocks = d.blocks;
-            stableSleeps = sleeping ? 1 : 0;
+            stableSleeps = (sleeping && !runnableIngress) ? 1 : 0;
         }
         sched_yield();
     }

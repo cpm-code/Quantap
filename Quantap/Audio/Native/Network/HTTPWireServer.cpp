@@ -5,9 +5,13 @@
 
 #include <dispatch/dispatch.h>
 
+#include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
+#include <netinet/in.h>
 #include <string>
+#include <sys/socket.h>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -21,7 +25,9 @@ struct Server {
     dispatch_queue_t queue = nullptr;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
     Listener* listener = nullptr;
-    std::map<uintptr_t, std::unique_ptr<PendingRead>> pending;
+    std::map<uint64_t, std::unique_ptr<PendingRead>> pending;
+    std::unordered_map<uint32_t, int32_t> pendingByIP;
+    uint64_t nextConnID = 1;
     QuantapHTTPTCPRequestCallback requestCb = nullptr;
     QuantapHTTPTCPRejectCallback rejectCb = nullptr;
     void* ctx = nullptr;
@@ -33,6 +39,8 @@ struct Server {
 namespace {
 
 struct PendingRead {
+    uint64_t connID = 0;
+    uint32_t peerIP = 0;
     Connection* conn = nullptr;
     std::vector<uint8_t> buffer;
     read::Cursor cursor{};
@@ -42,12 +50,42 @@ struct PendingRead {
 struct ServerPendingCtx {
     Server* server = nullptr;
     std::shared_ptr<std::atomic<bool>> alive;
-    uintptr_t key = 0;
+    uint64_t connID = 0;
 };
 
 void emitReject(Server* server, read::RejectReason reason) {
     if (server != nullptr && server->rejectCb != nullptr) {
         server->rejectCb(static_cast<int32_t>(reason), server->ctx);
+    }
+}
+
+uint32_t peerIPv4(const Connection* conn) {
+    if (conn == nullptr) {
+        return 0;
+    }
+    const int fd = conn->fd.load(std::memory_order_relaxed);
+    if (fd < 0) {
+        return 0;
+    }
+    sockaddr_in peer{};
+    socklen_t peerLen = sizeof(peer);
+    if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &peerLen) != 0 ||
+        peer.sin_family != AF_INET) {
+        return 0;
+    }
+    return peer.sin_addr.s_addr;
+}
+
+void releasePeerSlot(Server* server, uint32_t peerIP) {
+    if (peerIP == 0) {
+        return;
+    }
+    auto it = server->pendingByIP.find(peerIP);
+    if (it == server->pendingByIP.end()) {
+        return;
+    }
+    if (--it->second <= 0) {
+        server->pendingByIP.erase(it);
     }
 }
 
@@ -83,36 +121,44 @@ void deliverRequest(
         }
         return;
     }
-    thread_local std::vector<char> headerPairs;
     size_t need = 2;
     for (const auto& kv : verdict.mHead.mHeaders) {
         need += kv.first.size() + 1 + kv.second.size() + 1;
     }
-    headerPairs.resize(std::min(need, static_cast<size_t>(read::kMaxHeaderBytes)));
-    headerPairs[0] = '\0';
+    const size_t target = std::min(need, static_cast<size_t>(read::kMaxHeaderBytes));
+    char stackPairs[4096];
+    std::vector<char> heapPairs;
+    char* pairsBuf = stackPairs;
+    if (target > sizeof(stackPairs)) {
+        heapPairs.resize(target);
+        pairsBuf = heapPairs.data();
+    }
+    pairsBuf[0] = '\0';
+    pairsBuf[1] = '\0';
     read::packHeaderPairs(
-        verdict.mHead.mHeaders, headerPairs.data(), static_cast<int32_t>(headerPairs.size()));
+        verdict.mHead.mHeaders, pairsBuf, static_cast<int32_t>(target));
     const char* methodOther = verdict.mHead.mMethodOther.c_str();
     server->requestCb(
         reinterpret_cast<QuantapHTTPTcpConnection*>(conn),
         static_cast<int32_t>(verdict.mHead.mMethod),
         methodOther,
         verdict.mHead.mPath.c_str(),
-        headerPairs.data(),
+        pairsBuf,
         verdict.mBody.empty() ? nullptr : verdict.mBody.data(),
         static_cast<int32_t>(verdict.mBody.size()),
         server->ctx);
 }
 
-void finishPending(Server* server, uintptr_t key, read::RejectReason reject) {
+void finishPending(Server* server, uint64_t connID, read::RejectReason reject) {
     if (server == nullptr) {
         return;
     }
-    auto it = server->pending.find(key);
+    auto it = server->pending.find(connID);
     if (it == server->pending.end()) {
         return;
     }
     PendingRead* read = it->second.get();
+    const uint32_t peerIP = read->peerIP;
     cancelDeadline(read);
     if (read->conn != nullptr) {
         connectionCancel(read->conn);
@@ -120,40 +166,43 @@ void finishPending(Server* server, uintptr_t key, read::RejectReason reject) {
         read->conn = nullptr;
     }
     server->pending.erase(it);
+    releasePeerSlot(server, peerIP);
     emitReject(server, reject);
 }
 
-void finishRequest(Server* server, uintptr_t key, const read::Verdict& verdict) {
-    auto it = server->pending.find(key);
+void finishRequest(Server* server, uint64_t connID, const read::Verdict& verdict) {
+    auto it = server->pending.find(connID);
     if (it == server->pending.end()) {
         return;
     }
     PendingRead* read = it->second.get();
+    const uint32_t peerIP = read->peerIP;
     Connection* conn = read->conn;
     cancelDeadline(read);
     if (conn != nullptr) {
         read->conn = nullptr;
     }
     server->pending.erase(it);
+    releasePeerSlot(server, peerIP);
     deliverRequest(server, conn, verdict);
 }
 
-void readMore(Server* server, uintptr_t key);
+void readMore(Server* server, uint64_t connID);
 
 void handleReceive(
     Server* server,
-    uintptr_t key,
+    uint64_t connID,
     const uint8_t* data,
     int32_t len,
     int32_t complete,
     int32_t error) {
-    auto it = server->pending.find(key);
+    auto it = server->pending.find(connID);
     if (it == server->pending.end()) {
         return;
     }
     PendingRead* read = it->second.get();
     if (error != 0) {
-        finishPending(server, key, read::RejectReason::kClosed);
+        finishPending(server, connID, read::RejectReason::kClosed);
         return;
     }
     if (len > 0) {
@@ -162,7 +211,7 @@ void handleReceive(
             const auto reason = read->cursor.mHeaderEndOffset < 0
                                     ? read::RejectReason::kHeaderTooLarge
                                     : read::RejectReason::kBodyTooLarge;
-            finishPending(server, key, reason);
+            finishPending(server, connID, reason);
             return;
         }
         if (data != nullptr) {
@@ -172,29 +221,29 @@ void handleReceive(
     read::Verdict v = read::verdict(read->buffer.data(), static_cast<int32_t>(read->buffer.size()), &read->cursor);
     switch (v.mKind) {
     case read::VerdictKind::kRequest:
-        finishRequest(server, key, v);
+        finishRequest(server, connID, v);
         return;
     case read::VerdictKind::kReject:
-        finishPending(server, key, v.mReject);
+        finishPending(server, connID, v.mReject);
         return;
     case read::VerdictKind::kNeedMore:
         if (complete) {
-            finishPending(server, key, read::RejectReason::kClosed);
+            finishPending(server, connID, read::RejectReason::kClosed);
         } else {
-            readMore(server, key);
+            readMore(server, connID);
         }
         return;
     }
 }
 
-void readMore(Server* server, uintptr_t key) {
-    auto it = server->pending.find(key);
+void readMore(Server* server, uint64_t connID) {
+    auto it = server->pending.find(connID);
     if (it == server->pending.end()) {
         return;
     }
     PendingRead* read = it->second.get();
     Connection* conn = read->conn;
-    auto ctx = std::make_unique<ServerPendingCtx>(server, server->alive, key);
+    auto ctx = std::make_unique<ServerPendingCtx>(server, server->alive, connID);
     connectionReceive(
         conn,
         1,
@@ -202,7 +251,7 @@ void readMore(Server* server, uintptr_t key) {
         [](const uint8_t* data, int32_t len, int32_t complete, int32_t error, void* rawCtx) {
             auto payload = std::unique_ptr<ServerPendingCtx>(static_cast<ServerPendingCtx*>(rawCtx));
             if (payload && payload->alive && payload->alive->load(std::memory_order_acquire)) {
-                handleReceive(payload->server, payload->key, data, len, complete, error);
+                handleReceive(payload->server, payload->connID, data, len, complete, error);
             }
         },
         ctx.release());
@@ -213,10 +262,10 @@ void deadlineFired(ServerPendingCtx* payload) {
         return;
     }
     Server* srv = payload->server;
-    const uintptr_t key = payload->key;
+    const uint64_t connID = payload->connID;
     // `finishPending` cancels the one-shot. Its cancel handler deletes `payload`
     // after this callback returns.
-    finishPending(srv, key, read::RejectReason::kDeadline);
+    finishPending(srv, connID, read::RejectReason::kDeadline);
 }
 
 void acceptConnection(Server* server, Connection* conn) {
@@ -229,20 +278,35 @@ void acceptConnection(Server* server, Connection* conn) {
         emitReject(server, read::RejectReason::kTooManyPending);
         return;
     }
+    const uint32_t peerIP = peerIPv4(conn);
+    if (peerIP != 0) {
+        const auto countIt = server->pendingByIP.find(peerIP);
+        if (countIt != server->pendingByIP.end() && countIt->second >= read::kMaxPendingPerIP) {
+            connectionCancel(conn);
+            conn->release();
+            emitReject(server, read::RejectReason::kTooManyPending);
+            return;
+        }
+    }
     auto pending = std::make_unique<PendingRead>();
     pending->conn = conn;
+    pending->peerIP = peerIP;
     read::cursorInit(&pending->cursor);
-    const uintptr_t key = reinterpret_cast<uintptr_t>(conn);
+    const uint64_t connID = server->nextConnID++;
+    pending->connID = connID;
     PendingRead* raw = pending.get();
-    server->pending.emplace(key, std::move(pending));
+    server->pending.emplace(connID, std::move(pending));
+    if (peerIP != 0) {
+        ++server->pendingByIP[peerIP];
+    }
 
     const int64_t deadlineNs = static_cast<int64_t>(activeHeaderDeadlineSeconds() * 1e9);
     (void)raw->deadline.arm<ServerPendingCtx, deadlineFired>(
         server->queue,
         deadlineNs,
         0,
-        std::make_unique<ServerPendingCtx>(server, server->alive, key));
-    readMore(server, key);
+        std::make_unique<ServerPendingCtx>(server, server->alive, connID));
+    readMore(server, connID);
 }
 
 void listenerAccept(QuantapHTTPTcpConnection* conn, void* ctx) {
@@ -255,8 +319,8 @@ void stopServerOnQueue(Server* server) {
         return;
     }
     while (!server->pending.empty()) {
-        const uintptr_t key = server->pending.begin()->first;
-        finishPending(server, key, read::RejectReason::kClosed);
+        const uint64_t connID = server->pending.begin()->first;
+        finishPending(server, connID, read::RejectReason::kClosed);
     }
     if (server->listener != nullptr) {
         listenerStop(server->listener);
@@ -393,6 +457,54 @@ uint16_t serverEnsure(Server* server, int32_t restart) {
 #ifdef QUANTAP_TEST_HOOKS
 void setHeaderDeadlineSecondsForTesting(double seconds) {
     gHeaderDeadlineOverrideSeconds.store(seconds, std::memory_order_relaxed);
+}
+
+void serverSetRejectCallbackForTesting(Server* server, QuantapHTTPTCPRejectCallback rejectCb, void* ctx) {
+    if (server == nullptr) {
+        return;
+    }
+    support::runSyncOnSerialQueue(server->queue, [&]() {
+        server->rejectCb = rejectCb;
+        server->ctx = ctx;
+    });
+}
+
+uint64_t testRegisterPending(Server* server, Connection* conn) {
+    if (server == nullptr) {
+        return 0;
+    }
+    uint64_t connID = 0;
+    support::runSyncOnSerialQueue(server->queue, [&]() {
+        auto pending = std::make_unique<PendingRead>();
+        pending->conn = conn;
+        if (conn != nullptr) {
+            conn->retain();
+        }
+        read::cursorInit(&pending->cursor);
+        connID = server->nextConnID++;
+        pending->connID = connID;
+        server->pending.emplace(connID, std::move(pending));
+    });
+    return connID;
+}
+
+void testFireDeadline(Server* server, uint64_t connID) {
+    if (server == nullptr) {
+        return;
+    }
+    support::runSyncOnSerialQueue(server->queue, [&]() {
+        ServerPendingCtx ctx{server, server->alive, connID};
+        deadlineFired(&ctx);
+    });
+}
+
+size_t testPendingCount(const Server* server) {
+    if (server == nullptr) {
+        return 0;
+    }
+    size_t count = 0;
+    support::runSyncOnSerialQueue(server->queue, [&]() { count = server->pending.size(); });
+    return count;
 }
 #endif
 

@@ -263,7 +263,7 @@ void testStampLifecycle() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AudioTimingE2ETests) {
+QUANTAP_NATIVE_TEST_VOID(AudioTimingE2ETests) {
     testMathKnownPoints();
     testChainAt(kPCMRate48000, kPCMRate48000, 100);
     testChainAt(kPCMRate44100, kPCMRate96000, 100);

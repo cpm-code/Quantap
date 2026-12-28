@@ -1,5 +1,5 @@
 #include "DSPBlockInternal.hpp"
-#include "MeterSyntheticDoor.h"
+#include "MeterSyntheticBridge.h"
 
 #include <Accelerate/Accelerate.h>
 #include <algorithm>

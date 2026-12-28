@@ -85,18 +85,22 @@ static void resetRateFields(QuantapSlidingGrid* grid) {
 void quantap_sliding_grid_reset(QuantapSlidingGrid* grid) {
     resetRateFields(grid);
     resetDepthFields(grid);
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_reset_rate(QuantapSlidingGrid* grid) {
     resetRateFields(grid);
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_reset_depth(QuantapSlidingGrid* grid) {
     resetDepthFields(grid);
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_reset_confirm(QuantapSlidingGrid* grid) {
     resetConfirmFields(grid);
+    publishSlidingGridStatus(grid);
 }
 
 int quantap_sliding_grid_confirm_windows(const QuantapSlidingGrid* grid) {
@@ -182,6 +186,7 @@ void quantap_sliding_grid_begin_ioproc(QuantapSlidingGrid* grid) {
     grid->ioprocFed = 0;
     grid->ioprocFirstOff = -1;
     grid->feedFrame = 0;
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_presented_ioproc(QuantapSlidingGrid* grid) {
@@ -189,6 +194,7 @@ void quantap_sliding_grid_presented_ioproc(QuantapSlidingGrid* grid) {
     if (grid->ioprocVisit < 1000000000) {
         grid->ioprocVisit += 1;
     }
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_set_ioproc_budget(QuantapSlidingGrid* grid, int budget) {
@@ -196,6 +202,7 @@ void quantap_sliding_grid_set_ioproc_budget(QuantapSlidingGrid* grid, int budget
     if (budget < 0) budget = 0;
     if (budget > 1000000000) budget = 1000000000;
     grid->visitBudget = budget;
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_set_budget_ioproc_used(QuantapSlidingGrid* grid, int used) {
@@ -203,6 +210,7 @@ void quantap_sliding_grid_set_budget_ioproc_used(QuantapSlidingGrid* grid, int u
     if (used < 0) used = 0;
     if (used > 1000000000) used = 1000000000;
     grid->budgetIoprocUsed = used;
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_note_lock(QuantapSlidingGrid* grid) {
@@ -210,6 +218,7 @@ void quantap_sliding_grid_note_lock(QuantapSlidingGrid* grid) {
     grid->lockIoprocCount = grid->ioprocVisit;
     grid->lockIoprocBudget = grid->visitBudget;
     grid->lockBudgetIoprocUsed = grid->budgetIoprocUsed;
+    publishSlidingGridStatus(grid);
 }
 
 int quantap_sliding_grid_off_ioproc_run(const QuantapSlidingGrid* grid) {
@@ -280,18 +289,21 @@ void quantap_sliding_grid_feed_float(
     markIoprocFed(grid, frames);
     if (right != nullptr && right != left && leftStride == 1 && rightStride == 1 && left != nullptr) {
         feedStereoFloatPlanarContiguous(grid, left, right, frames, cadenceGood);
+        publishSlidingGridStatus(grid);
         return;
     }
     // HAL interleaved float: L at base, R at base+1, stride 2. Same L-then-R
     // NEON classify as planar; scalar golden keeps stride-2 feedChannel.
     if (left != nullptr && right == left + 1 && leftStride == 2 && rightStride == 2) {
         feedStereoFloatInterleavedContiguous(grid, left, frames, cadenceGood);
+        publishSlidingGridStatus(grid);
         return;
     }
     feedChannel(grid, left, leftStride, frames, cadenceGood, 0);
     if (right != nullptr && (right != left || rightStride != leftStride)) {
         feedChannel(grid, right, rightStride, frames, cadenceGood, 0);
     }
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_feed_float_scalar(
@@ -309,6 +321,7 @@ void quantap_sliding_grid_feed_float_scalar(
     if (right != nullptr && (right != left || rightStride != leftStride)) {
         feedChannelFloatScalar(grid, right, rightStride, frames, cadenceGood);
     }
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_feed_ioproc_block(
@@ -318,6 +331,7 @@ void quantap_sliding_grid_feed_ioproc_block(
     int cadenceGood,
     QuantapIOProcBlockVerdict* verdictOut) {
     feedIOProcBlock(grid, samples, count, cadenceGood, reinterpret_cast<IOProcBlockVerdict*>(verdictOut), 1);
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_feed_ioproc_block_scalar(
@@ -327,6 +341,7 @@ void quantap_sliding_grid_feed_ioproc_block_scalar(
     int cadenceGood,
     QuantapIOProcBlockVerdict* verdictOut) {
     feedIOProcBlock(grid, samples, count, cadenceGood, reinterpret_cast<IOProcBlockVerdict*>(verdictOut), 0);
+    publishSlidingGridStatus(grid);
 }
 
 void quantap_sliding_grid_feed_integer(
@@ -343,6 +358,7 @@ void quantap_sliding_grid_feed_integer(
     if (right != nullptr && (right != left || rightStride != leftStride)) {
         feedChannel(grid, right, rightStride, frames, cadenceGood, 1);
     }
+    publishSlidingGridStatus(grid);
 }
 
 } // extern "C"

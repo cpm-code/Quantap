@@ -29,6 +29,7 @@ typedef struct QuantapSessionExecutionKeepNotifyState {
     int32_t reopenDownstreamLabelStale;
 } QuantapSessionExecutionKeepNotifyState;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_wipe_hunt_egress_rings(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings);
 
@@ -38,19 +39,25 @@ void quantap_session_execution_hold_downstream_play_path(
 int32_t quantap_mix_follow_play_path_mute_fade_wipe(void* _Nullable ctx);
 
 void quantap_play_path_publish(const QuantapSessionExecutionPlayBindings* _Nullable bindings);
+#endif
 void quantap_play_path_publish_ready_facts(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings,
     const QuantapReadyOutputFacts* _Nullable facts);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_play_path_clear(void);
+#endif
 void quantap_play_path_clear_owner(void* _Nullable owner);
 int quantap_play_path_is_published(void);
 int quantap_play_path_hold_downstream(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_play_path_hold_count(void);
 void quantap_play_path_hold_count_reset(void);
 
 void quantap_play_path_publish_hunt_sensors(void);
+#endif
 int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* _Nullable out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_session_execution_apply_hunt_step_gate(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings,
     const char* _Nonnull reason,
@@ -69,6 +76,7 @@ void quantap_session_execution_reopen_downstream_after_proven_gate(
     const QuantapSessionExecutionPlayBindings* _Nullable bindings,
     int32_t fadeHeld,
     QuantapSessionExecutionKeepNotifyState* _Nullable outState);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

@@ -10,11 +10,9 @@ enum QuantapJSON {
         encoder.withLock { try? $0.encode(value) }
     }
 
-    private struct DecodeBox<Value>: @unchecked Sendable { let value: Value? }
-
-    static func decode<T: Decodable>(_ type: T.Type, from data: Data?) -> T? {
+    static func decode<T: Decodable & Sendable>(_ type: T.Type, from data: Data?) -> T? {
         guard let data, !data.isEmpty else { return nil }
-        return decoder.withLock { DecodeBox(value: try? $0.decode(type, from: data)) }.value
+        return decoder.withLock { try? $0.decode(type, from: data) }
     }
 
     static func iso8601String(from date: Date) -> String {
@@ -28,6 +26,7 @@ enum QuantapJSON {
 }
 
 extension UserDefaults {
+    // periphery:ignore - exercised by QuantapTests
     func bool(forKey key: String, default fallback: Bool) -> Bool {
         (object(forKey: key) as? Bool) ?? fallback
     }

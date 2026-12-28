@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-final nonisolated class PCMRingBuffer: @unchecked Sendable {
+final nonisolated class PCMRingBuffer: Sendable {
     enum Mode: Equatable, Sendable {
         case live
         case hold
@@ -26,7 +26,10 @@ final nonisolated class PCMRingBuffer: @unchecked Sendable {
     let writtenBytesSinceReset = Atomic<Int>(0)
     let overflowDrops = Atomic<UInt64>(0)
 
-    let cRing: OpaquePointer?
+    private let cRingHandle: SendableOpaquePointer?
+    var cRing: OpaquePointer? {
+        cRingHandle?.pointer
+    }
 
     func rawRingPointer() -> UnsafeMutableRawPointer? {
         quantap_pcm_ring_storage_raw(cRing)
@@ -68,7 +71,10 @@ final nonisolated class PCMRingBuffer: @unchecked Sendable {
         gate.withLock { $0.liveFillCeilingSeconds }
     }
 
-    let ringMeter: OpaquePointer?
+    private let ringMeterHandle: SendableOpaquePointer?
+    var ringMeter: OpaquePointer? {
+        ringMeterHandle?.pointer
+    }
 
     var liveSeconds: Double {
         gate.withLock { $0.liveTargetSeconds }
@@ -104,12 +110,13 @@ final nonisolated class PCMRingBuffer: @unchecked Sendable {
 
     init(capacitySeconds: Double = holdSeconds, format: StreamFormat = .fallback) {
         let physical = Self.bytes(for: Self.holdBoundFormat, seconds: Self.holdSeconds)
-        cRing = Self.createNativeRing(physicalBytes: physical)
-        ringMeter = cRing == nil ? nil : Self.createNativeRingMeter()
-        guard cRing != nil else { return }
+        let ring = Self.createNativeRing(physicalBytes: physical)
+        cRingHandle = ring.map(SendableOpaquePointer.init)
+        ringMeterHandle = (ring == nil ? nil : Self.createNativeRingMeter()).map(SendableOpaquePointer.init)
+        guard ring != nil else { return }
         publishFormat(format)
         let wanted = Self.bytes(for: format, seconds: capacitySeconds)
-        _ = Self.applyCapacity(wanted, format: format, ring: cRing)
+        _ = Self.applyCapacity(wanted, format: format, ring: ring)
         let ceiling = Self.bytes(for: format, seconds: quantap_pcm_ring_default_live_fill_ceiling_seconds())
         setProducerCeilingBytes(ceiling)
     }
@@ -207,12 +214,6 @@ final nonisolated class PCMRingBuffer: @unchecked Sendable {
     func dropAvailable() {
         let n = availableBytes
         if n > 0 { _ = dropBytes(n) }
-    }
-
-    func discardNewest(seconds: Double) {
-        let rate = max(format.sampleRate, StreamFormat.minRate)
-        let frames = Int((max(0, seconds) * rate).rounded())
-        discardNewest(frames: frames)
     }
 
     func discardNewest(frames: Int) {

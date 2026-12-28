@@ -7,9 +7,9 @@
 #include <algorithm>
 #include "AudioDeadlineShared.h"
 #include "HTTPStreamMath.h"
-#include "HTTPStreamPaintDoor.h"
+#include "HTTPStreamPresentationBridge.h"
 #include "HTTPStreamPump.h"
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include <cstring>
 
 extern "C" {

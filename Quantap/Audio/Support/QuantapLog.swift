@@ -38,10 +38,6 @@ enum QuantapLogAmount: Int, CaseIterable, Identifiable, Sendable {
         return amount
     }
 
-    static var current: QuantapLogAmount {
-        parse(Int(quantap_rt_log_get_amount()))
-    }
-
     static func apply(_ amount: QuantapLogAmount) {
         quantap_rt_log_set_amount(Int32(amount.rawValue))
     }
@@ -61,6 +57,7 @@ enum QuantapLogComponent: String, CaseIterable, Identifiable, Sendable {
     case music
     case settings
     case cpu
+    case file
 
     var id: String {
         rawValue
@@ -77,6 +74,7 @@ enum QuantapLogComponent: String, CaseIterable, Identifiable, Sendable {
         case .music: "Music"
         case .settings: "Settings"
         case .cpu: "CPU"
+        case .file: "File / Library"
         }
     }
 
@@ -91,6 +89,7 @@ enum QuantapLogComponent: String, CaseIterable, Identifiable, Sendable {
         case .music: UInt32(quantapLogComponentMusic)
         case .settings: UInt32(quantapLogComponentSettings)
         case .cpu: UInt32(quantapLogComponentCPU)
+        case .file: UInt32(quantapLogComponentFile)
         }
     }
 
@@ -302,16 +301,6 @@ enum QuantapLog {
         case .app: appLogger
         case .hal: healthLog
         case .dsp: dspLog
-        }
-    }
-
-    static func ensureDrain() {
-        TapProbeLog.shared.ensureDrain()
-    }
-
-    static func drainOnce() {
-        TapProbeLog.shared.queue.syncReentrant {
-            QuantapRTLogDrain.drainOnce(TapProbeLog.shared.rtLogDrainDoor)
         }
     }
 

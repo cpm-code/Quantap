@@ -25,15 +25,11 @@ enum SlotState : int {
     kSlotFilling = 1,
     kSlotReady = 2,
     kSlotPacking = 3,
-    kSlotProbeHold = 4,
 };
 
 struct alignas(kQuantapCacheLineBytes) TapSlot {
     std::atomic<int> state{kSlotEmpty};
     std::atomic<uint64_t> seq{0};
-    /// Owners of a Packing/ProbeHold slot; last release stores Empty.
-    std::atomic<int> holders{0};
-    bool borrowed = false;
     UInt32 numberBuffers = 0;
     AudioBuffer buffers[kTapBuffers]{};
     QuantapHeapPtr<uint8_t> storage;
@@ -54,7 +50,6 @@ struct QuantapTapHandoff {
     std::atomic<uint64_t> dropped{0};
     /// Atomic because HAL may move IOProc to a new thread across device restarts.
     std::atomic<uint64_t> publishSeq{0};
-    int packingSlot = -1;
     QuantapWake wake;
     pthread_t thread{};
     bool threadLive = false;
@@ -66,8 +61,6 @@ struct TapFullList {
 };
 
 void tapPathBindPack(QuantapTapHandoff* handoff, int slotIndex);
-void tapPathDetachProbeBorrows(QuantapTapHandoff* handoff);
-void releaseSlotHold(TapSlot& slot);
 
 #include "TapPath.h"
 #include "TapGridConvert.hpp"
@@ -95,8 +88,6 @@ struct ProbeSlot {
     AudioBuffer buffers[8]{};
     QuantapHeapPtr<uint8_t> storage;
     const uint8_t* classifyBase = nullptr;
-    QuantapTapHandoff* borrowHandoff = nullptr;
-    int borrowSlotIndex = -1;
     int isFloat = 0;
     int planar = 0;
     int bits = 0;
@@ -130,19 +121,15 @@ struct QuantapTapPath {
     std::unique_ptr<LockFreePCMRingBuffer> spectrumRing;
     std::atomic<double> spectrumRate{0};
     std::atomic<int> spectrumGridBits{24};
-    std::atomic<int> spectrumRingPlanar{0};
     std::atomic<int> readers{0};
     std::atomic<int> readerWaiters{0};
     std::mutex readerMutex;
     std::condition_variable readerCv;
-    int spectrumLastFeedPlanar = -1;
     uint64_t cadenceHostNs = 0;
     int cadenceFrames = 0;
     int cadenceCallbacks = 0;
     int cadenceRateKey = 0;
     std::atomic<int> clockStampedFromMix{0};
-    std::atomic<QuantapSpectrumTapFn> spectrumFn{nullptr};
-    std::atomic<void*> spectrumCtx{nullptr};
     std::atomic<uint32_t*> spectrumArmed{nullptr};
     std::atomic<QuantapGridHunt*> gridHunt{nullptr};
     std::atomic<uint64_t*> cadenceWindowSeq{nullptr};
@@ -257,8 +244,6 @@ int tapABLPlanar(const AudioBufferList* abl, int planPlanar);
 int tapABLIsFloat(const AudioBufferList* abl, int planar, int channels, int frames, int containerBytes, int planIsFloat);
 void applyTapABLLayout(const AudioBufferList* abl, QuantapTapPathPlan* plan, int* framesInOut);
 bool widenTapIntegerABLToPlanarFloatNeon(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int frames, float* dstL, float* dstR) QUANTAP_RT;
-
-void releaseProbeBorrow(ProbeSlot* slot);
 
 void copyProbe(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTapPathPlan& plan);
 

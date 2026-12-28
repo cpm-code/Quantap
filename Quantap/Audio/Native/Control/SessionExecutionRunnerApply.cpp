@@ -1,4 +1,5 @@
 #include "SessionExecutionRunnerRun.h"
+#include "SessionExecutionRunnerRunInternal.h"
 #include "MixClockControl.h"
 #include "SessionExecutionControlState.h"
 #include "SessionExecutionInternal.h"
@@ -8,9 +9,9 @@
 #include "FixedText.hpp"
 #include "GridHuntApplyOrchestrator.h"
 #include "GridHuntListen.h"
-#include "GridProveApplyExecutionDoor.h"
-#include "GridSessionDoor.h"
-#include "MusicPostLockDoor.h"
+#include "GridProveApplyExecutionBridge.h"
+#include "GridSessionBridge.h"
+#include "MusicPostLockBridge.h"
 #include "TrackRateNotify.h"
 
 namespace {

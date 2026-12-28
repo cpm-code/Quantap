@@ -43,8 +43,8 @@ enum DSPABCopy {
             "That preset is gone."
         case Int32(quantapDSPABBlockPresetDSPOff):
             "That DSP preset turns DSP off — use Hold."
-        case Int32(quantapDSPABBlockPresetSameKnobs):
-            "That DSP preset is the current knobs."
+        case Int32(quantapDSPABBlockPresetSameParameters):
+            "That DSP preset is the current parameters."
         case Int32(quantapDSPABBlockPresetDifferentL):
             "Same pipe clock only — live is \(liveL)×, that preset is \(wantL)×."
         case Int32(quantapDSPABBlockPEQNotShaping):
@@ -233,7 +233,7 @@ enum DSPABCopy {
 
 typealias DSPPassband = QuantapDSPPassband
 
-extension QuantapDSPPassband: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPPassband: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPPassband] {
         [.brickWall, .steep, .sox, .relaxed]
     }
@@ -243,16 +243,16 @@ extension QuantapDSPPassband: CaseIterable, Codable, DSPKnobEnum {
         "DSPPassband"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_passband_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_passband_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_passband_parse(raw)
     }
 
     var nyquistFraction: Double {
-        dspKnobPainted.nyquistFraction
+        dspParameterPresented.nyquistFraction
     }
 
     var designCode: Int32 {
@@ -262,7 +262,7 @@ extension QuantapDSPPassband: CaseIterable, Codable, DSPKnobEnum {
 
 typealias DSPToneKind = QuantapDSPToneKind
 
-extension QuantapDSPToneKind: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPToneKind: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPToneKind] {
         [.peak, .lowShelf, .highShelf, .lowCut, .highCut, .notch, .bandPass, .bandStop]
     }
@@ -272,23 +272,23 @@ extension QuantapDSPToneKind: CaseIterable, Codable, DSPKnobEnum {
         "DSPToneKind"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_tone_kind_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_tone_kind_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_tone_kind_parse(raw)
     }
 
     var usesGain: Bool {
-        dspKnobPainted.usesGain != 0
+        dspParameterPresented.usesGain != 0
     }
 
     var usesTopology: Bool {
-        dspKnobPainted.usesTopology != 0
+        dspParameterPresented.usesTopology != 0
     }
 
     var usesSlope: Bool {
-        dspKnobPainted.usesSlope != 0
+        dspParameterPresented.usesSlope != 0
     }
 }

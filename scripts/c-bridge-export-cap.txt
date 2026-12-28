@@ -1,0 +1,3 @@
+# Ratchet ceiling for C declarations exported through Quantap/Quantap-Bridging-Header.h.
+# Update downward when exports shrink; never raise without explicit architectural review.
+1847

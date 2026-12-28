@@ -1,26 +1,27 @@
 #include "PipeReadyHandoffSession.h"
+#include <atomic>
 #include "DACControl.h"
 #include "DACDeadline.h"
 #include "GridHuntListen.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPostLockCallbacks.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "AudioDeadlinePolicy.h"
-#include "EgressRateDoor.h"
-#include "MixPlaybackDoor.h"
+#include "EgressRateBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PCMFanoutRT.h"
-#include "PCMRingDoor.h"
-#include "PipeModeDoor.h"
+#include "PCMRingBridge.h"
+#include "PipeModeBridge.h"
 #include "PolicyTables.h"
 #include "PostLockSession.hpp"
 #include "ReclockState.h"
 #include "SessionExecutionPlayPath.h"
 #include "TapPath.h"
-#include "HostPipeDSPChromeDoor.h"
-#include "HostPipeSamplePolicyDoor.h"
+#include "HostPipeDSPChromeBridge.h"
+#include "HostPipeSamplePolicyBridge.h"
 #include "HostPostLockInternal.hpp"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include "LocalDACProgramInternal.hpp"
 #include "QuantapRTLog.h"
 #include "SessionOrchestrationState.h"
@@ -131,7 +132,7 @@ bool shouldSkipDACFailClose(double targetHz) {
 } // namespace
 
 // Wipes hunt egress rings and resets preroll; never restarts Music (only post-lock hunt seek does).
-int quantap_pipe_ready_play_zero(QuantapPipeReadyHandoffSession* session) {
+static int quantap_pipe_ready_play_zero(QuantapPipeReadyHandoffSession* session) {
     QuantapSessionExecutionPlayBindings path{};
     if (session == nullptr || quantap_play_path_copy(&path) == 0) {
         return 0;
@@ -146,11 +147,7 @@ int quantap_pipe_ready_play_zero(QuantapPipeReadyHandoffSession* session) {
 
 namespace {
 
-struct RestoreState {
-    float gain = 1.f;
-};
-
-RestoreState gRestore;
+std::atomic<float> gRestoreGain{1.f};
 thread_local const QuantapRestoreFacts* gPresampledRestore = nullptr;
 thread_local int32_t* gPresampledDidRestore = nullptr;
 
@@ -168,7 +165,9 @@ void loadRestoreFacts(void* ctx, int32_t held, QuantapRestoreFacts* out) {
 
 } // namespace
 
-int quantap_play_path_finish_restore(int held) {
+namespace {
+
+int finishRestoreWithGain(int held, float gain) {
     QuantapSessionExecutionPlayBindings path{};
     if (quantap_play_path_copy(&path) == 0 || path.deadline == nullptr) {
         return -1;
@@ -183,8 +182,14 @@ int quantap_play_path_finish_restore(int held) {
     const double seconds = static_cast<double>(cover > 0 ? cover : 1) / rate;
     quantap_host_post_lock_hold(static_cast<uint64_t>(std::llround(seconds * 1e9)));
     const int frames = quantap_mix_hunt_fade_in_for_hold(held);
-    quantap_dac_deadline_fade(path.deadline, gRestore.gain, frames > 0 ? frames : 1);
+    quantap_dac_deadline_fade(path.deadline, gain, frames > 0 ? frames : 1);
     return 1;
+}
+
+} // namespace
+
+int quantap_play_path_finish_restore(int held) {
+    return finishRestoreWithGain(held, gRestoreGain.load(std::memory_order_acquire));
 }
 
 int quantap_restore_run_held(void* ctx, int32_t op, int32_t held) {
@@ -214,8 +219,8 @@ int quantap_restore_run_held(void* ctx, int32_t op, int32_t held) {
             return 0;
         }
     }
-    gRestore.gain = facts.gain;
-    const int finished = quantap_play_path_finish_restore(facts.held);
+    gRestoreGain.store(facts.gain, std::memory_order_release);
+    const int finished = finishRestoreWithGain(facts.held, facts.gain);
     if (finished > 0 && gPresampledDidRestore != nullptr) {
         *gPresampledDidRestore = 1;
     }

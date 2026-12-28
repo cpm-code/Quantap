@@ -85,7 +85,6 @@ struct QuantapSRCStream {
     QuantapSRCStream* nextRetired = nullptr;
     std::vector<double> historyL;
     std::vector<double> historyR;
-    std::vector<double> kernel;
     int held = 0;
     double position = 0;
     int producedTotal = 0;

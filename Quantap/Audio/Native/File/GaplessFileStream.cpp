@@ -2,44 +2,47 @@
 
 namespace quantap::file {
 
-bool GaplessFileStream::open(const char* path, bool loadMetadata) {
-    auto decoder = AudioDecoderRegistry::openFile(path, loadMetadata);
+bool GaplessFileStream::open(const char* path, bool loadMetadata, bool dopEnabled) {
+    auto decoder = AudioDecoderRegistry::openFile(path, loadMetadata, false, dopEnabled);
     if (!decoder) {
         return false;
     }
+    mDoPEnabled = dopEnabled;
     mCurrent = std::move(decoder);
     mNext.reset();
+    mNextPath.clear();
     return true;
 }
 
-bool GaplessFileStream::setNext(const char* path, bool loadMetadata) {
+bool GaplessFileStream::setNext(const char* path, bool loadMetadata, bool dopEnabled) {
     if (path == nullptr || path[0] == '\0') {
         mNext.reset();
+        mNextPath.clear();
         return false;
     }
-    auto decoder = AudioDecoderRegistry::openFile(path, loadMetadata);
+    auto decoder = AudioDecoderRegistry::openFile(path, loadMetadata, false, dopEnabled);
     if (!decoder) {
         return false;
     }
     mNext = std::move(decoder);
+    mNextPath = path;
     return true;
 }
 
 void GaplessFileStream::clearNext() {
     mNext.reset();
+    mNextPath.clear();
 }
 
 void GaplessFileStream::close() {
     mCurrent.reset();
     mNext.reset();
+    mNextPath.clear();
+    mDoPEnabled = false;
 }
 
 const AudioFileInfo* GaplessFileStream::currentInfo() const {
     return mCurrent != nullptr ? &mCurrent->info() : nullptr;
-}
-
-const AudioFileMetadata* GaplessFileStream::currentMetadata() const {
-    return mCurrent != nullptr ? &mCurrent->metadata() : nullptr;
 }
 
 const AudioFileInfo* GaplessFileStream::nextInfo() const {
@@ -68,7 +71,12 @@ GaplessReadResult GaplessFileStream::readFramesS32(int32_t* outInterleaved, uint
             break;
         }
         if (mNext->info().sameFormat(mCurrent->info())) {
+            // Preserve alternating 0x05/0xFA DoP marker phase across odd-frame tracks.
+            if (mCurrent->info().isDoP && mNext->info().isDoP) {
+                mNext->setDoPMarkerToggle(mCurrent->nextDoPMarkerToggle());
+            }
             mCurrent = std::move(mNext);
+            mNextPath.clear();
             result.gaplessTransition = true;
             continue;
         }
@@ -91,11 +99,23 @@ uint64_t GaplessFileStream::currentFrame() const {
     return mCurrent != nullptr ? mCurrent->currentFrame() : 0;
 }
 
-bool GaplessFileStream::advanceAfterFormatSwitch() {
+void GaplessFileStream::ensureNextDoPMode(bool dopEnabled) {
+    if (mNext == nullptr || mNextPath.empty() || mNext->info().isDoP == dopEnabled) {
+        return;
+    }
+    if (auto reopened = AudioDecoderRegistry::openFile(mNextPath.c_str(), false, false, dopEnabled)) {
+        mNext = std::move(reopened);
+    }
+}
+
+bool GaplessFileStream::advanceAfterFormatSwitch(bool dopEnabled) {
     if (mNext == nullptr) {
         return false;
     }
+    ensureNextDoPMode(dopEnabled);
     mCurrent = std::move(mNext);
+    mNextPath.clear();
+    mDoPEnabled = dopEnabled;
     return true;
 }
 

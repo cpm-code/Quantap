@@ -1,6 +1,7 @@
 #include "SpectrumFFTInternal.hpp"
+#include "SpectrumFFTInternal.h"
 #include <memory>
-#include "SpectrumSharedBufferDoor.h"
+#include "SpectrumSharedBufferBridge.h"
 
 QuantapSpectrumFFTKernel* quantap_spectrum_fft_create(void) {
     return std::make_unique<QuantapSpectrumFFTKernel>().release();

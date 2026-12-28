@@ -138,19 +138,19 @@ inline void expectNear(
     failureCount()++;
 }
 
-struct BeltEntry {
+struct TestEntry {
     const char* name;
     int (*run)();
     bool selfSharded = false;
 };
 
-inline std::vector<BeltEntry>& registeredBelts() {
-    static std::vector<BeltEntry> belts;
-    return belts;
+inline std::vector<TestEntry>& registeredTests() {
+    static std::vector<TestEntry> tests;
+    return tests;
 }
 
-inline int registerBelt(const char* name, int (*run)(), bool selfSharded = false) {
-    registeredBelts().push_back({name, run, selfSharded});
+inline int registerTest(const char* name, int (*run)(), bool selfSharded = false) {
+    registeredTests().push_back({name, run, selfSharded});
     return 0;
 }
 
@@ -160,27 +160,27 @@ bool claimSelfShardCase();
 
 } // namespace quantap::native_test
 
-#define QUANTAP_NATIVE_BELT_REG(name, fn, selfSharded) /* NOLINT(bugprone-macro-parentheses) */ \
-    static const int quantap_belt_reg_##fn =                                                    \
-        ::quantap::native_test::registerBelt(#name, &(fn), (selfSharded))
+#define QUANTAP_NATIVE_TEST_REG(name, fn, selfSharded) /* NOLINT(bugprone-macro-parentheses) */ \
+    static const int quantap_test_reg_##fn =                                                    \
+        ::quantap::native_test::registerTest(#name, &(fn), (selfSharded))
 
-#define QUANTAP_NATIVE_BELT(name)                    \
+#define QUANTAP_NATIVE_TEST(name)                    \
     static int run##name();                          \
-    QUANTAP_NATIVE_BELT_REG(name, run##name, false); \
+    QUANTAP_NATIVE_TEST_REG(name, run##name, false); \
     static int run##name()
 
-#define QUANTAP_NATIVE_BELT_VOID(name)               \
+#define QUANTAP_NATIVE_TEST_VOID(name)               \
     static void body##name();                        \
     static int run##name() {                         \
         body##name();                                \
         return 0;                                    \
     }                                                \
-    QUANTAP_NATIVE_BELT_REG(name, run##name, false); \
+    QUANTAP_NATIVE_TEST_REG(name, run##name, false); \
     static void body##name()
 
-#define QUANTAP_NATIVE_BELT_SELF_SHARDED(name)      \
+#define QUANTAP_NATIVE_TEST_SELF_SHARDED(name)      \
     static int run##name();                         \
-    QUANTAP_NATIVE_BELT_REG(name, run##name, true); \
+    QUANTAP_NATIVE_TEST_REG(name, run##name, true); \
     static int run##name()
 
 #define QUANTAP_NATIVE_EXPECT(cond)                                 \

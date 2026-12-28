@@ -1,12 +1,12 @@
 #include "NativeTestAssert.hpp"
 #include "HTTPIdleRearm.h"
-#include "HTTPServeDoor.h"
+#include "HTTPServeBridge.h"
 #include "HTTPStreamMath.h"
 #include "QuantapNow.h"
-#include "HTTPStreamPaintDoor.h"
+#include "HTTPStreamPresentationBridge.h"
 #include "QuantapPCMWord.hpp"
-#include "UniqueHostTableDoor.h"
-#include "FormatCoordinatorDoor.h"
+#include "UniqueHostTableBridge.h"
+#include "FormatCoordinatorBridge.h"
 
 #include <cfloat>
 #include <cmath>
@@ -202,7 +202,7 @@ void testHTTPStreamBodyTables() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_http_post_service(quantapUPnPHTTPRouteDescription), quantapUPnPHTTPRouteOther);
 }
 
-void testFormatCoordinatorDoor() {
+void testFormatCoordinatorBridge() {
     QuantapFormatCoordinator* c = quantap_format_coordinator_create();
     QUANTAP_NATIVE_EXPECT(c != nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_format_coordinator_is_playing(c), 0);
@@ -259,13 +259,13 @@ void testHTTPIdleRearmUsesUptimeClockDomain() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HTTPStreamMathPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(HTTPStreamMathPolicyTests) {
     testWAVSizeFields();
     testWAVHeaderWriteFiniteAndUnknown();
     testPullContentTypeAllowsAudio();
     testHTTPStreamPaceGuards();
     testHTTPStreamBodyTables();
-    testFormatCoordinatorDoor();
+    testFormatCoordinatorBridge();
     testUPnPRouteReadsWholePath();
     testHTTPIdleRearmUsesUptimeClockDomain();
 }

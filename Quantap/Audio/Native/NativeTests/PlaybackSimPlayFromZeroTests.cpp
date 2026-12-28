@@ -2,12 +2,12 @@
 #include "SourceToSinkClockTest.h"
 #include "PlaybackSimExpect.hpp"
 #include "PlaybackSimWorld.hpp"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include <cstdio>
 #include "SourceToSinkInternal.hpp"
 #include "PolicyTables.h"
 #include "DSPBlock.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "TapPath.h"
 #include <source_location>
 
@@ -35,11 +35,11 @@ void testHuntHopPlayFromZeroVerified() {
     expectLiveAt(w, k441);
     quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
     quantap_sourcesink_test_music_restart_set_stick_after(2);
-    w.slot().playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
-    w.slot().postLockClockArmed = 0;
-    w.slot().postLockSeekTries = 0;
-    w.slot().postLockRestartNs = 0;
-    w.slot().postLockSeekNs = 0;
+    quantap::sourcesink::musicState(&w.slot()).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    quantap::sourcesink::musicState(&w.slot()).postLockClockArmed = 0;
+    quantap::sourcesink::musicState(&w.slot()).postLockSeekTries = 0;
+    quantap::sourcesink::musicState(&w.slot()).postLockRestartNs = 0;
+    quantap::sourcesink::musicState(&w.slot()).postLockSeekNs = 0;
     const int zeroBefore = quantap_sourcesink_test_play_from_zero_count();
     w.setFileHz(k96);
     w.act("hop-96", [](quantap::sourcesink::Slot& s) {
@@ -49,11 +49,11 @@ void testHuntHopPlayFromZeroVerified() {
     });
     w.runUntil(w.now() + 3000 * kMs, [&w] {
         return w.huntLocked() && quantap_hal_rate_matches(w.lockedHz(), k96) != 0 &&
-               w.slot().playFromZeroCause == quantapPlayFromZeroCauseNone && quantap_sourcesink_test_play_from_zero_succeeded() != 0 &&
-               w.slot().liveRateHandoff == 0;
+               quantap::sourcesink::musicState(&w.slot()).playFromZeroCause == quantapPlayFromZeroCauseNone && quantap_sourcesink_test_play_from_zero_succeeded() != 0 &&
+               quantap::sourcesink::musicState(&w.slot()).liveRateHandoff == 0;
     });
     QUANTAP_NATIVE_EXPECT(w.huntLocked());
-    QUANTAP_NATIVE_EXPECT_EQ(w.slot().playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&w.slot()).playFromZeroCause, quantapPlayFromZeroCauseNone);
     QUANTAP_NATIVE_EXPECT(quantap_sourcesink_test_play_from_zero_count() >= zeroBefore + 2);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_play_from_zero_succeeded(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -78,8 +78,8 @@ void settleLiveAt(World& w, double hz, uint64_t capNs, int* sawCause) {
     const uint64_t endNs = w.now() + capNs;
     while (w.now() < endNs) {
         w.runUntil(w.now() + 20 * kMs);
-        if (sawCause != nullptr && w.slot().playFromZeroCause != quantapPlayFromZeroCauseNone) *sawCause = 1;
-        if (w.slot().liveRateHandoff == 0 && spt::accepting(w.slot()) == 1 &&
+        if (sawCause != nullptr && quantap::sourcesink::musicState(&w.slot()).playFromZeroCause != quantapPlayFromZeroCauseNone) *sawCause = 1;
+        if (quantap::sourcesink::musicState(&w.slot()).liveRateHandoff == 0 && spt::accepting(w.slot()) == 1 &&
             quantap_hal_rate_matches(quantap::sourcesink::halEgressRate(&w.slot()), hz) != 0) {
             break;
         }
@@ -100,14 +100,14 @@ void runToggleAfterHuntLock(const ToggleCase& c) {
     World w(cfg);
     quantap_sourcesink_test_music_restart_enable(1, 0, 1, 30.0, 1);
     QUANTAP_NATIVE_EXPECT(w.startHunting());
-    w.slot().playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    quantap::sourcesink::musicState(&w.slot()).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
     w.runUntil(w.now() + 3000 * kMs, [&w] { return w.huntLocked(); }, true, false);
     w.runUntil(w.now() + 6000 * kMs, [&w] {
-        return w.slot().playFromZeroCause == quantapPlayFromZeroCauseNone && w.slot().liveRateHandoff == 0;
+        return quantap::sourcesink::musicState(&w.slot()).playFromZeroCause == quantapPlayFromZeroCauseNone && quantap::sourcesink::musicState(&w.slot()).liveRateHandoff == 0;
     });
     QUANTAP_NATIVE_EXPECT(w.huntLocked());
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_play_from_zero_count(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(w.slot().playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&w.slot()).playFromZeroCause, quantapPlayFromZeroCauseNone);
     settleLiveAt(w, toggleDACHz(c.startDSP, c.startL), 3000 * kMs, nullptr);
     quantap_sourcesink_test_music_restart_enable(1, 0, 1, 30.0, 1);
     const int endDSP = c.endDSP;
@@ -120,7 +120,7 @@ void runToggleAfterHuntLock(const ToggleCase& c) {
     int sawPending = 0;
     settleLiveAt(w, toggleDACHz(c.endDSP, c.endL), 3000 * kMs, &sawPending);
     w.runUntil(w.now() + 1000 * kMs, [&w, &sawPending] {
-        if (w.slot().playFromZeroCause != quantapPlayFromZeroCauseNone) sawPending = 1;
+        if (quantap::sourcesink::musicState(&w.slot()).playFromZeroCause != quantapPlayFromZeroCauseNone) sawPending = 1;
         return false;
     });
     QUANTAP_NATIVE_EXPECT_EQ(sawPending, 0);
@@ -143,7 +143,7 @@ void testDSPToggleAfterHuntLockNeverPlaysFromZero() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimPlayFromZeroTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimPlayFromZeroTests) {
     testHuntHopPlayFromZeroVerified();
     testDSPToggleAfterHuntLockNeverPlaysFromZero();
 }
@@ -251,17 +251,17 @@ void testStopStartDropsOldPosition() {
     const uint64_t oldFrom = stopAt > lead ? stopAt - lead : 0;
     QUANTAP_NATIVE_EXPECT(stopAt > oldFrom + static_cast<uint64_t>(kMatch));
     w.act("stop", [](quantap::sourcesink::Slot& s) {
-        s.job = quantap::sourcesink::Job::kStop;
-        s.sub = quantap::sourcesink::JobSub::kInit;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStop;
+        quantap::sourcesink::slotLoopState(&s).sub = quantap::sourcesink::JobSub::kInit;
         quantap::sourcesink::stopStep(&s);
     });
     w.runUntil(w.now() + 500 * kMs, [&w] {
-        if (w.slot().job == quantap::sourcesink::Job::kStop) {
+        if (quantap::sourcesink::slotLoopState(&w.slot()).job == quantap::sourcesink::Job::kStop) {
             quantap::sourcesink::stopStep(&w.slot());
         }
-        return w.slot().job != quantap::sourcesink::Job::kStop;
+        return quantap::sourcesink::slotLoopState(&w.slot()).job != quantap::sourcesink::Job::kStop;
     });
-    QUANTAP_NATIVE_EXPECT(w.slot().job != quantap::sourcesink::Job::kStop);
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::slotLoopState(&w.slot()).job != quantap::sourcesink::Job::kStop);
     QUANTAP_NATIVE_EXPECT_EQ(spt::ringAvail(w.slot().hal.egressRing), size_t{0});
     w.silence().tapStalled = true;
     w.runUntil(w.now() + kMusicMoveNs);
@@ -272,8 +272,8 @@ void testStopStartDropsOldPosition() {
     w.setToneHz(kNewToneHz);
     const uint64_t stepNs = w.now();
     w.act("start", [](quantap::sourcesink::Slot& s) {
-        s.job = quantap::sourcesink::Job::kStart;
-        s.playing = 1;
+        quantap::sourcesink::slotLoopState(&s).job = quantap::sourcesink::Job::kStart;
+        quantap::sourcesink::slotLoopState(&s).playing = 1;
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halOpenDAC(&s), 0);
         quantap::sourcesink::halListen(&s);
     });
@@ -301,7 +301,7 @@ void testStopStartDropsOldPosition() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimSameFormatRestartTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimSameFormatRestartTests) {
     testSameFormatTrackSwitchDropsOldTrack();
     testStopStartDropsOldPosition();
 }
@@ -336,19 +336,19 @@ void testSameRateSeekKeepsFillAndMovesPlayhead() {
     });
     QUANTAP_NATIVE_EXPECT(w.probe().goodHalfPeriods() > 0);
     if (w.slot().facts.lockedHz < quantap_pcm_min_rate()) w.slot().facts.lockedHz = k441;
-    w.slot().parkHz = w.slot().facts.lockedHz;
+    quantap::sourcesink::slotLoopState(&w.slot()).parkHz = w.slot().facts.lockedHz;
     quantap::sourcesink::slotArmOpeningFillAt(&w.slot(), w.slot().facts.lockedHz);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotKeepsOpeningFill(&w.slot()), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(w.path()), 0);
     const uint64_t resets = dspDiag(w).resetRequests;
     quantap_sourcesink_test_music_restart_enable(1, 0, 1, 30.0, 1);
     quantap_sourcesink_test_music_restart_set_stick_after(1);
-    w.slot().playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
-    w.slot().postLockClockArmed = 1;
-    w.slot().postLockSeekTries = 1;
-    w.slot().postLockSpliceStep = 0;
-    w.slot().postLockRestartNs = 0;
-    w.slot().postLockSeekNs = 0;
+    quantap::sourcesink::musicState(&w.slot()).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    quantap::sourcesink::musicState(&w.slot()).postLockClockArmed = 1;
+    quantap::sourcesink::musicState(&w.slot()).postLockSeekTries = 1;
+    quantap::sourcesink::musicState(&w.slot()).postLockSpliceStep = 0;
+    quantap::sourcesink::musicState(&w.slot()).postLockRestartNs = 0;
+    quantap::sourcesink::musicState(&w.slot()).postLockSeekNs = 0;
     w.slot().facts.cadenceMatches = 1;
     const int zeroBefore = quantap_sourcesink_test_play_from_zero_count();
     const int goodAtSeek = w.probe().goodHalfPeriods();
@@ -367,7 +367,7 @@ void testSameRateSeekKeepsFillAndMovesPlayhead() {
     w.runUntil(w.now() + 1000 * kMs, [&w] {
         quantap::sourcesink::halRestartTrackFromZeroAfterHunt(&w.slot());
         quantap::sourcesink::halListen(&w.slot());
-        return w.slot().playFromZeroCause == quantapPlayFromZeroCauseNone;
+        return quantap::sourcesink::musicState(&w.slot()).playFromZeroCause == quantapPlayFromZeroCauseNone;
     });
     QUANTAP_NATIVE_EXPECT(quantap_sourcesink_test_play_from_zero_count() > zeroBefore);
     QUANTAP_NATIVE_EXPECT(quantap_music_post_lock_is_player_at_zero(
@@ -387,7 +387,7 @@ void testSameRateSeekKeepsFillAndMovesPlayhead() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimSameRateSeekTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimSameRateSeekTests) {
     testSameRateSeekKeepsFillAndMovesPlayhead();
 }
 
@@ -598,7 +598,7 @@ void testDivertedIngressStarvesDSPAfterSettle() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_SELF_SHARDED(PlaybackSimSilenceTests) {
+QUANTAP_NATIVE_TEST_SELF_SHARDED(PlaybackSimSilenceTests) {
     const int start = quantap::native_test::failureCount();
     void (*const cases[])() = {
         &testSteadyPlayIsNoneThenPaused,

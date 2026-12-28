@@ -259,7 +259,7 @@ void testConfirmZeroesOnEveryReset() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridDepthPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridDepthPolicyTests) {
     testFoldedDepthULPOnlyStraysStillPerfect16();
     testRateBadDoesNotClearInFlightDepthBatch();
     testCommitDepthWindowClearsInFlightAccum();

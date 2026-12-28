@@ -37,6 +37,7 @@ typedef struct QuantapDSPTapClockAdoptSession {
     int32_t liveMultiplier;   // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapDSPTapClockAdoptSession;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// One-shot ingress for the reconfigure that follows the 20 ms wait.
 void quantap_dsp_tap_clock_force_ingress(double hz);
 int quantap_dsp_tap_clock_take_ingress(double* _Nullable hz);
@@ -47,6 +48,7 @@ void quantap_dsp_tap_clock_adopt_at(void* _Nullable ctx, double hz, int hasHz);
 int quantap_dsp_tap_clock_take_request(double* _Nullable hz, int* _Nullable hasHz);
 
 void quantap_dsp_tap_clock_adopt_flow(void* _Nullable ctx);
+#endif
 
 typedef struct QuantapDSPTapClockAdoptSampleLiveIn {
     int32_t op;

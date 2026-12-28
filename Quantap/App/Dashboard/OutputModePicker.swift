@@ -58,7 +58,7 @@ struct OutputModePicker: View {
 }
 
 protocol OutputModePaintable: RawRepresentable, CaseIterable, Identifiable where RawValue: BinaryInteger {
-    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePaint>?)
+    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePresentation>?)
     static func parseCode(_ raw: String) -> Int32
 }
 
@@ -71,8 +71,8 @@ extension OutputModePaintable {
         Int32(rawValue)
     }
 
-    fileprivate func paint() -> QuantapOutputModePaint {
-        var out = QuantapOutputModePaint()
+    fileprivate func paint() -> QuantapOutputModePresentation {
+        var out = QuantapOutputModePresentation()
         Self.paintCode(Int32(rawValue), &out)
         return out
     }
@@ -101,8 +101,8 @@ extension QuantapOutputMode: OutputModePaintable {
         [.localDAC, .localRenderer, .remoteRenderer]
     }
 
-    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePaint>?) {
-        quantap_output_mode_paint(code, out)
+    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePresentation>?) {
+        quantap_output_mode_presentation(code, out)
     }
 
     static func parseCode(_ raw: String) -> Int32 {
@@ -125,8 +125,8 @@ extension QuantapLocalMonitorMode: OutputModePaintable {
         [.off, .localDAC, .localRenderer]
     }
 
-    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePaint>?) {
-        quantap_local_monitor_mode_paint(code, out)
+    static func paintCode(_ code: Int32, _ out: UnsafeMutablePointer<QuantapOutputModePresentation>?) {
+        quantap_local_monitor_mode_presentation(code, out)
     }
 
     static func parseCode(_ raw: String) -> Int32 {
@@ -156,8 +156,6 @@ extension QuantapOutputRouter: Equatable {
     var remoteSelected: Bool {
         remoteSelectedFlag != 0
     }
-
-    static let localDAC = OutputRouter(localMode: .localDAC, remoteSelected: false)
 
     var isLocalDACMode: Bool {
         localMode == .localDAC

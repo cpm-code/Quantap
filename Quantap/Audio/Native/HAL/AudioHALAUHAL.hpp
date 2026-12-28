@@ -2,7 +2,7 @@
 
 #include <AudioToolbox/AudioToolbox.h>
 
-/// Shared HALOutput FindNext body for DACAUHALDoor mint.
+/// Shared HALOutput FindNext body for DACAUHALBridge mint.
 namespace quantap {
 namespace auhal {
 

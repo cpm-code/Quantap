@@ -6,7 +6,7 @@ import os
 @MainActor
 @Observable
 final class SessionVolumeController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     struct RemoteVolumeDesired: Sendable {
         var percent: Int?
@@ -148,6 +148,10 @@ final class SessionVolumeController {
         DACVolumeMode.isLive(mode: outputVolumeMode, hardwareAvailable: hardwareVolumeAvailable)
     }
 
+    var isDoPSoftwareVolumeLocked: Bool {
+        session?.localLibrary.isDoPActive == true && !usesHardwareVolume
+    }
+
     var volumeDecibelRange: ClosedRange<Float> {
         HALDeviceVolume.sliderDecibelRange(device: hardwareVolumeRange)
     }
@@ -156,14 +160,14 @@ final class SessionVolumeController {
 extension SessionVolumeController {
     /// The ignore list is the sheet's "Don't warn again" box, not a side effect of pressing Use USB once.
     func confirmUnknownDACUSB(dontWarnAgain: Bool) {
-        guard let prompt = session.volume.unknownDACPrompt else { return }
+        guard let session, let prompt = unknownDACPrompt else { return }
         let uid = session.devices.monitorUID(for: prompt.id)
         if UnknownDACUSBWarning.shouldRemember(uid: uid, dontWarnAgain: dontWarnAgain, allowed: prompt.canDontWarnAgain) {
             session.devices.insertUID(uid, key: StreamSession.ignoredUnknownDACUSBWarningUIDsKey)
         }
-        session.volume.unknownDACPrompt = nil
+        unknownDACPrompt = nil
         guard session.devices.selectedMonitorID == prompt.id,
-              session.volume.hardwareVolumeAvailable else { return }
+              hardwareVolumeAvailable else { return }
         if UnknownDACUSBWarning.shouldQuietStart(uid: uid, quietStartUIDs: session.devices.uidList(StreamSession.unknownDACUSBQuietStartUIDsKey)) {
             snapUnknownDACUSBVolume()
             session.devices.insertUID(uid, key: StreamSession.unknownDACUSBQuietStartUIDsKey)
@@ -172,51 +176,62 @@ extension SessionVolumeController {
     }
 
     func cancelUnknownDACUSB() {
-        session.volume.unknownDACPrompt = nil
+        unknownDACPrompt = nil
     }
 
     func snapUnknownDACUSBVolume() {
         let target = Double(HALDeviceVolume.scalar(percent: HALDeviceVolume.unknownDACFirstSwitchPercent))
-        session.volume.outputVolume = SessionVolumeController.clampedOutputVolume(target, safetyPercent: session.volume.outputVolumeSafetyPercent)
-        session.volume.skipNextAnalogRemap = true
+        outputVolume = SessionVolumeController.clampedOutputVolume(target, safetyPercent: outputVolumeSafetyPercent)
+        skipNextAnalogRemap = true
         applyOutputVolume()
-        if !session.isPreview { persistOutputVolume() }
-        session.log(.stream, "Unmeasured DAC — volume \(HALDeviceVolume.unknownDACFirstSwitchPercent)% before USB")
+        if session?.isPreview != true { persistOutputVolume() }
+        session?.log(.stream, "Unmeasured DAC — volume \(HALDeviceVolume.unknownDACFirstSwitchPercent)% before USB")
     }
 
     func setOutputVolume(_ value: Double, snapToPercent: Bool = true, persist: Bool = true) {
-        if session.diagnostics.bitExactDiagnosticActive, persist { return }
+        if session?.diagnostics.bitExactDiagnosticActive == true, persist { return }
+        if isDoPSoftwareVolumeLocked {
+            // Binary mute only while DoP uses software volume so fractional scaling cannot corrupt 0x05/0xFA markers.
+            if value <= 0.0 || value >= 1.0 {
+                let nextMuted = value <= 0.0
+                if outputMuted != nextMuted {
+                    outputMuted = nextMuted
+                    applyOutputVolume()
+                }
+            }
+            return
+        }
         let clamped = snapToPercent
-            ? SessionVolumeController.clampedOutputVolume(value, safetyPercent: session.volume.outputVolumeSafetyPercent)
-            : SessionVolumeController.clampedOutputVolumeExact(value, safetyPercent: session.volume.outputVolumeSafetyPercent)
-        if session.volume.outputVolume != clamped {
-            session.volume.outputVolume = clamped
+            ? SessionVolumeController.clampedOutputVolume(value, safetyPercent: outputVolumeSafetyPercent)
+            : SessionVolumeController.clampedOutputVolumeExact(value, safetyPercent: outputVolumeSafetyPercent)
+        if outputVolume != clamped {
+            outputVolume = clamped
         }
         applyVolumeSetMutePolicy(clamped)
         applyOutputVolume()
-        if persist, !session.isPreview { persistOutputVolume() }
+        if persist, session?.isPreview != true { persistOutputVolume() }
     }
 
     func setOutputVolumeSafetyPercent(_ percent: Int, persist: Bool = true) {
         let next = HALDeviceVolume.clampSafetyPercent(percent)
         let cap = HALDeviceVolume.safetyScalar(percent: next)
-        let changed = session.volume.outputVolumeSafetyPercent != next
+        let changed = outputVolumeSafetyPercent != next
         if changed {
-            session.volume.outputVolumeSafetyPercent = next
+            outputVolumeSafetyPercent = next
         }
-        if changed, persist, !session.isPreview { AppSettingsStore.defaults.set(next, forKey: StreamSession.outputVolumeSafetyPercentKey) }
-        if quantap_volume_above_safety_slop(session.volume.outputVolume, Int32(clamping: next)) != 0 {
+        if changed, persist, session?.isPreview != true { AppSettingsStore.defaults.set(next, forKey: StreamSession.outputVolumeSafetyPercentKey) }
+        if quantap_volume_above_safety_slop(outputVolume, Int32(clamping: next)) != 0 {
             setOutputVolume(cap, snapToPercent: true, persist: persist)
-            if changed { session.log(.stream, "Volume cap \(next)%") }
+            if changed { session?.log(.stream, "Volume cap \(next)%") }
         } else if changed {
             applyOutputVolume()
         }
     }
 
     func setUnitVolumeDACBumpEnabled(_ on: Bool) {
-        guard session.volume.unitVolumeDACBumpEnabled != on else { return }
-        session.volume.unitVolumeDACBumpEnabled = on
-        if !session.isPreview { AppSettingsStore.defaults.set(on, forKey: StreamSession.unitVolumeDACBumpKey) }
+        guard unitVolumeDACBumpEnabled != on else { return }
+        unitVolumeDACBumpEnabled = on
+        if session?.isPreview != true { AppSettingsStore.defaults.set(on, forKey: StreamSession.unitVolumeDACBumpKey) }
         applyOutputVolume(allowClientRestart: false)
     }
 
@@ -224,9 +239,9 @@ extension SessionVolumeController {
     static let coarseRemotePercentStep = 5
 
     func nudgeOutputVolume(_ steps: Int, coarse: Bool = false) {
-        guard steps != 0 else { return }
-        if session.showsDAC {
-            let baseStep = usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
+        guard let session, steps != 0 else { return }
+        if session.showsDAC, !isDoPSoftwareVolumeLocked {
+            let baseStep = usesHardwareVolume ? hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
             let effectiveSteps: Int
             if coarse {
                 let perDecibel = baseStep > 0 ? max(1, Int((Self.coarseDecibelStep / baseStep).rounded())) : 1
@@ -235,8 +250,8 @@ extension SessionVolumeController {
                 effectiveSteps = steps
             }
             let next = VolumeNudgeCap.clampedNext(
-                current: session.volume.outputVolume, steps: effectiveSteps, range: volumeDecibelRange,
-                safetyPercent: session.volume.outputVolumeSafetyPercent, resolution: baseStep
+                current: outputVolume, steps: effectiveSteps, range: volumeDecibelRange,
+                safetyPercent: outputVolumeSafetyPercent, resolution: baseStep
             )
             setOutputVolume(next, snapToPercent: false)
         }
@@ -246,24 +261,28 @@ extension SessionVolumeController {
     }
 
     var louderOutputNudgeBlocked: Bool {
-        let dacBlocked = !session.showsDAC || VolumeNudgeCap.louderBlocked(
-            scalar: session.volume.outputVolume,
-            safetyPercent: session.volume.outputVolumeSafetyPercent
+        guard let session else { return true }
+        let dacBlocked = !session.showsDAC || isDoPSoftwareVolumeLocked || VolumeNudgeCap.louderBlocked(
+            scalar: outputVolume,
+            safetyPercent: outputVolumeSafetyPercent
         )
         let remoteBlocked = !session.showsRemoteRendererVolume
-            || !session.volume.remoteRendererVolumeLoaded
-            || session.volume.remoteRendererVolumePercent >= 100
+            || !remoteRendererVolumeLoaded
+            || remoteRendererVolumePercent >= 100
         return dacBlocked && remoteBlocked
     }
 
     func setOutputVolumeMode(_ mode: DACVolumeMode) {
-        if mode == .hardware, !session.volume.hardwareVolumeAvailable { return }
-        guard session.volume.outputVolumeMode != mode else { return }
+        guard let session else { return }
+        if mode == .hardware, !hardwareVolumeAvailable { return }
+        // Prevent parking the DAC chip at 0 dB while DoP frames are in flight.
+        if mode == .software, session.localLibrary.isDoPActive { return }
+        guard outputVolumeMode != mode else { return }
         if mode == .hardware, shouldWarnUnknownDACUSB() {
             let uid = session.devices.monitorUID(for: session.devices.selectedMonitorID)
             let canDontWarnAgain = UnknownDACUSBWarning.canDontWarnAgain(uid: uid, ackedUIDs: session.devices.uidList(StreamSession.unknownDACUSBWarningAckedUIDsKey))
             session.devices.insertUID(uid, key: StreamSession.unknownDACUSBWarningAckedUIDsKey)
-            session.volume.unknownDACPrompt = UnknownDACSwitchPrompt(
+            unknownDACPrompt = UnknownDACSwitchPrompt(
                 id: session.devices.selectedMonitorID,
                 name: session.devices.monitorOutputName,
                 willQuietStart: UnknownDACUSBWarning.shouldQuietStart(uid: uid, quietStartUIDs: session.devices.uidList(StreamSession.unknownDACUSBQuietStartUIDsKey)),
@@ -275,7 +294,8 @@ extension SessionVolumeController {
     }
 
     func shouldWarnUnknownDACUSB() -> Bool {
-        UnknownDACUSBWarning.shouldWarn(
+        guard let session else { return false }
+        return UnknownDACUSBWarning.shouldWarn(
             isUnknown: selectedVolumeProfile.isUnknown,
             uid: session.devices.monitorUID(for: session.devices.selectedMonitorID),
             ignoredUIDs: session.devices.uidList(StreamSession.ignoredUnknownDACUSBWarningUIDsKey)
@@ -283,10 +303,11 @@ extension SessionVolumeController {
     }
 
     func commitOutputVolumeMode(_ mode: DACVolumeMode) {
+        guard let session else { return }
         let wasLive = usesHardwareVolume
-        session.volume.outputVolumeMode = mode
-        session.volume.userChoseHardware = mode == .hardware
-        if selectedVolumeProfile.isUnknown { session.volume.unknownDACHardwareEnabled = mode == .hardware }
+        outputVolumeMode = mode
+        userChoseHardware = mode == .hardware
+        if selectedVolumeProfile.isUnknown { unknownDACHardwareEnabled = mode == .hardware }
         if !session.isPreview { persistOutputVolumeMode(mode, uid: session.devices.monitorUID(for: session.devices.selectedMonitorID)) }
         switch DACVolumeHandoff.from(wasLive: wasLive, nowLive: usesHardwareVolume) {
         case .softwareToHardware:
@@ -298,13 +319,13 @@ extension SessionVolumeController {
             applyOutputVolume()
             applyPhysicalDepthForVolumeMode()
         }
-        let db = session.volume.hardwareVolumeDecibels.map { String(format: "%+.1f dB", $0) } ?? "full scale"
-        let detail = usesHardwareVolume ? session.volume.hardwareVolumeKind.logName : "software PCM gain"
+        let db = hardwareVolumeDecibels.map { String(format: "%+.1f dB", $0) } ?? "full scale"
+        let detail = usesHardwareVolume ? hardwareVolumeKind.logName : "software PCM gain"
         session.log(.stream, "DAC volume → \(detail) on \(session.devices.monitorOutputName) @ \(db) (level held)")
     }
 
     func setOutputBalance(_ percent: Int) {
-        _ = session.volume.scheduleBalanceCommit(percent, after: balanceCoalesceNanoseconds()) { [weak self] in
+        _ = scheduleBalanceCommit(percent, after: balanceCoalesceNanoseconds()) { [weak self] in
             self?.commitOutputBalance()
         }
     }
@@ -314,22 +335,23 @@ extension SessionVolumeController {
     }
 
     func commitOutputBalance() {
-        if !session.isPreview { AppSettingsStore.defaults.set(session.volume.outputBalance, forKey: StreamSession.outputBalanceKey) }
+        if session?.isPreview != true { AppSettingsStore.defaults.set(outputBalance, forKey: StreamSession.outputBalanceKey) }
         applyOutputVolume()
     }
 
     func toggleOutputMute() {
-        guard !session.diagnostics.bitExactDiagnosticActive else { return }
-        session.volume.outputMuted.toggle()
+        guard session?.diagnostics.bitExactDiagnosticActive != true else { return }
+        outputMuted.toggle()
         applyOutputVolume()
     }
 
     func triggerPanicMute() {
+        guard let session else { return }
         if session.diagnostics.bitExactDiagnosticActive || session.diagnostics.bitExactDiagnosticSnapshot != nil {
             session.abortBitExactDiagnosticForPanicMute(forceMuted: session.showsDAC)
         }
         if session.showsDAC {
-            session.volume.outputMuted = true
+            outputMuted = true
             applyOutputVolume()
         }
         panicMuteRemoteRenderer()
@@ -337,30 +359,30 @@ extension SessionVolumeController {
     }
 
     func applyVolumeSetMutePolicy(_ scalar: Double) {
-        if quantap_volume_set_clears_mute(scalar) != 0, session.volume.outputMuted {
-            session.volume.outputMuted = false
+        if quantap_volume_set_clears_mute(scalar) != 0, outputMuted {
+            outputMuted = false
         }
     }
 
     func applyExternalHardwareVolumeIfPublished() {
-        guard !session.isPreview, usesHardwareVolume, !session.diagnostics.bitExactDiagnosticActive else { return }
-        let snap = DACControlSnapshotDoor.read(session.output.sourceToSinkControlLoop())
+        guard let session, !session.isPreview, usesHardwareVolume, !session.diagnostics.bitExactDiagnosticActive else { return }
+        let snap = DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop())
         guard snap.externalVolumeValid != 0,
               snap.externalVolumeSeq != 0,
-              snap.externalVolumeSeq != session.volume.lastAppliedExternalVolumeSeq else { return }
-        session.volume.lastAppliedExternalVolumeSeq = snap.externalVolumeSeq
+              snap.externalVolumeSeq != lastAppliedExternalVolumeSeq else { return }
+        lastAppliedExternalVolumeSeq = snap.externalVolumeSeq
         let next = HALDeviceVolume.clampScalar(
             Double(snap.externalVolumeScalar),
             allowAboveSafety: false,
-            safetyPercent: session.volume.outputVolumeSafetyPercent
+            safetyPercent: outputVolumeSafetyPercent
         )
         let exceededSafetyCap = Double(snap.externalVolumeScalar) > next + 0.001
-        session.volume.outputVolume = next
+        outputVolume = next
         applyVolumeSetMutePolicy(next)
         if snap.chipDbValid != 0 {
-            session.volume.hardwareVolumeDecibels = Double(snap.chipDb)
+            hardwareVolumeDecibels = Double(snap.chipDb)
         } else {
-            session.volume.hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: next, range: volumeDecibelRange))
+            hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: next, range: volumeDecibelRange))
         }
         persistOutputVolume()
         session.pushLoudnessToLiveDSP()
@@ -377,11 +399,12 @@ extension SessionVolumeController {
     }
 
     func populateCommonVolumeFields(_ req: inout QuantapDACVolumeRequest) {
-        req.balance = Int32(session.volume.outputBalance)
-        req.hasPan = session.volume.hardwareExtras.hasStereoPan ? 1 : 0
+        guard let session else { return }
+        req.balance = Int32(outputBalance)
+        req.hasPan = hardwareExtras.hasStereoPan ? 1 : 0
         req.rangeLoDb = volumeDecibelRange.lowerBound
         req.rangeHiDb = volumeDecibelRange.upperBound
-        req.stages = Int32(session.volume.volumeAttenuatorStages)
+        req.stages = Int32(volumeAttenuatorStages)
         req.matchPipeBitDepth = session.matchDACPipeBitDepth ? 1 : 0
         req.deviceBitDepth = Int32(session.liveDACPhysicalBits)
         req.clientIsInteger = session.output.sourceToSinkClientIsInteger ? 1 : 0
@@ -392,20 +415,20 @@ extension SessionVolumeController {
         req.mode = usesHardwareVolume ? Int32(quantapDACVolumeHardware) : Int32(quantapDACVolumeSoftware)
         req.pcmGain = Float(localDACHoldGain)
         req.scalar = Float(hardwareUnitScalar())
-        req.muted = session.volume.outputMuted ? 1 : 0
+        req.muted = outputMuted ? 1 : 0
         populateCommonVolumeFields(&req)
         req.allowClientRestart = allowClientRestart ? 1 : 0
-        req.mutesDigitalGain = (session.reclockPhase.mutesDigitalGain && !session.output.sourceToSinkEgressAccepting) ? 1 : 0
+        req.mutesDigitalGain = (session?.reclockPhase.mutesDigitalGain == true && session?.output.sourceToSinkEgressAccepting != true) ? 1 : 0
         return req
     }
 
     func applyPanAndPublishDecibels() {
-        if session.volume.hardwareExtras.hasStereoPan { session.volume.lastWrittenPan = session.volume.outputBalance }
+        if hardwareExtras.hasStereoPan { lastWrittenPan = outputBalance }
         let written = hardwareUnitScalar()
         let nextDb = Double(HALDeviceVolume.decibels(scalar: written, range: volumeDecibelRange))
-        if session.volume.hardwareVolumeDecibels != nextDb {
-            session.volume.hardwareVolumeDecibels = nextDb
+        if hardwareVolumeDecibels != nextDb {
+            hardwareVolumeDecibels = nextDb
         }
-        session.pushLoudnessToLiveDSP()
+        session?.pushLoudnessToLiveDSP()
     }
 }

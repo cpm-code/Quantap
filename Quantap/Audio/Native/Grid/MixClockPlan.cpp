@@ -8,13 +8,13 @@
 #include <CoreAudio/CoreAudio.h>
 
 #include "AudioDeadlinePolicy.h"
-#include "MixHALDoor.h"
-#include "GridHuntOrderPresetDoor.h"
-#include "MixPlaybackDoor.h"
+#include "MixHALBridge.h"
+#include "GridHuntOrderPresetBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
-#include "RendererCapabilitiesDoor.h"
-#include "TapHALDoor.h"
+#include "RendererCapabilitiesBridge.h"
+#include "TapHALBridge.h"
 #include "TapPathInternal.hpp"
 #include "FixedText.hpp"
 
@@ -126,9 +126,7 @@ void MixClockPlan::emitMixClockLog(
 }
 
 QuantapMixClockSnapshot MixClockPlan::readSnapshot() const {
-    QuantapMixClockSnapshot out{};
-    mPublished.tryRead(out);
-    return out;
+    return mPublished.read();
 }
 
 void MixClockPlan::publishSnapshot() {
@@ -214,7 +212,7 @@ bool MixClockPlan::collectAndApplyMixTargets(
                 if (routeStatus == 0 && mHAL.defaultDevice(kDefaultOutputSelector, &routed) == 0 &&
                     routed == pick) {
                     mLastRoute.loopback = pick;
-                    mRoute.write(mLastRoute);
+                    setRoute(mLastRoute);
                 }
                 out = run(req);
                 mRouteRetry = 0;
@@ -284,10 +282,16 @@ bool MixClockPlan::collectAndApplyMixTargets(
     }
     if (targetCount > 0 && anySet == 0) {
         out.mStatus = lastFail != 0 ? lastFail : -1;
+        out.mix = mix;
+        emitMixClockLog(maySet, 0, want, mix, policyAuthorityCode(req.authority), already);
+        publishSnapshot();
         return false;
     }
     if (loopbackTargeted != 0 && loopbackSet == 0) {
         out.mStatus = lastFail != 0 ? lastFail : -1;
+        out.mix = mix;
+        emitMixClockLog(maySet, 0, want, mix, policyAuthorityCode(req.authority), already);
+        publishSnapshot();
         return false;
     }
     if (loopbackSet != 0 && anySet != 0) {
@@ -333,7 +337,7 @@ MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayloa
         return out;
     }
     const uint64_t nowNs = mClock.nowNs();
-    if (req.path == quantapMixPathDisplayTimer) {
+    if (req.path == quantapMixPathDisplayTimer && mRouteRetry == 0) {
         if (mLastDisplayTimerNs != 0 && nowNs - mLastDisplayTimerNs < kDisplayTimerThrottleNs) {
             out.mStatus = quantapMixClockStatusThrottled;
             return out;
@@ -341,9 +345,7 @@ MixClockPlan::Result MixClockPlan::run(const QuantapControlMixClockRequestPayloa
         mLastDisplayTimerNs = nowNs;
     }
     const int maySet = on(req.authority == quantapMixAuthorityGridHunt);
-    if (!mRoute.tryRead(mLastRoute)) {
-        std::memset(&mLastRoute, 0, sizeof(mLastRoute));
-    }
+    mLastRoute = mRoute.read();
     const int mayRefresh = quantap_write_mix_clock_may_refresh_nominal(
         req.path, req.path >= 0 ? 1 : 0, mLastRoute.tapIOStartArmed, maySet);
     double mix = mLoopbackHz.load(std::memory_order_relaxed);

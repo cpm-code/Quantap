@@ -89,7 +89,7 @@ struct DSPKernelGuideDetail: View {
             if !page.delay.hasPrefix("N/A") {
                 Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                     fact("Delay", page.delay)
-                    fact("vs Music", page.delayVsMusic)
+                    fact("vs source", page.delayVsSource)
                     fact("Pre-ring", page.preRing)
                     fact("Post-ring", page.postRing)
                     fact("|H(f)|", page.frequency)
@@ -202,7 +202,6 @@ struct DSPKernelGuideView: View {
                         }
                         if item.matchesLive(
                             isUpsampling: session.dsp.isUpsamplingEnabled,
-                            taps: session.dsp.upsampleFilterLength,
                             phase: session.dsp.dspPhase,
                             soloDelta: session.dsp.dspSoloDelta,
                             passband: session.dsp.dspPassband,

@@ -1,6 +1,6 @@
 #include "GridHuntTestHelpers.hpp"
 #include "NativeTestAssert.hpp"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntInternal.hpp"
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
@@ -95,7 +95,7 @@ void testLockedCadenceHoldIsNotAPause() {
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, dark, kLock);
     }
     QUANTAP_NATIVE_EXPECT_EQ(closed, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 1);
     hunt->cadenceReady = 0;
     closed = 0;
     for (int i = 0; i < pauseNeed; ++i) {
@@ -146,7 +146,7 @@ void testHoverDeliveringDoesNotClosePauseGate() {
         closed |= quantap_grid_hunt_apply_locked_pause_gate(hunt, hover, kLock);
     }
     QUANTAP_NATIVE_EXPECT_EQ(closed, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 1);
     QuantapGridHuntSensors paused = hover;
     paused.measuredHz = 0;
     paused.silent = 1;
@@ -194,7 +194,7 @@ void testLockedPauseGateIgnoresBriefSilentGapsAcrossRates() {
             }
             live.cadenceSeq = seq++;
             QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_apply_locked_pause_gate(hunt, live, rate), 0);
-            QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 1);
         }
 
         int closed = 0;
@@ -214,7 +214,7 @@ void testLockedPauseGateIgnoresBriefSilentGapsAcrossRates() {
 
 int runGridHuntHuntingAllowanceTickMicroPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(GridHuntHuntingAllowanceTickMicroPolicyTests) {
+QUANTAP_NATIVE_TEST(GridHuntHuntingAllowanceTickMicroPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testHuntingIOProcOffStepsOnFirstOff();
     testLockedPauseGateGraceAfterLock();

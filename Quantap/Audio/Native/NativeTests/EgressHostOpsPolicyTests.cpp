@@ -3,7 +3,7 @@
 #include "DACControl.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "HostPipeCommitPerformRoute.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "SourceToSink.h"
@@ -18,7 +18,7 @@
 #include "AudioDeadlineShared.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "HostPipeCommitPerformRoute.h"
 #include "HostPipeCommitTestSupport.hpp"
 #include "SourceToSink.h"
@@ -232,7 +232,7 @@ void testResumeGainHoldsWhilePhysicalLags() {
 
 int runEgressHostOpsPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(EgressHostOpsPolicyTests) {
+QUANTAP_NATIVE_TEST(EgressHostOpsPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testHoldAndAcceptFlipSourceToSinkDeadline();
     testVolumeModeSwitchFailClosesWhenQueueIsFull();

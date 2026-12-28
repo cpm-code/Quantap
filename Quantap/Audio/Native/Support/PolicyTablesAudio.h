@@ -9,8 +9,10 @@ QUANTAP_C_BRIDGE_BEGIN
 enum { quantapDSPSourceBlockFrames = 4096 };
 /// Output blocks past the unread lead. Preroll and the egress ceiling both use this count.
 enum { quantapDACEgressPlayableBlocks = 2 };
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Unread DAC lead: one output block (source frames × L). A non-positive source uses `quantapDSPSourceBlockFrames`.
 int quantap_dac_play_block_lead_frames(int sourceBlockFrames, int multiplier);
+#endif
 int quantap_clock_domain_dac_bytes(double sampleRate, int bytesPerFrame, int ioProcFrames);
 int quantap_clock_domain_wait_attempts(double pollSeconds);
 int quantap_clock_domain_fade_frames(double seconds, double sampleRate);
@@ -42,6 +44,7 @@ double quantap_fanout_empty_poll_floor_seconds(void);
 
 double quantap_fanout_empty_poll_seconds(double sampleRate);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint32_t quantap_fanout_wipe_barrier_sleep_usec(void);
 
 uint32_t quantap_fanout_idle_sleep_usec(void);
@@ -49,6 +52,7 @@ uint32_t quantap_fanout_idle_sleep_usec(void);
 uint32_t quantap_fanout_empty_poll_usec(double seconds);
 
 int quantap_fanout_scratch_chunk_multiplier(void);
+#endif
 
 double quantap_clock_domain_fill_ceiling_seconds(
     double liveTarget,
@@ -76,10 +80,12 @@ double quantap_pcm_ring_live_slack_seconds(void);
 
 double quantap_pcm_ring_clamp_live_seconds(double seconds);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_pcm_ring_live_fill_ceiling_seconds(
     double liveTarget,
     double fillCeiling,
     int hasFillCeiling);
+#endif
 
 void quantap_pcm_ring_set_live_seconds_plan(
     double seconds,
@@ -96,7 +102,9 @@ int quantap_pcm_ring_bytes_min_frames(void);
 
 int quantap_pcm_ring_ingest_has_signal(float peakL, float peakR);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dsp_enable_block(int pointless, int capsUnresolved);
+#endif
 /// Endpoint rates are not known yet: unknown caps, or no rates without a no-shared-modes verdict.
 /// The enable gate never blocks while this holds, so a saved DSP On is not clamped before caps land.
 int quantap_dsp_caps_unresolved(int isUnknown, int ratesEmpty, int noSharedModes);

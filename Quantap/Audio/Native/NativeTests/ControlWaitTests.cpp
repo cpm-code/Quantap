@@ -220,7 +220,7 @@ void testManualWaitSleepPolicy() {
 
 int runControlWaitTestsMore();
 
-QUANTAP_NATIVE_BELT(ControlWaitTests) {
+QUANTAP_NATIVE_TEST(ControlWaitTests) {
     const int start = quantap::native_test::failureCount();
     testTimerFiresAtDeadline();
     testPollReadyOnPeriod();

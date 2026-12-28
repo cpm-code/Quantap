@@ -27,12 +27,12 @@ struct BlackHoleMusicE2ETests {
         defer {
             StreamSession.e2eStatusPathOverride = nil
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
 
-        session.isStreaming = true
+        session.setIsStreaming(true)
         session.gridLockedHz = 96_000
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         for phase in GridSessionPhase.allCases {
             session.gridHuntState = phase
             let payload = session.e2eStatusPayload()

@@ -88,11 +88,9 @@ struct StageStatusView: View {
     }
 
     private var musicCardBody: some View {
-        // PlaybackEngine is non-@Observable; reading inputSource tracks source switches here.
-        _ = session.inputSource
         let controlsVerified = music.lastMusicPlaybackSnapshot?.controlsVerified ?? false
         let card = MusicCardBody.make(
-            musicPlaying: music.musicPlaying,
+            musicPlaying: session.isSourcePlaying,
             trackKnown: CaptureChrome.musicTrackKnown(cardName: session.musicCardTrackName),
             conflicts: music.musicPlaybackConflicts,
             controlsVerified: controlsVerified
@@ -100,6 +98,7 @@ struct StageStatusView: View {
         let status = card.status
         let settings = card.settings
         let engine = session.playbackEngine
+        let presentation = engine.sourceCardPresentation
         let statusTone = engine.sourceStatusTone
         let resolvedStatusColor: Color = switch statusTone {
         case .fallback: musicColor(for: status)
@@ -112,14 +111,14 @@ struct StageStatusView: View {
             systemImage: engine.sourceCardSystemImage,
             status: engine.sourceStatusLabel(fallback: status.label),
             statusColor: resolvedStatusColor,
-            statusHelp: status.help,
+            statusHelp: presentation?.statusHelp ?? status.help,
             format: card.format,
             showsRateDepth: card.showsRateDepth,
             rows: card.rows,
             rateOriginBadge: card.rateOriginBadge,
-            extraBadge: engine.showsSettingsConflictBadge ? settings.badge : nil,
-            extraBadgeColor: settings.usesClearTone ? .green : .orange,
-            extraBadgeHelp: MusicCardSettingsChrome.help(
+            extraBadge: presentation?.extraBadge ?? (engine.showsSettingsConflictBadge ? settings.badge : nil),
+            extraBadgeColor: presentation != nil ? .green : (settings.usesClearTone ? .green : .orange),
+            extraBadgeHelp: presentation?.extraBadgeHelp ?? MusicCardSettingsChrome.help(
                 conflicts: music.musicPlaybackConflicts,
                 controlsVerified: controlsVerified
             ),
@@ -243,7 +242,7 @@ extension StageStatusView {
 
     private var dspCardBody: some View {
         let hop = session.dspHop
-        let story = session.dsp.dspHearingStory(session.dsp.dspComboSnapshot)
+        let story = session.dsp.dspExplainerStory(session.dsp.dspComboSnapshot)
         let dither = if !hop.isOn {
             "—"
         } else if session.dspAB.dspABEffectiveOutput == Int32(quantapDSPABOutputHold) {
@@ -293,7 +292,7 @@ extension StageStatusView {
             metersOn: hop.isOn ? hopCards.isStageMeterEnabled(.dsp) : nil,
             onToggleMeters: hop.isOn ? { hopCards.toggleStageMeter(.dsp) } : nil,
             meterDot: hop.isOn ? stageMeterDot(.dsp) : nil,
-            headerAccessory: DSPHearingCardBadge.dspHeader(
+            headerAccessory: DSPExplainerCardBadge.dspHeader(
                 story.chips,
                 loudnessActive: session.dsp.dspLoudnessEnabled && session.showsDAC,
                 loudnessHelp: { DSPSetupView.loudnessStatusLine(session: session) },

@@ -284,7 +284,7 @@ extension AudioFormatAnalyzerGoldenTests {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension AudioFormatAnalyzer {
     static func floatPCMUnitDyadicPass(residual: UnsafePointer<Float>, count: Int, buffer: UnsafePointer<Float>? = nil, stride: Int = 1) -> Bool {
@@ -321,7 +321,7 @@ extension AudioFormatAnalyzer {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension AudioFormatAnalyzer {
     struct GridResidualBins: Equatable {

@@ -15,13 +15,16 @@ enum {
     quantapListenHoldMutedRetry = 4
 };
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_listen_start_may_unmute(int tapCadenceMatches, int cadenceLost, double measuredHz);
+#endif
 int quantap_listen_start_action(
     int tapCadenceMatches,
     int cadenceLost,
     double measuredHz,
     int dacRendering,
     int reclockReady);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_listen_action(
     int tapCadenceMatches,
     int cadenceLost,
@@ -57,6 +60,7 @@ int quantap_sourcesink_dsp_ingress_ceiling_bytes(
     int leadFrames,
     int blockFrames,
     int bytesPerFrame);
+#endif
 
 enum {
     quantapDSPFeedKeepAU = 0,
@@ -64,6 +68,7 @@ enum {
     quantapDSPFeedLiveHandoff = 2,
     quantapDSPFeedFresh = 3
 };
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_sourcesink_dsp_feed_restart_kind(int hadRun, int keepsAU, int playing, int startJob);
 
 int quantap_sourcesink_dsp_feed_keeps_au(int rebuildKeepsAU, int startJob, int unitRunning, int alreadyAtEgress);
@@ -136,12 +141,14 @@ int quantap_sourcesink_physical_rate_lags(
 
 int quantap_sourcesink_go_live_cadence(
     int cancelled, int huntHolds, int cadenceMatches, int polls, int maxPolls);
+#endif
 
 enum {
     quantapPlayFromZeroCauseNone = 0,
     quantapPlayFromZeroCauseHuntFoundRate = 1
 };
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_play_from_zero_permits(int cause);
 
 int quantap_sourcesink_keep_opening_fill(int armed, double fillHz, double lockedHz);
@@ -161,37 +168,47 @@ void quantap_sourcesink_note_system_power(int asleep);
 
 int quantap_sourcesink_device_change_may_resume(
     int resumePending, uint32_t device, int outputIsUnsafe, int sleepBlocks);
+#endif
 
 void quantap_sourcesink_note_device_change_stop(void);
 
 int quantap_sourcesink_device_change_should_resume(uint32_t device, int outputIsUnsafe);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_sourcesink_should_silence_missing_output(int playing, uint32_t bound, int boundListed);
 
 void quantap_sourcesink_silence_bound_output_if_missing(void);
+#endif
 
 uint32_t quantap_sourcesink_unplug_recovery_device(void);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_sourcesink_is_playing(void);
+#endif
 struct QuantapControl;
 int quantap_sourcesink_is_playing_for(const struct QuantapControl* _Nullable control);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_sourcesink_execution_is_playing(int hostSnapshot);
 
 int quantap_sourcesink_copy_hunt_lock(
     int32_t* _Nullable phase, double* _Nullable lockedHz, int32_t* _Nullable streaming);
+#endif
 
 int quantap_local_dac_open_nominal_while_hunt_holds(
     uint32_t device, int bits, int channels, int onlyWhileHeld, double* _Nullable outHz);
 
 void quantap_packed_pipe_abort_restore(void* _Nullable ctx);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_sourcesink_keep_opening_fill_at(
     int armed, double fillHz, double lockedHz, double parkHz);
+#endif
 
 /// Rate-limit silent-source HAL probes (120 Hz VU pump vs coreaudiod IPC).
 enum { quantapSilentNudgeCap = 8 };
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 static inline uint64_t quantap_sourcesink_silent_nudge_gap_ns(void) {
     return 4000000000ull;
 }
@@ -203,6 +220,7 @@ static inline int quantap_sourcesink_silent_nudge_due(
     }
     return (nowNs - lastNs >= quantap_sourcesink_silent_nudge_gap_ns()) ? 1 : 0;
 }
+#endif
 
 /// Keep format string in sync with fit test.
 #define QUANTAP_SOURCESINK_PLAY_HEALTH_FMT                                     \

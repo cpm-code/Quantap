@@ -65,7 +65,7 @@ void pushTail(
     if (quantap_dsp_prepare_commit_perform_is_prepare_op(op) != 0) {
         quantap_dsp_prepare_commit_perform(hostCtx, op, facts);
     } else if (quantap_host_pipe_perform_family(op) ==
-               quantapHostPipePerformFamilyPackedPipeRebuild) {
+               kHostPipePerformFamilyPackedPipeRebuild) {
         quantap_packed_pipe_rebuild_perform(hostCtx, op, nullptr);
     } else {
         quantap_host_perform(hostCtx, op);

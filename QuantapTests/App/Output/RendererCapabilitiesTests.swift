@@ -237,7 +237,7 @@ struct RendererCapabilitiesTests {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension RendererCapabilities {
     func intersect(_ other: RendererCapabilities) -> RendererCapabilities {

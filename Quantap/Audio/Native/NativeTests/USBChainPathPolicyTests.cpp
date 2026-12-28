@@ -1,11 +1,11 @@
 #include "NativeTestAssert.hpp"
-#include "USBChainDoor.h"
+#include "USBChainBridge.h"
 
 #include <cstring>
-#include "USBChainDoorPolicyTestsSupport.hpp"
+#include "USBChainBridgePolicyTestsSupport.hpp"
 
 namespace {
-using namespace USBChainDoorPolicyTestsSupport;
+using namespace USBChainBridgePolicyTestsSupport;
 
 QuantapUSBChainFakeNode makePort(const char* name, int parent, uint32_t location) {
     QuantapUSBChainFakeNode node = makeNode(name, parent, 0, 0, 1, location);

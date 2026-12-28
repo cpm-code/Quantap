@@ -63,18 +63,20 @@ inline void packContainer32(
     alignas(16) uint8_t idx[16];
     indexFor(packedBytes, aligned, idx);
     const uint8x16_t table = vld1q_u8(idx);
-    const int group = packedBytes * 4;
-    int i = 0;
-    const int n4 = samples & ~3;
+    const size_t stride = static_cast<size_t>(packedBytes);
+    const size_t group = stride * 4u;
+    size_t i = 0;
+    const size_t total = static_cast<size_t>(samples);
+    const size_t n4 = total & ~size_t{3};
     for (; i < n4; i += 4) {
-        const uint8x16_t words = vld1q_u8(pcm + i * 4);
+        const uint8x16_t words = vld1q_u8(pcm + i * 4u);
         const uint8x16_t packed = vqtbl1q_u8(words, table);
         alignas(16) uint8_t tmp[16];
         vst1q_u8(tmp, packed);
-        std::memcpy(out + i * packedBytes, tmp, static_cast<size_t>(group));
+        std::memcpy(out + i * stride, tmp, group);
     }
-    for (; i < samples; ++i)
-        storeOne(pcm + i * 4, packedBytes, aligned, out + i * packedBytes);
+    for (; i < total; ++i)
+        storeOne(pcm + i * 4u, packedBytes, aligned, out + i * stride);
 }
 
 } // namespace file_decode_pack

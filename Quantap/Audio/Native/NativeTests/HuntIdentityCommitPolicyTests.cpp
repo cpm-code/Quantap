@@ -213,7 +213,7 @@ namespace sub_HuntIdentityCommitPolicyTestsMore {
 int runHuntIdentityCommitPolicyTestsMore();
 }
 
-QUANTAP_NATIVE_BELT(HuntIdentityCommitPolicyTests) {
+QUANTAP_NATIVE_TEST(HuntIdentityCommitPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testMissingNextClearsGaplessAndIgnores();
     testIdleSwitchSubmitsPark();

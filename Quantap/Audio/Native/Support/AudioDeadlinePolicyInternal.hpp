@@ -3,7 +3,7 @@
 #include "AudioDeadline.h"
 #include "AudioDeadlineShared.h"
 #include "AudioDeadlinePolicy.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 
 #include <algorithm>
 #include <cmath>

@@ -2,6 +2,35 @@ import AppKit
 import Foundation
 import Observation
 
+enum LocalLibraryPlaybackState: Equatable, Sendable {
+    case stopped
+    case playing
+    case paused
+
+    var isActive: Bool {
+        self != .stopped
+    }
+
+    var isPaused: Bool {
+        self == .paused
+    }
+}
+
+enum LocalLibrarySuspendedPlayback: Equatable, Sendable {
+    case playing
+    case paused
+
+    var startPaused: Bool {
+        self == .paused
+    }
+}
+
+enum LocalLibraryRecoveryState: Equatable, Sendable {
+    case none
+    case unexpectedStop(LocalLibrarySuspendedPlayback)
+    case deviceChange(LocalLibrarySuspendedPlayback)
+}
+
 @MainActor
 @Observable
 final class LocalLibraryController {
@@ -12,33 +41,74 @@ final class LocalLibraryController {
     @ObservationIgnored var metadataCache: [String: (mtime: Date?, info: LocalAudioFileInfo, metadata: LocalAudioTrackMetadata)] = [:]
     @ObservationIgnored var metadataCacheOrder: [String] = []
     @ObservationIgnored var unshuffledQueue: [LocalQueueItem] = []
-    @ObservationIgnored var lastObservedTransitionGen: UInt64 = 0
-    @ObservationIgnored var preArmedNextPath: String?
-    @ObservationIgnored var probeTask: Task<Void, Never>?
-    @ObservationIgnored var directoryLoadTask: Task<Void, Never>?
-    @ObservationIgnored var searchTask: Task<Void, Never>?
-    @ObservationIgnored var indexTask: Task<Void, Never>?
-    @ObservationIgnored var startTask: Task<Void, Never>?
-    @ObservationIgnored var stopTask: Task<Void, Never>?
-    @ObservationIgnored var reconfigureTask: Task<Void, Never>?
-    @ObservationIgnored var formatSwitchTask: Task<Void, Never>?
-    @ObservationIgnored var coverLoadTask: Task<Void, Never>?
-    @ObservationIgnored var httpOutputTask: Task<Void, Never>?
-    @ObservationIgnored var startGeneration: UInt64 = 0
-    @ObservationIgnored var reconfigureGeneration: UInt64 = 0
-    @ObservationIgnored var volumeObservers: [NSObjectProtocol] = []
-    @ObservationIgnored var activeConfig: DownstreamPlaybackConfig?
-    @ObservationIgnored var liveReconfigureCount: Int = 0
+    @ObservationIgnored private(set) var lastObservedTransitionGen: UInt64 = 0
+    @ObservationIgnored var cueAdvanceTriggeredGen: UInt64?
+    struct PreArmedNext: Equatable, Sendable {
+        let path: String
+        let dopEnabled: Bool
+        // periphery:ignore - compared by synthesized Equatable
+        var dsdLowPassHz: Int32 = 0
+        // periphery:ignore - compared by synthesized Equatable
+        var dsdGainDb: Int32 = 0
+    }
+
+    @ObservationIgnored var preArmedNext: PreArmedNext?
+    @ObservationIgnored private var suppressDoPVolumeSync = false
+    @ObservationIgnored let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored private(set) lazy var httpOutputLatestTask = LatestTask(bag: teardownBag, key: "httpOutput")
+    @ObservationIgnored private(set) var startGeneration: UInt64 = 0
+    @ObservationIgnored private(set) var stopGeneration: UInt64 = 0
+    @ObservationIgnored private(set) var reconfigureGeneration: UInt64 = 0
+    @ObservationIgnored var dopFallbackGeneration: UInt64?
+    @ObservationIgnored private(set) var activeConfig: DownstreamPlaybackConfig?
+    @ObservationIgnored private(set) var liveReconfigureCount: Int = 0
+    @ObservationIgnored var coverLoadGeneration: UInt64 = 0
     @ObservationIgnored var pendingResumeSeconds: Double = 0
-    @ObservationIgnored var wasPlayingBeforeDeviceChange = false
-    @ObservationIgnored var wasPausedBeforeDeviceChange = false
+    @ObservationIgnored private(set) var recoveryState: LocalLibraryRecoveryState = .none
+
+    var wasPlayingBeforeDeviceChange: Bool {
+        if case .deviceChange = recoveryState { return true }
+        return false
+    }
+
+    var wasPausedBeforeDeviceChange: Bool {
+        if case .deviceChange(.paused) = recoveryState { return true }
+        return false
+    }
+
+    var wasPlayingBeforeUnexpectedStop: Bool {
+        if case .unexpectedStop = recoveryState { return true }
+        return false
+    }
+
+    var wasPausedBeforeUnexpectedStop: Bool {
+        if case .unexpectedStop(.paused) = recoveryState { return true }
+        return false
+    }
+
     @ObservationIgnored var lastPersistedSeconds: Double = 0
     @ObservationIgnored var consecutiveSkipFailures: Int = 0
     @ObservationIgnored let fileControlQueue = DispatchQueue(label: "com.quantap.library.file-control", qos: .userInitiated)
-    @ObservationIgnored var fileDoor = FilePlaybackControlDoor.live
+    @ObservationIgnored var fileBridge = FilePlaybackControlBridge.live
     @ObservationIgnored let persistQueue = DispatchQueue(label: "com.quantap.library.persist", qos: .utility)
-    @ObservationIgnored var searchDebounceMs: Int = 120
+    @ObservationIgnored let searchDebounceMs: Int = 120
     @ObservationIgnored var persistsQueueState: Bool = true
+    @ObservationIgnored var runsStoreOpsSynchronously: Bool = false
+    @ObservationIgnored private(set) var didMutateRoots = false
+    @ObservationIgnored private(set) var didMutatePlaylists = false
+    @ObservationIgnored private(set) var didMutateQueue = false
+
+    func markRootsMutated() {
+        didMutateRoots = true
+    }
+
+    func markPlaylistsMutated() {
+        didMutatePlaylists = true
+    }
+
+    func markQueueMutated() {
+        didMutateQueue = true
+    }
 
     var roots: [LocalLibraryRoot] = []
     var currentRoot: LocalLibraryRoot?
@@ -48,11 +118,31 @@ final class LocalLibraryController {
     var currentIndex: Int?
     var shuffleEnabled = false
     var repeatMode: LocalLibraryRepeatMode = .off
-    var isPlaying = false
-    var isPaused = false
+    private(set) var playbackState: LocalLibraryPlaybackState = .stopped
+    private(set) var isLoadingCoverArt = false
+
+    var isPlaying: Bool {
+        playbackState.isActive
+    }
+
+    var isPaused: Bool {
+        playbackState.isPaused
+    }
+
+    var isDoPActive = false {
+        didSet {
+            if oldValue != isDoPActive, !suppressDoPVolumeSync {
+                session?.volume.applyOutputVolume(allowClientRestart: false)
+            }
+        }
+    }
+
+    var artworkReloadToken: UInt64 = 0
+
     var currentSeconds: Double = 0
     var durationSeconds: Double = 0
     var currentCoverImage: NSImage?
+    @ObservationIgnored var currentCoverData: Data?
     var lastError: String?
 
     var searchQuery = ""
@@ -62,6 +152,14 @@ final class LocalLibraryController {
     var playlists: [LocalLibraryPlaylist] = []
     var selectedPlaylistID: UUID?
     var playlistEntries: [LocalLibraryEntry] = []
+
+    var activeSection: LocalLibrarySection = .folders
+    var albums: [LocalLibraryAlbumSummary] = []
+    var selectedAlbum: LocalLibraryAlbumSummary?
+    var artists: [LocalLibraryArtistSummary] = []
+    var selectedArtist: LocalLibraryArtistSummary?
+    var sectionEntries: [LocalLibraryEntry] = []
+    var hiResCodecFilter: String?
 
     init(
         bookmarks: LocalLibraryBookmarks? = nil,
@@ -78,17 +176,102 @@ final class LocalLibraryController {
             persistsQueueState = store != nil
             return
         }
-        roots = self.bookmarks.roots()
-        playlists = self.store.loadPlaylists()
-        indexedTrackCount = self.store.totalTrackCount()
-        restoreQueueState()
-        if let first = roots.first(where: \.isReachable) {
-            selectRoot(first)
+        if bookmarks != nil || store != nil || QuantapLog.isRunningUnderXCTest {
+            runsStoreOpsSynchronously = QuantapLog.isRunningUnderXCTest
+            roots = self.bookmarks.roots()
+            playlists = self.store.loadPlaylists()
+            indexedTrackCount = self.store.totalTrackCount()
+            restoreQueueState()
+            if let first = roots.first(where: \.isReachable) {
+                selectRoot(first)
+            }
+            installVolumeObservers()
+            if !roots.isEmpty {
+                reindexReachableRoots()
+            }
+            return
         }
         installVolumeObservers()
-        if !roots.isEmpty {
+        let pendingRecords = self.bookmarks.unresolvedRecords()
+        let rootInputs = self.bookmarks.rootResolutionInputs()
+        let storeRef = self.store
+        let bootstrapTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let resolvedBookmarks = LocalLibraryBookmarks.resolveBookmarkRecords(pendingRecords)
+            var handedOff = false
+            defer {
+                if !handedOff {
+                    LocalLibraryBookmarks.stopAccess(for: resolvedBookmarks)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let resolvedByID = Dictionary(uniqueKeysWithValues: resolvedBookmarks.map { ($0.id, $0.url) })
+            let mergedInputs = rootInputs.map { input -> LocalLibraryBookmarks.RootResolutionInput in
+                if let resolvedURL = resolvedByID[input.id] {
+                    return LocalLibraryBookmarks.RootResolutionInput(id: input.id, url: resolvedURL, isActiveSecurityScoped: true)
+                }
+                return input
+            }
+            let loadedRoots = LocalLibraryBookmarks.resolveRoots(mergedInputs)
+            guard !Task.isCancelled else { return }
+            let loadedPlaylists = storeRef.loadPlaylists()
+            guard !Task.isCancelled else { return }
+            let loadedTrackCount = storeRef.totalTrackCount()
+            guard !Task.isCancelled else { return }
+            let snapshot = storeRef.loadQueueState()
+            let restoredQueue = LocalLibraryController.buildRestoredQueue(from: snapshot, requireFilesOnDisk: true)
+            guard !Task.isCancelled else { return }
+            handedOff = true
+            await MainActor.run { [weak self] in
+                guard let self, !Task.isCancelled else {
+                    LocalLibraryBookmarks.stopAccess(for: resolvedBookmarks)
+                    return
+                }
+                applyBootstrapResult(
+                    resolvedBookmarks: resolvedBookmarks,
+                    loadedRoots: loadedRoots,
+                    loadedPlaylists: loadedPlaylists,
+                    loadedTrackCount: loadedTrackCount,
+                    restoredQueue: restoredQueue
+                )
+            }
+        }
+        teardownBag.replaceTask(bootstrapTask, forKey: "libraryBootstrap")
+    }
+
+    func applyBootstrapResult(
+        resolvedBookmarks: [LocalLibraryBookmarks.ResolvedBookmarkUpdate] = [],
+        loadedRoots: [LocalLibraryRoot],
+        loadedPlaylists: [LocalLibraryPlaylist],
+        loadedTrackCount: Int,
+        restoredQueue: RestoredQueuePayload
+    ) {
+        bookmarks.applyResolvedBookmarks(resolvedBookmarks)
+        if !didMutateRoots, roots.isEmpty {
+            roots = loadedRoots
+        }
+        if !didMutatePlaylists, playlists.isEmpty {
+            playlists = loadedPlaylists
+        }
+        if !didMutateRoots, indexedTrackCount == 0 {
+            indexedTrackCount = loadedTrackCount
+        }
+        if !didMutateQueue, queue.isEmpty, currentIndex == nil, !isPlaying {
+            applyRestoredQueue(restoredQueue)
+        }
+        if !didMutateRoots, currentRoot == nil, selectedPlaylistID == nil, activeSection == .folders, let first = roots.first(where: \.isReachable) {
+            selectRoot(first)
+        }
+        if !didMutateRoots, !roots.isEmpty {
             reindexReachableRoots()
         }
+    }
+
+    deinit {
+        teardownBag.tearDown()
+    }
+
+    func flushPendingPersistence() {
+        persistQueue.sync {}
     }
 
     var currentTrack: LocalQueueItem? {
@@ -107,8 +290,14 @@ final class LocalLibraryController {
 
     var displayedEntries: [LocalLibraryEntry] {
         if isSearching { return searchResults }
-        if selectedPlaylistID != nil { return playlistEntries }
-        return entries
+        switch activeSection {
+        case .folders:
+            return entries
+        case .playlist:
+            return playlistEntries
+        case .albums, .artists, .hiRes:
+            return sectionEntries
+        }
     }
 
     var canPlayPrevious: Bool {
@@ -121,16 +310,26 @@ final class LocalLibraryController {
         return manualNextIndex(after: idx) != nil
     }
 
+    nonisolated static func canonicalFileURL(_ url: URL) -> URL {
+        if let resolved = url.path.withCString({ realpath($0, nil) }) {
+            defer { free(resolved) }
+            return URL(fileURLWithPath: String(cString: resolved))
+        }
+        return url.resolvingSymlinksInPath().standardizedFileURL
+    }
+
     var breadcrumbs: [URL] {
         guard let dir = currentDirectory else { return [] }
         guard let root = currentRoot else { return [dir] }
-        let rootPath = root.url.standardizedFileURL.path
-        let dirPath = dir.standardizedFileURL.path
-        guard dirPath.hasPrefix(rootPath) else { return [dir] }
-        var chain: [URL] = [root.url.standardizedFileURL]
+        let rootURL = Self.canonicalFileURL(root.url)
+        let dirURL = Self.canonicalFileURL(dir)
+        let rootPath = rootURL.path
+        let dirPath = dirURL.path
+        guard dirPath == rootPath || dirPath.hasPrefix(rootPath == "/" ? "/" : rootPath + "/") else { return [dir] }
+        var chain: [URL] = [rootURL]
         let relative = String(dirPath.dropFirst(rootPath.count))
         let components = relative.split(separator: "/").map(String.init)
-        var cursor = root.url.standardizedFileURL
+        var cursor = rootURL
         for part in components {
             cursor = cursor.appendingPathComponent(part, isDirectory: true)
             chain.append(cursor)
@@ -139,17 +338,19 @@ final class LocalLibraryController {
     }
 
     func refreshRoots() {
+        markRootsMutated()
         roots = bookmarks.refreshRoots()
     }
 
     func togglePlayPause() {
-        if isPlaying {
-            let nextPaused = !isPaused
-            isPaused = nextPaused
+        switch playbackState {
+        case .playing, .paused:
+            let nextPaused = playbackState == .playing
+            playbackState = nextPaused ? .paused : .playing
             if session?.isPreview != true {
-                let door = fileDoor
+                let bridge = fileBridge
                 enqueueFileControl {
-                    door.setPaused(nextPaused)
+                    bridge.setPaused(nextPaused)
                 }
                 if nextPaused {
                     pauseOrStopHTTPOutput()
@@ -157,11 +358,12 @@ final class LocalLibraryController {
                     scheduleHTTPOutputResume(generation: startGeneration)
                 }
             }
-            session?.music.musicPlaying = !nextPaused
             session?.log(.stream, "Library \(nextPaused ? "paused" : "resumed")")
             persistPlaybackPosition()
             publishNowPlaying(force: true)
             return
+        case .stopped:
+            break
         }
         if let idx = currentIndex, queue.indices.contains(idx) {
             consecutiveSkipFailures = 0
@@ -205,14 +407,24 @@ final class LocalLibraryController {
     }
 
     func seek(toSeconds seconds: Double) {
-        guard isPlaying, let track = currentTrack, let rate = track.info?.sampleRate, rate > 0 else { return }
+        guard isPlaying, let track = currentTrack else { return }
+        let rate: Double = if isDoPActive {
+            {
+                let liveRate = fileBridge.status().sampleRate
+                return liveRate > 0 ? liveRate : (track.info?.dopCarrierRate ?? track.info?.sampleRate ?? 0)
+            }()
+        } else {
+            track.info?.sampleRate ?? 0
+        }
+        guard rate > 0 else { return }
         let clamped = max(0, min(seconds, durationSeconds))
-        let frame = UInt64((clamped * rate).rounded(.down))
+        let targetFileSeconds = track.cueOffsetSeconds + clamped
+        let frame = UInt64(max(0, (targetFileSeconds * rate).rounded(.down)))
         currentSeconds = clamped
         if session?.isPreview != true {
-            let door = fileDoor
+            let bridge = fileBridge
             enqueueFileControl {
-                _ = door.seek(frame)
+                _ = bridge.seek(frame)
             }
         }
         persistPlaybackPosition()
@@ -221,8 +433,8 @@ final class LocalLibraryController {
 
     func stop() {
         let savedPosition = isPlaying ? currentSeconds : pendingResumeSeconds
-        wasPlayingBeforeDeviceChange = false
-        wasPausedBeforeDeviceChange = false
+        let wasDoP = isDoPActive
+        clearRecoveryState()
         startGeneration &+= 1
         reconfigureGeneration &+= 1
         let prevStop = stopTask
@@ -235,19 +447,31 @@ final class LocalLibraryController {
         reconfigureTask = nil
         prevFormatSwitch?.cancel()
         formatSwitchTask = nil
+        coverLoadGeneration &+= 1
         coverLoadTask?.cancel()
         coverLoadTask = nil
+        isLoadingCoverArt = false
         cancelHTTPOutputTask()
         let isPreview = session?.isPreview == true
-        let door = fileDoor
+        let bridge = fileBridge
+        stopGeneration &+= 1
+        let stopGen = stopGeneration
         stopTask = Task { @MainActor [weak self] in
             await prevStop?.value
             await prevStart?.value
             await prevReconfigure?.value
             await prevFormatSwitch?.value
+            defer {
+                if let self, stopGeneration == stopGen {
+                    stopTask = nil
+                }
+            }
             guard let self, !isPreview else { return }
             await runFileControl {
-                door.stop()
+                bridge.stop()
+            }
+            if wasDoP {
+                session?.volume.applyOutputVolume(allowClientRestart: false)
             }
         }
         if !isPreview, let session, session.usesHTTPOut {
@@ -257,20 +481,31 @@ final class LocalLibraryController {
             session?.log(.stream, "Library stopped")
         }
         activeConfig = nil
-        isPlaying = false
-        isPaused = false
+        playbackState = .stopped
+        setDoPActiveSilently(false)
         pendingResumeSeconds = savedPosition
         currentSeconds = savedPosition
-        preArmedNextPath = nil
+        preArmedNext = nil
         persistPlaybackPosition()
         publishNowPlaying(force: true)
+        session?.syncReplayGainForActiveTrack()
         session?.playbackEngine.noteSourceStopped(.localFiles)
     }
 
     func noteStoppedForDeviceChange() {
         let savedPosition = isPlaying ? currentSeconds : pendingResumeSeconds
-        wasPlayingBeforeDeviceChange = isPlaying
-        wasPausedBeforeDeviceChange = isPlaying ? isPaused : false
+        switch playbackState {
+        case .playing:
+            recoveryState = .deviceChange(.playing)
+        case .paused:
+            recoveryState = .deviceChange(.paused)
+        case .stopped:
+            if case .unexpectedStop(let prior) = recoveryState {
+                recoveryState = .deviceChange(prior)
+            } else {
+                recoveryState = .none
+            }
+        }
         startGeneration &+= 1
         reconfigureGeneration &+= 1
         let prevStop = stopTask
@@ -283,500 +518,204 @@ final class LocalLibraryController {
         reconfigureTask = nil
         prevFormatSwitch?.cancel()
         formatSwitchTask = nil
+        isLoadingCoverArt = false
         cancelHTTPOutputTask()
-        stopTask = Task { @MainActor in
+        stopGeneration &+= 1
+        let stopGen = stopGeneration
+        stopTask = Task { @MainActor [weak self] in
             await prevStop?.value
             await prevStart?.value
             await prevReconfigure?.value
             await prevFormatSwitch?.value
+            if let self, stopGeneration == stopGen {
+                stopTask = nil
+            }
         }
         activeConfig = nil
-        isPlaying = false
-        isPaused = false
+        playbackState = .stopped
+        isDoPActive = false
         pendingResumeSeconds = savedPosition
         currentSeconds = savedPosition
-        preArmedNextPath = nil
+        preArmedNext = nil
         persistQueueState()
         publishNowPlaying(force: true)
     }
 
     func resumeAfterDeviceChange() {
-        guard wasPlayingBeforeDeviceChange, !isPlaying, let idx = currentIndex, queue.indices.contains(idx) else {
-            wasPlayingBeforeDeviceChange = false
-            wasPausedBeforeDeviceChange = false
+        guard case .deviceChange(let suspended) = recoveryState,
+              playbackState == .stopped,
+              let idx = currentIndex, queue.indices.contains(idx) else {
+            clearRecoveryState()
             return
         }
         let resume = pendingResumeSeconds
-        let paused = wasPausedBeforeDeviceChange
         pendingResumeSeconds = 0
-        wasPlayingBeforeDeviceChange = false
-        wasPausedBeforeDeviceChange = false
-        startQueueItem(at: idx, resumeSeconds: resume, startPaused: paused)
+        clearRecoveryState()
+        startQueueItem(at: idx, resumeSeconds: resume, startPaused: suspended.startPaused)
     }
 
-    func resolvedPipeFormat(for info: LocalAudioFileInfo, config: DownstreamPlaybackConfig) -> StreamFormat {
-        let rate = config.dspOn
-            ? info.sampleRate * Double(max(Int(config.multiplier), 1))
-            : info.sampleRate
-        let bits: Int = {
-            if config.dspOn {
-                return session?.liveDSPOutputBits ?? Int(config.endpointBits)
-            }
-            if session?.dsp.always32BitPipe == true { return 32 }
-            if session?.dsp.always24BitPipe == true { return 24 }
-            return max(info.bitsPerSample, 16)
-        }()
-        return StreamFormat(sampleRate: rate, bitDepth: bits, channels: info.channels, isFloat: false)
+    func recordUnexpectedStop() {
+        switch playbackState {
+        case .playing:
+            recoveryState = .unexpectedStop(.playing)
+        case .paused:
+            recoveryState = .unexpectedStop(.paused)
+        case .stopped:
+            break
+        }
     }
 
-    func refreshIdlePipeFormatChrome() {
-        guard let info = currentTrack?.info else { return }
-        let inputFmt = StreamFormat(
-            sampleRate: info.sampleRate,
-            bitDepth: info.bitsPerSample,
-            channels: info.channels,
-            isFloat: false
-        )
-        let cfg = activeConfig ?? currentPlaybackConfig(forSampleRate: info.sampleRate)
-        let pipeFmt = resolvedPipeFormat(for: info, config: cfg)
-        session?.inputFormat = inputFmt
-        session?.format = pipeFmt
-        session?.lan.dlnaFormat = pipeFmt
+    func clearRecoveryState() {
+        recoveryState = .none
     }
 
-    func reconfigureActivePlaybackIfNeeded() {
-        guard isPlaying, let idx = currentIndex, queue.indices.contains(idx) else { return }
-        let item = queue[idx]
-        let next = currentPlaybackConfig(forSampleRate: item.info?.sampleRate)
-        if let prev = activeConfig, prev == next {
-            if next.dspOn {
-                session?.playbackEngine.applyLiveDSPSettingsToActiveFilePlayback()
-            }
-            return
-        }
-        if session?.isPreview == true {
-            activeConfig = next
-            liveReconfigureCount += 1
-            updateNowPlayingChrome(for: item, config: next)
-            return
-        }
-        if session?.usesLocalDAC == true, next.outputDevice == 0 {
-            let resumeSeconds = currentSeconds
-            let wasPaused = isPaused
-            startQueueItem(at: idx, resumeSeconds: resumeSeconds, startPaused: wasPaused)
-            return
-        }
-        let gen = startGeneration
+    func setLoadingCoverArt(_ loading: Bool) {
+        isLoadingCoverArt = loading
+    }
+
+    private func setDoPActiveSilently(_ active: Bool) {
+        suppressDoPVolumeSync = true
+        isDoPActive = active
+        suppressDoPVolumeSync = false
+    }
+
+    func invalidateArtworkMisses() {
+        LocalLibraryAlbumArtCache.clearMisses()
+        artworkReloadToken &+= 1
+    }
+
+    func setPlaybackActive(playing: Bool, paused: Bool, config: DownstreamPlaybackConfig?) {
+        activeConfig = config
+        playbackState = playing ? (paused ? .paused : .playing) : .stopped
+        isDoPActive = playing ? (config?.dopEnabled ?? false) : false
+    }
+
+    func setPlaybackRunning(playing: Bool, paused: Bool) {
+        playbackState = playing ? (paused ? .paused : .playing) : .stopped
+        if !playing { isDoPActive = false }
+    }
+
+    func setPausedState(_ paused: Bool) {
+        guard playbackState != .stopped else { return }
+        playbackState = paused ? .paused : .playing
+    }
+
+    func setActiveConfig(_ config: DownstreamPlaybackConfig?) {
+        activeConfig = config
+        isDoPActive = isPlaying ? (config?.dopEnabled ?? false) : false
+    }
+
+    func bumpStartGeneration() -> UInt64 {
+        startGeneration &+= 1
+        return startGeneration
+    }
+
+    func bumpReconfigureGeneration() -> UInt64 {
         reconfigureGeneration &+= 1
-        let reconfGen = reconfigureGeneration
-        let prevStop = stopTask
-        let prevStart = startTask
-        let prevReconfigure = reconfigureTask
-        prevReconfigure?.cancel()
-        let prevConfig = activeConfig
-        reconfigureTask = Task { @MainActor [weak self] in
-            await prevStop?.value
-            await prevStart?.value
-            await prevReconfigure?.value
-            guard let self, gen == startGeneration, reconfGen == reconfigureGeneration, !Task.isCancelled,
-                  isPlaying, currentIndex == idx, queue.indices.contains(idx) else { return }
-            defer {
-                if gen == startGeneration, reconfGen == reconfigureGeneration {
-                    reconfigureTask = nil
-                }
-            }
-
-            if let session, session.usesHTTPOut, let info = queue[idx].info {
-                let pipeFmt = resolvedPipeFormat(for: info, config: next)
-                session.format = pipeFmt
-                session.lan.dlnaFormat = pipeFmt
-                session.httpAdoptPackedPipe(pipeFmt)
-                session.output.attachOutputRings(format: pipeFmt)
-                do {
-                    try await session.output.ensureMediaServerRunning(format: pipeFmt)
-                } catch {
-                    session.log(.error, "Library media server failed — \(error.localizedDescription)")
-                }
-                guard gen == startGeneration, !Task.isCancelled else { return }
-            }
-
-            session?.stageSourceToSinkControlDSPIfOwned(dspOn: next.dspOn)
-            let door = fileDoor
-            let ok = await runFileControl {
-                door.reconfigure(next.outputDevice, next.endpointBits, next.dspOn, next.multiplier)
-            }
-            guard gen == startGeneration, !Task.isCancelled else { return }
-            guard ok else {
-                startQueueItem(at: idx, resumeSeconds: currentSeconds, startPaused: isPaused)
-                return
-            }
-
-            lastError = nil
-            activeConfig = next
-            liveReconfigureCount += 1
-            updateNowPlayingChrome(for: queue[idx], config: next)
-            if let session, session.usesHTTPOut {
-                session.output.noteHTTPIdleRearmMusic()
-                let outputChanged = prevConfig?.outputMode != next.outputMode
-                    || prevConfig?.remoteRendererID != next.remoteRendererID
-                    || prevConfig?.dspOn != next.dspOn
-                    || prevConfig?.multiplier != next.multiplier
-                    || prevConfig?.endpointBits != next.endpointBits
-                if outputChanged {
-                    let pausedNow = isPaused
-                    if session.usesLocalRenderer {
-                        do {
-                            try await session.output.armLocalTestRenderer(play: !pausedNow)
-                        } catch {
-                            if !AVTransport.isCancellationError(error) {
-                                session.log(.error, "Library local renderer failed — \(error.localizedDescription)")
-                            }
-                        }
-                    } else if session.usesRemoteHTTP, !session.output.httpSinkIdle, !pausedNow {
-                        await session.output.playRemoteHTTP()
-                    }
-                }
-                guard gen == startGeneration, !Task.isCancelled else { return }
-            }
-            session?.log(
-                .stream,
-                "Library reconfigure — out=\(next.outputDevice) endpointBits=\(next.endpointBits) dsp=\(next.dspOn) mult=\(next.multiplier)"
-            )
-            publishNowPlaying(force: true)
-        }
+        return reconfigureGeneration
     }
 
-    private func currentPlaybackConfig(forSampleRate sampleRate: Double? = nil) -> DownstreamPlaybackConfig {
-        session?.playbackEngine.resolveFilePlaybackConfig(forSampleRate: sampleRate)
-            ?? DownstreamPlaybackConfig(outputDevice: 0, endpointBits: 24, dspOn: false, multiplier: 1)
+    func noteLiveReconfigure() {
+        liveReconfigureCount += 1
     }
 
-    func pollPlaybackStatus() {
-        guard isPlaying else { return }
-        let st = fileDoor.status()
-        if !st.active {
-            pendingResumeSeconds = currentSeconds
-            activeConfig = nil
-            isPlaying = false
-            isPaused = false
-            persistPlaybackPosition()
-            publishNowPlaying(force: true)
-            session?.playbackEngine.noteSourceStopped(.localFiles)
-            return
-        }
-        isPaused = st.paused
-        currentSeconds = st.currentSeconds
-        if st.durationSeconds > 0 {
-            durationSeconds = st.durationSeconds
-        }
-        if abs(currentSeconds - lastPersistedSeconds) >= 5.0 {
-            persistPlaybackPosition()
-        }
-        if st.transitionGen != lastObservedTransitionGen {
-            lastObservedTransitionGen = st.transitionGen
-            if let idx = currentIndex, let nextIdx = nextAutoAdvanceIndex(after: idx) {
-                currentIndex = nextIdx
-                updateNowPlayingChrome(for: queue[nextIdx])
-                loadCoverArtAsync(for: nextIdx, path: queue[nextIdx].url.path)
-                syncPreArmedNext()
-                persistQueueState()
-            }
-        }
-        if st.formatSwitchPending, formatSwitchTask == nil {
-            guard let idx = currentIndex, let nextIdx = nextAutoAdvanceIndex(after: idx) else {
-                stop()
-                return
-            }
-            let nextPath = queue[nextIdx].url.path
-            let gen = startGeneration
-            let prevReconfigure = reconfigureTask
-            formatSwitchTask = Task { @MainActor [weak self] in
-                await prevReconfigure?.value
-                guard let self, gen == startGeneration, !Task.isCancelled else { return }
-                defer { if gen == startGeneration { formatSwitchTask = nil } }
-                if queue.indices.contains(nextIdx), queue[nextIdx].info == nil {
-                    let probed = await Task.detached(priority: .userInitiated) {
-                        FilePlaybackDoor.probeMetadata(path: nextPath, loadCover: false)
-                    }.value
-                    if let probed {
-                        guard gen == startGeneration, !Task.isCancelled, queue.indices.contains(nextIdx) else { return }
-                        queue[nextIdx].info = probed.info
-                        queue[nextIdx].metadata = probed.metadata
-                    }
-                }
-                guard gen == startGeneration, !Task.isCancelled, queue.indices.contains(nextIdx) else { return }
-                let nextCfg = currentPlaybackConfig(forSampleRate: queue[nextIdx].info?.sampleRate)
-                if let info = queue[nextIdx].info {
-                    await prepareHTTPOutput(for: info, config: nextCfg, generation: gen)
-                    guard gen == startGeneration, !Task.isCancelled else { return }
-                }
-                session?.stageSourceToSinkControlDSPIfOwned(dspOn: nextCfg.dspOn)
-                let door = fileDoor
-                let ok = await runFileControl {
-                    door.advanceFormatSwitch(nextCfg.endpointBits, nextCfg.multiplier)
-                }
-                guard gen == startGeneration, !Task.isCancelled else { return }
-                if ok, queue.indices.contains(nextIdx) {
-                    consecutiveSkipFailures = 0
-                    activeConfig = nextCfg
-                    currentIndex = nextIdx
-                    updateNowPlayingChrome(for: queue[nextIdx], config: nextCfg)
-                    loadCoverArtAsync(for: nextIdx, path: nextPath)
-                    syncPreArmedNext()
-                    await startHTTPOutput(play: !isPaused, generation: gen)
-                    guard gen == startGeneration, !Task.isCancelled else { return }
-                    persistQueueState()
-                } else {
-                    let name = queue.indices.contains(nextIdx) ? queue[nextIdx].url.lastPathComponent : URL(fileURLWithPath: nextPath).lastPathComponent
-                    handleTrackOpenFailure(at: nextIdx, fileName: name, reason: "format-switch failed")
-                }
-            }
-        }
-        if st.reachedEOF, !st.formatSwitchPending {
-            if let idx = currentIndex, let nextIdx = nextAutoAdvanceIndex(after: idx) {
-                startQueueItem(at: nextIdx)
-                persistQueueState()
-            } else {
-                pendingResumeSeconds = 0
-                currentSeconds = 0
-                stop()
-            }
-        } else {
-            publishNowPlaying(force: false)
-        }
+    func setLastObservedTransitionGen(_ gen: UInt64) {
+        lastObservedTransitionGen = gen
     }
 
     func stopAllSecurityScope() {
-        let center = NSWorkspace.shared.notificationCenter
-        for token in volumeObservers {
-            center.removeObserver(token)
-        }
-        volumeObservers.removeAll()
-        startTask?.cancel()
-        formatSwitchTask?.cancel()
-        coverLoadTask?.cancel()
-        cancelHTTPOutputTask()
-        indexTask?.cancel()
-        probeTask?.cancel()
-        directoryLoadTask?.cancel()
-        searchTask?.cancel()
+        httpOutputLatestTask.cancel()
+        teardownBag.tearDown()
         deactivateNowPlaying()
         bookmarks.stopAllAccess()
+    }
+
+    private func refreshRootsForVolumeEvent(isMount: Bool) {
+        let applyVolumeEvent: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            if isMount {
+                let hadReachable = Set(roots.filter(\.isReachable).map(\.id))
+                let nowReachable = Set(roots.filter(\.isReachable).map(\.id))
+                if !nowReachable.subtracting(hadReachable).isEmpty {
+                    invalidateArtworkMisses()
+                    reindexReachableRoots()
+                }
+            } else if isPlaying, let track = currentTrack, !FileManager.default.fileExists(atPath: track.url.path) {
+                stop()
+                lastError = "Volume disconnected"
+            }
+        }
+        if runsStoreOpsSynchronously {
+            let hadReachable = isMount ? Set(roots.filter(\.isReachable).map(\.id)) : []
+            refreshRoots()
+            if isMount {
+                let nowReachable = Set(roots.filter(\.isReachable).map(\.id))
+                if !nowReachable.subtracting(hadReachable).isEmpty {
+                    invalidateArtworkMisses()
+                    reindexReachableRoots()
+                }
+            } else {
+                applyVolumeEvent()
+            }
+            return
+        }
+        let hadReachable = isMount ? Set(roots.filter(\.isReachable).map(\.id)) : []
+        let pendingRecords = bookmarks.unresolvedRecords()
+        let rootInputs = bookmarks.rootResolutionInputs()
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            let resolvedBookmarks = LocalLibraryBookmarks.resolveBookmarkRecords(pendingRecords)
+            var handedOff = false
+            defer {
+                if !handedOff {
+                    LocalLibraryBookmarks.stopAccess(for: resolvedBookmarks)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let resolvedByID = Dictionary(uniqueKeysWithValues: resolvedBookmarks.map { ($0.id, $0.url) })
+            let mergedInputs = rootInputs.map { input -> LocalLibraryBookmarks.RootResolutionInput in
+                if let resolvedURL = resolvedByID[input.id] {
+                    return LocalLibraryBookmarks.RootResolutionInput(id: input.id, url: resolvedURL, isActiveSecurityScoped: true)
+                }
+                return input
+            }
+            let loadedRoots = LocalLibraryBookmarks.resolveRoots(mergedInputs)
+            guard !Task.isCancelled else { return }
+            handedOff = true
+            await MainActor.run { [weak self] in
+                guard let self, !Task.isCancelled else {
+                    LocalLibraryBookmarks.stopAccess(for: resolvedBookmarks)
+                    return
+                }
+                bookmarks.applyResolvedBookmarks(resolvedBookmarks)
+                markRootsMutated()
+                roots = loadedRoots
+                if isMount {
+                    let nowReachable = Set(roots.filter(\.isReachable).map(\.id))
+                    if !nowReachable.subtracting(hadReachable).isEmpty {
+                        invalidateArtworkMisses()
+                        reindexReachableRoots()
+                    }
+                } else {
+                    applyVolumeEvent()
+                }
+            }
+        }
+        teardownBag.replaceTask(task, forKey: "volumeRefresh")
     }
 
     private func installVolumeObservers() {
         let center = NSWorkspace.shared.notificationCenter
         let mountToken = center.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                let hadReachable = Set(roots.filter(\.isReachable).map(\.id))
-                refreshRoots()
-                let nowReachable = Set(roots.filter(\.isReachable).map(\.id))
-                if !nowReachable.subtracting(hadReachable).isEmpty {
-                    reindexReachableRoots()
-                }
+                self?.refreshRootsForVolumeEvent(isMount: true)
             }
         }
         let unmountToken = center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                refreshRoots()
-                if isPlaying, let track = currentTrack, !FileManager.default.fileExists(atPath: track.url.path) {
-                    stop()
-                    lastError = "Volume disconnected"
-                }
+                self?.refreshRootsForVolumeEvent(isMount: false)
             }
         }
-        volumeObservers = [mountToken, unmountToken]
-    }
-
-    func startQueueItem(at index: Int, resumeSeconds: Double = 0, startPaused: Bool = false) {
-        guard queue.indices.contains(index) else { return }
-        startGeneration &+= 1
-        let gen = startGeneration
-        let prevStop = stopTask
-        let prevStart = startTask
-        let prevReconfigure = reconfigureTask
-        let prevFormatSwitch = formatSwitchTask
-        prevStart?.cancel()
-        prevReconfigure?.cancel()
-        reconfigureTask = nil
-        prevFormatSwitch?.cancel()
-        formatSwitchTask = nil
-        coverLoadTask?.cancel()
-        cancelHTTPOutputTask()
-
-        let item = queue[index]
-        let nextPath = nextAutoAdvanceIndex(after: index).flatMap { queue.indices.contains($0) ? queue[$0].url.path : nil }
-
-        if session?.isPreview == true {
-            let cfg = currentPlaybackConfig(forSampleRate: item.info?.sampleRate)
-            activeConfig = cfg
-            currentIndex = index
-            isPlaying = true
-            isPaused = startPaused
-            currentSeconds = resumeSeconds
-            durationSeconds = item.info?.durationSeconds ?? 0
-            preArmedNextPath = nextPath
-            updateNowPlayingChrome(for: item, config: cfg)
-            return
-        }
-
-        let path = item.url.path
-        let needProbe = item.info == nil
-        startTask = Task { @MainActor [weak self] in
-            await prevStop?.value
-            await prevStart?.value
-            await prevReconfigure?.value
-            await prevFormatSwitch?.value
-            guard let self, gen == startGeneration, !Task.isCancelled else { return }
-            defer {
-                if gen == startGeneration { startTask = nil }
-            }
-            var resolvedItem = item
-            if needProbe {
-                let probed = await Task.detached(priority: .userInitiated) {
-                    FilePlaybackDoor.probeMetadata(path: path, loadCover: true)
-                }.value
-                guard gen == startGeneration, !Task.isCancelled else { return }
-                if let probed {
-                    resolvedItem.info = probed.info
-                    resolvedItem.metadata = probed.metadata
-                    if queue.indices.contains(index), queue[index].url.path == path {
-                        queue[index] = resolvedItem
-                    }
-                }
-            }
-
-            let cfg = currentPlaybackConfig(forSampleRate: resolvedItem.info?.sampleRate)
-            if session?.usesLocalDAC == true, cfg.outputDevice == 0 {
-                let msg = "Select a Local DAC in Outputs"
-                lastError = msg
-                session?.log(.error, "Library play failed — \(msg)")
-                isPlaying = false
-                isPaused = false
-                return
-            }
-
-            if let info = resolvedItem.info {
-                await prepareHTTPOutput(for: info, config: cfg, generation: gen)
-                guard gen == startGeneration, !Task.isCancelled else { return }
-            }
-
-            session?.stageSourceToSinkControlDSPIfOwned(dspOn: cfg.dspOn)
-            let startFrame = resumeSeconds > 0 ? (resolvedItem.info?.frame(atSeconds: resumeSeconds) ?? 0) : 0
-            let door = fileDoor
-            let started = await runFileControl {
-                door.start(
-                    path, nextPath, cfg.outputDevice,
-                    cfg.endpointBits, cfg.dspOn, cfg.multiplier,
-                    startFrame, startPaused
-                )
-            }
-            guard gen == startGeneration, !Task.isCancelled else {
-                if started, startTask == nil, stopTask == nil {
-                    await runFileControl { door.stop() }
-                }
-                return
-            }
-            guard started else {
-                let reason = resolvedItem.info?.unsupportedReason ?? "out=\(cfg.outputDevice) bits=\(cfg.endpointBits) dsp=\(cfg.dspOn) mult=\(cfg.multiplier)"
-                handleTrackOpenFailure(at: index, fileName: resolvedItem.url.lastPathComponent, reason: reason)
-                return
-            }
-            consecutiveSkipFailures = 0
-            session?.log(
-                .stream,
-                "Library play — \(resolvedItem.url.lastPathComponent) (\(resolvedItem.formatSummary)) out=\(cfg.outputDevice) endpointBits=\(cfg.endpointBits) dsp=\(cfg.dspOn) mult=\(cfg.multiplier)"
-            )
-            lastError = nil
-            activeConfig = cfg
-            currentIndex = index
-            preArmedNextPath = nextPath
-            lastObservedTransitionGen = door.status().transitionGen
-            isPlaying = true
-            isPaused = startPaused
-            currentSeconds = resumeSeconds
-            durationSeconds = resolvedItem.info?.durationSeconds ?? 0
-            session?.isStreaming = true
-            session?.music.musicPlaying = !startPaused
-            updateNowPlayingChrome(for: resolvedItem, config: cfg)
-            if resolvedItem.metadata?.coverData == nil {
-                loadCoverArtAsync(for: index, path: path)
-            }
-            await startHTTPOutput(play: !startPaused, generation: gen)
-            guard gen == startGeneration, !Task.isCancelled else { return }
-            persistQueueState()
-            publishNowPlaying(force: true)
-        }
-    }
-
-    private func loadCoverArtAsync(for index: Int, path: String) {
-        coverLoadTask?.cancel()
-        coverLoadTask = Task { @MainActor [weak self] in
-            let probed = await Task.detached(priority: .utility) {
-                FilePlaybackDoor.probeMetadata(path: path, loadCover: true)
-            }.value
-            guard let self, !Task.isCancelled, let probed else { return }
-            if queue.indices.contains(index), queue[index].url.path == path {
-                queue[index].info = probed.info
-                queue[index].metadata = probed.metadata
-                if currentIndex == index {
-                    currentCoverImage = queue[index].loadCoverImage()
-                    publishNowPlaying(force: true)
-                }
-            }
-        }
-    }
-
-    func syncPreArmedNext() {
-        let nextPath = currentIndex.flatMap { idx -> String? in
-            guard let nextIdx = nextAutoAdvanceIndex(after: idx), queue.indices.contains(nextIdx) else { return nil }
-            return queue[nextIdx].url.path
-        }
-        guard nextPath != preArmedNextPath else { return }
-        preArmedNextPath = nextPath
-        if isPlaying, session?.isPreview != true {
-            let door = fileDoor
-            enqueueFileControl {
-                _ = door.setNext(nextPath)
-            }
-        }
-    }
-
-    private func updateNowPlayingChrome(for item: LocalQueueItem, config: DownstreamPlaybackConfig? = nil) {
-        if let info = item.info {
-            let inputFmt = StreamFormat(
-                sampleRate: info.sampleRate,
-                bitDepth: info.bitsPerSample,
-                channels: info.channels,
-                isFloat: false
-            )
-            let cfg = config ?? activeConfig ?? currentPlaybackConfig(forSampleRate: info.sampleRate)
-            let pipeFmt = resolvedPipeFormat(for: info, config: cfg)
-            session?.inputFormat = inputFmt
-            session?.format = pipeFmt
-            session?.lan.dlnaFormat = pipeFmt
-            durationSeconds = info.durationSeconds
-        }
-        let artist = item.displayArtist
-        let title = item.displayTitle
-        let cardLine = artist.isEmpty ? title : "\(artist) — \(title)"
-        session?.playbackEngine.publishTrackMetadata(
-            AudioSourceMetadata(
-                title: cardLine,
-                album: item.displayAlbum,
-                artist: artist,
-                trackKey: item.url.path,
-                codecLabel: activeCodecLabel
-            ),
-            playing: isPlaying && !isPaused
-        )
-        currentCoverImage = item.loadCoverImage()
-        publishNowPlaying(force: true)
-    }
-
-    static func loadCoverImage(for item: LocalQueueItem) -> NSImage? {
-        item.loadCoverImage()
+        teardownBag.addObserver(mountToken, center: center)
+        teardownBag.addObserver(unmountToken, center: center)
     }
 }

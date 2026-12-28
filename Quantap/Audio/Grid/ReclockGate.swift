@@ -16,12 +16,12 @@ struct ReclockSnapshot: Equatable, Sendable {
 }
 
 final nonisolated class ReclockGate: Sendable {
-    private let boxHandle: UncheckedSendableBox<OpaquePointer>
+    private let boxHandle: SendableOpaquePointer
     private let callbackToken: UInt
     private let ingestCallback = Mutex<(@Sendable (Bool) -> Void)?>(nil)
 
     var box: OpaquePointer {
-        boxHandle.value
+        boxHandle.pointer
     }
 
     var onIngestChanged: (@Sendable (Bool) -> Void)? {
@@ -32,7 +32,7 @@ final nonisolated class ReclockGate: Sendable {
     init() {
         let token = CBridgeTokenRegistry.allocate()
         callbackToken = token
-        boxHandle = UncheckedSendableBox(
+        boxHandle = SendableOpaquePointer(
             quantap_reclock_box_create(Self.ingestThunk, CBridgeTokenRegistry.rawContext(token))
         )
         CBridgeTokenRegistry.bind(token, to: self)
@@ -125,6 +125,11 @@ enum CaptureHALWorker {
         }
         var spins = 0
         while !loop.postRunDetached(box) {
+            if spins >= 200 {
+                // Worker stopped or saturated; run inline so async callers never deadlock.
+                runPrepared { work() }
+                return
+            }
             if spins < 16 {
                 sched_yield()
             } else {

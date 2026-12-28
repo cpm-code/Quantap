@@ -62,7 +62,6 @@ enum AudioTapSourceError: LocalizedError {
 
 final class CoreAudioIntegerToFloatConverter {
     let bitsPerChannel: Int
-    let sampleRate: Double
     let channels: UInt32
     private var converter: AudioConverterRef?
     private var usesPackedSource = true
@@ -70,7 +69,6 @@ final class CoreAudioIntegerToFloatConverter {
     private var unpacked32 = [Int32]()
 
     init(sampleRate: Double, channels: UInt32 = 2, bitsPerChannel: Int) throws {
-        self.sampleRate = sampleRate
         self.channels = max(channels, 1)
         self.bitsPerChannel = bitsPerChannel
         let made = try Self.makeConverter(
@@ -254,29 +252,11 @@ extension QuantapMusicPlayerInfo {
         return ok != 0 ? seconds : nil
     }
 
-    static func totalTimeMs(userInfo: [AnyHashable: Any]) -> Int? {
-        let packed = packedUserInfo(userInfo)
-        var ms: Int64 = 0
-        let ok = quantap_music_player_info_total_time_ms(packed, Int32(packed.count), &ms)
-        return ok != 0 ? Int(clamping: ms) : nil
-    }
-
     static func notePlaybackPosition(_ seconds: Double?) {
         if let seconds, seconds.isFinite, seconds >= 0 {
             quantap_music_player_position_note(seconds)
         } else {
             quantap_music_player_position_note(-1)
-        }
-    }
-
-    static func makeTrackKey(artist: String, name: String) -> String {
-        let need = max(artist.utf8.count + name.utf8.count + 4, 8)
-        return QuantapCString.fill(need) { buf, cap in
-            artist.withCString { a in
-                name.withCString { n in
-                    _ = quantap_music_player_make_track_key(a, n, buf, cap)
-                }
-            }
         }
     }
 }

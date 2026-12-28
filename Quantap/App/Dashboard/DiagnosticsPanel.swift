@@ -35,15 +35,17 @@ struct DiagnosticsPanel: View {
                     }
                 Divider()
                 halSection
+                Divider()
+                pipelineSection(session: session)
                 costTickSections
                 Divider()
                 bitExactSection
-                Divider()
-                tapTraceSection
+                if session.inputSource != .localFiles {
+                    Divider()
+                    tapTraceSection
+                }
                 Divider()
                 loggingSection(session: session)
-                Divider()
-                tapProbeSection(session: session)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -53,7 +55,7 @@ struct DiagnosticsPanel: View {
                 Task { await session.beginBitExactDiagnostic() }
             }
         } message: {
-            Text("Pause Music first — Stop restores Source packing and a playing track comes back abruptly. \(BitExactListenSafety.confirm) Up to 30 seconds.")
+            Text("\(session.inputSource == .localFiles ? "Pause Library playback first" : "Pause Music first") — Stop restores normal packing and a playing track comes back abruptly. \(BitExactListenSafety.confirm) Up to 30 seconds.")
         }
         .alert("0 dBFS — turn the amp down", isPresented: $showBitExactWAVWarning) {
             Button("Cancel", role: .cancel) {
@@ -148,7 +150,7 @@ struct DiagnosticsPanel: View {
     var timingTable: some View {
         TimingGridView()
             .infoHover(
-                "Per-stage compute (µs) and share of that thread's allowed block time (%). Hover any stage row for a plain-English explanation. Delay is audio wait, not compute. Right-click to copy or reset peaks.",
+                "Stage compute time (µs) and % of block budget. Hover a row for details; right-click to copy or reset peaks.",
                 title: "Timing"
             )
     }
@@ -159,13 +161,26 @@ struct DiagnosticsPanel: View {
             UISpectrumMetricsGrid(session: session)
         }
         .infoHover(
-            "UI refresh runs on the main thread (2 Hz live, 1 Hz idle); Spectrum runs the 120 Hz FFT; VU draws the level meters. µs is work time, % is share of each frame's budget, and delay is lateness vs display vsync.",
+            "Main-thread UI, 120 Hz Spectrum FFT, and VU meters. Shows work time (µs), frame budget (%), and vsync delay.",
             title: "UI"
         )
     }
 
     var bitExactSection: some View {
         diagSection(.diagBitExact, spacing: 8) {
+            let isDoP = session.inputSource == .localFiles && session.localLibrary.isDoPActive
+            let verdictText = if isDoP {
+                "Path verdict: Bit-Exact DoP 1.1"
+            } else if !session.dsp.isUpsamplingEnabled, session.volume.usesHardwareVolume {
+                "Path verdict: Bit-Exact PCM"
+            } else if !session.dsp.isUpsamplingEnabled {
+                "Path verdict: Modified (Software volume)"
+            } else {
+                "Path verdict: Modified (DSP active)"
+            }
+            Text(verdictText)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle((isDoP || (!session.dsp.isUpsamplingEnabled && session.volume.usesHardwareVolume)) ? Color.green : Color.secondary)
             Text(BitExactDiagnosticsChrome.heading(showsDAC: session.showsDAC))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -182,7 +197,7 @@ struct DiagnosticsPanel: View {
             let banner = BitExactMusicBanner.banner(
                 active: diagnostics.bitExactDiagnosticActive,
                 ingestOn: session.isStreaming,
-                musicPlaying: session.music.musicPlaying
+                musicPlaying: session.isSourcePlaying
             )
             if let banner {
                 Text(banner.text)
@@ -198,7 +213,7 @@ struct DiagnosticsPanel: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 200)
                 .disabled(diagnostics.bitExactDiagnosticActive)
-                .infoHover("Quantap walking-bit / PRBS width. Play RME WAV uses the file. 32-bit is not offered — float Source path cannot carry true int32.", title: "Depth")
+                .infoHover("Test bit depth (16 or 24-bit). 32-bit is omitted because float32 cannot carry exact 32-bit integers.", title: "Depth")
                 Picker("Stereo", selection: diagnosticSettingBinding(\.bitExactDiagnosticStereo)) {
                     Text("L=R").tag(SyntheticStereoMode.identical)
                     Text("L≠R").tag(SyntheticStereoMode.decorrelated)
@@ -206,7 +221,7 @@ struct DiagnosticsPanel: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 140)
                 .disabled(diagnostics.bitExactDiagnosticActive)
-                .infoHover("L=R is the classic listen. L≠R catches mono fold and channel swap. RME WAV uses the file’s channels.", title: "Stereo")
+                .infoHover("L=R sends identical channels; L≠R also catches mono summing or swapped channels.", title: "Stereo")
             }
             bitExactPlayControls
             if !diagnostics.bitExactDiagnosticActive, !session.bitExactPlayEnabled {
@@ -220,20 +235,22 @@ struct DiagnosticsPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("For Music")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Button("Save Quantap WAV…") {
-                    saveQuantapWAV()
+            if session.inputSource != .localFiles {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("For Music")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Button("Save Quantap WAV…") {
+                        saveQuantapWAV()
+                    }
+                    .font(.caption)
+                    .disabled(diagnostics.bitExactDiagnosticActive)
+                    .infoHover("Exports Quantap’s 0 dBFS test signal as a WAV to play from Apple Music. Turn volume down or off before playing.", title: "Save Quantap WAV")
+                    Text("Play that file in Music to test decode→Source")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .font(.caption)
-                .disabled(diagnostics.bitExactDiagnosticActive)
-                .infoHover("Write Quantap’s PRBS as a WAV. Play it from Music to test decode→Source. Not an RME Bit Test file. Full-scale 0 dBFS — amp or headphones off or very low.", title: "Save Quantap WAV")
-                Text("Play that file in Music to test decode→Source")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
             DiagnosticsLiveTickRow(
                 monospaced: false,
@@ -273,7 +290,7 @@ struct DiagnosticsPanel: View {
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .infoHover("Restores DSP, PEQ, bit-depth widening, and volume. Pause Apple Music first so playback does not resume abruptly.", title: "Stop")
+                .infoHover("Restores DSP, PEQ, bit-depth widening, and volume. Pause playback first so audio does not resume abruptly.", title: "Stop")
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let ends = diagnostics.bitExactDiagnosticEndsAt {
                         let secs = max(0, Int(ceil(ends.timeIntervalSinceNow)))
@@ -290,14 +307,14 @@ struct DiagnosticsPanel: View {
             } else {
                 bitExactPlayButton(
                     BitExactPlayChrome.playQuantapTest.label,
-                    help: "Pause Music. Amp or headphones off or very low. Quantap PRBS to the Local DAC for up to 30 s. Not an RME file. Look at Quantap verdict.",
+                    help: "Sends a full-scale bit-exact test signal to the Local DAC (up to 30 s). Pause Music and turn volume down or off first.",
                     title: BitExactPlayChrome.playQuantapTest.label
                 ) {
                     showBitExactWarning = true
                 }
                 bitExactPlayButton(
                     "Play RME WAV…",
-                    help: "Pause Music. Amp or headphones off or very low. Your Digicheck file (16/24 stereo PCM). Loops until Stop. Look at the DAC for Bit Test Passed.",
+                    help: "Loops an RME DigiCheck WAV (16/24-bit stereo) until stopped. Pause Music and turn volume down or off first.",
                     title: "Play RME WAV"
                 ) {
                     pickBitExactWAV()

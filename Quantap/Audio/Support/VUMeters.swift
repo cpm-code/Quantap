@@ -37,7 +37,10 @@ private final class VUMeterGatherLane: Sendable {
 
     private let gate: Mutex<Gate>
     private let queue: DispatchQueue
-    private nonisolated(unsafe) let utilityPump: OpaquePointer
+    private let utilityPumpHandle: SendableOpaquePointer
+    private var utilityPump: OpaquePointer {
+        utilityPumpHandle.pointer
+    }
 
     init(
         captureRing: PCMRingBuffer,
@@ -49,7 +52,7 @@ private final class VUMeterGatherLane: Sendable {
         self.captureRing = captureRing
         self.playRing = playRing
         self.store = store
-        self.utilityPump = utilityPump
+        utilityPumpHandle = SendableOpaquePointer(utilityPump)
         self.queue = queue
         gate = Mutex(Gate(httpRing: captureRing, dacFallbackRing: playRing))
     }
@@ -59,10 +62,6 @@ private final class VUMeterGatherLane: Sendable {
             g.httpRing = http
             g.dacFallbackRing = dac
         }
-    }
-
-    var isRunning: Bool {
-        gate.withLock { $0.metersRunning }
     }
 
     /// Re-read by queued starts so teardown wins.
@@ -144,7 +143,7 @@ private final class VUMeterGatherLane: Sendable {
         inVal.holding = holding ? 1 : 0
         inVal.delayDSPOn = dspOn ? 1 : 0
         var dspChrome = QuantapSourceToSinkDSPChrome()
-        if SourceToSinkDeadlineDoor.copyDSPChrome(&dspChrome) {
+        if SourceToSinkDeadlineBridge.copyDSPChrome(&dspChrome) {
             inVal.delayTapFrames = Int32(clamping: dspChrome.tapFrames)
             inVal.delayCompareFrames = Int32(clamping: dspChrome.compareFrames)
             inVal.delayMultiplier = dspChrome.multiplier
@@ -163,38 +162,38 @@ private final class VUMeterGatherLane: Sendable {
 final nonisolated class VUMeterPump: Sendable {
     let store: VUMeterStore
 
-    let captureRing: PCMRingBuffer
-    let playRing: PCMRingBuffer
-
     private let lane: VUMeterGatherLane
     private let queue: DispatchQueue
 
-    private nonisolated(unsafe) let utilityPump: OpaquePointer
+    private let utilityPumpHandle: SendableOpaquePointer
+    private var utilityPump: OpaquePointer {
+        utilityPumpHandle.pointer
+    }
+
     private let spectrum: SpectrumPump
     private let vuBox: MeterCallbackBox<VUMeterGatherLane>
     private let spectrumBox: MeterCallbackBox<SpectrumPump>
     private let vuToken: UInt
     private let spectrumToken: UInt
     init(captureRing: PCMRingBuffer, playRing: PCMRingBuffer, store: VUMeterStore, spectrumStore: SpectrumStore = SpectrumStore()) {
-        self.captureRing = captureRing
-        self.playRing = playRing
         self.store = store
         let queue = DispatchQueue.quantapSerial(
             label: SpectrumPumpLane.tapVU.queueLabel,
             qos: .utility
         )
         self.queue = queue
-        utilityPump = AnalyserUtilityPump.create()
+        let pump = AnalyserUtilityPump.create()
+        utilityPumpHandle = SendableOpaquePointer(pump)
         lane = VUMeterGatherLane(
             captureRing: captureRing,
             playRing: playRing,
             store: store,
-            utilityPump: utilityPump,
+            utilityPump: pump,
             queue: queue
         )
         spectrum = SpectrumPump(
             store: spectrumStore,
-            utilityPump: utilityPump
+            utilityPump: pump
         )
         let vuBox = MeterCallbackBox<VUMeterGatherLane>()
         let spectrumBox = MeterCallbackBox<SpectrumPump>()
@@ -244,10 +243,6 @@ final nonisolated class VUMeterPump: Sendable {
 
     func setSinkRings(http: PCMRingBuffer, dac: PCMRingBuffer?) {
         lane.setSinkRings(http: http, dac: dac)
-    }
-
-    var isRunning: Bool {
-        lane.isRunning
     }
 
     func start() {
@@ -316,39 +311,31 @@ enum QuantapRTLogDrain {
     typealias ProbeFn = QuantapRTLogDrainProbeFn
 
     static func create() -> OpaquePointer {
-        quantap_rt_log_drain_door_create()
+        quantap_rt_log_drain_bridge_create()
     }
 
-    static func destroy(_ door: OpaquePointer?) {
-        quantap_rt_log_drain_door_destroy(door)
+    static func destroy(_ bridge: OpaquePointer?) {
+        quantap_rt_log_drain_bridge_destroy(bridge)
     }
 
-    static func setHealth(_ door: OpaquePointer?, fn: @escaping HealthFn, context: UnsafeMutableRawPointer?) {
-        quantap_rt_log_drain_door_set_health(door, fn, context)
+    static func setHealth(_ bridge: OpaquePointer?, fn: @escaping HealthFn, context: UnsafeMutableRawPointer?) {
+        quantap_rt_log_drain_bridge_set_health(bridge, fn, context)
     }
 
-    static func setDSP(_ door: OpaquePointer?, fn: @escaping DSPFn, context: UnsafeMutableRawPointer?) {
-        quantap_rt_log_drain_door_set_dsp(door, fn, context)
+    static func setDSP(_ bridge: OpaquePointer?, fn: @escaping DSPFn, context: UnsafeMutableRawPointer?) {
+        quantap_rt_log_drain_bridge_set_dsp(bridge, fn, context)
     }
 
-    static func setProbe(_ door: OpaquePointer?, fn: @escaping ProbeFn, context: UnsafeMutableRawPointer?) {
-        quantap_rt_log_drain_door_set_probe(door, fn, context)
+    static func setProbe(_ bridge: OpaquePointer?, fn: @escaping ProbeFn, context: UnsafeMutableRawPointer?) {
+        quantap_rt_log_drain_bridge_set_probe(bridge, fn, context)
     }
 
-    static func drainOnce(_ door: OpaquePointer?) {
-        quantap_rt_log_drain_door_once(door)
+    static func start(_ bridge: OpaquePointer?, queue: DispatchQueue) {
+        quantap_rt_log_drain_bridge_start(bridge, queue)
     }
 
-    static func start(_ door: OpaquePointer?, queue: DispatchQueue) {
-        quantap_rt_log_drain_door_start(door, queue)
-    }
-
-    static func stop(_ door: OpaquePointer?) {
-        quantap_rt_log_drain_door_stop(door)
-    }
-
-    static var queueLabel: String {
-        QuantapCString.decode(quantap_rt_log_drain_queue_label())
+    static func stop(_ bridge: OpaquePointer?) {
+        quantap_rt_log_drain_bridge_stop(bridge)
     }
 }
 

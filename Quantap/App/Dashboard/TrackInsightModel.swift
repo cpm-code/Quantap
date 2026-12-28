@@ -66,7 +66,14 @@ final class TrackInsightModel {
         let agent = "Quantap/\(version) (com.quantap.app)"
         let noteAvail = noteAvailabilityOverride ?? (OnDeviceNoteModel.availability() == .available)
         followNote(query: query, available: noteAvail)
-        guard next.fetch, let query, inFlightInsightQuery != query else { return }
+        guard next.fetch, let query else {
+            if inFlightInsightQuery != query {
+                teardownBag.cancelTask(forKey: "insight")
+                inFlightInsightQuery = nil
+            }
+            return
+        }
+        guard inFlightInsightQuery != query else { return }
         inFlightInsightQuery = query
         let country = Locale.current.region?.identifier ?? "US"
         let customFetch = httpFetch
@@ -131,7 +138,7 @@ final class TrackInsightModel {
             }
             guard !Task.isCancelled else { return }
             let wrote = loaded.stored
-                ? await Task.detached(priority: .utility) { OnDeviceNoteClient.writeNotes(loaded.cache, to: file) }.value
+                ? await runDetachedCancellable(priority: .utility) { OnDeviceNoteClient.writeNotes(loaded.cache, to: file) }
                 : true
             guard !Task.isCancelled else { return }
             let applied = trackNotePhaseAfterSave(

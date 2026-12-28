@@ -102,11 +102,12 @@ inline double groupDelayDC(const std::vector<double>& h) {
     return (double)(num / den);
 }
 
-/// The cross path with an ideal (exact) fractional delay: g·b(1+z⁻¹)/(1+a1·z⁻¹)·e^{−jωd}.
+/// The cross path with an ideal (exact) fractional delay: g·(b(1+z⁻¹)/(1+a1·z⁻¹))²·e^{−jωd}.
 inline Cx idealCross(const QuantapCrossfeedDesign& d, double hz) {
     const double w = 2 * M_PI * hz / d.sampleRate;
     const Cx z1 = std::polar(1.0, -w);
-    return d.gb * (1.0 + z1) / (1.0 + d.a1 * z1) * std::polar(1.0, -w * d.delaySamples);
+    const Cx lp1 = d.b * (1.0 + z1) / (1.0 + d.a1 * z1);
+    return d.crossGain * lp1 * lp1 * std::polar(1.0, -w * d.delaySamples);
 }
 
 /// Vintage bass-centre side gain: 1 − β·LP100.

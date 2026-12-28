@@ -57,11 +57,13 @@ int32_t quantap_control_mix_hal_hijack_loopback(
     const QuantapMixHALEngineIds* ids,
     QuantapMixHALHijackResult* out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_control_mix_hal_remember_loopback(
     QuantapControl* _Nullable loop,
     uint32_t device,
     const QuantapMixHALEngineIds* ids,
     QuantapMixHALHijackResult* out);
+#endif
 
 int32_t quantap_control_mix_hal_adopt_launch_loopback(
     QuantapControl* _Nullable loop,
@@ -86,11 +88,15 @@ int32_t quantap_mix_hal_listener_install(
 
 void quantap_mix_hal_listener_remove(void);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Fills `route->devices` from live mix HAL facts. 0 if the device list cannot be copied.
 int32_t quantap_mix_hal_fill_clock_route_devices(QuantapMixClockRoute* _Nullable route);
+#endif
 
 #if defined(QUANTAP_TEST_HOOKS)
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_mix_hal_listener_test_fire(double simulatedHz);
+#endif
 #endif
 
 QUANTAP_C_BRIDGE_END

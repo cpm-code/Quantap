@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-final class TapProbeLog: @unchecked Sendable {
+final class TapProbeLog: Sendable {
     static let shared = TapProbeLog()
 
     let queue = DispatchQueue.quantapSerial(label: "com.quantap.tap-probe-log", qos: .utility)
@@ -31,16 +31,21 @@ final class TapProbeLog: @unchecked Sendable {
         set { callbackLock.withLock { $0.onDiagLine = newValue } }
     }
 
-    var raceID: UInt64 = 0
-    var raceStart: Date?
-    var raceTrack: String = "—"
-    var raceNotifyMs: Int?
-    var raceTapFirstMs: Int?
-    var raceTapConfirmMs: Int?
-    var raceTapNote: String = ""
-    var raceSummarized = false
-    var raceConfirmEmitted = false
-    var lastEmittedUI = ""
+    struct RaceState: Sendable {
+        var raceID: UInt64 = 0
+        var raceStart: Date?
+        var raceTrack: String = "—"
+        var raceNotifyMs: Int?
+        var raceTapFirstMs: Int?
+        var raceTapConfirmMs: Int?
+        var raceTapNote: String = ""
+        var raceSummarized = false
+        var raceConfirmEmitted = false
+        var lastEmittedUI = ""
+    }
+
+    let raceLock = Mutex(RaceState())
+
     var pcmTraceEnabled: Bool {
         get { QuantapLog.pcmTraceEnabled }
         set { quantap_rt_log_set_pcm_trace(newValue) }
@@ -71,27 +76,31 @@ final class TapProbeLog: @unchecked Sendable {
         url
     }
 
-    let rtLogDrainDoor: OpaquePointer
-    var fileSink: TapProbeFileSink
+    private let rtLogDrainBridgeHandle: SendableOpaquePointer
+    var rtLogDrainBridge: OpaquePointer {
+        rtLogDrainBridgeHandle.pointer
+    }
+
+    let fileSinkLock: Mutex<TapProbeFileSink>
 
     init() {
-        rtLogDrainDoor = QuantapRTLogDrain.create()
+        rtLogDrainBridgeHandle = SendableOpaquePointer(QuantapRTLogDrain.create())
         callbackToken = CBridgeTokenRegistry.allocate()
         let dir = QuantapPaths.applicationSupportDirectory()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? QuantapPaths.ensureDirectory(dir)
         let logURL = dir.appendingPathComponent("tap-probe.log")
         url = logURL
-        fileSink = TapProbeFileSink(url: logURL, maxBytes: Self.maxBytes)
+        fileSinkLock = Mutex(TapProbeFileSink(url: logURL, maxBytes: Self.maxBytes))
         CBridgeTokenRegistry.bind(callbackToken, to: self)
-        wireRTLogDrainDoor()
+        wireRTLogDrainBridge()
         ensureDrain()
     }
 
     deinit {
         CBridgeTokenRegistry.unregister(callbackToken)
-        QuantapRTLogDrain.stop(rtLogDrainDoor)
+        QuantapRTLogDrain.stop(rtLogDrainBridge)
         queue.drainReentrant()
-        QuantapRTLogDrain.destroy(rtLogDrainDoor)
+        QuantapRTLogDrain.destroy(rtLogDrainBridge)
     }
 
     func consumeRT(_ record: QuantapRTLogRecord) {

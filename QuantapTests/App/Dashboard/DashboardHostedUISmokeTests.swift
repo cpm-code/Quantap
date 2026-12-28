@@ -6,36 +6,6 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct DashboardHostedUISmokeTests {
-    private func withHostedView<V: View>(
-        _ view: V,
-        size: CGSize,
-        _ verify: (NSHostingView<V>) throws -> Void
-    ) throws {
-        let host = NSHostingView(rootView: view)
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(
-            contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderBack(nil)
-        defer { window.close() }
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        host.frame = NSRect(origin: .zero, size: size)
-        window.setContentSize(size)
-        host.layoutSubtreeIfNeeded()
-        #expect(host.bounds.width == size.width && host.bounds.height == size.height)
-        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: rep)
-        }
-        try verify(host)
-    }
-
     private func hasNonFlatBitmap(in host: NSView) -> Bool {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -93,7 +63,7 @@ struct DashboardHostedUISmokeTests {
         let readyPixels = try hostedBitmapData(DashboardHeader(session: idleReady), size: headerSize)
 
         let idleNoOutput = StreamSession(preview: .idle)
-        idleNoOutput.devices.selectedMonitorID = 0
+        idleNoOutput.devices.setSelectedMonitorID(0)
         #expect(!idleNoOutput.output.canStartTap)
         #expect(ListenButtonTitle.title(streaming: idleNoOutput.isStreaming) == "Start")
         let disabledPixels = try hostedBitmapData(DashboardHeader(session: idleNoOutput), size: headerSize)
@@ -108,7 +78,7 @@ struct DashboardHostedUISmokeTests {
 
     @Test func dspSetupAndToneViewsRenderWithPsychoacousticAndAB() throws {
         let offSession = StreamSession(preview: .idle)
-        offSession.dsp.isUpsamplingEnabled = false
+        offSession.dsp.setIsUpsamplingEnabled(false)
         try withHostedView(DSPSetupView(session: offSession), size: CGSize(width: 780, height: 420)) { host in
             #expect(hasNonFlatBitmap(in: host))
         }
@@ -117,7 +87,7 @@ struct DashboardHostedUISmokeTests {
         }
 
         let onSession = StreamSession(preview: .streaming)
-        onSession.dsp.isUpsamplingEnabled = true
+        onSession.dsp.setIsUpsamplingEnabled(true)
         onSession.dsp.dspDither = .psychoacoustic
         onSession.dspAB.abArmed = true
         onSession.dspAB.dspABInterpSlot = .bypass
@@ -164,16 +134,16 @@ struct DashboardHostedUISmokeTests {
     func menuBarPopoverRendersEachOutputTopology(_ topology: MenuBarHostCase) throws {
         let session = StreamSession(preview: topology.layout)
         if topology.localRenderer {
-            session.lan.outputMode = .localRenderer
-            session.lan.selectedRenderer = .localRenderer
+            session.lan.setOutputModeState(.localRenderer)
+            session.lan.setSelectedRenderer(.localRenderer)
         } else if topology.remote {
-            session.lan.outputMode = .remoteRenderer
-            session.lan.lanMonitorEnabled = topology.monitor
+            session.lan.setOutputModeState(.remoteRenderer)
+            session.lan.setLANMonitorEnabledState(topology.monitor)
             if topology.monitor {
-                session.devices.selectedMonitorID = 42
+                session.devices.setSelectedMonitorID(42)
                 session.devices.monitorOutputName = "KA3"
             } else {
-                session.devices.selectedMonitorID = 0
+                session.devices.setSelectedMonitorID(0)
             }
         }
         try withHostedView(
@@ -192,6 +162,49 @@ struct DashboardHostedUISmokeTests {
                     #expect(hasNonFlatBitmap(in: host))
                 }
             }
+        }
+    }
+
+    @Test func secondaryWindowsRenderNonFlat() throws {
+        let session = StreamSession(preview: .streaming)
+        try withHostedView(LocalLibraryView(session: session), size: CGSize(width: 920, height: 620)) { host in
+            #expect(hasNonFlatBitmap(in: host))
+        }
+        try withTempDirectory(prefix: "quantap-opra-smoke-") { dir in
+            let store = OPRACatalogStore(directory: dir)
+            try withHostedView(OPRABrowserView(store: store, onApply: { _ in }), size: CGSize(width: 760, height: 560)) { host in
+                #expect(hasNonFlatBitmap(in: host))
+            }
+        }
+        try withHostedView(TrackInsightView(session: session), size: CGSize(width: 760, height: 620)) { host in
+            #expect(hasNonFlatBitmap(in: host))
+        }
+        try withHostedView(DSPKernelGuideView(session: session), size: CGSize(width: 820, height: 560)) { host in
+            #expect(hasNonFlatBitmap(in: host))
+        }
+    }
+
+    @Test func expandedAnalyserAndOutputsPanelsRenderNonFlat() throws {
+        let keys = [DashboardPanelID.analyser.storageKey, DashboardPanelID.outputs.storageKey]
+        let prior = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer {
+            for (key, value) in prior {
+                if let value {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+        }
+        for key in keys {
+            UserDefaults.standard.set(true, forKey: key)
+        }
+        let session = StreamSession(preview: .streaming)
+        try withHostedView(AnalyserPanel(session: session), size: CGSize(width: 920, height: 480)) { host in
+            #expect(hasNonFlatBitmap(in: host))
+        }
+        try withHostedView(OutputsPanel(session: session), size: CGSize(width: 920, height: 420)) { host in
+            #expect(hasNonFlatBitmap(in: host))
         }
     }
 }

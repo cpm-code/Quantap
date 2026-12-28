@@ -1,18 +1,18 @@
 #pragma once
 
-/// Grid and MixPlayback C ABI doors. Imported once by Quantap-Bridging-Header.h.
-/// `scripts/check-swift-c-calls.py` reads these doors through the umbrella.
+/// Grid and MixPlayback C ABI bridges. Imported once by Quantap-Bridging-Header.h.
+/// `scripts/check-swift-c-calls.py` reads these bridges through the umbrella.
 #include "GridHuntListen.h"
 #include "MixClockControl.h"
 #include "GridHuntKeep.h"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "TrackRateNotify.h"
-#include "TrackRateStoreDoor.h"
-#include "GridSessionDoor.h"
-#include "MixPlaybackDoor.h"
-#include "HuntPackRebuildDoor.h"
+#include "TrackRateStoreBridge.h"
+#include "GridSessionBridge.h"
+#include "MixPlaybackBridge.h"
+#include "HuntPackRebuildBridge.h"
 #include "HuntPackFormat.h"
 #include "HuntPackEngineLive.h"
 #include "HuntPackHostControl.h"
-#include "GridHuntOrderPresetDoor.h"
-#include "AlbumBadgeHuntHintDoor.h"
+#include "GridHuntOrderPresetBridge.h"
+#include "AlbumBadgeHuntHintBridge.h"

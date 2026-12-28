@@ -62,18 +62,11 @@ void handoffFreeBody(QuantapTapHandoff* handoff) {
             }
         }
     }
-    tapPathDetachProbeBorrows(handoff);
     handoff->wake.close();
     auto owned = std::unique_ptr<QuantapTapHandoff>(handoff);
 }
 
 } // namespace
-
-void releaseSlotHold(TapSlot& slot) {
-    if (slot.holders.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        slot.state.store(kSlotEmpty, std::memory_order_release);
-    }
-}
 
 /// Lowest-seq Ready slot (index order != capture order once a slot frees mid-pack).
 static int oldestReadySlot(QuantapTapHandoff* handoff) {
@@ -101,9 +94,6 @@ void packReadySlots(QuantapTapHandoff* handoff) QUANTAP_RT {
         if (!slot.state.compare_exchange_strong(expected, kSlotPacking, std::memory_order_acq_rel)) {
             continue;
         }
-        slot.holders.store(1, std::memory_order_relaxed);
-        slot.borrowed = false;
-        handoff->packingSlot = i;
         TapFullList full{};
         full.mNumberBuffers = slot.numberBuffers;
         for (UInt32 b = 0; b < slot.numberBuffers && b < (UInt32)kTapBuffers; b++) {
@@ -114,13 +104,7 @@ void packReadySlots(QuantapTapHandoff* handoff) QUANTAP_RT {
             handoff->fn(handoff->ctx, reinterpret_cast<const AudioBufferList*>(&full));
         }
         tapPathBindPack(handoff, -1);
-        handoff->packingSlot = -1;
-        // Store ProbeHold before releasing our hold so a concurrent probe release cannot race Empty.
-        if (slot.borrowed) {
-            slot.borrowed = false;
-            slot.state.store(kSlotProbeHold, std::memory_order_release);
-        }
-        releaseSlotHold(slot);
+        slot.state.store(kSlotEmpty, std::memory_order_release);
         handoff->pending.fetch_sub(1, std::memory_order_release);
     }
 }
@@ -188,30 +172,6 @@ void quantap_tap_handoff_drain(QuantapTapHandoff* handoff) {
         handoff->wake.signal();
         sched_yield();
     }
-}
-
-int quantap_tap_handoff_borrow_packing(QuantapTapHandoff* handoff) {
-    if (handoff == nullptr) return -1;
-    int i = handoff->packingSlot;
-    if (i < 0 || i >= kTapSlots) return -1;
-    TapSlot& slot = handoff->slots[i];
-    slot.holders.fetch_add(1, std::memory_order_relaxed);
-    slot.borrowed = true;
-    return i;
-}
-
-void quantap_tap_handoff_release_borrow(QuantapTapHandoff* handoff, int slotIndex) {
-    if (handoff == nullptr || slotIndex < 0 || slotIndex >= kTapSlots) return;
-    releaseSlotHold(handoff->slots[slotIndex]);
-}
-
-int quantap_tap_handoff_probe_holds(const QuantapTapHandoff* handoff) {
-    if (handoff == nullptr) return 0;
-    int holds = 0;
-    for (int i = 0; i < kTapSlots; i++) {
-        if (handoff->slots[i].state.load(std::memory_order_acquire) == kSlotProbeHold) holds++;
-    }
-    return holds;
 }
 
 void quantap_tap_handoff_teardown(QuantapTapHandoff* handoff) {
@@ -338,8 +298,12 @@ OSStatus quantapTapIOProc(
             overflow = true;
             break;
         }
-        if (src.mData != nullptr && size > 0) {
-            std::memcpy(slot->storage.get() + used, src.mData, (size_t)size);
+        if (size > 0) {
+            if (src.mData != nullptr) {
+                std::memcpy(slot->storage.get() + used, src.mData, (size_t)size);
+            } else {
+                std::memset(slot->storage.get() + used, 0, (size_t)size);
+            }
         }
         slot->offsets[b] = used;
         slot->sizes[b] = size;

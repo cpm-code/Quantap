@@ -167,8 +167,7 @@ enum TrackNoteFile {
             return false
         }
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
+            try QuantapPaths.writeAtomically(data, to: url)
             return true
         } catch {
             return false
@@ -177,9 +176,9 @@ enum TrackNoteFile {
 
     /// Decode the notes file off the caller. Follow hops back only to publish the phase.
     static func readOffCaller(_ url: URL) async -> TrackNoteCache {
-        await Task.detached(priority: .utility) {
+        await runDetachedCancellable(priority: .utility) {
             OnDeviceNoteClient.readNotes(url)
-        }.value
+        }
     }
 }
 

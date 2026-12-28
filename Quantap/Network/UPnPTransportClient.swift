@@ -1,13 +1,22 @@
 import Foundation
 import Synchronization
 
-final nonisolated class SSDPAdvertiser: @unchecked Sendable {
-    private let handle: OpaquePointer
+final nonisolated class SSDPAdvertiser: Sendable {
+    private let handleRef: SendableOpaquePointer
+    private var handle: OpaquePointer {
+        handleRef.pointer
+    }
+
     private let callbackToken: UInt
-    var onDatagram: ((Data, String) -> Void)?
+    private let onDatagramLock = Mutex<(@Sendable (Data, String) -> Void)?>(nil)
+
+    var onDatagram: (@Sendable (Data, String) -> Void)? {
+        get { onDatagramLock.withLock { $0 } }
+        set { onDatagramLock.withLock { $0 = newValue } }
+    }
 
     init() {
-        handle = quantap_ssdp_advertiser_create()
+        handleRef = SendableOpaquePointer(quantap_ssdp_advertiser_create())
         callbackToken = CBridgeTokenRegistry.allocate()
         CBridgeTokenRegistry.bind(callbackToken, to: self)
         installDatagramHandler()
@@ -19,7 +28,8 @@ final nonisolated class SSDPAdvertiser: @unchecked Sendable {
             guard len > 0,
                   let advertiser = CBridgeTokenRegistry.lookup(ctx, as: SSDPAdvertiser.self)
             else { return }
-            advertiser.onDatagram?(Data(bytes: data, count: Int(len)), String(cString: host))
+            let handler = advertiser.onDatagram
+            handler?(Data(bytes: data, count: Int(len)), String(cString: host))
         }, ctx)
     }
 
@@ -73,11 +83,12 @@ enum UPnPIdentity {
     }
 }
 
-enum HTTPFetchDoor {
+enum HTTPFetchBridge {
     struct Result: Sendable {
         var status: Int
         var body: Data
         var error: Int32
+        var retryAfter: String?
         var ok: Bool {
             error == 0 && (200..<300).contains(status)
         }
@@ -142,17 +153,22 @@ enum HTTPFetchDoor {
                     contToResume?.resume(returning: Result(status: 0, body: Data(), error: Int32(NSURLErrorCancelled)))
                     return
                 }
-                let ctx = Unmanaged.passRetained(box).toOpaque()
-                let taskID = startFetch(url, headers, body, timeout, maxBytes, noRedirect, isPost, queue, ctx) { status, bytes, len, error, rawCtx in
-                    guard let rawCtx else { return }
-                    let box = Unmanaged<AsyncFetchBox>.fromOpaque(rawCtx).takeRetainedValue()
-                    let data = (bytes != nil && len > 0) ? Data(bytes: bytes!, count: Int(len)) : Data()
+                let token = CBridgeTokenRegistry.retainRegister(box)
+                let ctx = CBridgeTokenRegistry.rawContext(token)
+                let taskID = startFetch(url, headers, body, timeout, maxBytes, noRedirect, isPost, queue, ctx) { status, bytes, len, error, retryAfterC, rawCtx in
+                    guard let box = CBridgeTokenRegistry.takeRetained(rawCtx, as: AsyncFetchBox.self) else { return }
+                    let data = if let bytes, len > 0 {
+                        Data(bytes: bytes, count: Int(len))
+                    } else {
+                        Data()
+                    }
+                    let retryAfter = retryAfterC.map { String(cString: $0) }
                     let contToResume = box.state.withLock { s -> CheckedContinuation<Result, Never>? in
                         let c = s.continuation
                         s.continuation = nil
                         return c
                     }
-                    contToResume?.resume(returning: Result(status: Int(status), body: data, error: error))
+                    contToResume?.resume(returning: Result(status: Int(status), body: data, error: error, retryAfter: retryAfter))
                 }
                 let shouldCancel = box.state.withLock { s -> Bool in
                     s.taskID = taskID
@@ -183,7 +199,7 @@ enum HTTPFetchDoor {
         _ isPost: Bool,
         _ queue: DispatchQueue,
         _ ctx: UnsafeMutableRawPointer,
-        _ cb: @escaping @convention(c) (Int32, UnsafePointer<UInt8>?, Int32, Int32, UnsafeMutableRawPointer?) -> Void
+        _ cb: @escaping @convention(c) (Int32, UnsafePointer<UInt8>?, Int32, Int32, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     ) -> Int64 {
         QuantapCString.withCStrings(url.absoluteString, headers ?? "") { urlC, headerC in
             body.withUnsafeBytes { raw in
@@ -249,7 +265,7 @@ enum UPnPSOAP {
         let act = action.soap
         let envelope = envelopeOpen + "    <u:\(act) xmlns:u=\"\(service)\">\(body)</u:\(act)>\n" + envelopeClose
         let headers = "Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPACTION: \"\(service)#\(act)\"\r\n"
-        let result = await HTTPFetchDoor.post(
+        let result = await HTTPFetchBridge.post(
             url: controlURL,
             headers: headers,
             body: Data(envelope.utf8),
@@ -313,8 +329,8 @@ enum AVTransport {
         try await sendAsync(controlURL, .stop)
     }
 
-    static func stopNow(controlURL: URL) throws {
-        try send(controlURL, .stop)
+    static func stopNow(controlURL: URL, timeout: TimeInterval = UPnPSOAP.defaultTimeout) throws {
+        try send(controlURL, .stop, timeout: timeout)
     }
 
     static func isCancellationError(_ error: Error) -> Bool {
@@ -350,10 +366,16 @@ enum AVTransport {
         )
     }
 
-    private static func send(_ control: URL, _ action: UPnPSOAPAction, _ stream: String = "", _ didl: String = "") throws {
+    private static func send(
+        _ control: URL,
+        _ action: UPnPSOAPAction,
+        _ stream: String = "",
+        _ didl: String = "",
+        timeout: TimeInterval = UPnPSOAP.defaultTimeout
+    ) throws {
         var out = QuantapHTTPFetchResult()
         QuantapCString.withCStrings(control.absoluteString, stream, didl) { c, s, d in
-            quantap_upnp_av_invoke(c, action.policyCode, s, d, UPnPSOAP.defaultTimeout, &out)
+            quantap_upnp_av_invoke(c, action.policyCode, s, d, timeout, &out)
         }
         _ = try UPnPSOAP.reply(out)
     }

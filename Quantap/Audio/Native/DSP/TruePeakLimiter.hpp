@@ -2,6 +2,7 @@
 
 #include "DSPTruePeakLimiter.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -57,7 +58,7 @@ class TruePeakLimiter {
     int stages() const { return mStages; }
     int cascadeDelay() const { return mCascadeDelay; }
     int lookAheadSamples() const { return mOutputDelay; }
-    int lookAheadTapFrames() const { return mTapDelay; }
+    int lookAheadTapFrames() const { return mTapDelay.load(std::memory_order_acquire); }
     float lastGain() const { return mLastGain; }
     float truePeakIn() const { return mTruePeakIn; }
     int delayCapacity() const { return (int)mDelayL.capacity(); }
@@ -75,7 +76,7 @@ class TruePeakLimiter {
   private:
     static void makeHalfband(double* h, int taps);
     static double cascadePassbandPeak(const std::vector<double>* kernels, int stages);
-    static double sharedOvershoot();
+    static double stageOvershoot(int stages);
     /// Even-indexed polyphase taps, `(taps + 1) / 2`.
     static int polyTaps(int taps);
     /// Centre-tap branch delay, `(taps + 1) / 4`.
@@ -132,7 +133,7 @@ class TruePeakLimiter {
     int mBoxIndex[kBoxes] = {0, 0, 0};
     double mBoxSum[kBoxes] = {0.0, 0.0, 0.0};
     int mOutputDelay = 0;
-    int mTapDelay = 0;
+    std::atomic<int> mTapDelay{0};
     int mWrite = 0;
     int64_t mT = 0;
     int64_t mUnitySamples = 0;
@@ -140,6 +141,7 @@ class TruePeakLimiter {
     double mCeilingDb = kDefaultCeilingDb;
     double mCeiling = 0.988553094656;
     double mOvershoot = 1.0;
+    double mStageOvershoot[kMaxStages] = {1.0, 1.0, 1.0, 1.0};
     double mBrick = 0.988553094656;
     double mBrickCurrent = 0.988553094656;
     double mBrickStep = 0.0;

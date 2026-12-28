@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-#include "GridHuntMixExecutionDoor.h"
+#include "GridHuntMixExecutionBridge.h"
 
 #include "QuantapCBridge.h"
 
@@ -133,7 +133,9 @@ typedef struct QuantapHostHuntPack {
     void (*_Nullable scheduleMusicProbe)(void* _Nullable ctx);
 } QuantapHostHuntPack;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_host_hunt_pack_register(const QuantapHostHuntPack* _Nullable table);
+#endif
 
 void quantap_hunt_pack_flow_run(int32_t kind, void* _Nullable ctx, void* _Nullable args);
 
@@ -148,6 +150,7 @@ double quantap_hunt_pack_sensor_hz(
     double bufferHz,
     double requestedHz);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 if `*outHz` should replace cached hunt-native rate (0 drops lagging/duplicate).
 int quantap_hunt_pack_accept_native_hz(
     double hz,
@@ -177,5 +180,6 @@ void quantap_hunt_pack_stamp_plan(
     int bufferChannels,
     int upsampling,
     QuantapHuntPackStampPlan* _Nonnull out);
+#endif
 
 QUANTAP_C_BRIDGE_END

@@ -5,12 +5,14 @@ import Foundation
 import Synchronization
 
 /// Seqlock-published analyser sample ring with source-cursor stamps for TAP-to-DSP alignment.
-final nonisolated class SpectrumSampleRing: @unchecked Sendable {
+final nonisolated class SpectrumSampleRing: Sendable {
     static let capacityFrames = SpectrumFFTSize.max.rawValue
     static let maxWriteFrames = 32_768
 
-    private let cpp: OpaquePointer
-    private let capacity: Int
+    private let cppHandle: SendableOpaquePointer
+    private var cpp: OpaquePointer {
+        cppHandle.pointer
+    }
 
     var nativeRing: OpaquePointer {
         cpp
@@ -18,11 +20,10 @@ final nonisolated class SpectrumSampleRing: @unchecked Sendable {
 
     init(capacityFrames: Int = SpectrumSampleRing.capacityFrames) {
         let cap = max(capacityFrames, 64)
-        capacity = cap
-        cpp = quantap_spectrum_ring_create(
+        cppHandle = SendableOpaquePointer(quantap_spectrum_ring_create(
             Int32(cap),
             Int32(Self.maxWriteFrames)
-        )!
+        )!)
     }
 
     deinit {
@@ -105,23 +106,23 @@ final nonisolated class SpectrumSampleRing: @unchecked Sendable {
 
 typealias SpectrumWindow = QuantapSpectrumWindow
 
-extension QuantapSpectrumWindow: CaseIterable, Equatable, SpectrumKnobPersisted {
+extension QuantapSpectrumWindow: CaseIterable, Equatable, SpectrumParameterPersisted {
     public static var allCases: [QuantapSpectrumWindow] {
         [.hann, .blackman, .rectangular]
     }
 
     static let `default`: QuantapSpectrumWindow = .hann
 
-    static func spectrumKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumKnobPaint>?) {
-        quantap_spectrum_window_paint(code, out)
+    static func spectrumParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapSpectrumParameterPresentation>?) {
+        quantap_spectrum_window_presentation(code, out)
     }
 
-    static func spectrumKnobParse(_ raw: String) -> Int32 {
+    static func spectrumParameterParse(_ raw: String) -> Int32 {
         quantap_spectrum_window_parse(raw)
     }
 
     var fftKernel: Int32 {
-        spectrumKnobPainted.intNumeric
+        spectrumParameterPresented.intNumeric
     }
 }
 

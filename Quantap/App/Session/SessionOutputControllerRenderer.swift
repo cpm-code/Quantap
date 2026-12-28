@@ -19,30 +19,33 @@ enum LocalRendererPlay {
 
 extension SessionOutputController {
     func handshakeRendererCaps() async {
+        guard let session else { return }
         capsHandshakeGeneration &+= 1
         let gen = capsHandshakeGeneration
         let dacID = session.devices.selectedMonitorID
         let targetMode = session.lan.outputMode
         let targetMonitorOn = session.lan.lanMonitorEnabled
         let targetRendererID = session.lan.selectedRenderer?.id
-        let stillValid = {
-            !Task.isCancelled &&
-                self.capsHandshakeGeneration == gen &&
-                self.session.devices.selectedMonitorID == dacID &&
-                self.session.lan.outputMode == targetMode &&
-                self.session.lan.lanMonitorEnabled == targetMonitorOn &&
-                self.session.lan.selectedRenderer?.id == targetRendererID
+        let stillValid = { [weak self] () -> Bool in
+            guard let self, let session = self.session else { return false }
+            return !Task.isCancelled &&
+                capsHandshakeGeneration == gen &&
+                session.devices.selectedMonitorID == dacID &&
+                session.lan.outputMode == targetMode &&
+                session.lan.lanMonitorEnabled == targetMonitorOn &&
+                session.lan.selectedRenderer?.id == targetRendererID
         }
         if session.usesLocalDAC {
             session.localRenderer.outputDeviceID = dacID
         }
         var dac = RendererCapabilities.unknown
         if session.usesLocalDAC, dacID != 0 {
-            dac = await Task.detached(priority: .userInitiated) {
+            dac = await runDetachedCancellable(priority: .userInitiated) {
                 HALAudioDevice.capabilities(of: dacID)
-            }.value
+            }
             guard stillValid() else { return }
         }
+        guard let session = self.session else { return }
         session.devices.dacCaps = dac
 
         var advertised = RendererCapabilities.unknown
@@ -57,17 +60,17 @@ extension SessionOutputController {
             } else {
                 do {
                     advertised = try await ConnectionManager.getProtocolInfo(controlURL: cm)
-                    guard stillValid() else { return }
+                    guard stillValid(), let session = self.session else { return }
                     session.lan.remoteCapsRendererID = targetRendererID
                 } catch {
-                    guard stillValid(), !(error is CancellationError) else { return }
+                    guard stillValid(), !(error is CancellationError), let session = self.session else { return }
                     session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — caps unknown, reconcile uses ceiling or profile")
                 }
             }
         } else {
             session.lan.remoteCapsRendererID = nil
         }
-        guard stillValid() else { return }
+        guard stillValid(), let session = self.session else { return }
         session.lan.advertisedRemoteCaps = advertised
         if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
             session.lan.remoteCaps = ceiling.capabilities
@@ -83,12 +86,12 @@ extension SessionOutputController {
             localDACArmed: session.usesLocalDAC && dacID != 0,
             remoteName: session.lan.selectedRenderer?.name,
             dacName: session.devices.monitorOutputName,
-            previousGeneration: session.output.pipeCeiling.generation
+            previousGeneration: pipeCeiling.generation
         )
-        session.output.pipeCeiling = ceiling
+        pipeCeiling = ceiling
         let pipe = ceiling.caps
-        session.output.rendererCaps = pipe
-        session.output.rendererCapsLabel = pipe.detailLabel
+        rendererCaps = pipe
+        rendererCapsLabel = pipe.detailLabel
         session.http.sourceCaps = pipe
         session.syncLocalDACEndpointPrefs()
         session.restoreDSPCrossfeedForOutput()
@@ -104,6 +107,7 @@ extension SessionOutputController {
     }
 
     func rendererConnectionManagerURL() -> URL? {
+        guard let session else { return nil }
         if session.lan.selectedRenderer?.isLocalRenderer == true || session.lan.selectedRenderer == nil {
             return session.localRenderer.connectionManagerURL
         }
@@ -114,8 +118,8 @@ extension SessionOutputController {
     }
 
     func setOutputMode(_ mode: OutputMode) {
-        guard mode != session.lan.outputMode else { return }
-        session.lan.outputMode = mode
+        guard let session, mode != session.lan.outputMode else { return }
+        session.lan.setOutputModeState(mode)
         session.pushLoudnessToLiveDSP()
         switch mode {
         case .localDAC:
@@ -148,6 +152,7 @@ extension SessionOutputController {
     }
 
     func ensureMediaServerNow(format: StreamFormat) throws {
+        guard let session else { throw CaptureError.osStatus("Session released", -1) }
         session.hostPipeCommitScratch.flow.mediaStaged = format
         quantap_pipeline_ensure_media(session.hostPipeCommitCtx())
         session.hostPipeCommitScratch.flow.mediaStaged = nil
@@ -155,7 +160,7 @@ extension SessionOutputController {
             noteSinkFailure("HTTP stream never bound a port")
             throw CaptureError.osStatus("HTTP listen", -1)
         }
-        session.output.serverReady = true
+        serverReady = true
     }
 
     /// Local DAC exclusive starts on Start; hogging at launch snaps Music's mix to 48 kHz off-grid.
@@ -164,10 +169,16 @@ extension SessionOutputController {
     }
 
     func armRendererURILoggingFailure(play: Bool) async {
+        guard let session else { return }
+        let expectedMode = session.lan.outputMode
+        let expectedID = session.lan.selectedRenderer?.id
         do {
             try await armRendererURI(play: play)
         } catch {
             if AVTransport.isCancellationError(error) { return }
+            guard let session = self.session,
+                  session.lan.outputMode == expectedMode,
+                  session.lan.selectedRenderer?.id == expectedID else { return }
             noteSinkFailure(error.localizedDescription)
             session.log(.error, "Renderer arm failed: \(error.localizedDescription)")
         }
@@ -175,16 +186,17 @@ extension SessionOutputController {
 
     func armRendererURINow(play: Bool, skipLocalDACStart: Bool = false, skipLiveWait: Bool = false) async throws {
         await joinChromeListenStop()
-        session.output.rendererConnected = false
+        guard let session else { return }
+        rendererConnected = false
         let packed = session.format.sampleRate >= StreamFormat.minRate ? session.format : session.http.format
         attachOutputRings(format: packed.sampleRate >= StreamFormat.minRate ? packed : session.format)
         if !session.isLocalDACMode {
             session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
-            session.output.monitorLive = false
+            setMonitorLive(false)
             session.postControlSession(op: Int32(quantapControlSessionSettings))
         }
         guard session.lan.selectedRenderer != nil else {
-            session.lan.dlnaStatus = .serverOnly
+            session.lan.setDLNAStatus(.serverOnly)
             session.log(.stream, "No output selected")
             return
         }
@@ -194,37 +206,37 @@ extension SessionOutputController {
                 session.log(.stream, "No Local DAC — local monitor idle")
             } else {
                 session.localRenderer.cancelPull()
-                if !skipLocalDACStart, !session.output.hasSourceToSinkDeadline() {
+                if !skipLocalDACStart, !hasSourceToSinkDeadline() {
                     startLocalDACPlaybackNow(play: play)
                 }
                 // Source->Sink owns AUHAL; mark live so Swift does not retry exclusive start.
                 let dacChrome = currentSourceToSinkDACChrome()
-                if session.output.hasSourceToSinkDeadline() {
-                    session.output.rendererConnected = true
-                    session.output.monitorLive = play
+                if hasSourceToSinkDeadline() {
+                    rendererConnected = true
+                    setMonitorLive(play)
                 } else {
-                    session.output.rendererConnected = dacChrome.exclusive != 0
-                    session.output.monitorLive = (play ? dacChrome.live : dacChrome.exclusive) != 0
+                    rendererConnected = dacChrome.exclusive != 0
+                    setMonitorLive((play ? dacChrome.live : dacChrome.exclusive) != 0)
                 }
                 if !play {
-                    if OutputSinkChrome.localDACArmWritesTransportStatus(session.output.listenSnapshot()) {
-                        session.lan.dlnaStatus = .selected
+                    if OutputSinkChrome.localDACArmWritesTransportStatus(listenSnapshot()) {
+                        session.lan.setDLNAStatus(.selected)
                     }
                     let mode = dacChrome.exclusive != 0 ? "exclusive" : "shared"
                     session.log(.stream, "Local DAC \(session.devices.monitorOutputName) — \(mode) at Start")
                 } else {
                     _ = skipLiveWait
                     let mode = dacChrome.exclusive != 0 ? "exclusive" : "shared"
-                    if OutputSinkChrome.localDACArmWritesTransportStatus(session.output.listenSnapshot()) {
-                        session.lan.dlnaStatus = .playing
+                    if OutputSinkChrome.localDACArmWritesTransportStatus(listenSnapshot()) {
+                        session.lan.setDLNAStatus(.playing)
                     }
                     session.log(.stream, "Local DAC \(mode) \(session.devices.monitorOutputName) from packed ring")
-                    session.output.monitorLive = dacChrome.live != 0
+                    setMonitorLive(dacChrome.live != 0)
                 }
             }
         } else {
             session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
-            session.output.monitorLive = false
+            setMonitorLive(false)
         }
 
         if session.usesLocalRenderer {
@@ -237,13 +249,14 @@ extension SessionOutputController {
 
         if session.usesRemoteHTTP, !httpSinkIdle, play {
             playRemoteHTTPTask.run { [weak self] token in
-                guard let self, let session, playRemoteHTTPTask.isCurrent(token) else { return }
-                await session.output.playRemoteHTTP()
+                guard let self, let session = self.session, playRemoteHTTPTask.isCurrent(token) else { return }
+                await playRemoteHTTP()
                 guard playRemoteHTTPTask.isCurrent(token) else { return }
-                session.output.rendererConnected = session.output.rendererConnected || session.lan.dlnaStatus == .playing
+                rendererConnected = rendererConnected || session.lan.dlnaStatus == .playing
             }
         } else {
             playRemoteHTTPTask.cancel()
+            session.transitions.cancel(lane: .remoteTransport)
             if session.usesRemoteHTTP, httpSinkIdle {
                 session.log(.stream, httpSinkIdleReason)
             }
@@ -253,14 +266,15 @@ extension SessionOutputController {
         }
 
         if !session.isLocalDACMode, !session.usesLocalRenderer, !session.usesRemoteHTTP {
-            session.lan.dlnaStatus = .serverOnly
+            session.lan.setDLNAStatus(.serverOnly)
         }
     }
 
     func armLocalTestRenderer(play: Bool) async throws {
+        guard let session else { return }
         var selected = session.lan.selectedRenderer ?? .localRenderer
         if let device = session.localRenderer.device {
-            session.lan.selectedRenderer = device
+            session.lan.setSelectedRenderer(device)
             selected = device
         }
         let url = session.http.loopbackStreamURL
@@ -269,7 +283,7 @@ extension SessionOutputController {
             throw CaptureError.osStatus("HTTP listen", -1)
         }
         session.lan.streamURL = url
-        session.lan.dlnaFormat = session.http.format
+        session.lan.setDLNAFormat(session.http.format)
         prepareLocalDACSink(format: session.http.format)
         guard let control = selected.controlURL, control.scheme != "quantap" else {
             noteSinkFailure("no AVTransport control URL", transport: .noControlURL)
@@ -279,14 +293,14 @@ extension SessionOutputController {
         // Never SetURI+Play Mix*L chrome while the rate is unproven.
         if session.playbackEngine.holdsEgressUntilProven {
             QuantapLog.mixClock(.general, "local renderer SetURI hunt hold — no SetURI+Play", component: .http)
-            session.output.rendererConnected = session.output.sourceToSinkExclusive
+            rendererConnected = sourceToSinkExclusive
             if !play {
-                session.lan.dlnaStatus = .selected
-                session.output.monitorLive = session.output.sourceToSinkExclusive
+                session.lan.setDLNAStatus(.selected)
+                setMonitorLive(sourceToSinkExclusive)
             }
             return
         }
-        session.lan.dlnaStatus = .settingURI
+        session.lan.setDLNAStatus(.settingURI)
         session.playbackEngine.applyDIDLFromActiveSource()
         try await AVTransport.setURI(
             controlURL: control,
@@ -296,39 +310,45 @@ extension SessionOutputController {
             title: session.http.didlTitle,
             artist: session.http.didlArtist
         )
-        guard !Task.isCancelled, session.usesLocalRenderer else { return }
-        session.output.rendererConnected = session.output.sourceToSinkExclusive
+        guard !Task.isCancelled, let session = self.session, session.usesLocalRenderer else { return }
+        rendererConnected = sourceToSinkExclusive
         if !play {
-            session.lan.dlnaStatus = .selected
-            session.output.monitorLive = session.output.sourceToSinkExclusive
+            session.lan.setDLNAStatus(.selected)
+            setMonitorLive(sourceToSinkExclusive)
             session.log(.stream, "Local renderer exclusive \(session.devices.monitorOutputName) — HAL/GET idle until Start")
             return
         }
         // SetURI SOAP can outlast a repark.
         guard session.reenterEgressProvenGate(label: "local renderer Play after SetURI") else {
-            session.lan.dlnaStatus = .selected
+            session.lan.setDLNAStatus(.selected)
             return
         }
         session.log(.stream, "DMS \(url.absoluteString) — Play on exclusive \(session.devices.monitorOutputName)")
         try await AVTransport.play(controlURL: control)
-        guard !Task.isCancelled, session.usesLocalRenderer else { return }
-        if !session.output.sourceToSinkLive {
+        guard !Task.isCancelled, let session = self.session, session.usesLocalRenderer else { return }
+        if !sourceToSinkLive {
             prepareLocalDACSink(format: session.http.format)
         }
-        let mode = session.output.sourceToSinkExclusive ? "exclusive" : "shared"
+        let mode = sourceToSinkExclusive ? "exclusive" : "shared"
         session.log(.stream, "Local renderer \(mode) \(session.devices.monitorOutputName) GET \(url.absoluteString)")
-        guard session.output.sourceToSinkLive else {
-            await session.output.haltLocalRendererAfterHALMiss(
+        guard sourceToSinkLive else {
+            await haltLocalRendererAfterHALMiss(
                 control: control,
                 log: "Renderer Play did not start HAL on \(session.devices.monitorOutputName)"
             )
             return
         }
-        let loop = session.output.sourceToSinkControlLoop()
-        _ = SourceToSinkControlDoor.bind(loop)
-        _ = SourceToSinkControlDoor.resume(loop, Float(session.volume.localDACGain))
+        if !session.isStreaming, !session.enginePlaying {
+            try? await AVTransport.stop(controlURL: control)
+            guard !Task.isCancelled, let session = self.session, session.usesLocalRenderer else { return }
+            session.lan.setDLNAStatus(.stopped)
+            return
+        }
+        let loop = sourceToSinkControlLoop()
+        _ = SourceToSinkControlBridge.bind(loop)
+        _ = SourceToSinkControlBridge.resume(loop, Float(session.volume.localDACGain))
         session.volume.applyOutputVolume()
-        session.lan.dlnaStatus = .playing
-        session.output.monitorLive = true
+        session.lan.setDLNAStatus(.playing)
+        setMonitorLive(true)
     }
 }

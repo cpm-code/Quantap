@@ -4,7 +4,7 @@
 #include "LockFreeMPSC.hpp"
 #include "RTHandoff.hpp"
 #include "GridHuntListen.h"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include "AudioDeadline.h"
 #include "AudioDeadlineShared.h"
 #include "PolicyTables.h"
@@ -12,7 +12,7 @@
 #include "QuantapRTLog.h"
 #include "TapSlidingGrid.h"
 #include "TapGridBins.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "UnfairLock.hpp"
 
 #include <algorithm>
@@ -106,15 +106,26 @@ inline int huntRateAtCandidate(double hz, double candidateHz) {
     return huntOn(quantap_hal_rate_matches(v, want) != 0);
 }
 
+struct AudioLockSnapshot {
+    double hz = 0;
+    int bits = 0;
+    int channels = 0;
+    int huntUnproven = 1;
+    int egressOpened = 0;
+};
+
 struct AudioLockBroadcast {
-    std::atomic<double> hz{0};
-    std::atomic<int> bits{0};
-    std::atomic<int> channels{0};
-    std::atomic<int> huntUnproven{1}; // 1 while egress is gated.
-    /// Set by open_egress while locked; gates scrub false-Off recovery so sticky-closed egress cannot auto-reopen.
-    std::atomic<int> egressOpened{0};
+    // Bit layout: [0..39] hz in 0.001 Hz (up to ~1.099 GHz), [40..47] bits,
+    // [48..55] channels, [56] huntUnproven (init 1), [57] egressOpened (init 0).
+    static constexpr unsigned kOpenedShift = 57;
+    std::atomic<uint64_t> packed{uint64_t{1} << 56};
 };
 extern AudioLockBroadcast gAudioLock;
+
+inline int audioLockEgressOpened() QUANTAP_RT {
+    return static_cast<int>(
+        (gAudioLock.packed.load(std::memory_order_acquire) >> AudioLockBroadcast::kOpenedShift) & 1u);
+}
 
 void storeAudioLockedHz(double hz);
 void storeAudioLockedBits(int bits);
@@ -148,6 +159,7 @@ struct QuantapGridHunt {
     LockFreeMPSC<HuntCmd, kCmdSlots> cmds;
     /// Latest posted arm-state command: (ticket << 8) | kind.
     std::atomic<uint64_t> postedArm{0};
+    std::atomic<uint64_t> nextCmdTicket{0};
     std::atomic<uint64_t> appliedArmTicket{0};
     std::atomic<uint32_t> droppedCmds{0};
     std::atomic<int> leased{0};
@@ -320,8 +332,6 @@ enum : uint32_t {
     kHuntCmdDisarm = 2,
     kHuntCmdProven = 3,
     kHuntCmdHeld = 4,
-    kHuntCmdSilence = 5,
-    kHuntCmdOpen = 6,
     kHuntCmdDedupe = 7,
     kHuntCmdTried = 8
 };

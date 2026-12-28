@@ -34,7 +34,7 @@ extension StreamSession {
         willRebuild: Bool,
         reason: String
     ) {
-        guard isMusicSource else {
+        guard playbackEngine.usesHostPackedPipe else {
             pipeModeTask?.cancel()
             return
         }
@@ -83,7 +83,7 @@ extension StreamSession {
     }
 
     func rebuildDownstreamDepthNow(_ target: StreamFormat, reason: String) {
-        guard isMusicSource else { return }
+        guard playbackEngine.usesHostPackedPipe else { return }
         var chrome: Int32 = 0
         var faded: Int32 = 0
         var audioDone: Int32 = 0
@@ -113,7 +113,7 @@ extension StreamSession {
             httpAdoptPackedPipe(target)
         }
         format = target
-        lan.dlnaFormat = target
+        lan.setDLNAFormat(target)
         if packNoted == 0 {
             localRenderer.resetPlayRing(to: target)
         }
@@ -149,7 +149,7 @@ extension StreamSession {
         rebuildKernel: Bool,
         afterOffProgram: Bool = false
     ) {
-        guard isMusicSource else { return }
+        guard playbackEngine.usesHostPackedPipe else { return }
         registerHostPipeCommitCallbacksIfNeeded()
         preparePackedPipeRebuildScratch(reason: reason)
         applyPendingHostPipePerforms()
@@ -250,7 +250,7 @@ extension StreamSession {
         let scratch = hostPipeCommitScratch.rebuild
         if (duties & quantapPackedPipeRebuildDutyAssignFormat) != 0 {
             format = scratch.target
-            lan.dlnaFormat = scratch.target
+            lan.setDLNAFormat(scratch.target)
         }
         if (duties & quantapPackedPipeRebuildDutyRebuildDownstream) != 0 {
             rebuildDownstreamDepthNow(scratch.target, reason: hostPipeCommitScratch.rebuildReason)
@@ -281,7 +281,7 @@ extension StreamSession {
         output.resetPackedRings(to: scratch.target)
         httpAdoptPackedPipe(scratch.target)
         format = scratch.target
-        lan.dlnaFormat = scratch.target
+        lan.setDLNAFormat(scratch.target)
         syncCaptureUI()
     }
 

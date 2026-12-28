@@ -136,9 +136,9 @@ void quantap_tap_lsb_zero_stats(
             bins256[i24 & 0xFF]++;
         }
     }
-    *zeros = z;
-    *material = mat;
-    *considered = n;
+    if (zeros) *zeros = z;
+    if (material) *material = mat;
+    if (considered) *considered = n;
 }
 
 static float tapWeakestMiss(const double* bestE, int slots) {

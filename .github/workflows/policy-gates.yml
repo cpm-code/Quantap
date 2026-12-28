@@ -40,6 +40,8 @@ jobs:
             "scripts/check-swift-warnings-as-errors.py"
             "scripts/check-host-duty-opcodes.py"
             "scripts/check-swift-c-calls.py"
+            "scripts/gen-swift-c-bridge.py --check"
+            "scripts/gen-c-bridge-fuzz.py --check"
             "scripts/cxx-dead-code-report.py"
             "scripts/check-no-source-grep-tests.py"
             "scripts/check-no-partn-peels.py"
@@ -55,10 +57,17 @@ jobs:
             "scripts/check-dsp-pipeline-access.py"
             "scripts/check-rt-contract.py"
             "scripts/check-integer-after-tap.py"
+            "scripts/check-signed-cap-casts.py"
+            "scripts/check-detached-task-hygiene.py"
+            "scripts/check-swift-concurrency-escapes.py"
+            "scripts/check-native-pointer-identity.py"
+            "scripts/check-session-ownership.py"
+            "scripts/check-source-boundary.py"
           )
           for s in "${scripts[@]}"; do
             echo "::group::$s"
-            python3 "$s"
+            read -ra cmd <<< "$s"
+            python3 "${cmd[@]}"
             echo "::endgroup::"
           done
           echo "::group::scripts/check-filesplit-caps.py"
@@ -71,5 +80,4 @@ jobs:
           echo "::group::scripts/check-scripts-lint.sh"
           pip install --quiet ruff
           ./scripts/check-scripts-lint.sh
-          echo "::endgroup::"
           echo "::endgroup::"

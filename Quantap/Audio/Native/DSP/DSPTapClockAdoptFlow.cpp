@@ -3,7 +3,7 @@
 #include "GridHuntListen.h"
 #include "DSPTapClockAdoptSession.h"
 #include "HostPipeCommitCallbacks.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "HostPipeDSPChromeBridge.h"
 #include "HostPostLockInternal.hpp"
 #include "PolicyTables.h"
 #include "QuantapWake.hpp"

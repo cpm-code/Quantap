@@ -15,7 +15,7 @@ fanout feeder, Local DAC IOProc):
 | Ring / deadline / pack POD work | `URLSession` / sockets / NW |
 | Pre-sized scratch / grow-once create | Swift ARC objects / `NSLog` / heap per buffer |
 
-File and OSLog formatting stay on the utility probe drain (`QuantapRTLogDrainDoor` on the control path).
+File and OSLog formatting stay on the utility probe drain (`QuantapRTLogDrainBridge` on the control path).
 
 ## Wiring
 

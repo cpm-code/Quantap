@@ -14,11 +14,17 @@ struct SpectrumTraceBuildTests {
     }
 
     private struct MapCacheKey: Hashable {
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var binCount: Int
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var fftSize: Int
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var pixels: Int
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var sampleRateBits: UInt64
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var fMinBits: UInt64
+        // periphery:ignore - synthesized Hashable dictionary key for mapCache
         var fMaxBits: UInt64
     }
 

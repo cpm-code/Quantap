@@ -35,13 +35,13 @@ struct SpectrumLane: Sendable, Equatable {
 }
 
 final nonisolated class SpectrumStore: Sendable {
-    private let cppBox: UncheckedSendableBox<OpaquePointer>
+    private let cppBox: SendableOpaquePointer
     private var cpp: OpaquePointer {
-        cppBox.value
+        cppBox.pointer
     }
 
     init() {
-        cppBox = UncheckedSendableBox(quantap_spectrum_store_create())
+        cppBox = SendableOpaquePointer(quantap_spectrum_store_create())
     }
 
     deinit {

@@ -10,10 +10,6 @@ extension GridMixHuntTests {
         Int(quantap_grid_hunt_cadence_tight_windows())
     }
 
-    var gridMaterialLSB: Float {
-        Float(Double(0x12_3456) / Double(AudioFormatAnalyzer.scale24))
-    }
-
     /// Test helpers call the C++ hunt policy directly.
     func huntShouldRejectAfterAlive(
         cadence: TapCadenceSnapshot,
@@ -28,15 +24,6 @@ extension GridMixHuntTests {
             silent ? 1 : 0,
             gridMayAbsorb ? 1 : 0
         ) != 0
-    }
-
-    func huntLockedMayRehunt(
-        candidateHz: Double,
-        packHz: Double,
-        packBits: Int = 0,
-        candidateBits: Int = 0
-    ) -> Bool {
-        quantap_grid_hunt_locked_may_rehunt(candidateHz, packHz, Int32(packBits), Int32(candidateBits)) != 0
     }
 
     func huntShouldRehunt(state: GridMixHuntState, packProvesWrong: Bool) -> Bool {
@@ -98,11 +85,6 @@ extension GridMixHuntTests {
     func huntingOffGraceWindows(candidateHz: Double, noGapWait: Bool = false) -> Int {
         let dial = noGapWait ? quantapIOProcDialNoGapWait : quantapIOProcDialHuntWait
         return max(1, Int(quantap_grid_ioproc_count(candidateHz, Int32(dial))))
-    }
-
-    /// 44.1 default (CD HuntWait dial) for fixtures that omit Hz.
-    var huntingOffGraceWindows: Int {
-        huntingOffGraceWindows(candidateHz: StreamFormat.cdRate)
     }
 
     func walkRateSlidingOffDwellBar(_ rate: GridHuntRate) -> Int {

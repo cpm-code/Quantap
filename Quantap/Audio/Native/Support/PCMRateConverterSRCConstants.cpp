@@ -184,8 +184,6 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
     return outCount;
 }
 
-double quantap_src_table_kernel_in_rate(const QuantapSRCTable* table) { return table ? table->inRate : 0; }
-double quantap_src_table_kernel_out_rate(const QuantapSRCTable* table) { return table ? table->outRate : 0; }
 int quantap_src_table_kernel_half_width(const QuantapSRCTable* table) { return table ? table->halfWidth : 0; }
 int quantap_src_table_kernel_taps(const QuantapSRCTable* table) { return table ? table->taps : 0; }
 int quantap_src_table_kernel_phases(const QuantapSRCTable* table) { return table ? table->phases : 0; }

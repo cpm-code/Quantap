@@ -17,8 +17,8 @@ struct QuantapDSPQuantizerState {
     double prevRandR;
     double errorHistoryL;
     double errorHistoryR;
-    double psychoErrL[3]{};
-    double psychoErrR[3]{};
+    double psychoErrL[9]{};
+    double psychoErrR[9]{};
     double sampleRate{48000.0};
     int outputBits{24};
     QuantapDitherMode mode;
@@ -28,7 +28,6 @@ struct QuantapDSPQuantizerState {
 bool scanFinitePeaksDoubles(
     const double* left, const double* right, int frames, float* peakL, float* peakR);
 bool allFiniteStereoDoublesNeon(const double* left, const double* right, int frames);
-void peakMagnitudeDoubles(const double* left, const double* right, int frames, float* peakL, float* peakR);
 
 // Full scale is the TAP grid, 2^n: the interpolator hears int24 as `n / 2^23`, so a pass-through design returns exactly `n`.
 // A `2^n − 1` scale would be a gain of (1 − 2^-23), a signal-dependent bias no dither removes.

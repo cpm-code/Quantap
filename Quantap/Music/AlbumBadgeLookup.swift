@@ -16,18 +16,30 @@ actor AlbumBadgeLookupStore {
     private var inFlight: [String: Task<AlbumBadgeLookupOutcome, Never>] = [:]
     private var resetGeneration: UInt64 = 0
 
-    func badge(for collectionID: Int) -> AlbumBadgeHint? {
-        badges[String(collectionID)]
+    static func queryKey(for query: MusicInsightQuery.Request, country: String) -> String {
+        "\(MusicInsightEndpoint.normalizedCountryCode(country))|\(MusicInsightQuery.editionCacheKey(query))"
+    }
+
+    static func badgeKey(collectionID: Int, country: String) -> String {
+        "\(MusicInsightEndpoint.normalizedCountryCode(country))|\(collectionID)"
+    }
+
+    func currentGeneration() -> UInt64 {
+        resetGeneration
+    }
+
+    func badge(for collectionID: Int, country: String) -> AlbumBadgeHint? {
+        badges[Self.badgeKey(collectionID: collectionID, country: country)]
     }
 
     func coalesced(
         key: String,
-        work: @escaping @Sendable () async -> AlbumBadgeLookupOutcome
+        work: @escaping @Sendable (UInt64) async -> AlbumBadgeLookupOutcome
     ) async -> AlbumBadgeLookupOutcome {
         if let cached = queries[key] { return .hint(cached) }
         if let running = inFlight[key] { return await running.value }
         let gen = resetGeneration
-        let task = Task { await work() }
+        let task = Task { await work(gen) }
         inFlight[key] = task
         let outcome = await task.value
         if resetGeneration == gen {
@@ -36,10 +48,17 @@ actor AlbumBadgeLookupStore {
         return outcome
     }
 
-    func remember(query key: String, collectionID: Int, hint: AlbumBadgeHint) {
+    func remember(query key: String, collectionID: Int, country: String, hint: AlbumBadgeHint, generation: UInt64) {
+        guard resetGeneration == generation else { return }
         MusicInsightLRU.insert(hint, key: key, cap: Self.cacheCap, order: &queryOrder, storage: &queries)
         if AppleMusicEditorialParse.acceptsCollectionID(collectionID) {
-            MusicInsightLRU.insert(hint, key: String(collectionID), cap: Self.cacheCap, order: &badgeOrder, storage: &badges)
+            MusicInsightLRU.insert(
+                hint,
+                key: Self.badgeKey(collectionID: collectionID, country: country),
+                cap: Self.cacheCap,
+                order: &badgeOrder,
+                storage: &badges
+            )
         }
     }
 
@@ -49,6 +68,9 @@ actor AlbumBadgeLookupStore {
         badgeOrder.removeAll()
         queries.removeAll()
         queryOrder.removeAll()
+        for task in inFlight.values {
+            task.cancel()
+        }
         inFlight.removeAll()
     }
 }
@@ -99,26 +121,35 @@ enum AlbumBadgeLookup {
         ) else {
             return .hint(.none)
         }
-        let key = MusicInsightQuery.editionCacheKey(query)
+        let normalizedCountry = MusicInsightEndpoint.normalizedCountryCode(country)
+        let key = AlbumBadgeLookupStore.queryKey(for: query, country: normalizedCountry)
         let agent = userAgent ?? defaultUserAgent()
         let useSharedCatalog = fetch == nil
         let resolvedFetch = fetch ?? { request in
             await MusicInsightURLFetch.data(for: request)
         }
-        return await AlbumBadgeLookupStore.shared.coalesced(key: key) {
+        return await AlbumBadgeLookupStore.shared.coalesced(key: key) { gen in
             var outcome = await route(
                 query: query,
-                country: country,
+                queryKey: key,
+                country: normalizedCountry,
                 userAgent: agent,
                 useSharedCatalog: useSharedCatalog,
+                generation: gen,
                 fetch: resolvedFetch
             )
             if case .failed = outcome {
+                guard !Task.isCancelled else { return outcome }
+                // Bound retries on transient failures and skip retry after cancellation.
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return outcome }
                 outcome = await route(
                     query: query,
-                    country: country,
+                    queryKey: key,
+                    country: normalizedCountry,
                     userAgent: agent,
                     useSharedCatalog: useSharedCatalog,
+                    generation: gen,
                     fetch: resolvedFetch
                 )
             }
@@ -132,12 +163,13 @@ enum AlbumBadgeLookup {
 
     private static func route(
         query: MusicInsightQuery.Request,
+        queryKey key: String,
         country: String,
         userAgent: String,
         useSharedCatalog: Bool,
+        generation: UInt64,
         fetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> AlbumBadgeLookupOutcome {
-        let key = MusicInsightQuery.editionCacheKey(query)
         let songResult: (song: ITunesSong?, completed: Bool) = if useSharedCatalog {
             switch await MusicCatalogCoordinator.shared.resolveSong(query: query, country: country, fetch: fetch) {
             case .found(let song):
@@ -153,14 +185,16 @@ enum AlbumBadgeLookup {
         guard songResult.completed else { return .failed }
         guard let song = songResult.song,
               AppleMusicEditorialParse.acceptsCollectionID(song.collectionID) else {
-            await AlbumBadgeLookupStore.shared.remember(query: key, collectionID: 0, hint: .none)
+            await AlbumBadgeLookupStore.shared.remember(query: key, collectionID: 0, country: country, hint: .none, generation: generation)
             return .hint(.none)
         }
-        if let cached = await AlbumBadgeLookupStore.shared.badge(for: song.collectionID) {
+        if let cached = await AlbumBadgeLookupStore.shared.badge(for: song.collectionID, country: country) {
             await AlbumBadgeLookupStore.shared.remember(
                 query: key,
                 collectionID: song.collectionID,
-                hint: cached
+                country: country,
+                hint: cached,
+                generation: generation
             )
             return .hint(cached)
         }
@@ -185,7 +219,9 @@ enum AlbumBadgeLookup {
         await AlbumBadgeLookupStore.shared.remember(
             query: key,
             collectionID: song.collectionID,
-            hint: page.hint
+            country: country,
+            hint: page.hint,
+            generation: generation
         )
         return .hint(page.hint)
     }

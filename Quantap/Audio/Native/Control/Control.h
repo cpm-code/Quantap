@@ -146,22 +146,30 @@ typedef void (*QuantapControlNotify)(void* _Nullable ctx);
 
 typedef struct QuantapControl QuantapControl;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 QuantapControl* _Nullable quantap_control_create(int32_t mode, int32_t clock);
+#endif
 
 QuantapControl* _Nullable quantap_control_create_with_thread(
     int32_t mode, int32_t clock, int32_t threadPolicy);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_control_stop(QuantapControl* _Nullable control);
+#endif
 void quantap_control_destroy(QuantapControl* _Nullable control);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_control_post(
     QuantapControl* _Nullable control, const QuantapControlCommand* _Nullable command);
+#endif
 
 int32_t quantap_control_post_session_execution_step(
     QuantapControl* _Nullable control, QuantapSessionExecutionRunHandle* _Nullable handle, uint64_t token);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_control_post_run_detached(
     QuantapControl* _Nullable control, QuantapControlRunFn _Nullable fn, void* _Nullable ctx);
+#endif
 
 int32_t quantap_control_post_run_detached_owned(
     QuantapControl* _Nullable control,
@@ -193,10 +201,12 @@ int32_t quantap_control_take_completion(
 void quantap_control_set_main_notify(
     QuantapControl* _Nullable control, QuantapControlNotify _Nullable notify, void* _Nullable ctx);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_control_nudge_main(QuantapControl* _Nullable control);
 
 void quantap_control_set_loop_notify(
     QuantapControl* _Nullable control, QuantapControlNotify _Nullable notify, void* _Nullable ctx);
+#endif
 
 uint32_t quantap_control_pump(QuantapControl* _Nullable control, uint32_t max_steps);
 

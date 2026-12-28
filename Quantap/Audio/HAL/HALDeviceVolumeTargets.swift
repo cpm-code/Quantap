@@ -7,31 +7,7 @@ extension HALDeviceVolume {
         var object: AudioObjectID
         var scope: AudioObjectPropertyScope
         var element: AudioObjectPropertyElement
-        var scalarSelector: AudioObjectPropertySelector
-        var decibelSelector: AudioObjectPropertySelector
         var rangeSelector: AudioObjectPropertySelector
-    }
-
-    struct MuteTarget {
-        var object: AudioObjectID
-        var selector: AudioObjectPropertySelector
-        var scope: AudioObjectPropertyScope
-        var element: AudioObjectPropertyElement
-    }
-
-    static func isSafeToReleasePCM(
-        _ device: AudioObjectID,
-        scalar: Double,
-        range: ClosedRange<Float>,
-        tolerance: Float = Self.releasePCMToleranceDb
-    ) -> Bool {
-        guard device != 0 else { return false }
-        let targets = volumeTargets(device)
-        return isSafeToReleasePCM(
-            loudestDecibels: loudestDecibels(targets),
-            targetDecibels: decibels(scalar: scalar, range: range),
-            tolerance: tolerance
-        )
     }
 
     static func integerPCMBitDepth(_ format: AudioStreamBasicDescription) -> Int? {
@@ -52,11 +28,6 @@ extension HALDeviceVolume {
         }
         guard ok else { return nil }
         return out.asbd
-    }
-
-    static func covers(_ desc: AudioStreamRangedDescription, rate: Double) -> Bool {
-        var pod = Self.rangedPhysical(desc)
-        return quantap_usb_covers_rate(&pod, rate) != 0
     }
 
     static func rateOnlyPhysicalFormat(current: AudioStreamBasicDescription, rate: Double) -> AudioStreamBasicDescription {
@@ -96,26 +67,14 @@ extension HALDeviceVolume {
             isWireless: isWireless(device, name: name),
             decibelMin: nil,
             decibelMax: nil,
-            currentScalar: nil,
-            currentDecibels: nil,
             serialAttenuatorStages: 1
         )
         if let range = firstDecibelRange(volumeTargets) {
             caps.decibelMin = range.lowerBound
             caps.decibelMax = range.upperBound
         }
-        if let db = quietestDecibels(volumeTargets) {
-            caps.currentDecibels = db
-        }
-        if let scalar = firstScalar(volumeTargets) {
-            caps.currentScalar = scalar
-        }
         caps.serialAttenuatorStages = serialAttenuatorStages(elements: volumeTargets.map(\.element))
         return caps
-    }
-
-    static func isSettable(_ device: AudioObjectID, name: String = "") -> Bool {
-        probe(device, name: name).isHardwareVolumeCapable
     }
 
     static func looksLikeFiiOKAFamily(name: String, uid: String = "") -> Bool {
@@ -156,8 +115,6 @@ extension HALDeviceVolume {
                     object: control,
                     scope: kAudioObjectPropertyScopeGlobal,
                     element: controlElement(control),
-                    scalarSelector: kAudioLevelControlPropertyScalarValue,
-                    decibelSelector: kAudioLevelControlPropertyDecibelValue,
                     rangeSelector: kAudioLevelControlPropertyDecibelRange
                 )
             )
@@ -171,8 +128,6 @@ extension HALDeviceVolume {
                         object: device,
                         scope: kAudioDevicePropertyScopeOutput,
                         element: element,
-                        scalarSelector: kAudioDevicePropertyVolumeScalar,
-                        decibelSelector: kAudioDevicePropertyVolumeDecibels,
                         rangeSelector: kAudioDevicePropertyVolumeRangeDecibels
                     )
                 )
@@ -181,32 +136,18 @@ extension HALDeviceVolume {
         return targets
     }
 
-    static func muteTargets(_ device: AudioObjectID) -> [MuteTarget] {
-        var targets: [MuteTarget] = []
+    static func muteTargets(_ device: AudioObjectID) -> [AudioObjectID] {
+        var targets: [AudioObjectID] = []
         for control in controls(device) where classID(control) == kAudioMuteControlClassID {
             let scope = controlScope(control)
             if scope == kAudioDevicePropertyScopeInput { continue }
-            targets.append(
-                MuteTarget(
-                    object: control,
-                    selector: kAudioBooleanControlPropertyValue,
-                    scope: kAudioObjectPropertyScopeGlobal,
-                    element: controlElement(control)
-                )
-            )
+            targets.append(control)
         }
         if !targets.isEmpty { return targets }
         let elements: [AudioObjectPropertyElement] = [kAudioObjectPropertyElementMain, 1, 2]
         for element in elements {
             if isSettable(device, kAudioDevicePropertyMute, scope: kAudioDevicePropertyScopeOutput, element: element) {
-                targets.append(
-                    MuteTarget(
-                        object: device,
-                        selector: kAudioDevicePropertyMute,
-                        scope: kAudioDevicePropertyScopeOutput,
-                        element: element
-                    )
-                )
+                targets.append(device)
             }
         }
         return targets
@@ -226,38 +167,6 @@ extension HALDeviceVolume {
     static func stackedDecibels(master: Float?, channel: Float?) -> Float? {
         if master == nil, channel == nil { return nil }
         return (master ?? 0) + (channel ?? 0)
-    }
-
-    static func loudestDecibels(_ targets: [VolumeTarget]) -> Float? {
-        var master: Float?
-        var channel: Float?
-        for target in targets {
-            guard let value = getFloat(target.object, target.decibelSelector, scope: target.scope, element: target.element) else { continue }
-            if target.element == kAudioObjectPropertyElementMain {
-                master = value
-            } else {
-                channel = channel.map { max($0, value) } ?? value
-            }
-        }
-        return stackedDecibels(master: master, channel: channel)
-    }
-
-    static func quietestDecibels(_ targets: [VolumeTarget]) -> Float? {
-        var quietest: Float?
-        for target in targets {
-            guard let value = getFloat(target.object, target.decibelSelector, scope: target.scope, element: target.element) else { continue }
-            quietest = quietest.map { min($0, value) } ?? value
-        }
-        return quietest
-    }
-
-    static func firstScalar(_ targets: [VolumeTarget]) -> Float? {
-        for target in targets {
-            if let value = getFloat(target.object, target.scalarSelector, scope: target.scope, element: target.element) {
-                return value
-            }
-        }
-        return nil
     }
 
     static func hasStereoPan(_ device: AudioObjectID) -> Bool {
@@ -318,18 +227,5 @@ extension HALDeviceVolume {
         element: AudioObjectPropertyElement
     ) -> Bool {
         HALProperty.isSettable(object, selector, scope: scope, element: element)
-    }
-
-    static func getFloat(
-        _ object: AudioObjectID,
-        _ selector: AudioObjectPropertySelector,
-        scope: AudioObjectPropertyScope,
-        element: AudioObjectPropertyElement
-    ) -> Float? {
-        var value: Float32 = 0
-        guard HALProperty.get(object, selector, scope: scope, element: element, into: &value) == noErr else {
-            return nil
-        }
-        return value
     }
 }

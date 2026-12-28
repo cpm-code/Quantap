@@ -1,7 +1,7 @@
-#include "LiveMeterPaintDoor.h"
-#include "LiveMeterPresentDoor.h"
+#include "LiveMeterPresentationBridge.h"
+#include "LiveMeterPresentBridge.h"
 #include "QuantapRTLog.h"
-#include "SpectrumPolicyDoor.h"
+#include "SpectrumPolicyBridge.h"
 #include "NativeTestAssert.hpp"
 
 #include <dispatch/dispatch.h>
@@ -332,7 +332,7 @@ void testSyncFillSmoothHoldsAGapAndBlendsAShortStep() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(LiveMeterMeshPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(LiveMeterMeshPolicyTests) {
     testVUBarsNullsAndGuards();
     testVUBarsFillAndHold();
     testFillBarLanes();

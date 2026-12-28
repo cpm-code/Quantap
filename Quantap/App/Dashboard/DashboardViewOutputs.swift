@@ -18,6 +18,7 @@ struct OutputsPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 OutputModePicker(session: session)
                 if lan.outputMode == .remoteRenderer {
+                    Divider()
                     remoteRenderersSection
                 }
                 if session.showsRemoteRendererVolume {
@@ -29,8 +30,11 @@ struct OutputsPanel: View {
                 if lan.outputMode != .localDAC {
                     httpBodyPicker
                 }
+                Divider()
+                dsdSection
                 if session.showsDAC {
-                    SyncOffsetView(session: session)
+                    Divider()
+                    syncSection
                 }
                 if lan.outputMode != .localDAC {
                     httpStatusChrome
@@ -290,7 +294,7 @@ struct OutputsPanel: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.small)
-            .infoHover("Per renderer. 1× is passthrough; Auto upsamples up to max PCM. PEQ, Equal-Loudness, crossfeed and the limiter still run.", title: "DSP")
+            .infoHover("Per renderer. 1× keeps the source rate; Auto upsamples up to Max PCM. PEQ, Loudness, Crossfeed, and the limiter still apply.", title: "DSP")
             .accessibilityLabel("DSP")
         }
     }
@@ -413,6 +417,157 @@ struct OutputsPanel: View {
             facts: session.outputSinkFacts,
             volumeUnknown: session.volume.selectedVolumeProfile.isUnknown
         )
+    }
+
+    @ViewBuilder
+    private var dsdSectionAccessory: some View {
+        if lan.outputMode == .localDAC, session.isCurrentDACDoPEnabled {
+            Text("DoP On")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Color.green)
+        } else {
+            let lp = session.dsp.dsdPCMLowPass
+            let gain = session.dsp.dsdPCMGain
+            let phase = session.dsp.dsdPCMFilterPhase
+            let parts = [
+                lp != .auto ? lp.shortLabel : nil,
+                phase != .linear ? phase.shortLabel : nil,
+                gain != .db0 ? gain.shortLabel : nil,
+            ].compactMap(\.self)
+            let summary = parts.isEmpty ? "PCM · Auto" : "PCM · \(parts.joined(separator: " · "))"
+            Text(summary)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var dsdSection: some View {
+        DashboardNestedSection.panel(
+            .outputsDoP,
+            systemImage: "opticaldisc",
+            spacing: 8,
+            defaultExpanded: false,
+            accessory: { dsdSectionAccessory },
+            toolbar: { EmptyView() }
+        ) {
+            if lan.outputMode == .localDAC {
+                Toggle("Enable DoP 1.1 for this DAC", isOn: Binding(
+                    get: { session.isCurrentDACDoPEnabled },
+                    set: { session.setCurrentDACDoPEnabled($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .disabled(routingLocked || session.selectedMonitorUIDString == nil)
+                .infoHover(
+                    "Sends bit-exact DSD64/128/256 over PCM when DSP is off. Bypasses DSP and software volume (hardware DAC volume still works). Enable only for DoP-capable DACs.",
+                    title: "DoP (DSD over PCM)"
+                )
+                Text("Bit-exact DSD64/128/256 over PCM when DSP is off. Stored per DAC.")
+                    .dashboardSecondaryCaption()
+                Divider()
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text("DSD → PCM")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("When converting to PCM")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                Text("Low-Pass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
+                Picker(
+                    "Low-Pass",
+                    selection: Binding(
+                        get: { session.dsp.dsdPCMLowPass },
+                        set: { session.setDSDPCMLowPass($0) }
+                    )
+                ) {
+                    ForEach(DSDPCMLowPass.allCases) { option in
+                        Text(option.shortLabel).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .disabled(routingLocked)
+            }
+            HStack(spacing: 12) {
+                Text("Phase")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
+                Picker(
+                    "Phase",
+                    selection: Binding(
+                        get: { session.dsp.dsdPCMFilterPhase },
+                        set: { session.setDSDPCMFilterPhase($0) }
+                    )
+                ) {
+                    ForEach(DSDPCMFilterPhase.allCases) { option in
+                        Text(option.shortLabel).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .disabled(routingLocked)
+                .infoHover(
+                    "Linear preserves phase symmetry across the band; Min removes pre-ringing on transients.",
+                    title: "DSD → PCM Filter Phase"
+                )
+            }
+            HStack(spacing: 12) {
+                Text("Gain")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
+                Picker(
+                    "Gain",
+                    selection: Binding(
+                        get: { session.dsp.dsdPCMGain },
+                        set: { session.setDSDPCMGain($0) }
+                    )
+                ) {
+                    ForEach(DSDPCMGain.allCases) { option in
+                        Text(option.shortLabel).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .disabled(routingLocked)
+            }
+        }
+    }
+
+    private var syncSection: some View {
+        let offsetMs = session.telemetry.syncOffsetMs
+        let isZero = abs(offsetMs) < 0.5
+        return DashboardNestedSection.panel(
+            .outputsSync,
+            systemImage: "clock.arrow.2.circlepath",
+            spacing: 6,
+            defaultExpanded: false,
+            accessory: {
+                Text(isZero ? "0 ms" : "+\(Int(offsetMs.rounded())) ms")
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(isZero ? Color.secondary : Color.accentColor)
+            },
+            toolbar: {
+                Button("Match Source") { session.output.matchMusicTiming() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isZero || routingLocked)
+                    .infoHover("Resets the sync offset to 0 ms.", title: "Match Source")
+            }
+        ) {
+            SyncOffsetView(session: session)
+        }
     }
 
     private var networkSearchSymbol: String {

@@ -4,7 +4,7 @@
 #include "HostPipeCommitTestSupport.hpp"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "PipeModePlanApply.h"
 #include "SessionExecutionControlState.h"
 #include "SessionExecutionRunHandle.h"
@@ -18,8 +18,8 @@
 #include "NativeTestHostPipeEnv.hpp"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 
-namespace sub_PipeModeExecPerformDoorPolicyTests {
-namespace sub_PipeModeExecSampleDoorPolicyTests {
+namespace sub_PipeModeExecPerformBridgePolicyTests {
+namespace sub_PipeModeExecSampleBridgePolicyTests {
 void testPipeModeExecPrepareBindPrepareOn() {
     QuantapPipeModeExecStepSession session{};
     session.step = quantapPipeModeExecStepPrepareOn;
@@ -56,13 +56,13 @@ void testPipeModeExecPrepareBindPrepareOff() {
     QUANTAP_NATIVE_EXPECT(bind.mixHz == kPCMRate44100);
 }
 
-int runPipeModeExecSampleDoorPolicyTests() {
+int runPipeModeExecSampleBridgePolicyTests() {
     const int start = quantap::native_test::failureCount();
     testPipeModeExecPrepareBindPrepareOn();
     testPipeModeExecPrepareBindPrepareOff();
     return quantap::native_test::failureCount() - start;
 }
-} // namespace sub_PipeModeExecSampleDoorPolicyTests
+} // namespace sub_PipeModeExecSampleBridgePolicyTests
 
 void testPipeModeExecPerformIsDutyRejectsStep() {
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -96,7 +96,7 @@ void testPipeModeExecPerformStepRouting() {
     }
 }
 
-static int runPipeModeExecPerformDoorPolicyTestsBase() {
+static int runPipeModeExecPerformBridgePolicyTestsBase() {
     const int start = quantap::native_test::failureCount();
     testPipeModeExecPerformIsDutyRejectsStep();
     testPipeModeExecPerformStepYieldsSwift();
@@ -104,12 +104,12 @@ static int runPipeModeExecPerformDoorPolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-int runPipeModeExecPerformDoorPolicyTests() {
-    if (runPipeModeExecPerformDoorPolicyTestsBase() != 0) return 1;
-    if (sub_PipeModeExecSampleDoorPolicyTests::runPipeModeExecSampleDoorPolicyTests() != 0) return 1;
+int runPipeModeExecPerformBridgePolicyTests() {
+    if (runPipeModeExecPerformBridgePolicyTestsBase() != 0) return 1;
+    if (sub_PipeModeExecSampleBridgePolicyTests::runPipeModeExecSampleBridgePolicyTests() != 0) return 1;
     return 0;
 }
-} // namespace sub_PipeModeExecPerformDoorPolicyTests
+} // namespace sub_PipeModeExecPerformBridgePolicyTests
 
 namespace {
 struct Env {
@@ -500,12 +500,12 @@ int runPipeModeExecStepFlowPolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(PipeModeExecStepFlowPolicyTests) {
+QUANTAP_NATIVE_TEST(PipeModeExecStepFlowPolicyTests) {
     if (runPipeModeExecStepFlowPolicyTestsBase() != 0) {
         quantap_host_pipe_commit_callbacks_register(nullptr);
         return 1;
     }
-    if (sub_PipeModeExecPerformDoorPolicyTests::runPipeModeExecPerformDoorPolicyTests() != 0) {
+    if (sub_PipeModeExecPerformBridgePolicyTests::runPipeModeExecPerformBridgePolicyTests() != 0) {
         quantap_host_pipe_commit_callbacks_register(nullptr);
         return 1;
     }

@@ -2,6 +2,7 @@
 
 #include "TapSlidingGrid.h"
 #include "TapGridBins.h"
+#include "RTHandoff.hpp"
 
 #include <arm_neon.h>
 #include <cmath>
@@ -10,6 +11,22 @@
 #include <cstring>
 #include <new>
 #include <time.h>
+
+struct SlidingGridPublishedSnap {
+    int state = quantapSlidingStateBuilding;
+    int confirmWindows = 0;
+    int confirmBits = 0;
+    int ioprocBadCount = 0;
+    uint64_t ioprocSawUntilNs = 0;
+    int lockIoprocCount = 0;
+    int ioprocVisit = 0;
+    int lockIoprocBudget = 0;
+    int visitBudget = 0;
+    int lockBudgetIoprocUsed = 0;
+    int budgetIoprocUsed = 0;
+    int offBurstHard = 0;
+    uint32_t offIoprocTotal = 0;
+};
 
 struct QuantapSlidingGrid {
     int state = quantapSlidingStateBuilding;
@@ -46,7 +63,27 @@ struct QuantapSlidingGrid {
     uint32_t offIoprocTotal = 0;
     int windowFrames = quantapDepthWindowFrames;
     int rateKey = 0;
+    Seqlock<SlidingGridPublishedSnap> published;
 };
+
+inline void publishSlidingGridStatus(QuantapSlidingGrid* grid) {
+    if (grid == nullptr) return;
+    SlidingGridPublishedSnap snap{};
+    snap.state = grid->state;
+    snap.confirmWindows = grid->confirmWindows;
+    snap.confirmBits = grid->confirmBits;
+    snap.ioprocBadCount = grid->ioprocBadCount;
+    snap.ioprocSawUntilNs = grid->ioprocSawUntilNs;
+    snap.lockIoprocCount = grid->lockIoprocCount;
+    snap.ioprocVisit = grid->ioprocVisit;
+    snap.lockIoprocBudget = grid->lockIoprocBudget;
+    snap.visitBudget = grid->visitBudget;
+    snap.lockBudgetIoprocUsed = grid->lockBudgetIoprocUsed;
+    snap.budgetIoprocUsed = grid->budgetIoprocUsed;
+    snap.offBurstHard = grid->offBurstHard;
+    snap.offIoprocTotal = grid->offIoprocTotal;
+    grid->published.write(snap);
+}
 
 enum RateKind {
     kRateUnknown = 0,
@@ -72,7 +109,6 @@ inline uint32x4_t residualRateGoodMask(float32x4_t residual, const QuantapGridTh
                 vcgeq_f32(residual, vdupq_n_f32(t.minHalfResidual)))));
 }
 
-float sampleResidual(float sample, float* scaledOut);
 float sampleResidualOnly(float sample);
 void residualsFloat8(const float* src, float* residualOut);
 RateKind classifyFloatRateWithResidual(float sample, float residual);

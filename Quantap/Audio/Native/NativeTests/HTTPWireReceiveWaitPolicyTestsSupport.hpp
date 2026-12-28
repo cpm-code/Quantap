@@ -1,6 +1,6 @@
 #pragma once
 
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
 
 #include <arpa/inet.h>

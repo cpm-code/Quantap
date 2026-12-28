@@ -1,8 +1,8 @@
 #include "Control.h"
 #include "NativeTestAssert.hpp"
-#include "SSDPWireDoor.h"
+#include "SSDPWireBridge.h"
 #include "SerialQueueDispatch.hpp"
-#include "USBChainDoor.h"
+#include "USBChainBridge.h"
 
 #include <atomic>
 #include <cerrno>
@@ -252,7 +252,7 @@ void testSSDPAndUSBChainWatchChurnLifetime() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(ReadSourceAndControlDrainLifetimeTests) {
+QUANTAP_NATIVE_TEST(ReadSourceAndControlDrainLifetimeTests) {
     testControlLoopManualDestroyDrainsUnpoppedWaitAndRunOwned();
     testSerialReadSourceSocketpairDeliveryAndCancelClosesFd();
     testDispatchAfterOwnedAndReadSourceChurn();

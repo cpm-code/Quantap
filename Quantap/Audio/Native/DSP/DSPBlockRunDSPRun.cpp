@@ -1,8 +1,9 @@
 #include "QuantapTestHooks.h"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockInternal.hpp"
 #include "QuantapDbLin.hpp"
 #include "DSPBlockLane.hpp"
-#include "MeterSyntheticDoor.h"
+#include "MeterSyntheticBridge.h"
 #include "QuantapStereoMix.hpp"
 #include <cstdio>
 #include <thread>

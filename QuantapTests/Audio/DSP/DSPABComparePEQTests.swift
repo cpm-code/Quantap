@@ -247,7 +247,7 @@ extension DSPABCompareTests {
     @MainActor
     @Test func overwriteActiveComparePEQPresetBumpsGeneration() {
         let session = StreamSession(preview: .streaming)
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.dsp.dspTone = DSPToneCurve(on: true, trimDb: 0, bands: [
             DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 3.0, q: 1.0),
         ])
@@ -354,12 +354,13 @@ extension DSPABCompareTests {
         _ c: (interp: DSPABSlot, peq: DSPABSlot, toneShaping: Bool, running: Bool)
     ) {
         let session = StreamSession(preview: .idle)
+        session.dspAB.abArmed = c.interp != .live || c.peq != .live
         session.dspAB.dspABInterpSlot = c.interp
         session.dspAB.dspABPEQSlot = c.peq
-        let output = session.dspAB.effectiveOutput(toneShaping: c.toneShaping)
-        let usesSecond = session.dspAB.usesSecondInterpolator(toneShaping: c.toneShaping)
-        let secondLive = session.dspAB.secondInterpolatorLive(toneShaping: c.toneShaping, running: c.running)
-        let caption = session.dspAB.costCaption(toneShaping: c.toneShaping, running: c.running)
+        let output = session.dspAB.dspABEffectiveOutput
+        let usesSecond = session.dspAB.dspABUsesSecondInterpolator
+        let secondLive = session.dspAB.dspABSecondInterpolatorLive
+        let caption = session.dspAB.dspABCostCaption
         #expect(usesSecond == (output == Int32(quantapDSPABOutputDual)))
         if !c.running {
             #expect(!secondLive)
@@ -367,7 +368,7 @@ extension DSPABCompareTests {
         #expect(!caption.isEmpty)
     }
 
-    @Test @MainActor func dspKnobsSettersUserConfigClampAndDiagnosticRestore() async {
+    @Test @MainActor func dspParametersSettersUserConfigClampAndDiagnosticRestore() async {
         let session = StreamSession(preview: .idle)
         session.dsp.setUpsampleFilterLength(127)
         session.dsp.setDSPPassband(.steep)
@@ -400,7 +401,6 @@ extension DSPABCompareTests {
 
         let snap = EngineDiagnosticSnapshot(
             dspEnabled: false,
-            dspABBypass: true,
             toneABBypass: true,
             toneShaping: false,
             outputVolume: 0.5,
@@ -419,7 +419,7 @@ extension DSPABCompareTests {
 
     @Test @MainActor func autoLevelMatchSignAndClearResetAndLoudnessGate() {
         let session = StreamSession(preview: .idle)
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.dsp.dspLoudnessEnabled = true
         session.dsp.dspLoudnessRefDb = 0.0
         session.volume.outputVolume = 0.25
@@ -446,10 +446,10 @@ extension DSPABCompareTests {
         #expect(session.dspAB.abCompareGainDb == 0.0)
         #expect(session.dspAB.abCompareCrossfeedCode == -1)
 
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         #expect(quantap_loudness_code_enabled(session.currentLoudnessCode()) == 1)
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
         #expect(quantap_loudness_code_enabled(session.currentLoudnessCode()) == 0)
     }
 }

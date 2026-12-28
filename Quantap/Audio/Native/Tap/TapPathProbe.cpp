@@ -188,7 +188,7 @@ extern "C" int quantap_tap_path_take_probe(QuantapTapPath* path, uint8_t* dst, i
             }
             classifyProbeSlot(path, slot, base, &out);
         }
-        releaseProbeBorrow(slot);
+        slot->classifyBase = nullptr;
         slot->state.store(0, std::memory_order_release);
         if (overflow) return 0;
         *view = out;

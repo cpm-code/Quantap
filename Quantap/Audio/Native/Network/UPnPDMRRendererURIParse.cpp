@@ -1,6 +1,7 @@
 #include "UPnPDMRRendererInternal.hpp"
 
 #include "TextOps.hpp"
+#include "UPnPHostInternal.hpp"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -11,14 +12,9 @@
 #include <string_view>
 #include <vector>
 
-namespace {
+using quantap::textOps::hexValue;
 
-int hexValue(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
-    return -1;
-}
+namespace {
 
 std::string percentDecode(const std::string& raw) {
     std::string out;
@@ -112,7 +108,7 @@ int uriCheck(QuantapDMRState* r, const std::string& uri, const char* lanIPv4, UR
             lanIPv4,
             streamPort(r)) == 0)
         return 1;
-    if (isLoopbackAlias(parts->host)) {
+    if (isLoopbackAlias(parts->host) || quantap::upnp::isThisMachineHost(parts->host.c_str())) {
         parts->host = "127.0.0.1";
     }
     in_addr ipv4{};
@@ -138,13 +134,25 @@ std::string firstHeaderLine(const std::string& head) {
 }
 
 bool headerHasChunkedTransferEncoding(const std::string& head) {
-    const std::string lower = quantap::textOps::lower(head);
     size_t pos = 0;
-    while (pos < lower.size()) {
-        size_t nl = lower.find('\n', pos);
-        const std::string line = nl == std::string::npos ? lower.substr(pos) : lower.substr(pos, nl - pos);
-        if (line.rfind("transfer-encoding:", 0) == 0 && line.find("chunked") != std::string::npos) {
-            return true;
+    while (pos < head.size()) {
+        const size_t nl = head.find('\n', pos);
+        std::string_view line = nl == std::string::npos
+                                    ? std::string_view(head).substr(pos)
+                                    : std::string_view(head).substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (quantap::textOps::asciiIstartsWith(line, "transfer-encoding:")) {
+            std::string_view value = line.substr(18);
+            while (!value.empty()) {
+                const size_t comma = value.find(',');
+                std::string_view token = comma == std::string::npos ? value : value.substr(0, comma);
+                token = quantap::textOps::trim(token, [](unsigned char c) { return c == ' ' || c == '\t'; });
+                if (quantap::textOps::asciiIeq(token, "chunked")) {
+                    return true;
+                }
+                if (comma == std::string::npos) break;
+                value.remove_prefix(comma + 1);
+            }
         }
         if (nl == std::string::npos) break;
         pos = nl + 1;
@@ -181,6 +189,86 @@ int64_t headerContentLength(const std::string& head) {
         pos = nl + 1;
     }
     return found;
+}
+
+bool decodeChunkedBytes(
+    ChunkDecoder* decoder, const uint8_t* data, size_t len, std::vector<uint8_t>* out) {
+    if (decoder == nullptr || out == nullptr) return false;
+    constexpr size_t kMaxChunkTrailerLines = 32;
+    constexpr size_t kMaxChunkTrailerBytes = 16384;
+    if (len == 0 || data == nullptr) return true;
+    out->reserve(out->size() + len);
+    size_t i = 0;
+    while (i < len) {
+        if (decoder->state == ChunkState::kDone) break;
+        if (decoder->state == ChunkState::kData) {
+            const size_t take = std::min(len - i, decoder->remaining);
+            out->insert(out->end(), data + i, data + i + take);
+            i += take;
+            decoder->remaining -= take;
+            if (decoder->remaining == 0) decoder->state = ChunkState::kDataCR;
+            continue;
+        }
+        const uint8_t b = data[i++];
+        if (decoder->state == ChunkState::kDataCR) {
+            if (b == '\r') {
+                decoder->state = ChunkState::kDataLF;
+            } else if (b == '\n') {
+                decoder->state = ChunkState::kSizeLine;
+            } else {
+                return false;
+            }
+        } else if (decoder->state == ChunkState::kDataLF) {
+            if (b != '\n') return false;
+            decoder->state = ChunkState::kSizeLine;
+        } else if (decoder->state == ChunkState::kSizeLine) {
+            if (b == '\n') {
+                const size_t end = decoder->line.find(';');
+                std::string hex = decoder->line.substr(0, end);
+                while (!hex.empty() && (hex.back() == '\r' || hex.back() == ' ' || hex.back() == '\t')) hex.pop_back();
+                size_t start = 0;
+                while (start < hex.size() && (hex[start] == ' ' || hex[start] == '\t')) ++start;
+                hex = hex.substr(start);
+                decoder->line.clear();
+                if (hex.empty()) return false;
+                size_t val = 0;
+                for (char c : hex) {
+                    const int digit = hexValue(c);
+                    if (digit < 0) return false;
+                    if (val > (std::numeric_limits<size_t>::max() - static_cast<size_t>(digit)) / 16) return false;
+                    val = val * 16 + static_cast<size_t>(digit);
+                }
+                if (val == 0) {
+                    decoder->state = ChunkState::kTrailerLine;
+                } else {
+                    decoder->remaining = val;
+                    decoder->state = ChunkState::kData;
+                }
+            } else if (decoder->line.size() < 256) {
+                decoder->line.push_back(static_cast<char>(b));
+            } else {
+                return false;
+            }
+        } else if (decoder->state == ChunkState::kTrailerLine) {
+            if (b == '\n') {
+                if (decoder->line.empty() || decoder->line == "\r") {
+                    decoder->line.clear();
+                    decoder->state = ChunkState::kDone;
+                } else {
+                    ++decoder->trailerLines;
+                    if (decoder->trailerLines > kMaxChunkTrailerLines) return false;
+                    decoder->line.clear();
+                }
+            } else if (decoder->line.size() < 4096) {
+                ++decoder->trailerBytes;
+                if (decoder->trailerBytes > kMaxChunkTrailerBytes) return false;
+                decoder->line.push_back(static_cast<char>(b));
+            } else {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace quantap_dmr

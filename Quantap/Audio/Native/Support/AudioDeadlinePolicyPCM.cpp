@@ -1,8 +1,8 @@
 #include "AudioDeadlineShared.h"
 #include "AudioDeadlinePolicyInternal.hpp"
 #include "FixedText.hpp"
-#include "RendererCapabilitiesDoor.h"
-#include "USBPhysicalFormatDoor.h"
+#include "RendererCapabilitiesBridge.h"
+#include "USBPhysicalFormatBridge.h"
 
 extern "C" {
 
@@ -22,7 +22,7 @@ int quantap_stream_rate_is_live(double rate) {
 }
 
 double quantap_pcm_live_rate_or(double rate, double fallback) {
-    return rate >= quantap_pcm_min_rate() ? rate : fallback;
+    return std::isfinite(rate) && rate >= quantap_pcm_min_rate() ? rate : fallback;
 }
 
 int quantap_dac_max_slice_frames(void) { return kMaxSliceFrames; }

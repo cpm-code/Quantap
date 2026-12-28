@@ -2,6 +2,7 @@ import Foundation
 
 extension SessionOutputController {
     func setSyncOffsetMs(_ ms: Double) {
+        guard let session else { return }
         let clamped = Self.clampedSyncMs(ms)
         let previous = session.telemetry.syncOffsetMs
         session.telemetry.syncOffsetMs = clamped
@@ -14,6 +15,7 @@ extension SessionOutputController {
 
     /// DSP emits ~93 ms bursts at 44.1 kHz, so the 50 ms Match-Music floor underruns without a wider target.
     func liveBufferTargetSeconds() -> Double {
+        guard let session else { return quantap_pcm_ring_live_target_seconds(0, 0, StreamFormat.cdRate) }
         let tapRate = LocalDACClock.liveRate(
             session.playbackEngine.activeSource.sourceFormat?.sampleRate ?? 0,
             or: StreamFormat.cdRate
@@ -30,12 +32,13 @@ extension SessionOutputController {
         ClockDomainFill.ceilingSeconds(
             liveTarget: liveBufferTargetSeconds(),
             lanLeadSeconds: HTTPStreamPace.lanLeadSeconds,
-            usesRemoteHTTP: session.usesRemoteHTTP,
+            usesRemoteHTTP: session?.usesRemoteHTTP ?? false,
             forDAC: forDAC
         )
     }
 
     func applyLiveBufferTarget() {
+        guard let session else { return }
         let seconds = liveBufferTargetSeconds()
         let packedCeiling = liveFillCeilingSeconds(forDAC: false)
         let dacCeiling = liveFillCeilingSeconds(forDAC: true)
@@ -47,17 +50,18 @@ extension SessionOutputController {
 
     /// Assigns the single unread pre-roll to whichever reader directly consumes the TAP ring.
     func refreshTapEgressLead() {
+        guard let session else { return }
         var fanoutLead: Int32 = 0
         var sinkLead: Int32 = 0
         quantap_tap_egress_lead_plan(
             session.dsp.isUpsamplingEnabled ? 1 : 0,
             session.outputRouter.needsFanout ? 1 : 0,
-            session.output.tapEgressLeadRate,
+            tapEgressLeadRate,
             &fanoutLead,
             &sinkLead
         )
         session.fanout.setEgressLead(frames: Int(fanoutLead))
-        session.output.setSourceToSinkEgressLead(frames: Int(sinkLead))
+        setSourceToSinkEgressLead(frames: Int(sinkLead))
     }
 
     static func clampedSyncMs(_ ms: Double) -> Double {
@@ -69,55 +73,58 @@ extension SessionOutputController {
     }
 
     func cancelBindTask() {
+        guard let session else { return }
         session.bindGeneration &+= 1
         session.bindTask?.cancel()
         session.bindTask = nil
-        session.output.setPlayBindInProgress(false)
+        setPlayBindInProgress(false)
     }
 
     func startPlayBind(reason: String) {
-        guard session.output.playBindNeeded else { return }
+        guard let session, playBindNeeded else { return }
         if session.playbackEngine.holdsEgressUntilProven { return }
         if session.bindInProgress { return }
         if let until = session.bindCooldownUntil, Date() < until { return }
         session.bindGeneration &+= 1
         let generation = session.bindGeneration
-        session.output.setPlayBindInProgress(true)
+        setPlayBindInProgress(true)
         session.bindTask?.cancel()
-        session.bindTask = Task { [weak self] in
-            guard let self else { return }
+        session.bindTask = Task { [weak self, weak session] in
+            guard let self, let session else { return }
             if session.usesLocalDAC {
                 await bringLocalDACLive(reason: reason, generation: generation)
             }
+            guard let session = self.session else { return }
             if session.usesRemoteHTTP || session.usesLocalRenderer {
                 await bringHTTPSinkLive(generation: generation)
             }
-            if session.bindGeneration == generation {
-                session.output.setPlayBindInProgress(false)
+            if let session = self.session, session.bindGeneration == generation {
+                setPlayBindInProgress(false)
             }
         }
     }
 
     private func bringHTTPSinkLive(generation: UInt64? = nil) async {
-        let remote = session.usesRemoteHTTP
-        let local = session.usesLocalRenderer
-        guard session.isStreaming, remote || local, !Task.isCancelled else { return }
-        if let generation, session.bindGeneration != generation { return }
-        if remote, session.output.httpSinkIdle {
-            session.log(.stream, session.output.httpSinkIdleReason)
+        guard let initialSession = session else { return }
+        let remote = initialSession.usesRemoteHTTP
+        let local = initialSession.usesLocalRenderer
+        guard initialSession.isStreaming, remote || local, !Task.isCancelled else { return }
+        if let generation, initialSession.bindGeneration != generation { return }
+        if remote, httpSinkIdle {
+            initialSession.log(.stream, httpSinkIdleReason)
             return
         }
         if !OutputSinkChrome.httpSinkBindShouldPlay(listenSnapshot()) {
-            if session.lan.dlnaStatus == .playing {
+            if initialSession.lan.dlnaStatus == .playing {
                 noteHTTPSinkPlaying()
                 if sinksReadyForLiveStatus {
-                    session.captureModel.status = sourceToSinkLiveStatus
+                    initialSession.captureModel.status = sourceToSinkLiveStatus
                 }
             }
             return
         }
-        await session.output.commandRendererPlay()
-        guard session.isStreaming, session.usesRemoteHTTP || session.usesLocalRenderer, !Task.isCancelled else { return }
+        await commandRendererPlay()
+        guard let session, session.isStreaming, session.usesRemoteHTTP || session.usesLocalRenderer, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
         if session.lan.dlnaStatus == .playing {
             noteHTTPSinkPlaying()
@@ -129,17 +136,18 @@ extension SessionOutputController {
         session.bindCooldownUntil = Date().addingTimeInterval(0.8)
         if session.lan.dlnaStatus.kind == Int32(quantapDLNATransportFailed)
             || session.lan.dlnaStatus == .noControlURL {
-            session.output.noteSinkFailure(session.lan.dlnaStatus.label, transport: session.lan.dlnaStatus)
+            noteSinkFailure(session.lan.dlnaStatus.label, transport: session.lan.dlnaStatus)
         }
     }
 
     private func noteHTTPSinkPlaying() {
+        guard let session else { return }
         if session.usesLocalRenderer {
-            session.output.monitorLive = session.output.sourceToSinkLive
+            setMonitorLive(sourceToSinkLive)
         } else if !session.usesLocalDAC {
-            session.output.monitorLive = session.telemetry.httpClientCount > 0
+            setMonitorLive(session.telemetry.httpClientCount > 0)
         }
-        session.output.rendererConnected = true
+        rendererConnected = true
         session.bindCooldownUntil = nil
     }
 
@@ -149,30 +157,34 @@ extension SessionOutputController {
     }
 
     func bringLocalDACLive(reason: String, generation: UInt64? = nil) async {
-        guard session.isStreaming, session.usesLocalDAC, !Task.isCancelled else { return }
-        if let generation, session.bindGeneration != generation { return }
-        if session.output.hasSourceToSinkDeadline() {
-            session.output.monitorLive = session.output.sourceToSinkLive
-            if session.output.monitorLive {
-                session.bindCooldownUntil = nil
-                if sinksReadyForLiveStatus {
-                    session.captureModel.status = sourceToSinkLiveStatus
+        if let preSession = session {
+            guard preSession.isStreaming, preSession.usesLocalDAC, !Task.isCancelled else { return }
+            if let generation, preSession.bindGeneration != generation { return }
+            if hasSourceToSinkDeadline() {
+                setMonitorLive(sourceToSinkLive)
+                if monitorLive {
+                    preSession.bindCooldownUntil = nil
+                    if sinksReadyForLiveStatus {
+                        preSession.captureModel.status = sourceToSinkLiveStatus
+                    }
+                    preSession.log(.stream, "\(reason) — Source→Sink owns \(preSession.devices.monitorOutputName)")
+                } else {
+                    preSession.bindCooldownUntil = Date().addingTimeInterval(0.8)
                 }
-                session.log(.stream, "\(reason) — Source→Sink owns \(session.devices.monitorOutputName)")
-            } else {
-                session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+                return
             }
-            return
-        }
-        if session.playbackEngine.holdsEgressUntilProven {
-            session.bindCooldownUntil = Date().addingTimeInterval(0.8)
+            if preSession.playbackEngine.holdsEgressUntilProven {
+                preSession.bindCooldownUntil = Date().addingTimeInterval(0.8)
+                return
+            }
+        } else {
             return
         }
         await resumeOrStartLocalDAC()
-        guard session.isStreaming, !Task.isCancelled else { return }
+        guard let session, session.isStreaming, !Task.isCancelled else { return }
         if let generation, session.bindGeneration != generation { return }
-        session.output.monitorLive = session.volume.isRendererLive
-        if !session.output.monitorLive {
+        setMonitorLive(session.volume.isRendererLive)
+        if !monitorLive {
             session.bindCooldownUntil = Date().addingTimeInterval(0.8)
             if session.playbackEngine.holdsEgressUntilProven {
                 return
@@ -185,34 +197,30 @@ extension SessionOutputController {
         if sinksReadyForLiveStatus {
             session.captureModel.status = sourceToSinkLiveStatus
         }
-        if session.usesLoopback {
-            session.log(.stream, "\(reason) — loopback DMR exclusive on \(session.devices.monitorOutputName)")
-        } else if session.isMusicSource {
-            session.log(.stream, "\(reason) — DMR exclusive \(session.devices.monitorOutputName), mute=\(session.music.musicOutputMuted ? "on" : "off")")
-        } else {
-            session.log(.stream, "\(reason) — DMR started for \(session.captureSourceName)")
-        }
+        session.log(
+            .stream,
+            session.playbackEngine.activeSource.localDACLiveLogMessage(
+                reason: reason,
+                monitorName: session.devices.monitorOutputName,
+                in: session.playbackEngine
+            )
+        )
     }
 
     static let localDACFailedPrefix = "Local DAC failed on "
 
     var sourceToSinkLiveStatus: String {
-        let sinkName = outputSinkName
-        if session.usesLoopback {
-            return "Streaming — Music → \(session.devices.loopbackDeviceName) → \(sinkName)"
-        }
-        return session.playbackEngine.activeSource.liveStatusLine(sinkName: sinkName, in: session.playbackEngine)
+        guard let session else { return "" }
+        return session.playbackEngine.activeSource.liveStatusLine(sinkName: outputSinkName, in: session.playbackEngine)
     }
 
     var sourceToSinkWaitingStatus: String {
-        OutputSinkChrome.waitingLine(
-            sinkName: outputSinkName,
-            musicSource: session.isMusicSource,
-            captureSourceName: session.captureSourceName
-        )
+        guard let session else { return "" }
+        return session.playbackEngine.activeSource.waitingStatusLine(sinkName: outputSinkName, in: session.playbackEngine)
     }
 
     func resetPackedRings(to format: StreamFormat) {
+        guard let session else { return }
         if session.outputRouter.needsFanout {
             session.fanout.resetPlayPathWithBarrier(packRing: session.buffer, format: format)
         } else {
@@ -224,6 +232,7 @@ extension SessionOutputController {
 
     /// Format reset uses `resetPlayPathWithBarrier` because `stop()` alone does not wait for idle.
     func attachOutputRings(format: StreamFormat) {
+        guard let session else { return }
         let router = session.outputRouter
         session.http.prerollSeconds = router.usesRemoteHTTP
             ? HTTPStreamPace.lanLeadSeconds
@@ -249,31 +258,34 @@ extension SessionOutputController {
 
     func startLocalDACPlaybackNow(play: Bool) {
         guard play else { return }
-        session.output.rendererConnected = true
+        rendererConnected = true
     }
 
     func resumeOrStartLocalDAC() async {
+        guard let session else { return }
         session.volume.applyOutputVolume()
-        await session.output.commandRendererPlay()
+        await commandRendererPlay()
+        guard !Task.isCancelled, let session = self.session, session.usesLocalDAC, session.isStreaming || session.enginePlaying else { return }
         // Play SOAP / startLocalDAC can outlast a repark.
         guard session.reenterEgressProvenGate(label: "resumeOrStart volume") else {
             session.holdDownstreamPlayPath()
             return
         }
-        if session.output.sourceToSinkLive {
-            session.output.setSourceToSinkEgressAccepting(true)
+        if sourceToSinkLive {
+            setSourceToSinkEgressAccepting(true)
         }
         session.volume.applyOutputVolume()
     }
 
     func prepareLocalDACSink(format: StreamFormat) {
+        guard let session else { return }
         session.devices.applyMonitorOutputSelection(session.devices.selectedMonitorID)
         // Use the pipe format being armed so stale tapIOFormat during a rate switch doesn't pin the old clock.
         let playFormat = format
         let device = session.devices.selectedMonitorID
         session.localRenderer.outputDeviceID = device
         // Never claim/set DAC at an unproven Mix*L rate while hunting; Play owns the first program.
-        session.lan.dlnaFormat = playFormat
+        session.lan.setDLNAFormat(playFormat)
         if session.playbackEngine.activeSource.usesMixerRateFeedback,
            session.openLocalDACAtNominalWhileHuntHolds(
                device: device,

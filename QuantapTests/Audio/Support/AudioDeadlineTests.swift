@@ -92,9 +92,9 @@ struct AudioDeadlineTests {
         #expect(!(dsp.contains("dispatch_semaphore")))
         let fir = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/DSP/InterpolatorDSPFIR.cpp"), encoding: .utf8)
         #expect(!(fir.contains("dispatch_semaphore")))
-        let tapDoor = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/Tap/TapHALDoor.cpp"), encoding: .utf8)
-        #expect(!(tapDoor.contains("quantap_thread_workgroup_publish")), "Source tap IO workgroup must not be published")
-        let dacUnit = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/HAL/DACAUHALDoorUnit.cpp"), encoding: .utf8)
+        let tapBridge = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/Tap/TapHALBridge.cpp"), encoding: .utf8)
+        #expect(!(tapBridge.contains("quantap_thread_workgroup_publish")), "Source tap IO workgroup must not be published")
+        let dacUnit = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/HAL/DACAUHALBridgeUnit.cpp"), encoding: .utf8)
         #expect(dacUnit.contains("quantap_thread_workgroup_publish"), "Workgroup belongs to the DAC output device")
         let fanout = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/Support/PCMFanoutRT.cpp"), encoding: .utf8)
         #expect(!(fanout.contains("QuantapWorkgroupMember")))
@@ -146,19 +146,17 @@ struct AudioDeadlineTests {
         let ring = try String(contentsOf: root.appendingPathComponent("Quantap/Audio/Native/Support/LockFreePCMRingBuffer.hpp"), encoding: .utf8)
         #expect(!(ring.contains("void prefault")))
         #expect(cpp.contains("probeEager") && cpp.contains("state.load(std::memory_order_acquire) == 2"), "copyProbe must skip while a ready slot waits unless probeEager")
-        #expect(cpp.contains("kSlotProbeHold") && cpp.contains("quantap_tap_handoff_probe_holds"), "handoff still tracks ProbeHold for explicit borrows")
         #expect(cpp.contains("Copy into the probe slot") || cpp.contains("slot->storage + used"), "meter probe copies into owned storage (bind-in-place was retired)")
-        #expect(cpp.contains("quantap_tap_handoff_probe_holds"))
         #expect(!(cpp.contains("quantap_tap_path_set_probe")), "dead probeFn setter must stay gone")
         #expect(!(cpp.contains("probeFn")), "dead probeFn must stay gone")
         #expect(cpp.contains("quantap_grid_probe"))
         #expect(cpp.contains("quantap_silence_fold"))
-        let drainDoor = try String(
+        let drainBridge = try String(
             contentsOf: root.appendingPathComponent("Quantap/Audio/Native/Support/QuantapRTLog.cpp"),
             encoding: .utf8
         )
-        #expect(drainDoor.contains("quantap_rt_log_drain_door_once"))
-        #expect(drainDoor.contains("quantap_rt_log_pop"))
+        #expect(drainBridge.contains("quantap_rt_log_drain_bridge_once"))
+        #expect(drainBridge.contains("quantap_rt_log_pop"))
     }
 }
 
@@ -173,9 +171,6 @@ func quantapTestTapGateIngest(
     guard let data = list.first?.mData else { return }
     let first = data.load(as: UInt8.self)
     sink.record(first)
-    if sink.borrowOn == first {
-        sink.borrowedSlot = quantap_tap_handoff_borrow_packing(sink.handoff)
-    }
     if sink.gated.contains(first) {
         sink.signalEntered()
         _ = sink.waitResume()

@@ -18,12 +18,22 @@ struct SignalPathStrip: View {
                 SignalPathChip(hop: hop)
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.quaternary.opacity(0.35))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(.separator, lineWidth: 1)
+        )
         .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Live Signal Path")
     }
 
-    private func arrowColor(from: QuantapSignalPathHopPaint, to: QuantapSignalPathHopPaint) -> Color {
+    private func arrowColor(from: QuantapSignalPathHopPresentation, to: QuantapSignalPathHopPresentation) -> Color {
         if from.isGood, to.isGood {
             return Color.green.opacity(0.85)
         }
@@ -35,7 +45,7 @@ struct SignalPathStrip: View {
 }
 
 private struct SignalPathChip: View {
-    var hop: QuantapSignalPathHopPaint
+    var hop: QuantapSignalPathHopPresentation
 
     var body: some View {
         HStack(spacing: 4) {

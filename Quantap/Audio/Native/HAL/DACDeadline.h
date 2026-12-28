@@ -15,11 +15,19 @@ QuantapDACDeadline* _Nullable quantap_dac_deadline_create(void);
 void quantap_dac_deadline_retain(QuantapDACDeadline* _Nullable deadline);
 void quantap_dac_deadline_release(QuantapDACDeadline* _Nullable deadline);
 void quantap_dac_deadline_destroy(QuantapDACDeadline* _Nullable deadline);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_deadline_bind_timing(
     QuantapDACDeadline* _Nullable deadline, uint32_t device, double dacHz);
 void quantap_dac_deadline_unbind_timing(QuantapDACDeadline* _Nullable deadline);
+#endif
 
-/// `usbPassthrough` 1 = FU owns level (TAP-gap fade skips PCM scaling; explicit snap/fade still applies). Callback never mallocs.
+enum {
+    quantapDACTransportPassNone = 0,
+    quantapDACTransportPassUSBFU = 1 << 0,
+    quantapDACTransportPassDoP = 1 << 1,
+};
+
+/// `usbPassthrough` bitmask (`quantapDACTransportPass*`): `USBFU` skips TAP-gap fade PCM scaling; `DoP` clamps gain to binary 0/1. Callback never mallocs.
 void quantap_dac_deadline_set_transport(
     QuantapDACDeadline* deadline,
     void* _Nullable ring,
@@ -36,19 +44,29 @@ void quantap_dac_deadline_set_transport(
 
 /// Unread lead (-1 = TAP-egress pre-roll, <=0 = 0); `playableBytes` must sit past lead before first read.
 void quantap_dac_deadline_set_egress_lead(QuantapDACDeadline* deadline, int frames, int playableBytes);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_deadline_set_live(QuantapDACDeadline* deadline, int live);
+#endif
 void quantap_dac_deadline_set_egress_accepting(QuantapDACDeadline* deadline, int egressAccepting);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dac_deadline_egress_accepting(QuantapDACDeadline* _Nullable deadline);
 double quantap_dac_deadline_transport_rate(QuantapDACDeadline* _Nullable deadline);
 void quantap_dac_deadline_posted_output(
     QuantapDACDeadline* _Nullable deadline, int* _Nullable egressAccepting, float* _Nullable gain);
+#endif
 void quantap_dac_deadline_snap_gain(QuantapDACDeadline* deadline, float gain);
 void quantap_dac_deadline_fade(QuantapDACDeadline* deadline, float target, int frames);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_deadline_set_safety_ceiling(QuantapDACDeadline* _Nullable deadline, float ceiling);
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 float quantap_dac_deadline_safety_ceiling(const QuantapDACDeadline* _Nullable deadline);
+#endif
 void quantap_dac_deadline_reset_preroll(QuantapDACDeadline* deadline);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_deadline_rendered_seq(
     QuantapDACDeadline* _Nullable deadline, uint32_t* _Nullable posted, uint32_t* _Nullable rendered);
+#endif
 
 /// Retries a seqlock; never call from the HAL callback's waiter.
 void quantap_dac_deadline_gain_snapshot(
@@ -67,6 +85,7 @@ int quantap_dac_deadline_hal_live(const QuantapDACDeadline* deadline);
 void quantap_dac_deadline_io_phase_read(
     const QuantapDACDeadline* deadline, int* outPhase, double* outTargetHz);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dac_deadline_io_phase_apply_mute_stop(QuantapDACDeadline* deadline);
 
 void quantap_dac_deadline_io_phase_apply_clock_program_began(
@@ -79,6 +98,7 @@ void quantap_dac_deadline_io_phase_apply_physical_settle(
     int hasPhysical);
 
 void quantap_dac_deadline_io_phase_apply_downstream_lost(QuantapDACDeadline* deadline);
+#endif
 
 enum {
     quantapDACStatusPlayed = 0,
@@ -115,8 +135,10 @@ typedef struct QuantapDACStatus {
 } QuantapDACStatus;
 
 int quantap_dac_deadline_status(const QuantapDACDeadline* deadline, QuantapDACStatus* out);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dac_render_busy(int statusReason, int preRollMet, int fadeFramesLeft);
 int quantap_dac_underrun_streak_counts(int streak);
+#endif
 
 OSStatus quantapLocalDACAURender(
     void* _Nullable inRefCon,
@@ -126,7 +148,9 @@ OSStatus quantapLocalDACAURender(
     UInt32 inNumberFrames,
     AudioBufferList* _Nullable ioData) QUANTAP_RT;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 AURenderCallback quantapLocalDACRenderCallback(void);
+#endif
 
 double quantap_dither_hptpdf(
     uint32_t* _Nonnull state,
@@ -182,6 +206,7 @@ QuantapDACFillPeaks quantap_dac_fill_integer(
     double* _Nullable prevL,
     double* _Nullable prevR);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 when a unity integer callback can read the ring straight into the device buffer (no scratch).
 int quantap_dac_ring_places_in_device(
     int clientIsFloat,
@@ -197,10 +222,13 @@ int quantap_dac_render_bound_frames(
     int requested,
     AudioBufferList* _Nullable abl,
     int bytesPerSample);
+#endif
 
 #if QUANTAP_TEST_HOOKS
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint8_t* _Nullable quantap_dac_deadline_test_scratch(
     QuantapDACDeadline* _Nullable deadline, int* _Nullable outBytes);
+#endif
 #endif
 
 double quantap_dac_gain_at(double from, double to, int frames, int index);

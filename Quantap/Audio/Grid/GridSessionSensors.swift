@@ -8,7 +8,6 @@ struct GridSessionSensors: Equatable, Sendable {
     var seedMatchesLock: Bool = false
     var packMatchesCandidate: Bool = true
     var historyEnabled: Bool = true
-    var gridClean: Bool = true
     var gridBitPerfect: Bool = true
     var playingMode: GridPlayingMode = .proven
 }
@@ -22,7 +21,7 @@ extension GridSession {
         preselectedHz: Double?,
         forceColdStart: Bool,
         dbSeedHz: Double?,
-        tapNativeHz: Double
+        tapNativeHz _: Double
     ) -> Double {
         quantap_grid_hunt_park_candidate_hz(
             preselectedHz ?? 0,
@@ -154,32 +153,8 @@ struct GridSessionTransition: Equatable, Sendable {
     var phase: GridSessionPhase
     var playingMode: GridPlayingMode
     var effects: [GridSessionEffect]
-
-    static func stay(
-        _ phase: GridSessionPhase,
-        mode: GridPlayingMode = .proven,
-        _ effects: GridSessionEffect...
-    ) -> GridSessionTransition {
-        GridSessionTransition(phase: phase, playingMode: mode, effects: Array(effects))
-    }
 }
 
 enum GridHardLeaveAfterCommit: Equatable, Sendable {
-    case none
     case park(coldStart: Bool, preselectedHz: Double?)
-    case huntStep(to: Double, epoch: UInt64)
-}
-
-extension GridHardLeaveAfterCommit {
-    static func decode(job: QuantapHardLeaveAfterCommitJob) -> GridHardLeaveAfterCommit {
-        switch job.kind {
-        case Int32(quantapHardLeaveAfterPark):
-            let hz: Double? = job.parkHasPreselected != 0 ? job.parkPreselectedHz : nil
-            return .park(coldStart: job.parkColdStart != 0, preselectedHz: hz)
-        case Int32(quantapHardLeaveAfterHuntStep):
-            return .huntStep(to: job.stepHz, epoch: job.stepEpoch)
-        default:
-            return .none
-        }
-    }
 }

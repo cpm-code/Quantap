@@ -235,7 +235,7 @@ void testEgressSeekHoldMarkersAndDisarm() {
 
 int runTapPathEgressHoldPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(TapPathEgressHoldPolicyTests) {
+QUANTAP_NATIVE_TEST(TapPathEgressHoldPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testEgressHoldNilSafe();
     testEgressPauseThenFirstSoundingIOProc();

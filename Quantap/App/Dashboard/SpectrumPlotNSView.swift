@@ -45,7 +45,6 @@ final class SpectrumPlotNSView: NSView {
     var hoverInside = false
     var dragStartX: CGFloat?
     var dragStartHz: Double?
-    var dragCurrentX: CGFloat?
 
     override var isFlipped: Bool {
         true
@@ -146,10 +145,8 @@ final class SpectrumPlotNSView: NSView {
         }
     }
 
-    @objc func windowKeyChanged(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            needsDisplay = true
-        }
+    @objc func windowKeyChanged(_: Notification) {
+        needsDisplay = true
     }
 
     func notePlotGeometry() {
@@ -165,10 +162,8 @@ final class SpectrumPlotNSView: NSView {
         needsDisplay = true
     }
 
-    @objc func liveScrollDidChange(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            SpectrumPlotClock.updateRunning()
-        }
+    @objc func liveScrollDidChange(_: Notification) {
+        SpectrumPlotClock.updateRunning()
     }
 
     override func updateTrackingAreas() {
@@ -211,17 +206,15 @@ final class SpectrumPlotNSView: NSView {
         chromeRevealGeneration = generation
         chromeRevealPending = false
         let deferReveal = SpectrumPlotPaint.defersChromeRevealAfterPresent(metalTraces: true)
-        let reveal: @Sendable () -> Void = { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.needsDisplay = true
-                self.refreshBitFloorOverlay(gridBits: self.frameSnapshot.sourceOutBits)
-            }
-        }
         if deferReveal {
-            DispatchQueue.main.async(execute: reveal)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                needsDisplay = true
+                refreshBitFloorOverlay(gridBits: frameSnapshot.sourceOutBits)
+            }
         } else {
-            reveal()
+            needsDisplay = true
+            refreshBitFloorOverlay(gridBits: frameSnapshot.sourceOutBits)
         }
     }
 
@@ -297,7 +290,6 @@ final class SpectrumPlotNSView: NSView {
             onResetZoom?()
             dragStartX = nil
             dragStartHz = nil
-            dragCurrentX = nil
             cursorOverlay.setDragSelection(startX: nil, currentX: nil, plot: plotRect)
             return
         }
@@ -305,7 +297,6 @@ final class SpectrumPlotNSView: NSView {
         guard plotRect.contains(local) else { return }
         dragStartX = local.x
         dragStartHz = hzAt(x: local.x)
-        dragCurrentX = local.x
         cursorOverlay.setDragSelection(startX: local.x, currentX: local.x, plot: plotRect)
     }
 
@@ -313,7 +304,6 @@ final class SpectrumPlotNSView: NSView {
         updateCursor(event)
         let local = convert(event.locationInWindow, from: nil)
         if dragStartHz != nil {
-            dragCurrentX = local.x
             cursorOverlay.setDragSelection(startX: dragStartX, currentX: local.x, plot: plotRect)
         }
     }
@@ -322,7 +312,6 @@ final class SpectrumPlotNSView: NSView {
         defer {
             dragStartX = nil
             dragStartHz = nil
-            dragCurrentX = nil
             cursorOverlay.setDragSelection(startX: nil, currentX: nil, plot: plotRect)
         }
         guard let startHz = dragStartHz, let startX = dragStartX else { return }

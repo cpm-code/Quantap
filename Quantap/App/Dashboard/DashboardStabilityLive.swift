@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum LiveChainBoringStep: Equatable, Hashable, CaseIterable, Sendable {
+enum LiveChainHealthStep: Equatable, Hashable, CaseIterable, Sendable {
     case allowOnceHeld
     case ingestLive
     case tapSignal
@@ -10,7 +10,7 @@ enum LiveChainBoringStep: Equatable, Hashable, CaseIterable, Sendable {
     case hopCalm
 }
 
-struct LiveChainBoringFacts: Equatable, Sendable {
+struct LiveChainHealthFacts: Equatable, Sendable {
     var isStreaming: Bool
     var isPreview: Bool
     var phase: SessionPhase
@@ -33,10 +33,10 @@ struct LiveChainBoringFacts: Equatable, Sendable {
     var remoteMode: Bool = false
 }
 
-enum LiveChainBoringChecklist {
+enum LiveChainHealthChecklist {
     static let title = "Live chain"
 
-    static func state(for step: LiveChainBoringStep, facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    static func state(for step: LiveChainHealthStep, facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if facts.isPreview { return .done }
         switch step {
         case .allowOnceHeld:
@@ -56,21 +56,21 @@ enum LiveChainBoringChecklist {
         }
     }
 
-    static func isComplete(_ facts: LiveChainBoringFacts) -> Bool {
+    static func isComplete(_ facts: LiveChainHealthFacts) -> Bool {
         if facts.isPreview { return true }
-        return LiveChainBoringStep.allCases.allSatisfy { state(for: $0, facts: facts) == .done }
+        return LiveChainHealthStep.allCases.allSatisfy { state(for: $0, facts: facts) == .done }
     }
 
-    static func shows(_ facts: LiveChainBoringFacts) -> Bool {
+    static func shows(_ facts: LiveChainHealthFacts) -> Bool {
         !facts.isPreview && facts.isStreaming && !isComplete(facts)
     }
 
-    static func nextIncomplete(_ facts: LiveChainBoringFacts) -> LiveChainBoringStep? {
+    static func nextIncomplete(_ facts: LiveChainHealthFacts) -> LiveChainHealthStep? {
         if isComplete(facts) { return nil }
-        return LiveChainBoringStep.allCases.first { state(for: $0, facts: facts) != .done }
+        return LiveChainHealthStep.allCases.first { state(for: $0, facts: facts) != .done }
     }
 
-    static func title(for step: LiveChainBoringStep) -> String {
+    static func title(for step: LiveChainHealthStep) -> String {
         switch step {
         case .allowOnceHeld:
             "Permissions active"
@@ -89,7 +89,7 @@ enum LiveChainBoringChecklist {
         }
     }
 
-    static func title(for step: LiveChainBoringStep, facts: LiveChainBoringFacts) -> String {
+    static func title(for step: LiveChainHealthStep, facts: LiveChainHealthFacts) -> String {
         guard step == .outputLive else { return title(for: step) }
         if facts.remoteMode {
             return facts.usesLocalDAC ? "Output live (renderer and Local DAC)" : "Output live (renderer)"
@@ -98,11 +98,11 @@ enum LiveChainBoringChecklist {
         return "Output live (Local DAC)"
     }
 
-    static func help(for step: LiveChainBoringStep, state: FirstRunStepState) -> String {
+    static func help(for step: LiveChainHealthStep, state: FirstRunStepState) -> String {
         help(
             for: step,
             state: state,
-            facts: LiveChainBoringFacts(
+            facts: LiveChainHealthFacts(
                 isStreaming: false,
                 isPreview: false,
                 phase: .idle,
@@ -124,7 +124,7 @@ enum LiveChainBoringChecklist {
         )
     }
 
-    static func help(for step: LiveChainBoringStep, state: FirstRunStepState, facts: LiveChainBoringFacts) -> String {
+    static func help(for step: LiveChainHealthStep, state: FirstRunStepState, facts: LiveChainHealthFacts) -> String {
         switch (step, state) {
         case (.allowOnceHeld, .blocked):
             facts.usesLocalDAC
@@ -151,7 +151,7 @@ enum LiveChainBoringChecklist {
         case (.tapSignal, .done):
             "Source is carrying audio."
         case (.tapGrid, .blocked):
-            "Audio is modified (not bit-perfect). If DSP is off, check bit-depth widening (Always 24/32) and Apple Music's playback settings."
+            "Audio is modified (not bit-perfect). If DSP is off, check bit-depth widening (Always 24/32) and the source app's playback settings."
         case (.tapGrid, .waiting):
             "Waiting for Source 16-bit or 24-bit depth confirmation from the sliding grid window."
         case (.tapGrid, .todo):
@@ -185,19 +185,19 @@ enum LiveChainBoringChecklist {
         }
     }
 
-    static func summaryLine(_ facts: LiveChainBoringFacts) -> String? {
+    static func summaryLine(_ facts: LiveChainHealthFacts) -> String? {
         guard shows(facts), let next = nextIncomplete(facts) else { return nil }
-        let done = LiveChainBoringStep.allCases.filter { state(for: $0, facts: facts) == .done }.count
-        let total = LiveChainBoringStep.allCases.count
+        let done = LiveChainHealthStep.allCases.filter { state(for: $0, facts: facts) == .done }.count
+        let total = LiveChainHealthStep.allCases.count
         return "\(done)/\(total) — next: \(title(for: next, facts: facts))"
     }
 
-    static func listenHover(_ facts: LiveChainBoringFacts, streaming: Bool) -> String? {
+    static func listenHover(_ facts: LiveChainHealthFacts, streaming: Bool) -> String? {
         guard streaming, shows(facts), let next = nextIncomplete(facts) else { return nil }
         return help(for: next, state: state(for: next, facts: facts), facts: facts)
     }
 
-    static func ingestTodoHelp(_ facts: LiveChainBoringFacts) -> String {
+    static func ingestTodoHelp(_ facts: LiveChainHealthFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
                 ? "Start ingest when a remote renderer and Local DAC monitor are armed."
@@ -207,7 +207,7 @@ enum LiveChainBoringChecklist {
         return "Start ingest when a Local DAC is armed."
     }
 
-    static func outputLiveTodoHelp(_ facts: LiveChainBoringFacts) -> String {
+    static func outputLiveTodoHelp(_ facts: LiveChainHealthFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
                 ? "Pick a remote renderer and arm the Local DAC monitor, then Start."
@@ -217,7 +217,7 @@ enum LiveChainBoringChecklist {
         return "Arm a Local DAC, then Start."
     }
 
-    static func outputLiveDoneHelp(_ facts: LiveChainBoringFacts) -> String {
+    static func outputLiveDoneHelp(_ facts: LiveChainHealthFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
                 ? "Output is live on the remote renderer and Local DAC monitor."
@@ -227,7 +227,7 @@ enum LiveChainBoringChecklist {
         return "Output is live on the Local DAC."
     }
 
-    private static func allowOnceState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func allowOnceState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         switch facts.mic {
         case .denied: return .blocked
         case .undetermined: return .waiting
@@ -239,28 +239,28 @@ enum LiveChainBoringChecklist {
         return .todo
     }
 
-    private static func ingestState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func ingestState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if facts.phase == .failed { return .blocked }
         if !facts.isStreaming { return .todo }
         if facts.phase == .preparing { return .waiting }
         return .done
     }
 
-    private static func tapSignalState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func tapSignalState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if !facts.isStreaming { return .todo }
         if !facts.musicPlaying { return .waiting }
         if facts.tapSilent { return .blocked }
         return .done
     }
 
-    private static func tapGridState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func tapGridState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if !facts.isStreaming { return .todo }
         if facts.modified24 { return .blocked }
         if facts.gridConfirmed { return .done }
         return .waiting
     }
 
-    private static func clockJoinState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func clockJoinState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if !facts.isStreaming { return .todo }
         if facts.localDACHolding { return .waiting }
         if facts.clockMatches { return .done }
@@ -268,7 +268,7 @@ enum LiveChainBoringChecklist {
         return .waiting
     }
 
-    private static func outputLiveState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func outputLiveState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if !facts.isStreaming { return .todo }
         if facts.usesHTTPOut {
             return facts.httpSinkIdle ? .blocked : .done
@@ -277,7 +277,7 @@ enum LiveChainBoringChecklist {
         return .done
     }
 
-    private static func hopCalmState(_ facts: LiveChainBoringFacts) -> LiveChainBoringStepState {
+    private static func hopCalmState(_ facts: LiveChainHealthFacts) -> LiveChainHealthStepState {
         if !facts.isStreaming { return .todo }
         if facts.holdExpired { return .blocked }
         switch facts.reclockPhase {
@@ -306,6 +306,7 @@ enum FirstRunChromeSurface: Equatable, Hashable, CaseIterable, Sendable {
 }
 
 struct DSPCompareDelayVisualKey: Equatable, Sendable {
+    // periphery:ignore - cache key compared via synthesized Equatable
     var target: DSPABCompareTarget
     var visual: DSPSincKernel.DelayVisualKey
 }
@@ -349,7 +350,7 @@ enum FirstRunStepState: Equatable, Hashable, CaseIterable, Sendable {
     }
 }
 
-typealias LiveChainBoringStepState = FirstRunStepState
+typealias LiveChainHealthStepState = FirstRunStepState
 
 enum LiveChainChromeSurface: Equatable, Hashable, CaseIterable, Sendable {
     case mainInline

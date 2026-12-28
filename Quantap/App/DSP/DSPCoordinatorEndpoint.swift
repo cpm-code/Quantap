@@ -1,8 +1,12 @@
 import Foundation
 
 extension StreamSession {
+    var usesLocalDACEndpointPrefs: Bool {
+        usesLocalDAC && lan.outputMode != .remoteRenderer
+    }
+
     func persistLocalDACEndpointPrefs(_ patch: LocalDACEndpointRecord) {
-        guard !isPreview, usesLocalDAC else { return }
+        guard !isPreview, usesLocalDACEndpointPrefs else { return }
         let uid = devices.monitorUID(for: devices.selectedMonitorID)
         guard !uid.isEmpty, !patch.isEmpty else { return }
         let defaults = AppSettingsStore.defaults
@@ -28,7 +32,11 @@ extension StreamSession {
         pushLive: (Int32) -> Void = quantap_source_to_sink_set_crossfeed
     ) {
         guard !isPreview else { return }
-        guard usesLocalDAC else {
+        if activeOutputProfile != nil {
+            pushLive(dsp.dspCrossfeed)
+            return
+        }
+        guard usesLocalDACEndpointPrefs else {
             dsp.dspCrossfeed = 0
             pushLive(0)
             return
@@ -49,7 +57,7 @@ enum DSPCrossfeedCode {
 
     static let presets = [
         Preset(code: 0, label: "Off"), Preset(code: 1, label: "Subtle"),
-        Preset(code: 2, label: "Natural"), Preset(code: 3, label: "Wide"),
+        Preset(code: 2, label: "Natural"), Preset(code: 3, label: "Speaker"),
     ]
 
     static func make(preset: Int32, bassCentre: Bool) -> Int32 {
@@ -67,9 +75,14 @@ enum DSPCrossfeedCode {
 
 extension StreamSession {
     func reconcileDSPWithEndpoint() {
-        let uid = devices.monitorUID(for: devices.selectedMonitorID)
-        let records = LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
-        let row = LocalDACEndpointRecord.record(in: records, uid: uid)
+        let row: LocalDACEndpointRecord? = if usesLocalDACEndpointPrefs {
+            LocalDACEndpointRecord.record(
+                in: LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey)),
+                uid: devices.monitorUID(for: devices.selectedMonitorID)
+            )
+        } else {
+            nil
+        }
         let global = AppSettingsStore.defaults.object(forKey: StreamSession.isUpsamplingEnabledKey) as? Bool
         let gate = dspEnableGateSample()
         var sampleIn = QuantapDSPEndpointReconcileSamplePolicyIn(
@@ -79,7 +92,7 @@ extension StreamSession {
             hasGlobal: global == nil ? 0 : 1,
             global: (global ?? false) ? 1 : 0,
             huntPhase: gridHuntState.trackRatePhaseCode,
-            usesLocalDAC: usesLocalDAC ? 1 : 0,
+            usesLocalDAC: usesLocalDACEndpointPrefs ? 1 : 0,
             isPreview: isPreview ? 1 : 0,
             hasRowDSPEnabled: row?.dspEnabled == nil ? 0 : 1,
             rowDSPEnabled: (row?.dspEnabled ?? false) ? 1 : 0,
@@ -98,6 +111,7 @@ extension StreamSession {
             return
         }
         if plan.restore != 0 {
+            guard activeOutputProfile?.dspEnabled != false else { return }
             if plan.applyStoredBits != 0 {
                 let ceiling = max(Int(plan.rendererMaxBits), 32)
                 if plan.writeBitsPrefs != 0 {
@@ -233,7 +247,7 @@ extension StreamSession {
         )
         let plan = decideDSPOutputBits(&policyIn)
         guard plan.noop == 0 else {
-            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
+            playbackEngine.syncSourceControlSettings()
             return
         }
         let rebuilds = plan.rebuilds != 0
@@ -351,6 +365,108 @@ extension StreamSession {
     ) -> QuantapDSPAlwaysBitPipePlanOut {
         var plan = QuantapDSPAlwaysBitPipePlanOut()
         quantap_dsp_always_bit_pipe_decide(&policyIn, &plan)
+        return plan
+    }
+}
+
+extension StreamSession {
+    func syncLocalDACEndpointPrefs() {
+        let uid = devices.monitorUID(for: devices.selectedMonitorID)
+        let defaults = AppSettingsStore.defaults
+        let row: LocalDACEndpointRecord? = if usesLocalDACEndpointPrefs {
+            LocalDACEndpointRecord.record(
+                in: LocalDACEndpointRecord.records(from: defaults.data(forKey: StreamSession.localDACEndpointByUIDKey)),
+                uid: uid
+            )
+        } else {
+            nil
+        }
+        if !isPreview,
+           usesLocalDACEndpointPrefs,
+           !uid.isEmpty,
+           activeOutputProfile == nil,
+           let rowEnabled = row?.dspEnabled {
+            dsp.dspUserChoseOff = !rowEnabled
+            defaults.set(rowEnabled, forKey: StreamSession.isUpsamplingEnabledKey)
+            // Only force off here; reconcileDSPWithEndpoint handles capability- and GridHunt-gated restore on.
+            if !rowEnabled, dsp.isUpsamplingEnabled {
+                playbackEngine.applyPipeModeChange(
+                    dspOn: false,
+                    reason: "local DAC endpoint restore",
+                    persist: false
+                )
+            }
+        }
+        let advertised = (dacAdvertisedBitDepths + Array(repeating: 0, count: max(0, 8 - dacAdvertisedBitDepths.count)))
+            .map { Int32($0) }
+        let globalStored = defaults.object(forKey: StreamSession.isUpsamplingEnabledKey) as? Bool
+        var policyIn = QuantapLocalDACEndpointPrefsSamplePolicyIn(
+            usesLocalDAC: usesLocalDACEndpointPrefs ? 1 : 0,
+            isPreview: isPreview ? 1 : 0,
+            uidEmpty: uid.isEmpty ? 1 : 0,
+            hasRow: row == nil ? 0 : 1,
+            rowHasWire: row?.wireBits == nil ? 0 : 1,
+            rowWireBits: Int32(row?.wireBits ?? 0),
+            rowHasMode: row?.dspMultiplierMode == nil ? 0 : 1,
+            rowMode: Int32(row?.dspMultiplierMode ?? 0),
+            rowHasBits: row?.dspOutputBits == nil ? 0 : 1,
+            rowBits: Int32(row?.dspOutputBits ?? 0),
+            rowHasVolume: row?.volumeScalar == nil ? 0 : 1,
+            rowVolume: row?.volumeScalar ?? 0,
+            hasGlobalDSP: globalStored == nil ? 0 : 1,
+            globalDSP: globalStored == true ? 1 : 0,
+            sessionDSP: dsp.isUpsamplingEnabled ? 1 : 0,
+            currentWire: Int32(devices.dacPhysicalBits.storedInt),
+            packedPipeBits: Int32(packedPipeBits),
+            advertisedBits: (
+                advertised[0], advertised[1], advertised[2], advertised[3],
+                advertised[4], advertised[5], advertised[6], advertised[7]
+            ),
+            advertisedCount: Int32(min(dacAdvertisedBitDepths.count, 8)),
+            currentMode: Int32(dsp.upsampleMultiplierMode.rawValue),
+            currentBits: Int32(dsp.dspOutputBits.storedInt),
+            currentVolume: volume.outputVolume,
+            allowVolumeAboveSafety: 0,
+            safetyPercent: Int32(diagnostics.bitExactDiagnosticActive ? 100 : volume.outputVolumeSafetyPercent)
+        )
+        let plan = decideLocalDACEndpointPrefs(&policyIn)
+        guard plan.noop == 0 else { return }
+        if plan.writeWire != 0 {
+            devices.dacPhysicalBits = DACWirePick.clamped(Int(plan.nextWire))
+            devices.dacPhysicalWidth = DACPhysicalDepth.deviceWidth(Int(plan.wireWidthBits))
+            defaults.set(Int(plan.nextWire), forKey: StreamSession.dacPhysicalBitsKey)
+        }
+        if plan.writeMode != 0, activeOutputProfile == nil {
+            dsp.upsampleMultiplierMode = DSPMultiplierMode.clamped(Int(plan.nextMode))
+            defaults.set(Int(plan.nextMode), forKey: StreamSession.upsampleMultiplierModeKey)
+        }
+        if plan.writeBits != 0, activeOutputProfile == nil {
+            dsp.dspOutputBits = DSPOutputPick.clamped(Int(plan.nextBits), rendererMax: 32)
+            defaults.set(Int(plan.nextBits), forKey: StreamSession.dspOutputBitsKey)
+        }
+        if plan.writeVolume != 0 {
+            volume.outputVolume = plan.clampedVolume
+            defaults.set(plan.clampedVolume, forKey: StreamSession.outputVolumeKey)
+            volume.applyOutputVolume(allowClientRestart: false)
+        }
+        if plan.seedRow != 0 {
+            persistLocalDACEndpointPrefs(
+                LocalDACEndpointRecord(
+                    wireBits: devices.dacPhysicalBits.storedInt,
+                    dspEnabled: plan.seedDSPEnabled != 0,
+                    dspMultiplierMode: Int(dsp.upsampleMultiplierMode.rawValue),
+                    dspOutputBits: dsp.dspOutputBits.storedInt,
+                    volumeScalar: volume.outputVolume
+                )
+            )
+        }
+    }
+
+    private func decideLocalDACEndpointPrefs(
+        _ policyIn: inout QuantapLocalDACEndpointPrefsSamplePolicyIn
+    ) -> QuantapLocalDACEndpointPrefsPlanOut {
+        var plan = QuantapLocalDACEndpointPrefsPlanOut()
+        quantap_local_dac_endpoint_prefs_decide(&policyIn, &plan)
         return plan
     }
 }

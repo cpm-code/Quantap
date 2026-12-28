@@ -2,29 +2,15 @@ import Foundation
 @testable import Quantap
 
 enum GridMixHunt {
-    static var huntRates: [Double] {
-        (0..<Int(quantap_grid_hunt_order_count())).map {
-            quantap_grid_hunt_order_hz(Int32($0))
-        }
-    }
-
-    static var coldStartHz: Double {
-        quantap_grid_hunt_cold_start_hz()
-    }
-
-    static var huntOrderFirstHz: Double {
-        quantap_grid_hunt_order_first_hz()
-    }
-
     static var cadenceHopsPerWindow: Int {
         Int(quantapGridHuntCadenceHopsPerWindow)
     }
 
     static func lockConfirmNeeded(
-        packHz: Double,
-        packBits: Int = 0,
+        packHz _: Double,
+        packBits _: Int = 0,
         candidateHz: Double,
-        candidateBits: Int = 0
+        candidateBits _: Int = 0
     ) -> Int {
         Int(quantap_grid_hunt_lock_confirm_needed(candidateHz))
     }
@@ -156,7 +142,7 @@ enum GridMixHunt {
         slidingOn: Bool,
         silent: Bool,
         gridMayAbsorb: Bool,
-        dedupedSameRateRepark: Bool = false,
+        dedupedSameRateRepark _: Bool = false,
         depthFoldedBits: Int = 0
     ) -> Bool {
         quantap_grid_hunt_may_play(
@@ -170,39 +156,8 @@ enum GridMixHunt {
         ) != 0
     }
 
-    static func huntMayAbsorb(
-        cadence: TapCadenceSnapshot,
-        candidateHz: Double,
-        packHz: Double
-    ) -> Bool {
-        quantap_grid_hunt_may_absorb(cadence.measuredHz, cadence.lost ? 1 : 0, candidateHz, packHz) != 0
-    }
-
-    static func isPauseOrSilent(silent: Bool, musicIO: Bool) -> Bool {
-        quantap_grid_hunt_is_pause_or_silent(silent ? 1 : 0, musicIO ? 1 : 0) != 0
-    }
-
-    /// Hard keep after a sticky gate opens only when Music is feeding.
-    static func mayOpenKeepEgress(musicIO: Bool, silent: Bool) -> Bool {
-        quantap_grid_hunt_may_open_keep_egress(silent ? 1 : 0, musicIO ? 1 : 0) != 0
-    }
-
-    static func playingMode(
-        silent: Bool,
-        musicIO: Bool
-    ) -> GridPlayingMode {
-        GridSession.classifyPlayingMode(
-            silent: silent,
-            musicIO: musicIO
-        )
-    }
-
     static func isAliveAtCandidate(cadence: TapCadenceSnapshot, candidateHz: Double) -> Bool {
         quantap_grid_hunt_is_alive_at_candidate(cadence.measuredHz, cadence.lost ? 1 : 0, candidateHz) != 0
-    }
-
-    static func holdCause(state: GridMixHuntState) -> LocalDACHoldCause {
-        LocalDACHoldCause(cCode: quantap_grid_mix_hunt_hold_cause(policyCode(state)))
     }
 
     static func skipPlayReason(

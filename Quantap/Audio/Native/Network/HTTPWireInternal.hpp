@@ -1,6 +1,6 @@
 #pragma once
 
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "SerialQueueDispatch.hpp"
 #include "UnfairLock.hpp"
 
@@ -108,6 +108,10 @@ int32_t serverSetBindAddress(Server* server, const char* ipv4);
 
 #ifdef QUANTAP_TEST_HOOKS
 void setHeaderDeadlineSecondsForTesting(double seconds);
+void serverSetRejectCallbackForTesting(Server* server, QuantapHTTPTCPRejectCallback rejectCb, void* ctx);
+uint64_t testRegisterPending(Server* server, Connection* conn);
+void testFireDeadline(Server* server, uint64_t connID);
+size_t testPendingCount(const Server* server);
 #endif
 
 } // namespace server

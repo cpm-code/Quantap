@@ -53,7 +53,7 @@ struct WireBitSegments: View {
     var label: (Int) -> String
     var isFollow: (Int) -> Bool
     var enabled: (Int) -> Bool
-    var onSelect: (Int) -> Void
+    var onSelect: @MainActor (Int) -> Void
 
     var body: some View {
         MiniMetricSegmentChrome {
@@ -116,7 +116,7 @@ struct DSPOutputBitsSegments: View {
             isFollow: DSPOutputDepth.isFollow,
             enabled: { DSPOutputDepth.isEnabled($0, rendererMax: session.rendererMaxBitDepth) },
             onSelect: { bits in
-                MainActor.assumeIsolated { session.setDSPOutputBits(bits) }
+                session.setDSPOutputBits(bits)
             }
         )
     }

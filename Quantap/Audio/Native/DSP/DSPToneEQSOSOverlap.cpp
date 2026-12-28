@@ -19,7 +19,6 @@ struct SOSJob {
     double* samples = nullptr;
     int nSections = 0;
     int frames = 0;
-    int ftz = 0;
 };
 
 void runJob(const SOSJob& job) {
@@ -305,6 +304,76 @@ extern "C" int quantap_tone_graphic_make(
     const int n = graphicTapsForRate(sampleRate);
     const int m = n * 4;
     const int half = m / 2;
+
+    // Negative `nodes` with null `db` selects Type I odd-length linear-phase PEQ FIR
+    // directly from `-nodes` packed SOS sections ([b0, b1, b2, a1, a2, ...]).
+    if (nodes < 0 && hz != nullptr && db == nullptr) {
+        const int nSections = -nodes;
+        const int oddN = n - 1;
+        const int center = (oddN - 1) / 2;
+        std::vector<double> re(static_cast<size_t>(m), 0.0);
+        std::vector<double> im(static_cast<size_t>(m), 0.0);
+        for (int k = 0; k <= half; ++k) {
+            const double w = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(m);
+            const double cosW = std::cos(w);
+            const double sinW = std::sin(w);
+            const double cos2W = std::cos(2.0 * w);
+            const double sin2W = std::sin(2.0 * w);
+            double magSq = 1.0;
+            for (int s = 0; s < nSections; ++s) {
+                const double* c = hz + s * 5;
+                const double nr = c[0] + c[1] * cosW + c[2] * cos2W;
+                const double ni = -c[1] * sinW - c[2] * sin2W;
+                const double dr = 1.0 + c[3] * cosW + c[4] * cos2W;
+                const double di = -c[3] * sinW - c[4] * sin2W;
+                const double den = dr * dr + di * di;
+                magSq *= den > 0.0 ? (nr * nr + ni * ni) / den : 1.0;
+            }
+            const double mag = std::sqrt(std::max(magSq, 1e-24));
+            const double angle = -2.0 * kPi * static_cast<double>(k) * static_cast<double>(center) / static_cast<double>(m);
+            const double rk = mag * std::cos(angle);
+            const double ik = mag * std::sin(angle);
+            re[static_cast<size_t>(k)] = rk;
+            im[static_cast<size_t>(k)] = ik;
+            if (k > 0 && k < half) {
+                re[static_cast<size_t>(m - k)] = rk;
+                im[static_cast<size_t>(m - k)] = -ik;
+            }
+        }
+        im[0] = 0.0;
+        im[static_cast<size_t>(half)] = 0.0;
+        vDSP_Length log2m = 0;
+        while ((vDSP_Length{1} << log2m) < static_cast<vDSP_Length>(m)) ++log2m;
+        FFTSetupD setup = vDSP_create_fftsetupD(log2m, kFFTRadix2);
+        if (setup == nullptr) {
+            std::fill(ir, ir + n, 0.0);
+            return 0;
+        }
+        DSPDoubleSplitComplex split{re.data(), im.data()};
+        vDSP_fft_zipD(setup, &split, 1, log2m, FFT_INVERSE);
+        vDSP_destroy_fftsetupD(setup);
+        const double scale = 1.0 / static_cast<double>(m);
+        const double denom = static_cast<double>(std::max(oddN - 1, 1));
+        for (int i = 0; i < oddN; ++i) {
+            const double t = 2.0 * kPi * static_cast<double>(i) / denom;
+            const double win = 0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2.0 * t) - 0.01168 * std::cos(3.0 * t);
+            ir[i] = re[static_cast<size_t>(i)] * scale * win;
+        }
+        for (int i = 0; i < oddN / 2; ++i) {
+            const double sym = 0.5 * (ir[i] + ir[oddN - 1 - i]);
+            ir[i] = sym;
+            ir[oddN - 1 - i] = sym;
+        }
+        ir[oddN] = 0.0;
+        for (int i = 0; i < n; ++i) {
+            if (!std::isfinite(ir[i])) {
+                std::fill(ir, ir + n, 0.0);
+                return 0;
+            }
+        }
+        return 1;
+    }
+
     const double fs = std::max(sampleRate, 1.0);
     std::vector<double> re(static_cast<size_t>(m), 0.0);
     std::vector<double> im(static_cast<size_t>(m), 0.0);

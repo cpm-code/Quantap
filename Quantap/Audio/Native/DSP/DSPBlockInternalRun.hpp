@@ -1,9 +1,11 @@
 #pragma once
 
 #include "AudioTimingAcc.hpp"
+#include "QuantapHeap.hpp"
 #include "RTHandoff.hpp"
 
 #include <condition_variable>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 
@@ -383,3 +385,122 @@ inline void dspRunSetDryHoldDelay(QuantapDSPRun* run, int delayFrames) {
     run->dryWordsDelayBox.post(stagedDryWords.release());
     run->wake.signal();
 }
+
+/// One contiguous, zeroed, prefaulted block holds every per-block buffer the DSP thread
+/// uses, sized once for the block and output frame counts; allocation failure fails closed.
+struct RunScratch {
+    int32_t* words = nullptr;
+    int32_t* dryWords = nullptr;
+    float *tone = nullptr, *holdFloat = nullptr, *dryIn = nullptr, *dryHold = nullptr;
+    double *aL = nullptr, *aR = nullptr, *bL = nullptr, *bR = nullptr, *mixL = nullptr, *mixR = nullptr;
+    uint8_t *packed = nullptr, *comparePacked = nullptr, *holdPacked = nullptr;
+    QuantapHeapPtr<void> base;
+
+    static size_t aligned(size_t bytes) { return (bytes + 63) & ~static_cast<size_t>(63); }
+
+    bool carve(int blockFrames, int outFrames) {
+        const size_t wordBytes = static_cast<size_t>(std::max(blockFrames, 0)) * 2 * sizeof(int32_t);
+        const size_t floatBytes = static_cast<size_t>(std::max(blockFrames, 0)) * 2 * sizeof(float);
+        const size_t doubleOutBytes = static_cast<size_t>(std::max(outFrames, 0)) * sizeof(double);
+        const size_t packBytes = static_cast<size_t>(std::max(outFrames, 0)) * 8;
+        const size_t total =
+            aligned(wordBytes) * 2 + 4 * aligned(floatBytes) + 6 * aligned(doubleOutBytes) + 3 * aligned(packBytes);
+        if (total == 0) return true;
+        base.reset(std::calloc(total, 1));
+        if (base == nullptr) return false;
+        auto* at = static_cast<uint8_t*>(base.get());
+        const auto take = [&at](size_t bytes) {
+            uint8_t* p = at;
+            at += aligned(bytes);
+            return p;
+        };
+        words = reinterpret_cast<int32_t*>(take(wordBytes));
+        dryWords = reinterpret_cast<int32_t*>(take(wordBytes));
+        tone = reinterpret_cast<float*>(take(floatBytes));
+        holdFloat = reinterpret_cast<float*>(take(floatBytes));
+        dryIn = reinterpret_cast<float*>(take(floatBytes));
+        dryHold = reinterpret_cast<float*>(take(floatBytes));
+        aL = reinterpret_cast<double*>(take(doubleOutBytes));
+        aR = reinterpret_cast<double*>(take(doubleOutBytes));
+        bL = reinterpret_cast<double*>(take(doubleOutBytes));
+        bR = reinterpret_cast<double*>(take(doubleOutBytes));
+        mixL = reinterpret_cast<double*>(take(doubleOutBytes));
+        mixR = reinterpret_cast<double*>(take(doubleOutBytes));
+        packed = take(packBytes);
+        comparePacked = take(packBytes);
+        holdPacked = take(packBytes);
+        prefault(base.get(), total);
+        return true;
+    }
+};
+
+struct CompareBusyGuard {
+    QuantapDSPRun* run;
+    bool active = false;
+    ~CompareBusyGuard() {
+        if (active) dspRunCompareDone(run);
+    }
+};
+
+struct CompareStepState {
+    QuantapDSPBlock* cmp = nullptr;
+    const uint8_t* comparePtr = nullptr;
+    int compareNeed = 0;
+    const double* effAL = nullptr;
+    const double* effAR = nullptr;
+    const double* effBL = nullptr;
+    const double* effBR = nullptr;
+    int padAOut = 0;
+    double postGainB = 1.0;
+};
+
+inline int toneShapesRT(const QuantapDSPBlock* b, int toneABBypass) QUANTAP_RT {
+    if (b == nullptr || b->tone == nullptr || toneABBypass != 0) return 0;
+    const ToneStage* stage = b->tone->incoming != nullptr ? b->tone->incoming : b->tone->current;
+    return stage != nullptr && !stage->bypass ? 1 : 0;
+}
+
+void dspRunProcessCompare(
+    QuantapDSPRun* run,
+    QuantapDSPBlock* b,
+    const RunScratch& scratch,
+    uint64_t cEpoch,
+    uint32_t chromeMask,
+    int frames,
+    bool hearingHold,
+    bool leavingHold,
+    CompareBusyGuard& compareGuard,
+    CompareStepState& st,
+    float* pL,
+    float* pR) noexcept;
+
+void dspRunPrepareHold(
+    QuantapDSPRun* run,
+    QuantapDSPBlock* b,
+    const RunScratch& scratch,
+    int toneABBypass,
+    int container,
+    int dryDue,
+    bool hearingHold,
+    bool leavingHold,
+    int abHoldSnap,
+    const float** outHoldSrc,
+    const uint8_t** outHoldPtr,
+    int* outWantHold,
+    float* pL,
+    float* pR) noexcept;
+
+int dspRunMixAndSelectLane(
+    QuantapDSPRun* run,
+    QuantapDSPBlock* b,
+    const RunScratch& scratch,
+    const CompareStepState& st,
+    bool deferPackA,
+    const uint8_t* holdPtr,
+    int abHoldSnap,
+    int frames,
+    int container,
+    const double** outMeterL,
+    const double** outMeterR,
+    float* pL,
+    float* pR) noexcept;

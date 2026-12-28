@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 enum LocalLibraryRepeatMode: Int, CaseIterable, Equatable, Sendable {
@@ -52,6 +51,8 @@ struct LocalLibraryEntry: Identifiable, Equatable, Sendable {
     let fileName: String
     var info: LocalAudioFileInfo?
     var metadata: LocalAudioTrackMetadata?
+    var cueStartSeconds: Double?
+    var cueEndSeconds: Double?
 
     var displayTitle: String {
         if isDirectory { return fileName }
@@ -77,6 +78,11 @@ struct LocalLibraryEntry: Identifiable, Equatable, Sendable {
     }
 
     var displayDuration: String {
+        if let start = cueStartSeconds {
+            let end = cueEndSeconds ?? info?.durationSeconds ?? 0
+            let span = end - start
+            return span > 0 ? LocalLibraryTimeFormat.mmss(span) : "—"
+        }
         guard let info, info.durationSeconds > 0 else { return "—" }
         return LocalLibraryTimeFormat.mmss(info.durationSeconds)
     }
@@ -86,7 +92,11 @@ struct LocalLibraryEntry: Identifiable, Equatable, Sendable {
     }
 
     var sortDurationSeconds: Double {
-        info?.durationSeconds ?? 0
+        if let start = cueStartSeconds {
+            let end = cueEndSeconds ?? info?.durationSeconds ?? 0
+            return max(0, end - start)
+        }
+        return info?.durationSeconds ?? 0
     }
 }
 
@@ -95,6 +105,38 @@ struct LocalQueueItem: Identifiable, Equatable, Sendable {
     let url: URL
     var info: LocalAudioFileInfo?
     var metadata: LocalAudioTrackMetadata?
+    var cueStartSeconds: Double?
+    var cueEndSeconds: Double?
+
+    var cueOffsetSeconds: Double {
+        cueStartSeconds ?? 0
+    }
+
+    var effectiveDurationSeconds: Double {
+        max(0, (cueEndSeconds ?? info?.durationSeconds ?? 0) - (cueStartSeconds ?? 0))
+    }
+
+    mutating func mergeProbed(info: LocalAudioFileInfo, metadata: LocalAudioTrackMetadata) {
+        self.info = info
+        if cueStartSeconds != nil, let existing = self.metadata {
+            self.metadata = LocalAudioTrackMetadata(
+                title: existing.title,
+                artist: existing.artist,
+                album: existing.album,
+                albumArtist: existing.albumArtist,
+                year: existing.year,
+                genre: existing.genre,
+                trackNumber: existing.trackNumber,
+                trackTotal: existing.trackTotal,
+                discNumber: existing.discNumber,
+                coverData: existing.coverData ?? metadata.coverData,
+                coverMime: existing.coverMime.isEmpty ? metadata.coverMime : existing.coverMime,
+                replayGain: existing.replayGain ?? metadata.replayGain
+            )
+        } else {
+            self.metadata = metadata
+        }
+    }
 
     var displayTitle: String {
         if let title = metadata?.title, !title.isEmpty { return title }
@@ -111,21 +153,6 @@ struct LocalQueueItem: Identifiable, Equatable, Sendable {
 
     var formatSummary: String {
         info?.formatSummary ?? ""
-    }
-
-    func loadCoverImage() -> NSImage? {
-        if let data = metadata?.coverData, let img = NSImage(data: data) {
-            return img
-        }
-        let dir = url.deletingLastPathComponent()
-        for name in ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png"] {
-            let candidate = dir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: candidate.path),
-               let img = NSImage(contentsOf: candidate) {
-                return img
-            }
-        }
-        return nil
     }
 }
 
@@ -145,14 +172,18 @@ enum LocalLibraryTimeFormat {
 
 extension LocalLibraryRoot {
     nonisolated func index(into store: LocalLibraryStore) {
+        #if DEBUG
+        assert(!Thread.isMainThread || QuantapLog.isRunningUnderXCTest, "LocalLibraryRoot.index(into:) must run off the main thread")
+        #endif
         let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { return }
+        let canonicalRoot = LocalLibraryController.canonicalFileURL(url)
+        guard fm.fileExists(atPath: canonicalRoot.path) else { return }
         let existing = store.existingFileFingerprints(rootID: id)
         var seen: Set<String> = []
         var batch: [LocalIndexedTrack] = []
         var enumerationFailed = false
         guard let enumerator = fm.enumerator(
-            at: url,
+            at: canonicalRoot,
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
             options: [.skipsHiddenFiles],
             errorHandler: { _, _ in
@@ -162,19 +193,21 @@ extension LocalLibraryRoot {
         ) else { return }
         for case let fileURL as URL in enumerator {
             if Task.isCancelled { return }
-            guard FilePlaybackDoor.supportsPath(fileURL.path) else { continue }
-            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
+            let canonicalFile = LocalLibraryController.canonicalFileURL(fileURL)
+            guard FilePlaybackBridge.supportsPath(canonicalFile.path) else { continue }
+            let values = try? canonicalFile.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
             guard values?.isRegularFile == true else { continue }
-            let path = fileURL.path
+            let path = canonicalFile.path
             seen.insert(path)
             let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
             let size = Int64(values?.fileSize ?? 0)
             if let prev = existing[path], abs(prev.mtime - mtime) < 0.001, prev.size == size {
                 continue
             }
-            guard let probed = FilePlaybackDoor.probeMetadata(path: path, loadCover: false) else { continue }
+            guard let probed = FilePlaybackBridge.probeMetadata(path: path, loadCover: false) else { continue }
             batch.append(LocalIndexedTrack(path: path, rootID: id, mtime: mtime, size: size, info: probed.info, metadata: probed.metadata))
             if batch.count >= 64 {
+                if Task.isCancelled { return }
                 store.upsertTracks(batch)
                 batch.removeAll(keepingCapacity: true)
             }

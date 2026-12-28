@@ -1,11 +1,15 @@
 import Foundation
 import Synchronization
 
-final class UPnPAVTransportHandle {
-    let raw: OpaquePointer?
+final class UPnPAVTransportHandle: Sendable {
+    private let rawHandle: SendableOpaquePointer?
+
+    var raw: OpaquePointer? {
+        rawHandle?.pointer
+    }
 
     init() {
-        raw = quantap_av_transport_create()
+        rawHandle = quantap_av_transport_create().map(SendableOpaquePointer.init)
     }
 
     deinit {
@@ -28,13 +32,26 @@ final class UPnPAVTransportHandle {
     }
 }
 
-final class HostPipeCommitScratch: @unchecked Sendable {
+final class HostPipeCommitScratch: Sendable {
     let upnpAV = UPnPAVTransportHandle()
     let rebuild = HostPipeCommitRebuildPending()
-    private let flowFrames = Mutex<[HostFlowScratch]>([HostFlowScratch()])
+    private let flowFrames = Mutex<[HostFlowState]>([HostFlowState()])
     let cancel = HostCancelFlag()
+    private let activeFlowCancel = Mutex<HostCancelFlag?>(nil)
 
-    var flow: HostFlowScratch {
+    var isCurrentCancelSet: Bool {
+        (activeFlowCancel.withLock { $0 } ?? cancel).isCancelled
+    }
+
+    func swapActiveFlowCancel(_ next: HostCancelFlag?) -> HostCancelFlag? {
+        activeFlowCancel.withLock { current in
+            let previous = current
+            current = next
+            return previous
+        }
+    }
+
+    var flow: HostFlowState {
         flowFrames.withLock { $0[$0.count - 1] }
     }
 
@@ -71,7 +88,7 @@ final class HostPipeCommitScratch: @unchecked Sendable {
     }
 }
 
-final class HostPipeCommitRebuildPending: @unchecked Sendable {
+final class HostPipeCommitRebuildPending: Sendable {
     private struct State: Sendable {
         var reason = ""
         var target = StreamFormat.fallback
@@ -100,22 +117,24 @@ extension StreamSession {
     }
 
     func hostTaskCancelled() -> Bool {
-        hostPipeCommitScratch.cancel.isCancelled
+        hostPipeCommitScratch.isCurrentCancelSet
     }
 
-    func runHostPipeCommitFlow(_ body: @escaping () -> Void) async {
+    func runHostPipeCommitFlow(_ body: @escaping @Sendable () -> Void) async {
         registerHostPipeCommitCallbacksIfNeeded()
         publishHostPipeOffMainFacts()
-        let cancel = hostPipeCommitScratch.cancel
-        cancel.reset()
+        // Per-invocation flag so a new caller cannot reset a queued flow's cancellation state.
+        let cancel = HostCancelFlag()
         if Task.isCancelled {
             cancel.mark(true)
         }
-        let queued = HostQueuedBody(body)
+        let scratch = hostPipeCommitScratch
         await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 hostPipeCommitFlowQueue.async {
-                    queued.body()
+                    let previous = scratch.swapActiveFlowCancel(cancel)
+                    defer { _ = scratch.swapActiveFlowCancel(previous) }
+                    body()
                     cont.resume()
                 }
             }

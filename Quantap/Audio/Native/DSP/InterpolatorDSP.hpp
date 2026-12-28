@@ -203,6 +203,7 @@ class InterpolatorDSP {
     std::shared_ptr<KernelBank> buildKernelBank(const double* taps, int count);
     void clearPartitionState();
     bool kernelGeometryMatches(const InterpolatorDSP& other) const;
+    void applyUnpartitioned(const KernelBank& bank, double* outAudio);
     void processUnpartitioned(const double* inAudio, double* outAudio);
     void processPartitioned(const double* inAudio, double* outAudio);
     void fftInputPartitioned(const double* inAudio);

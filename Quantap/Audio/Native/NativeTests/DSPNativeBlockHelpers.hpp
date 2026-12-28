@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioDeadlineShared.h"
+#include "DSPBlockXInternal.h"
 #include "DSPNativeQuantizerHelpers.hpp"
 #include "DSPBlock.h"
 #include <Accelerate/Accelerate.h>

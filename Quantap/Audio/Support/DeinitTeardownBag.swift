@@ -14,6 +14,7 @@ final nonisolated class DeinitTeardownBag: Sendable {
         var workItems: [String: UncheckedSendableBox<DispatchWorkItem>] = [:]
         var timers: [String: UncheckedSendableBox<Timer>] = [:]
         var observers: [ObserverEntry] = []
+        var keyedObserverKeys: Set<String> = []
         var eventMonitors: [String: UncheckedSendableBox<Any?>] = [:]
         var customOrder: [String] = []
         var customHooks: [String: @Sendable () -> Void] = [:]
@@ -59,7 +60,7 @@ final nonisolated class DeinitTeardownBag: Sendable {
         onComplete: @escaping @MainActor (T) -> Void
     ) {
         let task = Task { @MainActor in
-            let value = await Task.detached(priority: priority, operation: work).value
+            let value = await runDetachedCancellable(priority: priority, work)
             if Task.isCancelled {
                 onCancelled?(value)
                 return
@@ -77,7 +78,12 @@ final nonisolated class DeinitTeardownBag: Sendable {
         onComplete: @escaping @MainActor (Swift.Result<T, Error>) -> Void
     ) {
         let task = Task { @MainActor in
-            let result = await Task.detached(priority: priority, operation: work).result
+            let result: Swift.Result<T, Error>
+            do {
+                result = try await .success(runDetachedCancellableThrowing(priority: priority, work))
+            } catch {
+                result = .failure(error)
+            }
             guard !Task.isCancelled else { return }
             onComplete(result)
         }
@@ -116,13 +122,29 @@ final nonisolated class DeinitTeardownBag: Sendable {
     }
 
     var hasObservers: Bool {
-        state.withLock { !$0.observers.isEmpty }
+        state.withLock { !$0.observers.isEmpty || !$0.keyedObserverKeys.isEmpty }
     }
 
     func addObserver(_ token: NSObjectProtocol, center: NotificationCenter = .default) {
         let boxedToken = UncheckedSendableBox(token)
         state.withLock {
             $0.observers.append(ObserverEntry(center: center, token: boxedToken))
+        }
+    }
+
+    func replaceObservers(forKey key: String, _ entries: [(token: NSObjectProtocol, center: NotificationCenter)]) {
+        let boxed = entries.map { ObserverEntry(center: $0.center, token: UncheckedSendableBox($0.token)) }
+        state.withLock {
+            if boxed.isEmpty {
+                $0.keyedObserverKeys.remove(key)
+            } else {
+                $0.keyedObserverKeys.insert(key)
+            }
+        }
+        setCustomTeardown(forKey: key, runPrevious: true) {
+            for entry in boxed {
+                entry.center.removeObserver(entry.token.value)
+            }
         }
     }
 
@@ -256,5 +278,42 @@ final class LatestTask {
     func join() async {
         guard let task = bag?.task(forKey: key) else { return }
         await task.value
+    }
+}
+
+/// Selector-based `@MainActor` observer for main-thread notifications; callers must remove via `center.removeObserver(_:)`.
+@MainActor
+final class MainNotificationObserver: NSObject {
+    private let handler: (Notification) -> Void
+
+    init(
+        name: Notification.Name,
+        object: Any? = nil,
+        center: NotificationCenter = .default,
+        handler: @escaping (Notification) -> Void
+    ) {
+        self.handler = handler
+        super.init()
+        center.addObserver(self, selector: #selector(handle(_:)), name: name, object: object)
+    }
+
+    @objc private func handle(_ note: Notification) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        handler(note)
+    }
+}
+
+/// Selector-based `@MainActor` timer target; avoids `Timer` closure `assumeIsolated` boilerplate.
+@MainActor
+final class MainTimerTarget: NSObject {
+    private let handler: () -> Void
+
+    init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init()
+    }
+
+    @objc func fire(_: Timer) {
+        handler()
     }
 }

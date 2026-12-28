@@ -8,7 +8,7 @@
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
 #include "SourceToSinkClockTest.h"
-#include "AlbumBadgeHuntHintDoor.h"
+#include "AlbumBadgeHuntHintBridge.h"
 #include "HostPipeCommitCallbacks.h"
 
 namespace {
@@ -47,14 +47,11 @@ bool parseShard(const char* arg, size_t* outIndex, size_t* outCount) {
     return true;
 }
 
-// Wall-clock budgets and the playback-sim DSP quiesce wait. These move when
-// the host is busy, so the runner executes them after the other belts.
-bool wallDeadlineBelt(const char* name) {
+// Pure CPU-headroom wall-clock budgets that move when the host is busy;
+// the runner skips them during parallel sanitizer shards.
+bool wallDeadlineTest(const char* name) {
     if (name == nullptr) {
         return false;
-    }
-    if (std::strncmp(name, "PlaybackSim", 11) == 0) {
-        return true;
     }
     return std::strcmp(name, "DSPCPUHeadroomTests") == 0 ||
            std::strcmp(name, "DSPFullPathHighRatePerfTests") == 0 ||
@@ -108,6 +105,9 @@ int main(int argc, char** argv) {
     size_t shardIndex = 0;
     size_t shardCount = 1;
     const char* filter = std::getenv("QUANTAP_NATIVE_TEST_FILTER");
+    const char* exclude = std::getenv("QUANTAP_NATIVE_TEST_EXCLUDE");
+    const char* trace = std::getenv("QUANTAP_NATIVE_TEST_TRACE");
+    const bool traceTests = trace != nullptr && std::strcmp(trace, "1") == 0;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
@@ -117,13 +117,15 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--filter") == 0 && i + 1 < argc) {
             filter = argv[++i];
+        } else if (std::strcmp(argv[i], "--exclude") == 0 && i + 1 < argc) {
+            exclude = argv[++i];
         } else {
             std::fprintf(stderr, "native-cpp-tests: unknown arg '%s'\n", argv[i]);
             return 2;
         }
     }
     // skip: parallel shards. only: the serial section after those shards.
-    // Unset runs every belt (a one-process invocation is already serial).
+    // Unset runs every test (a one-process invocation is already serial).
     const char* deadlinePhase = std::getenv("QUANTAP_NATIVE_DEADLINE_PHASE");
     const bool deadlineOnly = deadlinePhase != nullptr && std::strcmp(deadlinePhase, "only") == 0;
     const bool deadlineSkip = deadlinePhase != nullptr && std::strcmp(deadlinePhase, "skip") == 0;
@@ -134,44 +136,51 @@ int main(int argc, char** argv) {
     gShardIndex = shardIndex;
     gShardCount = shardCount;
 
-    auto& belts = quantap::native_test::registeredBelts();
-    std::sort(belts.begin(), belts.end(), [](const auto& a, const auto& b) {
+    auto& tests = quantap::native_test::registeredTests();
+    std::sort(tests.begin(), tests.end(), [](const auto& a, const auto& b) {
         return std::strcmp(a.name, b.name) < 0;
     });
 
     int failures = 0;
     size_t executed = 0;
-    for (size_t i = 0; i < belts.size(); ++i) {
-        const auto& belt = belts[i];
-        const bool deadline = wallDeadlineBelt(belt.name);
+    for (size_t i = 0; i < tests.size(); ++i) {
+        const auto& test = tests[i];
+        const bool deadline = wallDeadlineTest(test.name);
         if (deadlineOnly && !deadline) {
             continue;
         }
         if (deadlineSkip && deadline) {
             continue;
         }
-        if (!matchesFilter(belt.name, filter)) {
+        if (!matchesFilter(test.name, filter)) {
             continue;
         }
-        if (!belt.selfSharded && (i % shardCount) != shardIndex) {
+        if (exclude != nullptr && exclude[0] != '\0' && matchesFilter(test.name, exclude)) {
+            continue;
+        }
+        if (!test.selfSharded && (i % shardCount) != shardIndex) {
             continue;
         }
         resetProcessState();
+        if (traceTests) {
+            std::fprintf(stderr, "test-start: %s\n", test.name);
+            std::fflush(stderr);
+        }
         const int countBefore = quantap::native_test::failureCount();
-        const int ret = belt.run();
+        const int ret = test.run();
         const int countDelta = quantap::native_test::failureCount() - countBefore;
-        const int beltFailures = ret > countDelta ? ret : countDelta;
-        if (beltFailures != 0) {
+        const int testFailures = ret > countDelta ? ret : countDelta;
+        if (testFailures != 0) {
             std::fprintf(
-                stderr, "native-cpp-tests: FAIL %s (%d)\n", belt.name, beltFailures);
-            failures += beltFailures;
+                stderr, "native-cpp-tests: FAIL %s (%d)\n", test.name, testFailures);
+            failures += testFailures;
         }
         ++executed;
     }
 
     if (failures == 0) {
         if (shardCount == 1) {
-            std::fprintf(stderr, "native-cpp-tests: pass (%zu belts)\n", executed);
+            std::fprintf(stderr, "native-cpp-tests: pass (%zu tests)\n", executed);
         }
         return 0;
     }

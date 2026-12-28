@@ -18,15 +18,14 @@ struct GaplessReadResult {
 /// zero-sample gapless transitions when sample rate, bit depth, and channels match.
 class GaplessFileStream {
   public:
-    bool open(const char* path, bool loadMetadata = true);
-    bool setNext(const char* path, bool loadMetadata = true);
+    bool open(const char* path, bool loadMetadata = true, bool dopEnabled = false);
+    bool setNext(const char* path, bool loadMetadata = true, bool dopEnabled = false);
     void clearNext();
     void close();
 
     bool isOpen() const { return mCurrent != nullptr; }
     bool hasNext() const { return mNext != nullptr; }
     const AudioFileInfo* currentInfo() const;
-    const AudioFileMetadata* currentMetadata() const;
     const AudioFileInfo* nextInfo() const;
 
     GaplessReadResult readFramesS32(int32_t* outInterleaved, uint64_t frames);
@@ -34,11 +33,15 @@ class GaplessFileStream {
     uint64_t currentFrame() const;
 
     /// Promotes the pre-opened next track after a format-switch boundary.
-    bool advanceAfterFormatSwitch();
+    bool advanceAfterFormatSwitch(bool dopEnabled = false);
+    /// Re-opens the pre-opened next track if its DoP mode does not match `dopEnabled`.
+    void ensureNextDoPMode(bool dopEnabled);
 
   private:
     std::unique_ptr<AudioDecoder> mCurrent;
     std::unique_ptr<AudioDecoder> mNext;
+    std::string mNextPath;
+    bool mDoPEnabled = false;
 };
 
 } // namespace quantap::file

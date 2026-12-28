@@ -43,15 +43,15 @@ struct Golden {
 // Second 2048-frame block after a matching first block (look-ahead filled), tapered 255/47/23/19 cascade.
 constexpr Golden kGoldens[] = {
     {"quiet-48k", kPCMRate48000, 0, 0x25dc573131ac8435ull, 0xbfd2ee6042963604ull, 0x3fc3e9ef4aa81760ull, 0x3fcec27978495a28ull},
-    {"hot-48k", kPCMRate48000, 1, 0x7ce93e0e32d6c96aull, 0xbfe2bf9f618ede98ull, 0x3fd3b8def0b41170ull, 0x3fde75eb6d2d74deull},
+    {"hot-48k", kPCMRate48000, 1, 0x78bf8940cd1de80bull, 0xbfe2bfc90f5f95eeull, 0x3fd3b90ac89c5f96ull, 0x3fde762f245db930ull},
     {"quiet-96k", 96000.0, 0, 0xd670adbcabb0e641ull, 0xbfdb7de939b01eafull, 0x3f999f97f68c3ce1ull, 0xbf910dd79642232aull},
-    {"hot-96k", 96000.0, 1, 0xe165724a639cfdb4ull, 0xbfeb398d1ded5a5eull, 0x3fa960144e66a820ull, 0xbfa0e3aef3387e7cull},
+    {"hot-96k", 96000.0, 1, 0x7e2db99d99b394eaull, 0xbfeb39c9a39bded2ull, 0x3fa9604cb7879098ull, 0xbfa0e3d47eff786eull},
     {"quiet-192k", 192000.0, 0, 0x165c76ad41d4a6bdull, 0xbf8ac9213366c661ull, 0xbfbc9e2ce04af3d0ull, 0x3fb159d22d65a74aull},
     {"hot-192k", 192000.0, 1, 0x38eb92f215a68ccdull, 0xbf9a865315e970d8ull, 0xbfcc56dd5b52ae1eull, 0x3fc12eb1172ac9e6ull},
     {"quiet-705k", 705600.0, 0, 0x2af4a24ef25921c4ull, 0x0000000000000000ull, 0xbfce4f60837fe355ull, 0xbfd29537043b768cull},
-    {"hot-705k", 705600.0, 1, 0xcb6dc69a7ab63426ull, 0x0000000000000000ull, 0xbfde1b3d40aa0288ull, 0xbfe26977dbd79962ull},
+    {"hot-705k", 705600.0, 1, 0xeb149201793ac839ull, 0x0000000000000000ull, 0xbfde1b5a2a870214ull, 0xbfe269898a8db2d8ull},
     {"quiet-768k", 768000.0, 0, 0x8e29ec04aaefda84ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fd6e36bbae36896ull},
-    {"hot-768k", 768000.0, 1, 0x8d5e25a3e8fe9fe1ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fe6ae35ec720981ull},
+    {"hot-768k", 768000.0, 1, 0xc534a9177a27b634ull, 0x0000000000000000ull, 0x0000000000000000ull, 0x3fe6ae4bb49a4281ull},
 };
 
 constexpr int kFrames = 2048;
@@ -295,7 +295,7 @@ void testOverlappedCascadeMatchesTheSerialCascade() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPTruePeakLimiterGoldenTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPTruePeakLimiterGoldenTests) {
     testStride1ConvStaysWithinAFewUlpsOfStride2();
     testLimiterOutputMatchesCapturedGoldens();
     testOversamplingDropsToTwoOnlyAtTheTopRates();

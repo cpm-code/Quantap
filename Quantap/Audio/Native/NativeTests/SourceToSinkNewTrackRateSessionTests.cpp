@@ -2,11 +2,11 @@
 #include "AudioDeadlineShared.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntListen.h"
 #include "GridHuntTestHelpers.hpp"
-#include "MixHALDoor.h"
-#include "MusicPostLockDoor.h"
+#include "MixHALBridge.h"
+#include "MusicPostLockBridge.h"
 #include "PolicyTables.h"
 #include "PolicyTablesSourceToSink.h"
 #include "TrackRateNotify.h"
@@ -49,19 +49,19 @@ int egressChanges(int dspOn, double fromHz, double toHz) {
 }
 
 void lockAndProgramOnce(Slot& slot, int dspOn, double fromHz, double newHz, int clocksBefore) {
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.facts.lockedHz = newHz;
     slot.facts.measuredHz = newHz;
     slot.facts.cadenceMatches = 1;
-    slot.parkHz = newHz;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = newHz;
     slot.settings.multiplier = mixMultiplier(newHz);
     if (halDSPNeedsConfigure(&slot) != 0) {
         halConfigureDSP(&slot);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocksBefore);
         QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
         primeEgress(slot, kNewMark);
-        if (slot.liveRateHandoff != 0) {
+        if (quantap::sourcesink::musicState(&slot).liveRateHandoff != 0) {
             halStepLiveRateHandoff(&slot);
         }
     } else {
@@ -81,14 +81,14 @@ void differentRateNewTrack(int dspOn, double fromHz, double toHz) {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_sourcesink_music_play_kick_may_mix_park_at(1, fromHz, fromHz, toHz), 1);
     halMusicPlayKickApply(&slot, toHz);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, toHz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, toHz);
     QUANTAP_NATIVE_EXPECT(slot.facts.lockedHz < quantap_pcm_min_rate());
     QUANTAP_NATIVE_EXPECT_EQ(slot.facts.gridPhase, quantapTrackRatePhaseHunting);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(slot.hal.egressRing)), 0);
     if (dspOn != 0) {
-        QUANTAP_NATIVE_EXPECT_EQ(slot.openingFillArmed, 1);
-        QUANTAP_NATIVE_EXPECT_NEAR(slot.openingFillHz, toHz);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).openingFillArmed, 1);
+        QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::musicState(&slot).openingFillHz, toHz);
     }
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_music_post_lock_should_scrub_to_zero(slot.facts.gridPhase, 0), 1);
@@ -108,7 +108,7 @@ void unconfirmedNewTrackKeeps(int dspOn, double lockedHz) {
         quantap_sourcesink_music_play_kick_may_mix_park_at(1, lockedHz, lockedHz, 0.0), 0);
     halMusicPlayKickApply(&slot, 0.0);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, lockedHz);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, lockedHz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, lockedHz);
     QUANTAP_NATIVE_EXPECT_EQ(slot.facts.gridPhase, quantapTrackRatePhasePlaying);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
     QUANTAP_NATIVE_EXPECT(ringAvail(slot.hal.egressRing) >= before);
@@ -184,7 +184,7 @@ void confirmedSameRateSkips(int dspOn, double lockedHz) {
         quantap_sourcesink_music_play_kick_may_mix_park_at(1, lockedHz, lockedHz, lockedHz), 0);
     halMusicPlayKickApply(&slot, lockedHz);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, lockedHz);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, lockedHz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, lockedHz);
     QUANTAP_NATIVE_EXPECT_EQ(slot.facts.gridPhase, quantapTrackRatePhasePlaying);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(ringAvail(slot.hal.egressRing), size_t{0});
@@ -210,18 +210,18 @@ void liveHuntDrainProgramsOnceAndPlaysFromZero(int dspOn, int scrub, double from
     if (dspOn != 0) {
         slot.settings.multiplier = 0; // Auto L follows the locked hunt rate
     }
-    slot.job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     slot.hal.pid = 4242;
     slot.hal.tap = 99;
     slot.hal.ioArmed = 1;
     const int clocks = quantap_sourcesink_test_clock_count();
 
     halMusicPlayKickApply(&slot, toHz);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseHuntFoundRate);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
     const int kickedZero = quantap_sourcesink_test_play_from_zero_count();
-    slot.playFromZeroCause = scrub != 0 ? quantapPlayFromZeroCauseHuntFoundRate : quantapPlayFromZeroCauseNone;
+    quantap::sourcesink::musicState(&slot).playFromZeroCause = scrub != 0 ? quantapPlayFromZeroCauseHuntFoundRate : quantapPlayFromZeroCauseNone;
 
     uint64_t seq = 80;
     uint64_t now = 500000000000ull;
@@ -248,11 +248,11 @@ void liveHuntDrainProgramsOnceAndPlaysFromZero(int dspOn, int scrub, double from
     quantap_now_test_set(now);
     halDrainHunt(&slot);
     const int dacMove = egressChanges(dspOn, fromHz, toHz);
-    const int earlyFill = dspOn != 0 && slot.openingFillArmed != 0 ? 1 : 0;
+    const int earlyFill = dspOn != 0 && quantap::sourcesink::musicState(&slot).openingFillArmed != 0 ? 1 : 0;
     // Kick already restarted Music; keep armed new-rate fill so post-lock doesn't scrub it.
     const int didScrub = scrub != 0 && earlyFill == 0 ? 1 : 0;
     if (dacMove != 0) {
-        QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 1);
         QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
         QUANTAP_NATIVE_EXPECT(ringAvail(slot.hal.egressRing) == 0);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), didScrub != 0 ? clocks + 1 : clocks);
@@ -263,18 +263,18 @@ void liveHuntDrainProgramsOnceAndPlaysFromZero(int dspOn, int scrub, double from
             quantap_now_test_set(now + spliceNs);
             halStepLiveRateHandoff(&slot);
         }
-        QUANTAP_NATIVE_EXPECT_EQ(slot.playFromZeroCause, quantapPlayFromZeroCauseNone);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
         if (earlyFill != 0) {
-            QUANTAP_NATIVE_EXPECT_EQ(slot.openingFillArmed, 1);
+            QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).openingFillArmed, 1);
             QUANTAP_NATIVE_EXPECT_EQ(slotKeepsOpeningFill(&slot), 1);
             QUANTAP_NATIVE_EXPECT(kickedZero >= 1);
         }
         primeEgress(slot, kNewMark);
         halStepLiveRateHandoff(&slot);
-        QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks + 1);
     } else {
-        QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
         QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
     }
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
@@ -301,7 +301,7 @@ void liveHuntDrainMixFailKeepsLock(int dspOn, double fromHz, double toHz) {
     }
     bindLockedHunt(slot, hunt, fromHz, 500000000000ull);
     goLiveAt(slot, dspOn, fromHz, 24);
-    slot.job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     slot.hal.pid = 4242;
     slot.hal.tap = 99;
     slot.hal.ioArmed = 1;
@@ -332,9 +332,9 @@ void liveHuntDrainMixFailKeepsLock(int dspOn, double fromHz, double toHz) {
     quantap_now_test_enable(1);
     quantap_now_test_set(now);
     halDrainHunt(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).liveRateHandoff, 0);
     QUANTAP_NATIVE_EXPECT(slot.facts.lockedHz < quantap_pcm_min_rate());
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, toHz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, toHz);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
 
@@ -358,7 +358,7 @@ void mixFailClosedWithoutLoopback(int dspOn, double parkHz, int mixPath) {
     slot.loop = saved;
     const double failHz = quantap_hal_rate_matches(parkHz, kPCMRate44100) != 0 ? kPCMRate48000
                                                                                : kPCMRate44100;
-    slot.parkHz = failHz;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = failHz;
     fillMixHALMapWithoutDump();
     QUANTAP_NATIVE_EXPECT_EQ(halMix(&slot, mixPath), 0);
     quantap_mix_hal_test_enable(0);
@@ -381,7 +381,7 @@ void huntStepToMixFailSkipsPrepare(int dspOn, double fromHz, double toHz) {
     }
     bindLockedHunt(slot, hunt, fromHz, 600000000000ull);
     goLiveAt(slot, dspOn, fromHz, 24);
-    slot.job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     slot.hal.pid = 4242;
     slot.hal.tap = 99;
     slot.hal.ioArmed = 0;
@@ -391,9 +391,9 @@ void huntStepToMixFailSkipsPrepare(int dspOn, double fromHz, double toHz) {
     quantap_mix_hal_test_set_name(mix, "BlackHole 2ch");
     fillMixHALMapWithoutDump();
     const double mixBefore = slot.hal.mixHz;
-    const double parkBefore = slot.parkHz;
+    const double parkBefore = quantap::sourcesink::slotLoopState(&slot).parkHz;
     halHuntStepTo(&slot, toHz, -1);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, parkBefore);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, parkBefore);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hal_rate_matches(slot.facts.candidateHz, toHz), 0);
     QUANTAP_NATIVE_EXPECT(slot.facts.lockedHz < quantap_pcm_min_rate());
     double mixHz = 0;
@@ -419,7 +419,7 @@ void huntStepToMixMovesPark(int dspOn, double fromHz, double toHz) {
     }
     bindLockedHunt(slot, hunt, fromHz, 600000000000ull);
     goLiveAt(slot, dspOn, fromHz, 24);
-    slot.job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     slot.hal.ioArmed = 0;
     const uint32_t mix = slot.hal.mixDevice;
     QUANTAP_NATIVE_EXPECT(mix != 0);
@@ -430,7 +430,7 @@ void huntStepToMixMovesPark(int dspOn, double fromHz, double toHz) {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(mix, &mixBefore), noErr);
     QUANTAP_NATIVE_EXPECT_NEAR(mixBefore, fromHz);
     halHuntStepTo(&slot, toHz, -1);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, toHz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, toHz);
     double mixHz = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_hal_get_nominal_sample_rate(mix, &mixHz), noErr);
     QUANTAP_NATIVE_EXPECT_NEAR(mixHz, toHz);
@@ -451,11 +451,11 @@ void huntPlayMixFailRestoresPreviousLock(int dspOn, double fromHz, double toHz) 
     }
     bindLockedHunt(slot, hunt, fromHz, 500000000000ull);
     goLiveAt(slot, dspOn, fromHz, 24);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
-    slot.huntSweeps = 3;
-    slot.silentNudgeCount = 2;
-    slot.lastSilentNudgeNs = 99;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
+    quantap::sourcesink::musicState(&slot).huntSweeps = 3;
+    quantap::sourcesink::musicState(&slot).silentNudgeCount = 2;
+    quantap::sourcesink::musicState(&slot).lastSilentNudgeNs = 99;
     slot.huntWaitAudio.store(1);
     fillMixHALMapWithoutDump();
     QuantapGridHuntDecision play{};
@@ -466,10 +466,10 @@ void huntPlayMixFailRestoresPreviousLock(int dspOn, double fromHz, double toHz) 
     const int clocks = quantap_sourcesink_test_clock_count();
     halDrainHuntPlay(&slot, hunt, play);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, fromHz);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, fromHz);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.huntSweeps, 3);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.silentNudgeCount, 2);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.lastSilentNudgeNs, 99u);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, fromHz);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).huntSweeps, 3);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).silentNudgeCount, 2);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).lastSilentNudgeNs, 99u);
     QUANTAP_NATIVE_EXPECT_EQ(slot.huntWaitAudio.load(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
     slot.hal.hunt = nullptr;
@@ -488,8 +488,8 @@ void huntPlayKeepsSleepHoldAcrossRates(int dspOn, double locked) {
     }
     bindLockedHunt(slot, hunt, locked, 500000000000ull);
     goLiveAt(slot, dspOn, locked, 24);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.power.sleepStop.store(1, std::memory_order_release);
     quantap_dac_deadline_set_egress_accepting(slot.hal.deadline, 0);
     QuantapGridHuntDecision play{};
@@ -520,17 +520,17 @@ void testUnconfirmedKickWhileIdleRespectsCustomHuntOrder() {
         }
         QUANTAP_NATIVE_EXPECT_EQ(quantap_grid_hunt_set_order(order, kPCMHuntRateCount), 1);
         Slot slot{};
-        slot.playing = 0;
-        slot.parkHz = 0;
+        quantap::sourcesink::slotLoopState(&slot).playing = 0;
+        quantap::sourcesink::slotLoopState(&slot).parkHz = 0;
         halMusicPlayKickApply(&slot, 0.0);
-        QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, kPCMRates[first]);
+        QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, kPCMRates[first]);
         quantap_grid_hunt_reset_order();
     }
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkNewTrackRateSessionTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkNewTrackRateSessionTests) {
     for (int i = 0; i < kPCMHuntRateCount; ++i) {
         const double fromHz = kPCMRates[i];
         for (int dspOn : {0, 1}) {

@@ -18,15 +18,15 @@ extension DSPSettingsTests {
         }
 
         if let bypass = DSPUserConfig.factory.first(where: { $0.name == "Bypass" }) {
-            var bypassWithOtherKnobs = live.applying(preset: bypass)
-            bypassWithOtherKnobs.dspPhase = .linear
-            bypassWithOtherKnobs.upsampleFilterLength = DSPSincKernel.TapLength.k64
-            #expect(bypassWithOtherKnobs.matchesPreset(bypass))
-            bypassWithOtherKnobs.isUpsamplingEnabled = false
-            #expect(!(bypassWithOtherKnobs.matchesPreset(bypass)))
-            bypassWithOtherKnobs.isUpsamplingEnabled = true
-            bypassWithOtherKnobs.upsampleMultiplierMode = .auto
-            #expect(!(bypassWithOtherKnobs.matchesPreset(bypass)))
+            var bypassWithOtherParameters = live.applying(preset: bypass)
+            bypassWithOtherParameters.dspPhase = .linear
+            bypassWithOtherParameters.upsampleFilterLength = DSPSincKernel.TapLength.k64
+            #expect(bypassWithOtherParameters.matchesPreset(bypass))
+            bypassWithOtherParameters.isUpsamplingEnabled = false
+            #expect(!(bypassWithOtherParameters.matchesPreset(bypass)))
+            bypassWithOtherParameters.isUpsamplingEnabled = true
+            bypassWithOtherParameters.upsampleMultiplierMode = .auto
+            #expect(!(bypassWithOtherParameters.matchesPreset(bypass)))
         }
 
         let night = DSPUserConfig.make(taps: DSPSincKernel.TapLength.k16)
@@ -71,7 +71,7 @@ extension DSPSettingsTests {
     }
 
     @MainActor
-    @Test func engineApplyCopiesEveryKnobAndLeavesModeOffTheEngine() {
+    @Test func engineApplyCopiesEveryParameterAndLeavesModeOffTheEngine() {
         let session = makeSession()
         var settings = DSPSettings.default
         settings.isUpsamplingEnabled = true
@@ -83,7 +83,7 @@ extension DSPSettingsTests {
         settings.dspAllowImaging = true
         settings.dspSoloDelta = true
         settings.dspDither = .hpTPDF
-        settings.advanced = DSPAdvancedKnobs(
+        settings.advanced = DSPAdvancedParameters(
             prototype: .kaiser,
             phaseMath: .cepstral,
             hybridSplit: .hpss,
@@ -187,7 +187,7 @@ extension DSPSettingsTests {
     }
 
     @MainActor
-    @Test func matchesEngineFailsWhenAnyEngineKnobDrifts() {
+    @Test func matchesEngineFailsWhenAnyEngineParameterDrifts() {
         let session = makeSession()
         var settings = DSPSettings.default
         settings.isUpsamplingEnabled = true
@@ -201,10 +201,10 @@ extension DSPSettingsTests {
         settings.limitCeiling = .tight
         session.applyDSPSettings(settings)
         #expect(settings.clamped() == session.dspSettings)
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         #expect(!(settings.clamped() == session.dspSettings))
         session.applyDSPSettings(settings)
-        session.dsp.upsampleMultiplier = 8
+        session.dsp.setUpsampleMultiplier(8)
         #expect(!(settings.clamped() == session.dspSettings))
         session.applyDSPSettings(settings)
         session.dsp.upsampleFilterLength = DSPSincKernel.TapLength.k16
@@ -380,18 +380,18 @@ extension DSPSettingsTests {
             mutate(&next)
             #expect(next != baseline, "\(name)")
         }
-        let advancedLabels = Mirror(reflecting: DSPAdvancedKnobs.default).children.compactMap(\.label)
-        let advancedMutations: [String: (inout DSPAdvancedKnobs) -> Void] = [
+        let advancedLabels = Mirror(reflecting: DSPAdvancedParameters.default).children.compactMap(\.label)
+        let advancedMutations: [String: (inout DSPAdvancedParameters) -> Void] = [
             "prototype": { $0.prototype = .kaiser },
             "phaseMath": { $0.phaseMath = .cepstral },
             "hybridSplit": { $0.hybridSplit = .hpss },
             "convolve": { $0.convolve = .halfband },
         ]
-        #expect(Set(advancedLabels) == Set(advancedMutations.keys), "new DSPAdvancedKnobs field needs an Equatable mutation")
+        #expect(Set(advancedLabels) == Set(advancedMutations.keys), "new DSPAdvancedParameters field needs an Equatable mutation")
         for (name, mutate) in advancedMutations {
-            var next = DSPAdvancedKnobs.default
+            var next = DSPAdvancedParameters.default
             mutate(&next)
-            #expect(next != DSPAdvancedKnobs.default, "\(name)")
+            #expect(next != DSPAdvancedParameters.default, "\(name)")
         }
     }
 

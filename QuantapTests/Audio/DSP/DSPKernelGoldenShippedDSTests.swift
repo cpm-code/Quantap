@@ -7,7 +7,7 @@ extension DSPKernelGoldenTests {
         #expect(factory.count == 7)
         #expect(factory.map(\.name) == [
             "MQT",
-            "Tracks Music",
+            "Tracks Source",
             "Transient bandwidth",
             "Linear-phase",
             "90% min-phase",
@@ -27,7 +27,7 @@ extension DSPKernelGoldenTests {
             #expect(!(config.allowImaging))
             #expect(config.phaseMath == .soxLerp)
         }
-        #expect(DSPUserConfig.isFactoryName("  tracks music  "))
+        #expect(DSPUserConfig.isFactoryName("  tracks source  "))
         #expect(DSPUserConfig.isFactoryName(" mqt "))
         #expect(DSPUserConfig.isFactoryName("  bypass  "))
         #expect(!(DSPUserConfig.isFactoryName("Night")))
@@ -105,7 +105,7 @@ extension DSPKernelGoldenTests {
         var mqt = DSPUserConfig.defaultPreset
         mqt.id = UUID()
         mqt.name = " mqt "
-        let tracks = try #require(DSPUserConfig.factory.first { $0.name == "Tracks Music" })
+        let tracks = try #require(DSPUserConfig.factory.first { $0.name == "Tracks Source" })
         #expect(DSPUserConfig.droppingFactoryNames([night, mqt, tracks]).map(\.name) == ["Night"])
         #expect(DSPUserConfig.droppingFactoryNames([night]).map(\.id) == [night.id])
     }
@@ -122,7 +122,7 @@ extension DSPKernelGoldenTests {
         #expect(list[1].convolve == .spectralMix)
         #expect(list[2].prototype == .kaiser)
         #expect(list[2].convolve == .spectralMix)
-        #expect(DSPSettings.default.applying(preset: DSPUserConfig.defaultPreset).matchesPreset(list[2]), "historical Test3 knobs are the MQT default")
+        #expect(DSPSettings.default.applying(preset: DSPUserConfig.defaultPreset).matchesPreset(list[2]), "historical Test3 parameters are the MQT default")
     }
 
     @Test func brickWallPassbandIsTheUnqualifiedMake() {

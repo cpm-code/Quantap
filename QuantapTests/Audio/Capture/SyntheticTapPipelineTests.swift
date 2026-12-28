@@ -218,6 +218,6 @@ struct SyntheticTapPipelineTests {
     }
 }
 
-// Wraps production TapGridWindowVoterDoor absorb so LSB tests stay aligned with live depth vote.
+// Wraps production TapGridWindowVoterBridge absorb so LSB tests stay aligned with live depth vote.
 
 // IOProc dump ranking: no `filter` / `sorted` arrays on the HAL workloop.

@@ -76,7 +76,7 @@ struct SetupView: View {
                         Text(tab.title)
                             .font(.caption2.weight(selected ? .semibold : .regular))
                     }
-                    .frame(minWidth: 68, minHeight: 42)
+                    .frame(width: 78, height: 44)
                     .padding(.horizontal, 6)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -110,6 +110,8 @@ struct SetupView: View {
             checklistTab
         case .general:
             generalTab
+        case .profiles:
+            SetupProfilesTab(session: session)
         case .capture:
             captureTab
         case .logging:
@@ -140,7 +142,7 @@ struct SetupView: View {
                 .firstListen,
                 firstRunFacts: session.firstRunFacts,
                 firstRunDismissed: session.firstRunChecklistDismissed,
-                liveChainFacts: session.liveChainBoringFacts
+                liveChainFacts: session.liveChainHealthFacts
             ) {
                 Section(SetupWindowChrome.title(for: .firstListen)) {
                     SetupChecklistView<FirstRunChecklist>(facts: session.firstRunFacts)
@@ -150,10 +152,10 @@ struct SetupView: View {
                 .liveChain,
                 firstRunFacts: session.firstRunFacts,
                 firstRunDismissed: session.firstRunChecklistDismissed,
-                liveChainFacts: session.liveChainBoringFacts
+                liveChainFacts: session.liveChainHealthFacts
             ) {
                 Section(SetupWindowChrome.title(for: .liveChain)) {
-                    SetupChecklistView<LiveChainBoringChecklist>(facts: session.liveChainBoringFacts)
+                    SetupChecklistView<LiveChainHealthChecklist>(facts: session.liveChainHealthFacts)
                 }
             }
             ForEach(BitPerfectChecklist.Group.allCases, id: \.self) { group in
@@ -250,13 +252,11 @@ struct SetupView: View {
                     get: { settings.showTestOutput },
                     set: { next in
                         settings.showTestOutput = next
-                        if !next, session.lan.outputMode == .localRenderer {
-                            session.output.setOutputMode(.localDAC)
-                        }
+                        AppSettingsStore.enforceTestOutputVisibility(showTestOutput: next, session: session)
                     }
                 ))
                 .infoHover(
-                    "Shows the Test output mode (local HTTP loopback renderer → Local DAC) in Outputs for pipeline testing and bit capture.",
+                    "Adds the local HTTP Test output mode in Outputs for pipeline and bit-exact testing.",
                     title: "Show Test output"
                 )
             }
@@ -266,7 +266,7 @@ struct SetupView: View {
                     set: { session.setTapIOBufferDoublePeriod($0) }
                 ))
                 .infoHover(
-                    "Off keeps each IO cycle at about 11 ms. On doubles the device buffer at every sample rate, about 22 ms per cycle. A change takes effect at the next sample-rate change or when play starts.",
+                    "Doubles the DAC audio buffer (~11 ms → ~22 ms) for extra stability. Applies on next start or sample-rate change.",
                     title: "Double device IO buffer"
                 )
                 Toggle(SetupAudioEngineChrome.workgroupTitle(showsDAC: session.showsDAC), isOn: Binding(
@@ -292,7 +292,7 @@ struct SetupView: View {
                     set: { session.setRemoveFade(!$0) }
                 ))
                 .infoHover(
-                    "Off leaves samples bit-exact unchanged. On applies short clickless ramps on Local DAC output starts, pauses, seeks, stops, source/format switches, and splices. Remote Renderers without volume control do not apply output fades.",
+                    "Applies short click-free ramps on start, pause, seek, stop, and format switches (Local DAC only). Off keeps output strictly bit-exact.",
                     title: "Fade"
                 )
                 LabeledContent("Fade-in") {
@@ -315,7 +315,7 @@ struct SetupView: View {
                 }
                 .disabled(session.removeFade)
                 .infoHover(
-                    "Ramp-up duration on Local DAC output starts, resumes, seeks, and gap recovery (0 ms snaps immediately). Does not apply to Remote Renderers without volume control.",
+                    "Fade-in length on Local DAC start, resume, and seek (0 ms = instant).",
                     title: "Fade-in"
                 )
                 LabeledContent("Fade-out") {
@@ -338,7 +338,7 @@ struct SetupView: View {
                 }
                 .disabled(session.removeFade)
                 .infoHover(
-                    "Ramp-down duration on Local DAC output pauses, seeks, stops, and source/format switches (0 ms snaps immediately). Does not apply to Remote Renderers without volume control.",
+                    "Fade-out length on Local DAC pause, stop, seek, and format switches (0 ms = instant).",
                     title: "Fade-out"
                 )
                 Text("Applies to Local DAC output only (Remote Renderers without volume control cannot fade).")
@@ -349,7 +349,7 @@ struct SetupView: View {
                     set: { session.setAllowLossyIntro($0) }
                 ))
                 .infoHover(
-                    "On plays through Apple Music's cached lossy opening segment after locking a cold stream (marked off-grid until lossless arrives). Off stays muted until bit-perfect audio starts.",
+                    "Plays Apple Music’s brief cached lossy intro while waiting for lossless to lock. Off stays muted until bit-perfect audio arrives.",
                     title: "Allow lossy intro"
                 )
             }
@@ -480,7 +480,7 @@ struct SetupView: View {
                     set: { analyser.setKeepDigTracesWhileLive($0) }
                 ))
                 .infoHover(
-                    "When off, Pack and PCM traces pause automatically during live playback to avoid audio dropouts.",
+                    "Pauses trace capture during playback when off to protect audio stability.",
                     title: "Keep traces while live"
                 )
             }

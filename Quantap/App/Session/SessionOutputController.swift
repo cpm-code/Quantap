@@ -5,14 +5,24 @@ import Observation
 @MainActor
 @Observable
 final class SessionOutputController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
     @ObservationIgnored var capsHandshakeGeneration: UInt64 = 0
-    @ObservationIgnored private(set) lazy var chromeListenStopTask = LatestTask(bag: session.teardownBag, key: "chromeListenStop")
-    @ObservationIgnored private(set) lazy var playRemoteHTTPTask = LatestTask(bag: session.teardownBag, key: "playRemoteHTTP")
-    @ObservationIgnored private(set) lazy var armRendererURITask = LatestTask(bag: session.teardownBag, key: "armRendererURI")
-    @ObservationIgnored private(set) lazy var listenTransitionTask = LatestTask(bag: session.teardownBag, key: "listenTransition")
+    @ObservationIgnored private let teardownBag = DeinitTeardownBag()
+    @ObservationIgnored private(set) lazy var chromeListenStopTask = LatestTask(bag: teardownBag, key: "chromeListenStop")
+    @ObservationIgnored private(set) lazy var playRemoteHTTPTask = LatestTask(bag: teardownBag, key: "playRemoteHTTP")
+    @ObservationIgnored private(set) lazy var armRendererURITask = LatestTask(bag: teardownBag, key: "armRendererURI")
+    @ObservationIgnored private(set) lazy var listenTransitionTask = LatestTask(bag: teardownBag, key: "listenTransition")
 
-    var isStartingStreaming = false
+    deinit {
+        teardownBag.tearDown()
+    }
+
+    private(set) var isStartingStreaming = false
+
+    func setIsStartingStreaming(_ value: Bool) {
+        guard isStartingStreaming != value else { return }
+        isStartingStreaming = value
+    }
 
     var rendererCaps = RendererCapabilities.unknown
     var rendererCapsLabel = "—"
@@ -20,8 +30,20 @@ final class SessionOutputController {
     var rendererReady = false
     var serverReady = false
     var rendererConnected = false
-    var monitorLive = false
-    var remoteHTTPSawGet = false
+    private(set) var monitorLive = false
+
+    func setMonitorLive(_ value: Bool) {
+        guard monitorLive != value else { return }
+        monitorLive = value
+    }
+
+    private(set) var remoteHTTPSawGet = false
+
+    func setRemoteHTTPSawGet(_ value: Bool) {
+        guard remoteHTTPSawGet != value else { return }
+        remoteHTTPSawGet = value
+    }
+
     @ObservationIgnored var appleMusicCapturePrepared = false
     @ObservationIgnored var didRestoreRoutingOnQuit = false
 
@@ -58,7 +80,7 @@ final class SessionOutputController {
     }
 
     func noteRemoteHTTPClients(_ count: Int) {
-        if !session.isStreaming || !session.usesHTTPOut {
+        guard let session, session.isStreaming, session.usesHTTPOut else {
             remoteHTTPSawGet = false
             return
         }
@@ -78,7 +100,9 @@ final class SessionOutputController {
 
     func beginChromeListenStop() {
         cancelBindTask()
+        armRendererURITask.cancel()
         playRemoteHTTPTask.cancel()
+        session?.transitions.cancel(lane: .remoteTransport)
         noteStreamingStopped()
         chromeListenStopTask.run { [weak self] _ in
             guard let self else { return }
@@ -101,7 +125,8 @@ final class SessionOutputController {
 
 extension SessionOutputController {
     var canStartTap: Bool {
-        let allowed = session.output.canStartTap(
+        guard let session else { return false }
+        let allowed = canStartTap(
             selectedMonitorID: session.devices.selectedMonitorID,
             usesLocalRenderer: session.usesLocalRenderer,
             usesRemoteHTTP: session.usesRemoteHTTP,
@@ -114,15 +139,26 @@ extension SessionOutputController {
     }
 
     var httpSinkIdle: Bool {
-        session.analyser.httpIdleCause(for: session.playbackEngine.effectiveSourceFormat).isIdle
+        guard let session else { return true }
+        return session.analyser.httpIdleCause(for: session.playbackEngine.effectiveSourceFormat).isIdle
     }
 
     var httpSinkIdleReason: String {
-        RemoteHTTPIdleGate.chrome(session.analyser.remoteHTTPIdleFacts(for: session.playbackEngine.effectiveSourceFormat)) ?? ""
+        guard let session else { return "" }
+        return RemoteHTTPIdleGate.chrome(session.analyser.remoteHTTPIdleFacts(for: session.playbackEngine.effectiveSourceFormat)) ?? ""
     }
 
     var armedSinkChrome: OutputSinkChrome.Armed {
-        OutputSinkChrome.Armed(
+        guard let session else {
+            return OutputSinkChrome.Armed(
+                usesLocalDAC: false,
+                usesRemoteHTTP: false,
+                usesLocalRenderer: false,
+                rendererName: "",
+                monitorOutputName: ""
+            )
+        }
+        return OutputSinkChrome.Armed(
             usesLocalDAC: session.usesLocalDAC,
             usesRemoteHTTP: session.usesRemoteHTTP,
             usesLocalRenderer: session.usesLocalRenderer,
@@ -134,12 +170,12 @@ extension SessionOutputController {
     func listenSnapshot(dacLive: Bool = false) -> OutputSinkChrome.Listen {
         OutputSinkChrome.Listen(
             armed: armedSinkChrome,
-            isStreaming: session.isStreaming,
+            isStreaming: session?.isStreaming ?? false,
             monitorLive: monitorLive,
             dacLive: dacLive,
-            remotePlaying: session.lan.dlnaStatus == .playing,
+            remotePlaying: session?.lan.dlnaStatus == .playing,
             httpSinkIdle: httpSinkIdle,
-            httpClients: session.telemetry.httpClientCount,
+            httpClients: session?.telemetry.httpClientCount ?? 0,
             remoteHTTPSawGet: remoteHTTPSawGet
         )
     }
@@ -167,6 +203,7 @@ extension SessionOutputController {
     }
 
     func applyListenStatus(dacLive: Bool) {
+        guard let session else { return }
         switch OutputSinkChrome.statusMove(
             current: session.captureModel.status,
             listen: listenSnapshot(dacLive: dacLive)
@@ -181,7 +218,8 @@ extension SessionOutputController {
     }
 
     func noteSinkFailure(_ message: String, transport: DLNATransportStatus? = nil) {
-        session.lan.dlnaStatus = transport ?? .failed(message)
+        guard let session else { return }
+        session.lan.setDLNAStatus(transport ?? .failed(message))
         session.captureModel.status = OutputSinkChrome.sinkFailedLine(
             usesRemoteHTTP: session.usesRemoteHTTP,
             usesLocalRenderer: session.usesLocalRenderer,
@@ -190,7 +228,7 @@ extension SessionOutputController {
     }
 
     func noteLocalRendererHopError(_ message: String) {
-        guard session.usesLocalRenderer else { return }
+        guard let session, session.usesLocalRenderer else { return }
         noteSinkFailure(message)
         monitorLive = false
     }

@@ -76,7 +76,7 @@ struct MenuBarPopoverView: View {
                         ListenButtonChrome.hover(
                             streaming: session.isStreaming,
                             canStart: out.canStartTap,
-                            liveChain: session.liveChainBoringFacts,
+                            liveChain: session.liveChainHealthFacts,
                             firstRun: session.firstRunFacts,
                             blocked: OutputSinkChrome.startBlockedHover(facts: session.outputSinkFacts)
                         )
@@ -96,10 +96,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(panicMuted ? .red : .secondary)
-                .disabled(!BitExactChrome.panicMuteEnabled(
-                    showsVolume: session.showsVolumeControls,
-                    diagnosticHold: session.diagnostics.bitExactDiagnosticActive
-                ))
+                .disabled(!BitExactChrome.panicMuteEnabled(showsVolume: session.showsVolumeControls))
                 .infoHover(
                     PanicMuteChrome.help(
                         showsDAC: session.showsDAC,

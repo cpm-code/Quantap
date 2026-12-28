@@ -304,7 +304,7 @@ Integer TAP (non-float ingest) is unchanged: no unit-dyadic override.
 ### Hunt / chrome
 
 - On-grid via unit-dyadic pass does **not** sticky-set `modified24` — shape-only off-grid must not fuel hunt step / locked rehunt when cadence and pack match.
-- `shapeOffGridCountsAsModified` (`TapHuntGridDoor`) is the belt on the ingest path.
+- `shapeOffGridCountsAsModified` (`TapHuntGridBridge`) is the belt on the ingest path.
 - Chrome: `floatPCMUnitDyadic` on `CaptureChrome` drives “Float PCM Hi-Res · confirming…” while grid confirm ramps; no orange from shape alone.
 
 ### Off-grid log tags

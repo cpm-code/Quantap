@@ -249,10 +249,10 @@ extension CaptureChromeTests {
             )
             #expect(got == want, "silent=\(row.silent) on=\(row.on) off=\(row.off) phase=\(row.phase)")
         }
-        #expect(!(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false)))
-        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: true), "one off-unit-dyadic sample lights the witness even when the hop is not bit-perfect")
-        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false, tapHasGridLock: true, slidingOff: true), "locked scrub allowance lights the subtle witness dot")
-        #expect(!(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: false, tapHasGridLock: false, slidingOff: true)), "unlocked slidingOff does not use locked scrub witness")
+        #expect(!(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: false)))
+        #expect(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: true), "one off-unit-dyadic sample lights the witness even when the hop is not bit-perfect")
+        #expect(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: false, tapHasGridLock: true, slidingOff: true), "locked scrub allowance lights the subtle witness dot")
+        #expect(!(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: false, tapHasGridLock: false, slidingOff: true)), "unlocked slidingOff does not use locked scrub witness")
         #expect(!(CaptureChrome.default.showsBitPerfect))
         var snap = CaptureChrome.default
         snap.streaming = true
@@ -377,7 +377,7 @@ extension CaptureChromeTests {
         snap.modified24 = true
         #expect(snap.qualityTone == .green, "sticky tapModified24 does not orange hop")
         snap.slidingOff = true
-        #expect(snap.qualityTone == .green, "locked scrub-allowance keeps green hop while ScrubWitnessDot shows")
+        #expect(snap.qualityTone == .green, "locked scrub-allowance keeps green hop while ScrubActivityDot shows")
         snap.gridPhase = .held
         #expect(snap.qualityTone == .orange, "unlocked off-grid data highlights orange")
         snap.gridPhase = .playing
@@ -406,7 +406,7 @@ extension CaptureChromeTests {
         return quantap_silence_pack(QuantapSilenceVerdict(kind: kind, card: card, sub: sub, skip: skip, tone: tone))
     }
 
-    @Test func silenceDoorPaintsEachKindOnItsCardOnly() {
+    @Test func silenceBridgePaintsEachKindOnItsCardOnly() {
         let orange = Int32(quantapSilenceToneOrange)
         let rows: [(Int32, Int32, Int32, String, CaptureChrome.Tone)] = [
             (Int32(quantapSilenceKindMuted), 0, Int32(quantapSilenceCardDAC), "muted", .secondary),
@@ -438,7 +438,7 @@ extension CaptureChromeTests {
         #expect(MixHuntChrome.silencePaint(0, card: Int32(quantapSilenceCardSource)) == nil)
     }
 
-    @Test func sourceCardShowsSilenceDoorWhilePlaying() {
+    @Test func sourceCardShowsSilenceBridgeWhilePlaying() {
         var snap = CaptureChrome.default
         snap.streaming = true
         snap.gridPhase = .playing

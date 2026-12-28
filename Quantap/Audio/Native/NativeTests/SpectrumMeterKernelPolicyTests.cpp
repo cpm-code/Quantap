@@ -1,12 +1,13 @@
 #include "NativeTestAssert.hpp"
+#include "SpectrumFFTInternal.h"
 #include "SpectrumFFT.h"
 #include "SpectrumFFTRing.h"
-#include "SpectrumPolicyDoor.h"
-#include "SpectrumSharedBufferDoor.h"
+#include "SpectrumPolicyBridge.h"
+#include "SpectrumSharedBufferBridge.h"
 #include <cmath>
 #include <numbers>
 #include <vector>
-#include "HostDiagPaintDoor.h"
+#include "HostDiagPresentationBridge.h"
 #include "SpectrumTraceBuild.h"
 
 namespace sub_0 {
@@ -206,7 +207,7 @@ void testPeakHzAt88200UsesHopFFTSizeNotStale32768() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SpectrumMeterKernelPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SpectrumMeterKernelPolicyTests) {
     testFullScaleSineRMSIsMinusThree();
     testTruePeakSeesTheInterSamplePeak();
     testAmpToDbEdges();
@@ -388,7 +389,7 @@ void testTonePlotLogFractionPinsTheEdges() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SpectrumTraceBuildPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SpectrumTraceBuildPolicyTests) {
     testNullsAndFillFloor();
     testSourceLaneFillsAndTruncates();
     testLaneOrderAndShortLanes();

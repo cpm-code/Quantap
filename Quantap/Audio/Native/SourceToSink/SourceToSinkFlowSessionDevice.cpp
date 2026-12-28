@@ -1,31 +1,31 @@
 #include "SourceToSinkInternal.hpp"
-#include "FilePlaybackDoor.h"
+#include "FilePlaybackBridge.h"
 #include "Control.h"
 #include "ControlLoop.hpp"
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "DACDeadline.h"
-#include "HALPropertyDoor.h"
-#include "MixHALDoor.h"
-#include "MixPlaybackDoor.h"
+#include "HALPropertyBridge.h"
+#include "MixHALBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
 #include "SessionExecutionPlayPath.h"
-#include "StartIngestExecutionDoor.h"
+#include "StartIngestExecutionBridge.h"
 #include <CoreAudio/CoreAudio.h>
 #include "PolicyTablesSourceToSink.h"
 #include "AudioDeadlinePolicy.h"
-#include "DACAUHALDoorVolume.h"
+#include "DACAUHALBridgeVolume.h"
 #include "DACControl.h"
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "GridHuntListen.h"
-#include "GridSessionDoor.h"
+#include "GridSessionBridge.h"
 #include "HTTPIdleRearm.h"
 #include "LocalDACProgramInternal.hpp"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "ReclockState.h"
 #include "SessionOrchestrationState.h"
 #include "SourceToSink.h"
-#include "UPnPControlDoor.h"
+#include "UPnPControlBridge.h"
 #include "DSPQuantizer.h"
 #include <algorithm>
 #include <climits>
@@ -36,8 +36,7 @@
 namespace {
 
 bool runInlineOnSlot(const quantap::sourcesink::Slot* slot) {
-    return slot->control == nullptr || slot->loop == nullptr ||
-           slot->control->isVirtual() || slot->loop->isLoopThread();
+    return slot == nullptr || slot->control == nullptr || !quantap::sourcesink::isOffLoop(slot);
 }
 
 int deviceChangeStopEntry(void* ctx) {
@@ -142,20 +141,21 @@ uint32_t firstSafeOutput() {
 }
 
 void recoverMissingOutput(Slot* slot) {
+    SlotJobState& ls = slotLoopState(slot);
     if (quantap_http_idle_rearm_remote_renderer_now() != 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                                 "play unplug keep remote renderer playing=%d",
-                                slot->playing != 0 ? 1 : 0);
+                                ls.playing != 0 ? 1 : 0);
         return;
     }
     const uint32_t id = firstSafeOutput();
     if (id == 0 || quantap_hal_monitor_may_adopt_replacement(id, 0) == 0) return;
-    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play replug device=%u playing=%d", (unsigned)id, slot->playing != 0 ? 1 : 0);
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play replug device=%u playing=%d", (unsigned)id, ls.playing != 0 ? 1 : 0);
     slot->settings.outputDevice = id;
     slot->hal.output = id;
-    slot->pubOutput.store(id, std::memory_order_release);
+    updatePublishedState(slot, [id](PublishedSlotState& s) { s.outputDevice = id; });
     slot->unplugRecoveryDevice.store(id, std::memory_order_release);
-    if (slot->playing != 0) {
+    if (ls.playing != 0) {
         slot->restartAfterUnplug.store(1, std::memory_order_release);
         noteDeviceChangeStop(slot);
     }
@@ -186,7 +186,7 @@ static void silenceDeadline(quantap::sourcesink::Slot* slot) {
 static int silenceMissingOutputEntry(void* ctx) {
     auto* slot = static_cast<quantap::sourcesink::Slot*>(ctx);
     if (slot == nullptr) return 0;
-    const int playing = slot->playing != 0 ? 1 : 0;
+    const int playing = quantap::sourcesink::slotLoopState(slot).playing != 0 ? 1 : 0;
     const uint32_t bound = slot->hal.output;
     if (quantap_sourcesink_should_silence_missing_output(
             playing, bound, quantap::sourcesink::device::outputIDListed(bound)) == 0) {
@@ -204,8 +204,9 @@ static int silenceMissingOutputEntry(void* ctx) {
 extern "C" void quantap_sourcesink_silence_bound_output_if_missing(void) {
     quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
     if (slot == nullptr) return;
-    const int pubPlaying = slot->pubPlaying.load(std::memory_order_acquire) != 0 ? 1 : 0;
-    const uint32_t pubBound = slot->pubOutput.load(std::memory_order_acquire);
+    const quantap::sourcesink::PublishedSlotState pub = quantap::sourcesink::copyPublishedState(slot);
+    const int pubPlaying = pub.slotPlaying != 0 ? 1 : 0;
+    const uint32_t pubBound = pub.outputDevice;
     if (quantap_sourcesink_should_silence_missing_output(
             pubPlaying, pubBound, quantap::sourcesink::device::outputIDListed(pubBound)) != 0) {
         silenceDeadline(slot);
@@ -219,29 +220,110 @@ extern "C" uint32_t quantap_sourcesink_unplug_recovery_device(void) {
     return slot->unplugRecoveryDevice.exchange(0, std::memory_order_acq_rel);
 }
 
+static int slotKickAllowed(const quantap::sourcesink::Slot* slot) {
+    if (slot->plan.blockedWaitSheet != 0 && slot->hal.unitRunning == 0) {
+        return 0;
+    }
+    const auto& ls = quantap::sourcesink::slotLoopState(slot);
+    const int op = ls.opIndex >= 0 && ls.opIndex < slot->plan.count
+                       ? slot->plan.ops[ls.opIndex]
+                       : 0;
+    const int heldOffDAC = ls.job == quantap::sourcesink::Job::kStart && slot->hal.unitRunning == 0 &&
+                           ls.opSub != quantap::sourcesink::OpSub::kEntry &&
+                           (op == kStartIngestOpStartRenderer || op == kStartIngestOpWaitTapDSP);
+    // A lock pause sets opSub. The later rate-settle pause is still Opening.
+    const int rateSettle = slot->rateWaits > 0 && op == kStartIngestOpStartRenderer &&
+                           quantap_sourcesink_may_program_dac(slot->facts.lockedHz) != 0;
+    return (heldOffDAC && rateSettle == 0) ? 0 : 1;
+}
+
+static int slotIsPlayingLive(quantap::sourcesink::Slot* slot) {
+    if (slot == nullptr) {
+        return 0;
+    }
+    if (slotKickAllowed(slot) == 0) {
+        return 0;
+    }
+    const auto& ls = quantap::sourcesink::slotLoopState(slot);
+    if (ls.playing != 0 || quantap::sourcesink::slotPendingKick(slot) != 0 || ls.job == quantap::sourcesink::Job::kStart) {
+        return 1;
+    }
+    return 0;
+}
+
+void quantap::sourcesink::publishSourceChromeSnapshot(quantap::sourcesink::Slot* slot) {
+    if (slot == nullptr) {
+        return;
+    }
+    const SlotJobState& ls = slotLoopState(slot);
+    const MusicTapSourceState* music = musicStateIf(slot);
+    SourceChromeSnapshot snap{};
+    snap.facts = slot->facts;
+    snap.sourceDepthHeld24 = ls.sourceDepthHeld24;
+    snap.tapInstalled = slot->hal.tap != 0 ? 1 : 0;
+    snap.facts.tapInstalled = snap.tapInstalled;
+    snap.facts.processTapInstalled = snap.tapInstalled;
+    snap.parkHz = ls.parkHz;
+    snap.ioArmed = slot->hal.ioArmed;
+    snap.huntSweeps = music != nullptr ? music->huntSweeps : 0;
+    snap.dspOn = slot->settings.dspOn != 0 ? 1 : 0;
+    snap.multiplier = appliedMultiplier(slot);
+    snap.egressHz = halEgressRate(slot);
+    snap.liveRateHandoff = music != nullptr ? music->liveRateHandoff : 0;
+    snap.outputDevice = slot->settings.outputDevice;
+    snap.endpointBits = slot->settings.endpointBits;
+    snap.dspOutputCeilingBits = slot->settings.dspOutputCeilingBits;
+    snap.dspEmitBits = slot->hal.dspEmitBits;
+    snap.dspRingBpf = slot->hal.dspRingBpf;
+    snap.auClientContainerBytes = slot->hal.auClientContainerBytes;
+    snap.auClientBits = slot->hal.auClientBits;
+    snap.auClientAlignedHigh = slot->hal.auClientAlignedHigh;
+    snap.auClientIsFloat = slot->hal.auClientIsFloat;
+    std::lock_guard<std::mutex> lock(slot->chromeMu);
+    slot->chromeSnap = snap;
+    slot->chromeSnapValid = true;
+}
+
+quantap::sourcesink::SourceChromeSnapshot quantap::sourcesink::copySourceChromeSnapshot(quantap::sourcesink::Slot* slot) {
+    SourceChromeSnapshot snap{};
+    if (slot == nullptr) {
+        return snap;
+    }
+    std::lock_guard<std::mutex> lock(slot->chromeMu);
+    return slot->chromeSnap;
+}
+
+void quantap::sourcesink::publishPlayingSnapshots(quantap::sourcesink::Slot* slot) {
+    if (slot == nullptr) {
+        return;
+    }
+    const int32_t slotPlaying = slotLoopState(slot).playing;
+    const int32_t execPlaying = slotIsPlayingLive(slot);
+    const int32_t kickAllowed = slotKickAllowed(slot);
+    const int32_t occupied = slot->occupied ? 1 : 0;
+    const int32_t upstream = slot->upstreamSource.load(std::memory_order_acquire);
+    updatePublishedState(slot, [=](PublishedSlotState& s) {
+        s.occupied = occupied;
+        s.slotPlaying = slotPlaying;
+        s.executionPlaying = execPlaying;
+        s.kickAllowed = kickAllowed;
+        s.upstreamSource = upstream;
+    });
+    publishSourceChromeSnapshot(slot);
+}
+
 static int slotIsPlaying(quantap::sourcesink::Slot* slot) {
     if (slot == nullptr) {
         return 0;
     }
-    if (slot->plan.blockedWaitSheet != 0 && slot->hal.unitRunning == 0) {
-        return 0;
+    if (quantap::sourcesink::isOffLoop(slot)) {
+        const quantap::sourcesink::PublishedSlotState pub = quantap::sourcesink::copyPublishedState(slot);
+        if (pub.pendingKick != 0 && pub.kickAllowed != 0) {
+            return 1;
+        }
+        return pub.executionPlaying;
     }
-    const int op = slot->opIndex >= 0 && slot->opIndex < slot->plan.count
-                       ? slot->plan.ops[slot->opIndex]
-                       : 0;
-    const int heldOffDAC = slot->job == quantap::sourcesink::Job::kStart && slot->hal.unitRunning == 0 &&
-                           slot->opSub != quantap::sourcesink::OpSub::kEntry &&
-                           (op == quantapStartIngestOpStartRenderer || op == quantapStartIngestOpWaitTapDSP);
-    // A lock pause sets opSub. The later rate-settle pause is still Opening.
-    const int rateSettle = slot->rateWaits > 0 && op == quantapStartIngestOpStartRenderer &&
-                           quantap_sourcesink_may_program_dac(slot->facts.lockedHz) != 0;
-    if (heldOffDAC && rateSettle == 0) {
-        return 0;
-    }
-    if (slot->playing != 0 || slot->pendingKick != 0 || slot->job == quantap::sourcesink::Job::kStart) {
-        return 1;
-    }
-    return 0;
+    return slotIsPlayingLive(slot);
 }
 
 extern "C" int quantap_sourcesink_is_playing_for(const struct QuantapControl* control) {
@@ -280,21 +362,25 @@ extern "C" {
 
 int quantap_sourcesink_copy_hunt_lock(int32_t* phase, double* lockedHz, int32_t* streaming) {
     quantap::sourcesink::Slot* slot = quantap::sourcesink::live();
-    if (slot == nullptr || slot->pubOccupied.load(std::memory_order_acquire) == 0) {
+    if (slot == nullptr) {
+        return 0;
+    }
+    const quantap::sourcesink::PublishedSlotState pub = quantap::sourcesink::copyPublishedState(slot);
+    if (pub.occupied == 0) {
         return 0;
     }
     if (phase != nullptr) {
-        *phase = slot->pubGridPhase.load(std::memory_order_acquire);
+        *phase = pub.gridPhase;
     }
     if (lockedHz != nullptr) {
         double hz = quantap_audio_locked_hz();
         if (!(hz >= quantap_pcm_min_rate())) {
-            hz = slot->pubLockedHz.load(std::memory_order_acquire);
+            hz = pub.lockedHz;
         }
         *lockedHz = hz;
     }
     if (streaming != nullptr) {
-        *streaming = slot->pubPlaying.load(std::memory_order_acquire);
+        *streaming = pub.slotPlaying;
     }
     return 1;
 }
@@ -392,10 +478,13 @@ void quantap_packed_pipe_abort_restore(void* ctx) {
     }
     QuantapDACControlSnapshot snap{};
     quantap_control_dac_snapshot(control, &snap);
-    const float gain = snap.volumeGainValid != 0 ? snap.volumeGain : snap.gainTarget;
-    const int held = quantap_session_orch_hold_cause() != quantapMusicPostLockHoldNone ? 1 : 0;
-    if (quantap_control_dac_fade_frames(control, gain, quantap_mix_hunt_fade_in_for_hold(held)) == 0) {
-        return;
+    // Hardware-volume PCM release is owned by resumeGain/servicePCMRelease; never override with 1.0f.
+    if (snap.analogOwned == 0) {
+        const float gain = snap.volumeGainValid != 0 ? snap.volumeGain : snap.gainTarget;
+        const int held = quantap_session_orch_hold_cause() != quantapMusicPostLockHoldNone ? 1 : 0;
+        if (quantap_control_dac_fade_frames(control, gain, quantap_mix_hunt_fade_in_for_hold(held)) == 0) {
+            return;
+        }
     }
     quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
     quantap_http_idle_rearm_after_abort(ctx);

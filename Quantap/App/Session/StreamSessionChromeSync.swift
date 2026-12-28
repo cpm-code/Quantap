@@ -26,17 +26,10 @@ extension StreamSession {
         if let dev = devices.monitorDevices.first(where: { $0.id == monitorID })
             ?? devices.monitorDevices.first(where: { $0.id == devices.selectedMonitorID }) {
             setIfChanged(\.devices.monitorOutputName, dev.displayName)
-            setIfChanged(\.devices.outputDeviceName, dev.displayName)
-            if !dev.availableRates.isEmpty {
-                setIfChanged(\.devices.availableRatesLabel, devices.cachedAvailableRatesLabel(for: dev))
-            }
         }
         if devices.selectedLoopbackID != 0,
            let loop = devices.loopbackDevices.first(where: { $0.id == devices.selectedLoopbackID }) {
             setIfChanged(\.devices.loopbackDeviceName, loop.name)
-        }
-        if devices.dacPhysicalSampleRate >= StreamFormat.minRate {
-            setIfChanged(\.devices.deviceSampleRate, devices.dacPhysicalSampleRate)
         }
     }
 
@@ -140,6 +133,17 @@ extension StreamSession {
             // Drop buffered lock Hz so a later notify flush cannot re-seed the DB.
             gridHunt.clearPendingLock()
         }
+        if action == .forgetLocalDAC || action == .forgetAllLocalDACs {
+            devices.setDoPEnabledByDACUID(
+                DoPStore.load(from: AppSettingsStore.defaults.data(forKey: DoPStore.defaultsKey))
+            )
+            if localLibrary.isPlaying {
+                localLibrary.reconfigureActivePlaybackIfNeeded()
+                localLibrary.syncPreArmedNext()
+            } else if playbackEngine.activeSource.usesDirectSourceCard {
+                localLibrary.refreshIdlePipeFormatChrome()
+            }
+        }
         log(.info, "Settings \(SettingsManager.title(for: action)) mutate=\(result.didMutate)")
         return result
     }
@@ -218,7 +222,7 @@ extension StreamSession {
         pushOutputFadeOutMs()
     }
 
-    var lossyIntroWitnessActive: Bool {
+    var lossyIntroActivityActive: Bool {
         quantap_grid_hunt_lossy_intro_active() != 0
     }
 
@@ -304,7 +308,7 @@ extension StreamSession {
         devices.dacPhysicalBits = .follow
         lan.httpStreamBody = .default
         lan.httpWAVUnknownLength = false
-        lan.lanMonitorEnabled = true
+        lan.setLANMonitorEnabledState(true)
         lan.selectedLANAdapterName = ""
         diagnostics.tapPCMTraceEnabled = false
         diagnostics.tapPackTraceEnabled = false
@@ -332,9 +336,11 @@ extension StreamSession {
         volume.outputVolumeSafetyPercent = HALDeviceVolume.safetyPercent
         volume.outputVolume = HALDeviceVolume.defaultScalar
         volume.outputBalance = 0
+        volume.unitVolumeDACBumpEnabled = UnitVolumeDACBump.defaultEnabled
+        volume.outputMuted = false
         volume.applyOutputVolume()
         analyser.restoreSpectrumMode()
-        restoreDSP()
+        restoreDSP(applyBoundProfile: false)
         resetToneAndABForDefaultsReload()
         // Last-format hunt/remembered is not a rate origin; Source shows File, DB, or Discovered.
         music.musicRateOrigin = .remembered
@@ -406,26 +412,30 @@ extension StreamSession {
         guard !isPreview else { return }
         analyser.screensAsleep = false
         devices.scheduleHardwareDeviceRefresh()
-        lan.handleSystemDidWake()
         let wasStreaming = isStreaming || playbackEngine.activeSource.isActivePlayback
+        if wasStreaming {
+            if !restoreSessionAfterSleep() {
+                setIsStreaming(false)
+                phase = .monitoring
+                output.noteStreamingStopped()
+                log(.stream, OutputSinkChrome.sleepStoppedLine)
+            }
+            captureModel.status = OutputSinkChrome.sleepStoppedLine
+        }
+        lan.handleSystemDidWake()
         analyser.syncMeterPump()
         analyser.refreshSessionChrome()
-        guard wasStreaming else { return }
-        if !restoreSessionAfterSleep() {
-            isStreaming = false
-            phase = .monitoring
-            output.noteStreamingStopped()
-            log(.stream, OutputSinkChrome.sleepStoppedLine)
-        }
-        captureModel.status = OutputSinkChrome.sleepStoppedLine
     }
 
     @discardableResult
     func restoreSessionAfterSleep() -> Bool {
         guard isStreaming || playbackEngine.activeSource.isActivePlayback else { return false }
-        isStreaming = false
+        let stoppedOwned = playbackEngine.stopActivePlaybackIfOwned()
+        setIsStreaming(false)
         phase = .monitoring
-        postControlSession(op: Int32(quantapControlSessionStop))
+        if !stoppedOwned {
+            postControlSession(op: Int32(quantapControlSessionStop))
+        }
         output.beginChromeListenStop()
         captureModel.status = OutputSinkChrome.sleepStoppedLine
         log(.stream, OutputSinkChrome.sleepStoppedLine)

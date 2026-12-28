@@ -141,8 +141,8 @@ final class LiveHopMeterNSView: NSView {
         applyMeterFrame(store?.snapshot() ?? .silent, dacLive: dac, dt: 1, now: now)
     }
 
-    @objc private func liveScrollDidChange(_ notification: Notification) {
-        MainActor.assumeIsolated { publishHover() }
+    @objc private func liveScrollDidChange(_: Notification) {
+        publishHover()
     }
 
     private func publishHover() {

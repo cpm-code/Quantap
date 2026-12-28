@@ -224,10 +224,6 @@ enum MusicInsightArtGate {
         next.releaseAlbum = (cur.isEmpty && !want.isEmpty) ? want : cur
         return next
     }
-
-    static func stamped(_ images: [MusicInsightImage], album: String) -> [MusicInsightImage] {
-        images.map { stamped($0, album: album) }
-    }
 }
 
 enum MusicInsightFollow {
@@ -281,13 +277,15 @@ actor MusicCatalogCoordinator {
     private var albumPages: [String: AppleMusicAlbumPage] = [:]
     private var albumPageOrder: [String] = []
     private var inFlightPages: [String: Task<(page: AppleMusicAlbumPage, completed: Bool), Never>] = [:]
+    private var resetGeneration: UInt64 = 0
 
     func resolveSong(
         query: MusicInsightQuery.Request,
         country: String,
         fetch: @escaping @Sendable (URLRequest) async -> MusicInsightHTTP
     ) async -> MusicInsightCoverSongLookup {
-        let key = "\(country)|\(MusicInsightQuery.editionCacheKey(query))"
+        let normalizedCountry = MusicInsightEndpoint.normalizedCountryCode(country)
+        let key = "\(normalizedCountry)|\(MusicInsightQuery.editionCacheKey(query))"
         let wantsDuration = query.durationMs > 0
         if let cached = songs[key], !wantsDuration || cached.durationAware {
             return cached.song.map(MusicInsightCoverSongLookup.found) ?? .missing
@@ -296,21 +294,23 @@ actor MusicCatalogCoordinator {
         if let running = inFlight[flightKey] {
             return await running.value
         }
+        let gen = resetGeneration
         let task = Task { () -> MusicInsightCoverSongLookup in
-            guard let url = MusicInsightEndpoint.itunesSearch(query, country: country) else { return .missing }
+            guard let url = MusicInsightEndpoint.itunesSearch(query, country: normalizedCountry) else { return .missing }
             let http = await fetch(URLRequest(url: url))
             guard let body = http.ok else {
                 return (http.status == 404 || http.status == 410) ? .missing : .failed
             }
             return await MusicInsightClient.resolveItunesSong(
                 query: query,
-                country: country,
+                country: normalizedCountry,
                 primaryData: body,
                 fetch: fetch
             )
         }
         inFlight[flightKey] = task
         let result = await task.value
+        guard resetGeneration == gen else { return result }
         inFlight[flightKey] = nil
         switch result {
         case .found(let song):
@@ -348,17 +348,19 @@ actor MusicCatalogCoordinator {
         guard AppleMusicEditorialParse.acceptsCollectionID(collectionID) else {
             return (.empty, true)
         }
-        let key = "\(country)|\(collectionID)"
+        let normalizedCountry = MusicInsightEndpoint.normalizedCountryCode(country)
+        let key = "\(normalizedCountry)|\(collectionID)"
         if let cached = albumPages[key] {
             return (cached, true)
         }
         if let running = inFlightPages[key] {
             return await running.value
         }
+        let gen = resetGeneration
         let task = Task { () -> (page: AppleMusicAlbumPage, completed: Bool) in
             guard let req = MusicInsightEndpoint.appleMusicAlbumRequest(
                 collectionID: collectionID,
-                country: country,
+                country: normalizedCountry,
                 userAgent: userAgent
             ) else {
                 return (.empty, true)
@@ -375,6 +377,7 @@ actor MusicCatalogCoordinator {
         }
         inFlightPages[key] = task
         let result = await task.value
+        guard resetGeneration == gen else { return result }
         inFlightPages[key] = nil
         if result.completed {
             MusicInsightLRU.insert(
@@ -389,11 +392,18 @@ actor MusicCatalogCoordinator {
     }
 
     func reset() {
+        resetGeneration &+= 1
         songs.removeAll()
         songOrder.removeAll()
+        for task in inFlight.values {
+            task.cancel()
+        }
         inFlight.removeAll()
         albumPages.removeAll()
         albumPageOrder.removeAll()
+        for task in inFlightPages.values {
+            task.cancel()
+        }
         inFlightPages.removeAll()
     }
 }
@@ -514,7 +524,7 @@ enum MusicInsightMemory {
     }
 
     static func insert(_ load: MusicInsightLoad, key: String) {
-        guard MusicInsightLoadDoor.persists(load) else { return }
+        guard MusicInsightLoadBridge.persists(load) else { return }
         cache.insert(load, key: scoped(key))
     }
 

@@ -18,13 +18,17 @@ extension SessionLANController {
     }
 
     func retargetRemoteRendererProfile(fromKey oldKey: String, to renderer: DLNARenderer) {
-        guard renderer.isRemoteRenderer, oldKey != renderer.profileKey else { return }
+        guard let session, renderer.isRemoteRenderer, oldKey != renderer.profileKey else { return }
         if rendererProfiles[renderer.profileKey] == nil, var profile = rendererProfiles[oldKey] {
             profile.key = renderer.profileKey
             rendererProfiles[renderer.profileKey] = profile
             rendererProfiles.removeValue(forKey: oldKey)
             persistRendererProfiles(isPreview: session.isPreview)
         }
+        session.retargetOutputProfiles(
+            fromEndpointKey: OutputProfile.rendererEndpointKey(profileKey: oldKey),
+            toEndpointKey: OutputProfile.rendererEndpointKey(profileKey: renderer.profileKey)
+        )
         if !session.isPreview,
            AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey) == oldKey {
             AppSettingsStore.defaults.set(renderer.profileKey, forKey: StreamSession.lastRemoteRendererProfileKey)
@@ -66,7 +70,7 @@ extension SessionLANController {
     }
 
     func updateSelectedRemoteRendererProfile(_ body: (inout RendererProfile) -> Void) {
-        guard !applyingRendererProfile, let renderer = selectedRenderer, renderer.isRemoteRenderer else { return }
+        guard let session, !applyingRendererProfile, let renderer = selectedRenderer, renderer.isRemoteRenderer else { return }
         var profile = remoteRendererProfile(for: renderer) ?? snapshotRemoteRendererProfile(for: renderer)
         profile.name = renderer.name
         body(&profile)
@@ -79,7 +83,25 @@ extension SessionLANController {
 
     /// First time we see a box: copy current HTTP/DSP/NIC, not another renderer's ceiling.
     func snapshotRemoteRendererProfile(for renderer: DLNARenderer) -> RendererProfile {
-        RendererProfile(
+        guard let session else {
+            return RendererProfile(
+                key: renderer.profileKey,
+                name: renderer.name,
+                maxRate: nil,
+                maxDepth: RendererProfile.defaultMaxDepth,
+                streamBody: httpStreamBody,
+                wavUnknownLength: httpWAVUnknownLength,
+                adapterBSDName: selectedLANAdapterName,
+                dspEnabled: false,
+                dspMultiplierMode: .auto,
+                always24BitPipe: false,
+                always32BitPipe: false,
+                dspOutputBits: DSPOutputPick.follow.storedInt,
+                dspLimitCeilingDb: DSPLimitCeiling.default.db,
+                lanMonitorEnabled: lanMonitorEnabled
+            )
+        }
+        return RendererProfile(
             key: renderer.profileKey,
             name: renderer.name,
             maxRate: nil,
@@ -98,6 +120,7 @@ extension SessionLANController {
     }
 
     func ensureRemoteRendererProfile(_ renderer: DLNARenderer) -> RendererProfile {
+        guard let session else { return snapshotRemoteRendererProfile(for: renderer) }
         if rendererProfiles[renderer.profileKey] == nil,
            let oldKey = rendererProfiles.keys.first(where: { renderer.matchesRemoteProfileKey($0) }) {
             retargetRemoteRendererProfile(fromKey: oldKey, to: renderer)
@@ -118,7 +141,7 @@ extension SessionLANController {
     }
 
     func applyRemoteRendererProfileSettings(_ profile: RendererProfile) {
-        let session: StreamSession = session
+        guard let session else { return }
         applyingRendererProfile = true
         remoteRendererMaxRateChoice = profile.maxRate
         func syncPref<V: Equatable>(
@@ -144,9 +167,12 @@ extension SessionLANController {
         if syncPref(&session.dsp.dspLimitCeiling, profileCeiling, key: StreamSession.dspLimitCeilingDbKey, store: \.db) {
             session.postSourceToSinkControlSettingsIfOwned()
         }
-        if syncPref(&lanMonitorEnabled, profile.lanMonitorEnabled, key: StreamSession.lanMonitorEnabledKey),
-           !profile.lanMonitorEnabled {
-            fadeOutAndReleaseLocalDACMonitor()
+        var monitorEnabled = lanMonitorEnabled
+        if syncPref(&monitorEnabled, profile.lanMonitorEnabled, key: StreamSession.lanMonitorEnabledKey) {
+            setLANMonitorEnabledState(monitorEnabled)
+            if !profile.lanMonitorEnabled {
+                fadeOutAndReleaseLocalDACMonitor()
+            }
         }
         let mode = DSPMultiplierMode.clamped(profile.dspMultiplierMode)
         _ = syncPref(&session.dsp.upsampleMultiplierMode, mode, key: StreamSession.upsampleMultiplierModeKey, store: \.rawValue)
@@ -170,7 +196,7 @@ extension SessionLANController {
     }
 
     func setRemoteRendererMaxPCMDepth(_ depth: Int) {
-        guard selectedRenderer?.isRemoteRenderer == true else { return }
+        guard let session, selectedRenderer?.isRemoteRenderer == true else { return }
         remoteRendererMaxDepthChoice = StreamFormat.pcmWidth(depth)
         updateSelectedRemoteRendererProfile { $0.maxDepth = remoteRendererMaxDepthChoice }
         session.followDSPOutputBits(remoteRendererMaxDepthChoice ?? RendererProfile.defaultMaxDepth)
@@ -179,32 +205,18 @@ extension SessionLANController {
     }
 
     func logRemoteRendererCeilingIfComplete() {
-        guard let renderer = selectedRenderer, renderer.isRemoteRenderer,
+        guard let session, let renderer = selectedRenderer, renderer.isRemoteRenderer,
               let ceiling = ceilingForSelectedRemoteRenderer() else { return }
         session.log(.stream, "\(renderer.name) max PCM \(ceiling.maxDepth)-bit \(StreamFormat.rateLabel(for: ceiling.maxRate))")
     }
 
-    private func armRendererLogging() async {
-        await session.output.armRendererURILoggingFailure(play: session.enginePlaying)
-    }
-
-    private func stopRendererLogging(controlURL: URL) async {
-        do {
-            try await AVTransport.stop(controlURL: controlURL)
-            session.lan.dlnaStatus = .stopped
-        } catch {
-            if AVTransport.isCancellationError(error) { return }
-            if case UPnPSOAP.SOAPError.fault(701) = error {
-                session.lan.dlnaStatus = .stopped
-                return
-            }
-            session.log(.stream, "Renderer stop failed: \(error.localizedDescription)")
-        }
-    }
-
     func leaveRemoteRendererUnpicked(previous: DLNARenderer?) {
-        selectedRenderer = nil
+        guard let session else { return }
+        setSelectedRenderer(nil)
         session.output.cancelBindTask()
+        session.output.playRemoteHTTPTask.cancel()
+        session.transitions.cancel(lane: .remoteTransport)
+        setDLNAStatus(.stopped)
         if !session.usesLocalDAC {
             fadeOutAndReleaseLocalDACMonitor()
         }
@@ -217,24 +229,20 @@ extension SessionLANController {
             }
             await session.output.handshakeRendererCaps()
             guard session.output.armRendererURITask.isCurrent(token) else { return }
-            if session.isMusicSource {
-                session.applyRememberedMusicChain()
-            } else {
-                session.playbackEngine.applyDownstreamChange(reason: "remote renderer unpicked")
-            }
-            if session.isMusicSource || !session.localLibrary.isPlaying {
-                await session.output.armRendererURILoggingFailure(play: session.isStreaming)
-            }
+            await session.playbackEngine.activeSource.applyRendererTransition(
+                reason: "remote renderer unpicked",
+                shouldArmPlay: session.isStreaming,
+                in: session.playbackEngine
+            )
         }
     }
 
     private func fadeOutAndReleaseLocalDACMonitor() {
+        guard let session else { return }
         session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
         session.localRenderer.wipePlayRing()
-        session.output.monitorLive = false
-        if session.isMusicSource {
-            session.postControlSession(op: Int32(quantapControlSessionSettings))
-        }
+        session.output.setMonitorLive(false)
+        session.playbackEngine.activeSource.noteLocalDACMonitorReleased(in: session.playbackEngine)
     }
 
     private func previousHTTPStopControlURL(previous: DLNARenderer?, next: DLNARenderer) -> URL? {
@@ -258,6 +266,7 @@ extension SessionLANController {
     ) {
         guard let session else { return }
         session.output.playRemoteHTTPTask.cancel()
+        session.transitions.cancel(lane: .remoteTransport)
         session.output.cancelBindTask()
         session.output.armRendererURITask.run { [weak self, weak session] token in
             guard let self, let session else { return }
@@ -265,7 +274,7 @@ extension SessionLANController {
                 fadeOutAndReleaseLocalDACMonitor()
             }
             if let stopControlURL {
-                await stopRendererLogging(controlURL: stopControlURL)
+                await session.output.stopHTTPControlURL(stopControlURL)
                 guard session.output.armRendererURITask.isCurrent(token) else { return }
             }
             await session.output.handshakeRendererCaps()
@@ -273,15 +282,11 @@ extension SessionLANController {
             if applyProfileIntent {
                 session.applyProfileDSPIntent()
             }
-            if session.isMusicSource {
-                session.applyRememberedMusicChain()
-                await armRendererLogging()
-            } else {
-                session.playbackEngine.applyDownstreamChange(reason: "output mode switch")
-                if !session.localLibrary.isPlaying {
-                    await armRendererLogging()
-                }
-            }
+            await session.playbackEngine.activeSource.applyRendererTransition(
+                reason: "output mode switch",
+                shouldArmPlay: session.enginePlaying,
+                in: session.playbackEngine
+            )
         }
     }
 
@@ -290,12 +295,18 @@ extension SessionLANController {
     }
 
     func adoptRemoteRenderer(_ renderer: DLNARenderer, previous: DLNARenderer?, logOutput: Bool) {
-        selectedRenderer = renderer
+        guard let session else { return }
+        let sameIDControlChange = selectedRenderer?.id == renderer.id && previous?.controlURL != renderer.controlURL
+        setSelectedRenderer(renderer)
+        if sameIDControlChange {
+            session.bumpRendererEpoch()
+        }
         if !session.isPreview {
             AppSettingsStore.defaults.set(renderer.profileKey, forKey: StreamSession.lastRemoteRendererProfileKey)
         }
         let profile = ensureRemoteRendererProfile(renderer)
         applyRemoteRendererProfileSettings(profile)
+        session.applySavedOutputProfileIfBound()
         if logOutput {
             session.log(.stream, "Output → \(renderer.name)")
         }
@@ -307,8 +318,8 @@ extension SessionLANController {
     }
 
     func setLANMonitorEnabled(_ on: Bool) {
-        guard lanMonitorEnabled != on else { return }
-        lanMonitorEnabled = on
+        guard let session, lanMonitorEnabled != on else { return }
+        setLANMonitorEnabledState(on)
         if !session.isPreview {
             AppSettingsStore.defaults.set(on, forKey: StreamSession.lanMonitorEnabledKey)
         }
@@ -321,7 +332,7 @@ extension SessionLANController {
     }
 
     func selectRenderer(_ renderer: DLNARenderer) {
-        guard selectedRenderer?.id != renderer.id else {
+        guard let session, selectedRenderer?.id != renderer.id else {
             if renderer.isRemoteRenderer { loadRemoteRendererCeilingChoices() }
             return
         }
@@ -330,7 +341,11 @@ extension SessionLANController {
             adoptRemoteRenderer(renderer, previous: previous, logOutput: true)
             return
         }
-        selectedRenderer = renderer
+        setSelectedRenderer(renderer)
+        if renderer.isLocalDAC {
+            setDLNAStatus(.stopped)
+            session.applySavedOutputProfileIfBound()
+        }
         loadRemoteRendererCeilingChoices()
         session.log(.stream, "Output → \(renderer.name)")
         scheduleRendererTransition(

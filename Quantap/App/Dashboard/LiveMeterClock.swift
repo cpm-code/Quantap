@@ -280,25 +280,21 @@ private enum LiveTickClock {
 
 @MainActor
 private final class LiveTickClockDriver: NSObject {
-    @objc func onTick(_ sender: Any?) {
-        MainActor.assumeIsolated { LiveTickClock.tickAll() }
+    @objc func onTick(_: Any?) {
+        LiveTickClock.tickAll()
     }
 
-    @objc func onVisibility(_ sender: Any?) {
-        MainActor.assumeIsolated { LiveTickClock.updateRunning() }
+    @objc func onVisibility(_: Any?) {
+        LiveTickClock.updateRunning()
     }
 
-    @objc func onScreensSleep(_ sender: Any?) {
-        MainActor.assumeIsolated {
-            LiveTickClock.screensAsleep = true
-            LiveTickClock.updateRunning()
-        }
+    @objc func onScreensSleep(_: Any?) {
+        LiveTickClock.screensAsleep = true
+        LiveTickClock.updateRunning()
     }
 
-    @objc func onScreensWake(_ sender: Any?) {
-        MainActor.assumeIsolated {
-            LiveTickClock.screensAsleep = false
-            LiveTickClock.updateRunning()
-        }
+    @objc func onScreensWake(_: Any?) {
+        LiveTickClock.screensAsleep = false
+        LiveTickClock.updateRunning()
     }
 }

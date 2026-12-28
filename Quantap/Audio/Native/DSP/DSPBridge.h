@@ -1,7 +1,7 @@
 #pragma once
 
-/// DSP C ABI doors. Imported once by Quantap-Bridging-Header.h.
-/// `scripts/check-swift-c-calls.py` reads these doors through the umbrella.
+/// DSP C ABI bridges. Imported once by Quantap-Bridging-Header.h.
+/// `scripts/check-swift-c-calls.py` reads these bridges through the umbrella.
 #include "UpsamplerDSP.h"
 #include "InterpolatorDSP.h"
 #include "HPSSDSP.h"
@@ -11,19 +11,19 @@
 #include "DSPBlock.h"
 #include "DSPCrossfeed.h"
 #include "DSPLoudness.h"
-#include "DSPPolicyDoor.h"
-#include "DSPPersistedSettingsDoor.h"
-#include "DSPABDoor.h"
-#include "DSPKernelDoor.h"
-#include "LivePipelineDoor.h"
-#include "DSPKnobPaintDoor.h"
-#include "DSPToneCurveDoor.h"
-#include "DSPAttachCatalogDoor.h"
+#include "DSPPolicyBridge.h"
+#include "DSPPersistedSettingsBridge.h"
+#include "DSPABBridge.h"
+#include "DSPKernelBridge.h"
+#include "LivePipelineBridge.h"
+#include "DSPParameterPresentationBridge.h"
+#include "DSPToneCurveBridge.h"
+#include "DSPAttachCatalogBridge.h"
 #include "DSPEndpointReconcileSession.h"
 #include "DSPRestoreSession.h"
 #include "DSPMultiplierSession.h"
 #include "DSPTapClockAdoptSession.h"
-#include "DSPKnobSession.h"
+#include "DSPParameterSession.h"
 #include "DSPPrepareCommitSession.h"
 #include "DSPEngineControlSession.h"
-#include "DSPLoopPressureDoor.h"
+#include "DSPLoopPressureBridge.h"

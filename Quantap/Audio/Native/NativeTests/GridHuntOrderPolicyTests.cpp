@@ -1,15 +1,15 @@
 #include "NativeTestAssert.hpp"
 #include "AudioDeadlinePolicy.h"
-#include "CaptureChromePaintDoor.h"
+#include "CaptureChromePresentationBridge.h"
 #include "GridHuntListen.h"
-#include "MusicFileRateDoor.h"
+#include "MusicFileRateBridge.h"
 #include "TapGridBins.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
-#include "GridHuntPlayExecutionDoor.h"
-#include "GridHuntPlayExecutionDoor.h"
-#include "MusicPostLockDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "MusicPostLockBridge.h"
 #include "TrackRateNotify.h"
 
 namespace sub_0 {
@@ -223,7 +223,7 @@ void testTapHuntBehindAhead() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(GridHuntOrderPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(GridHuntOrderPolicyTests) {
     quantap_grid_hunt_reset_order();
     testProductionOrderAfterReset();
     testStartHz();
@@ -339,7 +339,7 @@ void testConsultClearsFinalWhenDSPOff() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(GridHuntPlayExecutionApplyTests) {
+QUANTAP_NATIVE_TEST(GridHuntPlayExecutionApplyTests) {
     testConsultScrubPath();
     testConsultKeepOpen();
     testConsultAbortsStaleEpoch();

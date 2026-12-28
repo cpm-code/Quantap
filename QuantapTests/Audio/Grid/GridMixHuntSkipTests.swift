@@ -39,7 +39,7 @@ extension GridMixHuntTests {
         let thinLockSnap = GridMixHunt.tickSnap(96_000, c24: midNeed - 1, alive: midNeed - 1, action: .play)
         #expect(thinLockSnap.why == nil, "short of lock is why=none")
         #expect(GridMixHuntLog.skipPlayLine(thinLockSnap) == nil)
-        let lockSnap = GridMixHunt.tickSnap(96_000, c24: midNeed, alive: midNeed, action: .play, slidingOn: true, depthBits: 24)
+        let lockSnap = GridMixHunt.tickSnap(96_000, c24: midNeed, alive: midNeed, action: .play, slidingOn: true)
         #expect(lockSnap.why == nil)
         #expect(GridMixHuntLog.skipPlayLine(lockSnap) == nil)
         #expect(GridMixHuntLog.playLine(hz: 96_000, bits: 24, snap: lockSnap).contains("c24=\(midNeed)"))

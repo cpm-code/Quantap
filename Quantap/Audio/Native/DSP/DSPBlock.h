@@ -27,14 +27,18 @@ typedef struct QuantapToneEQ QuantapToneEQ;
 
 QuantapToneEQ* _Nullable quantap_tone_eq_create(double sampleRate, int useFFT);
 void quantap_tone_eq_destroy(QuantapToneEQ* _Nullable eq);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_tone_eq_load(QuantapToneEQ* _Nullable eq, const QuantapToneBlob* _Nullable blob);
 void quantap_tone_eq_set_pending(QuantapToneEQ* _Nullable eq, const QuantapToneBlob* _Nullable blob);
+#endif
 /// Nonzero `cold` loads immediately; 0 stages a pending crossfade.
 void quantap_tone_eq_push(QuantapToneEQ* _Nullable eq, const QuantapToneBlob* _Nullable blob, int cold);
 void quantap_tone_eq_move_rate(QuantapToneEQ* _Nullable eq, double sampleRate, const QuantapToneBlob* _Nullable blob);
 void quantap_tone_eq_reset(QuantapToneEQ* _Nullable eq);
 void quantap_tone_eq_process(QuantapToneEQ* _Nullable eq, double* _Nonnull left, double* _Nonnull right, int frames);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_tone_eq_group_delay_tap_frames(const QuantapToneEQ* _Nullable eq);
+#endif
 
 typedef struct QuantapToneStatus {
     int hasPending;
@@ -95,18 +99,22 @@ typedef struct QuantapHybridInfo {
     int mixDelay;
 } QuantapHybridInfo;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// DC-normalized Hann-sinc lowpass; `taps` must hold `max(tapCount, 3) | 1` doubles.
 void quantap_crossover_design(
     double* _Nonnull taps,
     int tapCount,
     double sampleRate,
     double frequency);
+#endif
 
 /// Odd-length 2× halfband prototype; `taps` must hold `max(length, 3) | 1` doubles.
 void quantap_halfband_design(double* _Nonnull taps, int length, int prototype);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Normalized cutoff (`1/L` = input Nyquist); `allowImaging` shifts brickwall to `1.05/L` and others to `(pb + 1) / (2L)`.
 double quantap_design_interpolator_cutoff(int multiplier, int passbandCode, int allowImaging);
+#endif
 
 typedef struct QuantapHybrid QuantapHybrid;
 typedef struct QuantapBandwidth QuantapBandwidth;
@@ -128,7 +136,9 @@ typedef struct QuantapCrossover QuantapCrossover;
 typedef struct QuantapIntegerDelay QuantapIntegerDelay;
 typedef struct QuantapTransientDetector QuantapTransientDetector;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 QuantapCrossover* _Nonnull quantap_crossover_create(const double* _Nonnull taps, int tapCount, int blockFrames);
+#endif
 
 typedef struct QuantapCrossoverOpen {
     QuantapCrossover* _Nullable crossover; // cppcheck-suppress uninitMemberVarNoCtor
@@ -144,7 +154,6 @@ void quantap_crossover_open(
     int blockFrames,
     QuantapCrossoverOpen* _Nullable out);
 void quantap_crossover_destroy(QuantapCrossover* _Nullable xo);
-void quantap_crossover_reset(QuantapCrossover* _Nullable xo);
 void quantap_crossover_split(
     QuantapCrossover* _Nullable xo,
     const double* _Nonnull input,
@@ -202,8 +211,12 @@ double quantap_hybrid_delta_peak(
     double* _Nullable out);
 
 void quantap_hybrid_destroy(QuantapHybrid* _Nullable hybrid);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hybrid_reset(QuantapHybrid* _Nullable hybrid);
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hybrid_set_crossover(QuantapHybrid* _Nullable hybrid, const double* _Nullable taps, int tapCount, double sampleRate);
+#endif
 float quantap_hybrid_render(
     QuantapHybrid* _Nullable hybrid,
     const double* _Nonnull inL,
@@ -215,7 +228,9 @@ float quantap_hybrid_render(
 
 void quantap_bandwidth_destroy(QuantapBandwidth* _Nullable mix);
 void quantap_bandwidth_reset(QuantapBandwidth* _Nullable mix);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_bandwidth_set_rate(QuantapBandwidth* _Nullable mix, double sampleRate);
+#endif
 float quantap_bandwidth_render(
     QuantapBandwidth* _Nullable mix,
     const double* _Nonnull inL,
@@ -225,14 +240,6 @@ float quantap_bandwidth_render(
     int soloDelta,
     const double* _Nullable mixTapOverride);
 
-void quantap_cascade_destroy(QuantapCascade* _Nullable cascade);
-void quantap_cascade_reset(QuantapCascade* _Nullable cascade);
-void quantap_cascade_process(
-    QuantapCascade* _Nullable cascade,
-    const double* _Nonnull inL,
-    const double* _Nonnull inR,
-    double* _Nonnull outL,
-    double* _Nonnull outR);
 uint32_t quantap_dsp_lane_dither_seed(void);
 void quantap_dsp_lane_dither_init(QuantapDSPLaneDither* _Nonnull dither, uint32_t seed);
 int quantap_dsp_lane_want(int abHold, int compareReady);
@@ -269,6 +276,7 @@ int quantap_dsp_lane_apply(
     int fadeFrames,
     int bits,
     int* _Nullable action);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_run_take_peaks(QuantapDSPRun* _Nullable run, float* _Nonnull peakL, float* _Nonnull peakR);
 /// Heard-output peaks in meter-tick windows. `take_peaks` drains one window per call.
 void quantap_dsp_run_enqueue_meter_windows(
@@ -282,6 +290,7 @@ void quantap_dsp_run_enqueue_meter_windows_interleaved(
     const float* _Nullable interleaved,
     int frames,
     double sampleRate);
+#endif
 
 typedef struct QuantapDSPRunPipelineDiag {
     uint64_t blocks;
@@ -299,8 +308,10 @@ typedef struct QuantapDSPRunPipelineDiag {
     int32_t egressLeadFrames; // DSP ingress hold; 0 when a FIR fill is kept
 } QuantapDSPRunPipelineDiag;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_run_pipeline_diag(
     const QuantapDSPRun* _Nullable run, QuantapDSPRunPipelineDiag* _Nullable out);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

@@ -135,6 +135,6 @@ void testOverlapMatchesSerial() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPToneGraphicConvOverlapTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPToneGraphicConvOverlapTests) {
     testOverlapMatchesSerial();
 }

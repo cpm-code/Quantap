@@ -1,8 +1,8 @@
 #include "AudioDeadlinePolicy.h"
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "Control.h"
 #include "LockFreePCMRingBuffer.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "PlayPathFacts.h"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
@@ -14,10 +14,10 @@
 #include "DACDeadlineInternal.hpp"
 #include "SessionExecutionPlayPath.h"
 #include "GridHuntListen.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
-#include "StartIngestExecutionDoor.h"
-#include "MixHALDoor.h"
+#include "StartIngestExecutionBridge.h"
+#include "MixHALBridge.h"
 #include "SourceToSinkInternalHAL.hpp"
 
 namespace {
@@ -202,12 +202,12 @@ void testLaunchHijackUsesPublishedPlayPathControl() {
 
 } // namespace
 
-int runSourceToSinkBeltPolicyTests();
+int runSourceToSinkPipelinePolicyTests();
 int runSourceToSinkLiveRunPolicyTests();
 
 int runSourceToSinkPolicyTestsMore();
 
-QUANTAP_NATIVE_BELT(SourceToSinkPolicyTests) {
+QUANTAP_NATIVE_TEST(SourceToSinkPolicyTests) {
     const int before = quantap::native_test::failureCount();
     testVirtualSettingsDoesNotArmHAL();
     testVirtualStartSettlesWithoutHAL();
@@ -223,7 +223,7 @@ QUANTAP_NATIVE_BELT(SourceToSinkPolicyTests) {
     testSourcesinkParkLeadAfterMixLTeardown();
     testOpenClientUsesTheRateAfterDSPConfigure();
     testSourcesinkParkPlayRingBpf();
-    const int belt = runSourceToSinkBeltPolicyTests() + runSourceToSinkLiveRunPolicyTests();
+    const int belt = runSourceToSinkPipelinePolicyTests() + runSourceToSinkLiveRunPolicyTests();
     const int after = quantap::native_test::failureCount();
     if (runSourceToSinkPolicyTestsMore() != 0) return 1;
     return (after - before) + belt;
@@ -321,8 +321,8 @@ void testSourceChromeCadenceAndDataStates() {
     QuantapTapPath* path = quantap_tap_path_create();
     QUANTAP_NATIVE_EXPECT(path != nullptr);
     quantap::sourcesink::Slot slot{};
-    slot.parkHz = kPCMRate44100;
-    slot.hal.path = path;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
+    quantap::sourcesink::storeHALPointer(&slot, &quantap::sourcesink::HAL::path, path);
     slot.hal.tap = 1;
     slot.hal.ioArmed = 0;
     QuantapSourceToSinkSourceChrome out{};
@@ -372,8 +372,8 @@ void testPauseHoldReopensAtSameLockOnly() {
     using quantap::sourcesink::Job;
     quantap::sourcesink::Slot slot{};
     int deadlineTag = 0;
-    slot.playing = 1;
-    slot.job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     slot.hal.unitRunning = 1;
     slot.hal.deadline = reinterpret_cast<QuantapDACDeadline*>(&deadlineTag);
     slot.facts.lockedHz = kPCMRate44100;
@@ -393,32 +393,32 @@ void testPauseHoldReopensAtSameLockOnly() {
     last.candidateHz = kPCMRate48000;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), false);
     last.candidateHz = kPCMRate44100;
-    slot.job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), false);
-    slot.job = Job::kMonitor;
-    slot.playing = 0;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kMonitor;
+    quantap::sourcesink::slotLoopState(&slot).playing = 0;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), false);
-    slot.playing = 1;
-    slot.liveRateHandoff = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 1;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), true);
     slot.hal.unitRunning = 0;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), true);
-    slot.liveRateHandoff = 0;
-    slot.listenEgressPolls = 3;
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 0;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 3;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), true);
-    slot.listenEgressPolls = 0;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 0;
     QUANTAP_NATIVE_EXPECT_EQ(reopens(1, kPCMRate44100), false);
     slot.hal.unitRunning = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), false);
-    slot.playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    quantap::sourcesink::musicState(&slot).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
-    slot.playFromZeroCause = quantapPlayFromZeroCauseNone;
-    slot.postLockSpliceStep = 1;
+    quantap::sourcesink::musicState(&slot).playFromZeroCause = quantapPlayFromZeroCauseNone;
+    quantap::sourcesink::musicState(&slot).postLockSpliceStep = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
-    slot.postLockSpliceStep = 0;
-    slot.liveRateHandoff = 1;
+    quantap::sourcesink::musicState(&slot).postLockSpliceStep = 0;
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halPauseHoldDefersDAC(&slot), true);
-    slot.liveRateHandoff = 0;
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 0;
     int fakeUnit = 0;
     quantap::sourcesink::Slot spliceSlot{};
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -463,12 +463,12 @@ void testPauseHoldReopensAtSameLockOnly() {
 
 void testDACChromePlayingClearsOnStopWhileUnitRemains() {
     quantap::sourcesink::Slot slot{};
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.hal.unit = reinterpret_cast<AudioUnit>(1);
     slot.hal.output = 1;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeUnitAttached(slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeSessionPlaying(slot), 1);
-    slot.playing = 0;
+    quantap::sourcesink::slotLoopState(&slot).playing = 0;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeUnitAttached(slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::dacChromeSessionPlaying(slot), 0);
 }
@@ -509,36 +509,36 @@ void testUpstreamSourceSwitchResetsBoundary() {
     auto* raw = static_cast<LockFreePCMRingBuffer*>(quantap_pcm_ring_storage_raw(slot.hal.egressRing));
     QUANTAP_NATIVE_EXPECT_EQ(raw->admitGeneration(48), 0);
     slot.facts.lockedHz = 96000.0;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.vuPeakL = 0.75f;
     slot.vuPeakR = 0.50f;
     slot.vuEmptyL = 3;
     slot.vuEmptyR = 2;
-    slot.pendingKick = 1;
-    slot.pendingMonitor = 1;
+    quantap::sourcesink::setPendingKick(&slot, 1);
+    quantap::sourcesink::slotLoopState(&slot).pendingMonitor = 1;
     slot.busy.store(1, std::memory_order_release);
 
     halSetUpstreamSource(&slot, UpstreamSource::kFile);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kFile));
     QUANTAP_NATIVE_EXPECT_EQ(raw->admittedGeneration(), (uint32_t)0);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, 0.0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 0);
     QUANTAP_NATIVE_EXPECT_NEAR(static_cast<double>(slot.vuPeakL), 0.0);
     QUANTAP_NATIVE_EXPECT_NEAR(static_cast<double>(slot.vuPeakR), 0.0);
     QUANTAP_NATIVE_EXPECT_EQ(slot.vuEmptyL, 0);
     QUANTAP_NATIVE_EXPECT_EQ(slot.vuEmptyR, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.pendingKick, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.pendingMonitor, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotPendingKick(&slot), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).pendingMonitor, 0);
     QUANTAP_NATIVE_EXPECT_EQ(slot.busy.load(std::memory_order_acquire), 0);
 
     QUANTAP_NATIVE_EXPECT_EQ(raw->admitGeneration(7), 0);
     slot.facts.lockedHz = 44100.0;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     halSetUpstreamSource(&slot, UpstreamSource::kMusicTap);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kMusicTap));
     QUANTAP_NATIVE_EXPECT_EQ(raw->admittedGeneration(), (uint32_t)0);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, 0.0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 0);
 
     halSetUpstreamSource(&slot, UpstreamSource::kFile);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kFile));
@@ -547,29 +547,29 @@ void testUpstreamSourceSwitchResetsBoundary() {
     // Transition kFile -> kSyntheticTest resets boundary and preserves preferred source kFile.
     QUANTAP_NATIVE_EXPECT_EQ(raw->admitGeneration(19), 0);
     slot.facts.lockedHz = 192000.0;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     halSetUpstreamSource(&slot, UpstreamSource::kSyntheticTest);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kSyntheticTest));
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halPreferredUpstreamSource()), static_cast<int>(UpstreamSource::kFile));
     QUANTAP_NATIVE_EXPECT_EQ(raw->admittedGeneration(), (uint32_t)0);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, 0.0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 0);
 
     // Transition kMusicTap -> kSyntheticTest -> kMusicTap preserves live downstream boundary for bit-exact injection.
     halSetUpstreamSource(&slot, UpstreamSource::kMusicTap);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halPreferredUpstreamSource()), static_cast<int>(UpstreamSource::kMusicTap));
     slot.facts.lockedHz = 96000.0;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     halSetUpstreamSource(&slot, UpstreamSource::kSyntheticTest);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kSyntheticTest));
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halPreferredUpstreamSource()), static_cast<int>(UpstreamSource::kMusicTap));
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, 96000.0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 1);
 
     halSetUpstreamSource(&slot, UpstreamSource::kMusicTap);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slotUpstreamSource(&slot)), static_cast<int>(UpstreamSource::kMusicTap));
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, 96000.0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 1);
 
     quantap_pcm_ring_storage_destroy(slot.hal.egressRing);
     slot.hal.egressRing = nullptr;
@@ -579,17 +579,17 @@ void testFileUpstreamBlocksMusicTapControl() {
     using namespace quantap::sourcesink;
     Slot slot{};
     halSetUpstreamSource(&slot, UpstreamSource::kFile);
-    slot.job = Job::kMonitor;
-    slot.pendingMonitor = 1;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kMonitor;
+    quantap::sourcesink::slotLoopState(&slot).pendingMonitor = 1;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     monitorStep(&slot);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slot.job), static_cast<int>(Job::kIdle));
-    QUANTAP_NATIVE_EXPECT_EQ(slot.pendingMonitor, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(&slot).job), static_cast<int>(Job::kIdle));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).pendingMonitor, 0);
 
     noteDeviceChangeStop(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(slot.resumeAfterDeviceChange.load(std::memory_order_acquire), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.pubPlaying.load(std::memory_order_acquire), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(copyPublishedState(&slot).slotPlaying, 0);
 
     halSetUpstreamSource(&slot, UpstreamSource::kMusicTap);
 }

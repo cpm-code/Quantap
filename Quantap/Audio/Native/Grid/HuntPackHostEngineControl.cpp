@@ -7,16 +7,14 @@
 #include "HuntPackFormat.h"
 #include "LockedState.hpp"
 #include "MixClockControl.h"
-#include "MixPlaybackDoor.h"
-#include "PCMRingDoor.h"
+#include "MixPlaybackBridge.h"
+#include "PCMRingBridge.h"
 #include "PackedPipeRebuildSession.h"
 #include "QuantapNow.h"
 #include "SessionExecutionPlayPath.h"
 #include "TapPath.h"
 
-#if defined(__APPLE__)
-#include "TapHALDoor.h"
-#endif
+#include "TapHALBridge.h"
 
 #include <cmath>
 
@@ -196,7 +194,6 @@ void setLastMusic(void*, uint64_t ns) {
 }
 
 void probeTap(void*, double want) {
-#if defined(__APPLE__)
     QuantapHuntPackEngineLive live{};
     quantap_hunt_pack_engine_live_copy(&live);
     if (live.tapObject == 0) {
@@ -212,13 +209,9 @@ void probeTap(void*, double want) {
         hz = 0;
     }
     storeTapNative(nullptr, hz);
-#else
-    (void)want;
-#endif
 }
 
 void probeMusic(void*) {
-#if defined(__APPLE__)
     QuantapHuntPackEngineLive live{};
     quantap_hunt_pack_engine_live_copy(&live);
     if (live.musicProcessObject == 0) {
@@ -231,7 +224,6 @@ void probeMusic(void*) {
     }
     live.musicIO = running != 0 ? 1 : 0;
     quantap_hunt_pack_engine_live_note(&live);
-#endif
 }
 
 } // namespace

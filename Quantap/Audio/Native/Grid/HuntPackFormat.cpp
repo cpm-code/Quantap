@@ -1,7 +1,7 @@
 #include "HuntPackFormat.h"
 
 #include "AudioDeadlinePolicy.h"
-#include "RendererCapabilitiesDoor.h"
+#include "RendererCapabilitiesBridge.h"
 #include "UnfairLock.hpp"
 
 #include <algorithm>

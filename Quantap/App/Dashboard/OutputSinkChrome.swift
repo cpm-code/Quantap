@@ -235,7 +235,7 @@ enum OutputSinkChrome {
             guard let renderer = selectedRemoteRendererName(facts) else { return "—" }
             return "Renderer · \(renderer)"
         }
-        let dac = QuantapSignalPathPaint.sinkDetail(deviceName: named(facts.monitorName) ?? "—")
+        let dac = QuantapSignalPathPresentation.sinkDetail(deviceName: named(facts.monitorName) ?? "—")
         if facts.remoteMode {
             let renderer = selectedRemoteRendererName(facts) ?? "Remote renderer"
             if dac == "—" { return "Renderer · \(renderer)" }

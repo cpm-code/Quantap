@@ -136,8 +136,23 @@ namespace {
 bool outputFadeEnabled() { return quantap_pcm_splice_fade_remove_get() == 0; }
 } // namespace
 
+bool halDoPShouldMute(Slot* slot) {
+    if (slot == nullptr || slot->control == nullptr) {
+        return false;
+    }
+    QuantapDACVolumeRequest req{};
+    if (quantap_control_dac_copy_last_volume(slot->control, &req) == 0) {
+        return false;
+    }
+    return quantap::dac::dopShouldMute(req, 0, 1);
+}
+
 void halOutputFadeOut(Slot* slot, bool waitBriefly) {
     if (slot == nullptr || slot->hal.deadline == nullptr) return;
+    if (slot->hal.dopPassthrough != 0) {
+        quantap_dac_deadline_snap_gain(slot->hal.deadline, 0.0f);
+        return;
+    }
     if (!outputFadeEnabled()) {
         quantap_dac_deadline_snap_gain(slot->hal.deadline, 0.0f);
         return;
@@ -161,11 +176,24 @@ void halOutputRestoreGain(Slot* slot, const char* why) {
         if (slot->hal.deadline != nullptr) quantap_dac_deadline_set_egress_accepting(slot->hal.deadline, 0);
         return;
     }
+    if (slot->hal.dopPassthrough != 0) {
+        if (slot->hal.deadline != nullptr) {
+            quantap_dac_deadline_snap_gain(slot->hal.deadline, halDoPShouldMute(slot) ? 0.0f : 1.0f);
+            quantap_dac_deadline_set_egress_accepting(slot->hal.deadline, 1);
+        }
+        if (slot->control != nullptr) {
+            QuantapDACControlSnapshot snap{};
+            quantap_control_dac_snapshot(slot->control, &snap);
+            if (snap.analogOwned != 0) {
+                quantap_control_dac_resume(slot->control, 1.0f);
+            }
+        }
+        return;
+    }
     auto* deadline = slot->hal.deadline;
-    QuantapDACVolumeRequest req{};
-    const int have = slot->control != nullptr ? quantap_control_dac_copy_last_volume(slot->control, &req) : 0;
-    const bool muted = (have != 0 && req.mutesDigitalGain != 0);
-    const float gain = muted ? 0.0f : (have != 0 ? quantap_volume_clamp_unit_gain(req.pcmGain) : halVolumeGain(slot));
+    float gain = 0.0f;
+    bool muted = false;
+    (void)halResolveRestorePlaybackGain(slot, &gain, &muted);
     if (muted || !(gain > 0.0f)) {
         if (deadline != nullptr) {
             quantap_dac_deadline_snap_gain(deadline, 0.0f);
@@ -230,7 +258,11 @@ extern "C" void quantap_dac_quit_close(void) {
         QuantapDACQuitCloseState state{};
         (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepMute);
         (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepStop);
-        halRelease(slot);
+        if (control != nullptr) {
+            unbindSlot(control);
+        } else {
+            halRelease(slot);
+        }
         (void)quantap_dac_quit_close_apply_step(&state, quantapDACQuitStepRestore);
     }
     if (control != nullptr) {

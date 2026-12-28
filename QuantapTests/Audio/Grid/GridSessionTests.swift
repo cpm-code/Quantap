@@ -52,30 +52,26 @@ struct GridSessionTests {
         for phase in GridSessionPhase.allCases {
             for event in GridSessionEvent.allCases {
                 for mode in GridPlayingMode.allCases {
-                    for gridClean in [true, false] {
-                        let sensors = GridSessionSensors(
-                            hasTrustedSeed: true,
-                            seedMatchesLock: true,
-                            packMatchesCandidate: true,
-                            historyEnabled: true,
-                            gridClean: gridClean,
-                            playingMode: mode
-                        )
-                        let result = GridSession.transition(phase: phase, event: event, sensors: sensors)
-                        #expect(GridSessionPhase.allCases.contains(result.phase), "phase=\(phase) event=\(event) mode=\(mode) clean=\(gridClean) → \(result.phase)")
-                        #expect(GridPlayingMode.allCases.contains(result.playingMode), "mode out of range")
-                        for effect in result.effects {
-                            #expect(GridSessionEffect.allCases.contains(effect), "unknown effect \(effect)")
-                        }
-                        seen += 1
+                    let sensors = GridSessionSensors(
+                        hasTrustedSeed: true,
+                        seedMatchesLock: true,
+                        packMatchesCandidate: true,
+                        historyEnabled: true,
+                        playingMode: mode
+                    )
+                    let result = GridSession.transition(phase: phase, event: event, sensors: sensors)
+                    #expect(GridSessionPhase.allCases.contains(result.phase), "phase=\(phase) event=\(event) mode=\(mode) → \(result.phase)")
+                    #expect(GridPlayingMode.allCases.contains(result.playingMode), "mode out of range")
+                    for effect in result.effects {
+                        #expect(GridSessionEffect.allCases.contains(effect), "unknown effect \(effect)")
                     }
+                    seen += 1
                 }
             }
         }
         #expect(seen == GridSessionPhase.allCases.count
             * GridSessionEvent.allCases.count
-            * GridPlayingMode.allCases.count
-            * 2) // gridClean true/false
+            * GridPlayingMode.allCases.count)
     }
 
     @Test func handingOffNeverRehunts() {
@@ -169,7 +165,6 @@ struct GridSessionTests {
                     hasTrustedSeed: true,
                     seedMatchesLock: true,
                     packMatchesCandidate: false,
-                    gridClean: true,
                     playingMode: .proven
                 )
             )

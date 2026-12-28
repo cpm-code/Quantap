@@ -30,6 +30,11 @@ void expectFill(int frames) {
         quantap::native_test::fillOverlapInput(inL, inR, pass);
         sL.fillMix(inL.data(), frames, smL.data());
         sR.fillMix(inR.data(), frames, smR.data());
+        for (int i = 0; i < frames; ++i) {
+            const double m = std::max(smL[(size_t)i], smR[(size_t)i]);
+            smL[(size_t)i] = m;
+            smR[(size_t)i] = m;
+        }
         quantap_hpss_fill_mix_pair(&oL, &oR, inL.data(), inR.data(), frames, omL.data(), omR.data());
         QUANTAP_NATIVE_EXPECT(std::memcmp(smL.data(), omL.data(), (size_t)frames * sizeof(double)) == 0);
         QUANTAP_NATIVE_EXPECT(std::memcmp(smR.data(), omR.data(), (size_t)frames * sizeof(double)) == 0);
@@ -82,6 +87,11 @@ void expectSameEngine() {
     std::vector<double> smL((size_t)frames), smR((size_t)frames), omL((size_t)frames), omR((size_t)frames);
     serial.fillMix(inL.data(), frames, smL.data());
     serial.fillMix(inR.data(), frames, smR.data());
+    for (int i = 0; i < frames; ++i) {
+        const double m = std::max(smL[(size_t)i], smR[(size_t)i]);
+        smL[(size_t)i] = m;
+        smR[(size_t)i] = m;
+    }
     const int posts = quantap_hpss_overlap_posts_for_test();
     quantap_hpss_fill_mix_pair(&over, &over, inL.data(), inR.data(), frames, omL.data(), omR.data());
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hpss_overlap_posts_for_test(), posts);
@@ -146,6 +156,6 @@ void testOverlapMatchesSerial() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(HPSSOverlapTests) {
+QUANTAP_NATIVE_TEST_VOID(HPSSOverlapTests) {
     testOverlapMatchesSerial();
 }

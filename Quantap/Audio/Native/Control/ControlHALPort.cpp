@@ -4,9 +4,9 @@
 #include "AudioHALProperty.hpp"
 #include "HALPortVolumeTargets.hpp"
 #include "HALScopedPropertyListener.hpp"
-#include "MixHALDoor.h"
+#include "MixHALBridge.h"
 #include "SerialQueueDispatch.hpp"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 #include "UnfairLock.hpp"
 
 #include <CoreAudio/CoreAudio.h>
@@ -183,7 +183,7 @@ struct ControlListListener {
     hal::HALScopedPropertyListener listener;
 };
 
-AudioObjectPropertyAddress controlListAddress() {
+static AudioObjectPropertyAddress controlListAddress() {
     return AudioObjectPropertyAddress{
         kAudioObjectPropertyControlList,
         kAudioObjectPropertyScopeGlobal,

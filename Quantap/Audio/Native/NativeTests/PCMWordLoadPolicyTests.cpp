@@ -13,15 +13,15 @@
 #include <atomic>
 #include <thread>
 #include "AudioDeadlinePolicy.h"
-#include "DSPKnobPaintDoor.h"
-#include "DSPLoopPressureDoor.h"
-#include "HardLeaveDoor.h"
+#include "DSPParameterPresentationBridge.h"
+#include "DSPLoopPressureBridge.h"
+#include "HardLeaveBridge.h"
 #include "PolicyTables.h"
 #include "PolicyTablesSourceToSink.h"
-#include "SpectrumKnobPaintDoor.h"
+#include "SpectrumParameterPresentationBridge.h"
 #include "SpectrumFFT.h"
-#include "TapHALDoor.h"
-#include "TapDepthDoor.h"
+#include "TapHALBridge.h"
+#include "TapDepthBridge.h"
 #include <limits>
 
 namespace sub_0 {
@@ -163,7 +163,7 @@ void testLoadNativeGrid() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PCMWordLoadPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(PCMWordLoadPolicyTests) {
     testLoadNativeAndStoreBytesRoundTrip();
     testLoadLJ24In32LowAndHigh();
     testPackWrappersMatchStoreBytes();
@@ -192,7 +192,7 @@ void testDbToLinAndLinToDb() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(QuantapDbLinPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(QuantapDbLinPolicyTests) {
     testDbToLinAndLinToDb();
 }
 
@@ -250,7 +250,7 @@ void testZeroAndUnityLeaveEndpoints() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(QuantapStereoMixPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(QuantapStereoMixPolicyTests) {
     testConstantLerpAliasesB();
     testVaryingLerpAliasesA();
     testZeroAndUnityLeaveEndpoints();
@@ -394,7 +394,7 @@ void testRTMailboxHandsOffWholeObjectsWithoutLeaks() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(RTHandoffFuzzTests) {
+QUANTAP_NATIVE_TEST_VOID(RTHandoffFuzzTests) {
     testSeqlockReadersNeverSeeATornValue();
     testRTRingKeepsOrderAndLosesNothing();
     testRTMailboxHandsOffWholeObjectsWithoutLeaks();
@@ -544,7 +544,7 @@ void testHardLeaveLogNotifyKeepToken() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(ResidualPolicyShellPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(ResidualPolicyShellPolicyTests) {
     testBitExactAndTapIOGates();
     testListenStartActionMatrix();
     testMixClockBroadcastAndDumpIdentity();

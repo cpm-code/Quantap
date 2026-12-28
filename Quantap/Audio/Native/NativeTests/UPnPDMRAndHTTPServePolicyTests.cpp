@@ -1,8 +1,8 @@
-#include "HTTPServeDoor.h"
-#include "HTTPWireDoor.h"
+#include "HTTPServeBridge.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
-#include "UPnPControlDoor.h"
-#include "UPnPDoor.h"
+#include "UPnPControlBridge.h"
+#include "UPnPBridge.h"
 #include "UPnPDMRRendererInternal.hpp"
 #include "QuantapPCMWord.hpp"
 
@@ -773,7 +773,7 @@ void testDMRRendererHandleLoopbackRoutes() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(UPnPDMRAndHTTPServePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(UPnPDMRAndHTTPServePolicyTests) {
     testDMRURISplitAndRendererLifecycle();
     testHTTPServeHeadersPreludesAndServerState();
     testPCMHTTPServerHandleLoopbackRoutes();

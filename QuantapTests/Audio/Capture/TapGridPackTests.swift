@@ -178,7 +178,7 @@ struct TapGridPackTests {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         session.captureModel.tapIOStartArmed = false
         #expect(!session.tapPackPathLiveForDigBudget())

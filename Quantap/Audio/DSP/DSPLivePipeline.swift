@@ -1,6 +1,6 @@
 import Foundation
 
-final class DSPLivePipeline: @unchecked Sendable {
+final class DSPLivePipeline: Sendable {
     private func graphInfo() -> QuantapDSPLiveGraphInfo {
         var info = QuantapDSPLiveGraphInfo()
         quantap_dsp_live_graph_read(graph, &info)
@@ -35,8 +35,8 @@ final class DSPLivePipeline: @unchecked Sendable {
         graphInfo().sampleRate
     }
 
-    var knobs: DSPAdvancedKnobs {
-        QuantapLivePipelineKernelSnap.knobs(graphInfo().snap)
+    var parameters: DSPAdvancedParameters {
+        QuantapLivePipelineKernelSnap.parameters(graphInfo().snap)
     }
 
     var truePeakLimit: Bool {
@@ -72,10 +72,6 @@ final class DSPLivePipeline: @unchecked Sendable {
         quantap_dsp_live_graph_set_solo(graph, solo ? 1 : 0)
     }
 
-    var deltaPeak: Float {
-        graphInfo().deltaPeak
-    }
-
     var outFrames: Int {
         blockFrames * max(multiplier, 1)
     }
@@ -85,7 +81,11 @@ final class DSPLivePipeline: @unchecked Sendable {
         set { applyOutputBits(newValue) }
     }
 
-    let graph: OpaquePointer
+    private let graphHandle: SendableOpaquePointer
+    var graph: OpaquePointer {
+        graphHandle.pointer
+    }
+
     let toneEQ: DSPParametricEQ
 
     init?(
@@ -98,7 +98,7 @@ final class DSPLivePipeline: @unchecked Sendable {
         allowImaging: Bool = false,
         dither: DSPDither = .default,
         blockFrames: Int = DSPLive.blockFrames,
-        knobs: DSPAdvancedKnobs = .default,
+        parameters: DSPAdvancedParameters = .default,
         truePeakLimit: Bool = true,
         limitCeilingDb: Double = DSPLimitCeiling.default.db
     ) {
@@ -108,15 +108,15 @@ final class DSPLivePipeline: @unchecked Sendable {
         let ceiling = DSPLimitCeiling.clamped(limitCeilingDb).db
         let tone = DSPParametricEQ(sampleRate: sampleRate)
         var snap = QuantapLivePipelineKernelSnap()
-        snap.phase = phase.doorCode
+        snap.phase = phase.bridgeCode
         snap.filterLength = Int32(taps)
         snap.multiplier = Int32(L)
         snap.passband = passband.designCode
         snap.allowImaging = allowImaging ? 1 : 0
-        snap.prototype = knobs.prototype.designCode
-        snap.phaseMath = knobs.phaseMath.doorCode
-        snap.hybridSplit = knobs.hybridSplit.doorCode
-        snap.convolve = knobs.convolve.doorCode
+        snap.prototype = parameters.prototype.designCode
+        snap.phaseMath = parameters.phaseMath.bridgeCode
+        snap.hybridSplit = parameters.hybridSplit.bridgeCode
+        snap.convolve = parameters.convolve.bridgeCode
         snap.blockFrames = Int32(frames)
         var opened: OpaquePointer?
         guard quantap_dsp_live_open(
@@ -129,7 +129,7 @@ final class DSPLivePipeline: @unchecked Sendable {
             DSPLive.quantizerSeed,
             &opened
         ) != 0, let opened else { return nil }
-        graph = opened
+        graphHandle = SendableOpaquePointer(opened)
         toneEQ = tone
         if soloDelta {
             applySolo(true)
@@ -168,7 +168,6 @@ extension DSPLivePipeline {
         quantap_dsp_live_graph_process_words(graph, src, packed24, toneTap, toneABBypass ? 1 : 0, -1, -1, &processed)
         let widenNs = processed.nanos.widen
         let peqNs = processed.nanos.peq
-        let xfeedNs = processed.nanos.xfeed
         let renderNs = processed.nanos.render
         let limitNs = processed.nanos.limit
         let packNs = processed.nanos.pack
@@ -180,8 +179,7 @@ extension DSPLivePipeline {
                 peq: peqNs,
                 render: renderNs,
                 limit: limitNs,
-                pack: packNs,
-                xfeed: xfeedNs
+                pack: packNs
             )
         }
         return (peakL, peakR)

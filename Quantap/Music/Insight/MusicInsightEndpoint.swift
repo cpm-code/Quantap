@@ -7,6 +7,10 @@ enum MusicInsightEndpoint {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func normalizedCountryCode(_ raw: String) -> String {
+        countryCode(raw)
+    }
+
     private static func countryCode(_ raw: String) -> String {
         let t = trimASCII(raw).uppercased()
         let bytes = Array(t.utf8)
@@ -96,14 +100,14 @@ enum MusicInsightEndpoint {
     }
 
     static func audioDBTrack(_ query: MusicInsightQuery.Request) -> URL? {
-        let url = "https://www.theaudiodb.com/api/v1/json/123/searchtrack.php"
+        let url = "https://www.theaudiodb.com/api/v1/json/\(audioDBKey)/searchtrack.php"
             + q("s", trimASCII(query.artist), first: true)
             + q("t", trimASCII(query.lookupTitle), first: false)
         return URL(string: url)
     }
 
     static func audioDBArtist(_ query: MusicInsightQuery.Request) -> URL? {
-        let url = "https://www.theaudiodb.com/api/v1/json/123/search.php"
+        let url = "https://www.theaudiodb.com/api/v1/json/\(audioDBKey)/search.php"
             + q("s", trimASCII(query.artist), first: true)
         return URL(string: url)
     }
@@ -111,7 +115,7 @@ enum MusicInsightEndpoint {
     static func audioDBAlbum(id: String) -> URL? {
         let trimmed = trimASCII(id)
         guard !trimmed.isEmpty, trimmed.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) else { return nil }
-        return URL(string: "https://www.theaudiodb.com/api/v1/json/123/album.php" + q("m", trimmed, first: true))
+        return URL(string: "https://www.theaudiodb.com/api/v1/json/\(audioDBKey)/album.php" + q("m", trimmed, first: true))
     }
 
     static func musicBrainz(_ query: MusicInsightQuery.Request) -> URL? {
@@ -219,7 +223,7 @@ enum MusicInsightEndpoint {
     }
 
     static func wikipediaSummary(title: String, userAgent: String) -> URLRequest? {
-        guard let url = WikipediaParse.summaryURL(title: title) else { return nil }
+        guard let url = wikipediaSummaryURL(title: title) else { return nil }
         return identified(url, userAgent: userAgent)
     }
 
@@ -241,6 +245,14 @@ enum MusicInsightEndpoint {
     }
 }
 
+enum MusicCardCoverSource: String, CaseIterable, Equatable, Sendable {
+    case itunes
+    case musicBrainzArchive
+    case deezer
+    case audioDB
+    case wikipedia
+}
+
 enum MusicInsightCoverLookup: Equatable, Sendable {
     case found(URL)
     case missing
@@ -256,6 +268,7 @@ enum MusicInsightCoverSongLookup: Equatable, Sendable {
 struct MusicInsightHTTP: Equatable, Sendable {
     var status: Int
     var body: Data
+    var retryAfter: String?
 
     static let failed = MusicInsightHTTP(status: 0, body: Data())
 

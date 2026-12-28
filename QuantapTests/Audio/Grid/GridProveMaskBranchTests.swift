@@ -49,7 +49,7 @@ extension GridProveMaskTests {
     @Test func lockedPauseGateDoesNotDSPHopWipeBeforeSoftFeed() {
         guard let session = GridHardLeaveHarness.playingLocked(lockedHz: 192_000) else { return }
         defer { GridHardLeaveHarness.release(session) }
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.telemetry.tapSilent = true
         let seeded = GridHardLeaveHarness.seedPackRing(session)
         #expect(seeded > 0)

@@ -8,11 +8,26 @@
 #include "ControlHALPort.hpp"
 #include "DACControl.h"
 #include "DeviceVolumeControl.hpp"
+#include "PolicyTables.h"
 #include "RTHandoff.hpp"
 #include "SystemOutputRoute.hpp"
 #include "UnfairLock.hpp"
 
 struct QuantapDACDeadline;
+
+namespace quantap::dac {
+
+inline bool dopShouldMute(const QuantapDACVolumeRequest& req, int32_t analogMuted, int32_t egressAccepting) {
+    if (egressAccepting == 0 || analogMuted != 0 || req.muted != 0) {
+        return true;
+    }
+    if (req.mode == quantapDACVolumeHardware) {
+        return quantap_volume_slider_is_silent(req.scalar, req.muted) != 0;
+    }
+    return !(quantap_volume_clamp_unit_gain(req.pcmGain) > 0.f);
+}
+
+} // namespace quantap::dac
 
 namespace quantap {
 namespace control {
@@ -140,18 +155,32 @@ class DACControl {
     int32_t mExternalVolumeValid = 0;
     void (*mServiceWake)(void*) = nullptr;
     void* mServiceWakeCtx = nullptr;
+    struct VolumeReqSnap {
+        int32_t hasReq = 0;
+        QuantapDACVolumeRequest mReq{};
+    };
+
+    void publishLastVolume() {
+        mLastVolumePub.write(VolumeReqSnap{mHaveVolumeRequest, mLastVolumeReq});
+    }
+
     support::UnfairLock mPendingSlotLock;
     Seqlock<QuantapDACVolumeRequest> mPendingVolume;
+    Seqlock<VolumeReqSnap> mLastVolumePub;
     Seqlock<QuantapDACControlSnapshot> mPublished;
     uint64_t mActiveTicket = 0;
     uint32_t mPendingRenderSeq = 0;
 
   public:
     int copyLastVolume(QuantapDACVolumeRequest* out) const {
-        if (out == nullptr || mHaveVolumeRequest == 0) {
+        if (out == nullptr) {
             return 0;
         }
-        *out = mLastVolumeReq;
+        const VolumeReqSnap snap = mLastVolumePub.read();
+        if (snap.hasReq == 0) {
+            return 0;
+        }
+        *out = snap.mReq;
         return 1;
     }
 

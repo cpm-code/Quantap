@@ -449,7 +449,7 @@ extension MusicInsightTests {
         #expect(MusicInsightFeedback.load() == loaded)
 
         // Direct UserDefaults mutation invalidates cached rawData cleanly.
-        UserDefaults.standard.removeObject(forKey: MusicInsightFeedback.defaultsKey)
+        AppSettingsStore.defaults.removeObject(forKey: MusicInsightFeedback.defaultsKey)
         #expect(MusicInsightFeedback.load() == MusicInsightFeedback.Store())
     }
 
@@ -457,12 +457,12 @@ extension MusicInsightTests {
     @Test func transportMissIsNotCachedAndACompletedMissIs() async {
         MusicInsightMemory.reset()
         defer { MusicInsightMemory.reset() }
-        #expect(!(MusicInsightLoadDoor.cachesCompletedMiss([])))
-        #expect(!(MusicInsightLoadDoor.cachesCompletedMiss([.failed])))
-        #expect(!(MusicInsightLoadDoor.persists(.transport(artist: "Adele", title: "Hello"))))
-        #expect(MusicInsightLoadDoor.persists(.unavailable(artist: "Adele", title: "Hello")))
+        #expect(!(MusicInsightLoadBridge.cachesCompletedMiss([])))
+        #expect(!(MusicInsightLoadBridge.cachesCompletedMiss([.failed])))
+        #expect(!(MusicInsightLoadBridge.persists(.transport(artist: "Adele", title: "Hello"))))
+        #expect(MusicInsightLoadBridge.persists(.unavailable(artist: "Adele", title: "Hello")))
         let failed = await MusicInsightClient.load(query, country: "US", userAgent: "Quantap") { _ in .failed }
-        #expect(!(MusicInsightLoadDoor.persists(failed)))
+        #expect(!(MusicInsightLoadBridge.persists(failed)))
         MusicInsightMemory.insert(failed, query: query)
         #expect(MusicInsightMemory.load(for: query) == nil)
         let again = MusicInsightFollow.begin(phase: .idle, query: query, cached: nil)
@@ -482,8 +482,8 @@ extension MusicInsightTests {
             Issue.record("a non-empty 200 body is a completed miss")
             return
         }
-        #expect(MusicInsightLoadDoor.persists(miss))
-        #expect(MusicInsightLoadDoor.cachesCompletedMiss([MusicInsightHTTP(status: 200, body: empty)]))
+        #expect(MusicInsightLoadBridge.persists(miss))
+        #expect(MusicInsightLoadBridge.cachesCompletedMiss([MusicInsightHTTP(status: 200, body: empty)]))
     }
 
     @Test func noteWriteFailureIsNotAStoredNote() throws {

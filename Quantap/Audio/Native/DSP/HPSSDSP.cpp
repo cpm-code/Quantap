@@ -36,14 +36,10 @@ int HPSSDSP::fftLength(int blockFrames) {
     return n;
 }
 
-int HPSSDSP::hopLength(int blockFrames) {
-    return fftLength(blockFrames) / 2;
-}
-
 HPSSDSP::HPSSDSP(int blockFrames) {
     mMaxFrames = std::max(blockFrames, 1);
     mFFTN = fftLength(mMaxFrames);
-    mHop = mFFTN / 2;
+    mHop = mFFTN / 4; // 75% overlap for tighter transient resolution (COLA sum = 2.0 with Hann)
     mBins = mFFTN / 2 + 1;
     int log = 0;
     for (int t = mFFTN; t > 1; t >>= 1) {
@@ -127,7 +123,7 @@ void HPSSDSP::run(
     double* percussive,
     double* mixOut) {
     const int nFrames = std::min(std::max(frames, 0), mMaxFrames);
-    if (nFrames <= 0) {
+    if (nFrames <= 0 || input == nullptr) {
         return;
     }
     if (mSetup == nullptr) {
@@ -151,7 +147,11 @@ void HPSSDSP::run(
     int pos = 0;
     int mixIdx = 0;
     while (pos + mHop <= total) {
-        const double hopMix = processHop(mInScratch.data() + pos, reconstruct);
+        const double rawMix = processHop(mInScratch.data() + pos, reconstruct);
+        // Asymmetric smoothing: instant attack for transients, smooth release to avoid chatter.
+        const double hopMix = (!std::isfinite(rawMix) || !std::isfinite(mPrevHopMix) || rawMix >= mPrevHopMix)
+                                  ? rawMix
+                                  : (0.55 * mPrevHopMix + 0.45 * rawMix);
         if (mixOut) {
             const int jStart = std::max(0, mCarryCount - pos);
             const double step = (hopMix - mPrevHopMix) / static_cast<double>(mHop);
@@ -245,15 +245,17 @@ double computeSoftMaskAndEnergy(
     bool reconstruct) noexcept {
     double eH = 0.0;
     double eP = 0.0;
+    // De-weight DC and lowest 2 bins where linear-phase pre-ringing is inaudible.
+    auto binWeight = [](int k) noexcept -> double {
+        if (k <= 1) return 0.1;
+        if (k == 2) return 0.4;
+        return 1.0;
+    };
     auto doEdgeBin = [&](int k) {
         const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
         const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
         const double den = h2 + p2 + 1e-18;
         const double mh = h2 / den;
-        const double mp = p2 / den;
-        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)];
-        eH += e * mh;
-        eP += e * mp;
         if (reconstruct) {
             if (k == 0) {
                 hr[0] = re[0] * mh;
@@ -261,14 +263,38 @@ double computeSoftMaskAndEnergy(
                 hi[0] = im[0] * mh;
             }
         }
+        const double w = binWeight(k);
+        const double h4 = h2 * h2;
+        const double p4 = p2 * p2 * 1.44; // beta=1.2 transient margin
+        const double den4 = h4 + p4 + 1e-18;
+        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)] * w;
+        eH += e * (h4 / den4);
+        eP += e * (p4 / den4);
     };
     doEdgeBin(0);
     const float64x2_t vEps = vdupq_n_f64(1e-18);
+    const float64x2_t vMargin4 = vdupq_n_f64(1.44);
     const float64x2_t vTwo = vdupq_n_f64(2.0);
     const float64x2_t vOne = vdupq_n_f64(1.0);
     float64x2_t vEH = vdupq_n_f64(0.0);
     float64x2_t vEP = vdupq_n_f64(0.0);
     int k = 1;
+    // Scalar for bins 1..2 so perceptual weighting applies cleanly.
+    for (; k < half && k <= 2; ++k) {
+        const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
+        const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
+        const double mh = h2 / (h2 + p2 + 1e-18);
+        if (reconstruct) {
+            hr[static_cast<size_t>(k)] = re[static_cast<size_t>(k)] * mh;
+            hi[static_cast<size_t>(k)] = im[static_cast<size_t>(k)] * mh;
+        }
+        const double h4 = h2 * h2;
+        const double p4 = p2 * p2 * 1.44;
+        const double den4 = h4 + p4 + 1e-18;
+        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)] * 2.0 * binWeight(k);
+        eH += e * (h4 / den4);
+        eP += e * (p4 / den4);
+    }
     for (; k + 2 <= half; k += 2) {
         const float64x2_t vh = vld1q_f64(harm + k);
         const float64x2_t vp = vld1q_f64(perc + k);
@@ -277,32 +303,35 @@ double computeSoftMaskAndEnergy(
         const float64x2_t p2 = vmulq_f64(vp, vp);
         const float64x2_t invDen = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h2, p2), vEps));
         const float64x2_t mh = vmulq_f64(h2, invDen);
-        const float64x2_t mp = vmulq_f64(p2, invDen);
-        const float64x2_t e = vmulq_f64(vmulq_f64(vm, vm), vTwo);
-        vEH = vaddq_f64(vEH, vmulq_f64(e, mh));
-        vEP = vaddq_f64(vEP, vmulq_f64(e, mp));
         if (reconstruct) {
             const float64x2_t vre = vld1q_f64(re + k);
             const float64x2_t vim = vld1q_f64(im + k);
             vst1q_f64(hr + k, vmulq_f64(vre, mh));
             vst1q_f64(hi + k, vmulq_f64(vim, mh));
         }
+        const float64x2_t h4 = vmulq_f64(h2, h2);
+        const float64x2_t p4 = vmulq_f64(vmulq_f64(p2, p2), vMargin4);
+        const float64x2_t invDen4 = vdivq_f64(vOne, vaddq_f64(vaddq_f64(h4, p4), vEps));
+        const float64x2_t e = vmulq_f64(vmulq_f64(vm, vm), vTwo);
+        vEH = vaddq_f64(vEH, vmulq_f64(e, vmulq_f64(h4, invDen4)));
+        vEP = vaddq_f64(vEP, vmulq_f64(e, vmulq_f64(p4, invDen4)));
     }
     eH += vgetq_lane_f64(vEH, 0) + vgetq_lane_f64(vEH, 1);
     eP += vgetq_lane_f64(vEP, 0) + vgetq_lane_f64(vEP, 1);
     for (; k < half; ++k) {
         const double h2 = harm[static_cast<size_t>(k)] * harm[static_cast<size_t>(k)];
         const double p2 = perc[static_cast<size_t>(k)] * perc[static_cast<size_t>(k)];
-        const double den = h2 + p2 + 1e-18;
-        const double mh = h2 / den;
-        const double mp = p2 / den;
-        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)] * 2.0;
-        eH += e * mh;
-        eP += e * mp;
+        const double mh = h2 / (h2 + p2 + 1e-18);
         if (reconstruct) {
             hr[static_cast<size_t>(k)] = re[static_cast<size_t>(k)] * mh;
             hi[static_cast<size_t>(k)] = im[static_cast<size_t>(k)] * mh;
         }
+        const double h4 = h2 * h2;
+        const double p4 = p2 * p2 * 1.44;
+        const double den4 = h4 + p4 + 1e-18;
+        const double e = mag[static_cast<size_t>(k)] * mag[static_cast<size_t>(k)] * 2.0;
+        eH += e * (h4 / den4);
+        eP += e * (p4 / den4);
     }
     if (half > 0) {
         doEdgeBin(half);
@@ -326,22 +355,23 @@ void reconstructOLA(
     double* outP,
     int outCap,
     int& outCount) noexcept {
-    const double inv = 1.0 / static_cast<double>(n);
+    const double inv = 0.5 / static_cast<double>(n);
     DSPDoubleSplitComplex hSpec{hr, hi};
     vDSP_fft_zripD(setup, &hSpec, 1, log2n, kFFTDirection_Inverse);
     vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(timeH), 2, static_cast<vDSP_Length>(half));
     const float64x2_t vInv = vdupq_n_f64(inv);
+    const float64x2_t vHalf = vdupq_n_f64(0.5);
     int i = 0;
     for (; i + 2 <= n; i += 2) {
         const float64x2_t th = vmulq_f64(vld1q_f64(timeH + i), vInv);
-        const float64x2_t orig = vld1q_f64(time + i);
+        const float64x2_t orig = vmulq_f64(vld1q_f64(time + i), vHalf);
         vst1q_f64(olaH + i, vaddq_f64(vld1q_f64(olaH + i), th));
         vst1q_f64(olaP + i, vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig, th)));
     }
     for (; i < n; ++i) {
         const double hVal = timeH[static_cast<size_t>(i)] * inv;
         olaH[static_cast<size_t>(i)] += hVal;
-        olaP[static_cast<size_t>(i)] += time[static_cast<size_t>(i)] - hVal;
+        olaP[static_cast<size_t>(i)] += time[static_cast<size_t>(i)] * 0.5 - hVal;
     }
     if (outCount < 0 || outCount + h > outCap) {
         outCount = 0;

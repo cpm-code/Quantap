@@ -63,6 +63,8 @@ echo "test-load: $(quantap_ncpu) cores ($(sysctl -n hw.perflevel0.physicalcpu 2>
 # clang-tidy). The measured peak for tidy is about 400 MB.
 QUANTAP_XCODE_MB_PER_JOB="${QUANTAP_XCODE_MB_PER_JOB:-2048}"
 QUANTAP_LINT_MB_PER_JOB="${QUANTAP_LINT_MB_PER_JOB:-1024}"
+# Deny-list for TSan (289/301 belts run; 3 perf-budget deadline belts skipped under QUANTAP_NATIVE_DEADLINE_PHASE=skip).
+QUANTAP_NATIVE_TSAN_EXCLUDE='CBridgeBoundaryFuzzTests|DSPQuantizer|UpsamplerDesignFitPolicyTests|AnalyserTimingAlignPolicyTests'
 
 FAIL_FAST=1
 if [[ "${QUANTAP_TEST_FAIL_FAST:-1}" == "0" ]]; then
@@ -141,6 +143,7 @@ _stages=(
   "check-host-duty-opcodes python3 scripts/check-host-duty-opcodes.py"
   "check-swift-c-calls python3 scripts/check-swift-c-calls.py"
   "check-swift-c-bridge-audit python3 scripts/gen-swift-c-bridge.py --check"
+  "check-c-bridge-fuzz-gen python3 scripts/gen-c-bridge-fuzz.py --check"
   "check-cxx-dead-exports python3 scripts/cxx-dead-code-report.py --fail-on-totally-unused"
   "check-scripts-lint ./scripts/check-scripts-lint.sh"
   "check-no-source-grep-tests python3 scripts/check-no-source-grep-tests.py"
@@ -162,6 +165,12 @@ _stages+=(
   "check-spectrum-ring-publish-no-writer-lock python3 scripts/check-spectrum-ring-publish-no-writer-lock.py"
   "check-nslock-off-rt-paths python3 scripts/check-nslock-off-rt-paths.py"
   "check-dsp-pipeline-access python3 scripts/check-dsp-pipeline-access.py"
+  "check-signed-cap-casts python3 scripts/check-signed-cap-casts.py"
+  "check-detached-task-hygiene python3 scripts/check-detached-task-hygiene.py"
+  "check-swift-concurrency-escapes python3 scripts/check-swift-concurrency-escapes.py"
+  "check-native-pointer-identity python3 scripts/check-native-pointer-identity.py"
+  "check-session-ownership python3 scripts/check-session-ownership.py"
+  "check-source-boundary python3 scripts/check-source-boundary.py"
   "check-rt-contract python3 scripts/check-rt-contract.py"
   "check-integer-after-tap python3 scripts/check-integer-after-tap.py"
   "check-swift-style ./scripts/check-swift-style.sh"
@@ -400,6 +409,14 @@ require_homebrew_llvm() {
   if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
     return 0
   fi
+  if [[ -n "${CI:-}${GITHUB_ACTIONS:-}" ]] && command -v brew >/dev/null 2>&1; then
+    echo "$stage: installing llvm via Homebrew (CI)"
+    brew install llvm
+    llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
+    if [[ -n "$llvm_prefix" && -x "$llvm_prefix/bin/clang++" ]]; then
+      return 0
+    fi
+  fi
   STAGE_FAILED=1
   STAGE_RESULTS+=("$stage: FAILED (Homebrew llvm not installed)")
   echo "---- $stage: FAILED (Homebrew llvm not installed) ----" >&2
@@ -424,14 +441,14 @@ if [[ "$XCTEST_ONLY" -eq 1 ]]; then
 elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
   run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
   run_rtsan_stage
   run_fuzz_parsers_stage
   run_stage check-cxx-style ./scripts/check-cxx-style.sh
 elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   run_stage build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
   run_rtsan_stage
   run_fuzz_parsers_stage
   _native_status=1
@@ -580,7 +597,7 @@ else
   run_stage check-cxx-style ./scripts/check-cxx-style.sh
   run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
   run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_FILTER='DSPLiftProcessWordsPolicyTests|HTTPServeDoor|PCMRing|GridHunt|TapPath|MixHAL|ControlPolicy|ControlWait|LockFree|PCMFanout|HALAudio|DACAUHAL|RingSplice|ClockDomainLiveRing' ./scripts/run-native-cpp-tests.sh
+  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
   run_rtsan_stage
   run_fuzz_parsers_stage
   run_xcodebuild_action test "xcodebuild test"

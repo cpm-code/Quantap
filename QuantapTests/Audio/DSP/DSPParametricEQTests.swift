@@ -237,7 +237,6 @@ struct DSPParametricEQTests {
             outputRateLabel: "176.4 kHz",
             delaySeconds: 0.01,
             delayRemainingSeconds: 0,
-            toneOn: true,
             toneShaping: true,
             toneTrimDb: -3
         )

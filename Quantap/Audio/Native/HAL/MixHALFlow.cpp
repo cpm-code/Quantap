@@ -1,5 +1,5 @@
 #include "MixHALInternal.hpp"
-#include "HALPropertyDoor.h"
+#include "HALPropertyBridge.h"
 #include <algorithm>
 #include <cstring>
 #include "HALScopedPropertyListener.hpp"
@@ -292,7 +292,7 @@ int32_t quantap_control_mix_hal_select_loopback(
         out->kind = quantapMixHALHijackMissing;
         return 1;
     }
-    mixhal::fillHijack(loop, device, ids, 0, out);
+    mixhal::fillHijack(loop, device, ids, mayRemember, out);
     return 0;
 }
 
@@ -509,53 +509,6 @@ int32_t applyPhysical(uint32_t device, double rate, const QuantapMixHALEngineIds
     }
     // Stamp stream sample rate in place without altering channel or bit-depth layout.
     return applyKeepLayout(device, rate);
-}
-
-int32_t setNominal(
-    QuantapControl* loop,
-    uint32_t device,
-    double rate,
-    int32_t authority,
-    const QuantapMixHALEngineIds* ids) {
-    if (ids != nullptr && ids->sourceToSinkOwnsMusic != 0) {
-        return 0;
-    }
-    if (device == 0 || ids == nullptr) {
-        return 0;
-    }
-    if (quantap_mix_dump_is_music(
-            device,
-            ids->loopback,
-            ids->musicSharesLocalDAC,
-            ids->outputDevice,
-            ids->tapDevice) == 0) {
-        return 0;
-    }
-    if (quantap_mix_dump_nominal_may_set(
-            1, ids->processTapCapture, authority) == 0) {
-        return 0;
-    }
-    double rates[kMaxRates];
-    int count = 0;
-    collectRates(device, rates, &count);
-    double current = 0;
-    const int hasCurrent =
-        quantap_mix_hal_get_nominal_sample_rate(device, &current) == noErr ? 1 : 0;
-    QuantapMixNominalWritePlan plan{};
-    quantap_mix_nominal_write_plan(
-        hasCurrent, current, rate, rates, count, &plan);
-    if (plan.kind != quantapMixNominalWriteWrite) {
-        return 0;
-    }
-    const int32_t status = quantap_mix_dump_set_nominal_sample_rate(device, plan.target);
-    const int32_t physical = applyPhysical(device, plan.target, ids);
-    if (device == ids->loopback) {
-        (void)refreshLoopbackClock(loop, device);
-    }
-    if (status != 0) {
-        return status;
-    }
-    return physical;
 }
 
 } // namespace mixhal

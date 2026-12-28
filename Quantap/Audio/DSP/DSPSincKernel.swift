@@ -22,11 +22,11 @@ enum DSPSincKernel {
                 base,
                 Int32(length),
                 Int32(multiplier),
-                phase.doorCode,
+                phase.bridgeCode,
                 passband.designCode,
                 allowImaging ? 1 : 0,
                 prototype.designCode,
-                phaseMath.doorCode
+                phaseMath.bridgeCode
             )
         }
         return kernel

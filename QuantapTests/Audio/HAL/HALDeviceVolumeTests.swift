@@ -220,9 +220,7 @@ struct HALDeviceVolumeTests {
             isBuiltIn: true,
             isWireless: false,
             decibelMin: -96,
-            decibelMax: 0,
-            currentScalar: 1,
-            currentDecibels: 0
+            decibelMax: 0
         )
         #expect(macbookSpeakers.kind == .builtin)
         #expect(macbookSpeakers.isHardwareVolumeCapable)
@@ -235,9 +233,7 @@ struct HALDeviceVolumeTests {
             isBuiltIn: false,
             isWireless: false,
             decibelMin: -127.5,
-            decibelMax: 0,
-            currentScalar: 1,
-            currentDecibels: 0
+            decibelMax: 0
         )
         #expect(ka3.kind == .usbDAC)
         #expect(ka3.isHardwareVolumeCapable)
@@ -250,9 +246,7 @@ struct HALDeviceVolumeTests {
             isBuiltIn: false,
             isWireless: false,
             decibelMin: -64,
-            decibelMax: 0,
-            currentScalar: 1,
-            currentDecibels: 0
+            decibelMax: 0
         )
         #expect(jack.kind == .device)
 
@@ -263,9 +257,7 @@ struct HALDeviceVolumeTests {
             isBuiltIn: false,
             isWireless: true,
             decibelMin: -64,
-            decibelMax: 0,
-            currentScalar: 1,
-            currentDecibels: 0
+            decibelMax: 0
         )
         #expect(airpods.kind == .none)
         #expect(!(airpods.isHardwareVolumeCapable))
@@ -277,9 +269,7 @@ struct HALDeviceVolumeTests {
             isBuiltIn: false,
             isWireless: false,
             decibelMin: nil,
-            decibelMax: nil,
-            currentScalar: nil,
-            currentDecibels: nil
+            decibelMax: nil
         )
         #expect(fixedUSBDongle.kind == .none)
         #expect(!(fixedUSBDongle.isHardwareVolumeCapable))

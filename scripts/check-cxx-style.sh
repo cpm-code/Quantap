@@ -22,9 +22,9 @@ resolve_clang_tidy() {
     return 0
   fi
   if command -v brew >/dev/null 2>&1; then
-    _llvm_bin="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
-    if [[ -x "$_llvm_bin" ]]; then
-      CLANG_TIDY="$_llvm_bin"
+    _llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
+    if [[ -n "$_llvm_prefix" && -x "$_llvm_prefix/bin/clang-tidy" ]]; then
+      CLANG_TIDY="$_llvm_prefix/bin/clang-tidy"
       return 0
     fi
   fi
@@ -86,8 +86,8 @@ fi
 printf '%s\0' "${CXX_FILES[@]}" | xargs -0 clang-format --dry-run -Werror -style=file
 echo "clang-format: clean"
 
-echo "clang-tidy $($CLANG_TIDY --version 2>/dev/null | head -1)"
-$CLANG_TIDY --verify-config --config-file="$PWD/.clang-tidy"
+echo "clang-tidy $("$CLANG_TIDY" --version 2>/dev/null | head -1)"
+"$CLANG_TIDY" --verify-config --config-file="$PWD/.clang-tidy"
 
 # Lightweight compile DB for Native (no full Xcode build). Regenerated each run.
 # shellcheck source=lib/macos-sdk.sh
@@ -383,21 +383,19 @@ if [[ "$CPPCHECK_JOBS" -lt 1 ]]; then
   CPPCHECK_JOBS=1
 fi
 echo "cppcheck: ${CPPCHECK_JOBS} jobs"
-CPPCHECK_INC_ARGS=(-I "$NATIVE")
-for _sub in Control DSP Grid HAL Host Network SourceToSink Spectrum Support Tap; do
-  CPPCHECK_INC_ARGS+=(-I "$NATIVE/$_sub")
-done
+CPPCHECK_INC_ARGS=()
+while IFS= read -r _inc; do
+  [[ -n "$_inc" ]] && CPPCHECK_INC_ARGS+=(-I "$_inc")
+done < <(python3 scripts/native-build-manifest.py include_dirs)
 CPPCHECK_EXCLUDES=(
-  "$NATIVE/Spectrum/AnalyserUtilityPumpDoor.cpp"
+  "$NATIVE/Spectrum/AnalyserUtilityPumpBridge.cpp"
   "$NATIVE/Support/AudioTimingDAC.cpp"
-  "$NATIVE/Network/HTTPFetchDoor.cpp"
-  "$NATIVE/Network/HTTPFetchDoorWait.cpp"
   "$NATIVE/Network/HTTPWireServer.cpp"
-  "$NATIVE/Host/MusicAutomationDoorRun.cpp"
-  "$NATIVE/SourceToSink/SourceToSinkHAL.cpp"
-  "$NATIVE/Tap/TapInstallDescription.cpp"
-  "$NATIVE/Host/FormatCoordinatorDoor.cpp"
+  "$NATIVE/Host/FormatCoordinatorBridge.cpp"
 )
+while IFS= read -r _objcxx; do
+  [[ -n "$_objcxx" ]] && CPPCHECK_EXCLUDES+=("$_objcxx")
+done < <(python3 scripts/native-build-manifest.py objcxx_paths)
 CPPCHECK_EXCLUDE_ARGS=()
 for _ex in "${CPPCHECK_EXCLUDES[@]}"; do
   CPPCHECK_EXCLUDE_ARGS+=(-i "$_ex")

@@ -34,7 +34,6 @@ int classifyBlockStereo(
     int rightStride,
     int frames);
 
-PathGrid classifyFloat(const float* src, int stride, int count);
 PathGrid classifyStereo(
     const float* left,
     int leftStride,

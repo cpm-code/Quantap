@@ -3,7 +3,6 @@ import CoreAudio
 import Foundation
 
 protocol SpectrumPaintableEnum: RawRepresentable, CaseIterable, Equatable where RawValue: BinaryInteger {
-    static var `default`: Self { get }
     static var paintCaps: (Int, Int, Int) { get }
     static func paint(
         _ code: Int32,
@@ -49,7 +48,7 @@ extension QuantapSpectrumKernelBand: SpectrumPaintableEnum, BridgedParseableEnum
         _ l: UnsafeMutablePointer<CChar>, _ ln: Int32,
         _ h: UnsafeMutablePointer<CChar>, _ hn: Int32
     ) {
-        quantap_spectrum_kernel_band_paint(code, p, pn, l, ln, h, hn)
+        quantap_spectrum_kernel_band_presentation(code, p, pn, l, ln, h, hn)
     }
 
     static func bridgedParse(_ raw: String) -> Int32 {
@@ -87,7 +86,7 @@ extension QuantapSpectrumClockMismatch: SpectrumPaintableEnum, BridgedParseableE
         _ l: UnsafeMutablePointer<CChar>, _ ln: Int32,
         _ h: UnsafeMutablePointer<CChar>, _ hn: Int32
     ) {
-        quantap_spectrum_clock_mismatch_paint(code, p, pn, l, ln, h, hn)
+        quantap_spectrum_clock_mismatch_presentation(code, p, pn, l, ln, h, hn)
     }
 
     var isMismatch: Bool {
@@ -124,7 +123,7 @@ extension QuantapSpectrumCombKind: SpectrumPaintableEnum {
         _ l: UnsafeMutablePointer<CChar>, _ ln: Int32,
         _ h: UnsafeMutablePointer<CChar>, _ hn: Int32
     ) {
-        quantap_spectrum_comb_kind_paint(code, p, pn, l, ln, h, hn)
+        quantap_spectrum_comb_kind_presentation(code, p, pn, l, ln, h, hn)
     }
 
     static let minPeakDb: Float = -40
@@ -164,7 +163,7 @@ extension QuantapSpectrumLastStageView: SpectrumPaintableEnum, BridgedParseableE
         _ l: UnsafeMutablePointer<CChar>, _ ln: Int32,
         _ h: UnsafeMutablePointer<CChar>, _ hn: Int32
     ) {
-        quantap_spectrum_last_stage_view_paint(code, p, pn, l, ln, h, hn)
+        quantap_spectrum_last_stage_view_presentation(code, p, pn, l, ln, h, hn)
     }
 
     var showsNoiseShaping: Bool {

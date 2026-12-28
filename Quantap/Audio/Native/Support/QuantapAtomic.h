@@ -3,20 +3,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/// RT-contract annotation (`[[clang::nonblocking]]` + `noexcept`); linted by `scripts/check-rt-contract.py`.
-/// `__has_cpp_attribute` guard skips cppcheck.
-#if defined(__cplusplus) && defined(__has_cpp_attribute) && !defined(__CPPCHECK__)
-#if __has_cpp_attribute(clang::nonblocking)
-#define QUANTAP_RT noexcept [[clang::nonblocking]]
-#endif
-#endif
-#if defined(__cplusplus) && !defined(QUANTAP_RT)
-#define QUANTAP_RT noexcept
-#endif
-#ifndef QUANTAP_RT
-#define QUANTAP_RT
-#endif
-
 #include "QuantapCBridge.h"
 
 QUANTAP_C_BRIDGE_BEGIN

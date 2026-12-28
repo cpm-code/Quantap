@@ -66,7 +66,7 @@ std::vector<uint8_t> wrapID3(uint8_t version, uint8_t tagFlags, const std::vecto
     return tag;
 }
 
-QUANTAP_NATIVE_BELT_VOID(testID3v24DLIUnsyncAndSkipCompressedEncrypted) {
+QUANTAP_NATIVE_TEST_VOID(testID3v24DLIUnsyncAndSkipCompressedEncrypted) {
     const std::vector<uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0x00, 0x42, 0xFF, 0xD9};
     const std::vector<uint8_t> apicRaw = buildApicPayload("image/jpeg", jpeg);
     const std::vector<uint8_t> apicUnsync = unsynchroniseBytes(apicRaw);
@@ -96,7 +96,7 @@ QUANTAP_NATIVE_BELT_VOID(testID3v24DLIUnsyncAndSkipCompressedEncrypted) {
     QUANTAP_NATIVE_EXPECT(meta.coverBytes == jpeg);
 }
 
-QUANTAP_NATIVE_BELT_VOID(testID3v2TagLevelUnsyncV23AndV24) {
+QUANTAP_NATIVE_TEST_VOID(testID3v2TagLevelUnsyncV23AndV24) {
     const std::vector<uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xE1, 0x12, 0x34, 0xFF, 0xD9};
     const std::vector<uint8_t> apicRaw = buildApicPayload("image/jpeg", jpeg);
 

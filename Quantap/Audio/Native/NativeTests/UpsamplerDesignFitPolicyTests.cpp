@@ -94,7 +94,7 @@ void testWeightedLeastSquaresKaiserStopbandRejection() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(UpsamplerDesignFitPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(UpsamplerDesignFitPolicyTests) {
     testRemezTypeIDesignAndBounds();
     testWeightedLeastSquaresDesignSymmetryAndDCGain();
     testWeightedLeastSquaresKaiserStopbandRejection();

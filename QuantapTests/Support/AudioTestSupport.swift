@@ -338,7 +338,6 @@ extension MusicBrainzHit {
         date: String = "",
         label: String = "",
         rg: String = "",
-        artistID: String = "",
         disambiguation: String = "",
         solid: Bool = true
     ) -> MusicBrainzHit {
@@ -350,7 +349,6 @@ extension MusicBrainzHit {
             date: date,
             label: label,
             releaseGroupID: rg,
-            artistID: artistID,
             disambiguation: disambiguation,
             notesIdentitySolid: solid
         )

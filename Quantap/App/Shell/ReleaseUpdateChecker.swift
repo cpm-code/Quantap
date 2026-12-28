@@ -20,7 +20,7 @@ final class ReleaseUpdateChecker {
     @ObservationIgnored private var checked = false
 
     func checkIfNeeded(isPreview: Bool) {
-        guard !isPreview, !checked, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard !isPreview, !checked, !QuantapLog.isRunningUnderXCTest else { return }
         checked = true
         let current = QuantapVersion.current()?.shortVersion ?? ""
         guard !current.isEmpty else { return }

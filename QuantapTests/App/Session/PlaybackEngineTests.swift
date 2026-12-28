@@ -109,9 +109,9 @@ struct PlaybackEngineTests {
 
     @Test func resolveFilePlaybackConfigUsesTrackRateNotStaleMusicRate() {
         let session = StreamSession(preview: .idle)
-        session.devices.selectedMonitorID = 2
+        session.devices.setSelectedMonitorID(2)
         session.devices.tapSampleRate = 96_000
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.dsp.upsampleMultiplierMode = .auto
         session.dsp.always32BitPipe = true
         session.output.rendererCaps = RendererCapabilities(
@@ -139,8 +139,8 @@ struct PlaybackEngineTests {
     @Test func noteSourceStoppedClearsPlaybackAndPreservesLibraryStatus() {
         let session = StreamSession(preview: .idle)
         session.setInputSource(.localFiles)
-        session.isStreaming = true
-        session.music.musicPlaying = true
+        session.setIsStreaming(true)
+        session.music.setMusicPlaying(true)
         session.captureModel.signalPathDSPLiveAttached = true
 
         session.playbackEngine.noteSourceStopped(.localFiles)
@@ -160,7 +160,7 @@ struct PlaybackEngineTests {
 
     @Test func resolveFilePlaybackConfigTracksDSPKernelChanges() {
         let session = StreamSession(preview: .idle)
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.dsp.upsampleFilterLength = 16_384
         let before = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(before.dspKernel != nil)
@@ -169,7 +169,7 @@ struct PlaybackEngineTests {
         let after = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(before != after)
 
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         let off = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(off.dspKernel == nil)
     }
@@ -177,8 +177,8 @@ struct PlaybackEngineTests {
     @Test func hopCardStartStopRespectsLibrarySource() async {
         let session = StreamSession(preview: .idle)
         session.setInputSource(.localFiles)
-        session.localLibrary.isPlaying = true
-        session.isStreaming = true
+        session.localLibrary.setPlaybackRunning(playing: true, paused: false)
+        session.setIsStreaming(true)
 
         await session.output.stopStreaming()
         #expect(!session.localLibrary.isPlaying)
@@ -238,13 +238,12 @@ struct PlaybackEngineTests {
         #expect(engine.trackInsightInput.artist == "Miles Davis")
         #expect(engine.trackInsightInput.title == "Flamenco Sketches")
 
-        session.localLibrary.isPlaying = true
-        session.localLibrary.isPaused = false
+        session.localLibrary.setPlaybackActive(playing: true, paused: false, config: nil)
         #expect(engine.sourceStatusLabel(fallback: "Ignored") == "Playing")
         #expect(engine.sourceStatusTone == .active)
         #expect(engine.primaryTransportControl.title == "Pause")
 
-        session.localLibrary.isPaused = true
+        session.localLibrary.setPausedState(true)
         #expect(engine.sourceStatusLabel(fallback: "Ignored") == "Paused")
         #expect(engine.sourceStatusTone == .paused)
         #expect(engine.primaryTransportControl.title == "Play")
@@ -405,19 +404,19 @@ struct PlaybackEngineTests {
 
     @Test func downstreamPlaybackConfigTracksOutputModeAndLocalDAC() {
         let session = StreamSession(preview: .idle)
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         let dacCfg = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(dacCfg.outputMode == .localDAC)
         #expect(dacCfg.usesLocalDAC)
 
-        session.lan.outputMode = .localRenderer
+        session.lan.setOutputModeState(.localRenderer)
         let localRendererCfg = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(localRendererCfg.outputMode == .localRenderer)
         #expect(localRendererCfg.usesLocalDAC)
         #expect(dacCfg != localRendererCfg)
 
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
         let remoteCfg = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(remoteCfg.outputMode == .remoteRenderer)
         #expect(!remoteCfg.usesLocalDAC)
@@ -440,7 +439,7 @@ struct PlaybackEngineTests {
         session.setInputSource(.localFiles)
 
         session.localLibrary.startQueueItem(at: 0, resumeSeconds: 42.0)
-        session.isStreaming = true
+        session.setIsStreaming(true)
         #expect(session.localLibrary.isPlaying)
 
         // Device-change stop saves position and paused state; resumeAfterDeviceChange restarts.
@@ -453,7 +452,7 @@ struct PlaybackEngineTests {
         #expect(session.localLibrary.currentSeconds == 42.0)
 
         // Sleep stop cleanly stops Local Files playback via quantapControlSessionStop.
-        session.isStreaming = true
+        session.setIsStreaming(true)
         #expect(session.restoreSessionAfterSleep())
         #expect(!session.localLibrary.isPlaying)
         #expect(!session.isStreaming)
@@ -495,13 +494,13 @@ struct PlaybackEngineTests {
         #expect(session.lan.dlnaFormat?.bitDepth == 32)
 
         // Switching between two remote renderers must produce distinct configs.
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
         let rendererA = try DLNARenderer(name: "Renderer A", location: #require(URL(string: "http://192.168.1.10:8080/desc.xml")))
         let rendererB = try DLNARenderer(name: "Renderer B", location: #require(URL(string: "http://192.168.1.11:8080/desc.xml")))
-        session.lan.selectedRenderer = rendererA
+        session.lan.setSelectedRenderer(rendererA)
         let cfgA = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
-        session.lan.selectedRenderer = rendererB
+        session.lan.setSelectedRenderer(rendererB)
         let cfgB = session.playbackEngine.resolveFilePlaybackConfig(forSampleRate: 44_100)
         #expect(cfgA.remoteRendererID == rendererA.id)
         #expect(cfgB.remoteRendererID == rendererB.id)
@@ -613,7 +612,6 @@ struct PlaybackEngineTests {
         let session = StreamSession(preview: .idle)
         let snapshot = EngineDiagnosticSnapshot(
             dspEnabled: true,
-            dspABBypass: false,
             toneABBypass: false,
             toneShaping: false,
             outputVolume: 0.35,
@@ -624,10 +622,10 @@ struct PlaybackEngineTests {
         )
         session.diagnostics.bitExactDiagnosticSnapshot = snapshot
         session.diagnostics.bitExactDiagnosticPipeFormat = StreamFormat(sampleRate: 96_000, bitDepth: 24, channels: 2)
-        session.diagnostics.bitExactDiagnosticActive = true
+        session.diagnostics.setBitExactDiagnosticActive(true)
         session.volume.outputVolume = 1.0
         session.volume.outputMuted = false
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.dsp.always24BitPipe = false
         session.dspAB.dspToneABBypass = true
 
@@ -646,10 +644,9 @@ struct PlaybackEngineTests {
 
     @Test func panicMuteDuringBitExactDiagnosticAbortsRestoresAndMutes() {
         let session = StreamSession(preview: .idle)
-        session.lan.outputMode = .localDAC
+        session.lan.setOutputModeState(.localDAC)
         let snapshot = EngineDiagnosticSnapshot(
             dspEnabled: true,
-            dspABBypass: false,
             toneABBypass: false,
             toneShaping: false,
             outputVolume: 0.4,
@@ -660,13 +657,13 @@ struct PlaybackEngineTests {
         )
         session.diagnostics.bitExactDiagnosticSnapshot = snapshot
         session.diagnostics.bitExactDiagnosticPipeFormat = StreamFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
-        session.diagnostics.bitExactDiagnosticActive = true
+        session.diagnostics.setBitExactDiagnosticActive(true)
         session.volume.outputVolume = 1.0
         session.volume.outputMuted = false
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.dsp.always24BitPipe = false
 
-        #expect(BitExactChrome.panicMuteEnabled(showsVolume: true, diagnosticHold: true))
+        #expect(BitExactChrome.panicMuteEnabled(showsVolume: true))
         session.volume.triggerPanicMute()
 
         #expect(!session.diagnostics.bitExactDiagnosticActive)
@@ -714,8 +711,8 @@ struct PlaybackEngineTests {
         let uid = "test-dac-\(UUID().uuidString)"
         let dev = HALAudioDevice(id: 77, name: "Test DAC", uid: uid, inputChannels: 0, outputChannels: 2)
         session.devices.monitorDevices = [dev]
-        session.devices.selectedMonitorID = dev.id
-        session.lan.outputMode = .localDAC
+        session.devices.setSelectedMonitorID(dev.id)
+        session.lan.setOutputModeState(.localDAC)
         session.persistLocalDACEndpointPrefs(LocalDACEndpointRecord(crossfeedCode: 2))
 
         var pushed: [Int32] = []
@@ -723,12 +720,12 @@ struct PlaybackEngineTests {
         #expect(session.dsp.dspCrossfeed == 2)
         #expect(pushed == [2])
 
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
-        session.lan.selectedRenderer = try DLNARenderer(
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
+        try session.lan.setSelectedRenderer(DLNARenderer(
             name: "Remote",
             location: #require(URL(string: "http://192.168.1.10:8080/desc.xml"))
-        )
+        ))
         #expect(!session.usesLocalDAC)
         session.restoreDSPCrossfeedForOutput { pushed.append($0) }
         #expect(session.dsp.dspCrossfeed == 0)

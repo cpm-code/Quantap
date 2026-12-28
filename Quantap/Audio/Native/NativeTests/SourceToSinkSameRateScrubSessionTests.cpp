@@ -3,14 +3,14 @@
 #include "Control.h"
 #include "DSPCrossfeed.h"
 #include "HTTPIdleRearm.h"
-#include "OutputPolicyDoor.h"
+#include "OutputPolicyBridge.h"
 #include "SourceToSinkControl.hpp"
 #include "SourceToSinkLiveDSP.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include "GridHuntListen.h"
 #include "GridHuntTestHelpers.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "PolicyTablesSourceToSink.h"
 #include "SourceToSinkClockTest.h"
 #include "SourceToSinkInternal.hpp"
@@ -96,7 +96,7 @@ void assertStillLocked(Slot& slot, QuantapGridHunt* hunt, double hz, int dspOn) 
     QUANTAP_NATIVE_EXPECT(d.action != quantapGridHuntActionStep);
     QUANTAP_NATIVE_EXPECT_NEAR(quantap_grid_hunt_candidate_hz(hunt), hz);
     QUANTAP_NATIVE_EXPECT_NEAR(slot.facts.lockedHz, hz);
-    QUANTAP_NATIVE_EXPECT_NEAR(slot.parkHz, hz);
+    QUANTAP_NATIVE_EXPECT_NEAR(quantap::sourcesink::slotLoopState(&slot).parkHz, hz);
     expectClockCount(1);
     expectSingleClock(lockedEgress(dspOn, hz, mixMultiplier(hz)));
 }
@@ -288,8 +288,8 @@ void testSessionSettingsEndpointBitsChangeWithoutDSPWidthChangeSkipsRebuild() {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(*live.slot), 0);
     void* const runBefore = live.slot->hal.dspRun;
     QUANTAP_NATIVE_EXPECT(runBefore != nullptr);
-    live.slot->job = Job::kArmed;
-    live.slot->playing = 1;
+    quantap::sourcesink::slotLoopState(live.slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(live.slot).playing = 1;
     quantap_http_idle_rearm_note_output(quantapOutputModeLocalDAC, 1, 0);
 
     QuantapControlSessionPayload payload = live.slot->settings;
@@ -308,7 +308,7 @@ void testSessionSettingsEndpointBitsChangeWithoutDSPWidthChangeSkipsRebuild() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkSameRateScrubSessionTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkSameRateScrubSessionTests) {
     testFatScrubToStart96k24DSPOn();
     testFatScrubToStart96k24DSPOff();
     testMidTrackSameRateMatrix();
@@ -380,23 +380,23 @@ void testFailedPostStopsInline() {
     slot.control = control;
     slot.hal.tap = 4;
     slot.busy.store(1);
-    slot.playing = 1;
-    slot.job = quantap::sourcesink::Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = quantap::sourcesink::Job::kStart;
     fillControl(control);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::postStop(&slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(slot.busy.load(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(slot.playing, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(slot.job), static_cast<int>(quantap::sourcesink::Job::kArmed));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::slotLoopState(&slot).playing, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(&slot).job), static_cast<int>(quantap::sourcesink::Job::kArmed));
 
     quantap::sourcesink::Slot waiting{};
     waiting.control = control;
     waiting.waitToken = 9;
     waiting.busy.store(1);
-    waiting.playing = 1;
-    waiting.job = quantap::sourcesink::Job::kStart;
+    quantap::sourcesink::slotLoopState(&waiting).playing = 1;
+    quantap::sourcesink::slotLoopState(&waiting).job = quantap::sourcesink::Job::kStart;
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::postStop(&waiting), 1);
     QUANTAP_NATIVE_EXPECT_EQ(waiting.busy.load(), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(waiting.job), static_cast<int>(quantap::sourcesink::Job::kStop));
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(quantap::sourcesink::slotLoopState(&waiting).job), static_cast<int>(quantap::sourcesink::Job::kStop));
     quantap_control_destroy(control);
 }
 
@@ -509,7 +509,7 @@ void testThreadedSleepStopPostsUnderQueuePressure() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkSleepWakePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkSleepWakePolicyTests) {
     testSleepBlocksEgressUntilUserStart();
     testPlayLogEmitsTheFirstLineThenEveryEighth();
     testWakeStaysClosedUntilStartClearsTheStop();

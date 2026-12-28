@@ -13,7 +13,8 @@ extension StreamSession {
 
     func completeHostedStartup() {
         telemetry.tapProbeLogPath = TapProbeLog.shared.fileURL.path
-        _ = TrackRateStore.shared.warmOpen()
+        let warmTask = Task.detached(priority: .utility) { _ = TrackRateStore.shared.warmOpen() }
+        teardownBag.replaceTask(warmTask, forKey: "trackRateStoreWarmOpen")
         lan.wireDiscovery(session: self)
         lan.mergeRenderers([])
         wireStartupCallbacksAndRenderer()
@@ -37,6 +38,7 @@ extension StreamSession {
     }
 
     private func wireStartupCallbacksAndRenderer() {
+        installedHostedCallbacks.withLock { $0 = true }
         TapProbeLog.shared.onRaceSummary = { [weak self] _, uiLine in
             Task { @MainActor in
                 guard LiveScroll.allowsLayout, let self else { return }
@@ -80,8 +82,7 @@ extension StreamSession {
         }
         coordinator.setOnPlaybackChange { [weak self] playing in
             Task { @MainActor in
-                guard let session = self, session.isMusicSource else { return }
-                session.analyser.applyMusicPlaybackChange(playing: playing)
+                self?.music.handlePlaybackChange(playing: playing)
             }
         }
     }
@@ -184,11 +185,17 @@ extension StreamSession {
     )
 
     private struct E2EStatusStamp: Equatable {
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let generation: UInt64
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let tapOverloads: Int
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let dacOverloads: Int
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let renderUnderruns: Int
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let abnormalStops: Int
+        // periphery:ignore - E2EStatusStamp dedupe key via synthesized Equatable
         let tapDrops: Int
     }
 
@@ -200,7 +207,7 @@ extension StreamSession {
         return [
             "streaming": isStreaming,
             "gridPhase": String(describing: gridHuntState),
-            "musicPlaying": music.musicPlaying,
+            "musicPlaying": isSourcePlaying,
             "dspOn": dsp.isUpsamplingEnabled,
             "lockedHz": gridLockedHz,
             "ownsLockRate": GridSession.ownsLockRate(gridHuntState),
@@ -257,7 +264,6 @@ extension StreamSession {
 
 extension StreamSession {
     static let outputVolumeKey = "outputVolume"
-    static let outputVolumeAnalogDbKey = "outputVolumeAnalogDb"
     static let outputVolumeModeKey = "outputVolumeMode"
     static let outputVolumeModeByUIDKey = "outputVolumeModeByUID"
     /// Retired after the 40/60/80/100 cap replaced Allow-louder; kept for startup purge.
@@ -280,6 +286,11 @@ extension StreamSession {
     static let dspLoudnessEnabledKey = "dspLoudnessEnabled"
     static let dspLoudnessRefDbKey = "dspLoudnessRefDb"
     static let dspLoudnessStrengthKey = "dspLoudnessStrength"
+    static let replayGainModeKey = "replayGainMode"
+    static let replayGainPreventClippingKey = "replayGainPreventClipping"
+    static let dsdPCMLowPassKey = "dsdPCMLowPass"
+    static let dsdPCMGainKey = "dsdPCMGain"
+    static let dsdPCMFilterPhaseKey = "dsdPCMFilterPhase"
     static let dacPhysicalBitsKey = "dacPhysicalBits"
     static let localDACEndpointByUIDKey = "localDACEndpointByUID"
     static let httpStreamBodyKey = "httpStreamBody"
@@ -333,6 +344,7 @@ extension StreamSession {
     static let dspToneCurveKey = "dspToneCurve"
     static let dspToneUserConfigsKey = "dspToneUserConfigs"
     static let selectedMonitorUIDKey = "selectedMonitorUID"
+    static let dacDoPEnabledByUIDKey = "quantap.dacDoPEnabledByUID"
     static let ignoredUnknownDACUSBWarningUIDsKey = "ignoredUnknownDACUSBWarningUIDs"
     static let unknownDACUSBQuietStartUIDsKey = "unknownDACUSBQuietStartUIDs"
     /// UIDs whose unknown-DAC prompt has been shown once; gates the Don't warn again box.
@@ -340,6 +352,8 @@ extension StreamSession {
     static let lanMonitorEnabledKey = "lanMonitorEnabled"
     static let lanAdapterBSDNameKey = "lanAdapterBSDName"
     static let rendererProfilesKey = "rendererProfiles"
+    static let outputProfilesKey = "outputProfiles"
+    static let activeOutputProfileByEndpointKey = "activeOutputProfileByEndpoint"
     static let bitExactWAVDirectoryKey = "bitExactWAVDirectory"
     static let bitExactLastWAVPathKey = "bitExactLastWAVPath"
     static let lastRemoteRendererProfileKey = "lastLANProfileKey"

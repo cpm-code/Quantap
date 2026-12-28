@@ -26,7 +26,8 @@ enum {
     quantapLogComponentMixClock = 1u << 5,
     quantapLogComponentMusic = 1u << 6,
     quantapLogComponentSettings = 1u << 7,
-    quantapLogComponentCPU = 1u << 8
+    quantapLogComponentCPU = 1u << 8,
+    quantapLogComponentFile = 1u << 9
 };
 
 enum {
@@ -128,7 +129,9 @@ static inline void quantap_rt_log_record_set_text(QuantapRTLogRecord* _Nullable 
 int quantap_rt_log_get_amount(void);
 void quantap_rt_log_set_amount(int amount);
 int quantap_rt_log_allows(int requiredAmount);
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint32_t quantap_rt_log_get_components(void);
+#endif
 void quantap_rt_log_set_components(uint32_t mask);
 int quantap_rt_log_allows_at(int requiredAmount, uint32_t component);
 
@@ -136,7 +139,9 @@ int quantap_rt_log_get_pcm_trace(void);
 void quantap_rt_log_set_pcm_trace(bool enabled);
 int quantap_rt_log_get_pack_trace(void);
 void quantap_rt_log_set_pack_trace(bool enabled);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_rt_log_pack_allows(int requiredAmount);
+#endif
 
 int quantap_rt_log_dig_should_demote(
     int logAmount,
@@ -147,21 +152,32 @@ int quantap_rt_log_dig_should_demote(
 
 int quantap_rt_log_apply_dig_effective(bool packTrace, bool pcmTrace);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Integer-only rounded Hz (no `%f`; non-finite -> 0).
 int quantap_round_hz(double hz);
 /// Locale-free, heap-free `whole.mmm` into `dst`.
 int quantap_fmt_milli(char* _Nullable dst, int cap, double value);
+#endif
 
 /// RT-safe deferred printf: packs literal `fmt` and args (copying `%s`) into `record->text` for `quantap_rt_log_pop`.
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_rt_log_defer(QuantapRTLogRecord* _Nullable record, const char* fmt, ...)
     __attribute__((format(printf, 2, 3)));
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_rt_log_notef(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_rt_log_notef_at(int amount, uint32_t component, const char* fmt, ...)
     __attribute__((format(printf, 3, 4)));
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_rt_log_render_deferred(QuantapRTLogRecord* _Nullable record);
+#endif
 
 int quantap_rt_log_push(const QuantapRTLogRecord* _Nullable record);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 static inline void quantap_rt_log_push_note(int amount, uint32_t component, const char* _Nullable text) {
     // NOLINTBEGIN(modernize-use-nullptr): C header shared with .c TUs; NULL is the C null pointer.
     if (text == NULL || text[0] == '\0') {
@@ -178,6 +194,7 @@ static inline void quantap_rt_log_push_note(int amount, uint32_t component, cons
     (void)quantap_rt_log_push(&record);
     // NOLINTEND(modernize-use-nullptr)
 }
+#endif
 int quantap_rt_log_pop(QuantapRTLogRecord* _Nullable out);
 void quantap_rt_log_reset_for_tests(void);
 uint64_t quantap_rt_log_dropped_count(void);

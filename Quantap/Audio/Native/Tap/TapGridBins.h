@@ -166,8 +166,10 @@ enum {
 /// ~10 ms music-grid read quantum (44.1-192 kHz); keeps hunt depth/cadence duration constant across 2x buffer.
 int quantap_tap_read_quantum(double liveHz);
 int quantap_grid_depth_window_frames(double liveHz);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_grid_depth_window_reached(int frames, double liveHz);
 int quantap_grid_note_rate_hop(int* _Nonnull rateKey, double liveHz);
+#endif
 
 QuantapGridThresholds quantap_grid_thresholds(void);
 
@@ -229,8 +231,11 @@ void quantap_synthetic_lfsr16(int count, uint16_t seed, int16_t* _Nonnull out);
 void quantap_synthetic_lfsr24(int count, uint32_t seed, int32_t* _Nonnull out);
 /// x^32 + x^22 + x^2 + x + 1.
 void quantap_synthetic_lfsr32(int count, uint32_t seed, int32_t* _Nonnull out);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_synthetic_rme_cycle(int depthBits, int altSeed, int32_t* _Nonnull out, int cap);
+#endif
 void quantap_synthetic_store_packed(int32_t code, int depthBits, uint8_t* _Nonnull dest);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_synthetic_fill_packed(
     const int32_t* _Nonnull cycleL,
     int countL,
@@ -241,6 +246,7 @@ void quantap_synthetic_fill_packed(
     int frames,
     int* _Nonnull cursor,
     uint8_t* _Nonnull out);
+#endif
 
 const char* _Nonnull quantap_grid_off_why(
     float meanBest,

@@ -6,8 +6,10 @@
 
 QUANTAP_EXTERN_C_BEGIN
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Unarmed+eligible arms `now+0.35`; due+eligible fires and arms `now+2.5`; ineligible clears `*due`.
 int quantap_http_idle_rearm_advance(int eligible, double now, double* _Null_unspecified due, int* _Null_unspecified fire);
+#endif
 
 void quantap_http_idle_rearm_note_output(int outputMode, int lanMonitorEnabled, int remoteSelected);
 void quantap_http_idle_rearm_note_music(double sampleRate, int bits, int channels, int isFloat);
@@ -17,6 +19,7 @@ void quantap_http_idle_rearm_bind_pack(void* _Nullable ring, void* _Nullable met
 void quantap_http_idle_rearm_unbind_pack(void* _Nullable ring);
 
 double quantap_http_idle_rearm_pcm_cushion_seconds(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_http_idle_rearm_http_out_now(void);
 int quantap_http_idle_rearm_sink_idle_now(void);
 int quantap_http_idle_rearm_local_dac_now(void);
@@ -42,5 +45,6 @@ void quantap_pcmhttp_server_unregister_live(void* _Null_unspecified server);
 
 /// Abort-path rearm: HTTP out, sink not idle, and no live GET or the stream needs a rearm.
 void quantap_http_idle_rearm_after_abort(void* _Null_unspecified ctx);
+#endif
 
 QUANTAP_EXTERN_C_END

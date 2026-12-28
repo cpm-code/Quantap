@@ -12,7 +12,7 @@ One convention per language, chosen from what the tree already does most. Layout
 
 A violation fails the run. Rename the symbol. There is no grandfather list.
 
-[`scripts/filesplit-caps.txt`](../scripts/filesplit-caps.txt) is the universal file-length ceiling table, enforced by [`scripts/check-filesplit-caps.py`](../scripts/check-filesplit-caps.py) (Swift `file_length` equivalent and the C/C++ cap script). Every Swift / C / C++ source under `Quantap/` and `QuantapTests/` must stay ≤ `DEFAULT_CAP` (800), with zero grandfather rows. [`scripts/periphery-report.sh`](../scripts/periphery-report.sh) is report-only and does not fail CI. There is no type-body budget table. SwiftLint / SwiftFormat / clang-format / clang-tidy / cppcheck ([`scripts/check-swift-style.sh`](../scripts/check-swift-style.sh), [`scripts/check-cxx-style.sh`](../scripts/check-cxx-style.sh)) do not own naming or file length — leave those ratchets here.
+[`scripts/filesplit-caps.txt`](../scripts/filesplit-caps.txt) is the universal file-length ceiling table, enforced by [`scripts/check-filesplit-caps.py`](../scripts/check-filesplit-caps.py) (Swift `file_length` equivalent and the C/C++ cap script). Every Swift / C / C++ source under `Quantap/` and `QuantapTests/` must stay ≤ `DEFAULT_CAP` (800), with zero grandfather rows. [`scripts/periphery-report.sh`](../scripts/periphery-report.sh) + [`scripts/check-periphery-baseline.py`](../scripts/check-periphery-baseline.py) enforce `0 / 0` unused symbols as a hard gate in `./scripts/local-ci.sh`. There is no type-body budget table. SwiftLint / SwiftFormat / clang-format / clang-tidy / cppcheck ([`scripts/check-swift-style.sh`](../scripts/check-swift-style.sh), [`scripts/check-cxx-style.sh`](../scripts/check-cxx-style.sh)) do not own naming or file length — leave those ratchets here.
 
 ## Acronyms (every language)
 
@@ -75,6 +75,7 @@ Persisted strings (UserDefaults keys, `Codable` keys, raw values) keep their sto
 | `.h` vs `.hpp` | `.h` must parse as C (C++ only inside `#ifdef __cplusplus`). C++-only headers are `.hpp` (`DSPBlockInternal.hpp`) |
 | Header protection | `#pragma once` as the first directive, exactly once per header. Include guards (`#ifndef Stem_h` / `#define Stem_h`, or `Stem_hpp`) are not allowed. Swift bridging headers (`*-Bridging-Header.h`) are exempt from `#pragma once` and must not use it: Clang compiles the bridging header as a main file and reports `#pragma once in main file`. Include guards are still rejected there |
 | C++ split | `TypeRole.cpp` beside `Type.h` / `TypeInternal.hpp` |
+| C-ABI boundary | `*Bridge.{h,cpp,swift}` names the Swift ↔ C++ C-ABI boundary (`extern "C"` headers/implementations and thin Swift wrappers) |
 | Tests | `<Type>Tests.swift` declares one Swift Testing `@Suite` type (`struct` or `final class`) named `<Type>Tests` (at most one test type per file, non-empty; a split file that only adds `extension <Type>Tests` declares none); helpers end in `TestSupport` or `Harness` and declare no suite. Applies to `QuantapTests/` and `QuantapCoreTests/`. `XCTestCase` subclasses and `import XCTest` are violations |
 | Docs | `docs/**/*.md` kebab-case; root `README` / `BUILDING` / `CONTRIBUTING` / `LICENSE` upper case; `architecture.md` |
 | Scripts | `scripts/kebab-case.{sh,py,swift,txt}` |
@@ -86,3 +87,12 @@ One concept, one stem. A C handle `Quantap<Stem>`, its functions `quantap_<stem>
 Production Swift calls each bridged C function from one forwarder on the type that owns the call. That forwarder calls that one C entry. Other production code calls the forwarder. Lock: [`scripts/check-swift-c-calls.py`](../scripts/check-swift-c-calls.py). Inventory: [`docs/swift-c-callsite-convention.md`](swift-c-callsite-convention.md).
 
 All naming rules above (including `quantap_*` / `Quantap*` C ABI prefixes, header C-parseability and header protection (`#pragma once`), no header anonymous namespaces, and one Swift Testing `@Suite` type per `*Tests.swift` file, with no `XCTestCase`) run at zero violations with no grandfather baseline.
+
+## Domain glossary
+
+| Term | Meaning |
+| --- | --- |
+| `Chrome` | Read-only UI presentation snapshots pushed from Session / C++ into SwiftUI views (`CaptureChrome`, `OutputSinkChrome`, `signalPathChrome`). |
+| `Grid` / `Hunt` / `Park` / `Lock` | Sample-rate detection, candidate stepping, parked fallback rate, and locked playback rate ownership (`SessionGridHuntController`, `GridSession`, `HuntPackParkState`). |
+| `Tap` / `Hop` / `SourceToSink` / `Pipe` | Core Audio process tap (`Tap`), stage in the live signal chain (`Hop`), end-to-end audio pipeline (`SourceToSink`), and packed PCM transport (`Pipe`). |
+| `*Bridge` / `*Presentation` | C-ABI boundary (`extern "C"` shims + thin Swift wrappers) and C++-formatted UI strings/tones/models (distinct from plot/canvas rendering). |

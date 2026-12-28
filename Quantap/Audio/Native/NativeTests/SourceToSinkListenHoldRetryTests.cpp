@@ -7,7 +7,7 @@
 #include "ControlPrivate.hpp"
 #include "DACDeadline.h"
 #include "GridHuntListen.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "PolicyTablesSourceToSink.h"
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
@@ -58,7 +58,7 @@ struct RetryRig {
 
     void listenStart() {
         halListen(&slot);
-        slot.job = Job::kArmed;
+        quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
     }
     void tick() {
         (void)quantap_control_pump(control, 64);
@@ -72,14 +72,14 @@ struct RetryRig {
     }
     void expectHolding(int polls) {
         QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
-        QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressWaitArmed, 1);
-        QUANTAP_NATIVE_EXPECT_EQ(slot.listenHoldPolls, polls);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressWaitArmed, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenHoldPolls, polls);
         // Hold passes never count as egress polls: go-live still prepares.
-        QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressPolls, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressPolls, 0);
     }
     void expectRetryEnded() {
-        QUANTAP_NATIVE_EXPECT_EQ(slot.listenEgressWaitArmed, 0);
-        QUANTAP_NATIVE_EXPECT_EQ(slot.listenHoldPolls, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressWaitArmed, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenHoldPolls, 0);
         (void)quantap_control_pump(control, 64);
         QUANTAP_NATIVE_EXPECT_EQ(waitsPending(), 0u);
     }
@@ -121,8 +121,8 @@ void testStopEndsHoldRetry() {
     RetryRig rig(cadenceWordFor(0, 1));
     rig.listenStart();
     rig.expectHolding(1);
-    rig.slot.job = Job::kStop;
-    rig.slot.playing = 0;
+    quantap::sourcesink::slotLoopState(&rig.slot).job = Job::kStop;
+    quantap::sourcesink::slotLoopState(&rig.slot).playing = 0;
     rig.slot.cancel.store(1);
     rig.tick();
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 0);
@@ -144,7 +144,7 @@ void testNewStartEndsHoldRetry() {
     RetryRig rig(cadenceWordFor(0, 1));
     rig.listenStart();
     rig.expectHolding(1);
-    rig.slot.job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&rig.slot).job = Job::kStart;
     rig.slot.hal.cadenceWord = cadenceWordFor(kLock44, 0);
     rig.tick();
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 0);
@@ -167,16 +167,16 @@ void testHandoffTakesSharedRetry() {
     rig.listenStart();
     rig.expectHolding(1);
     halBeginLiveRateHandoff(&rig.slot);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.liveRateHandoff, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenHoldPolls, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenEgressWaitArmed, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenHoldPolls, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenEgressWaitArmed, 1);
     rig.tick();
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.liveRateHandoff, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenEgressPolls, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).liveRateHandoff, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenEgressPolls, 1);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 0);
     primeEgress(rig.slot);
     rig.tick();
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).liveRateHandoff, 0);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 1);
     rig.expectRetryEnded();
 }
@@ -247,7 +247,7 @@ void testHuntPlayReopensEgress() {
     halDrainHunt(&rig.slot);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), clocks);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.liveRateHandoff, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).liveRateHandoff, 0);
     QUANTAP_NATIVE_EXPECT_NEAR(rig.slot.facts.lockedHz, kLock44);
     rig.tick();
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 1);
@@ -321,7 +321,7 @@ void testListenHoldsWhilePhysicalLags() {
             quantap_local_dac_program_test_set_physical_follows_nominal(0);
             quantap_local_dac_program_test_set_physical(1, held, 24);
             halListen(&slot);
-            slot.job = Job::kArmed;
+            quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
             QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
             quantap_local_dac_program_test_set_physical(1, locked, 24);
             halListen(&slot);
@@ -336,24 +336,24 @@ void testHoldDuringEgressWaitRestoresGain() {
     RetryRig rig(cadenceWordFor(kLock44, 0), false);
     rig.listenStart();
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenEgressPolls, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenEgressPolls, 1);
     rig.slot.hal.cadenceWord = cadenceWordFor(0, 1);
     rig.tick();
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenHoldPolls, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenHoldFaded, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenHoldPolls, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenHoldFaded, 1);
     QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(renderedGainTarget(rig.slot), 0.f);
     rig.slot.hal.cadenceWord = cadenceWordFor(kLock44, 0);
     primeEgress(rig.slot);
     rig.tick();
     QUANTAP_NATIVE_EXPECT_EQ(accepting(rig.slot), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(rig.slot.listenHoldFaded, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&rig.slot).listenHoldFaded, 0);
     QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(renderedGainTarget(rig.slot), halVolumeGain(&rig.slot));
     rig.expectRetryEnded();
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkListenHoldRetryTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkListenHoldRetryTests) {
     testRetryPolicyRows();
     testLostHoldsThenGoesLive();
     testMismatchedHoldsThenGoesLive();

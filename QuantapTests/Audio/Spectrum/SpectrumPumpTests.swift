@@ -7,6 +7,7 @@ struct SpectrumPumpTests {
     @Test func closedAnalyserStopsTheFFT() {
         let fix = SpectrumPumpHarness()
         defer { fix.shutdown() }
+        fix.pump.notePanelShown(true)
         fix.pump.notePumpWanted(true)
         fix.pump.finishSpectrumQueue()
         #expect(fix.pump.spectrumLiveApplied)

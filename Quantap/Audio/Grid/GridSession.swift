@@ -83,7 +83,7 @@ enum GridSession {
         quantap_grid_session_cadence_may_decide_keep_wipe(policyCode(phase)) != 0
     }
 
-    static func cadenceMayLeaveLock(phase: GridSessionPhase) -> Bool {
+    static func cadenceMayLeaveLock(phase _: GridSessionPhase) -> Bool {
         quantap_grid_session_cadence_may_leave_lock() != 0
     }
 

@@ -268,24 +268,49 @@ enum DiagnosticsSummaryReport {
         ) ?? session.captureModel.status
         lines.append("Status: \(TapProbeFileStatus.redactHomePath(status))")
         let srcLabel = session.inputFormat?.shortLabel ?? "—"
-        lines.append("State: \(session.isStreaming ? "Streaming" : "Idle") · Source \(srcLabel) → Pipe \(session.format.shortLabel)")
+        let isLib = session.inputSource == .localFiles
+        let isDoP = isLib && session.localLibrary.isDoPActive
+        lines.append("State: \(session.isStreaming ? "Streaming" : "Idle") · Source \(isLib ? "Library" : "Music") \(srcLabel) → Pipe \(session.format.shortLabel)")
         let t = session.telemetry
-        let lb = OutputSinkChrome.diagnosticsLoopbackLabel(session.devices.loopbackDeviceName)
-        let cadMeas = Int(t.tapCadenceMeasuredHz.rounded())
-        let cadExp = Int(t.tapCadenceExpectedHz.rounded())
-        let s2sLive = session.output.sourceToSinkLive ? 1 : 0
-        let deadline = session.output.hasSourceToSinkDeadline() ? 1 : 0
-        lines.append(
-            "Tap: \(captureStateLabel(session.captureModel.captureState)) · hunt=\(session.gridHuntState) · loopback=\(lb) · noData=\(t.tapNoData ? 1 : 0) · zero=\(t.tapZeroData ? 1 : 0) · silent=\(t.tapSilent ? 1 : 0) · cadenceLost=\(t.tapCadenceLost ? 1 : 0) · cadence=\(cadMeas)/\(cadExp) Hz · ioproc=\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget) · sweeps=\(t.tapHuntSweeps) · s2sLive=\(s2sLive) · deadline=\(deadline)"
-        )
-        let snap = session.music.lastMusicPlaybackSnapshot
-        let musicVol = snap?.soundVolume.map { "\($0)%" } ?? "unverified"
-        let musicEQ = snap?.eqEnabled.map { $0 ? "on" : "off" } ?? "unverified"
-        let musicConflicts = session.music.musicPlaybackConflicts.map(\.key)
-        let conflictText = musicConflicts.isEmpty ? "none" : musicConflicts.joined(separator: ",")
-        lines.append(
-            "Music: vol=\(musicVol) · eq=\(musicEQ) · verified=\(snap?.controlsVerified == true ? 1 : 0) · conflicts=\(conflictText)"
-        )
+        if isLib {
+            let track = session.localLibrary.currentTrack
+            let codec = track?.info?.codec ?? "—"
+            let decodePath = if isDoP {
+                "DoP 1.1 (\(StreamFormat.rateLabel(for: session.format.sampleRate)) carrier · Fixed 0 dBFS)"
+            } else if codec.uppercased().hasPrefix("DSD") {
+                "DSD → PCM32 (\(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel))"
+            } else {
+                "PCM direct"
+            }
+            let rgText = if isDoP {
+                "off (DoP)"
+            } else if !session.dsp.isUpsamplingEnabled {
+                "off (DSP off)"
+            } else if let db = session.dsp.activeReplayGainDb {
+                String(format: "%@ (%+.1f dB%@)", session.dsp.replayGainMode.displayLabel, db, session.dsp.replayGainPreventClipping ? ", clip-safe" : "")
+            } else {
+                "\(session.dsp.replayGainMode.displayLabel) (no tags)"
+            }
+            let nextText = session.localLibrary.preArmedNext.map { URL(fileURLWithPath: $0.path).lastPathComponent } ?? "none"
+            lines.append("Library: codec=\(codec) · decode=\(decodePath) · rg=\(rgText) · next=\(nextText)")
+        } else {
+            let lb = OutputSinkChrome.diagnosticsLoopbackLabel(session.devices.loopbackDeviceName)
+            let cadMeas = Int(t.tapCadenceMeasuredHz.rounded())
+            let cadExp = Int(t.tapCadenceExpectedHz.rounded())
+            let s2sLive = session.output.sourceToSinkLive ? 1 : 0
+            let deadline = session.output.hasSourceToSinkDeadline() ? 1 : 0
+            lines.append(
+                "Tap: \(captureStateLabel(session.captureModel.captureState)) · hunt=\(session.gridHuntState) · loopback=\(lb) · noData=\(t.tapNoData ? 1 : 0) · zero=\(t.tapZeroData ? 1 : 0) · silent=\(t.tapSilent ? 1 : 0) · cadenceLost=\(t.tapCadenceLost ? 1 : 0) · cadence=\(cadMeas)/\(cadExp) Hz · ioproc=\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget) · sweeps=\(t.tapHuntSweeps) · s2sLive=\(s2sLive) · deadline=\(deadline)"
+            )
+            let snap = session.music.lastMusicPlaybackSnapshot
+            let musicVol = snap?.soundVolume.map { "\($0)%" } ?? "unverified"
+            let musicEQ = snap?.eqEnabled.map { $0 ? "on" : "off" } ?? "unverified"
+            let musicConflicts = session.music.musicPlaybackConflicts.map(\.key)
+            let conflictText = musicConflicts.isEmpty ? "none" : musicConflicts.joined(separator: ",")
+            lines.append(
+                "Music: vol=\(musicVol) · eq=\(musicEQ) · verified=\(snap?.controlsVerified == true ? 1 : 0) · conflicts=\(conflictText)"
+            )
+        }
         lines.append(
             OutputSinkChrome.diagnosticsOutputLine(
                 facts: session.outputSinkFacts,
@@ -295,11 +320,26 @@ enum DiagnosticsSummaryReport {
             )
         )
         lines.append(
-            "DSP: \(t.dspHealth.loadLabel) · Capture: \(t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
+            "DSP: \(isDoP ? "bypassed (DoP 1.1)" : t.dspHealth.loadLabel) · Capture: \(isLib ? "file" : t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
         )
+        if !isDoP, session.dsp.isUpsamplingEnabled {
+            let peqPhase = session.dsp.dspTone.linearPhase ? "linear" : "min"
+            let xfeed = session.dsp.dspCrossfeed > 0 ? "on" : "off"
+            let loud = session.dsp.dspLoudnessEnabled ? "on" : "off"
+            let hpss = session.dsp.dspHybridSplit == .hpss ? "hpss" : "off"
+            lines.append("DSP Stages: peq=\(session.dsp.dspTone.on ? peqPhase : "off") · loudness=\(loud) · xfeed=\(xfeed) · split=\(hpss)")
+        }
         if t.pipelineLatencyMs > 0 {
             lines.append(String(format: "Measured delay: %.0f ms", t.pipelineLatencyMs))
         }
+        lines.append(
+            String(
+                format: "UI: Chrome %.0f µs avg · Spectrum %.0f µs avg · VU %.0f µs avg",
+                t.chromeHealth.chromeMs * 1_000.0,
+                t.spectrumHealth.tickMs * 1_000.0,
+                t.meterPresentHealth.workMs * 1_000.0
+            )
+        )
         let timing = TimingGridView.copyText().trimmingCharacters(in: .whitespacesAndNewlines)
         if !timing.isEmpty {
             lines.append("")
@@ -360,6 +400,14 @@ struct AudioHealthSummaryStrip: View {
                     Text("DSP \(dsp.statusText)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(dsp.pressure ? Color.orange : Color.secondary)
+                    if dsp.limitGain > 0, 20.0 * log10(Double(dsp.limitGain)) < -0.05 {
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                        Text(String(format: "GR %.1f dB", 20.0 * log10(Double(dsp.limitGain))))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer(minLength: 4)
             }
@@ -372,15 +420,37 @@ struct AudioHealthSummaryStrip: View {
     }
 
     private var pathSummaryLine: String {
-        var hops = ["Source"]
-        if session.dsp.isUpsamplingEnabled { hops.append("DSP") }
+        let isLib = session.inputSource == .localFiles
+        let isDoP = isLib && session.localLibrary.isDoPActive
+        var hops: [String] = []
+        if isLib {
+            if let info = session.localLibrary.currentTrack?.info {
+                if isDoP {
+                    hops.append("\(info.codec) → DoP 1.1 (\(StreamFormat.rateLabel(for: session.format.sampleRate)))")
+                } else if info.codec.uppercased().hasPrefix("DSD") {
+                    hops.append("\(info.codec) → PCM32")
+                } else {
+                    hops.append("\(info.codec) \(info.bitsPerSample)/\(StreamFormat.rateLabel(for: info.sampleRate))")
+                }
+            } else {
+                hops.append("Library")
+            }
+        } else {
+            hops.append("Music Tap")
+        }
+        if !isDoP, session.dsp.isUpsamplingEnabled {
+            if isLib, let rgDb = session.dsp.activeReplayGainDb, abs(rgDb) >= 0.05 {
+                hops.append(String(format: "RG %+.1f dB", rgDb))
+            }
+            hops.append("DSP")
+        }
         if session.showsHTTPOut { hops.append("HTTP→ \(session.httpTxRateLabel)") }
         if session.showsHTTPIn { hops.append("HTTP← \(session.lan.dmrState.soap) \(session.httpRxRateLabel)") }
         if let sink = OutputSinkChrome.diagnosticsPathSink(
             facts: session.outputSinkFacts,
             dacExclusive: session.devices.dacExclusive
         ) {
-            hops.append(sink)
+            hops.append(isDoP ? "\(sink) (Fixed 0 dBFS)" : sink)
         }
         var parts = [hops.joined(separator: " → ")]
         if session.isStreaming, session.telemetry.pipelineLatencyMs > 0 {

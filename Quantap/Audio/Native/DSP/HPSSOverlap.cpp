@@ -7,6 +7,9 @@
 #include "HPSSOverlap.hpp"
 #include "QuantapOverlapFeeder.hpp"
 
+#include <algorithm>
+#include <arm_neon.h>
+
 namespace {
 
 struct HPSSJob {
@@ -17,7 +20,6 @@ struct HPSSJob {
     double* mixOut = nullptr;
     int frames = 0;
     int split = 0;
-    int ftz = 0;
 };
 
 void runJob(const HPSSJob& job) {
@@ -75,10 +77,24 @@ void quantap_hpss_fill_mix_pair(
     if (quantap_hpss_fill_mix_post(left, right, inL, inR, frames, mixL, mixR) != 0) {
         left->fillMix(inL, frames, mixL);
         quantap_hpss_fill_wait();
-        return;
+    } else {
+        if (left != nullptr && inL != nullptr && frames > 0) left->fillMix(inL, frames, mixL);
+        if (right != nullptr && inR != nullptr && frames > 0) right->fillMix(inR, frames, mixR);
     }
-    if (left != nullptr && inL != nullptr && frames > 0) left->fillMix(inL, frames, mixL);
-    if (right != nullptr && inR != nullptr && frames > 0) right->fillMix(inR, frames, mixR);
+    // Stereo-link transient mask so L and R switch to minimum-phase in exact lockstep.
+    if (left != nullptr && right != nullptr && mixL != nullptr && mixR != nullptr && frames > 0) {
+        int i = 0;
+        for (; i + 2 <= frames; i += 2) {
+            const float64x2_t m = vmaxq_f64(vld1q_f64(mixL + i), vld1q_f64(mixR + i));
+            vst1q_f64(mixL + i, m);
+            vst1q_f64(mixR + i, m);
+        }
+        for (; i < frames; ++i) {
+            const double m = std::max(mixL[i], mixR[i]);
+            mixL[i] = m;
+            mixR[i] = m;
+        }
+    }
 }
 
 void quantap_hpss_split_pair(

@@ -3,7 +3,7 @@
 #include "TapPathTestSupport.hpp"
 #include "LockFreePCMRingBuffer.hpp"
 #include "NativeTestAssert.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <atomic>
@@ -235,7 +235,6 @@ void testSpectrumReadDrainsInterleavedRing() {
     if (path == nullptr) return;
     const float src[4] = {0.25f, -0.25f, 0.25f, -0.25f};
     QUANTAP_NATIVE_EXPECT(path->spectrumRing->write(src, sizeof(src)) == sizeof(src));
-    path->spectrumRingPlanar.store(0, std::memory_order_relaxed);
     path->spectrumGridBits.store(24, std::memory_order_relaxed);
     path->spectrumRate.store(kPCMRate48000, std::memory_order_relaxed);
     float dst[4] = {};
@@ -320,7 +319,7 @@ void testInt32LoudSignalNotMisclassifiedAsFloat() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapPathIOHealthPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapPathIOHealthPolicyTests) {
     testDestroyWaitsForSpectrumReader();
     testSpectrumReadDrainsInterleavedRing();
     testSpectrumReadMultiCallbackLargeMaxFramesPreservesStereo();

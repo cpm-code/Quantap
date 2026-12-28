@@ -21,12 +21,14 @@ enum {
 QuantapDSPQuantizerState* _Nonnull quantap_dsp_quantizer_create(uint32_t seed);
 void quantap_dsp_quantizer_state_destroy(QuantapDSPQuantizerState* _Nonnull state);
 void quantap_dsp_quantizer_state_set_dither(QuantapDSPQuantizerState* _Nonnull state, QuantapDitherMode mode);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_quantizer_state_set_format(
     QuantapDSPQuantizerState* _Nonnull state, int outputBits, double sampleRate);
 
 /// Quantize one 16-bit sample (`channel` 0=L, 1=R) with safety-gated psychoacoustic shaping.
 int16_t quantap_dsp_quantizer_state_quantize16(
     QuantapDSPQuantizerState* _Nonnull state, double sample, int channel);
+#endif
 
 /// Quantize one sample: `bits32 != 0` uses the `2^31` grid; `0` uses `2^23`.
 int32_t quantap_dsp_quantizer_quantize_sample(
@@ -71,6 +73,7 @@ void quantap_dsp_pack_hold(
     float* _Nullable peakL,
     float* _Nullable peakR);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Zero-order-hold pack of interleaved `int32_t` words (`outputBits >= 32` is 32-bit bit-exact).
 void quantap_dsp_pack_hold_words(
     const int32_t* _Nullable interleavedWords,
@@ -80,6 +83,7 @@ void quantap_dsp_pack_hold_words(
     uint8_t* _Nullable dest,
     float* _Nullable peakL,
     float* _Nullable peakR);
+#endif
 
 /// Peak |a − b| / full scale. `outputBits` ≥ 32 uses 2³¹; otherwise 2²³.
 float quantap_dsp_packed_max_abs_delta(

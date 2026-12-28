@@ -332,7 +332,7 @@ enum BitExactChrome {
         )
     }
 
-    static func panicMuteEnabled(showsVolume: Bool, diagnosticHold _: Bool) -> Bool {
+    static func panicMuteEnabled(showsVolume: Bool) -> Bool {
         showsVolume
     }
 

@@ -73,14 +73,14 @@ extension StreamSession {
             remainingSeconds: remain,
             active: diagnostics.bitExactDiagnosticActive,
             ingestOn: isStreaming,
-            musicPlaying: music.musicPlaying
+            musicPlaying: isSourcePlaying
         )
     }
 
     private var bitExactPlayFacts: BitExactPlayFacts {
         BitExactPlayFacts(
             ingestOn: isStreaming,
-            musicPlaying: music.musicPlaying,
+            musicPlaying: isSourcePlaying,
             holdCause: mixLocalDACHoldCause,
             isLocalDACMode: isLocalDACMode,
             localDACLive: output.sourceToSinkLive || output.monitorLive,
@@ -127,7 +127,7 @@ extension StreamSession {
         diagnostics.bitExactDiagnosticSourceLabel = label
         diagnostics.bitExactDiagnosticSource = sourceKind
         diagnostics.bitExactDiagnosticLastResult = ""
-        diagnostics.bitExactDiagnosticActive = true
+        diagnostics.setBitExactDiagnosticActive(true)
         applyDiagnosticLock(lock)
         parkAlways24ForDiagnostic(snapshot)
         parkAlways32ForDiagnostic(snapshot)
@@ -147,7 +147,7 @@ extension StreamSession {
         do {
             try beginSyntheticTapIngest(makeSource(rate))
         } catch {
-            diagnostics.bitExactDiagnosticActive = false
+            diagnostics.setBitExactDiagnosticActive(false)
             diagnostics.bitExactDiagnosticEndsAt = nil
             await dsp.restoreDiagnosticSnapshot(snapshot, rebuildPipe: true)
             await dsp.restoreDiagnosticPipeFormat(rebuild: true)
@@ -188,7 +188,6 @@ extension StreamSession {
     private func makeDiagnosticSnapshot() -> EngineDiagnosticSnapshot {
         EngineDiagnosticSnapshot(
             dspEnabled: dsp.isUpsamplingEnabled,
-            dspABBypass: dspAB.dspABBypass,
             toneABBypass: dspAB.dspToneABBypass,
             toneShaping: dsp.dspTone.isShaping,
             outputVolume: volume.outputVolume,
@@ -204,7 +203,7 @@ extension StreamSession {
         targetPipe: StreamFormat?,
         gen: UInt64
     ) async -> Bool {
-        guard isMusicSource else { return true }
+        guard playbackEngine.usesHostPackedPipe else { return true }
         if EngineDiagnosticModeController.needsPackedPipeRebuild(from: snapshot) {
             await rebuildPackedPipeNow(
                 reason: "Bit tests diagnostic",
@@ -243,7 +242,7 @@ extension StreamSession {
         guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
         playbackEngine.endSyntheticTest()
         let snap = bitExactPathSnapshot
-        diagnostics.bitExactDiagnosticActive = false
+        diagnostics.setBitExactDiagnosticActive(false)
         diagnostics.bitExactDiagnosticEndsAt = nil
         diagnostics.bitExactDiagnosticLastResult = "\(snap.quantapVerdictSummary()). Ended (\(reason))."
             + (snap.musicPlaying ? " Source packing restored — Music is back." : "")
@@ -262,7 +261,7 @@ extension StreamSession {
         guard diagnostics.bitExactDiagnosticActive || diagnostics.bitExactDiagnosticSnapshot != nil else { return }
         playbackEngine.endSyntheticTest()
         let snap = bitExactPathSnapshot
-        diagnostics.bitExactDiagnosticActive = false
+        diagnostics.setBitExactDiagnosticActive(false)
         diagnostics.bitExactDiagnosticEndsAt = nil
         diagnostics.bitExactDiagnosticLastResult = "\(snap.quantapVerdictSummary()). Ended (panic mute)."
         let snapshot = diagnostics.bitExactDiagnosticSnapshot
@@ -327,6 +326,7 @@ extension StreamSession {
         telemetry.halHealth.abnormalStops = 0
         telemetry.halHealth.droppedIngests = 0
         telemetry.dspHealth.usagePeak = telemetry.dspHealth.usage
+        telemetry.dspHealth.limitGainPeak = 1.0
         chromeHealthMonitor.reset()
         meterPump.spectrumHealth.reset()
         MeterPresentHealthMonitor.shared.reset()

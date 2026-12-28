@@ -1,11 +1,11 @@
 #include "SessionOrchestrationState.h"
 
-#include "GridSessionDoor.h"
-#include "HardLeaveDoor.h"
+#include "GridSessionBridge.h"
+#include "HardLeaveBridge.h"
 #include "LockedState.hpp"
 
 #include "PlayPathFacts.h"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "SessionExecutionRunContext.h"
 #include "TrackRateNotify.h"
 #include "UnfairLock.hpp"

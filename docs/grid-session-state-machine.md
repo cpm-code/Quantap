@@ -1,7 +1,7 @@
 # Grid session state machine
 
 **Status:** normative on `main`; hunt = Mix → Cadence → Play(16|24)|Step; whole-hunt timeout retired (#235)  
-**Code:** `GridSession.swift`; C++ grid hunt doors (`GridHuntApplyOrchestrator`, `GridHuntProveTick`); Swift paints `gridHuntState` from the Source chrome.  
+**Code:** `GridSession.swift`; C++ grid hunt bridges (`GridHuntApplyOrchestrator`, `GridHuntProveTick`); Swift paints `gridHuntState` from the Source chrome.  
 **Also:** `architecture.md` § Allow once, `docs/track-change-matrix.md`
 
 ---

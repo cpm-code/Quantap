@@ -64,7 +64,7 @@ struct SpectrumMode: Equatable, Sendable {
         next.deltaLegend = SpectrumDeltaLegend.clamped(stored: deltaLegend.stored)
         next.deltaA = SpectrumDeltaEnd.clamped(deltaA.rawValue)
         next.deltaB = SpectrumDeltaEnd.clamped(deltaB.rawValue)
-        // The Peak and channel chips are the controls: the Peak and underlay traces follow their knobs.
+        // The Peak and channel chips are the controls: the Peak and underlay traces follow their parameters.
         if next.legend.shows(.peak) != (next.secondary != .none) {
             next.legend = next.legend.toggled(.peak)
         }
@@ -110,7 +110,7 @@ extension QuantapSpectrumLegendItem: CaseIterable, Equatable, Hashable {
 
     private func legendPaint() -> SpectrumPolicyLensPaint.ColorStrings {
         SpectrumPolicyLensPaint.colorStrings(persistLen: 16, labelLen: 16, helpLen: 160, code: Int32(rawValue)) { code, p, pn, l, ln, h, hn, r, g, b in
-            quantap_spectrum_legend_item_paint(code, p, pn, l, ln, h, hn, r, g, b)
+            quantap_spectrum_legend_item_presentation(code, p, pn, l, ln, h, hn, r, g, b)
         }
     }
 
@@ -183,7 +183,7 @@ extension QuantapSpectrumDeltaMark: CaseIterable, Equatable, Hashable {
 
     private func deltaMarkPaint() -> SpectrumPolicyLensPaint.ColorStrings {
         SpectrumPolicyLensPaint.colorStrings(persistLen: 16, labelLen: 16, helpLen: 160, code: Int32(rawValue)) { code, p, pn, l, ln, h, hn, r, g, b in
-            quantap_spectrum_delta_mark_paint(code, p, pn, l, ln, h, hn, r, g, b)
+            quantap_spectrum_delta_mark_presentation(code, p, pn, l, ln, h, hn, r, g, b)
         }
     }
 

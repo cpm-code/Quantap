@@ -1,7 +1,7 @@
 #pragma once
 
 #include "DSPBlockInternal.hpp"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "NativeTestAssert.hpp"
 #include "PlaybackSimExpect.hpp"
 #include "PlaybackSimWorld.hpp"

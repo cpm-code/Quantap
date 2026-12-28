@@ -1,12 +1,12 @@
 #pragma once
 
-/// Tap C ABI doors. Imported once by Quantap-Bridging-Header.h.
-/// `scripts/check-swift-c-calls.py` reads these doors through the umbrella.
+/// Tap C ABI bridges. Imported once by Quantap-Bridging-Header.h.
+/// `scripts/check-swift-c-calls.py` reads these bridges through the umbrella.
 #include "TapGridBins.h"
-#include "TapHALDoor.h"
+#include "TapHALBridge.h"
 #include "TapInstallDescription.h"
-#include "TapDepthDoor.h"
-#include "TapGridWindowVoterDoor.h"
-#include "TapHuntGridDoor.h"
-#include "SyntheticPatternDoor.h"
+#include "TapDepthBridge.h"
+#include "TapGridWindowVoterBridge.h"
+#include "TapHuntGridBridge.h"
+#include "SyntheticPatternBridge.h"
 #include "TapSlidingGrid.h"

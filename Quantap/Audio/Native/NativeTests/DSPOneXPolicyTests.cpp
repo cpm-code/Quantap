@@ -1,10 +1,10 @@
 #include "AudioDeadlinePolicy.h"
-#include "DSPKnobPaintDoor.h"
-#include "DSPKernelDoor.h"
+#include "DSPParameterPresentationBridge.h"
+#include "DSPKernelBridge.h"
 #include "PolicyTables.h"
 #include "DSPMultiplierSession.h"
-#include "DSPPolicyDoor.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "DSPPolicyBridge.h"
+#include "HostPipeDSPChromeBridge.h"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
 #include "SourceToSinkInternal.hpp"
@@ -131,7 +131,7 @@ void testWantedKernelSnapAndRebuildKeepAtOneX() {
     slot.settings.multiplier = 0;
     slot.settings.endpointBits = 24;
     slot.settings.dacMaxRateHz = kPCMRate48000;
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     slot.dspKernelStaged = 1;
     slot.dspKernel.filterLength = 1023;
     slot.dspKernel.blockFrames = 512;
@@ -188,7 +188,7 @@ void testOneXDSPWidthsEmitTwentyFourBit() {
     slot.settings.dspOutputCeilingBits = 0;
     slot.settings.dacMaxRateHz = kPCMRate48000;
     slot.facts.confirmBits = 24;
-    slot.parkHz = kPCMRate44100;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kPCMRate44100;
     const auto widths = quantap::sourcesink::dspWidths(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::appliedMultiplier(&slot), 1);
     QUANTAP_NATIVE_EXPECT_EQ(widths.rendererMax, 24);
@@ -211,28 +211,28 @@ void testOneXReasonAndCopyLines() {
     QUANTAP_NATIVE_EXPECT(std::strstr(banner, "DSP stays off") == nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(banner, "packed bits") == nullptr);
 
-    QuantapDSPHearingFacts facts{};
+    QuantapDSPExplainerFacts facts{};
     facts.enabled = 1;
     facts.multiplier = 1;
     facts.taps = 1023;
     facts.outputBits = 24;
     std::snprintf(facts.outputRateLabel, sizeof(facts.outputRateLabel), "48 kHz");
-    QuantapDSPHearingStoryPaint story{};
-    quantap_dsp_hearing_story_paint(&facts, &story);
+    QuantapDSPExplainerStoryPresentation story{};
+    quantap_dsp_explainer_story_presentation(&facts, &story);
     QUANTAP_NATIVE_EXPECT(std::strstr(story.headlineBuf, "upsampler bypassed") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(story.headlineBuf, "DSP stays off") == nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(story.timingBuf, "source rate") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(story.chipsBuf[0], "1×") != nullptr || story.chipCount > 0);
 
-    QuantapDSPComboCopyPaint copy{};
-    quantap_dsp_combo_copy_paint(&facts, &copy);
+    QuantapDSPComboCopyPresentation copy{};
+    quantap_dsp_combo_copy_presentation(&facts, &copy);
     QUANTAP_NATIVE_EXPECT(std::strstr(copy.headlineBuf, "upsampler bypassed") != nullptr);
     QUANTAP_NATIVE_EXPECT(std::strstr(copy.headlineBuf, "packed bits") == nullptr);
 }
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPOneXPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPOneXPolicyTests) {
     testPointlessOnlyWithoutTwentyFourBitAtSourceRate();
     testEnableGateNeverBlocksOneX();
     testResolversAgreeAcrossRateTable();

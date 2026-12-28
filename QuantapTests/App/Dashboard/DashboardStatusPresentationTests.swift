@@ -17,19 +17,7 @@ struct DashboardStatusPresentationTests {
         var outputLiveDone: String
         var httpIn: String
         var firstRun: FirstRunFacts
-        var liveChain: LiveChainBoringFacts
-
-        var testDescription: String {
-            label
-        }
-    }
-
-    struct StatusCase: Sendable, CustomTestStringConvertible {
-        var label: String
-        var raw: String
-        var topology: String
-        var presented: String
-        var badge: String?
+        var liveChain: LiveChainHealthFacts
 
         var testDescription: String {
             label
@@ -94,8 +82,8 @@ struct DashboardStatusPresentationTests {
         usesLocalDAC: Bool,
         usesLocalRenderer: Bool = false,
         remoteMode: Bool = false
-    ) -> LiveChainBoringFacts {
-        LiveChainBoringFacts(
+    ) -> LiveChainHealthFacts {
+        LiveChainHealthFacts(
             isStreaming: true,
             isPreview: false,
             phase: .playing,
@@ -295,17 +283,17 @@ struct DashboardStatusPresentationTests {
         #expect(FirstRunChecklist.outputArmedHelp(t.firstRun) == t.outputArmedHelp, "\(t.label)")
         #expect(FirstRunChecklist.title(for: .outputArmed, facts: t.firstRun) == t.outputArmedTitle, "\(t.label)")
         #expect(FirstRunChecklist.help(for: .outputArmed, state: .todo, facts: t.firstRun) == t.outputArmedHelp, "\(t.label)")
-        #expect(LiveChainBoringChecklist.ingestTodoHelp(t.liveChain) == t.ingestTodo, "\(t.label)")
-        #expect(LiveChainBoringChecklist.title(for: .outputLive, facts: t.liveChain) == t.outputLiveTitle, "\(t.label)")
-        #expect(LiveChainBoringChecklist.outputLiveTodoHelp(t.liveChain) == t.outputLiveTodo, "\(t.label)")
-        #expect(LiveChainBoringChecklist.outputLiveDoneHelp(t.liveChain) == t.outputLiveDone, "\(t.label)")
-        #expect(LiveChainBoringChecklist.help(for: .ingestLive, state: .todo, facts: t.liveChain) == t.ingestTodo, "\(t.label)")
-        #expect(LiveChainBoringChecklist.help(for: .outputLive, state: .todo, facts: t.liveChain) == t.outputLiveTodo, "\(t.label)")
+        #expect(LiveChainHealthChecklist.ingestTodoHelp(t.liveChain) == t.ingestTodo, "\(t.label)")
+        #expect(LiveChainHealthChecklist.title(for: .outputLive, facts: t.liveChain) == t.outputLiveTitle, "\(t.label)")
+        #expect(LiveChainHealthChecklist.outputLiveTodoHelp(t.liveChain) == t.outputLiveTodo, "\(t.label)")
+        #expect(LiveChainHealthChecklist.outputLiveDoneHelp(t.liveChain) == t.outputLiveDone, "\(t.label)")
+        #expect(LiveChainHealthChecklist.help(for: .ingestLive, state: .todo, facts: t.liveChain) == t.ingestTodo, "\(t.label)")
+        #expect(LiveChainHealthChecklist.help(for: .outputLive, state: .todo, facts: t.liveChain) == t.outputLiveTodo, "\(t.label)")
         var armed = t.firstRun
         armed.canStart = false
         #expect(FirstRunChecklist.summaryLine(armed)?.contains(t.outputArmedTitle) == true, "\(t.label)")
         let micBlocked = FirstRunChecklist.help(for: .microphone, state: .blocked, facts: t.firstRun)
-        let liveBlocked = LiveChainBoringChecklist.help(for: .allowOnceHeld, state: .blocked, facts: t.liveChain)
+        let liveBlocked = LiveChainHealthChecklist.help(for: .allowOnceHeld, state: .blocked, facts: t.liveChain)
         if t.facts.usesLocalDAC {
             #expect(micBlocked.contains("direct Local DAC output"), "\(t.label)")
             #expect(liveBlocked.contains("Local DAC output"), "\(t.label)")

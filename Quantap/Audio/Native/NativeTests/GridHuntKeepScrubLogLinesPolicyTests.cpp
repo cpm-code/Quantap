@@ -309,7 +309,7 @@ void testSoftKeepPackNotReadyStillLeavesWhenHogParkAt44100() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(GridHuntKeepScrubLogLinesPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(GridHuntKeepScrubLogLinesPolicyTests) {
     testHuntLogLinesCoverEachTransition();
     testKeepOwnsLeaveWhileArmedLockedLeaveAfterClearAt44100();
     testScrubSettleClearsWatchLockedLeaveOwnsGraceAt44100();

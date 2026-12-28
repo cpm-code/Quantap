@@ -47,7 +47,7 @@ extension CaptureTCCTests {
         #expect(LocalDACClock.rateMatches(mix, mix))
     }
 
-    @Test func postStampMixMatchSkipsAdoptAndRebuildWhenDoorSaysSkipDone() {
+    @Test func postStampMixMatchSkipsAdoptAndRebuildWhenBridgeSaysSkipDone() {
         let mix = 96_000.0
         #expect(LocalDACClock.rateMatches(mix, mix))
         #expect(!(quantap_hunt_pack_should_adopt_dsp(1, 1) != 0))

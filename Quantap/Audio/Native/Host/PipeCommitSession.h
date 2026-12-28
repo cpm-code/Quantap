@@ -94,8 +94,10 @@ typedef struct QuantapPipeCommitSession {
     double initialMixHz;                 // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapPipeCommitSession;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_commit_flow(void* _Nullable ctx);
 void quantap_pipe_commit_arm(int32_t kind, double mixHz, uint64_t jobGeneration);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -148,6 +150,7 @@ void quantap_pipe_commit_sample_host_fill(
     QuantapPipeCommitSession* _Nonnull session,
     const QuantapPipeCommitSwiftSampleIn* _Nonnull in);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_commit_sample_host_apply(
     QuantapPipeCommitSession* _Nonnull session,
     const QuantapPipeCommitSampleHostIn* _Nonnull in);
@@ -160,6 +163,7 @@ double quantap_pipe_commit_defer_supplemental_final_hz(
     int32_t upsampleMultiplier,
     int32_t resolvedLiveL,
     int32_t designMultiplier);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -169,8 +173,10 @@ double quantap_pipe_commit_defer_supplemental_final_hz(
 #pragma clang assume_nonnull begin
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_commit_perform(
     void* _Nullable ctx, int32_t op, QuantapPipeCommitSession* _Nullable session);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

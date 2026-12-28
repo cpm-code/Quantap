@@ -5,7 +5,7 @@
 #include "SessionExecutionRunHandle.h"
 #include "SessionExecutionRunnerRun.h"
 #include "SessionOrchestrationState.h"
-#include "GridHuntMixExecutionDoor.h"
+#include "GridHuntMixExecutionBridge.h"
 
 struct HandleOwner {
     QuantapSessionExecutionRunHandle* handle = quantap_session_execution_run_handle_create();

@@ -72,14 +72,6 @@ enum GridHuntSnapshot {
         quantap_grid_hunt_chrome(hunt, &status)
         return status
     }
-
-    static func isArmed(_ hunt: OpaquePointer?) -> Bool {
-        chrome(hunt).armed != 0
-    }
-
-    static func triedMask(_ hunt: OpaquePointer?) -> UInt32 {
-        chrome(hunt).triedMask
-    }
 }
 
 typealias SyntheticBitDepth = QuantapSyntheticBitDepth
@@ -101,14 +93,6 @@ extension QuantapSyntheticStereoMode: Equatable, Hashable {
 extension QuantapSyntheticTestPatternGenerator {
     var depth: SyntheticBitDepth {
         SyntheticBitDepth(rawValue: SyntheticBitDepth.RawValue(depthValue)) ?? .int24
-    }
-
-    var sampleRate: Double {
-        sampleRateValue
-    }
-
-    var stereo: SyntheticStereoMode {
-        SyntheticStereoMode(rawValue: SyntheticStereoMode.RawValue(stereoValue)) ?? .identical
     }
 
     var cycle: [Int32] {

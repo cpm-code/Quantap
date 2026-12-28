@@ -1,7 +1,9 @@
 import CoreAudio
 import Foundation
+import QuantapCore
 
 enum DashboardPanelID: String, CaseIterable, Sendable {
+    case profiles
     case dsp
     case abCompare
     case tone
@@ -11,6 +13,8 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
     case dspOutput
     case outputs
     case remoteRenderers
+    case outputsDoP
+    case outputsSync
     case diagnostics
     case tapProbe
     case diagCapture
@@ -34,8 +38,11 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
         case .crossfeed: "Crossfeed"
         case .interpolator: "Interpolator"
         case .dspOutput: "Output"
+        case .profiles: String(localized: "Profiles")
         case .outputs: String(localized: "Outputs")
         case .remoteRenderers: String(localized: "Remote renderers")
+        case .outputsDoP: String(localized: "DSD")
+        case .outputsSync: String(localized: "Sync")
         case .diagnostics: String(localized: "Diagnostics")
         case .tapProbe: String(localized: "Tap probe")
         case .diagCapture: String(localized: "Audio path")
@@ -65,11 +72,12 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
     }
 
     static var topLevel: [DashboardPanelID] {
-        [.outputs, .dsp, .analyser, .diagnostics]
+        [.profiles, .outputs, .dsp, .analyser, .diagnostics]
     }
 }
 
 enum DashboardTopLevelPanelID: String, CaseIterable, Sendable {
+    case profiles
     case outputs
     case dsp
     case analyser
@@ -77,6 +85,7 @@ enum DashboardTopLevelPanelID: String, CaseIterable, Sendable {
 
     init?(panelID: DashboardPanelID) {
         switch panelID {
+        case .profiles: self = .profiles
         case .outputs: self = .outputs
         case .dsp: self = .dsp
         case .analyser: self = .analyser
@@ -87,6 +96,7 @@ enum DashboardTopLevelPanelID: String, CaseIterable, Sendable {
 
     var panelID: DashboardPanelID {
         switch self {
+        case .profiles: .profiles
         case .outputs: .outputs
         case .dsp: .dsp
         case .analyser: .analyser
@@ -128,22 +138,9 @@ enum DashboardPanelOrder {
     }
 
     static func resolve(_ stored: [String]?) -> [DashboardPanelID] {
-        let known = defaultOrder
-        guard let stored else { return known }
-        if stored.isEmpty { return known }
-        var seen = Set<DashboardPanelID>()
-        var ordered: [DashboardPanelID] = []
-        ordered.reserveCapacity(known.count)
-        for raw in stored {
-            guard let id = DashboardPanelID(rawValue: raw), id.isTopLevel else { continue }
-            if seen.contains(id) { continue }
-            seen.insert(id)
-            ordered.append(id)
-        }
-        for id in known where !seen.contains(id) {
-            ordered.append(id)
-        }
-        return ordered
+        let known = defaultOrder.map(\.rawValue)
+        return QuantapCorePanelOrder.resolve(stored, known: known)
+            .compactMap(DashboardPanelID.init(rawValue:))
     }
 
     static func encode(_ order: [DashboardPanelID]) -> [String] {
@@ -186,13 +183,9 @@ enum DashboardPanelOrder {
         from: Int,
         to: Int
     ) -> [DashboardPanelID] {
-        let current = resolved(order)
-        guard current.indices.contains(from), to >= 0, to <= current.count, from != to else { return current }
-        var next = current
-        let item = next.remove(at: from)
-        let dest = min(max(to, 0), next.count)
-        next.insert(item, at: dest)
-        return next
+        let known = defaultOrder.map(\.rawValue)
+        return QuantapCorePanelOrder.moved(order.map(\.rawValue), from: from, to: to, known: known)
+            .compactMap(DashboardPanelID.init(rawValue:))
     }
 
     static func dropped(
@@ -200,9 +193,9 @@ enum DashboardPanelOrder {
         sourceRaw: String?,
         onto target: DashboardPanelID
     ) -> [DashboardPanelID] {
-        let current = resolved(order)
-        guard let sourceRaw, let source = DashboardPanelID(rawValue: sourceRaw), source.isTopLevel, target.isTopLevel, let from = current.firstIndex(of: source), let to = current.firstIndex(of: target) else { return current }
-        return moved(current, from: from, to: to)
+        let known = defaultOrder.map(\.rawValue)
+        return QuantapCorePanelOrder.dropped(order.map(\.rawValue), sourceRaw: sourceRaw, onto: target.rawValue, known: known)
+            .compactMap(DashboardPanelID.init(rawValue:))
     }
 
     static func destinationIndex(
@@ -269,16 +262,6 @@ enum AppleMusicBundle: Equatable, Sendable, CaseIterable {
         QuantapCString.fill(32) { quantap_apple_music_bundle_id(Int32(indexCode), $0, $1) }
     }
 
-    init?(rawValue: String) {
-        let code = quantap_apple_music_bundle_parse(rawValue)
-        switch code {
-        case 0: self = .music
-        case 1: self = .musicMac
-        case 2: self = .iTunes
-        default: return nil
-        }
-    }
-
     static func matches(_ id: String?) -> Bool {
         guard let id else { return false }
         return quantap_apple_music_bundle_matches(id) != 0
@@ -308,7 +291,7 @@ typealias CaptureKind = QuantapCaptureKind; extension QuantapCaptureKind: CaseIt
 
     private func paint() -> (persist: String, menu: String) {
         QuantapCString.fillPair(24, 48) { p, pn, m, mn in
-            quantap_capture_kind_paint(Int32(rawValue), p, pn, m, mn)
+            quantap_capture_kind_presentation(Int32(rawValue), p, pn, m, mn)
         }
     }
 
@@ -318,12 +301,5 @@ typealias CaptureKind = QuantapCaptureKind; extension QuantapCaptureKind: CaseIt
 
     var menuLabel: String {
         paint().menu
-    }
-
-    init?(rawValue: String) {
-        let code = quantap_capture_kind_parse(rawValue)
-        guard code >= 0, let value = QuantapCaptureKind(rawValue: QuantapCaptureKind.RawValue(code))
-        else { return nil }
-        self = value
     }
 }

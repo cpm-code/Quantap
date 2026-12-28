@@ -1,17 +1,21 @@
 import Foundation
+import Synchronization
 
-final nonisolated class PCMHTTPServer: @unchecked Sendable {
+final nonisolated class PCMHTTPServer: Sendable {
     let http = TinyHTTPServer(label: "com.quantap.http.server")
-    let raw: OpaquePointer
+    private let rawHandle: SendableOpaquePointer
+    var raw: OpaquePointer {
+        rawHandle.pointer
+    }
+
     private let callbackToken: UInt
-    var buffer: PCMRingBuffer
-    var _format: StreamFormat
-    var _ringBytesPerFrame = 0
-    var _sourceCaps = RendererCapabilities.unknown
-    var _streamBody: HTTPStreamBody = .default
-    var _wavUnknownLength = false
-    var _prerollSeconds: TimeInterval = HTTPStreamPace.loopbackLeadSeconds
-    private struct URLCache {
+    private let bufferLock: Mutex<PCMRingBuffer>
+    var buffer: PCMRingBuffer {
+        get { bufferLock.withLock { $0 } }
+        set { bufferLock.withLock { $0 = newValue } }
+    }
+
+    private struct URLCache: Sendable {
         var port: UInt16 = 0
         var lanHost = ""
         var body: HTTPStreamBody = .default
@@ -20,15 +24,24 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         var description: URL?
     }
 
-    var _didlTitle: String?
-    var _didlArtist: String?
-    private var _urlCache = URLCache()
+    private struct State: Sendable {
+        var format: StreamFormat
+        var ringBytesPerFrame: Int
+        var sourceCaps = RendererCapabilities.unknown
+        var streamBody: HTTPStreamBody = .default
+        var wavUnknownLength = false
+        var prerollSeconds: TimeInterval = HTTPStreamPace.loopbackLeadSeconds
+        var didlTitle: String?
+        var didlArtist: String?
+        var urlCache = URLCache()
+    }
+
+    private let state: Mutex<State>
 
     init(buffer: PCMRingBuffer, format: StreamFormat) {
-        self.buffer = buffer
-        _format = format
-        _ringBytesPerFrame = format.bytesPerFrame
-        raw = Self.makeRaw(http.queue)
+        bufferLock = Mutex(buffer)
+        state = Mutex(State(format: format, ringBytesPerFrame: format.bytesPerFrame))
+        rawHandle = SendableOpaquePointer(Self.makeRaw(http.queue))
         callbackToken = CBridgeTokenRegistry.allocate()
         CBridgeTokenRegistry.bind(callbackToken, to: self)
         Self.installRing(raw, callbackToken)
@@ -81,38 +94,63 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
     }
 
     private(set) var format: StreamFormat {
-        get { http.sync { _format } }
-        set { http.sync { _format = newValue; pushState() } }
+        get { http.sync { state.withLock { $0.format } } }
+        set {
+            http.sync {
+                state.withLock { $0.format = newValue }
+                pushState()
+            }
+        }
     }
 
     var sourceCaps: RendererCapabilities {
-        get { http.sync { _sourceCaps } }
-        set { http.sync { _sourceCaps = newValue; pushState() } }
+        get { http.sync { state.withLock { $0.sourceCaps } } }
+        set {
+            http.sync {
+                state.withLock { $0.sourceCaps = newValue }
+                pushState()
+            }
+        }
     }
 
     var streamBody: HTTPStreamBody {
-        get { http.sync { _streamBody } }
+        get { http.sync { state.withLock { $0.streamBody } } }
         set { setStreamBody(newValue) }
     }
 
     var wavUnknownLength: Bool {
-        get { http.sync { _wavUnknownLength } }
+        get { http.sync { state.withLock { $0.wavUnknownLength } } }
         set { setWAVUnknownLength(newValue) }
     }
 
     var prerollSeconds: TimeInterval {
-        get { http.sync { _prerollSeconds } }
-        set { http.sync { _prerollSeconds = newValue; pushState() } }
+        get { http.sync { state.withLock { $0.prerollSeconds } } }
+        set {
+            http.sync {
+                state.withLock { $0.prerollSeconds = newValue }
+                pushState()
+            }
+        }
     }
 
     var didlTitle: String? {
-        get { http.sync { _didlTitle } }
-        set { http.sync { _didlTitle = newValue; pushState() } }
+        get { http.sync { state.withLock { $0.didlTitle } } }
+        set {
+            http.sync {
+                state.withLock { $0.didlTitle = newValue }
+                pushState()
+            }
+        }
     }
 
     var didlArtist: String? {
-        get { http.sync { _didlArtist } }
-        set { http.sync { _didlArtist = newValue; pushState() } }
+        get { http.sync { state.withLock { $0.didlArtist } } }
+        set {
+            http.sync {
+                state.withLock { $0.didlArtist = newValue }
+                pushState()
+            }
+        }
     }
 
     private func connectedClientsLocked() -> Int {
@@ -129,10 +167,6 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
 
     var port: UInt16 {
         http.port
-    }
-
-    var streamURL: URL? {
-        loopbackStreamURL
     }
 
     var loopbackStreamURL: URL? {
@@ -153,24 +187,29 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
 
     private func cachedURLsLocked(port currentPort: UInt16, lanHost: String) -> (loopback: URL?, lan: URL?, description: URL?) {
         guard currentPort != 0 else {
-            if _urlCache.port != 0 { _urlCache = URLCache() }
+            state.withLock {
+                if $0.urlCache.port != 0 { $0.urlCache = URLCache() }
+            }
             return (nil, nil, nil)
         }
-        if _urlCache.port == currentPort, _urlCache.lanHost == lanHost, _urlCache.body == _streamBody {
-            return (_urlCache.loopback, _urlCache.lan, _urlCache.description)
+        let (cached, body) = state.withLock { ($0.urlCache, $0.streamBody) }
+        if cached.port == currentPort, cached.lanHost == lanHost, cached.body == body {
+            return (cached.loopback, cached.lan, cached.description)
         }
         applyPort(currentPort)
         let loopback = urlString(0, nil).flatMap(URL.init(string:))
         let lan = urlString(1, lanHost).flatMap(URL.init(string:))
         let description = urlString(2, lanHost).flatMap(URL.init(string:))
-        _urlCache = URLCache(
-            port: currentPort,
-            lanHost: lanHost,
-            body: _streamBody,
-            loopback: loopback,
-            lan: lan,
-            description: description
-        )
+        state.withLock {
+            $0.urlCache = URLCache(
+                port: currentPort,
+                lanHost: lanHost,
+                body: body,
+                loopback: loopback,
+                lan: lan,
+                description: description
+            )
+        }
         return (loopback, lan, description)
     }
 
@@ -186,7 +225,8 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
             let clients = connectedClientsLocked()
             let sent = bytesSentLocked()
             let urls = cachedURLsLocked(port: http.port, lanHost: lanHost)
-            return (urls.loopback, urls.lan, urls.description, clients, sent, _format)
+            let format = state.withLock { $0.format }
+            return (urls.loopback, urls.lan, urls.description, clients, sent, format)
         }
     }
 
@@ -205,17 +245,17 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
     func start(format: StreamFormat, sourceCaps: RendererCapabilities = .unknown, bindAddress: String? = "127.0.0.1") throws {
         try http.sync {
             stopLocked()
-            _format = format
-            _sourceCaps = sourceCaps
+            state.withLock {
+                $0.format = format
+                $0.ringBytesPerFrame = format.bytesPerFrame
+                $0.sourceCaps = sourceCaps
+            }
             pushState()
             _ = http.setBindAddress(bindAddress)
             try http.start()
             applyPort(http.port)
         }
-    }
-
-    func waitUntilListening(timeout: TimeInterval = 2) async -> URL? {
-        await http.waitUntilListening(timeout: timeout) != 0 ? loopbackStreamURL : nil
+        notePipe(format, format.bytesPerFrame)
     }
 
     func stop() {
@@ -226,16 +266,19 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
         http.stop()
         dropLive()
         applyPort(0)
-        _urlCache = URLCache()
+        state.withLock { $0.urlCache = URLCache() }
     }
 
     func adoptFormat(_ pipe: StreamFormat, sinkContentBits: Int) {
         let next = pipe.httpSinkFormat(contentBits: sinkContentBits)
         var changed = false
         http.sync {
-            changed = !_format.matches(next) || _ringBytesPerFrame != pipe.bytesPerFrame
-            _ringBytesPerFrame = pipe.bytesPerFrame
-            _format = next
+            changed = state.withLock { s in
+                let didChange = !s.format.matches(next) || s.ringBytesPerFrame != pipe.bytesPerFrame
+                s.ringBytesPerFrame = pipe.bytesPerFrame
+                s.format = next
+                return didChange
+            }
             pushState()
             if changed { dropLive() }
         }
@@ -250,8 +293,11 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
 
     func setStreamBody(_ body: HTTPStreamBody) {
         http.sync {
-            let changed = _streamBody != body
-            _streamBody = body
+            let changed = state.withLock { s in
+                let didChange = s.streamBody != body
+                s.streamBody = body
+                return didChange
+            }
             pushState()
             if changed { dropLive() }
         }
@@ -259,10 +305,13 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
 
     func setWAVUnknownLength(_ on: Bool) {
         http.sync {
-            let changed = _wavUnknownLength != on
-            _wavUnknownLength = on
+            let shouldDrop = state.withLock { s in
+                let changed = s.wavUnknownLength != on
+                s.wavUnknownLength = on
+                return changed && s.streamBody.sendsWAVHeader
+            }
             pushState()
-            if changed, _streamBody.sendsWAVHeader { dropLive() }
+            if shouldDrop { dropLive() }
         }
     }
 
@@ -321,18 +370,20 @@ final nonisolated class PCMHTTPServer: @unchecked Sendable {
     }
 
     func pushState() {
-        let body = _streamBody.policyCode
-        let proto: String = if _sourceCaps.rates.isEmpty, _sourceCaps.modes.isEmpty {
-            "http-get:*:audio/wav:*,http-get:*:\(_format.dlnaMimeType):*"
+        let s = state.withLock { $0 }
+        let body = s.streamBody.policyCode
+        let proto: String = if s.sourceCaps.rates.isEmpty, s.sourceCaps.modes.isEmpty {
+            "http-get:*:audio/wav:*,http-get:*:\(s.format.dlnaMimeType):*"
         } else {
-            _sourceCaps.sinkProtocolInfo
+            s.sourceCaps.sinkProtocolInfo
         }
-        QuantapCString.withCStrings(proto, _didlTitle ?? "", _didlArtist ?? "") { p, t, a in
+        let port = http.port
+        QuantapCString.withCStrings(proto, s.didlTitle ?? "", s.didlArtist ?? "") { p, t, a in
             QuantapCString.withCStrings(UPnPIdentity.serverUUID, UPnPIdentity.serverName, UPnPIdentity.manufacturer) { uuid, name, maker in
                 quantap_pcmhttp_server_push_state(
-                    server, _format.sampleRate, Int32(_format.bitDepth), Int32(_format.channels),
-                    Int32(_format.bytesPerFrame), Int32(_ringBytesPerFrame), _format.isFloat ? 1 : 0,
-                    body, _wavUnknownLength ? 1 : 0, _prerollSeconds, t, a, p, uuid, name, maker, http.port
+                    server, s.format.sampleRate, Int32(s.format.bitDepth), Int32(s.format.channels),
+                    Int32(s.format.bytesPerFrame), Int32(s.ringBytesPerFrame), s.format.isFloat ? 1 : 0,
+                    body, s.wavUnknownLength ? 1 : 0, s.prerollSeconds, t, a, p, uuid, name, maker, port
                 )
             }
         }

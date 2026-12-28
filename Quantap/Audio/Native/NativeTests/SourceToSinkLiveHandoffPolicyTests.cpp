@@ -1,9 +1,10 @@
 #include "NativeTestAssert.hpp"
+#include "DSPBlockXInternal.h"
 #include "PolicyTables.h"
 #include "PolicyTablesSourceToSink.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "DSPBlock.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -133,7 +134,7 @@ void testKeepOpeningFillThroughHuntAtParkRate() {
         quantap_sourcesink_keep_opening_fill_at(1, kPCMRate44100, kPCMRate44100, kPCMRate44100), 1);
 }
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkLiveHandoffPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkLiveHandoffPolicyTests) {
     testLiveRateHandoffDefersOnlyMidPlayRateChange();
     testStartKeepKindAndNominal();
     testLiveRateHandoffProgramsOnceAtLockedPrimedRate();
@@ -158,7 +159,7 @@ void goLive(Slot& slot, int dspOn) {
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     expectSingleClock(lockedEgress(dspOn));
     primeEgress(slot, kOldMark);
-    publishCadence(slot, slot.parkHz);
+    publishCadence(slot, quantap::sourcesink::slotLoopState(&slot).parkHz);
     halListen(&slot);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 1);
     expectClockCount(1);
@@ -193,7 +194,7 @@ void testGaplessSameRateNoReprogram(int dspOn) {
     goLive(slot, dspOn);
     const size_t before = ringAvail(slot.hal.egressRing);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_sourcesink_music_play_kick_may_mix_park(1, slot.facts.lockedHz, slot.parkHz), 0);
+        quantap_sourcesink_music_play_kick_may_mix_park(1, slot.facts.lockedHz, quantap::sourcesink::slotLoopState(&slot).parkHz), 0);
     fillMarker(slot.hal.egressRing, kNewMark, 2048);
     QUANTAP_NATIVE_EXPECT(ringAvail(slot.hal.egressRing) > before);
     expectClockCount(1);
@@ -208,11 +209,11 @@ void testHuntLadderNoDACUntilLock(int dspOn, double locked) {
     initLockedSlot(slot, dspOn, 0.0);
     slot.facts.lockedHz = 0;
     slot.facts.cadenceMatches = 0;
-    slot.parkHz = kLock44;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kLock44;
     fillMarker(slot.hal.egressRing, kHuntMark, 8192);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halStartRenderer(&slot)), static_cast<int>(Yield::kPaused));
     expectClockCount(0);
-    slot.parkHz = kLock48;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kLock48;
     fillMarker(slot.hal.egressRing, kHuntMark, 4096);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halStartRenderer(&slot)), static_cast<int>(Yield::kPaused));
     expectClockCount(0);
@@ -220,7 +221,7 @@ void testHuntLadderNoDACUntilLock(int dspOn, double locked) {
     slot.facts.lockedHz = locked;
     slot.facts.measuredHz = locked;
     slot.facts.cadenceMatches = 1;
-    slot.parkHz = locked;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = locked;
     QUANTAP_NATIVE_EXPECT_EQ(startLocked(slot), 0);
     expectSingleClock(lockedEgress(dspOn, locked));
     if (dspOn != 0) {
@@ -243,7 +244,7 @@ void testJumpSameRateWipesNoReprogram(int dspOn) {
     Slot& slot = *live.slot;
     goLive(slot, dspOn);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_sourcesink_music_play_kick_may_mix_park(1, slot.facts.lockedHz, slot.parkHz), 0);
+        quantap_sourcesink_music_play_kick_may_mix_park(1, slot.facts.lockedHz, quantap::sourcesink::slotLoopState(&slot).parkHz), 0);
     holdAndWipe(slot);
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(slot.hal.egressRing)), 0);
     QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
@@ -272,12 +273,12 @@ void testJumpDifferentRateProgramsOnceAfterNewLock(int dspOn) {
     slot.facts.cadenceMatches = 0;
     QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(halStartRenderer(&slot)), static_cast<int>(Yield::kPaused));
     expectClockCount(1);
-    slot.job = Job::kArmed;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
     slot.facts.lockedHz = kLock48;
     slot.facts.measuredHz = kLock48;
     slot.facts.cadenceMatches = 1;
-    slot.parkHz = kLock48;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = kLock48;
     if (dspOn != 0) {
         slot.settings.dspOn = 1;
         slot.settings.multiplier = kL;
@@ -287,7 +288,7 @@ void testJumpDifferentRateProgramsOnceAfterNewLock(int dspOn) {
         QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_test_clock_count(), 1);
         QUANTAP_NATIVE_EXPECT_EQ(accepting(slot), 0);
         primeEgress(slot, kNewMark);
-        if (slot.liveRateHandoff != 0) {
+        if (quantap::sourcesink::musicState(&slot).liveRateHandoff != 0) {
             halStepLiveRateHandoff(&slot);
         }
     } else {
@@ -332,7 +333,7 @@ void testConcurrentConfigureDoesNotLeaveAWipingRun() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkLivePathLeakSessionTests) {
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkLivePathLeakSessionTests) {
     testScrubWipesStaleNoReprogram(0);
     testScrubWipesStaleNoReprogram(1);
     testGaplessSameRateNoReprogram(0);
@@ -393,7 +394,7 @@ struct WipeRig {
                         pack != nullptr && http != nullptr && renderer != nullptr && bound != nullptr;
         QUANTAP_NATIVE_EXPECT(ok);
         if (ok) {
-            QUANTAP_NATIVE_EXPECT_EQ(gAudioLock.egressOpened.load(std::memory_order_relaxed), 1);
+            QUANTAP_NATIVE_EXPECT_EQ(audioLockEgressOpened(), 1);
             fillMarker(slot->hal.ingressRing, 'I', kMarkBytes);
             fillMarker(slot->hal.egressRing, 'E', kMarkBytes);
             fillMarker(pack, 'P', kMarkBytes);
@@ -423,7 +424,7 @@ struct WipeRig {
         QUANTAP_NATIVE_EXPECT_EQ((int)ringAvail(renderer), 0);
     }
 
-    bool huntOpen() const { return gAudioLock.egressOpened.load(std::memory_order_relaxed) == 1; }
+    bool huntOpen() const { return audioLockEgressOpened() == 1; }
 
     QuantapSessionExecutionPlayBindings bindings() const {
         QuantapSessionExecutionPlayBindings b{};
@@ -447,7 +448,7 @@ struct WipeRig {
     }
 };
 
-void testDoorNewGenerationKeepsHuntOpen() {
+void testBridgeNewGenerationKeepsHuntOpen() {
     WipeRig rig;
     if (rig.arm()) {
         const int slotPre = rig.slotPreroll();
@@ -468,7 +469,7 @@ void testDoorNewGenerationKeepsHuntOpen() {
     rig.teardown();
 }
 
-void testDoorSilenceSlotClosesHuntAndResetsDSP() {
+void testBridgeSilenceSlotClosesHuntAndResetsDSP() {
     WipeRig rig;
     if (rig.arm()) {
         const uint64_t resets = rig.dspResets();
@@ -556,9 +557,9 @@ void testMixFollowMuteClosesEgressThenWipes() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SourceToSinkPlayPathWipeDoorPolicyTests) {
-    testDoorNewGenerationKeepsHuntOpen();
-    testDoorSilenceSlotClosesHuntAndResetsDSP();
+QUANTAP_NATIVE_TEST_VOID(SourceToSinkPlayPathWipeBridgePolicyTests) {
+    testBridgeNewGenerationKeepsHuntOpen();
+    testBridgeSilenceSlotClosesHuntAndResetsDSP();
     testHuntEgressWipeClearsRendererRing();
     testMuteSwitchWipeStartsNewGeneration();
     testMixFollowMuteClosesEgressThenWipes();

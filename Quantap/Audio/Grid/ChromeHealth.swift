@@ -14,22 +14,6 @@ enum StageEMA {
         primed = flag != 0
     }
 
-    static func apply(
-        values: inout [Double],
-        samples: [Double],
-        dt: Double,
-        primed: inout Bool
-    ) {
-        let n = min(values.count, samples.count)
-        guard n > 0 else { return }
-        values.withUnsafeMutableBufferPointer { destination in
-            samples.withUnsafeBufferPointer { source in
-                guard let dst = destination.baseAddress, let src = source.baseAddress else { return }
-                apply(destination: dst, source: src, count: Int32(n), dt: dt, primed: &primed)
-            }
-        }
-    }
-
     static func applyScalar(
         _ value: inout Double,
         sample: Double,

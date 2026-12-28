@@ -254,4 +254,69 @@ struct SettingsManagerTests {
         #expect(all.didMutate)
         #expect(defaults.object(forKey: SettingsManager.rendererProfilesKey) == nil)
     }
+
+    @Test func forgetLocalDACRemovesOnlyThatDACsDoPEntry() throws {
+        let (defaults, suite) = try Self.freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let initial = ["ka3": true, "ua2": true]
+        defaults.set(DoPStore.data(from: initial), forKey: DoPStore.defaultsKey)
+
+        let result = SettingsManager.apply(.forgetLocalDAC, uid: "ka3", defaults: defaults)
+        #expect(result.didMutate)
+        #expect(result.removedKeys.contains(DoPStore.defaultsKey))
+        #expect(DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey)) == ["ua2": true])
+
+        let last = SettingsManager.apply(.forgetLocalDAC, uid: "ua2", defaults: defaults)
+        #expect(last.didMutate)
+        #expect(last.removedKeys.contains(DoPStore.defaultsKey))
+        #expect(defaults.object(forKey: DoPStore.defaultsKey) == nil)
+    }
+
+    @Test func forgetAllLocalDACsClearsDoPMap() throws {
+        let (defaults, suite) = try Self.freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(DoPStore.data(from: ["ka3": true, "ua2": false]), forKey: DoPStore.defaultsKey)
+
+        let result = SettingsManager.apply(.forgetAllLocalDACs, defaults: defaults)
+        #expect(result.didMutate)
+        #expect(result.removedKeys.contains(DoPStore.defaultsKey))
+        #expect(defaults.object(forKey: DoPStore.defaultsKey) == nil)
+        #expect(DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey)).isEmpty)
+    }
+
+    @MainActor
+    @Test func applySettingsManagerForgetLocalDACAndAllReloadInMemoryDoPMap() {
+        let defaults = AppSettingsStore.defaults
+        let savedDoP = defaults.object(forKey: DoPStore.defaultsKey)
+        let savedLocalDAC = defaults.object(forKey: SettingsManager.localDACEndpointKey)
+        let savedVolumeMode = defaults.object(forKey: SettingsManager.volumeModeByUIDKey)
+        let savedSelectedUID = defaults.object(forKey: SettingsManager.selectedMonitorUIDKey)
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+            if let savedDoP { defaults.set(savedDoP, forKey: DoPStore.defaultsKey) } else { defaults.removeObject(forKey: DoPStore.defaultsKey) }
+            if let savedLocalDAC { defaults.set(savedLocalDAC, forKey: SettingsManager.localDACEndpointKey) } else { defaults.removeObject(forKey: SettingsManager.localDACEndpointKey) }
+            if let savedVolumeMode { defaults.set(savedVolumeMode, forKey: SettingsManager.volumeModeByUIDKey) } else { defaults.removeObject(forKey: SettingsManager.volumeModeByUIDKey) }
+            if let savedSelectedUID { defaults.set(savedSelectedUID, forKey: SettingsManager.selectedMonitorUIDKey) } else { defaults.removeObject(forKey: SettingsManager.selectedMonitorUIDKey) }
+        }
+
+        let uidA = "usb:forget-dop-a-\(UUID().uuidString)"
+        let uidB = "usb:forget-dop-b-\(UUID().uuidString)"
+        let seeded = [uidA: true, uidB: true]
+        defaults.set(DoPStore.data(from: seeded), forKey: DoPStore.defaultsKey)
+        session.devices.setDoPEnabledByDACUID(seeded)
+
+        _ = session.applySettingsManager(.forgetLocalDAC, uid: uidA)
+        #expect(session.devices.dopEnabledByDACUID[uidA] == nil)
+        #expect(session.devices.dopEnabledByDACUID[uidB] == true)
+        #expect(DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey))[uidA] == nil)
+
+        _ = session.applySettingsManager(.forgetAllLocalDACs)
+        #expect(session.devices.dopEnabledByDACUID.isEmpty)
+        #expect(DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey)).isEmpty)
+    }
 }

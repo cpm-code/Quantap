@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DSPPolicyDoor.h"
+#include "DSPPolicyBridge.h"
 #include "UpsamplerDSP.h"
 
 #include <Accelerate/Accelerate.h>
@@ -293,3 +293,9 @@ bool remezTypeI(double* taps, long length, double cutoff, long multiplier);
 void weightedLeastSquares(double* taps, long length, long multiplier, double cutoff);
 
 } // namespace quantap_dsp_design
+
+namespace quantap::dsp {
+
+void designLinearKernel(double* dst, int count, int multiplier, int passband, int allowImaging, int prototype);
+
+} // namespace quantap::dsp

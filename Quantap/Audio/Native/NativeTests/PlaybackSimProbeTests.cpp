@@ -1,4 +1,4 @@
-#include "DACAUHALDoorTest.h"
+#include "DACAUHALBridgeTest.h"
 #include "NativeTestAssert.hpp"
 #include "PlaybackSimMusic.hpp"
 #include "PlaybackSimProbe.hpp"
@@ -247,7 +247,7 @@ void testFakeAURendersOnlyWhileStarted() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(PlaybackSimProbeTests) {
+QUANTAP_NATIVE_TEST_VOID(PlaybackSimProbeTests) {
     testCleanToneAtEitherRatePasses();
     testEightTimesStaleAudioFlagged();
     testEighthStaleAudioFlagged();

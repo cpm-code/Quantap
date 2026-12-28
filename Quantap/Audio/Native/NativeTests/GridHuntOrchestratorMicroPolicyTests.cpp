@@ -238,7 +238,7 @@ namespace sub_GridHuntOrchestratorMicroPolicyTestsMore {
 int runGridHuntOrchestratorMicroPolicyTestsMore();
 }
 
-QUANTAP_NATIVE_BELT(GridHuntOrchestratorMicroPolicyTests) {
+QUANTAP_NATIVE_TEST(GridHuntOrchestratorMicroPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testLeaseQueuesThenReleaseAppliesLatest();
     testUnleasedAppliesImmediately();

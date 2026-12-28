@@ -8,25 +8,11 @@
 #include "SessionExecutionRunnerRun.h"
 #include <atomic>
 #include <cstring>
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "HostPipeCommitPerformRoute.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "HostPipeDSPChromeBridge.h"
 
 namespace {
-
-std::atomic<QuantapPipeModeExecStepSession*> gPipeModeExecSession{nullptr};
-std::atomic<const QuantapPipeModeActionPlan*> gPipeModeExecPlan{nullptr};
-
-struct BoundPlanScope {
-    explicit BoundPlanScope(const QuantapPipeModeActionPlan* plan) {
-        gPipeModeExecPlan.store(plan, std::memory_order_release);
-    }
-    ~BoundPlanScope() {
-        gPipeModeExecPlan.store(nullptr, std::memory_order_release);
-    }
-    BoundPlanScope(const BoundPlanScope&) = delete;
-    BoundPlanScope& operator=(const BoundPlanScope&) = delete;
-};
 
 constexpr uint32_t kCppOnlyPlanDuties =
     quantapPipeModeActionDutyHoldDownstream | quantapPipeModeActionDutyLogCommit;
@@ -76,7 +62,6 @@ void quantap_pipe_mode_action_apply_flow(
         (void)quantap_play_path_hold_downstream();
     }
     if ((duties & ~kCppOnlyPlanDuties) != 0) {
-        const BoundPlanScope bound(&samplePlan);
         quantap_host_perform(ctx, quantapPipeModeExecHostApplyPlan);
     }
     if ((duties & quantapPipeModeActionDutyLogCommit) != 0) {
@@ -85,8 +70,7 @@ void quantap_pipe_mode_action_apply_flow(
     quantap_host_flow_pop(ctx);
 }
 
-void quantap_pipe_mode_exec_bind_session(QuantapPipeModeExecStepSession* session) {
-    gPipeModeExecSession.store(session, std::memory_order_release);
+void quantap_pipe_mode_exec_bind_session(QuantapPipeModeExecStepSession*) {
 }
 
 static int32_t applyPipeModeExecStep(

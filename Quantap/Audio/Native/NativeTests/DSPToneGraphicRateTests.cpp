@@ -1,7 +1,7 @@
 #include "DSPBlock.h"
-#include "DSPToneCurveDoor.h"
+#include "DSPToneCurveBridge.h"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "NativeTestAssert.hpp"
 #include "AudioDeadlineShared.h"
 #include <algorithm>
@@ -262,18 +262,18 @@ void testTrimClamp() {
     QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(quantap_dsp_tone_curve_clamp_trim_db(12.0), 6.0, 1e-12);
     QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(quantap_dsp_tone_curve_clamp_trim_db(-40.0), -36.0, 1e-12);
     QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(quantap_dsp_tone_curve_clamp_trim_db(-3.0), -3.0, 1e-12);
-    const double nan = quantap_dsp_tone_curve_clamp_trim_db(std::numeric_limits<double>::quiet_NaN());
-    QUANTAP_NATIVE_EXPECT(nan != nan);
+    QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(quantap_dsp_tone_curve_clamp_trim_db(std::numeric_limits<double>::quiet_NaN()), 0.0, 1e-12);
+    QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(quantap_dsp_tone_curve_clamp_trim_db(std::numeric_limits<double>::infinity()), 0.0, 1e-12);
 }
 
 void testClampSortsGraphicNodesByHz() {
     for (double fs : kPCMRates) {
         QuantapDSPToneGraphicNode in[3] = {{1000.0, 6.0}, {31.5, -12.0}, {125.0, 0.0}};
         QuantapDSPToneGraphicNode out[3] = {};
-        QuantapDSPToneCurvePaint paint{};
+        QuantapDSPToneCurvePresentation paint{};
         paint.on = 1;
         paint.nodeCount = 3;
-        QuantapDSPToneCurvePaint next{};
+        QuantapDSPToneCurvePresentation next{};
         quantap_dsp_tone_curve_clamp(paint, fs, nullptr, in, &next, nullptr, 0, out, 3);
         QUANTAP_NATIVE_EXPECT_EQ(next.nodeCount, 3);
         QUANTAP_NATIVE_EXPECT(out[0].hz <= out[1].hz);
@@ -324,7 +324,7 @@ static int runDSPToneGraphicRateTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(DSPToneGraphicRateTests) {
+QUANTAP_NATIVE_TEST(DSPToneGraphicRateTests) {
     if (runDSPToneGraphicRateTestsBase() != 0) return 1;
     if (sub_DSPToneCrossfadePolicyTests::runDSPToneCrossfadePolicyTests() != 0) return 1;
     return 0;

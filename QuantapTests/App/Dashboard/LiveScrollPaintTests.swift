@@ -21,7 +21,7 @@ struct LiveScrollPaintTests {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         QuantapLog.onHealthMessage?("health")
         QuantapLog.onDSPMessage?("dsp")

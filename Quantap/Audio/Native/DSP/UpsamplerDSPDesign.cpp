@@ -74,7 +74,7 @@ extern "C" int quantap_dsp_delay_visual_peak_index(
     return delayVisualPeakIndex(tapCount, multiplier, phase, convolve, prototypePeakMin, prototypePeakScaled);
 }
 
-extern "C" int quantap_dsp_delay_paint_multiplier(int liveMultiplier, int fallbackMultiplier) {
+extern "C" int quantap_dsp_delay_presentation_multiplier(int liveMultiplier, int fallbackMultiplier) {
     if (liveMultiplier > 0) return liveMultiplier;
     if (fallbackMultiplier > 0) return fallbackMultiplier;
     return 1;

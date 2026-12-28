@@ -2,7 +2,7 @@ import Foundation
 import QuantapCore
 import Synchronization
 
-final class DSPParametricEQ: @unchecked Sendable {
+final class DSPParametricEQ: Sendable {
     private struct Gate: Sendable {
         var targetDesign: DSPToneDesign
         var currentDesign: DSPToneDesign
@@ -12,7 +12,11 @@ final class DSPParametricEQ: @unchecked Sendable {
     }
 
     private let gate: Mutex<Gate>
-    private var cpp: OpaquePointer?
+    private let cppHandle: SendableOpaquePointer?
+    private var cpp: OpaquePointer? {
+        cppHandle?.pointer
+    }
+
     let graphicEngine: DSPToneGraphicEngine
     var adoptedDesignCount: Int {
         gate.withLock { $0.adoptedDesignCount }
@@ -27,16 +31,9 @@ final class DSPParametricEQ: @unchecked Sendable {
         self.graphicEngine = graphicEngine
         let design = DSPToneDesign.make(curve: curve, sampleRate: sr)
         gate = Mutex(Gate(targetDesign: design, currentDesign: design))
-        cpp = quantap_tone_eq_create(sr, graphicEngine == .fft ? 1 : 0)
-        push(design, to: cpp, cold: true)
-    }
-
-    init(adopting runtime: OpaquePointer, sampleRate: Double) {
-        let sr = max(sampleRate, 1)
-        graphicEngine = .live
-        let design = DSPToneDesign.make(curve: .default, sampleRate: sr)
-        gate = Mutex(Gate(targetDesign: design, currentDesign: design))
-        cpp = runtime
+        let created = quantap_tone_eq_create(sr, graphicEngine == .fft ? 1 : 0)
+        cppHandle = created.map(SendableOpaquePointer.init)
+        push(design, to: created, cold: true)
     }
 
     deinit {
@@ -218,10 +215,15 @@ final class DSPParametricEQ: @unchecked Sendable {
     }
 
     private struct TraceCacheKey: Equatable, Hashable, Sendable {
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var curve: DSPToneCurve
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var sampleRateBits: UInt64
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var minHzBits: UInt64
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var maxHzBits: UInt64
+        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
         var count: Int
     }
 

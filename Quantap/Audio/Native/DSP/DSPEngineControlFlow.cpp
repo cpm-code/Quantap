@@ -1,19 +1,19 @@
 #include "DSPEngineControlSession.h"
-#include "DSPHearingPaintInternal.hpp"
-#include "DSPKernelDoor.h"
-#include "DSPKnobPaintDoor.h"
-#include "HostPipeDSPChromeDoor.h"
+#include "DSPExplainerPresentationInternal.hpp"
+#include "DSPKernelBridge.h"
+#include "DSPParameterPresentationBridge.h"
+#include "HostPipeDSPChromeBridge.h"
 #include "FixedText.hpp"
 #include "QuantapRTLog.h"
 #include "DSPEndpointReconcileSession.h"
 #include "AudioDeadlinePolicy.h"
-#include "HostPipeSamplePolicyDoor.h"
-#include "MixPlaybackDoor.h"
-#include "PipeModeDoor.h"
+#include "HostPipeSamplePolicyBridge.h"
+#include "MixPlaybackBridge.h"
+#include "PipeModeBridge.h"
 #include "QuantapFieldTrace.h"
-#include "DSPLoopPressureDoor.h"
+#include "DSPLoopPressureBridge.h"
 #include <algorithm>
-#include "DSPAttachCatalogDoor.h"
+#include "DSPAttachCatalogBridge.h"
 #include <cstdint>
 #include <cstring>
 #include "PolicyTables.h"
@@ -63,7 +63,7 @@ extern "C" void quantap_dsp_limit_ceiling_decide(
         return;
     }
     out->writePrefs = isPreview == 0 ? 1 : 0;
-    const char* label = dspHearingLimitPicker(out->nextCeilingDb);
+    const char* label = dspExplainerLimitPicker(out->nextCeilingDb);
     (void)quantap_dsp_engine_control_ceiling_log_format(
         label, out->logLine, static_cast<int32_t>(sizeof(out->logLine)));
 }

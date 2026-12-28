@@ -5,10 +5,10 @@ import Synchronization
 // Quantap's own UPnP MediaRenderer on this Mac; SOAP control and the stream pull run in C++ `UPnPDMRRenderer`.
 
 private func setSourceToSinkEgressAccepting(_ on: Bool) {
-    SourceToSinkDeadlineDoor.setEgressAccepting(on)
+    SourceToSinkDeadlineBridge.setEgressAccepting(on)
 }
 
-final nonisolated class LocalMediaRenderer: @unchecked Sendable {
+final nonisolated class LocalMediaRenderer: Sendable {
     private struct LoopbackURLCache: Sendable {
         var port: UInt16 = 0
         var location: URL?
@@ -33,7 +33,10 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
     private let loopbackCache = Mutex(LoopbackURLCache())
     private let cachedURI = Mutex(CachedURIState())
     private let callbacks = Mutex(CallbackSlots())
-    private(set) var raw: OpaquePointer!
+    private let rawHandle: SendableOpaquePointer
+    var raw: OpaquePointer {
+        rawHandle.pointer
+    }
 
     var outputDeviceID: AudioDeviceID {
         get { readOutputDevice() }
@@ -62,11 +65,13 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
     }
 
     init() {
-        callbackToken = CBridgeTokenRegistry.allocate()
-        CBridgeTokenRegistry.bind(callbackToken, to: self)
-        raw = quantap_dmr_renderer_create(
-            http.queue, Self.eventFn, CBridgeTokenRegistry.rawContext(callbackToken)
+        let token = CBridgeTokenRegistry.allocate()
+        callbackToken = token
+        let ptr = quantap_dmr_renderer_create(
+            http.queue, Self.eventFn, CBridgeTokenRegistry.rawContext(token)
         )
+        rawHandle = SendableOpaquePointer(ptr)
+        CBridgeTokenRegistry.bind(token, to: self)
         http.onRequest = { [weak self] request, connection in self?.handle(request, connection) }
     }
 
@@ -110,10 +115,6 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
             connectionManagerURL: urls.connectionManagerURL,
             kind: .localRenderer
         )
-    }
-
-    var location: URL? {
-        cachedLoopbackURLs().location
     }
 
     var lanLocation: URL? {
@@ -183,9 +184,9 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
         if cancelExistingPull {
             cancelPull()
         }
-        _ = SourceToSinkDeadlineDoor.releaseRendererRing()
-        _ = SourceToSinkControlDoor.bind(SessionExecutionControl.activeLoop.controlLoopRef)
-        _ = SourceToSinkControlDoor.enterSilentFrames(SessionExecutionControl.activeLoop.controlLoopRef, MixHuntFade.outFrames)
+        _ = SourceToSinkDeadlineBridge.releaseRendererRing()
+        _ = SourceToSinkControlBridge.bind(SessionExecutionControl.activeLoop.controlLoopRef)
+        _ = SourceToSinkControlBridge.enterSilentFrames(SessionExecutionControl.activeLoop.controlLoopRef, MixHuntFade.outFrames)
         playRing.wipe()
     }
 
@@ -213,8 +214,8 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
             return onError?("Local renderer has no Local DAC to take exclusive") ?? ()
         }
         let accepting = transport(blocking: true) == .playing
-        if !SourceToSinkDeadlineDoor.playRendererRing(
-            playRing.cRing, format: format, device: outputDeviceID, accepting: accepting
+        if !SourceToSinkDeadlineBridge.playRendererRing(
+            playRing.cRing, format: format, accepting: accepting
         ) {
             onError?("Local renderer could not adopt the Source→Sink deadline on device \(outputDeviceID)")
             return
@@ -266,7 +267,7 @@ final nonisolated class LocalMediaRenderer: @unchecked Sendable {
 }
 
 extension LocalMediaRenderer {
-    func hogAssociatedDAC(format: StreamFormat, playWillFollow: Bool = false) {
+    func hogAssociatedDAC(format: StreamFormat) {
         formatHint = format
         setFrame(format.bytesPerFrame, clear: false)
         playRing.resetForSetup(format: format)

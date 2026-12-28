@@ -189,6 +189,34 @@ inline void storeFourCC(uint8_t* p, const char* ascii) QUANTAP_RT {
     p[3] = static_cast<uint8_t>(ascii[3]);
 }
 
+inline void swapSampleEndianness(uint8_t* data, size_t len, int bytesPerSample) QUANTAP_RT {
+    if (data == nullptr || len == 0) {
+        return;
+    }
+    if (bytesPerSample == 2) {
+        for (size_t off = 0; off + 1 < len; off += 2) {
+            const uint8_t t = data[off];
+            data[off] = data[off + 1];
+            data[off + 1] = t;
+        }
+    } else if (bytesPerSample == 3) {
+        for (size_t off = 0; off + 2 < len; off += 3) {
+            const uint8_t t = data[off];
+            data[off] = data[off + 2];
+            data[off + 2] = t;
+        }
+    } else if (bytesPerSample == 4) {
+        for (size_t off = 0; off + 3 < len; off += 4) {
+            const uint8_t t0 = data[off];
+            data[off] = data[off + 3];
+            data[off + 3] = t0;
+            const uint8_t t1 = data[off + 1];
+            data[off + 1] = data[off + 2];
+            data[off + 2] = t1;
+        }
+    }
+}
+
 inline constexpr uint32_t kFourCCRiff = 0x46464952u; // "RIFF"
 inline constexpr uint32_t kFourCCWave = 0x45564157u; // "WAVE"
 inline constexpr uint32_t kFourCCFmt = 0x20746d66u;  // "fmt "

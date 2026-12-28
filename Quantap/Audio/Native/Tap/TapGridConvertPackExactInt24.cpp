@@ -358,10 +358,6 @@ static PathGrid pathGridOfBlock(int block) {
     }
 }
 
-PathGrid classifyFloat(const float* src, int stride, int count) {
-    return pathGridOfBlock(classifyBlockFloat(src, stride, count));
-}
-
 PathGrid classifyStereo(const float* left, int leftStride, const float* right, int rightStride, int frames) {
     return pathGridOfBlock(classifyBlockStereo(left, leftStride, right, rightStride, frames));
 }

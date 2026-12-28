@@ -7,7 +7,7 @@
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
 #include "TapPathTestSupport.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include <AudioToolbox/AudioToolbox.h>
 
 namespace sub_0 {
@@ -125,7 +125,7 @@ void testStridedAndIdle() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapPathSRCGatherPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapPathSRCGatherPolicyTests) {
     testPlanarAndMono();
     testInterleaved();
     testStridedAndIdle();
@@ -262,7 +262,7 @@ void testHop2FloatWritesIngress() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapPathWriteSkipPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapPathWriteSkipPolicyTests) {
     testNoBuffersIsNoData();
     testZeroFramesIsFrames();
     testHop2NullDataIsNoData();

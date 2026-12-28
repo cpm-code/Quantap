@@ -4,13 +4,13 @@
 #include "QuantapRTLog.h"
 #include <atomic>
 #include <cstring>
-#include "MixClockWriteExecutionDoor.h"
-#include "GridHuntMixExecutionDoor.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "GridHuntMixExecutionBridge.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionPlayPath.h"
 #include "AudioDeadlinePolicy.h"
-#include "MixHALDoor.h"
-#include "MixPlaybackDoor.h"
+#include "MixHALBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include <algorithm>
 #include <vector>
@@ -77,6 +77,7 @@ extern "C" {
 void quantap_write_mix_clock_execution_plan(
     int authorityCode,
     QuantapMixClockWriteExecutionPlan* outPlan) {
+    if (outPlan == nullptr) return;
     std::memset(outPlan, 0, sizeof(*outPlan));
     const int maySet = quantap_mix_clock_authority_may_set(authorityCode);
     outPlan->maySetAuthority = maySet;
@@ -93,9 +94,6 @@ void quantap_write_mix_clock_execution_plan_for_playback(
         authorityCode, outPlan);
 }
 
-void quantap_mix_clock_write_execution_plan_push_finish_case(void) {
-}
-
 int quantap_mix_clock_log_due(
     QuantapMixClockLogState* state,
     int maySetAuthority,
@@ -103,6 +101,7 @@ int quantap_mix_clock_log_due(
     double want,
     double mix,
     int authorityCode) {
+    if (state == nullptr) return 0;
     const int interesting = (maySetAuthority != 0 || didSet != 0 || quantap_hal_rate_matches(want, state->lastWant) == 0 || quantap_hal_rate_matches(mix, state->lastMix) == 0 || authorityCode != state->lastAuthority || (didSet != 0) != (state->lastDidSet != 0))
                                 ? 1
                                 : 0;
@@ -121,6 +120,7 @@ void quantap_mix_nominal_write_plan(
     const double* available,
     int availableCount,
     QuantapMixNominalWritePlan* outPlan) {
+    if (outPlan == nullptr) return;
     std::memset(outPlan, 0, sizeof(*outPlan));
     outPlan->requested = requested;
     const double target = quantap_stream_cap_rate(requested, available, availableCount);
@@ -137,10 +137,12 @@ void quantap_mix_nominal_write_plan(
 }
 
 void quantap_mix_clock_follow_publish(QuantapMixClockFollowState* state, int followsMusic) {
+    if (state == nullptr) return;
     __atomic_store_n(&state->followsMusic, followsMusic != 0 ? 1 : 0, __ATOMIC_RELEASE);
 }
 
 int quantap_mix_clock_follow_reads(const QuantapMixClockFollowState* state) {
+    if (state == nullptr) return 0;
     return __atomic_load_n(&state->followsMusic, __ATOMIC_ACQUIRE) != 0 ? 1 : 0;
 }
 

@@ -1,4 +1,5 @@
 #include "AudioDeadline.h"
+#include "DSPBlockXInternal.h"
 #include "TapPathInternal.hpp"
 #include "AudioDeadlineShared.h"
 #include "PCMRateConverter.h"
@@ -15,7 +16,7 @@
 #include "QuantapPCMGather.hpp"
 #include "DSPBlock.h"
 #include "GridHuntInternal.hpp"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 
 extern "C" int quantap_tap_path_read_spectrum(QuantapTapPath* path, float* dst, int maxFrames, double* rate) {
     if (rate) *rate = 0;
@@ -40,11 +41,6 @@ static void spectrumRingWriteInterleaved(
     auto* ring = path->spectrumRing.get();
     if (ring == nullptr || interleavedStereo == nullptr || frames <= 0) return;
     const size_t bpf = sizeof(float) * 2;
-    if (path->spectrumLastFeedPlanar != 0) {
-        ring->wipe();
-        path->spectrumLastFeedPlanar = 0;
-    }
-    path->spectrumRingPlanar.store(0, std::memory_order_relaxed);
     const size_t chunkBytes = (size_t)frames * bpf;
     const size_t freeBytes = ring->freeSpace();
     if (freeBytes < chunkBytes) {

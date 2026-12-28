@@ -2,9 +2,9 @@
 #include <memory>
 #include "SpectrumTraceBuildInternal.hpp"
 
-#include "HostDiagPaintDoor.h"
-#include "SpectrumKnobPaintDoor.h"
-#include "SpectrumPolicyDoor.h"
+#include "HostDiagPresentationBridge.h"
+#include "SpectrumParameterPresentationBridge.h"
+#include "SpectrumPolicyBridge.h"
 
 #include <algorithm>
 #include <cmath>

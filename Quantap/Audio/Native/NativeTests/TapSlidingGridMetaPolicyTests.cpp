@@ -165,7 +165,7 @@ void testConfirmIgnoresSparseWindowsAndCountsDenseOnes() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridMetaPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridMetaPolicyTests) {
     testDepthWindowFollowsLiveReadQuantum();
     testAllZeroWindowsNeverConfirmButReal16Does();
     testRateResetClearsOffDepthResetDoesNot();

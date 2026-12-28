@@ -32,7 +32,7 @@ extension AudioDeadlineTests {
         #expect(quantap_tap_path_ioproc_first_off(path) == 0)
         #expect(quantap_tap_path_sliding_is_off(path) == 1)
         #expect(quantap_tap_path_ioproc_saw_off_unit_dyadic(path) == 1)
-        #expect(CaptureChrome.showsScrubWitness(sawOffUnitDyadic: quantap_tap_path_ioproc_saw_off_unit_dyadic(path) != 0))
+        #expect(CaptureChrome.showsScrubActivity(sawOffUnitDyadic: quantap_tap_path_ioproc_saw_off_unit_dyadic(path) != 0))
         #expect(CaptureChrome.qLabel(off: true) == "off-grid", "one off IOProc paints off-grid data on the Source hop")
         #expect(quantap_grid_hunt_pre_roll_open(hunt) == 1)
         #expect(pending().apply == 0, "one bad IOProc stays inside the Source window")
@@ -207,43 +207,8 @@ extension AudioDeadlineTests {
         #expect(sink.seen == [0, 1, 2, 3], "TAP blocks must pack in capture order")
     }
 
-    @Test func earlyProbeReleaseDoesNotHandThePackingSlotBackToTheIOProc() throws {
-        let sink = TapGateSink()
-        sink.gated = [0]
-        sink.borrowOn = 0
-        let handoff = try makeGateHandoff(sink)
-        defer { quantap_tap_handoff_destroy(handoff) }
-        pushTapBuffer(handoff, first: 0)
-        #expect(sink.waitEntered(), "pack thread never entered #0")
-        #expect(sink.borrowedSlot >= 0)
-        quantap_tap_handoff_release_borrow(handoff, sink.borrowedSlot)
-        pushTapBuffer(handoff, first: 1)
-        sink.resumeOne()
-        #expect(sink.waitSeen(2), "the buffer that raced the early release was lost")
-        #expect(sink.intactAfterRelease, "IOProc overwrote PCM the pack thread was still reading")
-        #expect(sink.seen.count == 2, "an extra buffer was packed")
-        quantap_tap_handoff_drain(handoff)
-        #expect(sink.seen == [0, 1])
-        #expect(quantap_tap_handoff_probe_holds(handoff) == 0)
-    }
-
-    @Test func probeBorrowHeldPastThePackKeepsTheSlotUntilReleased() throws {
-        let sink = TapGateSink()
-        sink.borrowOn = 0
-        let handoff = try makeGateHandoff(sink)
-        defer { quantap_tap_handoff_destroy(handoff) }
-        pushTapBuffer(handoff, first: 0)
-        #expect(sink.waitSeen(1))
-        quantap_tap_handoff_drain(handoff)
-        #expect(sink.borrowedSlot >= 0)
-        #expect(quantap_tap_handoff_probe_holds(handoff) == 1, "borrow outlives the pack")
-        quantap_tap_handoff_release_borrow(handoff, sink.borrowedSlot)
-        #expect(quantap_tap_handoff_probe_holds(handoff) == 0, "last release empties the slot")
-        #expect(quantap_tap_handoff_borrow_packing(handoff) == -1, "no slot is packing outside the callback")
-    }
-
     func makeGateHandoff(_ sink: TapGateSink) throws -> OpaquePointer {
-        let handoff = try #require(
+        try #require(
             quantap_tap_handoff_create(
                 unsafeBitCast(
                     quantapTestTapGateIngestPtr,
@@ -252,8 +217,6 @@ extension AudioDeadlineTests {
                 Unmanaged.passUnretained(sink).toOpaque()
             )
         )
-        sink.handoff = handoff
-        return handoff
     }
 
     func pushTapBuffer(_ handoff: OpaquePointer, first: UInt8) {

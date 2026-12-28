@@ -1,7 +1,7 @@
 #include "HALPortVolumeTargets.hpp"
 
-#include "DACAUHALDoorVolume.h"
-#include "HALPropertyDoor.h"
+#include "DACAUHALBridgeVolume.h"
+#include "HALPropertyBridge.h"
 #include "PolicyTables.h"
 
 #include <CoreAudio/CoreAudio.h>

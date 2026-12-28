@@ -8,7 +8,7 @@
 #include "ControlClock.hpp"
 #include "ControlLoop.hpp"
 #include "ControlTestHelpers.hpp"
-#include "GridHuntPlayExecutionDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
 #include "NativeTestAssert.hpp"
 #include "SessionExecutionRunHandle.h"
 #include "SessionExecutionRunnerRun.h"
@@ -135,7 +135,7 @@ void testThreadedStepWakesOnceUntilDrained() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(ControlSessionExecutionPolicyTests) {
+QUANTAP_NATIVE_TEST(ControlSessionExecutionPolicyTests) {
     testManualStepCompletesThroughPump();
     testNullHandleCompletesStopped();
     testThreadedStepWakesOnceUntilDrained();

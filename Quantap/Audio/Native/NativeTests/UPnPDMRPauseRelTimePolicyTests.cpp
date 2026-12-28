@@ -1,6 +1,6 @@
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
-#include "UPnPControlDoor.h"
+#include "UPnPControlBridge.h"
 #include "UPnPDMRRendererInternal.hpp"
 
 #include <arpa/inet.h>
@@ -685,7 +685,7 @@ void testDMRChunkedTerminatorStopsCleanly() {
     close(listenFd);
 }
 
-QUANTAP_NATIVE_BELT_VOID(UPnPDMRPauseRelTimePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(UPnPDMRPauseRelTimePolicyTests) {
     testDMRPauseResumeKeepsPullAndReportsRelTime();
     testDMRPauseHoldsLaterPCMUntilPlay();
     testDMRLPCMContentTypeRateOverridesHint();

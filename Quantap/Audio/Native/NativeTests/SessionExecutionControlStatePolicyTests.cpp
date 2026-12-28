@@ -1,18 +1,19 @@
-#include "EgressRateDoor.h"
-#include "HardLeaveDoor.h"
+#include "EgressRateBridge.h"
+#include "SessionExecutionRunnerRunInternal.h"
+#include "HardLeaveBridge.h"
 #include "HostPipeCommitCallbacks.h"
 #include "DSPMultiplierSession.h"
 #include <pthread.h>
 #include "HostPostLockCallbacks.h"
-#include "KeepLeaveDoor.h"
-#include "MusicPostLockDoor.h"
-#include "MusicRateSeedDoor.h"
+#include "KeepLeaveBridge.h"
+#include "MusicPostLockBridge.h"
+#include "MusicRateSeedBridge.h"
 #include "NativeTestAssert.hpp"
-#include "PipeModeDoor.h"
+#include "PipeModeBridge.h"
 #include "PipeReadyHandoffSession.h"
 #include "ReclockState.h"
 #include "SessionExecutionControlState.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionInternal.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionExecutionRunContext.h"
@@ -26,16 +27,16 @@
 #include <mutex>
 #include <thread>
 #include "HuntPackParkState.h"
-#include "GridHuntJobSpawnExecutionDoor.h"
+#include "GridHuntJobSpawnExecutionBridge.h"
 #include "SessionExecutionRunHandleTestSupport.hpp"
-#include "GridHuntPlayExecutionDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
 #include "GridHuntListen.h"
-#include "GridHuntMixExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "GridHuntMixExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "PolicyTables.h"
-#include "GridProveApplyExecutionDoor.h"
+#include "GridProveApplyExecutionBridge.h"
 #include "LocalDACProgramTest.h"
-#include "MixPlaybackDoor.h"
+#include "MixPlaybackBridge.h"
 #include "PCMFanoutRT.h"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "HostPipeCommitTestSupport.hpp"
@@ -128,9 +129,9 @@ void testMainDrainKeepsWorkerBoundEffect() {
         hostPipeCommitLogPerform(ctx, action);
         const QuantapHostEffect* effect = quantap_host_pipe_bound_effect();
         if (pthread_main_np() != 0 && overlap.mainBound.load(std::memory_order_acquire) == 0) {
+            std::unique_lock<std::mutex> lock(overlap.mu);
             overlap.mainBound.store(1, std::memory_order_release);
             overlap.cv.notify_all();
-            std::unique_lock<std::mutex> lock(overlap.mu);
             overlap.cv.wait(lock, [] {
                 return overlap.workerQueued.load(std::memory_order_acquire) != 0;
             });
@@ -152,8 +153,11 @@ void testMainDrainKeepsWorkerBoundEffect() {
         QuantapHostEffect workerEffect{};
         workerEffect.duties = 22;
         quantap_host_perform_effect(&log, quantapDSPMultiplierHostApplyEffect, &workerEffect);
-        overlap.workerQueued.store(1, std::memory_order_release);
-        overlap.cv.notify_all();
+        {
+            std::lock_guard<std::mutex> lock(overlap.mu);
+            overlap.workerQueued.store(1, std::memory_order_release);
+            overlap.cv.notify_all();
+        }
     });
 
     QuantapHostEffect mainEffect{};
@@ -372,7 +376,7 @@ void testReopenStartsFanoutOnlyWhenDACCanAccept() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SessionExecutionControlStatePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SessionExecutionControlStatePolicyTests) {
     testPostLockSenseDACAndPresampledFlows();
     testBoundOffMainHopSampleUsesPublishedFacts();
     testBoundOffMainPerformWaitsForMainDrain();
@@ -441,7 +445,7 @@ void testLiveRunContextPublishClear() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SessionExecutionRunContextLiveDoorPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SessionExecutionRunContextLiveBridgePolicyTests) {
     testJobSpawnRunSkipsSpawnOpsWhenSourceToSink();
     testLiveRunContextPublishClear();
 }
@@ -538,7 +542,7 @@ void testGridProveApplyRunInputsSoftKeep() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(SessionExecutionRunHandlePolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(SessionExecutionRunHandlePolicyTests) {
     testBeginRejectsWrongPlanOrKind();
     testApplyWakeFinishesWithoutTransport();
     testApplyWakeHALIsNoopWithoutYield();

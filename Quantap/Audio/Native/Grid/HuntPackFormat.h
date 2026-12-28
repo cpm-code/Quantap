@@ -47,6 +47,7 @@ typedef struct QuantapHuntPackFormatFactsLive {
     QuantapHuntPackFormat liveFormat;
 } QuantapHuntPackFormatFactsLive;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hunt_pack_caps_load(
     QuantapHuntPackCaps* _Nonnull out,
     int32_t isUnknown,
@@ -63,6 +64,7 @@ void quantap_hunt_pack_caps_load(
 
 void quantap_hunt_pack_format_facts_publish(const QuantapHuntPackFormatFactsLive* _Nullable facts);
 int quantap_hunt_pack_format_facts_copy(QuantapHuntPackFormatFactsLive* _Nullable out);
+#endif
 
 typedef struct QuantapHuntPackCapsArgs {
     int32_t isUnknown;
@@ -110,6 +112,7 @@ void quantap_hunt_pack_remote_http_idle_bind(
     const QuantapHuntPackFormat* _Nonnull music,
     QuantapHuntPackRemoteHTTPIdleFacts* _Nonnull out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hunt_pack_native_format(
     const QuantapHuntPackFormatFactsLive* _Nonnull facts,
     const QuantapHuntPackFormat* _Nonnull music,
@@ -131,5 +134,6 @@ void quantap_hunt_pack_remote_http_idle(
     const QuantapHuntPackFormatFactsLive* _Nonnull facts,
     const QuantapHuntPackFormat* _Nonnull music,
     QuantapHuntPackRemoteHTTPIdleFacts* _Nonnull out);
+#endif
 
 QUANTAP_C_BRIDGE_END

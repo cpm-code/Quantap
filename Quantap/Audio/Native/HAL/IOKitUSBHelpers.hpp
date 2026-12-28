@@ -1,6 +1,8 @@
 #pragma once
 
+#include "AudioHALProperty.hpp"
 #include "FixedText.hpp"
+#include "USBDeviceForUID.h"
 
 #include <CoreAudio/AudioHardware.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -93,17 +95,9 @@ inline int isUSBInterface(io_registry_entry_t entry) {
 inline int copyDeviceCFStringProp(
     AudioObjectID device, AudioObjectPropertySelector selector, char* out, int cap) {
     if (!out || cap <= 0 || device == 0) return 0;
-    out[0] = '\0';
-    AudioObjectPropertyAddress address = {
-        selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-    CFStringRef value = nullptr;
-    UInt32 size = static_cast<UInt32>(sizeof(CFStringRef));
-    if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &value) != noErr || !value) {
-        return 0;
-    }
-    CFStringGetCString(value, out, cap, kCFStringEncodingUTF8);
-    CFRelease(value);
-    return out[0] ? 1 : 0;
+    const int32_t status =
+        copyCFString(device, selector, out, static_cast<uint32_t>(cap));
+    return (status == noErr && out[0] != '\0') ? 1 : 0;
 }
 
 inline int copyDeviceUID(AudioObjectID device, char* out, int cap) {
@@ -131,6 +125,14 @@ inline io_service_t findIOAudioEngineForUID(const char* uid) {
     }
     IOObjectRelease(iterator);
     return found;
+}
+
+inline io_service_t findUSBEngineOrDevice(AudioObjectID device, const char* uid) {
+    io_service_t engine = findIOAudioEngineForUID(uid);
+    if (!engine) {
+        engine = quantap_usb_device_for_audio_device(device, uid);
+    }
+    return engine;
 }
 
 } // namespace quantap::hal

@@ -1,17 +1,20 @@
 #include "SourceToSinkInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "SourceToSinkPostLockSeek.hpp"
 
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "GridHuntListen.h"
 #include "TrackRateNotify.h"
 #include "DACDeadline.h"
 #include "DSPBlock.h"
 #include "DSPBlockX.h"
-#include "PCMRingDoor.h"
-#include "MusicPostLockDoor.h"
+#include "PCMRingBridge.h"
+#include "MusicPostLockBridge.h"
 #include "PolicyTables.h"
 #include "LocalDACProgramInternal.hpp"
 #include "QuantapRTLog.h"
+#include "SessionExecutionPlayPath.h"
+#include "SessionOrchestrationState.h"
 #include "TapPath.h"
 
 #include <CoreAudio/CoreAudio.h>
@@ -54,7 +57,7 @@ int halRetargetAU(Slot* slot) {
         return halFailIntegerClient(slot, egress, slot->hal.physicalHz, "rate-wait");
     }
     slot->rateWaits = 0;
-    return halBringUpAU(slot, unit, egress, wasRunning != 0 || slot->playing != 0 ? 1 : 0);
+    return halBringUpAU(slot, unit, egress, wasRunning != 0 || slotLoopState(slot).playing != 0 ? 1 : 0);
 }
 
 void setLockedGridPhase(Slot* slot, int phase) {
@@ -74,20 +77,7 @@ int handoffPacked(const Slot* slot) {
 }
 
 int handoffBpf(const Slot* slot) {
-    if (handoffPacked(slot) == 0 && slot->hal.dspRun == nullptr) {
-        const int musicBits = slot->facts.confirmBits >= 16 ? slot->facts.confirmBits : 24;
-        const int endpointBits = quantap_sourcesink_park_endpoint_bits(
-            slot->settings.endpointBits, slot->settings.dspOutputCeilingBits);
-        return quantap_sourcesink_park_play_ring_bytes_per_frame(musicBits, endpointBits);
-    }
-    if (slot->hal.dspRun != nullptr) {
-        QuantapDSPRunPipelineDiag dsp{};
-        quantap_dsp_run_pipeline_diag(slot->hal.dspRun, &dsp);
-        if (dsp.packedBpf > 0) {
-            return dsp.packedBpf;
-        }
-    }
-    return 8;
+    return halCurrentEgressBpf(slot, handoffPacked(slot));
 }
 
 int handoffNeed(const Slot* slot) {
@@ -165,6 +155,7 @@ void completeLiveRateHandoff(Slot* slot) {
             handoffRetryLater(slot, "uninit-fail");
             return;
         }
+        slot->hal.unitUninitialized = 1;
         if (handoffProgramClockIfNeeded(slot) == 0) {
             handoffRetryLater(slot, "clock-fail");
             return;
@@ -184,21 +175,27 @@ void completeLiveRateHandoff(Slot* slot) {
                                     egress,
                                     slot->hal.physicalHz);
             slot->rateWaits = 0;
-            slot->postLockClockArmed = 0;
+            MusicTapSourceState* music = musicStateIf(slot);
+            if (music != nullptr) music->postLockClockArmed = 0;
             (void)halFailIntegerClient(slot, egress, slot->hal.physicalHz, "handoff-rate-wait");
             if (handoffPacked(slot) == 0 && unit != nullptr) {
-                if (halBringUpAU(slot, unit, egress, slot->playing != 0 ? 1 : 0) != 0) {
+                if (halBringUpAU(slot, unit, egress, slotLoopState(slot).playing != 0 ? 1 : 0) != 0) {
                     quantap_rt_log_notef_at(
                         quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff fallback au-fail egress=%.0f", egress);
                 } else {
                     halReopenEgress(slot);
                 }
+            } else {
+                (void)halFailOpenDAC(slot);
             }
-            slot->liveRateHandoff = 0;
+            if (music != nullptr) {
+                music->liveRateHandoff = 0;
+                music->listenEgressPolls = 0;
+            }
             setHandoffLockHold(slot, 0);
             return;
         }
-        if (halBringUpAU(slot, unit, egress, slot->playing != 0 ? 1 : 0) != 0) {
+        if (halBringUpAU(slot, unit, egress, slotLoopState(slot).playing != 0 ? 1 : 0) != 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff au-fail egress=%.0f", egress);
             handoffRetryLater(slot, "au-fail");
             return;
@@ -213,32 +210,48 @@ void completeLiveRateHandoff(Slot* slot) {
     }
     slot->rateWaits = 0;
     halReopenEgress(slot);
-    slot->liveRateHandoff = 0;
-    setHandoffLockHold(slot, 0);
-    slot->listenEgressPolls = 0;
-    handoffClearPostLockClockArmed(slot);
-    setLockedGridPhase(slot, quantapTrackRatePhasePlaying);
+    if (halMayAcceptEgress(slot) != 0) {
+        quantap_session_orch_set_hold_cause(quantapMusicPostLockHoldNone);
+        quantap_session_orch_set_reclock_phase(quantapReclockReady);
+        QuantapSessionExecutionPlayBindings path{};
+        if (quantap_play_path_copy(&path) != 0 && path.reclockBox != nullptr) {
+            auto* box = static_cast<QuantapReclockBox*>(path.reclockBox);
+            (void)quantap_reclock_box_mark_unchecked(box, quantap_reclock_box_generation(box));
+        }
+        if (MusicTapSourceState* music = musicStateIf(slot)) {
+            music->liveRateHandoff = 0;
+            music->listenEgressPolls = 0;
+        }
+        setHandoffLockHold(slot, 0);
+        handoffClearPostLockClockArmed(slot);
+        setLockedGridPhase(slot, quantapTrackRatePhasePlaying);
+    } else {
+        handoffRetryLater(slot, "reopen-hold");
+        return;
+    }
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentMusic,
                             "play handoff-go-live egress=%.0f locked=%.0f playing=%d",
                             egress,
                             slot->facts.lockedHz,
-                            (int)slot->playing);
+                            (int)slotLoopState(slot).playing);
 }
 
 } // namespace
 
 void halBeginLiveRateHandoff(Slot* slot) {
-    if (slot == nullptr) {
+    MusicTapSourceState* music = musicStateIf(slot);
+    if (music == nullptr) {
         return;
     }
-    const int holdLock = (slot->playing != 0 && slot->facts.lockedHz >= quantap_pcm_min_rate()) ? 1 : 0;
+    const int32_t playing = slotLoopState(slot).playing;
+    const int holdLock = (playing != 0 && slot->facts.lockedHz >= quantap_pcm_min_rate()) ? 1 : 0;
     setHandoffLockHold(slot, holdLock);
     if (auto* deadline = slot->hal.deadline) {
         quantap_dac_deadline_set_egress_accepting(deadline, 0);
     }
-    slot->liveRateHandoff = 1;
-    slot->listenEgressPolls = 0;
-    slot->listenHoldPolls = 0;
+    music->liveRateHandoff = 1;
+    music->listenEgressPolls = 0;
+    music->listenHoldPolls = 0;
     // Callers already published new plan and took a new generation; wipe stale pre-handoff bytes.
     const int keepFill = slotKeepsOpeningFill(slot);
     const double egress = halEgressRate(slot);
@@ -260,10 +273,10 @@ void halBeginLiveRateHandoff(Slot* slot) {
     if (wipeIngress != 0 && slot->hal.dspRun != nullptr) {
         quantap_dsp_run_request_reset(slot->hal.dspRun);
     }
-    if (slot->playing != 0 && slot->hal.dspRun != nullptr) {
+    if (playing != 0 && slot->hal.dspRun != nullptr) {
         quantap_dsp_run_set_ingest(slot->hal.dspRun, 1);
     }
-    if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+    if (music->playFromZeroCause != quantapPlayFromZeroCauseNone) {
         halRestartTrackFromZeroAfterHunt(slot);
     }
     const int primed = handoffPrimed(slot);
@@ -272,45 +285,50 @@ void halBeginLiveRateHandoff(Slot* slot) {
                             halEgressRate(slot),
                             slot->facts.lockedHz,
                             primed,
-                            (int)slot->playing,
+                            (int)playing,
                             wiped);
-    if (slot->playFromZeroCause == quantapPlayFromZeroCauseNone &&
+    if (music->playFromZeroCause == quantapPlayFromZeroCauseNone &&
         quantap_sourcesink_live_rate_handoff_may_go_live(primed, slot->facts.lockedHz) != 0) {
         completeLiveRateHandoff(slot);
         return;
     }
     if (armListenEgressWait(slot) == 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff wait-prime arm-fail");
+        music->liveRateHandoff = 0;
+        music->listenEgressPolls = 0;
+        setHandoffLockHold(slot, 0);
+        return;
     }
     // A fill already armed at this rate stays in Playing so the lock is visible while egress is muted.
-    if (slot->liveRateHandoff != 0 && keepFill == 0) {
+    if (music->liveRateHandoff != 0 && keepFill == 0) {
         setLockedGridPhase(slot, quantapTrackRatePhaseHandingOff);
     }
 }
 
 void halStepLiveRateHandoff(Slot* slot) {
-    if (slot == nullptr || slot->liveRateHandoff == 0) {
+    MusicTapSourceState* music = musicStateIf(slot);
+    if (music == nullptr || music->liveRateHandoff == 0) {
         return;
     }
-    const int polls = slot->listenEgressPolls;
+    const int polls = music->listenEgressPolls;
     if (auto* path = slot->hal.path) {
         if (quantap_tap_path_egress_hold_state(path) != 0 && polls >= 12) {
             quantap_tap_path_disarm_egress_hold(path);
         }
     }
-    if (slot->playFromZeroCause != quantapPlayFromZeroCauseNone) {
+    if (music->playFromZeroCause != quantapPlayFromZeroCauseNone) {
         halRestartTrackFromZeroAfterHunt(slot);
     }
     if (quantap_audio_hunt_egress_gated() != 0) {
         (void)halPauseHoldReopen(slot);
     }
     const int primed = handoffPrimed(slot);
-    if (slot->postLockSpliceStep > 0 ||
+    if (music->postLockSpliceStep > 0 ||
         quantap_music_post_lock_restart_paused() != 0 ||
-        (slot->playFromZeroCause != quantapPlayFromZeroCauseNone &&
+        (music->playFromZeroCause != quantapPlayFromZeroCauseNone &&
          slotKeepsOpeningFill(slot) == 0) ||
         quantap_sourcesink_live_rate_handoff_may_go_live(primed, slot->facts.lockedHz) == 0) {
-        slot->listenEgressPolls = polls + 1;
+        music->listenEgressPolls = polls + 1;
         if (auto* deadline = slot->hal.deadline) {
             quantap_dac_deadline_set_egress_accepting(deadline, 0);
         }
@@ -318,9 +336,12 @@ void halStepLiveRateHandoff(Slot* slot) {
                                 "play handoff wait-prime outB=%d need=%d poll=%d",
                                 handoffHave(slot),
                                 handoffNeed(slot),
-                                slot->listenEgressPolls);
+                                music->listenEgressPolls);
         if (armListenEgressWait(slot) == 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play handoff wait-prime arm-fail");
+            music->liveRateHandoff = 0;
+            music->listenEgressPolls = 0;
+            setHandoffLockHold(slot, 0);
         }
         return;
     }
@@ -328,16 +349,17 @@ void halStepLiveRateHandoff(Slot* slot) {
 }
 
 void halCancelLiveRateHandoff(Slot* slot) {
+    MusicTapSourceState* music = musicStateIf(slot);
     if (slot == nullptr) {
         return;
     }
     setHandoffLockHold(slot, 0);
-    if (slot->liveRateHandoff == 0 && slot->listenEgressPolls == 0) {
+    if (music == nullptr || (music->liveRateHandoff == 0 && music->listenEgressPolls == 0)) {
         return;
     }
-    const int polls = slot->listenEgressPolls;
-    slot->liveRateHandoff = 0;
-    slot->listenEgressPolls = 0;
+    const int polls = music->listenEgressPolls;
+    music->liveRateHandoff = 0;
+    music->listenEgressPolls = 0;
     handoffClearPostLockClockArmed(slot);
     if (slot->facts.lockedHz >= quantap_pcm_min_rate() &&
         (slot->facts.gridPhase == quantapTrackRatePhasePlaying ||

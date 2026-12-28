@@ -1,8 +1,9 @@
 #include "DSPBlock.h"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockInternal.hpp"
-#include "DSPToneCurveDoor.h"
+#include "DSPToneCurveBridge.h"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "NativeTestAssert.hpp"
 #include <algorithm>
 #include <chrono>

@@ -25,7 +25,7 @@ extension VUMeterGPUMesh {
     }
 
     static var meterPaintQuantum: Float {
-        quantap_live_meter_paint_quantum()
+        quantap_live_meter_presentation_quantum()
     }
 
     static func preferredMeterFrameHertz(screenMaximum: Int, choice: DisplayPaintRate = .auto) -> Float {
@@ -58,7 +58,7 @@ extension VUMeterGPUMesh {
     }
 
     static func meterPaintKey(_ level: Float) -> Float {
-        quantap_live_meter_paint_key(level)
+        quantap_live_meter_presentation_key(level)
     }
 
     static func meterLabelBucket(_ db: Double) -> Int {

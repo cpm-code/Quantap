@@ -285,29 +285,6 @@ final class GridHuntFixture {
     ) {
         quantap_grid_hunt_arm(hunt, state, candidateHz, packHz ?? candidateHz, triedMask, startNs, armCadenceSeq, candidateBits)
     }
-
-    static func makeSensors(
-        measuredHz: Double,
-        packHz: Double? = nil,
-        tapHz: Double? = nil,
-        musicIO: Int32 = 1,
-        absorb: Int32 = 1,
-        slidingOn: Int32 = 1,
-        slidingOff: Int32 = 0,
-        dspOn: Int32 = 0,
-        confirm16: Int32 = 0,
-        confirm24: Int32 = 0,
-        modified24: Int32 = 0,
-        depthFoldedBits: Int32 = 0,
-        nowNs: UInt64 = 0
-    ) -> QuantapGridHuntSensors {
-        QuantapGridHuntSensors.fixture(measuredHz: measuredHz, packHz: packHz ?? measuredHz, tapHz: tapHz ?? measuredHz, musicIO: musicIO, absorb: absorb, slidingOn: slidingOn, slidingOff: slidingOff, dspOn: dspOn, confirm16: confirm16, confirm24: confirm24, modified24: modified24, depthFoldedBits: depthFoldedBits, nowNs: nowNs)
-    }
-
-    @discardableResult
-    func step(_ sensors: QuantapGridHuntSensors) -> QuantapGridHuntDecision {
-        quantap_grid_hunt_on_window(hunt, sensors)
-    }
 }
 
 extension QuantapGridHuntSensors {

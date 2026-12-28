@@ -1,5 +1,7 @@
 #pragma once
 
+#include <arpa/inet.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -9,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "UPnPDoor.h"
+#include "UPnPBridge.h"
 
 namespace quantap::textOps {
 
@@ -160,7 +162,11 @@ inline int decodeNumericRef(const char* in, int inLen, int i, char* out, int* wr
         }
         if (cp > 0x10FFFF) return 0;
     }
-    if (p >= inLen || p == digitsStart || cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) return 0;
+    if (p >= inLen || p == digitsStart || cp == 0 ||
+        (cp >= 0x01 && cp <= 0x08) || cp == 0x0B || cp == 0x0C || (cp >= 0x0E && cp <= 0x1F) ||
+        (cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFFFE || cp == 0xFFFF) {
+        return 0;
+    }
     const int n = 1 + int(cp >= 0x80) + int(cp >= 0x800) + int(cp >= 0x10000);
     constexpr unsigned char kLead[] = {0, 0, 0xC0, 0xE0, 0xF0};
     for (int k = n - 1; k > 0; --k) {
@@ -171,5 +177,27 @@ inline int decodeNumericRef(const char* in, int inLen, int i, char* out, int* wr
     *written = n;
     return p + 1 - i;
 }
+
+inline int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+inline bool hostIsIPLiteral(const char* host) {
+    if (host == nullptr || host[0] == 0) return false;
+    std::string text(host);
+    if (text.front() == '[') {
+        if (text.size() < 3 || text.back() != ']') return false;
+        text = text.substr(1, text.size() - 2);
+        if (text.find(']') != std::string::npos) return false;
+    }
+    in_addr v4{};
+    in6_addr v6{};
+    return inet_pton(AF_INET, text.c_str(), &v4) == 1 || inet_pton(AF_INET6, text.c_str(), &v6) == 1;
+}
+
+inline bool hostIsIPLiteral(const std::string& host) { return hostIsIPLiteral(host.c_str()); }
 
 } // namespace quantap::textOps

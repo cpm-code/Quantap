@@ -225,16 +225,16 @@ struct DSPABCompareTests {
     @MainActor
     @Test func abCoordinatorMutatorsAndPEQIsolation() {
         let session = StreamSession(preview: .idle)
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.setDSPABGate(true)
         #expect(!session.dspAB.abArmed)
 
-        session.dsp.isUpsamplingEnabled = true
-        session.diagnostics.bitExactDiagnosticActive = true
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.diagnostics.setBitExactDiagnosticActive(true)
         session.setDSPABGate(true)
         #expect(!session.dspAB.abArmed)
 
-        session.diagnostics.bitExactDiagnosticActive = false
+        session.diagnostics.setBitExactDiagnosticActive(false)
         session.setDSPABGate(true)
         #expect(session.dspAB.abArmed)
         #expect(session.dspAB.abListen == .a)

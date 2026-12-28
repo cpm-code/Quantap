@@ -35,7 +35,7 @@ PLAY @ lock
 
 **Locked cadence:** a locked song that is still in cadence, with a non-silent tap, is not a pause (`quantap_grid_hunt_locked_cadence_holds_dac`). A dark tick while cadence is still at the lock does not close the pause gate. A silent tap does. A measurement that has left the lock is not a hold.
 
-**Code owner:** C++ **`quantap_grid_hunt_prove_keep_tick`** / **`prove_scrub_tick`** / **`prove_locked_off_*`** (`GridHuntProveTick`) + **`GridHuntAllowanceDoor`** (N, holds, verdict, disruption class, soft-ride ride). `keep_note` / `scrub_note` / `grid_ioproc_locked_off` are thin transport.
+**Code owner:** C++ **`quantap_grid_hunt_prove_keep_tick`** / **`prove_scrub_tick`** / **`prove_locked_off_*`** (`GridHuntProveTick`) + **`GridHuntAllowanceBridge`** (N, holds, verdict, disruption class, soft-ride ride). `keep_note` / `scrub_note` / `grid_ioproc_locked_off` are thin transport.
 
 ### Logs (plain English)
 
@@ -59,16 +59,16 @@ Cadence may sit outside ±2% briefly; **recovery before N** is success (`!playRe
 
 | Kind | Role | Production owners |
 | --- | --- | --- |
-| **Settings** | User prefs and IOProc dials → PolicyTables / doors | Settings UI, `IOProcAllowance`, mix picker where allowed |
-| **Start / stop** | TAP / ingest / session lifecycle | Tap HAL doors, `CaptureTCC` lifecycle — not mix Nominal for PROVE |
-| **Apply** | C++ drain + exec plan + **job plan**; Swift hosts run opcode plans from `GridHuntApplyOrchestrator` / `GridHuntApplyOutcomeExecutionDoor` | `quantap_grid_hunt_apply_wake_plan`, `quantap_grid_hunt_apply_*` |
+| **Settings** | User prefs and IOProc dials → PolicyTables / bridges | Settings UI, `IOProcAllowance`, mix picker where allowed |
+| **Start / stop** | TAP / ingest / session lifecycle | Tap HAL bridges, `CaptureTCC` lifecycle — not mix Nominal for PROVE |
+| **Apply** | C++ drain + exec plan + **job plan**; Swift hosts run opcode plans from `GridHuntApplyOrchestrator` / `GridHuntApplyOutcomeExecutionBridge` | `quantap_grid_hunt_apply_wake_plan`, `quantap_grid_hunt_apply_*` |
 
 **Swift reads only (UI / chrome / apply planning — not flow):**
 
 | Owner | Symbols |
 | --- | --- |
 | `GridHuntSnapshot` | `is_armed`, `last_decision`, `tried_mask` |
-| `GridMixHunt` + pack doors | Policy reads (`may_park`, cadence tables, `huntMayAbsorb`, `rateMaskInsert`) |
+| `GridMixHunt` + pack bridges | Policy reads (`may_park`, cadence tables, `huntMayAbsorb`, `rateMaskInsert`) |
 | `GridProveMask` | C++ table forwarders for chrome; Swift session fields mirror mask **outcomes** after events |
 | PROVE meter read | `quantap_grid_hunt_prove_keep_tick` / `quantap_grid_hunt_prove_scrub_tick` (`GridHuntProveTick.cpp`) |
 
@@ -86,9 +86,9 @@ Cadence may sit outside ±2% briefly; **recovery before N** is success (`!playRe
 | Layer | Role |
 | --- | --- |
 | Pack / grid / cadence | `pack@lock`, sliding grid, ±2% cadence |
-| **PROVE** | `prove_keep_tick` / `prove_scrub_tick` / `prove_locked_off_scrub_credit` + AllowanceDoor |
+| **PROVE** | `prove_keep_tick` / `prove_scrub_tick` / `prove_locked_off_scrub_credit` + AllowanceBridge |
 | Swift (UI) | Settings; **GridHuntApplySlot** + apply helpers; chrome via **GridHuntSnapshot** / `GridProveMask` tables |
-| Hard leave | C++ **`prove_decide_apply`** + **`HardLeaveDoor`** tick/commit; Swift mute/stop/wipe/gate on **commit** only |
+| Hard leave | C++ **`prove_decide_apply`** + **`HardLeaveBridge`** tick/commit; Swift mute/stop/wipe/gate on **commit** only |
 | Rings / DAC | DAC unread lead (one output block on the live DSP path), egress gate, render |
 
 **Drop / hunt-only (not PROVE):** hunting Off Step uses `skipOffVote` when cadence≠mix; post-lock **#884** fresh `slidingOn` is an extra Swift release gate on scrub kind only.
@@ -102,6 +102,6 @@ Cadence may sit outside ±2% briefly; **recovery before N** is success (`!playRe
 | Topic | Where |
 | --- | --- |
 | Matrix / field | `track-change-matrix.md` |
-| Hard leave | `grid-hunt-e2e.md`, `HardLeaveDoor` |
+| Hard leave | `grid-hunt-e2e.md`, `HardLeaveBridge` |
 | Post-lock #884 | `GridProveMask`, `ScrubFreshWindow` |
 | Allow once | `architecture.md` |

@@ -114,7 +114,7 @@ void testFFTFailureKeepsTheCurve() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(DSPToneGraphicConvFallbackTests) {
+QUANTAP_NATIVE_TEST(DSPToneGraphicConvFallbackTests) {
     const int start = quantap::native_test::failureCount();
     testDirectAndSplitMatchTheScalar();
     testRightSetupFailureReturnsNull();

@@ -16,7 +16,7 @@ else
 fi
 
 if command -v ruff >/dev/null 2>&1; then
-  py_files=(scripts/*.py)
+  py_files=(scripts/*.py scripts/lib/*.py)
   if ((${#py_files[@]} > 0)); then
     ruff check "${py_files[@]}"
     echo "check-scripts-lint: ruff OK (${#py_files[@]} files)"
@@ -34,3 +34,6 @@ if command -v actionlint >/dev/null 2>&1; then
 else
   echo "check-scripts-lint: actionlint not installed; skipped"
 fi
+
+python3 scripts/check-periphery-baseline.py --self-test
+python3 scripts/check-source-boundary.py --self-test

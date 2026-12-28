@@ -5,16 +5,16 @@ import Testing
 /// Goldens for Kaiser, Remez/WLS, cepstral lifter, HPSS, spectral mix, halfband, and bandwidth mix.
 struct DSPAdvancedGoldenTests {
     @Test func dSPControlLabelsKeepPlainEnglishAndTechnicalNames() {
-        #expect(DSPPhase.hybridTransient.hearingPickerLabel.contains("Hybrid: transients"))
-        #expect(DSPPhase.hybridTransient.hearingPickerLabel.contains("Tones later"))
-        #expect(DSPPhase.gaussian.hearingPickerLabel.contains("Gaussian"))
-        #expect(DSPPassband.brickWall.hearingPickerLabel.contains("brick-wall"))
-        #expect(DSPPrototype.kaiser.hearingPickerLabel.contains("Kaiser"))
-        #expect(DSPPhaseMath.soxLerp.hearingPickerLabel.contains("SoX"))
-        #expect(DSPHybridSplit.complementary.hearingPickerLabel.contains("envelope"))
-        #expect(DSPConvolve.polyphase.hearingPickerLabel.lowercased().contains("polyphase"))
-        #expect(DSPConvolve.bandwidthMix.hearingPickerLabel.contains("transient bandwidth"))
-        #expect(DSPConvolve.spectralMix.hearingPickerLabel.contains("spectral mix"))
+        #expect(DSPPhase.hybridTransient.explainerPickerLabel.contains("Hybrid: transients"))
+        #expect(DSPPhase.hybridTransient.explainerPickerLabel.contains("Tones delayed"))
+        #expect(DSPPhase.gaussian.explainerPickerLabel.contains("Gaussian"))
+        #expect(DSPPassband.brickWall.explainerPickerLabel.contains("brick-wall"))
+        #expect(DSPPrototype.kaiser.explainerPickerLabel.contains("Kaiser"))
+        #expect(DSPPhaseMath.soxLerp.explainerPickerLabel.contains("SoX"))
+        #expect(DSPHybridSplit.complementary.explainerPickerLabel.contains("envelope"))
+        #expect(DSPConvolve.polyphase.explainerPickerLabel.lowercased().contains("polyphase"))
+        #expect(DSPConvolve.bandwidthMix.explainerPickerLabel.contains("transient bandwidth"))
+        #expect(DSPConvolve.spectralMix.explainerPickerLabel.contains("spectral mix"))
         var snap = DSPComboSnapshot(
             enabled: true,
             multiplierMode: .times4,
@@ -37,7 +37,7 @@ struct DSPAdvancedGoldenTests {
         #expect(abs((snap.delayRemainingSeconds) - 0.4) <= 0.0001)
     }
 
-    @Test func defaultKnobsMatchHistoricalEngine() {
+    @Test func defaultParametersMatchHistoricalEngine() {
         #expect(DSPPrototype.default == .hann)
         #expect(DSPPhaseMath.default == .soxLerp)
         #expect(DSPHybridSplit.default == .complementary)
@@ -108,12 +108,12 @@ struct DSPAdvancedGoldenTests {
         )
     }
 
-    @Test func dSPComboCopyFollowsLiveKnobs() {
+    @Test func dSPComboCopyFollowsLiveParameters() {
         let off = DSPComboCopy.make(snap(enabled: false))
         #expect(off.headline.contains("Bypass"), "\(off.joined)")
         #expect(off.joined.contains("packed bits"), "\(off.joined)")
         #expect(off.joined.contains("Saved combination"), "\(off.joined)")
-        #expect(off.joined.contains("tracks Music"), "\(off.joined)")
+        #expect(off.joined.contains("tracks the source"), "\(off.joined)")
 
         let min = DSPComboCopy.make(snap())
         #expect(min.headline.contains("4×"), "\(min.joined)")
@@ -130,7 +130,7 @@ struct DSPAdvancedGoldenTests {
         #expect(linearImg.joined.contains("Imaging is on"), "\(linearImg.joined)")
         #expect(linearImg.joined.contains("first image"), "\(linearImg.joined)")
         #expect(linearImg.joined.contains("N/2"), "\(linearImg.joined)")
-        #expect(!(linearImg.joined.contains("tracks Music")), "\(linearImg.joined)")
+        #expect(!(linearImg.joined.contains("tracks the source")), "\(linearImg.joined)")
 
         let soxImg = DSPComboCopy.make(snap(passband: .sox, allowImaging: true))
         #expect(soxImg.joined.contains("95%"), "\(soxImg.joined)")
@@ -145,7 +145,7 @@ struct DSPAdvancedGoldenTests {
         let half = DSPComboCopy.make(snap(phase: .minimum, convolve: .halfband))
         #expect(half.headline.contains("halfband"), "\(half.joined)")
         #expect(half.joined.contains("Kernel phase does not apply"), "\(half.joined)")
-        #expect(!(half.joined.contains("tracks Music")), "\(half.joined)")
+        #expect(!(half.joined.contains("tracks the source")), "\(half.joined)")
 
         let bwSame = DSPComboCopy.make(snap(
             phase: .linear,
@@ -208,7 +208,7 @@ struct DSPAdvancedGoldenTests {
         #expect(kaiser.joined.contains("deeper stopband"), "\(kaiser.joined)")
     }
 
-    @Test func dSPSetupLiveHidesInactiveKnobs() {
+    @Test func dSPSetupLiveHidesInactiveParameters() {
         let off = DSPSetupLive.evaluate(enabled: false, phase: .minimum, convolve: .polyphase, multiplier: 4)
         #expect(!(off.kernel))
         #expect(!(off.passband))

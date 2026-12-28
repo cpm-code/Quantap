@@ -168,7 +168,7 @@ void testOneOffUnitDyadicSamplePaintsOff() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridDyCadenceSnapshotPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridDyCadenceSnapshotPolicyTests) {
     testSnapshotHuntMatchesIndividualGetters();
     testInstantDyTurnsOn();
     testOneRateBadResetsStrict();
@@ -318,7 +318,7 @@ void testIOProcBlockVerdictCountsGoodGrid() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapSlidingGridIOProcBlockPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapSlidingGridIOProcBlockPolicyTests) {
     testIOProcBlockGoodGridMatchesScalar();
     testIOProcBlockShapeBadStrictMatchesScalar();
     testIOProcBlockHardBadCadenceMatchesScalar();

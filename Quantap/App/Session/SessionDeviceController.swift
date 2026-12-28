@@ -6,15 +6,33 @@ import Synchronization
 @MainActor
 @Observable
 final class SessionDeviceController {
-    @ObservationIgnored weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
     var captureKind: CaptureKind = .processTap
     var captureSources: [AudioCaptureSource] = []
     var loopbackDevices: [HALAudioDevice] = []
-    var selectedLoopbackID: AudioObjectID = 0
+    private(set) var selectedLoopbackID: AudioObjectID = 0
+
+    func setSelectedLoopbackID(_ id: AudioObjectID) {
+        guard selectedLoopbackID != id else { return }
+        selectedLoopbackID = id
+    }
+
     var loopbackDeviceName = "—"
     var monitorDevices: [HALAudioDevice] = []
-    var selectedMonitorID: AudioObjectID = 0
+    private(set) var selectedMonitorID: AudioObjectID = 0 {
+        didSet {
+            if selectedMonitorID != oldValue {
+                session?.bumpDeviceEpoch()
+            }
+        }
+    }
+
+    func setSelectedMonitorID(_ id: AudioObjectID) {
+        guard selectedMonitorID != id else { return }
+        selectedMonitorID = id
+    }
+
     var monitorOutputName = "—"
     var usbChainText = ""
     var usbChainWarning = ""
@@ -27,13 +45,8 @@ final class SessionDeviceController {
     var alertOutputName = "—"
     var systemOutputIsLoopback = false
 
-    var outputDeviceName = "—"
-    var outputWarning: String?
-    var deviceSampleRate: Double = 0
     var loopbackSampleRate: Double = 0
-    var musicMixDeviceName = "—"
     var tapSampleRate: Double = 0
-    var availableRatesLabel = "—"
 
     var dacExclusive = false
     var localDACLive = false
@@ -45,6 +58,11 @@ final class SessionDeviceController {
     var dacPhysicalSampleRate: Double = 0
     var dacPhysicalBits: DACWirePick = .follow
     var dacCaps = RendererCapabilities.unknown
+    private(set) var dopEnabledByDACUID: [String: Bool] = [:]
+
+    func setDoPEnabledByDACUID(_ map: [String: Bool]) {
+        dopEnabledByDACUID = map
+    }
 
     private final class DACCardRefreshBox: Sendable {
         struct State: Sendable {
@@ -57,7 +75,6 @@ final class SessionDeviceController {
 
     @ObservationIgnored private let teardownBag = DeinitTeardownBag()
     @ObservationIgnored private let dacCardRefresh = DACCardRefreshBox()
-    @ObservationIgnored private var availableRatesCache: (id: AudioObjectID, rates: [Double], label: String)?
     @ObservationIgnored private static let halCardQueue = DispatchQueue(label: "com.quantap.dac-card-hal", qos: .utility)
     @ObservationIgnored var deviceListGeneration: UInt64 = 0
     @ObservationIgnored var dacRetargetGeneration: UInt64 = 0
@@ -161,15 +178,6 @@ final class SessionDeviceController {
         if sources != captureSources {
             captureSources = sources
         }
-    }
-
-    func cachedAvailableRatesLabel(for dev: HALAudioDevice) -> String {
-        if let cached = availableRatesCache, cached.id == dev.id, cached.rates == dev.availableRates {
-            return cached.label
-        }
-        let label = dev.availableRates.map { StreamFormat.rateLabel(for: $0) }.joined(separator: ", ")
-        availableRatesCache = (dev.id, dev.availableRates, label)
-        return label
     }
 
     func refreshDACCardStatus(isPreview: Bool) {
@@ -282,17 +290,13 @@ final class SessionDeviceController {
 
 extension SessionDeviceController {
     func refreshDACCardStatus() {
-        session.devices.refreshDACCardStatus(isPreview: session.isPreview)
+        refreshDACCardStatus(isPreview: session?.isPreview ?? true)
     }
 
     var dacCardUACRow: String {
-        let hal = session.volume.dacHardwareRow == "—" ? "" : session.volume.dacHardwareRow
-        return [session.devices.dacCardModeText, hal].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    var dacCardRows: [(String, String)] {
-        let uac = dacCardUACRow
-        return [("UAC", uac), ("Drift", session.devices.dacCardDriftText), ("Buf", session.devices.dacCardBufferText)].filter { !$0.1.isEmpty }
+        let raw = session?.volume.dacHardwareRow ?? "—"
+        let hal = raw == "—" ? "" : raw
+        return [dacCardModeText, hal].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     static let dacCardDriftHelp =
@@ -307,7 +311,7 @@ extension SessionDeviceController {
     }
 
     var dacCardModeHelp: String {
-        session.devices.dacCardSyncWarn
+        dacCardSyncWarn
             ? "Adaptive or synchronous USB sync: the DAC clock follows the Mac. Asynchronous is preferred."
             : "USB Audio Class and endpoint sync mode."
     }

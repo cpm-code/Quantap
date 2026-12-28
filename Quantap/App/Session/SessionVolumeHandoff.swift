@@ -3,7 +3,7 @@ import Foundation
 
 extension SessionVolumeController {
     func setDACPhysicalBits(_ bits: Int) {
-        guard DACPhysicalDepth.isEnabled(
+        guard let session, DACPhysicalDepth.isEnabled(
             bits,
             advertised: session.dacAdvertisedBitDepths,
             packedBits: session.packedPipeBits
@@ -72,6 +72,7 @@ extension SessionVolumeController {
         muted: Int32 = 0,
         messageFormat: String
     ) {
+        guard let session else { return }
         var req = QuantapDACVolumeRequest()
         req.mode = mode
         req.scalar = scalar
@@ -84,7 +85,7 @@ extension SessionVolumeController {
             String(
                 format: messageFormat,
                 outputVolumePercent,
-                session.volume.hardwareVolumeDecibels ?? 0
+                hardwareVolumeDecibels ?? 0
             )
         )
     }
@@ -100,7 +101,7 @@ extension SessionVolumeController {
         completeVolumeHandoff(
             mode: Int32(quantapDACVolumeHardware),
             scalar: clampedHardwareUnitScalar(),
-            muted: session.volume.outputMuted ? 1 : 0,
+            muted: outputMuted ? 1 : 0,
             messageFormat: "Volume software → USB @ %d%% %+.1f dB (mute→restampR→latch→resume)"
         )
     }
@@ -111,32 +112,36 @@ extension SessionVolumeController {
     )
 
     func refreshHardwareVolumeSupport() {
+        guard let session else {
+            clearHardwareVolumeSupport()
+            return
+        }
         let id = session.devices.selectedMonitorID
         guard id != 0, !session.isPreview else {
-            session.volume.clearHardwareVolumeSupport()
+            clearHardwareVolumeSupport()
             return
         }
         let device = session.devices.monitorDevices.first(where: { $0.id == id })
         let name = device?.name ?? session.devices.monitorOutputName
         let uid = device?.uid ?? ""
         if DACVolumeModeStore.shouldDropSessionPick(
-            previousID: session.volume.lastVolumeDeviceID,
-            previousUID: session.volume.lastVolumeDeviceUID,
+            previousID: lastVolumeDeviceID,
+            previousUID: lastVolumeDeviceUID,
             id: id,
             uid: uid
         ) {
-            session.volume.resetDevicePickState()
-            session.volume.lastWrittenPan = nil
-            session.volume.resetHardwareVolumeCapabilities()
-            if session.volume.outputVolumeMode != .software {
-                session.volume.outputVolumeMode = .software
+            resetDevicePickState()
+            lastWrittenPan = nil
+            resetHardwareVolumeCapabilities()
+            if outputVolumeMode != .software {
+                outputVolumeMode = .software
             }
         }
         Self.hardwareVolumeProbeQueue.async { [weak self] in
             let caps = HALDeviceVolume.probe(id, name: name, uid: uid)
             let extras = HALDeviceVolume.probeExtras(id, caps: caps, name: name, uid: uid)
             Task { @MainActor [weak self] in
-                guard let self, let session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
+                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
                 applyProbedHardwareVolumeSupport(id: id, uid: uid, caps: caps, extras: extras)
             }
         }
@@ -148,31 +153,33 @@ extension SessionVolumeController {
         caps: HALVolumeCaps,
         extras: HALDeviceExtras
     ) {
-        session.volume.hardwareExtras = extras
+        guard let session else { return }
+        hardwareExtras = extras
         let available = caps.isHardwareVolumeCapable
         let wasUsingHardware = usesHardwareVolume
-        session.volume.hardwareVolumeAvailable = available
-        session.volume.hardwareVolumeKind = caps.kind
-        session.volume.hardwareVolumeRange = available ? caps.decibelRange : nil
-        session.volume.hardwareVolumeStep = HALDeviceVolume.usbNudgeDecibels(range: session.volume.hardwareVolumeRange)
-        session.volume.volumeAttenuatorStages = available ? max(1, caps.serialAttenuatorStages) : 1
+        hardwareVolumeAvailable = available
+        hardwareVolumeKind = caps.kind
+        hardwareVolumeRange = available ? caps.decibelRange : nil
+        hardwareVolumeStep = HALDeviceVolume.usbNudgeDecibels(range: hardwareVolumeRange)
+        volumeAttenuatorStages = available ? max(1, caps.serialAttenuatorStages) : 1
         remapOutputVolumeIfNeeded()
-        session.volume.hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: session.volume.outputVolume, range: volumeDecibelRange))
+        hardwareVolumeDecibels = Double(HALDeviceVolume.decibels(scalar: outputVolume, range: volumeDecibelRange))
         if wasUsingHardware, !available {
             session.log(.stream, "\(session.devices.monitorOutputName) has no HAL volume control — using software gain")
         }
-        session.volume.lastVolumeDeviceID = id
-        session.volume.lastVolumeDeviceUID = uid
+        lastVolumeDeviceID = id
+        lastVolumeDeviceUID = uid
         applyResolvedVolumeMode(wasLive: wasUsingHardware)
     }
 
     /// The slider keeps its scalar on a new device. The dB that scalar means
     /// follows that device's range. Analog remapping would move the slider.
     func remapOutputVolumeIfNeeded() {
-        if session.volume.skipNextAnalogRemap { session.volume.skipNextAnalogRemap = false }
+        if skipNextAnalogRemap { skipNextAnalogRemap = false }
     }
 
     func applyResolvedVolumeMode(wasLive: Bool) {
+        guard let session else { return }
         let uid = session.devices.monitorUID(for: session.devices.selectedMonitorID)
         let byUID: [String: String]
         let stored: String?
@@ -187,21 +194,21 @@ extension SessionVolumeController {
                 legacyGlobal: AppSettingsStore.defaults.string(forKey: StreamSession.outputVolumeModeKey)
             )
         }
-        let alreadyUsedUSB = session.volume.unknownDACHardwareEnabled
+        let alreadyUsedUSB = unknownDACHardwareEnabled
             || !UnknownDACUSBWarning.shouldQuietStart(uid: uid, quietStartUIDs: session.devices.uidList(StreamSession.unknownDACUSBQuietStartUIDsKey))
         let restored = DACVolumeMode.resolved(
             storedRaw: stored,
-            hardwareAvailable: session.volume.hardwareVolumeAvailable,
+            hardwareAvailable: hardwareVolumeAvailable,
             unknown: selectedVolumeProfile.isUnknown,
             alreadyUsedUSB: alreadyUsedUSB
         )
-        let sessionWantsHardware = session.volume.hardwareVolumeAvailable && (
-            selectedVolumeProfile.isUnknown ? session.volume.unknownDACHardwareEnabled : session.volume.userChoseHardware
+        let sessionWantsHardware = hardwareVolumeAvailable && (
+            selectedVolumeProfile.isUnknown ? unknownDACHardwareEnabled : userChoseHardware
         )
         let resolved = DACVolumeModeStore.picker(restored: restored, sessionWantsHardware: sessionWantsHardware)
-        if session.volume.outputVolumeMode != resolved { session.volume.outputVolumeMode = resolved }
-        session.volume.userChoseHardware = resolved == .hardware && !selectedVolumeProfile.isUnknown
-        session.volume.unknownDACHardwareEnabled = resolved == .hardware && selectedVolumeProfile.isUnknown
+        if outputVolumeMode != resolved { outputVolumeMode = resolved }
+        userChoseHardware = resolved == .hardware && !selectedVolumeProfile.isUnknown
+        unknownDACHardwareEnabled = resolved == .hardware && selectedVolumeProfile.isUnknown
         if !session.isPreview, DACVolumeModeStore.needsRow(byUID: byUID, uid: uid) {
             persistOutputVolumeMode(resolved, uid: uid)
         }
@@ -227,7 +234,7 @@ extension SessionVolumeController {
     }
 
     func applyPhysicalDepthForVolumeMode() {
-        guard DACSilentSwitchTransaction.includesPipeRestamp(dacIOLive: session.output.sourceToSinkLive) else { return }
+        guard let session, DACSilentSwitchTransaction.includesPipeRestamp(dacIOLive: session.output.sourceToSinkLive) else { return }
         let id = session.devices.selectedMonitorID
         guard id != 0, session.output.sourceToSinkExclusive else { return }
         session.restampPipeEgressIfReady(outputDeviceID: id)
@@ -236,57 +243,71 @@ extension SessionVolumeController {
 
 extension SessionVolumeController {
     func postVolumeModeSwitch(_ req: inout QuantapDACVolumeRequest) {
+        guard let session else { return }
         populateCommonVolumeFields(&req)
         guard let loop = session.output.sourceToSinkControlLoop() else { return }
-        _ = SourceToSinkControlDoor.bind(loop)
+        _ = SourceToSinkControlBridge.bind(loop)
         if quantap_control_dac_volume_mode_switch(loop, &req, session.hostPipeCommitCtx()) == 0 {
             session.log(.stream, "Volume mode switch was not posted")
         }
     }
 
     func postSourceToSinkVolumeRequest(_ req: inout QuantapDACVolumeRequest) {
+        guard let session else { return }
         let loop = session.output.sourceToSinkControlLoop()
-        _ = SourceToSinkControlDoor.bind(loop)
-        if SourceToSinkControlDoor.setVolume(loop, &req) == 0 {
-            _ = SourceToSinkControlDoor.setVolume(loop, &req)
+        _ = SourceToSinkControlBridge.bind(loop)
+        if SourceToSinkControlBridge.setVolume(loop, &req) == 0 {
+            _ = SourceToSinkControlBridge.setVolume(loop, &req)
         }
     }
 
     func sourceToSinkHoldSilentForSwitch() {
+        guard let session else { return }
         let loop = session.output.sourceToSinkControlLoop()
-        _ = SourceToSinkControlDoor.bind(loop)
-        _ = SourceToSinkControlDoor.enterSilent(loop, seconds: 0)
+        _ = SourceToSinkControlBridge.bind(loop)
+        _ = SourceToSinkControlBridge.enterSilent(loop, seconds: 0)
         session.output.setSourceToSinkEgressAccepting(false)
     }
 
     func sourceToSinkFadeOutThenHold(frames: Int) {
+        guard let session else { return }
         let loop = session.output.sourceToSinkControlLoop()
-        _ = SourceToSinkControlDoor.bind(loop)
-        _ = SourceToSinkControlDoor.enterSilentFrames(loop, frames)
+        _ = SourceToSinkControlBridge.bind(loop)
+        _ = SourceToSinkControlBridge.enterSilentFrames(loop, frames)
     }
 
     func syncUnitVolumeDACBump() {
-        guard session.volume.unitVolumeDACBumpEnabled else { return }
-        let snap = DACControlSnapshotDoor.read(session.output.sourceToSinkControlLoop())
+        guard let session, unitVolumeDACBumpEnabled else { return }
+        let snap = DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop())
         guard quantap_volume_scalar_moved(hardwareUnitScalar(), Double(snap.analogQueuedScalar)) != 0 else { return }
         applyOutputVolume(allowClientRestart: false, alignHoldDelay: true)
     }
 
     func unitVolumeCeilingDb() -> Float {
-        session.diagnostics.bitExactDiagnosticActive
+        (session?.diagnostics.bitExactDiagnosticActive ?? false)
             ? volumeDecibelRange.upperBound
-            : HALDeviceVolume.decibels(scalar: HALDeviceVolume.safetyScalar(percent: session.volume.outputVolumeSafetyPercent), range: volumeDecibelRange)
+            : HALDeviceVolume.decibels(scalar: HALDeviceVolume.safetyScalar(percent: outputVolumeSafetyPercent), range: volumeDecibelRange)
     }
 
     func unitVolumeDACBumpDecision() -> UnitVolumeDACBump.Decision {
+        guard let session else {
+            return UnitVolumeDACBump.decision(
+                enabled: false,
+                dspOn: false,
+                hearing: false,
+                levelDb: 0,
+                currentDb: 0,
+                ceilingDb: Double(unitVolumeCeilingDb())
+            )
+        }
         let hearing = session.dspAB.abArmed
             ? (session.dsp.dspTone.isShaping && !session.dspAB.dspToneABBypass)
             : session.dspAB.isHearingToneShaping
         return UnitVolumeDACBump.decision(
-            enabled: session.volume.unitVolumeDACBumpEnabled,
+            enabled: unitVolumeDACBumpEnabled,
             dspOn: session.dsp.isUpsamplingEnabled,
             hearing: hearing,
-            levelDb: session.volume.unitVolumeDACBumpEnabled ? session.dsp.cachedUnitVolumeLevelDb() : 0,
+            levelDb: unitVolumeDACBumpEnabled ? session.dsp.cachedUnitVolumeLevelDb() : 0,
             currentDb: Double(HALDeviceVolume.decibels(scalar: cappedOutputVolume, range: volumeDecibelRange)),
             ceilingDb: Double(unitVolumeCeilingDb())
         )
@@ -306,7 +327,7 @@ extension SessionVolumeController {
     }
 
     func unitVolumePEQLowersDb() -> Double {
-        guard session.volume.unitVolumeDACBumpEnabled else { return 0 }
+        guard let session, unitVolumeDACBumpEnabled else { return 0 }
         let hearing = session.dsp.isUpsamplingEnabled && (
             session.dspAB.abArmed
                 ? (session.dsp.dspTone.isShaping && !session.dspAB.dspToneABBypass)
@@ -330,19 +351,18 @@ extension SessionVolumeController {
                 lowersDb: lowers,
                 range: volumeDecibelRange,
                 ceilingDb: ceiling,
-                safetyPercent: session.volume.outputVolumeSafetyPercent
+                safetyPercent: outputVolumeSafetyPercent
             )
         )
     }
 
     func analogVolumeDecibels() -> Float {
-        HALDeviceVolume.analogDecibels(scalar: cappedOutputVolume, range: volumeDecibelRange, stages: session.volume.volumeAttenuatorStages)
+        HALDeviceVolume.analogDecibels(scalar: cappedOutputVolume, range: volumeDecibelRange, stages: volumeAttenuatorStages)
     }
 
     func persistOutputVolume() {
-        guard !session.isPreview else { return }
-        AppSettingsStore.defaults.set(session.volume.outputVolume, forKey: StreamSession.outputVolumeKey)
-        AppSettingsStore.defaults.set(Double(analogVolumeDecibels()), forKey: StreamSession.outputVolumeAnalogDbKey)
-        session.persistLocalDACEndpointPrefs(LocalDACEndpointRecord(volumeScalar: session.volume.outputVolume))
+        guard let session, !session.isPreview else { return }
+        AppSettingsStore.defaults.set(outputVolume, forKey: StreamSession.outputVolumeKey)
+        session.persistLocalDACEndpointPrefs(LocalDACEndpointRecord(volumeScalar: outputVolume))
     }
 }

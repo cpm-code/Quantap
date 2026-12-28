@@ -75,18 +75,9 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
   exit 1
 fi
 
-next_version="$(python3 - "Quantap/Version.xcconfig" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-vals = {}
-for name in ("QUANTAP_MAJOR", "QUANTAP_MINOR", "QUANTAP_REVISION"):
-    found = re.findall(rf"^{name} = (\d+)$", text, flags=re.M)
-    if len(found) != 1:
-        sys.exit(f"{name} must appear once as an integer assignment")
-    vals[name] = int(found[0])
-print(f"{vals['QUANTAP_MAJOR']}.{vals['QUANTAP_MINOR']}.{vals['QUANTAP_REVISION'] + 1}")
-PY
-)"
+version_fields="$(read_version_xcconfig "Quantap/Version.xcconfig")"
+IFS=' ' read -r major minor revision _maturity _mark <<<"$version_fields"
+next_version="${major}.${minor}.$((revision + 1))"
 if [[ -e "build/Quantap/${next_version}" ]]; then
   echo "build/Quantap/${next_version}/Quantap.app already exists" >&2
   exit 1

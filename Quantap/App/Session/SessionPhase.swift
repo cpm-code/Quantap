@@ -185,11 +185,11 @@ enum DashboardStatusBadge {
 }
 
 final class MixClockFollowSnapshot: Sendable {
-    private let stateBox = UncheckedSendableBox(
-        UnsafeMutablePointer<QuantapMixClockFollowState>.allocate(capacity: 1)
+    private let stateHandle = SendableOpaquePointer(
+        OpaquePointer(UnsafeMutablePointer<QuantapMixClockFollowState>.allocate(capacity: 1))
     )
     private var state: UnsafeMutablePointer<QuantapMixClockFollowState> {
-        stateBox.value
+        UnsafeMutablePointer(stateHandle.pointer)
     }
 
     init() {

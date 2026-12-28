@@ -18,14 +18,14 @@ from __future__ import annotations
 
 import re
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from gate_lib import ROOT, rel_posix, run_gate_main
+
 PBX = ROOT / "Quantap.xcodeproj" / "project.pbxproj"
 WERROR_GROUP = "-Werror ActorIsolatedCall"
 
 
-def main() -> int:
+def scan() -> list[str]:
     text = PBX.read_text(encoding="utf-8")
     blocks = re.findall(
         r"isa = XCBuildConfiguration;\s*(?:baseConfigurationReference = [^;]+;\s*)?"
@@ -36,10 +36,10 @@ def main() -> int:
     errors: list[str] = []
     if len(blocks) < 6:
         errors.append(
-            f"{PBX.relative_to(ROOT).as_posix()}: expected at least 6 XCBuildConfiguration blocks, found {len(blocks)}"
+            f"{rel_posix(PBX)}: expected at least 6 XCBuildConfiguration blocks, found {len(blocks)}"
         )
     if not blocks:
-        errors.append(f"{PBX.relative_to(ROOT).as_posix()}: no XCBuildConfiguration blocks found")
+        errors.append(f"{rel_posix(PBX)}: no XCBuildConfiguration blocks found")
     for i, block in enumerate(blocks, start=1):
         name_m = re.search(r"name = ([^;]+);", block)
         name = name_m.group(1).strip() if name_m else f"#{i}"
@@ -57,16 +57,15 @@ def main() -> int:
             f"expected at least 4 OTHER_SWIFT_FLAGS entries with {WERROR_GROUP!r}, "
             f"found {swift_flag_blocks}"
         )
-    if errors:
-        print("check-swift-warnings-as-errors: failed", file=sys.stderr)
-        for err in errors:
-            print(f"  {err}", file=sys.stderr)
-        return 1
-    print(
-        f"check-swift-warnings-as-errors: ok "
-        f"({len(blocks)} configs, {swift_flag_blocks} with {WERROR_GROUP})"
+    return errors
+
+
+def main() -> int:
+    return run_gate_main(
+        "check-swift-warnings-as-errors",
+        scan,
+        description=__doc__,
     )
-    return 0
 
 
 if __name__ == "__main__":

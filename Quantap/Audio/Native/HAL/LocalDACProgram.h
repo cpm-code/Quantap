@@ -2,9 +2,9 @@
 
 // DAC output clock writer used by Source->Sink: physical-then-nominal rate, with a one-entry skip cache.
 
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "DACDeadline.h"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 
 #include <stdint.h>
 

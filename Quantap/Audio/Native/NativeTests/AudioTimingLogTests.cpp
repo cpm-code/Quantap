@@ -1,5 +1,5 @@
 #include "AudioTimingAcc.hpp"
-#include "AudioTimingDoor.h"
+#include "AudioTimingBridge.h"
 #include "ControlHALPort.hpp"
 #include "NativeTestAssert.hpp"
 #include "QuantapNow.h"
@@ -269,7 +269,7 @@ void testGeneralHidesHeartbeatKeepsWarn() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AudioTimingLogTests) {
+QUANTAP_NATIVE_TEST_VOID(AudioTimingLogTests) {
     testCopyTableDoesNotLog();
     testIdleTickIsSilent();
     testHeartbeatEvery30s();

@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct DSPRestoreHostNestTests {
     @Test func restoreDSPAdoptsStoredSettingsThroughTheNestedFlow() {
-        let defaults = UserDefaults.standard
+        let defaults = AppSettingsStore.defaults
         let keys = [
             StreamSession.isUpsamplingEnabledKey,
             StreamSession.upsampleFilterLengthKey,
@@ -31,7 +31,7 @@ struct DSPRestoreHostNestTests {
         // restoreDSP turns DSP on in the app-wide Control slot; switch it back off
         // so later tests that read the shared Source→Sink DSP chrome start clean.
         defer { session.setUpsamplingEnabled(false, persist: false) }
-        session.dsp.isUpsamplingEnabled = false
+        session.dsp.setIsUpsamplingEnabled(false)
         session.dsp.upsampleFilterLength = DSPSincKernel.TapLength.default
         session.restoreDSP()
         #expect(session.dsp.isUpsamplingEnabled)

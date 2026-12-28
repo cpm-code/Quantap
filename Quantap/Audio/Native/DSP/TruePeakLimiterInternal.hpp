@@ -41,7 +41,7 @@ using quantap::dbToLin;
 
 inline int stagesFor(int os) {
     int s = 0;
-    while ((1 << s) < os) {
+    while (s < 30 && (1 << s) < os) {
         ++s;
     }
     return s;

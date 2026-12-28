@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 struct AnalyserPanel: View {
     var session: StreamSession
-    @AppStorage(DashboardPanelID.analyser.storageKey) private var analyserExpanded = false
+    @AppStorage(DashboardPanelID.analyser.storageKey, store: AppSettingsStore.defaults) private var analyserExpanded = false
 
     private var analyser: SessionAnalyserModel {
         session.analyser

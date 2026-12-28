@@ -1,15 +1,25 @@
 import AppKit
 import Foundation
+import Observation
 
 struct DownstreamDSPKernelConfig: Equatable, Sendable {
+    // periphery:ignore - compared via synthesized Equatable
     let filterLength: Int
+    // periphery:ignore - compared via synthesized Equatable
     let phase: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let passband: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let allowImaging: Bool
+    // periphery:ignore - compared via synthesized Equatable
     let prototype: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let phaseMath: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let hybridSplit: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let convolve: Int32
+    // periphery:ignore - compared via synthesized Equatable
     let outputBits: Int32
 }
 
@@ -24,6 +34,9 @@ struct DownstreamPlaybackConfig: Equatable, Sendable {
     let usesLocalDAC: Bool
     let remoteRendererID: String?
     let dspKernel: DownstreamDSPKernelConfig?
+    let dopEnabled: Bool
+    let dsdLowPassHz: Int32
+    let dsdGainDb: Int32
 
     init(
         outputDevice: UInt32,
@@ -35,7 +48,10 @@ struct DownstreamPlaybackConfig: Equatable, Sendable {
         outputMode: OutputMode = .localDAC,
         usesLocalDAC: Bool = true,
         remoteRendererID: String? = nil,
-        dspKernel: DownstreamDSPKernelConfig? = nil
+        dspKernel: DownstreamDSPKernelConfig? = nil,
+        dopEnabled: Bool = false,
+        dsdLowPassHz: Int32 = 0,
+        dsdGainDb: Int32 = 0
     ) {
         self.outputDevice = outputDevice
         self.endpointBits = endpointBits
@@ -47,16 +63,40 @@ struct DownstreamPlaybackConfig: Equatable, Sendable {
         self.usesLocalDAC = usesLocalDAC
         self.remoteRendererID = remoteRendererID
         self.dspKernel = dspKernel
+        self.dopEnabled = dopEnabled
+        self.dsdLowPassHz = dsdLowPassHz
+        self.dsdGainDb = dsdGainDb
+    }
+
+    func equalsIgnoringDSDPCM(_ other: DownstreamPlaybackConfig) -> Bool {
+        outputDevice == other.outputDevice
+            && endpointBits == other.endpointBits
+            && always24BitPipe == other.always24BitPipe
+            && always32BitPipe == other.always32BitPipe
+            && dspOn == other.dspOn
+            && multiplier == other.multiplier
+            && outputMode == other.outputMode
+            && usesLocalDAC == other.usesLocalDAC
+            && remoteRendererID == other.remoteRendererID
+            && dspKernel == other.dspKernel
+            && dopEnabled == other.dopEnabled
     }
 }
 
 @MainActor
+@Observable
 final class PlaybackEngine {
-    weak var session: StreamSession!
+    @ObservationIgnored weak var session: StreamSession?
 
-    let appleMusicSource = AppleMusicAudioSource()
-    let localFileSource = LocalFileAudioSource()
-    let syntheticTestSource = SyntheticTestAudioSource()
+    @ObservationIgnored let appleMusicSource = AppleMusicAudioSource()
+    @ObservationIgnored let localFileSource = LocalFileAudioSource()
+    @ObservationIgnored let syntheticTestSource = SyntheticTestAudioSource()
+    @ObservationIgnored var upstreamSourceSetter: @Sendable (InputSourceMode) -> Void = { FilePlaybackBridge.setUpstreamSource($0) }
+    @ObservationIgnored var beginSyntheticTapHandler: @Sendable ([Float], [Float], Double) -> Bool = { left, right, sampleRate in
+        SourceToSinkDeadlineBridge.beginSyntheticTap(left: left, right: right, sampleRate: sampleRate)
+    }
+
+    @ObservationIgnored private var upstreamSourceGeneration: UInt64 = 0
 
     private(set) var activeSourceKind: AudioSourceKind = .appleMusic
     private(set) var preferredUserSource: InputSourceMode = .appleMusic
@@ -80,11 +120,12 @@ final class PlaybackEngine {
     }
 
     func restoreSavedSource(_ saved: InputSourceMode) {
+        guard let session else { return }
         preferredUserSource = saved
         activeSourceKind = saved.audioSourceKind
-        session.inputSource = saved
+        session.applyInputSourceMode(saved)
         if !session.isPreview {
-            FilePlaybackDoor.setUpstreamSource(saved)
+            upstreamSourceSetter(saved)
         }
         if saved == .localFiles {
             localFileSource.activate(in: self)
@@ -93,9 +134,35 @@ final class PlaybackEngine {
         }
     }
 
+    private func scheduleUpstreamSource(_ mode: InputSourceMode, afterLeavingLocalFiles: Bool) {
+        guard let session else { return }
+        upstreamSourceGeneration &+= 1
+        let gen = upstreamSourceGeneration
+        let setter = upstreamSourceSetter
+        if afterLeavingLocalFiles, let pendingStop = session.localLibrary.stopTask {
+            // Wait for queued bridge.stop() on fileControlQueue so upstream switch never races it.
+            let task = Task { @MainActor [weak self] in
+                await pendingStop.value
+                guard let self, let session = self.session, gen == upstreamSourceGeneration, !Task.isCancelled else { return }
+                await session.localLibrary.runFileControl {
+                    setter(mode)
+                }
+            }
+            session.teardownBag.replaceTask(task, forKey: "upstreamSourceSwitch")
+            return
+        }
+        session.teardownBag.cancelTask(forKey: "upstreamSourceSwitch")
+        setter(mode)
+    }
+
     func switchSource(to mode: InputSourceMode) {
+        guard let session else { return }
         let nextKind = mode.audioSourceKind
         guard preferredUserSource != mode || activeSourceKind != nextKind else { return }
+        let bumpsViaModeChange = session.inputSource != mode
+        if !bumpsViaModeChange {
+            session.bumpSourceEpoch()
+        }
 
         let diagnosticSnapshot: EngineDiagnosticSnapshot?
         if activeSourceKind == .syntheticTest
@@ -103,7 +170,7 @@ final class PlaybackEngine {
             || session.diagnostics.bitExactDiagnosticSnapshot != nil {
             session.diagnostics.bitExactDiagnosticGeneration &+= 1
             session.diagnostics.teardownBag.cancelTask(forKey: "bitExactDiagnostic")
-            session.diagnostics.bitExactDiagnosticActive = false
+            session.diagnostics.setBitExactDiagnosticActive(false)
             session.diagnostics.bitExactDiagnosticEndsAt = nil
             diagnosticSnapshot = session.diagnostics.bitExactDiagnosticSnapshot
             session.diagnostics.bitExactDiagnosticSnapshot = nil
@@ -123,10 +190,10 @@ final class PlaybackEngine {
 
         preferredUserSource = mode
         activeSourceKind = nextKind
-        session.inputSource = mode
+        session.applyInputSourceMode(mode)
 
         if !session.isPreview {
-            FilePlaybackDoor.setUpstreamSource(mode)
+            scheduleUpstreamSource(mode, afterLeavingLocalFiles: outgoing.kind == .localFiles && mode == .appleMusic)
         }
 
         activeSource.activate(in: self)
@@ -134,14 +201,23 @@ final class PlaybackEngine {
         if !session.isPreview {
             AppSettingsStore.defaults.set(mode.rawValue, forKey: StreamSession.inputSourceKey)
         }
+        session.syncReplayGainForActiveTrack()
         session.refreshSignalPathChrome()
     }
 
     func beginSyntheticTest(left: [Float], right: [Float], sampleRate: Double) -> Bool {
-        if activeSourceKind == .localFiles {
+        guard let session else { return false }
+        let wasLocalFiles = activeSourceKind == .localFiles
+        if wasLocalFiles {
             localFileSource.deactivate(in: self)
         }
-        guard SourceToSinkDeadlineDoor.beginSyntheticTap(left: left, right: right, sampleRate: sampleRate) else {
+        guard beginSyntheticTapHandler(left, right, sampleRate) else {
+            if wasLocalFiles {
+                if !session.isPreview {
+                    scheduleUpstreamSource(.localFiles, afterLeavingLocalFiles: false)
+                }
+                localFileSource.activate(in: self)
+            }
             return false
         }
         activeSourceKind = .syntheticTest
@@ -151,9 +227,10 @@ final class PlaybackEngine {
     }
 
     func endSyntheticTest() {
+        guard let session else { return }
         guard activeSourceKind == .syntheticTest || syntheticTestSource.isActivePlayback else {
             if !session.isPreview {
-                SourceToSinkDeadlineDoor.endSyntheticTap()
+                SourceToSinkDeadlineBridge.endSyntheticTap()
             }
             return
         }
@@ -163,7 +240,7 @@ final class PlaybackEngine {
         if targetKind == .localFiles {
             resetDownstreamState()
             if !session.isPreview {
-                FilePlaybackDoor.setUpstreamSource(.localFiles)
+                scheduleUpstreamSource(.localFiles, afterLeavingLocalFiles: false)
             }
             localFileSource.activate(in: self)
         }
@@ -171,12 +248,13 @@ final class PlaybackEngine {
     }
 
     func resetDownstreamState() {
+        guard let session else { return }
         session.meterPump.stop()
         session.meterPump.reset()
         session.meterStore.reset()
         session.spectrumStore.reset()
 
-        session.isStreaming = false
+        session.setIsStreaming(false)
         session.captureModel.tapIOStartArmed = false
         session.captureModel.signalPathDSPLiveAttached = false
         session.captureModel.captureState = .idle
@@ -200,33 +278,42 @@ final class PlaybackEngine {
     }
 
     func clearPublishedTrackMetadata() {
+        guard let session else { return }
         session.music.track = nil
         session.music.heldPlayerInfo = nil
         session.music.pendingTrackChrome = nil
         session.music.musicTrackTitle = ""
         session.music.musicAlbumName = ""
-        session.music.musicPlaying = false
+        session.music.setMusicPlaying(false)
         session.music.lastTrackKey = nil
     }
 
-    func publishTrackMetadata(_ metadata: AudioSourceMetadata, playing: Bool) {
+    func publishTrackMetadata(_ metadata: AudioSourceMetadata) {
+        guard let session else { return }
         session.music.musicTrackTitle = metadata.title
         session.music.musicAlbumName = metadata.album
-        session.music.musicPlaying = playing
         session.music.lastTrackKey = metadata.trackKey
     }
 
     func noteSourceStopped(_ kind: AudioSourceKind) {
-        guard activeSourceKind == kind else { return }
-        session.music.musicPlaying = false
-        session.isStreaming = false
+        guard let session, activeSourceKind == kind else { return }
+        session.music.setMusicPlaying(false)
+        session.setIsStreaming(false)
         session.captureModel.signalPathDSPLiveAttached = false
         session.meterPump.stop()
         session.meterPump.reset()
         session.captureModel.status = activeSource.idleStatusLine
     }
 
-    func resolveFilePlaybackConfig(forSampleRate sampleRate: Double? = nil) -> DownstreamPlaybackConfig {
+    func resolveFilePlaybackConfig(forSampleRate sampleRate: Double? = nil, codec: String? = nil) -> DownstreamPlaybackConfig {
+        guard let session else {
+            return DownstreamPlaybackConfig(
+                outputDevice: 0,
+                endpointBits: 24,
+                dspOn: false,
+                multiplier: 1
+            )
+        }
         let outputDevice = UInt32(
             session.devices.selectedMonitorID != 0
                 ? session.devices.selectedMonitorID
@@ -238,9 +325,12 @@ final class PlaybackEngine {
             return Int32(max(session.rendererMaxBitDepth, 24))
         }()
         let dspOn = session.dsp.isUpsamplingEnabled
+        let caps = session.usesLocalDAC && !session.devices.dacCaps.isUnknown
+            ? session.devices.dacCaps
+            : session.analyser.endpointCaps()
         let multiplier: Int32 = {
             if let rate = sampleRate, rate >= StreamFormat.minRate {
-                return Int32(clamping: session.analyser.endpointCaps().resolvedMultiplier(
+                return Int32(clamping: caps.resolvedMultiplier(
                     mode: session.dsp.upsampleMultiplierMode,
                     nativeRate: rate,
                     allowed: DSPLive.allowedMultipliers
@@ -248,16 +338,25 @@ final class PlaybackEngine {
             }
             return Int32(clamping: session.resolvedDSPLiveL())
         }()
+        let dopEnabled = DoPPolicy.isEligible(
+            usesLocalDAC: session.usesLocalDAC,
+            dspOn: dspOn,
+            dacDoPEnabled: session.isCurrentDACDoPEnabled,
+            codec: codec,
+            sampleRate: sampleRate,
+            caps: caps,
+            fallbackMaxBitDepth: session.rendererMaxBitDepth
+        )
         let dspKernel: DownstreamDSPKernelConfig? = dspOn
             ? DownstreamDSPKernelConfig(
                 filterLength: DSPSincKernel.TapLength.clamped(session.dsp.upsampleFilterLength),
-                phase: session.dsp.dspPhase.doorCode,
+                phase: session.dsp.dspPhase.bridgeCode,
                 passband: session.dsp.dspPassband.designCode,
                 allowImaging: session.dsp.dspAllowImaging,
                 prototype: session.dsp.dspPrototype.designCode,
-                phaseMath: session.dsp.dspPhaseMath.doorCode,
-                hybridSplit: session.dsp.dspHybridSplit.doorCode,
-                convolve: session.dsp.dspConvolve.doorCode,
+                phaseMath: session.dsp.dspPhaseMath.bridgeCode,
+                hybridSplit: session.dsp.dspHybridSplit.bridgeCode,
+                convolve: session.dsp.dspConvolve.bridgeCode,
                 outputBits: Int32(session.dsp.dspOutputBits.rawValue)
             )
             : nil
@@ -271,7 +370,10 @@ final class PlaybackEngine {
             outputMode: session.lan.outputMode,
             usesLocalDAC: session.usesLocalDAC,
             remoteRendererID: session.usesRemoteHTTP ? session.lan.selectedRenderer?.id : nil,
-            dspKernel: dspKernel
+            dspKernel: dspKernel,
+            dopEnabled: dopEnabled,
+            dsdLowPassHz: session.dsp.dsdPCMFilterPhase.encodeLowPassHz(session.dsp.dsdPCMLowPass),
+            dsdGainDb: Int32(session.dsp.dsdPCMGain.rawValue)
         )
     }
 
@@ -280,18 +382,21 @@ final class PlaybackEngine {
     }
 
     var holdsEgressUntilProven: Bool {
-        activeSource.usesMixerRateFeedback
+        guard let session else { return !activeSource.isRateProven }
+        return activeSource.usesMixerRateFeedback
             ? GridSession.holdsEgressUntilProven(phase: session.gridHuntState)
             : !activeSource.isRateProven
     }
 
     var holdsPipeReadyUSB: Bool {
-        activeSource.usesMixerRateFeedback
+        guard let session else { return !activeSource.isRateProven }
+        return activeSource.usesMixerRateFeedback
             ? GridSession.holdsPipeReadyUSB(phase: session.gridHuntState, streaming: session.enginePlaying)
             : !activeSource.isRateProven
     }
 
     func applyDIDLFromActiveSource() {
+        guard let session else { return }
         let meta = activeSource.didlMetadata
         guard !meta.title.isEmpty || !meta.artist.isEmpty else { return }
         session.http.didlTitle = meta.title
@@ -324,6 +429,7 @@ final class PlaybackEngine {
             postControlSettings: postControlSettings,
             in: self
         )
+        session?.syncReplayGainForActiveTrack()
     }
 
     func syncFormatChain(
@@ -349,7 +455,7 @@ final class PlaybackEngine {
     }
 
     func applyLiveDSPSettingsToActiveFilePlayback() {
-        guard activeSourceKind == .localFiles, !session.isPreview else { return }
+        guard let session, activeSourceKind == .localFiles, !session.isPreview else { return }
         var payload = QuantapControlSessionPayload()
         payload.op = Int32(quantapControlSessionSettings)
         _ = SessionExecutionControl.active.loop.postSession(payload)
@@ -368,14 +474,39 @@ final class PlaybackEngine {
         activeSource.isDisplayChromeLive(in: self)
     }
 
-    func isActiveSourcePlaying(dacChrome: QuantapSourceToSinkDACChrome) -> Bool {
-        activeSource.isPlaying(in: self, dacChrome: dacChrome)
+    var isSourcePlaying: Bool {
+        activeSource.isCurrentlyPlaying(in: self)
+    }
+
+    func syncActiveSourcePlayingChrome(dacChrome: QuantapSourceToSinkDACChrome) {
+        activeSource.syncPlayingChrome(dacChrome: dacChrome, in: self)
+    }
+
+    var usesHostPackedPipe: Bool {
+        activeSource.usesHostPackedPipe
+    }
+
+    var usesTapCapture: Bool {
+        activeSource.usesTapCapture
+    }
+
+    var capturesFromLoopback: Bool {
+        activeSource.capturesFromLoopback(in: self)
+    }
+
+    var usesProcessTapCapture: Bool {
+        activeSource.usesProcessTapCapture(in: self)
+    }
+
+    func syncSourceControlSettings() {
+        activeSource.syncControlSettingsOnNoop(in: self)
     }
 
     func syncDownstreamDSPAndMeterChrome(anyWindowVisible: Bool?) {
+        guard let session else { return }
         session.meterPump.store.syncSourceToSinkDeadline()
         var dspChrome = QuantapSourceToSinkDSPChrome()
-        let dspLive = SourceToSinkDeadlineDoor.copyDSPChrome(&dspChrome)
+        let dspLive = SourceToSinkDeadlineBridge.copyDSPChrome(&dspChrome)
         activeSource.syncDownstreamChrome(
             dspLive: dspLive,
             dspChrome: dspChrome,
@@ -394,14 +525,14 @@ final class PlaybackEngine {
         dacChrome preloaded: QuantapSourceToSinkDACChrome? = nil,
         syncMenuBar: Bool = true
     ) {
-        guard !session.isPreview else { return }
+        guard let session, !session.isPreview else { return }
         let dacChrome = preloaded ?? session.output.currentSourceToSinkDACChrome()
         if dacChrome.playing != 0 {
-            session.setIfChanged(\.isStreaming, true)
+            session.setIsStreaming(true)
             session.setIfChanged(\.phase, .playing)
             activeSource.applyOpeningLiveStatus(dacLive: dacChrome.live != 0, in: self)
         } else if session.isStreaming {
-            session.setIfChanged(\.isStreaming, false)
+            session.setIsStreaming(false)
             session.setIfChanged(\.phase, .monitoring)
             session.output.beginChromeListenStop()
             if session.lan.dlnaStatus.kind != Int32(quantapDLNATransportFailed) {
@@ -439,6 +570,14 @@ final class PlaybackEngine {
         activeSource.usesEmbeddedCoverArt
     }
 
+    var usesAppIconCoverArt: Bool {
+        activeSource.usesAppIconCoverArt
+    }
+
+    var supportsReplayGain: Bool {
+        activeSource.supportsReplayGain
+    }
+
     var showsSettingsConflictBadge: Bool {
         activeSource.showsSettingsConflictBadge
     }
@@ -455,6 +594,10 @@ final class PlaybackEngine {
         activeSource.sourceCardSystemImage(in: self)
     }
 
+    var sourceCardPresentation: AudioSourceCardPresentation? {
+        activeSource.sourceCardPresentation(in: self)
+    }
+
     func sourceStatusLabel(fallback: String) -> String {
         activeSource.sourceStatusLabel(in: self, fallback: fallback)
     }
@@ -465,6 +608,10 @@ final class PlaybackEngine {
 
     var embeddedCoverImage: NSImage? {
         activeSource.embeddedCoverImage(in: self)
+    }
+
+    var isLoadingEmbeddedCoverArt: Bool {
+        activeSource.isLoadingEmbeddedCoverArt(in: self)
     }
 
     var trackInsightInput: AudioSourceInsightInput {

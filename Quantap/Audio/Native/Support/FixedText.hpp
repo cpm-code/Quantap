@@ -90,12 +90,36 @@ inline FixedTextResult formatInto(
 }
 
 template <class... Args>
+inline FixedTextResult formatIntoSigned(
+    char* buf,
+    int cap,
+    std::format_string<Args...> fmt,
+    Args&&... args) {
+    if (buf == nullptr || cap <= 0) {
+        return FixedTextResult{};
+    }
+    return formatInto(std::span<char>(buf, static_cast<std::size_t>(cap)), fmt, std::forward<Args>(args)...);
+}
+
+template <class... Args>
 inline int formatIntoChecked(char* buf, std::size_t cap, std::format_string<Args...> fmt, Args&&... args) {
     if (buf == nullptr || cap == 0) {
         return 0;
     }
     const auto wrote = formatInto(std::span<char>(buf, cap), fmt, std::forward<Args>(args)...);
     return wrote.characters > 0 && !wrote.truncated ? 1 : 0;
+}
+
+template <class... Args>
+inline int formatIntoCheckedSigned(
+    char* buf,
+    int cap,
+    std::format_string<Args...> fmt,
+    Args&&... args) {
+    if (buf == nullptr || cap <= 0) {
+        return 0;
+    }
+    return formatIntoChecked(buf, static_cast<std::size_t>(cap), fmt, std::forward<Args>(args)...);
 }
 
 /// Table-driven chrome: runtime format string with the same NUL truncation as `formatInto`.
@@ -163,6 +187,7 @@ inline int copyBytesNeed(const char* src, int len, char* out, int cap) {
         return len;
     }
     if (len + 1 > cap) {
+        out[0] = '\0';
         return len;
     }
     if (len > 0 && src != nullptr) {
@@ -172,7 +197,7 @@ inline int copyBytesNeed(const char* src, int len, char* out, int cap) {
     return len;
 }
 
-/// Bounded copy; clears on overflow (DMR chrome / HTTP body doors).
+/// Bounded copy; clears on overflow (DMR chrome / HTTP body bridges).
 /// A null `out` or non-positive `cap` is a size probe and returns the source length.
 inline int copyCStrOrFail(char* out, int cap, const char* src) {
     if (src == nullptr) {

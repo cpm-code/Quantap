@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #include "DACDeadline.h"
-#include "USBPhysicalFormatDoor.h"
+#include "USBPhysicalFormatBridge.h"
 #include "HostHuntPackCallbacks.h"
 #include "HostPostLockCallbacks.h"
 
@@ -74,13 +74,17 @@ typedef struct QuantapHostPipeCommitCallbacks {
 void quantap_host_pipe_commit_callbacks_register(
     const QuantapHostPipeCommitCallbacks* _Nullable callbacks);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_host_sample(void* _Nullable ctx, int32_t kind, void* _Nullable facts);
 void quantap_host_perform(void* _Nullable ctx, int32_t action);
+#endif
 void quantap_host_perform_effect(
     void* _Nullable ctx, int32_t action, QuantapHostEffect* _Nonnull effect);
 const QuantapHostEffect* _Nullable quantap_host_pipe_bound_effect(void);
 void quantap_host_pipe_note_effect_clamped(int32_t didClamp);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_host_prefs_write_int(void* _Nullable ctx, const char* key, int32_t value);
+#endif
 void quantap_host_set_text(void* _Nullable ctx, int32_t slot, const char* _Nullable text);
 // Nested flows need distinct scratch frames while a host perform has one open.
 void quantap_host_flow_push(void* _Nullable ctx);
@@ -197,14 +201,17 @@ int quantap_host_pipe_copy_multiplier_music(
     int32_t* _Nullable bits,
     int32_t* _Nullable channels,
     int32_t* _Nullable reconfigure);
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 1 when `facts` was filled from the Main-published snapshot.
 int quantap_host_pipe_sample_from_published(
     void* _Nullable ctx, int32_t kind, void* _Nullable facts);
 int quantap_host_pipe_enqueue_perform_if_off_main(void* _Nullable ctx, int32_t action);
+#endif
 void quantap_host_pipe_drain_pending_performs(void);
 
 /// Bound session (or test stand-in) for the Control-thread PipeMode step flow.
 void quantap_host_pipe_bind_ctx(void* _Nullable ctx);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void* _Nullable quantap_host_pipe_bound_ctx(void);
 
 /// Non-zero when a production session host is bound for `ctx`.
@@ -222,23 +229,30 @@ void quantap_dsp_prepare_commit_flow(
 void quantap_pipe_mute_switch_flow(void* _Nullable ctx);
 int32_t quantap_pipe_mute_switch_kind(void);
 int32_t quantap_pipe_mute_switch_is_streaming(void);
+#endif
 void quantap_packed_pipe_rebuild_flow(
     void* _Nullable ctx,
     const char* _Nullable reason,
     int32_t rebuildKernel,
     int32_t afterOffProgram);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_tap_clock_adopt_flow(void* _Nullable ctx);
+#endif
 void quantap_dsp_multiplier_flow(void* _Nullable ctx);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_commit_flow(void* _Nullable ctx);
 void quantap_pipe_ready_handoff_flow(void* _Nullable ctx);
 void quantap_ready_output_flow(void* _Nullable ctx);
+#endif
 void quantap_egress_flow(void* _Nullable ctx);
 void quantap_pipe_mode_hop_flow(void* _Nullable ctx);
 struct QuantapPipeModeActionPlan;
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipe_mode_action_apply_flow(
     void* _Nullable ctx,
     const struct QuantapPipeModeActionPlan* _Nullable plan,
     const char* _Nullable reason);
+#endif
 
 QUANTAP_C_BRIDGE_END
 

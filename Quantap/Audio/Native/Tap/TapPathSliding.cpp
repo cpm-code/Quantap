@@ -7,7 +7,7 @@
 #include "LockFreePCMRingBuffer.hpp"
 #include "SpectrumFFT.h"
 #include "GridHuntListen.h"
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include "PolicyTables.h"
 #include "TapSlidingGridInternal.hpp"
 #include "TapGridBins.h"
@@ -75,20 +75,34 @@ int quantap_tap_path_sliding_confirm_windows(const QuantapTapPath* path) {
 
 void quantap_tap_path_sliding_status(const QuantapTapPath* path, QuantapTapSlidingStatus* out) {
     if (out == nullptr) return;
-    out->on = quantap_tap_path_sliding_is_on(path);
-    out->off = quantap_tap_path_sliding_is_off(path);
-    out->building = quantap_tap_path_sliding_is_building(path);
-    out->sawOffUnitDyadic = quantap_tap_path_ioproc_saw_off_unit_dyadic(path);
-    out->confirmWindows = quantap_tap_path_sliding_confirm_windows(path);
-    out->offIoprocRun = quantap_tap_path_off_ioproc_run(path);
-    out->ioprocBudget = quantap_tap_path_ioproc_budget(path);
-    out->budgetIoprocUsed = quantap_tap_path_budget_ioproc_used(path);
-    out->offBurstHard = quantap_tap_path_off_burst_hard(path);
-    out->offIoprocTotal = quantap_tap_path_off_ioproc_total(path);
+    *out = QuantapTapSlidingStatus{};
+    QuantapSlidingGrid* grid = tapPathSlidingGrid(path);
+    if (grid == nullptr) return;
+    SlidingGridPublishedSnap snap{};
+    (void)grid->published.tryRead(snap);
+    out->on = snap.state == quantapSlidingStateOn ? 1 : 0;
+    out->off = snap.state == quantapSlidingStateOff ? 1 : 0;
+    out->building = snap.state == quantapSlidingStateBuilding ? 1 : 0;
+    out->sawOffUnitDyadic =
+        (snap.ioprocBadCount > 0 ||
+         (snap.ioprocSawUntilNs != 0 && quantap_now_ns() < snap.ioprocSawUntilNs))
+            ? 1
+            : 0;
+    out->confirmWindows = snap.confirmWindows;
+    out->offIoprocRun = snap.lockIoprocCount > 0 ? snap.lockIoprocCount : snap.ioprocVisit;
+    out->ioprocBudget = snap.lockIoprocCount > 0 ? snap.lockIoprocBudget : snap.visitBudget;
+    out->budgetIoprocUsed =
+        snap.lockIoprocCount > 0 ? snap.lockBudgetIoprocUsed : snap.budgetIoprocUsed;
+    out->offBurstHard = snap.offBurstHard;
+    out->offIoprocTotal = snap.offIoprocTotal;
 }
 
 int quantap_tap_path_sliding_confirm_bits(const QuantapTapPath* path) {
-    return quantap_sliding_grid_confirm_bits(tapPathSlidingGrid(path));
+    QuantapSlidingGrid* grid = tapPathSlidingGrid(path);
+    if (grid == nullptr) return 0;
+    SlidingGridPublishedSnap snap{};
+    (void)grid->published.tryRead(snap);
+    return snap.confirmBits;
 }
 
 } // extern "C"

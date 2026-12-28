@@ -254,7 +254,7 @@ int32_t quantap_control_signal_wait(QuantapControl* control, uint64_t token) {
 }
 
 int32_t quantap_control_take_completion(QuantapControl* control, QuantapControlCompletion* out) {
-    if (control == nullptr) {
+    if (control == nullptr || out == nullptr) {
         return 0;
     }
     return control->loop.takeCompletion(*out) ? 1 : 0;
@@ -330,6 +330,9 @@ uint64_t quantap_control_manual_sleep_ns(uint64_t stepNs) {
 }
 
 void quantap_control_read_snapshot(const QuantapControl* control, QuantapControlSnapshot* out) {
+    if (out == nullptr) {
+        return;
+    }
     if (control == nullptr) {
         *out = QuantapControlSnapshot{};
         return;

@@ -182,9 +182,9 @@ extension SignalPathSnapshotTests {
     }
 
     @Test func signalPathDSPHonestyRequiresLivePipeline() {
-        #expect(QuantapSignalPathPaint.paintsOn(sessionEnabled: true, livePipelineAttached: true))
-        #expect(!(QuantapSignalPathPaint.paintsOn(sessionEnabled: true, livePipelineAttached: false)), "session enable without a live pipeline is requested-only")
-        #expect(!(QuantapSignalPathPaint.paintsOn(sessionEnabled: false, livePipelineAttached: true)))
-        #expect(!(QuantapSignalPathPaint.paintsOn(sessionEnabled: false, livePipelineAttached: false)))
+        #expect(QuantapSignalPathPresentation.paintsOn(sessionEnabled: true, livePipelineAttached: true))
+        #expect(!(QuantapSignalPathPresentation.paintsOn(sessionEnabled: true, livePipelineAttached: false)), "session enable without a live pipeline is requested-only")
+        #expect(!(QuantapSignalPathPresentation.paintsOn(sessionEnabled: false, livePipelineAttached: true)))
+        #expect(!(QuantapSignalPathPresentation.paintsOn(sessionEnabled: false, livePipelineAttached: false)))
     }
 }

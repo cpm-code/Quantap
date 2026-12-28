@@ -21,27 +21,36 @@ struct DSPToneUndoStack: Equatable {
         Set((undoStack + redoStack).compactMap { $0.convolution?.id })
     }
 
+    @discardableResult
     mutating func record(
         previous: DSPToneCurve,
         current: DSPToneCurve,
         coalesceKey: String? = nil,
         now: TimeInterval = ProcessInfo.processInfo.systemUptime
-    ) {
-        guard previous != current else { return }
+    ) -> Set<UUID> {
+        guard previous != current else { return [] }
+        var evicted = Set(redoStack.compactMap { $0.convolution?.id })
         redoStack.removeAll()
         if let coalesceKey,
            coalesceKey == lastCoalesceKey,
            now - lastRecordTime <= Self.coalesceWindow,
            !undoStack.isEmpty {
             lastRecordTime = now
-            return
+            return evicted
         }
         undoStack.append(previous)
         if undoStack.count > Self.maxDepth {
-            undoStack.removeFirst(undoStack.count - Self.maxDepth)
+            let dropCount = undoStack.count - Self.maxDepth
+            for dropped in undoStack.prefix(dropCount) {
+                if let id = dropped.convolution?.id {
+                    evicted.insert(id)
+                }
+            }
+            undoStack.removeFirst(dropCount)
         }
         lastCoalesceKey = coalesceKey
         lastRecordTime = now
+        return evicted
     }
 
     mutating func undo(current: DSPToneCurve) -> DSPToneCurve? {
@@ -88,6 +97,8 @@ extension StreamSession {
     func referencedConvolutionIDs(live: DSPToneCurve) -> Set<UUID> {
         DSPConvolutionStore.referencedIDs(live: live, presets: dsp.dspToneUserConfigs)
             .union(dsp.toneUndoStack.referencedConvolutionIDs)
+            .union(dsp.protectedConvolutionIDs)
+            .union(Set(dsp.outputProfiles.compactMap { $0.customToneCurve?.convolution?.id }))
     }
 
     /// Convolution presets share on-disk IR files by UUID; delete an IR only when neither Live, undo history, nor any saved preset references it.
@@ -104,8 +115,11 @@ extension StreamSession {
     private func commitToneCurve(_ next: DSPToneCurve) {
         let previous = dsp.dspTone
         dsp.dspTone = next
-        dsp.toneUndoStack.record(previous: previous, current: next)
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: next)
         releaseConvolutionIfOrphaned(previous: previous, next: next)
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: next)
+        }
         dsp.toneSoloBandIndex = nil
     }
 
@@ -126,6 +140,15 @@ extension StreamSession {
         }
     }
 
+    func setToneLinearPhase(_ on: Bool) {
+        guard dsp.dspTone.linearPhase != on else { return }
+        var next = dsp.dspTone
+        next.linearPhase = on
+        commitToneCurve(next)
+        pushToneLive()
+        log(.format, on ? "PEQ phase: linear" : "PEQ phase: minimum")
+    }
+
     func cancelPendingTonePersist() {
         dsp.tonePersistPending = false
         teardownBag.cancelTask(forKey: "persistTone")
@@ -142,7 +165,11 @@ extension StreamSession {
     func resetToneAndABForDefaultsReload() {
         cancelPendingTonePersist()
         dsp.toneSoloBandIndex = nil
+        let evicted = dsp.toneUndoStack.referencedConvolutionIDs
         dsp.toneUndoStack = DSPToneUndoStack()
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id)
+        }
         dsp.lastOPRAGhostCurve = nil
         if dspAB.dspABPEQPresetID != nil {
             dspAB.dspABPEQPresetID = nil
@@ -180,7 +207,10 @@ extension StreamSession {
         guard dsp.dspTone.on != on else { return }
         let previous = dsp.dspTone
         dsp.dspTone.on = on
-        dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone)
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone)
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
         pushToneLive()
         let label = if dsp.dspTone.usesConvolution {
             "Convolution"
@@ -200,7 +230,10 @@ extension StreamSession {
         }
         let previous = dsp.dspTone
         dsp.dspTone.trimDb = clamped
-        dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "trim")
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "trim")
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
         pushToneLive(debouncePersist: true)
     }
 
@@ -219,7 +252,10 @@ extension StreamSession {
         } else if !leftConvolution {
             return
         }
-        dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "band:\(index)")
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "band:\(index)")
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
         releaseConvolutionIfOrphaned(previous: previous, next: dsp.dspTone)
         pushToneLive(debouncePersist: true)
     }
@@ -258,12 +294,13 @@ extension StreamSession {
         commitToneCurve(next)
         dsp.lastOPRAGhostCurve = next
         var list = dsp.dspToneUserConfigs
+        var abChanged = false
         if let idx = list.firstIndex(where: { $0.sourceID == config.sourceID && config.sourceID != nil }) {
             var updated = config
             updated.id = list[idx].id
             list[idx] = updated
             if updated.id == dspAB.dspABPEQPresetID {
-                dspAB.abCompareToneGen &+= 1
+                abChanged = true
             }
         } else if list.count < DSPToneUserConfig.maxCount {
             list.insert(config, at: 0)
@@ -271,6 +308,9 @@ extension StreamSession {
         dsp.dspToneUserConfigs = list
         persistToneUserConfigs()
         pushToneLive()
+        if abChanged {
+            syncDSPABCompareAfterLiveChange()
+        }
         let author = config.author.map { " by \($0)" } ?? ""
         log(.format, "OPRA PEQ “\(config.name)”\(author)")
     }
@@ -307,7 +347,7 @@ extension StreamSession {
         case .success(let result):
             var next = DSPToneCurve.default
             next.on = true
-            next.trimDb = 0
+            next.trimDb = DSPToneCurve.clampTrimDb(result.autoTrimDb)
             next.convolution = result.meta
             next.graphicNodes = []
             commitToneCurve(next.clamped(sampleRate: dsp.toneSampleRate))
@@ -333,18 +373,30 @@ extension StreamSession {
 
     func applyDSPToneUserConfig(_ config: DSPToneUserConfig) {
         let next = config.curve.clamped(sampleRate: dsp.toneSampleRate)
-        guard dsp.dspTone != next else { return }
+        let affectedAB = dspAB.dspABPEQPresetID == config.id
+        if dsp.dspTone == next {
+            guard affectedAB else { return }
+            if dspAB.dspABPEQSlot == .preset {
+                dspAB.dspABPEQSlot = .live
+            }
+            dspAB.dspABPEQPresetID = nil
+            syncDSPABCompareAfterLiveChange()
+            return
+        }
         commitToneCurve(next)
         if config.sourceKind == "opra" {
             dsp.lastOPRAGhostCurve = next
         }
-        if dspAB.dspABPEQPresetID == config.id {
+        if affectedAB {
             if dspAB.dspABPEQSlot == .preset {
                 dspAB.dspABPEQSlot = .live
             }
             dspAB.dspABPEQPresetID = nil
         }
         pushToneLive()
+        if affectedAB {
+            syncDSPABCompareAfterLiveChange()
+        }
         log(.format, "PEQ preset “\(config.name)”")
     }
 
@@ -402,7 +454,6 @@ extension StreamSession {
             return false
         }
         if let replacedID, replacedID == dspAB.dspABPEQPresetID {
-            dspAB.abCompareToneGen &+= 1
             syncDSPABCompareAfterLiveChange()
         }
         if let orphanedIR, orphanedIR != nextIR {
@@ -482,168 +533,5 @@ extension StreamSession {
 
     func persistDSPUserConfigs() {
         persistNamedPresets(dsp.dspUserConfigs, forKey: StreamSession.dspUserConfigsKey)
-    }
-}
-
-extension StreamSession {
-    func logSourceToSinkSettings(site: String, _ fields: String) {
-        QuantapLog.fieldTraceLine(token: "play settings", where: site, fields, component: .settings)
-    }
-
-    func postSourceToSinkControlSettingsIfOwned(forcedMultiplierMode: DSPMultiplierMode? = nil) {
-        postControlSession(op: Int32(quantapControlSessionSettings), multiplierMode: forcedMultiplierMode)
-    }
-
-    func stageSourceToSinkControlDSPIfOwned(dspOn: Bool) {
-        var live = QuantapSourceToSinkLiveRun()
-        live.limitCeilingDb = dsp.dspLimitCeiling.db
-        live.soloDelta = dsp.dspSoloDelta ? 1 : 0
-        live.crossfeedCode = dsp.dspCrossfeed
-        live.loudnessCode = currentLoudnessCode()
-        guard dspOn else {
-            quantap_source_to_sink_stage_dsp_kernel(nil, live)
-            return
-        }
-        dspAB.stageSourceToSinkControlAB(&live)
-        var snap = sourceToSinkControlDSPKernelSnap()
-        quantap_source_to_sink_stage_dsp_kernel(&snap, live)
-    }
-
-    func makeControlSessionPayload(
-        op: Int32,
-        dspOn: Bool? = nil,
-        multiplierMode: DSPMultiplierMode? = nil
-    ) -> QuantapControlSessionPayload {
-        let on = dspOn ?? dsp.isUpsamplingEnabled
-        var payload = QuantapControlSessionPayload()
-        payload.op = op
-        payload.dspOn = on ? 1 : 0
-        payload.followsMusic = mixClockFollowsMusic ? 1 : 0
-        let modeOnWire = multiplierMode ?? dsp.upsampleMultiplierMode
-        payload.multiplier = on ? Int32(modeOnWire.rawValue) : 1
-        payload.pipeMode = on ? Int32(quantapPipeModeMixTimesLReady) : Int32(quantapPipeModeMixReady)
-        let fmt: StreamFormat = switch analyser.lockedMusicSeed() {
-        case .ready(let locked):
-            locked
-        case .awaitingBits(let hz, channels: let channels):
-            StreamFormat(sampleRate: hz, bitDepth: 0, channels: channels)
-        case .none:
-            analyser.fileSeedFormatForDSPHop() ?? StreamFormat(sampleRate: 0, bitDepth: 0, channels: 2)
-        }
-        payload.endpointRate = fmt.sampleRate
-        payload.endpointBits = Int32(fmt.bitDepth)
-        payload.outputDevice = devices.selectedMonitorID
-        let loopbackPick = devices.selectedLoopbackID != 0
-            ? devices.selectedLoopbackID
-            : HALAudioDevice.pickLoopback(from: devices.loopbackDevices)?.id ?? 0
-        payload.loopbackDevice = loopbackPick
-        var dacMaxHz = 0.0
-        if usesLocalDAC, devices.selectedMonitorID != 0 {
-            if !devices.dacCaps.isUnknown, let maxHz = devices.dacCaps.rates.max() {
-                dacMaxHz = maxHz
-            } else if let maxHz = devices.monitorDevices.first(where: { $0.id == devices.selectedMonitorID })?.availableRates.max() {
-                dacMaxHz = maxHz
-            } else {
-                let caps = HALAudioDevice.capabilities(of: devices.selectedMonitorID)
-                if !caps.isUnknown {
-                    devices.dacCaps = caps
-                    dacMaxHz = caps.rates.max() ?? 0
-                }
-            }
-        } else if !usesLocalDAC, !output.rendererCaps.isUnknown, let maxHz = output.rendererCaps.rates.max() {
-            dacMaxHz = maxHz
-        }
-        payload.dacMaxRateHz = UInt32(max(0, dacMaxHz.rounded()))
-        payload.dspOutputBits = Int32(dsp.dspOutputBits.rawValue)
-        payload.dspOutputCeilingBits = Int32(dspOutputCeiling)
-        return payload
-    }
-
-    func postControlSession(
-        op: Int32,
-        dspOn: Bool? = nil,
-        multiplierMode: DSPMultiplierMode? = nil
-    ) {
-        let on = dspOn ?? dsp.isUpsamplingEnabled
-        if op == Int32(quantapControlSessionSettings) {
-            stageSourceToSinkControlDSPIfOwned(dspOn: on)
-        }
-        if playbackEngine.handleControlSession(op: op) {
-            return
-        }
-        let modeOnWire = multiplierMode ?? dsp.upsampleMultiplierMode
-        if op != Int32(quantapControlSessionSettings) {
-            stageSourceToSinkControlDSPIfOwned(dspOn: on)
-        }
-        let payload = makeControlSessionPayload(op: op, dspOn: on, multiplierMode: modeOnWire)
-        logSourceToSinkControlWire(op: op, dspOn: on, modeOnWire: modeOnWire, forcedMode: multiplierMode != nil)
-        _ = SessionExecutionControl.active.loop.postSession(payload)
-    }
-
-    private func logSourceToSinkControlWire(
-        op: Int32,
-        dspOn: Bool,
-        modeOnWire: DSPMultiplierMode,
-        forcedMode: Bool
-    ) {
-        let resolved = DSPComboSnapshot.effectiveMultiplier(
-            enabled: dspOn,
-            mode: modeOnWire,
-            applied: dsp.upsampleMultiplier,
-            allowed: allowedMultipliers
-        )
-        let opLabel = switch Int(op) {
-        case Int(quantapControlSessionSettings): "settings"
-        case Int(quantapControlSessionStart): "start"
-        case Int(quantapControlSessionStop): "stop"
-        default: "session"
-        }
-        logSourceToSinkSettings(
-            site: "wire",
-            "op=\(opLabel) owns=1 dspOn=\(dspOn ? 1 : 0) "
-                + "modeWire=\(modeOnWire.rawValue) manual=\(modeOnWire.isAuto ? 0 : 1) "
-                + "resolvedL=\(resolved) taps=\(dsp.upsampleFilterLength) "
-                + "limit=\(dsp.dspLimitCeiling.db) out=\(dsp.dspOutputBits.rawValue) outMax=\(dspOutputCeiling) "
-                + "forced=\(forcedMode ? 1 : 0)"
-        )
-    }
-
-    func sourceToSinkControlDSPKernelSnap() -> QuantapLivePipelineKernelSnap {
-        let taps = DSPSincKernel.TapLength.clamped(dsp.upsampleFilterLength)
-        let L = dsp.upsampleMultiplierMode.factor ?? max(dsp.upsampleMultiplier, 1)
-        return QuantapLivePipelineKernelSnap(
-            phase: dsp.dspPhase.doorCode,
-            filterLength: Int32(taps),
-            multiplier: Int32(L),
-            passband: dsp.dspPassband.designCode,
-            allowImaging: dsp.dspAllowImaging ? 1 : 0,
-            prototype: dsp.dspPrototype.designCode,
-            phaseMath: dsp.dspPhaseMath.doorCode,
-            hybridSplit: dsp.dspHybridSplit.doorCode,
-            convolve: dsp.dspConvolve.doorCode,
-            blockFrames: Int32(DSPLive.blockFrames)
-        )
-    }
-
-    func setUpsamplingEnabled(_ on: Bool, persist: Bool = true) {
-        // Mirror and persist before `applyPipeMode`, which reads `isUpsamplingEnabled` as `engineOn` and exits before writing prefs.
-        dsp.isUpsamplingEnabled = on
-        if !on { captureModel.signalPathDSPLiveAttached = false }
-        if persist, !isPreview {
-            AppSettingsStore.defaults.set(on, forKey: StreamSession.isUpsamplingEnabledKey)
-            if DSPEnablePersist.mayWriteEnabled(fromAutoClamp: false) {
-                persistLocalDACEndpointPrefs(LocalDACEndpointRecord(dspEnabled: on))
-            }
-        }
-        if !isMusicSource {
-            dsp.dspUserChoseOff = !on
-            if on { dsp.dspAutoOffNotice = nil }
-        }
-        playbackEngine.applyPipeModeChange(
-            dspOn: on,
-            reason: on ? "setUpsamplingEnabled on" : "setUpsamplingEnabled off",
-            persist: persist,
-            postControlSettings: true
-        )
     }
 }

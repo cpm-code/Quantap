@@ -8,9 +8,9 @@ extension VUMeterGPUVertex {
 }
 
 extension VUMeterGPUTone {
-    private func paint() -> QuantapVUMeterGPUTonePaint {
-        var out = QuantapVUMeterGPUTonePaint()
-        quantap_vu_meter_gpu_tone_paint(Int32(rawValue), &out)
+    private func paint() -> QuantapVUMeterGPUTonePresentation {
+        var out = QuantapVUMeterGPUTonePresentation()
+        quantap_vu_meter_gpu_tone_presentation(Int32(rawValue), &out)
         return out
     }
 

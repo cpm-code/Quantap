@@ -73,11 +73,13 @@ typedef struct QuantapDSPPrepareCommitSession {
     int32_t armPipeCommitUseOffEpoch; // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapDSPPrepareCommitSession;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Direct host execution when `hostCtx != NULL`.
 void quantap_dsp_prepare_commit_publish(
     void* _Nullable hostCtx,
     QuantapDSPPrepareCommitSession* _Nullable facts,
     const QuantapPackedPipeRebuildSession* _Nullable rebuild);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -87,6 +89,7 @@ void quantap_dsp_prepare_commit_publish(
 #pragma clang assume_nonnull begin
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 const char* quantap_dsp_prepare_commit_volume_gate_label(int32_t kind);
 
 int32_t quantap_dsp_prepare_commit_on_will_rebuild(
@@ -104,6 +107,7 @@ void quantap_dsp_prepare_commit_sample_after_fill(
     int32_t* outWillRebuild);
 
 int32_t quantap_dsp_prepare_commit_pipe_commit_kind(int32_t kind);
+#endif
 
 int32_t quantap_dsp_prepare_commit_off_abort_log_format(
     uint64_t jobGeneration,
@@ -112,12 +116,14 @@ int32_t quantap_dsp_prepare_commit_off_abort_log_format(
     char* buf,
     int32_t cap);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_dsp_prepare_commit_on_abort_log_format(
     uint64_t jobGeneration,
     uint64_t currentGeneration,
     int32_t sessionDSPOn,
     char* buf,
     int32_t cap);
+#endif
 
 int32_t quantap_dsp_prepare_commit_restore_after_abort_log_format(
     uint64_t jobGeneration,
@@ -155,15 +161,18 @@ typedef struct QuantapDSPPrepareCommitSampleAfterOut {
     char holdLog[192];
 } QuantapDSPPrepareCommitSampleAfterOut;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_prepare_commit_sample_after_host(
     const QuantapDSPPrepareCommitSampleAfterIn* in,
     QuantapDSPPrepareCommitSampleAfterOut* out);
+#endif
 
 void quantap_dsp_prepare_commit_sample_after_bind(
     const QuantapDSPPrepareCommitSampleAfterIn* in,
     QuantapDSPPrepareCommitSession* session,
     QuantapDSPPrepareCommitSampleAfterOut* out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_dsp_prepare_commit_log_abort_line(
     int32_t kind,
     uint64_t jobGeneration,
@@ -171,6 +180,7 @@ int32_t quantap_dsp_prepare_commit_log_abort_line(
     int32_t sessionDSPOn,
     char* buf,
     int32_t cap);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
@@ -180,6 +190,7 @@ int32_t quantap_dsp_prepare_commit_log_abort_line(
 #pragma clang assume_nonnull begin
 #endif
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_dsp_prepare_commit_perform_is_prepare_op(int32_t op);
 
 void quantap_dsp_prepare_commit_arm(
@@ -187,6 +198,7 @@ void quantap_dsp_prepare_commit_arm(
 
 void quantap_dsp_prepare_commit_perform(
     void* _Nullable ctx, int32_t op, QuantapDSPPrepareCommitSession* _Nullable session);
+#endif
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

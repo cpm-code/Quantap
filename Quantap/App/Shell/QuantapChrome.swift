@@ -19,16 +19,10 @@ enum QuantapChrome {
         static let guide: CGFloat = 10
     }
 
+    @MainActor
     static var prefersGlass: Bool {
-        get {
-            if AppSettingsStore.defaults.object(forKey: defaultsKey) == nil {
-                return defaultPrefersGlass
-            }
-            return AppSettingsStore.defaults.bool(forKey: defaultsKey)
-        }
-        set {
-            AppSettingsStore.defaults.set(newValue, forKey: defaultsKey)
-        }
+        get { AppSettingsStore.shared.prefersGlassChrome }
+        set { AppSettingsStore.shared.prefersGlassChrome = newValue }
     }
 
     static var glassAPIAvailable: Bool {

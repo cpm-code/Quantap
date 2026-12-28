@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "NativeTestAssert.hpp"
 #include "TapPath.h"
 
@@ -138,7 +139,7 @@ void testTapPathMultiThreadReaderStress() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(ReaderDrainConcurrencyTests) {
+QUANTAP_NATIVE_TEST_VOID(ReaderDrainConcurrencyTests) {
     testNullptrGuards();
     testDSPRunWaitZeroReadersReturnsImmediately();
     testDSPRunWaitBlocksUntilLastReaderReleases();

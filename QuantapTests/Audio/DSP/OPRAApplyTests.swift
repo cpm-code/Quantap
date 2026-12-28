@@ -20,7 +20,6 @@ struct OPRAApplyTests {
             productID: "p1",
             author: "oratory1990",
             details: nil,
-            link: nil,
             gainDb: -5.2,
             bands: [
                 .init(type: "peak_dip", frequency: 105, gainDb: -2.5, q: 0.7, slope: nil),
@@ -47,7 +46,6 @@ struct OPRAApplyTests {
             productID: "p",
             author: "a",
             details: nil,
-            link: nil,
             gainDb: 1.5,
             bands: [.init(type: "peak_dip", frequency: 1_000, gainDb: -3, q: 1, slope: nil)]
         )
@@ -81,7 +79,7 @@ struct OPRAApplyTests {
         let product = OPRACatalog.Product(id: "hd6xx", vendorID: "senn", name: "HD 6XX", subtype: "over_the_ear", blurb: nil)
         let profile = OPRACatalog.EQProfile(
             id: "eq1", productID: "hd6xx", author: "oratory1990",
-            details: nil, link: nil, gainDb: -6,
+            details: nil, gainDb: -6,
             bands: [.init(type: "peak_dip", frequency: 100, gainDb: -1, q: 0.7, slope: nil)]
         )
         guard case .applied(let config) = OPRAApply.userConfig(profile: profile, product: product, vendor: vendor) else {

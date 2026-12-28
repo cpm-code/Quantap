@@ -1,11 +1,11 @@
 #pragma once
 
-// Read-only silence door hooks for the playback simulator.
+// Read-only silence bridge hooks for the playback simulator.
 
 #include "SourceToSinkChrome.hpp"
 #include "SourceToSinkInternal.hpp"
-#include "PCMRingDoor.h"
-#include "SilenceKindDoor.h"
+#include "PCMRingBridge.h"
+#include "SilenceKindBridge.h"
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
 
@@ -22,7 +22,7 @@ struct SilenceHooks {
     bool tapStalled = false;
     /// Music plays exact digital silence (A2).
     bool sourceZero = false;
-    /// Music's running-output flag as the door sees it (A1).
+    /// Music's running-output flag as the bridge sees it (A1).
     bool musicRunning = true;
     std::vector<Sample> samples;
 
@@ -36,7 +36,7 @@ struct SilenceHooks {
         mNextNs = nowNs;
     }
 
-    /// Injects Music/IO facts for the door check and restores them immediately.
+    /// Injects Music/IO facts for the bridge check and restores them immediately.
     void sampleBefore(quantap::sourcesink::Slot& slot, uint64_t t) {
         while (mEveryNs != 0 && mNextNs < t) {
             const int ioArmed = slot.hal.ioArmed;

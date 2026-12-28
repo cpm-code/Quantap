@@ -1,9 +1,22 @@
 import Dispatch
 import Foundation
+import Synchronization
 
-final nonisolated class SpectrumPump: @unchecked Sendable {
+final nonisolated class SpectrumPump: Sendable {
+    private struct State: Sendable {
+        var spectrumMode = SpectrumMode.default
+        var spectrumEnable = SpectrumEnable.default
+        var spectrumPumpWanted = false
+        var spectrumPanelShown = false
+        var spectrumLiveApplied = false
+        var spectrumOffCleared = false
+    }
+
     let store: SpectrumStore
-    let pumpContext: OpaquePointer
+    private let pumpContextHandle: SendableOpaquePointer
+    private var pumpContext: OpaquePointer {
+        pumpContextHandle.pointer
+    }
 
     let spectrumTapFeed = SpectrumSampleRing(capacityFrames: SpectrumLRebin.feedFrames)
     let spectrumDSPFeed = SpectrumSampleRing(capacityFrames: SpectrumLRebin.feedFrames)
@@ -14,19 +27,30 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
 
     let spectrumQueue = DispatchQueue.quantapSerial(label: SpectrumPumpLane.fft.queueLabel, qos: .utility)
 
-    let utilityPump: OpaquePointer
-    var spectrumMode = SpectrumMode.default
-    var spectrumEnable = SpectrumEnable.default
-    var spectrumPumpWanted = false
-    var spectrumPanelShown = true
-    var spectrumLiveApplied = false
-    var spectrumOffCleared = false
+    private let utilityPumpHandle: SendableOpaquePointer
+    private var utilityPump: OpaquePointer {
+        utilityPumpHandle.pointer
+    }
+
+    private let state = Mutex(State())
     let health = SpectrumHealthMonitor()
+
+    var spectrumMode: SpectrumMode {
+        state.withLock { $0.spectrumMode }
+    }
+
+    var spectrumEnable: SpectrumEnable {
+        state.withLock { $0.spectrumEnable }
+    }
+
+    var spectrumLiveApplied: Bool {
+        state.withLock { $0.spectrumLiveApplied }
+    }
 
     init(store: SpectrumStore, utilityPump: OpaquePointer) {
         self.store = store
-        self.utilityPump = utilityPump
-        pumpContext = quantap_spectrum_pump_context_create()
+        utilityPumpHandle = SendableOpaquePointer(utilityPump)
+        pumpContextHandle = SendableOpaquePointer(quantap_spectrum_pump_context_create())
         spectrumQueue.sync {
             applyPushModesLocked()
         }
@@ -39,7 +63,7 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
     func notePumpWanted(_ wanted: Bool) {
         spectrumQueue.async { [weak self] in
             guard let self else { return }
-            spectrumPumpWanted = wanted
+            state.withLock { $0.spectrumPumpWanted = wanted }
             applySpectrumEnableLocked()
         }
     }
@@ -47,7 +71,7 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
     func notePanelShown(_ shown: Bool) {
         spectrumQueue.async { [weak self] in
             guard let self else { return }
-            spectrumPanelShown = shown
+            state.withLock { $0.spectrumPanelShown = shown }
             applySpectrumEnableLocked()
         }
     }
@@ -56,7 +80,7 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
         spectrumQueue.async { [weak self] in
             guard let self else { return }
             let next = SpectrumEnable.clamped(enable.persistName)
-            spectrumEnable = next
+            state.withLock { $0.spectrumEnable = next }
             applySpectrumEnableLocked()
         }
     }
@@ -64,7 +88,8 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
     func setSpectrumMode(_ mode: SpectrumMode) {
         spectrumQueue.async { [weak self] in
             guard let self else { return }
-            spectrumMode = mode.clamped()
+            let next = mode.clamped()
+            state.withLock { $0.spectrumMode = next }
             applyPushModesLocked()
         }
     }
@@ -106,25 +131,53 @@ final nonisolated class SpectrumPump: @unchecked Sendable {
     }
 
     func applySpectrumEnableLocked() {
-        let live = spectrumPumpWanted && spectrumEnable.runsFFT && spectrumPanelShown
-        if live {
-            guard !spectrumLiveApplied else { return }
-            spectrumLiveApplied = true
-            spectrumOffCleared = false
+        enum Action {
+            case none
+            case start
+            case stop(clearOff: Bool)
+            case disarm(clearOff: Bool)
+        }
+        let action = state.withLock { s -> Action in
+            let live = s.spectrumPumpWanted && s.spectrumEnable.runsFFT && s.spectrumPanelShown
+            if live {
+                guard !s.spectrumLiveApplied else { return .none }
+                s.spectrumLiveApplied = true
+                s.spectrumOffCleared = false
+                return .start
+            }
+            let wasLive = s.spectrumLiveApplied
+            if wasLive {
+                s.spectrumLiveApplied = false
+            }
+            let shouldClearOff: Bool
+            if !s.spectrumEnable.runsFFT, !s.spectrumOffCleared {
+                s.spectrumOffCleared = true
+                shouldClearOff = true
+            } else {
+                shouldClearOff = false
+            }
+            return wasLive ? .stop(clearOff: shouldClearOff) : .disarm(clearOff: shouldClearOff)
+        }
+        switch action {
+        case .none:
+            break
+        case .start:
             setSpectrumFeedsArmed(true)
             quantap_source_to_sink_set_dsp_chrome_wanted(1)
             AnalyserUtilityPump.startSpectrum(utilityPump, queue: spectrumQueue)
-            return
-        }
-        if spectrumLiveApplied {
+        case .stop(let clearOff):
             quantap_source_to_sink_set_dsp_chrome_wanted(0)
             AnalyserUtilityPump.stopSpectrum(utilityPump)
-            spectrumLiveApplied = false
+            setSpectrumFeedsArmed(false)
+            if clearOff {
+                resetSpectrumStateLocked()
+            }
+        case .disarm(let clearOff):
+            setSpectrumFeedsArmed(false)
+            if clearOff {
+                resetSpectrumStateLocked()
+            }
         }
-        setSpectrumFeedsArmed(false)
-        guard !spectrumEnable.runsFFT, !spectrumOffCleared else { return }
-        spectrumOffCleared = true
-        resetSpectrumStateLocked()
     }
 }
 
@@ -145,14 +198,15 @@ extension SpectrumPump {
     }
 
     func applyPushModesLocked() {
-        var tap = spectrumMode.pumpPushMode(dspOverlay: false)
-        var overlay = spectrumMode.pumpPushMode(dspOverlay: true)
+        let mode = spectrumMode
+        var tap = mode.pumpPushMode(dspOverlay: false)
+        var overlay = mode.pumpPushMode(dspOverlay: true)
         withUnsafePointer(to: &tap) { tapPtr in
             withUnsafePointer(to: &overlay) { overlayPtr in
                 setPumpPushMode(tapPtr, overlayPtr)
             }
         }
-        var chrome = spectrumMode.pumpPublishChrome()
+        var chrome = mode.pumpPublishChrome()
         withUnsafePointer(to: &chrome) { setPumpPublishChrome($0) }
     }
 

@@ -228,8 +228,6 @@ enum MusicBrainzParse {
         let credits = MusicInsightJSON.dictionaries(row["artist-credit"])
         let artist = MusicInsightJSON.text(credits.first?["name"])
         if title.isEmpty || artist.isEmpty { return nil }
-        let artistObj = credits.first?["artist"] as? [String: Any]
-        let artistID = MusicInsightJSON.text(artistObj?["id"])
         let releases = MusicInsightJSON.dictionaries(row["releases"])
         let release = releases.first
         let group = release?["release-group"] as? [String: Any]
@@ -243,7 +241,6 @@ enum MusicBrainzParse {
             date: MusicInsightJSON.text(release?["date"]),
             label: MusicInsightJSON.text(labelRow?["name"]),
             releaseGroupID: MusicInsightJSON.text(group?["id"]),
-            artistID: artistID,
             disambiguation: MusicInsightJSON.text(row["disambiguation"])
         )
     }
@@ -305,7 +302,6 @@ struct MusicBrainzHit: Equatable, Sendable {
     var date: String
     var label: String
     var releaseGroupID: String
-    var artistID: String = ""
     var disambiguation: String = ""
     var notesIdentitySolid: Bool = true
 }

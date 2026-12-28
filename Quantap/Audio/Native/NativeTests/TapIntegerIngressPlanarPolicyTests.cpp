@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include "DeviceWatchDoor.h"
+#include "DeviceWatchBridge.h"
 #include "HuntPackEngineLive.h"
-#include "TapDepthDoor.h"
+#include "TapDepthBridge.h"
 #include <CoreAudio/AudioHardware.h>
 
 namespace sub_0 {
@@ -190,7 +190,7 @@ void testPlanarRejectsAndNullPeaks() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapIntegerIngressPlanarPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapIntegerIngressPlanarPolicyTests) {
     testPlanarKnownWords();
     testPlanarInt24Min();
     testPlanarLow24In32();
@@ -292,7 +292,7 @@ void testMixHuntPackMatches() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapMiscDoorPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapMiscBridgePolicyTests) {
     testDeviceWatchStartRejectsNull();
     testDeviceWatchStopNullOk();
     testDeviceWatchStartStopRoundTrip();

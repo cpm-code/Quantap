@@ -372,13 +372,10 @@ extension AudioDeadlineTests {
             #expect(status == noErr)
         }
         quantap_tap_handoff_drain(handoff)
-        // Probe copies into path storage; handoff slot is not held for the meter.
-        #expect(quantap_tap_handoff_probe_holds(handoff) == 0, "copyProbe owns the meter buffer; handoff slot is free after pack")
         var view = QuantapTapProbeView()
         let got = quantap_tap_path_take_probe(path, nil, 0, &view)
         #expect(got == 1)
         #expect(view.verdict.peakL > 0)
-        #expect(quantap_tap_handoff_probe_holds(handoff) == 0)
     }
 
     @Test func workloopCopyReachesThePackThread() throws {

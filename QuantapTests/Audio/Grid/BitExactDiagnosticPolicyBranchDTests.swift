@@ -16,7 +16,6 @@ extension BitExactDiagnosticPolicyTests {
     func cleanSnapshot() -> EngineDiagnosticSnapshot {
         EngineDiagnosticSnapshot(
             dspEnabled: false,
-            dspABBypass: false,
             toneABBypass: false,
             toneShaping: false,
             outputVolume: 1,

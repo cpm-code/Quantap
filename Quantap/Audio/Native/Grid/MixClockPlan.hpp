@@ -4,8 +4,9 @@
 #include <cstdint>
 
 #include "MixClockControl.h"
-#include "MixClockWriteExecutionDoor.h"
+#include "MixClockWriteExecutionBridge.h"
 #include "RTHandoff.hpp"
+#include "UnfairLock.hpp"
 
 #include "ControlClock.hpp"
 #include "ControlHALPort.hpp"
@@ -32,7 +33,10 @@ class MixClockPlan {
     void bindTap(QuantapTapPath* path);
     void setTapNativeHz(double hz, double guardHz);
     void resetLedger();
-    void setRoute(const QuantapMixClockRoute& r) { mRoute.write(r); }
+    void setRoute(const QuantapMixClockRoute& r) {
+        quantap::support::UnfairLockGuard lock(mRouteWriteMu);
+        mRoute.write(r);
+    }
 
     void noteLoopbackHz(double hz) { mLoopbackHz.store(hz, std::memory_order_relaxed); }
     double loopbackHz() const { return mLoopbackHz.load(std::memory_order_relaxed); }
@@ -82,6 +86,7 @@ class MixClockPlan {
     Clock& mClock;
     SystemOutputRoute* mSystemOutput = nullptr;
     int32_t mRouteRetry = 0;
+    quantap::support::UnfairLock mRouteWriteMu;
     Seqlock<QuantapMixClockRoute> mRoute;
     QuantapMixClockRoute mLastRoute{};
     std::atomic<double> mLoopbackHz{0};

@@ -5,7 +5,7 @@
 /// Analyser presentation timing: maps audio-clock stamps onto `mach_absolute_time` and interpolates bracketing frames.
 namespace quantapSpectrumPresent {
 
-/// Nominal step rate for ballistic knobs (`ballisticBlend` scales to real `dt`).
+/// Nominal step rate for ballistic parameters (`ballisticBlend` scales to real `dt`).
 inline constexpr double kNominalHopHz = 120.0;
 inline constexpr double kMinLatencySeconds = 1.0 / 120.0;
 inline constexpr double kMaxLatencySeconds = 0.1;

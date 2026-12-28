@@ -168,7 +168,7 @@ final nonisolated class VUMeterMetalPresenter: Sendable {
 
 enum DelayFillPaint {
     static func resolvedMultiplier(live: Int, fallback: Int) -> Int {
-        Int(quantap_dsp_delay_paint_multiplier(Int32(live), Int32(fallback)))
+        Int(quantap_dsp_delay_presentation_multiplier(Int32(live), Int32(fallback)))
     }
 
     static func fraction(frames: Int, multiplier: Int, taps: Int) -> Double {

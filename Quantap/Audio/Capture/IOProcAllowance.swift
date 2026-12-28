@@ -45,10 +45,6 @@ enum IOProcAllowance {
         Int(quantap_grid_ioproc_dial(op, hz, dial, value))
     }
 
-    static var minimum: Int {
-        read(Int32(quantapIOProcOpMin))
-    }
-
     static var maximum: Int {
         read(Int32(quantapIOProcOpMax))
     }

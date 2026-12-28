@@ -70,10 +70,16 @@ while IFS= read -r _fw; do
   [[ -n "$_fw" ]] && MANIFEST_FRAMEWORKS+=("-framework" "$_fw")
 done < <(python3 "$MANIFEST" frameworks)
 
-NATIVE_INC_FLAGS=(-I"$NATIVE")
-for _sub in "${NATIVE_SUBDIRS[@]}"; do
-  NATIVE_INC_FLAGS+=(-I"$NATIVE/$_sub")
-done
+NATIVE_INC_FLAGS=()
+while IFS= read -r _inc; do
+  [[ -n "$_inc" ]] && NATIVE_INC_FLAGS+=("$_inc")
+done < <(python3 "$MANIFEST" include_flags)
+
+VPATH_DIRS="$(python3 "$MANIFEST" vpath_dirs | tr '\n' ' ')"
+OBJCXX_PATHS=()
+while IFS= read -r _op; do
+  [[ -n "$_op" ]] && OBJCXX_PATHS+=("$_op")
+done < <(python3 "$MANIFEST" objcxx_paths)
 
 CXXFLAGS=(
   -std="$CXX_STD" -O2 -fno-fast-math -Wall -Wextra -Werror -DDEBUG=1 -DQUANTAP_TEST_HOOKS=1 -DQUANTAP_NATIVE_CPP_TEST=1 -MMD -MP
@@ -212,19 +218,19 @@ MAKEFILE_TMP="$OUT_DIR/Makefile.tmp.$$"
     printf 'TEST_OBJS += $(OUT_DIR)/%s.o\n' "$base"
   done
   printf '%s\n' 'OBJS := $(PROD_OBJS) $(TEST_OBJS)'
+  printf 'vpath %%.cpp %s\n' "$VPATH_DIRS"
+  printf 'vpath %%.c %s\n' "$VPATH_DIRS"
+  for _op in "${OBJCXX_PATHS[@]}"; do
+    _name="$(basename "$_op")"
+    if is_excluded_prod_cpp "$_name"; then
+      continue
+    fi
+    _base="$(basename "$_name" .cpp)"
+    _rel="${_op#"$NATIVE"/}"
+    printf '$(OUT_DIR)/%s.o: $(NATIVE)/%s\n\t$(CLANGXX_CMD) $(CXXFLAGS) -x objective-c++ -fobjc-arc -c $< -o $@\n' "$_base" "$_rel"
+  done
   cat <<'MAKE_RULES'
 DEPS := $(OBJS:.o=.d)
-
-vpath %.cpp $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/File $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
-vpath %.c $(NATIVE)/Control $(NATIVE)/DSP $(NATIVE)/File $(NATIVE)/Grid $(NATIVE)/HAL $(NATIVE)/Host $(NATIVE)/Network $(NATIVE)/SourceToSink $(NATIVE)/Spectrum $(NATIVE)/Support $(NATIVE)/Tap
-
-$(OUT_DIR)/HTTPFetchDoor.o: $(NATIVE)/Network/HTTPFetchDoor.cpp
-	$(CLANGXX_CMD) $(CXXFLAGS) -x objective-c++ -fobjc-arc -c $< -o $@
-$(OUT_DIR)/HTTPFetchDoorWait.o: $(NATIVE)/Network/HTTPFetchDoorWait.cpp
-	$(CLANGXX_CMD) $(CXXFLAGS) -x objective-c++ -fobjc-arc -c $< -o $@
-
-$(OUT_DIR)/TapInstallDescription.o: $(NATIVE)/Tap/TapInstallDescription.cpp
-	$(CLANGXX_CMD) $(CXXFLAGS) -x objective-c++ -fobjc-arc -c $< -o $@
 
 $(OUT_DIR)/RTAllocGuard.o: $(NATIVE_TESTS)/RTAllocGuard.cpp
 	$(CLANGXX_CMD) $(CXXFLAGS) -O0 -Wno-nonnull -c $< -o $@
@@ -331,7 +337,7 @@ if [[ -n "$_filter" ]]; then
   IFS='|' read -ra _filter_tokens <<< "$_filter"
   for _tok in "${_filter_tokens[@]}"; do
     [[ -z "$_tok" ]] && continue
-    for _dead in PlaybackSim DSPCPUHeadroomTests DSPFullPathHighRatePerfTests DSPToneGraphicRateTests; do
+    for _dead in DSPCPUHeadroomTests DSPFullPathHighRatePerfTests DSPToneGraphicRateTests; do
       if [[ "$_dead" == *"$_tok"* ]]; then
         _hold_deadline=1
       fi
@@ -346,39 +352,11 @@ if [[ "$_deadline_phase" == "only" ]]; then
     "$BIN" "$@"
     _st=$?
   else
-    _sim_width="$QUANTAP_TEST_SAFE_WIDTH"
-    if [[ "$_sim_width" -gt 3 ]]; then
-      _sim_width=3
-    fi
-    if [[ "$_sim_width" -lt 1 ]]; then
-      _sim_width=1
-    fi
-    quantap_wait_for_stage "$_sim_width" "deadline PlaybackSim shards" || \
-      echo "native-cpp-tests: PlaybackSim shards starting with the machine still busy" >&2
-    echo "native-cpp-tests: PlaybackSim belts (${_sim_width} shards)"
-    _st=0
-    _pids=()
-    _logs=()
-    for (( _i=0; _i<_sim_width; _i++ )); do
-      _shard_log="$OUT_DIR/deadline-sim-${_i}.log"
-      _logs+=("$_shard_log")
-      QUANTAP_NATIVE_DEADLINE_PHASE="" QUANTAP_NATIVE_TEST_FILTER=PlaybackSim "$BIN" --shard "${_i}/${_sim_width}" >"$_shard_log" 2>&1 &
-      _pids+=("$!")
-    done
-    for (( _j=0; _j<${#_pids[@]}; _j++ )); do
-      if ! wait "${_pids[_j]}"; then
-        _st=1
-        echo "---- native-cpp-tests PlaybackSim shard ${_j}/${_sim_width} FAILED ----" >&2
-        cat "${_logs[_j]}" >&2
-      fi
-    done
-    if [[ "$_st" -eq 0 ]]; then
-      quantap_wait_for_stage 1 "deadline CPU belts" || \
-        echo "native-cpp-tests: CPU deadline belts starting with the machine still busy" >&2
-      echo "native-cpp-tests: CPU deadline belts, serial"
-      QUANTAP_NATIVE_TEST_FILTER="DSPCPUHeadroomTests|DSPFullPathHighRatePerfTests|DSPToneGraphicRateTests" "$BIN"
-      _st=$?
-    fi
+    quantap_wait_for_stage 1 "deadline CPU belts" || \
+      echo "native-cpp-tests: CPU deadline belts starting with the machine still busy" >&2
+    echo "native-cpp-tests: CPU deadline belts, serial"
+    QUANTAP_NATIVE_TEST_FILTER="DSPCPUHeadroomTests|DSPFullPathHighRatePerfTests|DSPToneGraphicRateTests" "$BIN"
+    _st=$?
   fi
 elif [[ "$#" -gt 0 || "$PARTITION" -eq 1 ]]; then
   echo "native-cpp-tests: running 1 process (safe width ${QUANTAP_TEST_SAFE_WIDTH})"

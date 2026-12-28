@@ -19,7 +19,6 @@ Wired from scripts/test.sh and scripts/local-ci.sh.
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import subprocess
@@ -27,7 +26,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from gate_lib import ROOT, rel_posix, run_gate_main
+
 PBX = ROOT / "Quantap.xcodeproj" / "project.pbxproj"
 # Xcode ids in this project are usually 24 chars; a few legacy rows are 23/25.
 PBX_ID = r"[0-9A-Z]{22,26}"
@@ -346,7 +346,7 @@ def check_membership(text: str) -> list[str]:
     )
     errors.extend(check_project_yml_o3_parity(text))
     return errors
-def self_test() -> None:
+def self_test() -> int:
     group_sample = (
         "\t\tAA0000010000000000000G01 /* Audio */ = {\n"
         "\t\t\tisa = PBXGroup;\n"
@@ -392,30 +392,28 @@ def self_test() -> None:
         "PackedPipeTests.swift",
         "SpectrumFFTMeter.cpp",
     ]
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args()
-    if args.self_test:
-        self_test()
-        print("check-xcode-target-membership: self-test OK")
-        return 0
-    if not PBX.is_file():
-        print(f"missing {PBX.relative_to(ROOT)}", file=sys.stderr)
-        return 2
-    text = PBX.read_text(encoding="utf-8")
-    errors = check_membership(text)
-    if errors:
-        print("check-xcode-target-membership FAILED:", file=sys.stderr)
-        for block in errors:
-            print(block, file=sys.stderr)
-            print(file=sys.stderr)
-        return 1
-    print(
-        "check-xcode-target-membership OK "
-        "(QuantapTests Swift on disk in test target; Quantap app Swift on disk in app Sources; "
-        "no QuantapTests paths in app Sources)"
-    )
     return 0
+
+
+def scan() -> list[str]:
+    if not PBX.is_file():
+        return [f"missing {rel_posix(PBX)}"]
+    return check_membership(PBX.read_text(encoding="utf-8"))
+
+
+def main() -> int:
+    return run_gate_main(
+        "check-xcode-target-membership",
+        scan,
+        self_test_fn=self_test,
+        description=__doc__,
+        ok_message=(
+            "check-xcode-target-membership OK "
+            "(QuantapTests Swift on disk in test target; Quantap app Swift on disk in app Sources; "
+            "no QuantapTests paths in app Sources)"
+        ),
+    )
+
+
 if __name__ == "__main__":
     sys.exit(main())

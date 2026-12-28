@@ -89,8 +89,10 @@ enum {
     quantapPipelineHTTPRearmPost = 3,
 };
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_pipeline_http_rearm_action(
     int streaming, int httpOut, int sinkIdle, int needsRearm, int huntHolds, int localDAC);
+#endif
 
 struct QuantapHTTPTcpServer;
 
@@ -108,10 +110,12 @@ typedef struct QuantapPipelineHTTPFacts {
 } QuantapPipelineHTTPFacts;
 
 void quantap_pipeline_ensure_media(void* _Nullable ctx);
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_pipeline_rearm_http(void* _Nullable ctx, int32_t op);
 
 void quantap_ready_output_flow(void* _Nullable ctx);
 int quantap_ready_play_op(void* _Nullable ctx, QuantapReadyOutputSession* _Nullable session, int32_t op);
+#endif
 
 typedef struct QuantapReadyOutputFacts {
     double readyHz;        // cppcheck-suppress uninitMemberVarNoCtor
@@ -127,6 +131,7 @@ typedef struct QuantapReadyOutputFacts {
     int32_t streaming;     // cppcheck-suppress uninitMemberVarNoCtor
 } QuantapReadyOutputFacts;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_ready_output_facts_publish(const QuantapReadyOutputFacts* _Nullable facts);
 int quantap_ready_output_facts_copy(QuantapReadyOutputFacts* _Nullable out);
 
@@ -134,5 +139,6 @@ void quantap_ready_output_bind(QuantapReadyOutputSession* _Nullable session);
 
 void quantap_ready_output_bind_decide(
     QuantapReadyOutputSession* _Nullable session, int32_t huntPhase, int32_t streaming);
+#endif
 
 QUANTAP_C_BRIDGE_END

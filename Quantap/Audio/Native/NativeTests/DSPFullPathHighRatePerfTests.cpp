@@ -1,21 +1,22 @@
 #include "DSPBlock.h"
+#include "DSPBlockXInternal.h"
 #include "DSPCrossfeed.h"
-#include "DSPKernelDoor.h"
+#include "DSPKernelBridge.h"
 #include "DSPToneEQ.h"
-#include "LivePipelineDoor.h"
+#include "LivePipelineBridge.h"
 #include "NativeTestAssert.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
-#include "DSPKnobPaintDoor.h"
+#include "DSPParameterPresentationBridge.h"
 #include <cstring>
 #include "DSPQuantizer.h"
 #include "TapPackTestHelpers.hpp"
 #include <cstdint>
-#include "DSPKnobSession.h"
-#include "DSPPolicyDoor.h"
+#include "DSPParameterSession.h"
+#include "DSPPolicyBridge.h"
 
 namespace sub_0 {
 namespace {
@@ -163,7 +164,7 @@ void measureRow(const Row& row) {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPFullPathHighRatePerfTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPFullPathHighRatePerfTests) {
     const int firTaps = quantap_dsp_sinc_tap_length_default();
     QUANTAP_NATIVE_EXPECT_EQ(firTaps, 1'048'576);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count_for_rate(705'600.0), 32'768);
@@ -216,7 +217,7 @@ QUANTAP_NATIVE_BELT_VOID(DSPFullPathHighRatePerfTests) {
 namespace sub_1 {
 namespace {
 
-bool hasChip(const QuantapDSPHearingStoryPaint& story, const char* text) {
+bool hasChip(const QuantapDSPExplainerStoryPresentation& story, const char* text) {
     for (int32_t i = 0; i < story.chipCount; ++i) {
         if (std::strcmp(story.chipsBuf[i], text) == 0) {
             return true;
@@ -225,8 +226,8 @@ bool hasChip(const QuantapDSPHearingStoryPaint& story, const char* text) {
     return false;
 }
 
-QuantapDSPHearingFacts makeFacts(int32_t multiplier, int32_t code) {
-    QuantapDSPHearingFacts facts{};
+QuantapDSPExplainerFacts makeFacts(int32_t multiplier, int32_t code) {
+    QuantapDSPExplainerFacts facts{};
     facts.enabled = 1;
     facts.multiplier = multiplier;
     facts.taps = 16384;
@@ -237,9 +238,9 @@ QuantapDSPHearingFacts makeFacts(int32_t multiplier, int32_t code) {
     return facts;
 }
 
-QuantapDSPHearingStoryPaint paint(const QuantapDSPHearingFacts& facts) {
-    QuantapDSPHearingStoryPaint story{};
-    quantap_dsp_hearing_story_paint(&facts, &story);
+QuantapDSPExplainerStoryPresentation paint(const QuantapDSPExplainerFacts& facts) {
+    QuantapDSPExplainerStoryPresentation story{};
+    quantap_dsp_explainer_story_presentation(&facts, &story);
     return story;
 }
 
@@ -282,13 +283,13 @@ void testDisabledDSPOmitsCrossfeedChip() {
 
 void testHoldAndCompareShowCrossfeedWhenOn() {
     auto hold = makeFacts(4, quantapCrossfeedNatural);
-    hold.mode = quantapDSPHearingStoryHold;
+    hold.mode = quantapDSPExplainerStoryHold;
     QUANTAP_NATIVE_EXPECT(hasChip(paint(hold), "Crossfeed"));
     hold.crossfeedCode = quantapCrossfeedOff;
     QUANTAP_NATIVE_EXPECT(!hasChip(paint(hold), "Crossfeed"));
 
     auto compare = makeFacts(4, quantapCrossfeedNatural);
-    compare.mode = quantapDSPHearingStoryCompare;
+    compare.mode = quantapDSPExplainerStoryCompare;
     QUANTAP_NATIVE_EXPECT(hasChip(paint(compare), "Crossfeed"));
 }
 
@@ -298,7 +299,7 @@ void testOffPresetWithBassBitIsInactive() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPHearingStoryPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPExplainerStoryPolicyTests) {
     testMakeOffHasNoCrossfeedChip();
     testMakeNaturalShowsCrossfeedAfterPEQPath();
     testMakeSubtleWithBassStillSaysCrossfeed();
@@ -460,7 +461,7 @@ void testNullAndEmpty() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPHoldPackPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(DSPHoldPackPolicyTests) {
     testKnownWords();
     testTiesClampAndInf();
     testMatrix();
@@ -472,16 +473,16 @@ QUANTAP_NATIVE_BELT_VOID(DSPHoldPackPolicyTests) {
 namespace sub_3 {
 namespace {
 
-void testKnobSamplePolicyFilterLengthWritesPrefsLate() {
-    QuantapDSPKnobSampleWork work = {};
-    work.kind = quantapDSPKnobKindFilterLength;
+void testParameterSamplePolicyFilterLengthWritesPrefsLate() {
+    QuantapDSPParameterSampleWork work = {};
+    work.kind = quantapDSPParameterKindFilterLength;
     work.stage.taps = 65536;
     work.live.filterLength = 16384;
     work.live.multiplier = 1;
     work.live.multiplierMode = quantapDSPMultiplierModeAuto;
     work.live.phase = quantapDSPPhaseLinear;
     work.live.convolve = quantapDSPConvolvePolyphase;
-    quantap_dsp_knob_sample_policy_fill(&work);
+    quantap_dsp_parameter_sample_policy_fill(&work);
     QUANTAP_NATIVE_EXPECT_EQ(work.applies, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.changed, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.nextTaps, 65536);
@@ -492,16 +493,16 @@ void testKnobSamplePolicyFilterLengthWritesPrefsLate() {
     QUANTAP_NATIVE_EXPECT(work.logLine[0] != '\0');
 }
 
-void testKnobPassbandLiveVsPreviewAndSplitNoPublish() {
-    QuantapDSPKnobSampleWork work = {};
-    work.kind = quantapDSPKnobKindPassband;
+void testParameterPassbandLiveVsPreviewAndSplitNoPublish() {
+    QuantapDSPParameterSampleWork work = {};
+    work.kind = quantapDSPParameterKindPassband;
     work.stage.hasPassband = 1;
     work.stage.passband = quantapDSPPassbandRelaxed;
     work.live.passband = quantapDSPPassbandBrickWall;
     work.live.phase = quantapDSPPhaseLinear;
     work.live.convolve = quantapDSPConvolvePolyphase;
     work.live.multiplier = 4;
-    quantap_dsp_knob_sample_policy_fill(&work);
+    quantap_dsp_parameter_sample_policy_fill(&work);
     QUANTAP_NATIVE_EXPECT_EQ(work.applies, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.changed, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.writesPrefsEarly, 1);
@@ -510,45 +511,45 @@ void testKnobPassbandLiveVsPreviewAndSplitNoPublish() {
     QUANTAP_NATIVE_EXPECT_EQ(work.syncsAB, 1);
 
     work.isPreview = 1;
-    quantap_dsp_knob_sample_policy_fill(&work);
+    quantap_dsp_parameter_sample_policy_fill(&work);
     QUANTAP_NATIVE_EXPECT_EQ(work.writesPrefsEarly, 0);
     QUANTAP_NATIVE_EXPECT_EQ(work.writesPrefsLate, 0);
 
-    QuantapDSPKnobSampleWork split = {};
-    split.kind = quantapDSPKnobKindHybridSplit;
+    QuantapDSPParameterSampleWork split = {};
+    split.kind = quantapDSPParameterKindHybridSplit;
     split.stage.hasHybridSplit = 1;
     split.stage.hybridSplit = 1;
     split.live.hybridSplit = 0;
     split.live.phase = quantapDSPPhaseHybridTransient;
     split.live.convolve = quantapDSPConvolveBandwidthMix;
     split.live.multiplier = 4;
-    quantap_dsp_knob_sample_policy_fill(&split);
+    quantap_dsp_parameter_sample_policy_fill(&split);
     QUANTAP_NATIVE_EXPECT_EQ(split.publishesDelay, 0);
     QUANTAP_NATIVE_EXPECT_EQ(split.syncsAB, 1);
 
-    QuantapDSPKnobSampleWork solo = {};
-    solo.kind = quantapDSPKnobKindSoloDelta;
+    QuantapDSPParameterSampleWork solo = {};
+    solo.kind = quantapDSPParameterKindSoloDelta;
     solo.stage.hasSolo = 1;
     solo.stage.solo = 1;
     solo.live.phase = quantapDSPPhaseHybridTransient;
     solo.live.convolve = quantapDSPConvolvePolyphase;
     solo.live.multiplier = 4;
-    quantap_dsp_knob_sample_policy_fill(&solo);
+    quantap_dsp_parameter_sample_policy_fill(&solo);
     QUANTAP_NATIVE_EXPECT_EQ(solo.publishesDelay, 0);
     QUANTAP_NATIVE_EXPECT_EQ(solo.syncsAB, 0);
 }
 
-void testKnobLogLineNullGuard() {
-    quantap_dsp_knob_sample_policy_fill(nullptr);
+void testParameterLogLineNullGuard() {
+    quantap_dsp_parameter_sample_policy_fill(nullptr);
     char buf[8] = {};
-    QuantapDSPKnobSampleWork work = {};
+    QuantapDSPParameterSampleWork work = {};
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_log_line(quantapDSPKnobKindPassband, &work, buf, 0), 0);
+        quantap_dsp_parameter_log_line(quantapDSPParameterKindPassband, &work, buf, 0), 0);
 }
 
-void testKnobSamplePolicySoloGuideEnablingAndOff() {
-    QuantapDSPKnobSampleWork work = {};
-    work.kind = quantapDSPKnobKindSoloGuide;
+void testParameterSamplePolicySoloGuideEnablingAndOff() {
+    QuantapDSPParameterSampleWork work = {};
+    work.kind = quantapDSPParameterKindSoloGuide;
     work.stage.hasWantOn = 1;
     work.stage.wantOn = 1;
     work.live.phase = quantapDSPPhaseMinimum;
@@ -556,14 +557,14 @@ void testKnobSamplePolicySoloGuideEnablingAndOff() {
     work.live.solo = 0;
     work.live.multiplier = 1;
     work.live.multiplierMode = quantapDSPMultiplierModeAuto;
-    quantap_dsp_knob_sample_policy_fill(&work);
+    quantap_dsp_parameter_sample_policy_fill(&work);
     QUANTAP_NATIVE_EXPECT_EQ(work.wantOn, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.phaseChanged, 1);
     QUANTAP_NATIVE_EXPECT_EQ(work.nextPhase, quantapDSPPhaseHybridTransient);
     QUANTAP_NATIVE_EXPECT_EQ(work.nextSolo, 1);
 
-    QuantapDSPKnobSampleWork off = {};
-    off.kind = quantapDSPKnobKindSoloGuide;
+    QuantapDSPParameterSampleWork off = {};
+    off.kind = quantapDSPParameterKindSoloGuide;
     off.stage.hasWantOn = 1;
     off.stage.wantOn = 0;
     off.live.phase = quantapDSPPhaseHybridTransient;
@@ -571,7 +572,7 @@ void testKnobSamplePolicySoloGuideEnablingAndOff() {
     off.live.solo = 1;
     off.live.multiplier = 4;
     off.live.multiplierMode = quantapDSPMultiplierModeTimes4;
-    quantap_dsp_knob_sample_policy_fill(&off);
+    quantap_dsp_parameter_sample_policy_fill(&off);
     QUANTAP_NATIVE_EXPECT_EQ(off.wantOn, 0);
     QUANTAP_NATIVE_EXPECT_EQ(off.phaseChanged, 0);
     QUANTAP_NATIVE_EXPECT_EQ(off.nextPhase, quantapDSPPhaseHybridTransient);
@@ -579,27 +580,27 @@ void testKnobSamplePolicySoloGuideEnablingAndOff() {
     QUANTAP_NATIVE_EXPECT_EQ(off.nextSolo, 0);
 }
 
-void testKnobCompatibleAppliesMatchesPolicyDoor() {
+void testParameterCompatibleAppliesMatchesPolicyBridge() {
     const int32_t phase = quantapDSPPhaseLinear;
     const int32_t conv = quantapDSPConvolvePolyphase;
     const int32_t l = 1;
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindPassband, phase, conv, l),
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindPassband, phase, conv, l),
         quantap_dsp_passband_applies(phase, conv, l) != 0 ? 1 : 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindAllowImaging, phase, conv, l),
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindAllowImaging, phase, conv, l),
         quantap_dsp_passband_applies(phase, conv, l) != 0 ? 1 : 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindPrototype, phase, conv, l),
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindPrototype, phase, conv, l),
         quantap_dsp_prototype_applies(phase, conv, l) != 0 ? 1 : 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindPhaseMath, phase, conv, l),
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindPhaseMath, phase, conv, l),
         quantap_dsp_phase_math_applies(phase, conv, l) != 0 ? 1 : 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindHybridSplit, phase, conv, l),
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindHybridSplit, phase, conv, l),
         quantap_dsp_split_applies(phase, conv, l) != 0 ? 1 : 0);
     QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dsp_knob_compatible_applies(quantapDSPKnobKindFilterLength, phase, conv, l), 1);
+        quantap_dsp_parameter_compatible_applies(quantapDSPParameterKindFilterLength, phase, conv, l), 1);
 }
 
 void testUserConfigDecideAllBranches() {
@@ -611,7 +612,7 @@ void testUserConfigDecideAllBranches() {
     in.hasPreset = 1;
     in.sessionOn = 0;
     in.liveMultiplier = 4;
-    in.liveKnobs.upsampleFilterLengthValue = 16384;
+    in.liveParameters.upsampleFilterLengthValue = 16384;
     in.preset.configOn = 1;
     in.preset.mode = 99;
     in.preset.taps = 65536;
@@ -624,17 +625,17 @@ void testUserConfigDecideAllBranches() {
     QUANTAP_NATIVE_EXPECT_EQ(plan.enableChanged, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.wantOn, 1);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rebuilds, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.nextKnobs.upsampleMultiplierModeValue, quantapDSPMultiplierModeAuto);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.nextKnobs.upsampleFilterLengthValue, 65536);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.nextParameters.upsampleMultiplierModeValue, quantapDSPMultiplierModeAuto);
+    QUANTAP_NATIVE_EXPECT_EQ(plan.nextParameters.upsampleFilterLengthValue, 65536);
     QUANTAP_NATIVE_EXPECT(plan.logLine[0] != '\0');
 
     in.sessionOn = 1;
-    in.liveKnobs.isUpsamplingEnabledFlag = 1;
+    in.liveParameters.isUpsamplingEnabledFlag = 1;
     quantap_dsp_user_config_decide(&in, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.enableChanged, 0);
     QUANTAP_NATIVE_EXPECT_EQ(plan.rebuilds, 1);
 
-    in.liveKnobs = plan.nextKnobs;
+    in.liveParameters = plan.nextParameters;
     quantap_dsp_user_config_decide(&in, &plan);
     QUANTAP_NATIVE_EXPECT_EQ(plan.matches, 1);
 }
@@ -678,12 +679,12 @@ void testMultiplierModeDecideAllBranches() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(DSPKnobSessionPolicyTests) {
-    testKnobCompatibleAppliesMatchesPolicyDoor();
-    testKnobSamplePolicyFilterLengthWritesPrefsLate();
-    testKnobPassbandLiveVsPreviewAndSplitNoPublish();
-    testKnobSamplePolicySoloGuideEnablingAndOff();
-    testKnobLogLineNullGuard();
+QUANTAP_NATIVE_TEST_VOID(DSPParameterSessionPolicyTests) {
+    testParameterCompatibleAppliesMatchesPolicyBridge();
+    testParameterSamplePolicyFilterLengthWritesPrefsLate();
+    testParameterPassbandLiveVsPreviewAndSplitNoPublish();
+    testParameterSamplePolicySoloGuideEnablingAndOff();
+    testParameterLogLineNullGuard();
     testUserConfigDecideAllBranches();
     testMultiplierModeDecideAllBranches();
 }

@@ -1,12 +1,12 @@
 #include "PolicyTablesInternal.hpp"
 #include "AudioDeadlinePolicy.h"
-#include "GridHuntAllowanceDoor.h"
+#include "GridHuntAllowanceBridge.h"
 #include <atomic>
 #include <cmath>
 #include "AudioDeadlineShared.h"
 #include "PolicyTables.h"
-#include "PaintTable.hpp"
-#include "TapHALDoor.h"
+#include "PresentationTable.hpp"
+#include "TapHALBridge.h"
 #include <array>
 #include "AudioDeadline.h"
 
@@ -305,7 +305,7 @@ int quantap_tap_start_ingest_blocks_for_wait_sheet(int action) {
 
 namespace {
 
-constexpr auto kAllowOpGrant = std::to_array<PaintCodeIntRow>({
+constexpr auto kAllowOpGrant = std::to_array<PresentationCodeIntRow>({
     {quantapAllowOpRequestRecordPermission, 0},
     {quantapAllowOpLocalDACInputEnableIO, 0},
     {quantapAllowOpLocalDACAudioComponentInstanceNew, 0},
@@ -326,7 +326,7 @@ constexpr auto kAllowOpGrant = std::to_array<PaintCodeIntRow>({
 extern "C" {
 
 int quantap_allow_once_grant(int op) {
-    return paintIntByCode(std::span{kAllowOpGrant}, op, -1);
+    return presentationIntByCode(std::span{kAllowOpGrant}, op, -1);
 }
 
 int quantap_allow_once_requires(int op, int moment) {

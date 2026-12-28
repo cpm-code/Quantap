@@ -227,7 +227,7 @@ static int runDACGainPCMWordMicroPolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(DACGainPCMWordMicroPolicyTests) {
+QUANTAP_NATIVE_TEST(DACGainPCMWordMicroPolicyTests) {
     if (runDACGainPCMWordMicroPolicyTestsBase() != 0) return 1;
     if (sub_DACDeviceGridFillPolicyTests::runDACDeviceGridFillPolicyTests() != 0) return 1;
     return 0;

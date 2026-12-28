@@ -88,15 +88,15 @@ extension VUMeterFrame {
 }
 
 final nonisolated class VUMeterStore: Sendable {
-    private let cppBox: UncheckedSendableBox<OpaquePointer>
+    private let cppBox: SendableOpaquePointer
     var cpp: OpaquePointer {
-        cppBox.value
+        cppBox.pointer
     }
 
-    private let dacDeadlineLock = Mutex(UncheckedSendableBox<OpaquePointer?>(nil))
+    private let dacDeadlineLock = Mutex<SendableOpaquePointer?>(nil)
 
     init() {
-        cppBox = UncheckedSendableBox(quantap_vu_meter_store_create())
+        cppBox = SendableOpaquePointer(quantap_vu_meter_store_create())
     }
 
     deinit {
@@ -105,40 +105,40 @@ final nonisolated class VUMeterStore: Sendable {
     }
 
     var boundDACDeadline: OpaquePointer? {
-        dacDeadlineLock.withLock { $0 }.value
+        dacDeadlineLock.withLock { $0?.pointer }
     }
 
     func bindDACDeadline(_ deadline: OpaquePointer?) {
         Self.retainDeadline(deadline)
-        let next = UncheckedSendableBox(deadline)
+        let next = deadline.map(SendableOpaquePointer.init)
         let previous = dacDeadlineLock.withLock { current in
             let old = current
             current = next
             return old
         }
-        Self.releaseDeadline(previous.value)
+        Self.releaseDeadline(previous?.pointer)
     }
 
     func syncSourceToSinkDeadline() {
-        let next = UncheckedSendableBox<OpaquePointer?>(quantap_source_to_sink_copy_deadline())
-        let previous = dacDeadlineLock.withLock { current -> UncheckedSendableBox<OpaquePointer?> in
-            if current.value == next.value {
+        let next = quantap_source_to_sink_copy_deadline().map(SendableOpaquePointer.init)
+        let previous = dacDeadlineLock.withLock { current -> SendableOpaquePointer? in
+            if current == next {
                 return next
             }
             let old = current
             current = next
             return old
         }
-        Self.releaseDeadline(previous.value)
+        Self.releaseDeadline(previous?.pointer)
     }
 
     func withRetainedDACDeadline<R>(_ body: (OpaquePointer?) -> R) -> R {
-        let retained = dacDeadlineLock.withLock { current -> UncheckedSendableBox<OpaquePointer?> in
-            Self.retainDeadline(current.value)
+        let retained = dacDeadlineLock.withLock { current -> SendableOpaquePointer? in
+            Self.retainDeadline(current?.pointer)
             return current
         }
-        defer { Self.releaseDeadline(retained.value) }
-        return body(retained.value)
+        defer { Self.releaseDeadline(retained?.pointer) }
+        return body(retained?.pointer)
     }
 
     private static func retainDeadline(_ deadline: OpaquePointer?) {

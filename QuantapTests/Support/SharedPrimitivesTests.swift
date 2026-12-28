@@ -261,7 +261,7 @@ struct SharedPrimitivesTests {
     }
 }
 
-/// Test-only header parse view; production parses headers in the HTTP doors.
+/// Test-only header parse view; production parses headers in the HTTP bridges.
 enum HTTPHeaderFields {
     typealias Duplicate = QuantapHTTPHeaderDuplicate
 

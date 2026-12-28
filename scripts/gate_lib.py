@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_TOPS = ("Quantap", "QuantapTests")
@@ -61,6 +63,70 @@ def baseline_rows_skip_line_comments(path: Path) -> list[str]:
     if not path.is_file():
         return []
     return [s for line in path.read_text(encoding="utf-8").splitlines() if (s := line.strip()) and not s.startswith("#")]
+
+
+def read_numeric_baseline(path: Path) -> int:
+    if not path.is_file():
+        raise FileNotFoundError(f"missing baseline file: {path}")
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            return int(line)
+    raise ValueError(f"no numeric baseline found in {path}")
+
+
+def write_numeric_baseline(path: Path, count: int, header_lines: Sequence[str] = ()) -> None:
+    prefix = "".join(f"{line}\n" for line in header_lines)
+    path.write_text(f"{prefix}{count}\n", encoding="utf-8")
+
+
+def write_line_baseline(path: Path, rows: Sequence[str], header_lines: Sequence[str] = ()) -> None:
+    prefix = "".join(f"{line}\n" for line in header_lines)
+    body = "\n".join(rows) + ("\n" if rows else "")
+    path.write_text(prefix + body, encoding="utf-8")
+
+
+def check_numeric_ratchet(
+    actual: int,
+    baseline: int,
+    *,
+    gate_name: str,
+    label: str = "",
+    unit: str = "",
+    hits: Sequence[str] = (),
+    exact: bool = True,
+    above_hint: str = "",
+    lower_hint: str = "",
+) -> int:
+    prefix = f"{gate_name} ({label})" if label else gate_name
+    suffix = f" {unit}" if unit else ""
+    if actual > baseline:
+        extra = f"; {above_hint}" if above_hint else ""
+        print(f"{prefix}: FAILED ({actual}{suffix} > baseline {baseline}{extra})", file=sys.stderr)
+        for row in hits:
+            print(row, file=sys.stderr)
+        return 1
+    if actual < baseline:
+        if exact:
+            extra = f"; {lower_hint}" if lower_hint else ""
+            print(f"{prefix}: FAILED ({actual}{suffix} < baseline {baseline}{extra})", file=sys.stderr)
+            return 1
+        note = f"; {lower_hint}" if lower_hint else "; consider lowering baseline"
+        print(f"{prefix}: ok ({actual}{suffix} < baseline {baseline}{note})")
+        return 0
+    print(f"{prefix}: ok ({actual} / {baseline}{suffix})")
+    return 0
+
+
+def load_bridge_module() -> ModuleType:
+    bridge_script = Path(__file__).resolve().parent / "gen-swift-c-bridge.py"
+    spec = importlib.util.spec_from_file_location("gen_swift_c_bridge", bridge_script)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {bridge_script}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["gen_swift_c_bridge"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 def line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 def _strip_c_spans(text: str, *, keep_quote_markers: bool) -> str:
@@ -117,26 +183,10 @@ def strip_swift(text: str) -> str:
                     j += 1
             out.append(re.sub(r"[^\n]", " ", text[i:j]))
             i = j
-        elif c == "#" and re.match(r'#+"', text[i:]):
-            hashes = re.match(r"#+", text[i:]).group(0)
-            body = i + len(hashes)
-            delim = '"""' if text.startswith('"""', body) else '"'
-            end = text.find(delim + hashes, body + len(delim))
-            end = n if end < 0 else end + len(delim) + len(hashes)
+        elif _swift_string_open_hashes(text, i) is not None:
+            end = swift_skip_string(text, i)
             out.append(re.sub(r"[^\n]", " ", text[i:end]))
-            i = end
-        elif text.startswith('"""', i):
-            end = text.find('"""', i + 3)
-            end = n if end < 0 else end + 3
-            out.append(re.sub(r"[^\n]", " ", text[i:end]))
-            i = end
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] != '"' and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            j = min(j + 1, n)
-            out.append(re.sub(r"[^\n]", " ", text[i:j]))
-            i = j
+            i = max(end, i + 1)
         else:
             out.append(c)
             i += 1
@@ -202,22 +252,52 @@ def drop_cplusplus_blocks(text: str) -> str:
     return "\n".join(out)
 
 
+def _swift_string_open_hashes(text: str, i: int) -> int | None:
+    """If text[i:] opens a Swift string literal, return leading '#' count."""
+    n = len(text)
+    if i >= n:
+        return None
+    if text[i] == '"':
+        return 0
+    if text[i] == "#":
+        j = i
+        while j < n and text[j] == "#":
+            j += 1
+        if j < n and text[j] == '"':
+            return j - i
+    return None
+
+
 def swift_skip_string(text: str, i: int) -> int:
     n = len(text)
-    if text.startswith('"""', i) or text.startswith("'''", i):
-        quote = text[i : i + 3]
-        end = text.find(quote, i + 3)
-        return n if end < 0 else end + 3
-    i += 1
-    while i < n:
-        if text[i] == "\\":
-            i += 2
+    hashes = _swift_string_open_hashes(text, i)
+    if hashes is None:
+        return i + 1 if i < n else n
+    j = i + hashes
+    if text.startswith('"""', j):
+        end_delim = '"""' + ("#" * hashes)
+        esc_prefix = "\\" + ("#" * hashes)
+        j += 3
+        while j < n:
+            if text.startswith(esc_prefix, j):
+                j += len(esc_prefix) + 1
+                continue
+            if text.startswith(end_delim, j):
+                return j + len(end_delim)
+            j += 1
+        return n
+    end_delim = '"' + ("#" * hashes)
+    esc_prefix = "\\" + ("#" * hashes)
+    j += 1
+    while j < n:
+        if text.startswith(esc_prefix, j):
+            j += len(esc_prefix) + 1
             continue
-        if text[i] == '"':
-            return i + 1
-        if text[i] == "\n":
-            return i
-        i += 1
+        if text.startswith(end_delim, j):
+            return j + len(end_delim)
+        if text[j] == "\n":
+            return j
+        j += 1
     return n
 
 
@@ -226,8 +306,20 @@ def swift_skip_comment(text: str, i: int) -> int:
     if text.startswith("//", i):
         end = text.find("\n", i)
         return n if end < 0 else end + 1
-    end = text.find("*/", i + 2)
-    return n if end < 0 else end + 2
+    if text.startswith("/*", i):
+        depth = 1
+        j = i + 2
+        while j < n and depth:
+            if text.startswith("/*", j):
+                depth += 1
+                j += 2
+            elif text.startswith("*/", j):
+                depth -= 1
+                j += 2
+            else:
+                j += 1
+        return j
+    return i + 1 if i < n else n
 
 
 def swift_strip_comments_preserve_strings(text: str) -> str:
@@ -235,13 +327,13 @@ def swift_strip_comments_preserve_strings(text: str) -> str:
     while i < n:
         if text.startswith("//", i) or text.startswith("/*", i):
             nxt = swift_skip_comment(text, i)
-            out.append(" " * (nxt - i))
-            i = nxt
+            out.append(re.sub(r"[^\n]", " ", text[i:nxt]))
+            i = max(nxt, i + 1)
             continue
-        if text[i] == '"':
+        if _swift_string_open_hashes(text, i) is not None:
             nxt = swift_skip_string(text, i)
             out.append(text[i:nxt])
-            i = nxt
+            i = max(nxt, i + 1)
             continue
         out.append(text[i])
         i += 1
@@ -254,24 +346,39 @@ def run_gate_main(
     *,
     self_test_fn: Callable[[], int | None] | None = None,
     description: str | None = None,
+    supports_list: bool = False,
+    list_exit_fn: Callable[[Sequence[str]], int] | None = None,
+    ok_message: str | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--self-test", action="store_true")
+    if supports_list:
+        parser.add_argument("--list", action="store_true", help="print every violation")
     args = parser.parse_args()
-    if self_test_fn is not None:
+    if args.self_test:
+        if self_test_fn is not None:
+            rc = self_test_fn()
+            if rc is not None and rc != 0:
+                return rc
+        print(f"{gate_name}: self-test ok")
+        return 0
+    if self_test_fn is not None and not (supports_list and args.list):
         rc = self_test_fn()
         if rc is not None and rc != 0:
             return rc
-    if args.self_test:
-        print(f"{gate_name}: self-test ok")
-        return 0
     rows = list(scan_fn())
+    if supports_list and args.list:
+        for row in rows:
+            print(row)
+        if list_exit_fn is not None:
+            return list_exit_fn(rows)
+        return 1 if rows else 0
     if rows:
         print(f"{gate_name}: {len(rows)} violation(s)", file=sys.stderr)
         for row in rows:
             print(row, file=sys.stderr)
         return 1
-    print(f"{gate_name}: ok")
+    print(ok_message or f"{gate_name}: ok")
     return 0
 
 
@@ -453,3 +560,46 @@ def brace_delta(tokens: list[Tok]) -> int:
             if depth < 0:
                 return depth
     return depth
+
+
+def _self_test() -> int:
+    nested = "let a = 1 /* outer /* inner */ still outer */ let b = 2"
+    end = swift_skip_comment(nested, nested.index("/*"))
+    assert nested[end:].strip() == "let b = 2", nested[end:]
+
+    multiline_comment = "a /* line1\nline2\nline3 */ b"
+    stripped = swift_strip_comments_preserve_strings(multiline_comment)
+    assert stripped.count("\n") == 2, repr(stripped)
+    assert stripped.startswith("a ") and stripped.endswith(" b"), repr(stripped)
+
+    raw = 'let s = #"hello "world" \\#" end"# + 1'
+    start = raw.index("#")
+    assert raw[swift_skip_string(raw, start):].strip() == "+ 1"
+    stripped_raw = swift_strip_comments_preserve_strings(f'{raw} // tail')
+    assert '#"hello "world" \\#" end"#' in stripped_raw and "tail" not in stripped_raw
+
+    raw_multi = 'let s = #"""\n"quoted"\n"""# + 2'
+    assert raw_multi[swift_skip_string(raw_multi, raw_multi.index("#")):].strip() == "+ 2"
+
+    raw_escaped = 'let s = #"before \\#" secret"# + after'
+    stripped_esc = strip_swift(raw_escaped)
+    assert "secret" not in stripped_esc and "+ after" in stripped_esc, repr(stripped_esc)
+
+    esc_multi = 'let s = """\nhello \\"\\"\\" secret\n""" + tail'
+    stripped_multi = strip_swift(esc_multi)
+    assert stripped_multi.count("\n") == 2, repr(stripped_multi)
+    assert "secret" not in stripped_multi and "+ tail" in stripped_multi, repr(stripped_multi)
+
+    saved_argv = sys.argv
+    try:
+        sys.argv = ["gate_lib", "--list"]
+        assert run_gate_main("demo", lambda: ["hit1"], supports_list=True) == 1
+        assert run_gate_main("demo", list, supports_list=True) == 0
+    finally:
+        sys.argv = saved_argv
+    print("gate_lib self-test: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_self_test())

@@ -7,21 +7,16 @@
 #include <algorithm>
 #include "AudioDeadlineShared.h"
 #include "HTTPStreamMath.h"
-#include "HTTPStreamPaintDoor.h"
+#include "HTTPStreamPresentationBridge.h"
 #include "HTTPStreamPump.h"
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include <cstring>
 
-static int hexValue(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
-    return -1;
-}
+using quantap::textOps::hexValue;
 
 namespace {
 
-constexpr size_t kMaxHeaderBytes = 512000;
+constexpr size_t kMaxHeaderBytes = 65536;
 
 struct PullJob {
     std::shared_ptr<QuantapDMRState> state;
@@ -39,9 +34,7 @@ struct PullJob {
     BodyFraming framing = BodyFraming::kRaw;
     int64_t contentLength = -1;
     int64_t bodyBytes = 0;
-    ChunkState chunkState = ChunkState::kSizeLine;
-    size_t chunkRemaining = 0;
-    std::string chunkLine;
+    quantap_dmr::ChunkDecoder chunk{};
 
     PullJob() = default;
     PullJob(const PullJob&) = delete;
@@ -55,6 +48,36 @@ struct SendJob {
     std::string request;
 };
 
+struct HeaderTimeoutCtx {
+    std::shared_ptr<QuantapDMRState> state;
+    uint64_t token = 0;
+};
+
+void onHeaderTimeout(HeaderTimeoutCtx* ctx) {
+    if (ctx == nullptr || !ctx->state || !ctx->state->alive.load(std::memory_order_acquire)) {
+        return;
+    }
+    QuantapDMRState* r = ctx->state.get();
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        if (ctx->token != r->generation || r->httpHeadersDone) {
+            return;
+        }
+    }
+    quantap_dmr::note(r, 1, "DMR GET header timeout");
+    quantap_dmr::failPull(r, ctx->token, nullptr);
+}
+
+void armHeaderTimer(const std::shared_ptr<QuantapDMRState>& state, uint64_t token) {
+    if (!state || state->queue == nullptr) return;
+    const int64_t timeoutNs = state->headerTimeoutNs.load(std::memory_order_acquire);
+    auto ctx = std::make_unique<HeaderTimeoutCtx>();
+    ctx->state = state;
+    ctx->token = token;
+    (void)state->headerTimer.arm<HeaderTimeoutCtx, onHeaderTimeout>(
+        state->queue, timeoutNs, 50ULL * 1000 * 1000, std::move(ctx));
+}
+
 bool live(const PullJob* job) {
     if (job == nullptr || !job->state || !job->state->alive.load(std::memory_order_acquire)) {
         return false;
@@ -63,7 +86,7 @@ bool live(const PullJob* job) {
     return job->token == job->state->generation;
 }
 
-void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len);
+void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t generation);
 int pullPaused(QuantapDMRState* r);
 void stashPausedJob(QuantapDMRState* r, std::unique_ptr<PullJob> job);
 void dropPausedPull(QuantapDMRState* r);
@@ -180,7 +203,7 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
     }
     if (r->state == quantapDMRStatePausedPlayback && r->headerReady) {
         guard.unlock();
-        holdPausedBody(r, data, len);
+        holdPausedBody(r, data, len, generation);
         return;
     }
     if (r->headerReady) {
@@ -192,7 +215,7 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
     if (r->header.size() > kMaxHeaderBytes) {
         guard.unlock();
         quantap_dmr::note(r, 1, "DMR WAV header too large");
-        quantap_dmr::failPull(r, nullptr);
+        quantap_dmr::failPull(r, generation, nullptr);
         return;
     }
     int consumed = 0, hasFmt = 0, channels = 0, depth = 0;
@@ -241,7 +264,7 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
             paused = r->state == quantapDMRStatePausedPlayback ? 1 : 0;
         }
         if (paused != 0) {
-            holdPausedBody(r, leftover.data(), leftover.size());
+            holdPausedBody(r, leftover.data(), leftover.size(), generation);
         } else {
             writeAligned(r, leftover.data(), leftover.size(), generation);
         }
@@ -250,73 +273,8 @@ void ingest(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t genera
 
 bool decodeChunkedAndIngest(PullJob* job, QuantapDMRState* r, const uint8_t* data, size_t len) {
     std::vector<uint8_t> decoded;
-    decoded.reserve(len);
-    size_t i = 0;
-    while (i < len) {
-        using S = PullJob::ChunkState;
-        if (job->chunkState == S::kDone) break;
-        if (job->chunkState == S::kData) {
-            const size_t take = std::min(len - i, job->chunkRemaining);
-            decoded.insert(decoded.end(), data + i, data + i + take);
-            i += take;
-            job->chunkRemaining -= take;
-            if (job->chunkRemaining == 0) job->chunkState = S::kDataCR;
-            continue;
-        }
-        const uint8_t b = data[i++];
-        if (job->chunkState == S::kDataCR) {
-            if (b == '\r') {
-                job->chunkState = S::kDataLF;
-            } else if (b == '\n') {
-                job->chunkState = S::kSizeLine;
-            } else {
-                return false;
-            }
-        } else if (job->chunkState == S::kDataLF) {
-            if (b != '\n') return false;
-            job->chunkState = S::kSizeLine;
-        } else if (job->chunkState == S::kSizeLine) {
-            if (b == '\n') {
-                size_t end = job->chunkLine.find(';');
-                std::string hex = job->chunkLine.substr(0, end);
-                while (!hex.empty() && (hex.back() == '\r' || hex.back() == ' ' || hex.back() == '\t')) hex.pop_back();
-                size_t start = 0;
-                while (start < hex.size() && (hex[start] == ' ' || hex[start] == '\t')) ++start;
-                hex = hex.substr(start);
-                job->chunkLine.clear();
-                if (hex.empty()) return false;
-                size_t val = 0;
-                for (char c : hex) {
-                    const int digit = hexValue(c);
-                    if (digit < 0) return false;
-                    if (val > (std::numeric_limits<size_t>::max() - static_cast<size_t>(digit)) / 16) return false;
-                    val = val * 16 + static_cast<size_t>(digit);
-                }
-                if (val == 0) {
-                    job->chunkState = S::kTrailerLine;
-                } else {
-                    job->chunkRemaining = val;
-                    job->chunkState = S::kData;
-                }
-            } else if (job->chunkLine.size() < 256) {
-                job->chunkLine.push_back(static_cast<char>(b));
-            } else {
-                return false;
-            }
-        } else if (job->chunkState == S::kTrailerLine) {
-            if (b == '\n') {
-                if (job->chunkLine.empty() || job->chunkLine == "\r") {
-                    job->chunkLine.clear();
-                    job->chunkState = S::kDone;
-                } else {
-                    job->chunkLine.clear();
-                }
-            } else if (job->chunkLine.size() < 4096) {
-                job->chunkLine.push_back(static_cast<char>(b));
-            } else {
-                return false;
-            }
-        }
+    if (!quantap_dmr::decodeChunkedBytes(&job->chunk, data, len, &decoded)) {
+        return false;
     }
     if (!decoded.empty()) ingest(r, decoded.data(), decoded.size(), job->token);
     return true;
@@ -333,11 +291,11 @@ bool ingestBody(PullJob* job, QuantapDMRState* r, const uint8_t* data, size_t le
     if (job->framing == PullJob::BodyFraming::kChunked) {
         if (!decodeChunkedAndIngest(job, r, data, len)) {
             quantap_dmr::note(r, 1, "DMR GET invalid chunk framing");
-            quantap_dmr::failPull(r, nullptr);
+            quantap_dmr::failPull(r, job->token, nullptr);
             return false;
         }
     } else if (pullPaused(r) != 0) {
-        holdPausedBody(r, data, len);
+        holdPausedBody(r, data, len, job->token);
         job->bodyBytes += static_cast<int64_t>(len);
     } else {
         ingest(r, data, len, job->token);
@@ -347,7 +305,7 @@ bool ingestBody(PullJob* job, QuantapDMRState* r, const uint8_t* data, size_t le
 }
 
 bool pullEndedCleanly(const PullJob* job) {
-    if (job->framing == PullJob::BodyFraming::kChunked) return job->chunkState == PullJob::ChunkState::kDone;
+    if (job->framing == PullJob::BodyFraming::kChunked) return job->chunk.state == PullJob::ChunkState::kDone;
     if (job->contentLength == -2) return false;
     return job->framing == PullJob::BodyFraming::kContentLength ? job->bodyBytes >= job->contentLength : job->bodyBytes > 0;
 }
@@ -357,11 +315,12 @@ int pullPaused(QuantapDMRState* r) {
     return r->state == quantapDMRStatePausedPlayback ? 1 : 0;
 }
 
-void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len) {
+void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t generation) {
     if (r == nullptr || data == nullptr || len == 0) return;
     int overflow = 0;
     {
         std::lock_guard<std::mutex> guard(r->lock);
+        if (generation != r->generation) return;
         if (r->pauseHold.size() + len > kMaxHeaderBytes) {
             overflow = 1;
         } else {
@@ -370,7 +329,7 @@ void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len) {
     }
     if (overflow != 0) {
         quantap_dmr::note(r, 1, "DMR pause hold exceeded");
-        quantap_dmr::failPull(r, nullptr);
+        quantap_dmr::failPull(r, generation, nullptr);
     }
 }
 
@@ -416,7 +375,7 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
     QuantapDMRState* r = job->state.get();
     if (error != 0) {
         quantap_dmr::note(r, 1, "DMR GET read failed (errno " + std::to_string(error) + ")");
-        quantap_dmr::failPull(r, nullptr);
+        quantap_dmr::failPull(r, job->token, nullptr);
         return;
     }
     if (data != nullptr && len > 0) {
@@ -426,27 +385,36 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
             job->pending.insert(job->pending.end(), data, data + len);
             if (job->pending.size() > kMaxHeaderBytes) {
                 quantap_dmr::note(r, 1, "DMR GET headers too large");
-                quantap_dmr::failPull(r, nullptr);
+                quantap_dmr::failPull(r, job->token, nullptr);
                 return;
             }
             int32_t offset = 0;
             if (quantap_http_read_header_end_offset(
                     job->pending.data(), static_cast<int32_t>(job->pending.size()), &job->cursor, &offset) != 0 &&
-                offset >= 0) {
+                offset >= 0 && static_cast<size_t>(offset) <= job->pending.size()) {
+                for (size_t i = 0; i < static_cast<size_t>(offset); ++i) {
+                    const uint8_t b = job->pending[i];
+                    if (b == 0x7F || (b < 0x20 && b != '\t' && b != '\r' && b != '\n')) {
+                        quantap_dmr::note(r, 1, "DMR GET invalid header bytes");
+                        quantap_dmr::failPull(r, job->token, nullptr);
+                        return;
+                    }
+                }
                 const std::string head(job->pending.begin(), job->pending.begin() + offset);
                 if (quantap_http_status_code_parse(head.c_str()) != 200) {
                     quantap_dmr::note(r, 1, "DMR GET " + quantap_dmr::firstHeaderLine(head));
-                    quantap_dmr::failPull(r, nullptr);
+                    quantap_dmr::failPull(r, job->token, nullptr);
                     return;
                 }
                 if (quantap_http_pull_content_type_allows_audio(head.c_str()) == 0) {
                     quantap_dmr::note(r, 1, "DMR GET Content-Type is not audio");
-                    quantap_dmr::failPull(r, nullptr);
+                    quantap_dmr::failPull(r, job->token, nullptr);
                     return;
                 }
                 {
                     std::lock_guard<std::mutex> guard(r->lock);
                     if (job->token == r->generation) {
+                        r->httpHeadersDone = true;
                         double lpcmRate = 0;
                         int lpcmChannels = 0;
                         r->lpcmBigEndianBps = 0;
@@ -463,8 +431,20 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
                         }
                     }
                 }
+                r->headerTimer.cancel();
+                const int64_t contentLength = quantap_dmr::headerContentLength(head);
+                if (contentLength == -2) {
+                    quantap_dmr::note(r, 1, "DMR GET invalid Content-Length");
+                    quantap_dmr::failPull(r, job->token, nullptr);
+                    return;
+                }
                 const bool isChunked = quantap_dmr::headerHasChunkedTransferEncoding(head);
-                job->contentLength = quantap_dmr::headerContentLength(head);
+                if (isChunked && contentLength >= 0) {
+                    quantap_dmr::note(r, 1, "DMR GET ambiguous Transfer-Encoding and Content-Length");
+                    quantap_dmr::failPull(r, job->token, nullptr);
+                    return;
+                }
+                job->contentLength = contentLength;
                 job->framing = isChunked
                                    ? PullJob::BodyFraming::kChunked
                                    : (job->contentLength >= 0 ? PullJob::BodyFraming::kContentLength : PullJob::BodyFraming::kRaw);
@@ -483,7 +463,7 @@ void onReceive(const uint8_t* data, int32_t len, int32_t complete, int32_t error
             quantap_dmr::finishPullClean(r, job->token);
             return;
         }
-        quantap_dmr::failPull(r, nullptr);
+        quantap_dmr::failPull(r, job->token, nullptr);
         return;
     }
     if (pullPaused(r) != 0) {
@@ -505,7 +485,7 @@ void onSent(int32_t status, void* ctx) {
         }
     }
     quantap_dmr::note(send->state.get(), 1, "DMR GET send failed (errno " + std::to_string(status) + ")");
-    quantap_dmr::failPull(send->state.get(), nullptr);
+    quantap_dmr::failPull(send->state.get(), send->token, nullptr);
 }
 
 void onConnect(int32_t ready, void* ctx) {
@@ -514,7 +494,7 @@ void onConnect(int32_t ready, void* ctx) {
     QuantapDMRState* r = job->state.get();
     if (ready == 0 || job->conn == nullptr) {
         quantap_dmr::note(r, 1, "DMR GET failed: connect");
-        quantap_dmr::failPull(r, job->conn);
+        quantap_dmr::failPull(r, job->token, job->conn);
         return;
     }
     {
@@ -532,6 +512,7 @@ void onConnect(int32_t ready, void* ctx) {
     const auto* reqBytes = reinterpret_cast<const uint8_t*>(send->request.data());
     const auto reqLen = static_cast<int32_t>(send->request.size());
     quantap_http_tcp_connection_send(job->conn, reqBytes, reqLen, onSent, send.release());
+    armHeaderTimer(job->state, job->token);
     quantap_http_read_cursor_init(&job->cursor);
     receiveNext(std::move(job));
 }
@@ -558,6 +539,7 @@ uint16_t streamPort(QuantapDMRState* r) {
 }
 
 void stopPull(QuantapDMRState* r) {
+    r->headerTimer.cancel();
     dropPausedPull(r);
     QuantapHTTPTcpConnection* conn = nullptr;
     {
@@ -583,23 +565,33 @@ void finishPullClean(QuantapDMRState* r, uint64_t generation) {
     emit(r, quantapDMREventStop, QuantapDMREvent{});
 }
 
-void failPull(QuantapDMRState* r, QuantapHTTPTcpConnection* conn) {
+void failPull(QuantapDMRState* r, uint64_t generation, QuantapHTTPTcpConnection* conn) {
     if (r == nullptr) return;
-    if (conn != nullptr) {
-        quantap_http_tcp_connection_cancel(conn);
-    }
-    stopPull(r);
+    QuantapHTTPTcpConnection* pulled = nullptr;
     {
         std::lock_guard<std::mutex> guard(r->lock);
+        if (generation != r->generation) return;
+        pulled = r->pull;
+        r->pull = nullptr;
         r->state = quantapDMRStateStopped;
         r->publishedState.store(quantapDMRStateStopped, std::memory_order_release);
         r->transportOk.store(0, std::memory_order_release);
         r->headerReady = false;
+        r->httpHeadersDone = false;
         r->header.clear();
         r->carry.clear();
         r->bytesReceived = 0;
         r->publishedBytes.store(0, std::memory_order_release);
         r->streamRate = r->hintRate.load(std::memory_order_relaxed);
+    }
+    r->headerTimer.cancel();
+    dropPausedPull(r);
+    if (conn != nullptr && conn != pulled) {
+        quantap_http_tcp_connection_cancel(conn);
+    }
+    if (pulled != nullptr) {
+        quantap_http_tcp_connection_cancel(pulled);
+        quantap_http_tcp_connection_release(pulled);
     }
     emit(r, quantapDMREventStop, QuantapDMREvent{});
 }
@@ -633,6 +625,7 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
         job->token = r->generation;
         r->transportOk.store(1, std::memory_order_release);
         r->headerReady = false;
+        r->httpHeadersDone = false;
         r->lpcmBigEndianBps = 0;
         r->header.clear();
         r->carry.clear();
@@ -651,6 +644,7 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
     }
     ev.flag = 1;
     emit(r, quantapDMREventSink, ev);
+    const uint64_t pullGen = job->token;
     QuantapHTTPTcpConnection* connected = nullptr;
     quantap::support::runSyncOnSerialQueue(r->queue, [&]() {
         job->conn = quantap_http_tcp_client_connect(
@@ -683,7 +677,7 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
     if (connected == nullptr) {
         // onConnect does not run for a refused create.
         note(r, 1, "DMR GET failed: connect");
-        failPull(r, nullptr);
+        failPull(r, pullGen, nullptr);
         return -1;
     }
     note(r, 0, "DMR Play — GET " + uri);

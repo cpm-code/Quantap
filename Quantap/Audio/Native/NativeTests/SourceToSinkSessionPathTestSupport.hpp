@@ -1,20 +1,20 @@
 #pragma once
 
 #include "Control.h"
-#include "DACAUHALDoorTest.h"
+#include "DACAUHALBridgeTest.h"
 #include "DACDeadline.h"
 #include "DACDeadlineInternal.hpp"
 #include "DSPBlock.h"
 #include "LocalDACProgramTest.h"
 #include "NativeTestAssert.hpp"
-#include "MixHALDoor.h"
-#include "TapHALDoor.h"
+#include "MixHALBridge.h"
+#include "TapHALBridge.h"
 #include "SourceToSink.h"
 #include "SourceToSinkClockTest.h"
 #include "QuantapNow.h"
 #include "SourceToSinkInternal.hpp"
 #include "PCMFanoutRT.h"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "PolicyTables.h"
 #include "SessionExecutionPlayPath.h"
 
@@ -174,17 +174,17 @@ inline void initLockedSlot(Slot& slot, int dspOn, double locked = kLock44, int L
     slot.facts.cadenceMatches = 1;
     slot.facts.measuredHz = locked;
     slot.facts.cadenceLost = 0;
-    slot.parkHz = locked;
+    quantap::sourcesink::slotLoopState(&slot).parkHz = locked;
     slot.hal.output = kOut;
     slot.hal.mixDevice = kMix;
     bindHarnessLoop(slot);
     slot.hal.egressRing = halEnsureRing(nullptr);
-    slot.job = Job::kStart;
-    slot.playing = 1;
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kStart;
+    quantap::sourcesink::slotLoopState(&slot).playing = 1;
 }
 
 inline void shutdownSlot(Slot& slot) {
-    if (slot.liveRateHandoff != 0) {
+    if (quantap::sourcesink::musicState(&slot).liveRateHandoff != 0) {
         halCancelLiveRateHandoff(&slot);
     }
     if (slot.control == harnessControl()) {

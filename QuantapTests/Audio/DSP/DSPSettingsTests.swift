@@ -2,7 +2,7 @@
 import Testing
 
 struct DSPSettingsTests {
-    @Test func storedFieldsAreExactlyTheInterpolatorKnobs() {
+    @Test func storedFieldsAreExactlyTheInterpolatorParameters() {
         #expect(Mirror(reflecting: DSPSettings.default).children.compactMap(\.label) == [
             "isUpsamplingEnabled",
             "upsampleMultiplierMode",
@@ -22,8 +22,8 @@ struct DSPSettingsTests {
         #expect(!(labels.contains("dspTone")))
     }
 
-    @Test func defaultMatchesMQTPresetAndRestoredNilKnobs() {
-        let missing = DSPPersistedKnobs.restored(
+    @Test func defaultMatchesMQTPresetAndRestoredNilParameters() {
+        let missing = DSPPersistedParameters.restored(
             isUpsamplingEnabled: nil,
             upsampleMultiplierMode: nil,
             upsampleFilterLength: nil,
@@ -32,7 +32,7 @@ struct DSPSettingsTests {
             dspAllowImaging: nil,
             dspSoloDelta: nil
         )
-        #expect(DSPSettings.default.knobs == missing)
+        #expect(DSPSettings.default.parameters == missing)
         #expect(DSPSettings.default.upsampleMultiplier == 1)
         #expect(DSPSettings.default.limitCeiling == .default)
         #expect(DSPSettings.default.clamped() == DSPSettings.default)
@@ -51,12 +51,12 @@ struct DSPSettingsTests {
         #expect(DSPSettings.default.advanced.phaseMath == .soxLerp)
         #expect(DSPSettings.default.advanced.hybridSplit == .hpss)
         #expect(DSPSettings.default.advanced.convolve == .spectralMix)
-        #expect(DSPSettings.default.advanced != DSPAdvancedKnobs.default)
+        #expect(DSPSettings.default.advanced != DSPAdvancedParameters.default)
         #expect(DSPSettings.default.upsampleMultiplier != DSPLive.defaultMultiplier)
     }
 
-    @Test func initFromKnobsPreservesAppliedLAndCeiling() {
-        let knobs = DSPPersistedKnobs(
+    @Test func initFromParametersPreservesAppliedLAndCeiling() {
+        let parameters = DSPPersistedParameters(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: .times8,
             upsampleFilterLength: DSPSincKernel.TapLength.k64,
@@ -65,15 +65,15 @@ struct DSPSettingsTests {
             dspAllowImaging: true,
             dspSoloDelta: false,
             dspDither: .hpTPDF,
-            advanced: DSPAdvancedKnobs(
+            advanced: DSPAdvancedParameters(
                 prototype: .kaiser,
                 phaseMath: .cepstral,
                 hybridSplit: .hpss,
                 convolve: .polyphase
             )
         )
-        let settings = DSPSettings(knobs: knobs, upsampleMultiplier: 8, limitCeiling: .tight)
-        #expect(settings.knobs == knobs)
+        let settings = DSPSettings(parameters: parameters, upsampleMultiplier: 8, limitCeiling: .tight)
+        #expect(settings.parameters == parameters)
         #expect(settings.upsampleMultiplier == 8)
         #expect(settings.limitCeiling == .tight)
         #expect(settings.clamped() == settings)
@@ -163,7 +163,7 @@ struct DSPSettingsTests {
             settings.limitCeiling = ceiling
             #expect(settings.clamped().limitCeiling == ceiling)
             #expect(DSPSettings.fromRestore(
-                knobs: DSPSettings.default.knobs,
+                parameters: DSPSettings.default.parameters,
                 upsampleMultiplier: 1,
                 ceilingDb: ceiling.db
             ).limitCeiling == ceiling)
@@ -173,7 +173,7 @@ struct DSPSettingsTests {
         ]
         for raw in nonFinite {
             #expect(DSPSettings.fromRestore(
-                knobs: DSPSettings.default.knobs,
+                parameters: DSPSettings.default.parameters,
                 upsampleMultiplier: 1,
                 ceilingDb: raw
             ).limitCeiling == .default, "\(String(describing: raw))")
@@ -197,7 +197,7 @@ struct DSPSettingsTests {
     }
 
     @Test func fromRestoreClampsLAndTapsTogether() {
-        let dirty = DSPPersistedKnobs.restored(
+        let dirty = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 3,
             upsampleFilterLength: 2_000_000,
@@ -207,7 +207,7 @@ struct DSPSettingsTests {
             dspSoloDelta: true,
             dspConvolveRaw: "halfband"
         )
-        let settings = DSPSettings.fromRestore(knobs: dirty, upsampleMultiplier: 0, ceilingDb: .nan)
+        let settings = DSPSettings.fromRestore(parameters: dirty, upsampleMultiplier: 0, ceilingDb: .nan)
         #expect(settings.isUpsamplingEnabled)
         #expect(settings.upsampleMultiplierMode == .auto)
         #expect(settings.upsampleFilterLength == DSPSincKernel.TapLength.k1M)
@@ -222,7 +222,7 @@ struct DSPSettingsTests {
 
     @MainActor
     @Test func fromRestoreKeepsBandwidthMixSoloWhenAppliedLIsStillOne() {
-        let knobs = DSPPersistedKnobs.restored(
+        let parameters = DSPPersistedParameters.restored(
             isUpsamplingEnabled: true,
             upsampleMultiplierMode: 0,
             upsampleFilterLength: DSPSincKernel.TapLength.default,
@@ -232,16 +232,16 @@ struct DSPSettingsTests {
             dspSoloDelta: true,
             dspConvolveRaw: "bandwidthMix"
         )
-        #expect(knobs.upsampleMultiplierMode == .auto)
-        #expect(knobs.advanced.convolve == .bandwidthMix)
-        #expect(knobs.dspSoloDelta, "restored solo uses Auto design L=4")
+        #expect(parameters.upsampleMultiplierMode == .auto)
+        #expect(parameters.advanced.convolve == .bandwidthMix)
+        #expect(parameters.dspSoloDelta, "restored solo uses Auto design L=4")
         #expect(!(DSPCompatible.clampSoloDelta(
             true,
             phase: .minimum,
             convolve: .bandwidthMix,
             multiplier: 1
         )), "applied L=1 would drop bandwidth-mix solo — restore must not")
-        let settings = DSPSettings.fromRestore(knobs: knobs, upsampleMultiplier: 1, ceilingDb: nil)
+        let settings = DSPSettings.fromRestore(parameters: parameters, upsampleMultiplier: 1, ceilingDb: nil)
         #expect(settings.upsampleMultiplier == 1)
         #expect(settings.dspSoloDelta)
         #expect(settings.soloClampMultiplier == DSPLive.defaultMultiplier)

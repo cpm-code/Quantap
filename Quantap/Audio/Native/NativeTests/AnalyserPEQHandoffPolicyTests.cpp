@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "DSPBlockX.h"
 #include "DSPNativeBlockHelpers.hpp"
 #include "DSPToneEQ.h"
@@ -268,7 +269,7 @@ void testMidStreamSwitchDoesNotMixOrLeaveStaleTone() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(AnalyserPEQHandoffPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(AnalyserPEQHandoffPolicyTests) {
     testSourceFeedIsPrePEQAndToneFeedIsPostWhenPEQShapes();
     testBypassLeavesBothFeedsUnshapedAndToneOff();
     testMidStreamSwitchDoesNotMixOrLeaveStaleTone();

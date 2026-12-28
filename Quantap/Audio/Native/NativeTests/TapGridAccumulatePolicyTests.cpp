@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <cstring>
-#include "TapGridWindowVoterDoor.h"
-#include "TapDepthDoor.h"
+#include "TapGridWindowVoterBridge.h"
+#include "TapDepthBridge.h"
 
-namespace sub_TapGridWindowVoterDoorPolicyTests {
+namespace sub_TapGridWindowVoterBridgePolicyTests {
 namespace {
 
 QuantapGridVerdict blankOnGrid() {
@@ -116,7 +116,7 @@ void testAbsorbUsesAccumulateNotMerge() {
 
 } // namespace
 
-int runTapGridWindowVoterDoorPolicyTests() {
+int runTapGridWindowVoterBridgePolicyTests() {
     const int start = quantap::native_test::failureCount();
     testAbsorbSilenceDoesNotAdvance();
     testAbsorbShortPadStaysModified24();
@@ -124,7 +124,7 @@ int runTapGridWindowVoterDoorPolicyTests() {
     testAbsorbUsesAccumulateNotMerge();
     return quantap::native_test::failureCount() - start;
 }
-} // namespace sub_TapGridWindowVoterDoorPolicyTests
+} // namespace sub_TapGridWindowVoterBridgePolicyTests
 
 namespace {
 
@@ -271,8 +271,8 @@ int runTapGridAccumulatePolicyTestsBase() {
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_BELT(TapGridAccumulatePolicyTests) {
+QUANTAP_NATIVE_TEST(TapGridAccumulatePolicyTests) {
     if (runTapGridAccumulatePolicyTestsBase() != 0) return 1;
-    if (sub_TapGridWindowVoterDoorPolicyTests::runTapGridWindowVoterDoorPolicyTests() != 0) return 1;
+    if (sub_TapGridWindowVoterBridgePolicyTests::runTapGridWindowVoterBridgePolicyTests() != 0) return 1;
     return 0;
 }

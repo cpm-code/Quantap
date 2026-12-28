@@ -10,7 +10,7 @@ struct PackedPipeHandoffDepthIsTests {
 
     @Test func hopWidthLabels() {
         #expect(HopWidth.native(16).label == "int16")
-        #expect(HopWidth.allCases.map(\.doorCode) == [
+        #expect(HopWidth.allCases.map(\.bridgeCode) == [
             quantapHopWidthUnknown, quantapHopWidthInt16, quantapHopWidthInt24, quantapHopWidthInt16in24,
             quantapHopWidthInt16in32, quantapHopWidthInt24in32, quantapHopWidthInt32, quantapHopWidthFloat32,
             quantapHopWidthFloat64,
@@ -118,7 +118,7 @@ struct PackedPipeHandoffDepthIsTests {
     }
 }
 
-// Test-only views on C door exports; production calls the doors directly.
+// Test-only views on C bridge exports; production calls the bridges directly.
 
 extension HopWidth {
     static func packedContainer(nativeBits: Int, handoffBits: Int) -> HopWidth {

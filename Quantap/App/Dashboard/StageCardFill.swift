@@ -54,7 +54,7 @@ struct SyncBufferFillView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sync buffer")
         .accessibilityValue(caption(seconds: store.snapshot().seconds))
-        .infoHover("Network playback waits until the buffer fills to the marker (your \(Int(offsetMs.rounded())) ms sync delay plus DSP buffering). Fill past the marker is leftover audio from a recent rate change.", title: "Sync buffer")
+        .infoHover("Network playback starts once the buffer reaches the marker (your \(Int(offsetMs.rounded())) ms sync delay + DSP cushion).", title: "Sync buffer")
     }
 
     private func caption(seconds: Double) -> String {
@@ -164,7 +164,7 @@ struct DSPTapFillView: View {
             return verbose ? "\(left) · \(DSPSincKernel.DelayVisual.formatSeconds(delay))" : left
         }
         if delay < 0.015 {
-            return "Tracks Music"
+            return "On time"
         }
         let formatted = DSPSincKernel.DelayVisual.formatSeconds(delay)
         return verbose ? "Delay \(formatted)" : formatted
@@ -176,7 +176,7 @@ struct DSPTapFillView: View {
     }
 }
 
-struct ScrubWitnessDot: View {
+struct ScrubActivityDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
@@ -189,12 +189,12 @@ struct ScrubWitnessDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("This audio block contained a sample that did not land cleanly on the 16- or 24-bit integer grid.", title: "Non-bit-perfect sample")
+            .infoHover("Audio did not match an exact 16- or 24-bit integer grid (likely resampled or volume-adjusted upstream).", title: "Non-bit-perfect sample")
             .accessibilityLabel("Non-bit-perfect sample")
     }
 }
 
-struct LossyIntroWitnessDot: View {
+struct LossyIntroActivityDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
@@ -207,7 +207,7 @@ struct LossyIntroWitnessDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("Playing through Apple Music's brief lossy intro while keeping the current sample rate locked until lossless audio arrives.", title: "Lossy intro")
+            .infoHover("Playing Apple Music’s brief lossy intro until lossless audio arrives.", title: "Lossy intro")
             .accessibilityLabel("Lossy intro riding lock")
     }
 }
@@ -349,10 +349,10 @@ extension StageCard {
                     if lane.scrubDot || lane.lossyIntroDot {
                         HStack(spacing: 2) {
                             if lane.scrubDot {
-                                ScrubWitnessDot()
+                                ScrubActivityDot()
                             }
                             if lane.lossyIntroDot {
-                                LossyIntroWitnessDot()
+                                LossyIntroActivityDot()
                             }
                         }
                         .offset(x: lane.scrubDot && lane.lossyIntroDot ? 9 : 5, y: 2)

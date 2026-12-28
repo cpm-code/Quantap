@@ -12,7 +12,7 @@ extension StreamSession {
             dspAllowImaging: dsp.dspAllowImaging,
             dspSoloDelta: dsp.dspSoloDelta,
             dspDither: dsp.dspDither,
-            advanced: DSPAdvancedKnobs(
+            advanced: DSPAdvancedParameters(
                 prototype: dsp.dspPrototype,
                 phaseMath: dsp.dspPhaseMath,
                 hybridSplit: dsp.dspHybridSplit,
@@ -71,7 +71,7 @@ extension StreamSession {
         let music = StreamFormat(sampleRate: mix, bitDepth: musicDepth == 0 ? bits : musicDepth, channels: channels)
         let pipe = Self.dspOffAdoptedPipe(analyser.pipeFormat(for: music), mixHz: mix, bits: bits)
         format = pipe
-        lan.dlnaFormat = pipe
+        lan.setDLNAFormat(pipe)
         inputFormat = music
     }
 
@@ -138,9 +138,9 @@ extension StreamSession {
 
     func adoptClampedDSPSettings(_ raw: DSPSettings, push: Bool) {
         let settings = raw.clamped()
-        dsp.isUpsamplingEnabled = settings.isUpsamplingEnabled
+        dsp.setIsUpsamplingEnabled(settings.isUpsamplingEnabled)
         dsp.upsampleMultiplierMode = settings.upsampleMultiplierMode
-        dsp.upsampleMultiplier = settings.upsampleMultiplier
+        dsp.setUpsampleMultiplier(settings.upsampleMultiplier)
         dsp.upsampleFilterLength = settings.upsampleFilterLength
         dsp.dspPhase = settings.dspPhase
         dsp.dspPassband = settings.dspPassband
@@ -292,14 +292,14 @@ extension StreamSession {
 
     /// Re-arms the remembered music chain: input, multiplier, then pipe format, in that order.
     func applyRememberedMusicChain() {
-        guard isMusicSource else { return }
+        guard playbackEngine.usesHostPackedPipe else { return }
         let showsWaiting = dspRememberedChainShowsWaiting()
         let music = analyser.tapClockFormat()
         inputFormat = music
         computeAndApplyDSPMultiplier(for: music, reconfigure: false)
         let core = analyser.pipeFormat(for: music)
         format = core
-        lan.dlnaFormat = core
+        lan.setDLNAFormat(core)
         if showsWaiting {
             noteWaitingMusicTapLine()
         }
@@ -317,7 +317,7 @@ extension StreamSession {
         inputFormat = music
         let core = analyser.pipeFormat(for: music)
         format = core
-        lan.dlnaFormat = core
+        lan.setDLNAFormat(core)
         if result.chainWaiting != 0 {
             noteWaitingMusicTapLine()
         }
@@ -357,14 +357,14 @@ extension StreamSession {
     }
 
     func applyProfileDSPIntent() {
-        guard let profile = lan.selectedRemoteRendererProfile() else {
-            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
+        guard activeOutputProfile == nil, let profile = lan.selectedRemoteRendererProfile() else {
+            playbackEngine.syncSourceControlSettings()
             return
         }
         lan.applyingRendererProfile = true
         defer {
             lan.applyingRendererProfile = false
-            if isMusicSource { postSourceToSinkControlSettingsIfOwned() }
+            playbackEngine.syncSourceControlSettings()
         }
         let clampedMode = DSPMultiplierMode.clamped(Int(profile.dspMultiplierMode.rawValue))
         let intent = RemoteProfileDSPIntent.resolve(

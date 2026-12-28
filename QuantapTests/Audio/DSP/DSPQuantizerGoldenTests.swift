@@ -3,7 +3,6 @@ import Testing
 
 struct DSPQuantizerGoldenTests {
     static let scale24 = 8_388_608.0
-    static let scale32 = 2_147_483_648.0
 
     static let silence24: [DSPDither: String] = [
         .hpTPDFShaped: "000000010000000000feffff000000020000000000ffffff000000000000ffffff000000010000000000000000000000",

@@ -134,8 +134,10 @@ else
   if [[ -z "${QUANTAP_LOCAL_CI_SKIP_XCTEST:-}" ]]; then
     export QUANTAP_PERIPHERY_SKIP_BUILD=1
   fi
-  run_section periphery "periphery-report.sh (report-only)" soft \
+  run_section periphery "periphery-report.sh (scan)" soft \
     ./scripts/periphery-report.sh
+  run_section periphery_baseline "check-periphery-baseline.py (hard gate)" hard \
+    python3 ./scripts/check-periphery-baseline.py --log "$PERIPHERY_REPORT"
 fi
 
 if [[ -n "${QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE:-}" ]]; then
@@ -202,7 +204,7 @@ echo "[local-ci] ${sonar_status}: Sonar → ${sonar_log}"
   echo "| **Branch** | \`${branch}\` |"
   echo "| **Script** | \`scripts/local-ci.sh\` |"
   echo "| **How to run** | \`./scripts/local-ci.sh\` (after \`brew install swiftlint swiftformat clang-format cppcheck llvm\`, \`PATH=\$(brew --prefix llvm)/bin:\$PATH\`) |"
-  echo "| **Report dir** | \`${REPORT_DIR#$ROOT/}\` |"
+  echo "| **Report dir** | \`${REPORT_DIR#"$ROOT"/}\` |"
   echo "| **Sonar** | ${sonar_status} |"
   echo "| **Overall** | $([[ $SUMMARY_RC -eq 0 ]] && echo PASS || echo FAIL) (exit ${SUMMARY_RC}) |"
   echo
@@ -216,7 +218,7 @@ echo "[local-ci] ${sonar_status}: Sonar → ${sonar_log}"
   echo "| --- | --- | --- | --- |"
   for row in "${SECTIONS[@]}"; do
     IFS='|' read -r id title status rc log <<<"$row"
-    log_rel="${log#$ROOT/}"
+    log_rel="${log#"$ROOT"/}"
     if [[ -z "$log" ]]; then
       log_rel="—"
     fi
@@ -226,14 +228,14 @@ echo "[local-ci] ${sonar_status}: Sonar → ${sonar_log}"
   echo "## Hard gates (fail the script)"
   echo
   echo "All hard gates run through \`scripts/test.sh\`. C++ style overlaps \`xcodebuild test-without-building\` after \`build-for-testing\`. Skip XCTest with \`QUANTAP_LOCAL_CI_SKIP_XCTEST=1\`."
+  echo "- Periphery scan via \`scripts/periphery-report.sh\` is enforced as a hard gate by \`scripts/check-periphery-baseline.py\` (0 / 0 warnings ceiling in \`scripts/periphery-warnings-baseline.txt\`). After a test build it uses \`--skip-build\` on \`build/DerivedData-ci\`."
   echo
   echo "## Report-only"
   echo
-  echo "- Periphery via \`scripts/periphery-report.sh\` (findings / missing binary do not fail). After a test build it uses \`--skip-build\` on \`build/DerivedData-ci\`."
   echo "- C++ / C-bridge dead-code audit via \`scripts/cxx-dead-code-report.py --report-only\` (writes \`cxx-dead-code.txt\`)."
   echo "- Sonar as above (IDE-only by default)."
   echo
-  echo "## Chew next"
+  echo "## Next steps"
   echo
   echo "Open each \`*.log\` under this directory for tool stdout. Fix hard FAIL sections first; then shrink soft findings (cppcheck already strict inside check-cxx-style)."
 } >"$REPORT"

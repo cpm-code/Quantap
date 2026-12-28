@@ -1,10 +1,6 @@
 import Foundation
 
 enum MusicInsightCText {
-    static func flag(_ value: Bool) -> Int32 {
-        value ? 1 : 0
-    }
-
     static func fill(_ cap: Int, _ body: (UnsafeMutablePointer<CChar>, Int32) -> Void) -> String {
         QuantapCString.fill(max(cap, 1), body)
     }
@@ -135,7 +131,7 @@ enum MusicInsightJSON {
             return number.intValue
         case let string as String:
             let t = string.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !t.isEmpty, let v = Int(t), abs(v) <= 2_000_000_000 else { return 0 }
+            guard !t.isEmpty, let v = Int(t), v >= -2_000_000_000, v <= 2_000_000_000 else { return 0 }
             return v
         default:
             return 0
@@ -143,7 +139,7 @@ enum MusicInsightJSON {
     }
 }
 
-enum MusicInsightLoadDoor {
+enum MusicInsightLoadBridge {
     static func primaryURLsReady(hasItunes: Bool, hasTrack: Bool, hasArtist: Bool) -> Bool {
         hasItunes && hasTrack && hasArtist
     }
@@ -209,7 +205,7 @@ enum MusicInsightURLFetch {
         let hasAuth = request.value(forHTTPHeaderField: "Authorization") != nil
         let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
         let hasKey = items.contains { $0.name.lowercased() == "api_key" }
-        return MusicInsightLoadDoor.fetchCarriesSecret(hasAuthHeader: hasAuth, hasApiKeyQuery: hasKey)
+        return MusicInsightLoadBridge.fetchCarriesSecret(hasAuthHeader: hasAuth, hasApiKeyQuery: hasKey)
     }
 
     static func data(for request: URLRequest) async -> MusicInsightHTTP {
@@ -221,8 +217,8 @@ enum MusicInsightURLFetch {
         let maxBytes = 8_000_000
         let headers = wire.headers.isEmpty ? nil : wire.headers
         let noRedirect = carriesSecret(made)
-        let result: HTTPFetchDoor.Result = if wire.isPost {
-            await HTTPFetchDoor.post(
+        let result: HTTPFetchBridge.Result = if wire.isPost {
+            await HTTPFetchBridge.post(
                 url: url,
                 headers: headers,
                 body: made.httpBody ?? Data(),
@@ -232,7 +228,7 @@ enum MusicInsightURLFetch {
                 queue: queue
             )
         } else {
-            await HTTPFetchDoor.get(
+            await HTTPFetchBridge.get(
                 url: url,
                 headers: headers,
                 timeout: made.timeoutInterval,
@@ -242,7 +238,7 @@ enum MusicInsightURLFetch {
             )
         }
         if result.status > 0 {
-            return MusicInsightHTTP(status: result.status, body: result.body)
+            return MusicInsightHTTP(status: result.status, body: result.body, retryAfter: result.retryAfter)
         }
         return .failed
     }

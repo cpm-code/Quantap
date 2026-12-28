@@ -30,7 +30,7 @@ struct BitExactWAVFile: Equatable, Sendable {
             }
         }
 
-        static func fromDoor(_ code: Int32, detail: Int32) -> LoadError {
+        static func fromBridge(_ code: Int32, detail: Int32) -> LoadError {
             switch Int(code) {
             case Int(quantapBitExactWAVNotIntegerPCM): .notIntegerPCM
             case Int(quantapBitExactWAVNotStereo): .notStereo(Int(detail))
@@ -73,7 +73,7 @@ struct BitExactWAVFile: Equatable, Sendable {
             return quantap_bitexact_wav_parse(base, Int32(raw.count), &fmt)
         }
         guard code == quantapBitExactWAVOk else {
-            throw LoadError.fromDoor(code, detail: fmt.detail)
+            throw LoadError.fromBridge(code, detail: fmt.detail)
         }
         let offset = Int(fmt.dataOffset)
         let byteCount = Int(fmt.dataByteCount)
@@ -178,7 +178,7 @@ struct BitExactWAVFile: Equatable, Sendable {
             if code == quantapBitExactWAVUnsupportedDepth {
                 throw LoadError.unsupportedDepth(container * 8)
             }
-            throw LoadError.fromDoor(code, detail: 0)
+            throw LoadError.fromBridge(code, detail: 0)
         }
         return Data(out.prefix(Int(outCount)))
     }

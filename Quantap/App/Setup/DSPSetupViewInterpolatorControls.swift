@@ -32,7 +32,7 @@ extension DSPSetupView {
                     }
                 }
                 if live.kernel {
-                    pickerColumn(title: "Timing (kernel)", caption: session.dsp.dspPhase.hearingCaption) {
+                    pickerColumn(title: "Timing (kernel)", caption: session.dsp.dspPhase.explainerCaption) {
                         Picker("", selection: .mainActor(
                             get: { session.dsp.dspPhase },
                             set: { session.dsp.setDSPPhase($0) }
@@ -40,7 +40,7 @@ extension DSPSetupView {
                             ForEach(DSPPhaseMenuSection.allCases, id: \.self) { section in
                                 Section(section.hearingLabel) {
                                     ForEach(DSPPhase.cases(in: section), id: \.self) { phase in
-                                        Text(phase.hearingPickerLabel).tag(phase)
+                                        Text(phase.explainerPickerLabel).tag(phase)
                                     }
                                 }
                             }
@@ -60,7 +60,7 @@ extension DSPSetupView {
                         cases: DSPPassband.allCases,
                         get: { session.dsp.dspPassband },
                         set: { session.dsp.setDSPPassband($0) },
-                        label: \.hearingPickerLabel
+                        label: \.explainerPickerLabel
                     )
                     .infoHover(session.dsp.dspPassband.whatItIs, title: "Passband")
                     controlColumn(title: "Leftover copies (imaging)") {
@@ -81,7 +81,7 @@ extension DSPSetupView {
                         cases: DSPPrototype.allCases,
                         get: { session.dsp.dspPrototype },
                         set: { session.dsp.setDSPPrototype($0) },
-                        label: \.hearingPickerLabel
+                        label: \.explainerPickerLabel
                     )
                     .infoHover(session.dsp.dspPrototype.whatItIs, title: "Window")
                 }
@@ -98,7 +98,7 @@ extension DSPSetupView {
                         cases: DSPHybridSplit.allCases,
                         get: { session.dsp.dspHybridSplit },
                         set: { session.dsp.setDSPHybridSplit($0) },
-                        label: \.hearingPickerLabel
+                        label: \.explainerPickerLabel
                     )
                     .infoHover(session.dsp.dspHybridSplit.whatItIs, title: "Split")
                 }
@@ -108,7 +108,7 @@ extension DSPSetupView {
                         cases: live.convolves,
                         get: { session.dsp.dspConvolve },
                         set: { session.dsp.setDSPConvolve($0) },
-                        label: \.hearingPickerLabel
+                        label: \.explainerPickerLabel
                     )
                     .infoHover("How the interpolator is built. Choices follow Timing.", title: "Structure")
                 }
@@ -124,7 +124,7 @@ extension DSPSetupView {
                     cases: DSPPhaseMath.allCases,
                     get: { session.dsp.dspPhaseMath },
                     set: { session.dsp.setDSPPhaseMath($0) },
-                    label: \.hearingPickerLabel
+                    label: \.explainerPickerLabel
                 )
                 .infoHover(session.dsp.dspPhaseMath.whatItIs, title: "Phase math")
             }

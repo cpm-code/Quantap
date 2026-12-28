@@ -11,6 +11,7 @@ constexpr int32_t kMaxBodyBytes = 512000;
 constexpr double kHeaderDeadlineSeconds = 5.0;
 constexpr int32_t kReceiveChunkBytes = 65536;
 constexpr int32_t kMaxPendingConnections = 32;
+constexpr int32_t kMaxPendingPerIP = 8;
 
 constexpr int32_t kHeaderTerminatorLen = 4;
 

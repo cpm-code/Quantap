@@ -1,9 +1,10 @@
 #include "DACControl.hpp"
 
-#include "DACAUHALDoor.h"
+#include "DACAUHALBridge.h"
 #include "ControlLoop.hpp"
 #include "DACDeadline.h"
-#include "MixPlaybackDoor.h"
+#include "DACDeadlineInternal.hpp"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "QuantapRTLog.h"
 #include "SourceToSink.h"
@@ -93,19 +94,28 @@ void DACControl::bind(uint32_t device) {
     publishSnapshot();
 }
 
-// Re-sync if deadline was reopened externally while control still thinks egress is muted.
+// Keep mEgressAccepting and mGainTarget synchronized with external deadline open/close changes.
 void DACControl::syncReopenedOutput() {
-    if (mDeadline == nullptr || (mEgressAccepting != 0 && mGainTarget > 0.f)) {
+    if (mDeadline == nullptr) {
         return;
     }
     int accepting = 0;
     float gain = 0;
     quantap_dac_deadline_posted_output(mDeadline, &accepting, &gain);
-    if (accepting == 0 || !(gain > 0.f)) {
+    const float clamped = quantap_volume_clamp_unit_gain(gain);
+    if (accepting == 0) {
+        if (mEgressAccepting != 0) {
+            mEgressAccepting = 0;
+            mGainTarget = clamped;
+            publishSnapshot();
+        }
+        return;
+    }
+    if (mEgressAccepting != 0 && (clamped <= 0.f || mGainTarget > 0.f)) {
         return;
     }
     mEgressAccepting = 1;
-    mGainTarget = quantap_volume_clamp_unit_gain(gain);
+    mGainTarget = clamped;
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "dac-control output reopened gain=%.3f", mGainTarget);
     publishSnapshot();
 }
@@ -135,7 +145,11 @@ void DACControl::applyBoundDeviceVolume() {
     const float pcm = quantap_volume_clamp_unit_gain(req.pcmGain);
     noteVolumeGain(pcm);
     if (mEgressAccepting != 0) {
-        mGainTarget = pcm;
+        if (quantap::dac::isDoPPassthrough(mDeadline)) {
+            mGainTarget = quantap::dac::dopShouldMute(req, 0, mEgressAccepting) ? 0.f : 1.f;
+        } else {
+            mGainTarget = pcm;
+        }
         if (mDeadline != nullptr) {
             quantap_dac_deadline_snap_gain(mDeadline, mGainTarget);
         }
@@ -170,7 +184,7 @@ bool DACControl::renderedAcknowledged() const {
     uint32_t posted = 0;
     uint32_t rendered = 0;
     quantap_dac_deadline_rendered_seq(mDeadline, &posted, &rendered);
-    return rendered >= mPendingRenderSeq;
+    return static_cast<int32_t>(rendered - mPendingRenderSeq) >= 0;
 }
 
 void DACControl::snapGain(float gain, uint64_t ticket) {
@@ -208,6 +222,17 @@ void DACControl::enterSilent(double fadeSeconds, uint64_t ticket, int frames) {
     const int bits = quantap_dac_silent_switch_enter_plan(mEgressAccepting ? 0 : 1, mGainTarget);
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "play mute fade=%d", (bits & quantapDACSilentEnterFadeOut) != 0 ? 1 : 0);
     if (bits & quantapDACSilentEnterFadeOut) {
+        if (quantap::dac::isDoPPassthrough(mDeadline)) {
+            mEgressAccepting = 0;
+            mGainTarget = 0.f;
+            if (mDeadline != nullptr) {
+                quantap_dac_deadline_snap_gain(mDeadline, 0.f);
+                quantap_dac_deadline_set_egress_accepting(mDeadline, 0);
+                quantap_dac_deadline_reset_preroll(mDeadline);
+            }
+            completeTicket(ticket);
+            return;
+        }
         fadeGain(
             0.f,
             frames > 0 ? 0 : (fadeSeconds > 0 ? fadeSeconds : quantap_local_dac_fade_default_seconds()),
@@ -261,6 +286,13 @@ void DACControl::resumeGain(float softwareGain, uint64_t ticket) {
         return;
     }
     const float gain = softwareGain <= 0.f ? mGainTarget : quantap_volume_clamp_unit_gain(softwareGain);
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        const bool dopMute = mHaveVolumeRequest != 0
+                                 ? quantap::dac::dopShouldMute(mLastVolumeReq, mAnalogMuted, mEgressAccepting)
+                                 : (mAnalogMuted != 0 || mEgressAccepting == 0);
+        snapGain(dopMute ? 0.f : 1.f, ticket);
+        return;
+    }
     switch (quantap_dac_silent_switch_resume_gain_plan(mAnalogOwned, gain)) {
     case quantapDACSilentResumeBitPerfect:
         snapGain(1.f, ticket);
@@ -292,6 +324,7 @@ void DACControl::refreshAnalog(uint64_t ticket) {
 }
 
 void DACControl::service() {
+    syncReopenedOutput();
     if (mActiveTicket != 0 && mHandoff.mDueNs != 0) {
         const uint64_t now = mClock.nowNs();
         if (now >= mHandoff.mDueNs) {
@@ -343,6 +376,11 @@ void DACControl::adoptExternalVolume(double scalar, float chipDb) {
     mAnalogQueuedScalar = mAnalogScalar;
     if (mHaveVolumeRequest != 0) {
         mLastVolumeReq.scalar = mAnalogScalar;
+        if (mAnalogScalar > 0.f && mAnalogMuted == 0) {
+            mLastVolumeReq.muted = 0;
+            mLastVolumeReq.pcmGain = quantap_dac_volume_bit_perfect_pcm_gain();
+        }
+        publishLastVolume();
     }
     mHandoff.chipDbReadback = chipDb;
     mHandoff.chipDbValid = 1;

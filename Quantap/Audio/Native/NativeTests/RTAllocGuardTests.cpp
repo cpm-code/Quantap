@@ -1,11 +1,12 @@
 // RT allocation guard: armed thread must not allocate or free during RT callbacks.
 #include "RTAllocGuard.hpp"
+#include "DSPBlockXInternal.h"
 
 #include "DACDeadline.h"
 #include "DSPBlock.h"
 #include "DSPBlockInternal.hpp"
 #include "NativeTestAssert.hpp"
-#include "PCMRingDoor.h"
+#include "PCMRingBridge.h"
 #include "TapPath.h"
 #include "TapPathHandoff.h"
 #include "TapPathTestSupport.hpp"
@@ -310,7 +311,7 @@ void testDSPRunChromeAndRingDrainCountersDoNotAllocate() {
 } // namespace
 #endif
 
-QUANTAP_NATIVE_BELT(RTAllocGuardTests) {
+QUANTAP_NATIVE_TEST(RTAllocGuardTests) {
 #if defined(QUANTAP_NATIVE_ASAN_BUILD) && QUANTAP_NATIVE_ASAN_BUILD
     return 0;
 #else

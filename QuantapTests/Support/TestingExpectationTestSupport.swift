@@ -70,12 +70,6 @@ final class TestingExpectation: @unchecked Sendable {
         }
     }
 
-    var isFulfilled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return done
-    }
-
     func fulfill(sourceLocation: SourceLocation = #_sourceLocation) {
         lock.lock()
         fulfilledCount += 1

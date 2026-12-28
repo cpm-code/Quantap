@@ -171,10 +171,6 @@ struct PipeCeiling: Equatable, Sendable {
         caps.resolvedMultiplier(mode: mode, nativeRate: nativeRate, allowed: allowed)
     }
 
-    var detailLabel: String {
-        caps.detailLabel
-    }
-
     var publishLine: String {
         "PipeCeiling gen=\(generation) \(ownerLabel) · \(caps.detailLabel) owners=\(owners.persistName)"
     }

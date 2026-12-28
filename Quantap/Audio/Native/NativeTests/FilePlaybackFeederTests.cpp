@@ -1,8 +1,8 @@
 #include "AudioDecoder.hpp"
 #include "DACControl.h"
 #include "DACDeadline.h"
-#include "FileDecoderDoor.h"
-#include "FilePlaybackDoor.h"
+#include "FileDecoderBridge.h"
+#include "FilePlaybackBridge.h"
 #include "FilePlaybackFeeder.hpp"
 #include "GridHuntListen.h"
 #include "HTTPIdleRearm.h"
@@ -164,7 +164,7 @@ bool waitUntil(const std::function<bool()>& pred, int timeoutMs = 1000) {
     return pred();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederPackStereo) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederPackStereo) {
     const int32_t samples[4] = {0x12345678, -0x12345600, 0x007F0000, 0x00010000};
     uint8_t out16[8]{};
     FilePlaybackFeeder::packStereoS32ToLE(samples, 2, 2, out16);
@@ -200,7 +200,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederPackStereo) {
     QUANTAP_NATIVE_EXPECT_EQ(r24[11], 0x12);
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFileProbeMetadataAndGaplessFeeder) {
+QUANTAP_NATIVE_TEST_VOID(testFileProbeMetadataAndGaplessFeeder) {
     ensureMockRegistered();
 
     QuantapAudioFileInfo info{};
@@ -255,7 +255,7 @@ QUANTAP_NATIVE_BELT_VOID(testFileProbeMetadataAndGaplessFeeder) {
     feeder.stop();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederMonoAndFormatSwitch) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederMonoAndFormatSwitch) {
     ensureMockRegistered();
 
     LockFreePCMRingBuffer egress(65536);
@@ -297,7 +297,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederMonoAndFormatSwitch) {
     feeder.stop();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDSPBackpressureClearsBlockAndRespectsCeiling) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederDSPBackpressureClearsBlockAndRespectsCeiling) {
     ensureMockRegistered();
 
     struct Case {
@@ -372,7 +372,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDSPBackpressureClearsBlockAndResp
     }
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDSPPacingPreventsEgressDropsAndHighSpeed) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederDSPPacingPreventsEgressDropsAndHighSpeed) {
     ensureMockRegistered();
 
     constexpr int32_t kBlockIn = 4096;
@@ -462,7 +462,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDSPPacingPreventsEgressDropsAndHi
     QUANTAP_NATIVE_EXPECT_EQ(dacFrames, dspBlocks.load() * kBlockOut);
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederRemoteRendererNoLocalDACDSPOffAndOn) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederRemoteRendererNoLocalDACDSPOffAndOn) {
     ensureMockRegistered();
 
     // Case 1: usesLocalDAC == 0, DSP OFF — undrained egressRing must NEVER stall pacing against packRing + httpRing.
@@ -554,7 +554,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederRemoteRendererNoLocalDACDSPOffAnd
     }
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDrainsTailBeforeEOFAndTracksPlayedFrame) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederDrainsTailBeforeEOFAndTracksPlayedFrame) {
     ensureMockRegistered();
 
     LockFreePCMRingBuffer egress(65536);
@@ -596,7 +596,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederDrainsTailBeforeEOFAndTracksPlaye
     feeder.stop();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederConcurrentSeekStress) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederConcurrentSeekStress) {
     ensureMockRegistered();
 
     LockFreePCMRingBuffer egress(65536);
@@ -644,7 +644,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederConcurrentSeekStress) {
     feeder.stop();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederFormatSwitchMultiplierChange) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederFormatSwitchMultiplierChange) {
     ensureMockRegistered();
 
     LockFreePCMRingBuffer ingress(256 * 1024);
@@ -703,7 +703,7 @@ QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederFormatSwitchMultiplierChange) {
     feeder.stop();
 }
 
-QUANTAP_NATIVE_BELT_VOID(testFilePlaybackFeederLiveReconfigureKeepsDecoderOpenAndConservesPosition) {
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederLiveReconfigureKeepsDecoderOpenAndConservesPosition) {
     ensureMockRegistered();
 
     LockFreePCMRingBuffer egress(65536);

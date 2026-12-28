@@ -147,7 +147,13 @@ enum MusicInsightArtwork {
     static func effectiveArea(_ image: MusicInsightImage) -> Int {
         let declared = max(image.pixelArea, 0)
         let side = urlImpliedSide(image.url)
-        let implied = side > 0 ? side * side : 0
+        let implied: Int
+        if side > 0 {
+            let (product, overflow) = side.multipliedReportingOverflow(by: side)
+            implied = overflow ? Int.max : product
+        } else {
+            implied = 0
+        }
         return max(declared, implied)
     }
 
@@ -289,7 +295,7 @@ enum MusicInsightArtwork {
         var candidate = trimmed
         if candidate.hasPrefix("//") {
             candidate = "https:" + candidate
-        } else if candidate.hasPrefix("http://") {
+        } else if candidate.lowercased().hasPrefix("http://") {
             candidate = "https://" + candidate.dropFirst("http://".count)
         }
         guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", url.host != nil else { return nil }

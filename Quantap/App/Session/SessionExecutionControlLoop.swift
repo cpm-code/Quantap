@@ -2,13 +2,17 @@ import Foundation
 import os
 
 /// Thread-safe C control-loop handle; posts and wait cancellations may run from any thread.
-final class SessionExecutionControlLoop: @unchecked Sendable {
+final class SessionExecutionControlLoop: Sendable {
     enum ThreadPolicy {
         case softRT
         case userInteractive
     }
 
-    private let control: OpaquePointer?
+    private let controlHandle: SendableOpaquePointer?
+    private var control: OpaquePointer? {
+        controlHandle?.pointer
+    }
+
     private let bindsSessionExecution: Bool
 
     init(
@@ -18,8 +22,9 @@ final class SessionExecutionControlLoop: @unchecked Sendable {
         bindSessionExecution: Bool = false
     ) {
         bindsSessionExecution = bindSessionExecution
-        control = Self.makeControl(manual: manual, virtualClock: virtualClock, threadPolicy: threadPolicy)
-        if control != nil, bindsSessionExecution {
+        let raw = Self.makeControl(manual: manual, virtualClock: virtualClock, threadPolicy: threadPolicy)
+        controlHandle = raw.map(SendableOpaquePointer.init)
+        if raw != nil, bindsSessionExecution {
             bindSessionExecutionMixClockHAL()
         }
     }

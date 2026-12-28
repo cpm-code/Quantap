@@ -570,4 +570,8 @@ extension StreamSession {
         }
         return epoch
     }
+
+    nonisolated func forgetSourceToSinkClockIntent() {
+        quantap_dac_clock_intent_forget(CBridgeTokenRegistry.rawContext(hostPipeToken))
+    }
 }

@@ -1,6 +1,6 @@
-#include "HTTPWireDoor.h"
+#include "HTTPWireBridge.h"
 #include "NativeTestAssert.hpp"
-#include "UPnPControlDoor.h"
+#include "UPnPControlBridge.h"
 #include "UPnPDMRRendererInternal.hpp"
 
 #include <arpa/inet.h>
@@ -581,7 +581,13 @@ void testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts() {
         const std::string hostURI =
             "http://" + std::string(localHost) + ":" + std::to_string(streamPort) + "/stream.wav";
         QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_dmr::uriCheck(dmr->state.get(), hostURI, "192.168.1.2", &parts, &path, &checkedPort), 1);
+            quantap_dmr::uriCheck(dmr->state.get(), hostURI, "192.168.1.2", &parts, &path, &checkedPort), 0);
+        QUANTAP_NATIVE_EXPECT(parts.host == "127.0.0.1");
+
+        const std::string foreignURI =
+            "http://other-host.local:" + std::to_string(streamPort) + "/stream.wav";
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dmr::uriCheck(dmr->state.get(), foreignURI, "192.168.1.2", &parts, &path, &checkedPort), 1);
 
         QuantapHTTPTcpServer* tcp = quantap_http_tcp_server_create(q);
         const uint16_t port = quantap_http_tcp_server_start(
@@ -596,11 +602,17 @@ void testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts() {
             },
             nullptr, dmr);
         QUANTAP_NATIVE_EXPECT(port > 0);
-        const std::string badSetURI = "<InstanceID>0</InstanceID><CurrentURI>" + hostURI + "</CurrentURI>";
+        const std::string badSetURI = "<InstanceID>0</InstanceID><CurrentURI>" + foreignURI + "</CurrentURI>";
         const std::string badResp = httpExchange(
             port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", badSetURI));
         QUANTAP_NATIVE_EXPECT(badResp.find("200 OK") == std::string::npos);
         QUANTAP_NATIVE_EXPECT(badResp.find("716") != std::string::npos);
+
+        const std::string localHostSetURI = "<InstanceID>0</InstanceID><CurrentURI>" + hostURI + "</CurrentURI>";
+        QUANTAP_NATIVE_EXPECT(
+            httpExchange(
+                port, soapPost("urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI", localHostSetURI))
+                .find("200 OK") != std::string::npos);
 
         const std::string localhostSetURI = "<InstanceID>0</InstanceID><CurrentURI>http://localhost:" +
                                             std::to_string(streamPort) + "/stream.wav</CurrentURI>";
@@ -631,9 +643,125 @@ void testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts() {
     close(listenFd);
 }
 
+void testDMRStaleFailPullDoesNotTearDownActivePull() {
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-stale-fail", DISPATCH_QUEUE_SERIAL);
+    std::atomic<int> stops{0};
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* raw) -> int32_t {
+            if (kind == quantapDMREventStop) static_cast<std::atomic<int>*>(raw)->fetch_add(1, std::memory_order_acq_rel);
+            return 0;
+        },
+        &stops);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+    if (dmr == nullptr) {
+        dispatch_release(q);
+        return;
+    }
+    QuantapDMRState* r = dmr->state.get();
+    {
+        std::lock_guard<std::mutex> guard(r->lock);
+        r->generation = 5;
+        r->state = quantapDMRStatePlaying;
+        r->publishedState.store(quantapDMRStatePlaying, std::memory_order_release);
+        r->transportOk.store(1, std::memory_order_release);
+        r->headerReady = true;
+        r->bytesReceived = 128;
+        r->publishedBytes.store(128, std::memory_order_release);
+    }
+
+    quantap_dmr::failPull(r, 4, nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(r->publishedState.load(std::memory_order_acquire), quantapDMRStatePlaying);
+    QUANTAP_NATIVE_EXPECT_EQ(r->transportOk.load(std::memory_order_acquire), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(r->publishedBytes.load(std::memory_order_acquire), static_cast<int64_t>(128));
+    QUANTAP_NATIVE_EXPECT_EQ(stops.load(std::memory_order_acquire), 0);
+
+    quantap_dmr::failPull(r, 5, nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(r->publishedState.load(std::memory_order_acquire), quantapDMRStateStopped);
+    QUANTAP_NATIVE_EXPECT_EQ(r->transportOk.load(std::memory_order_acquire), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(r->publishedBytes.load(std::memory_order_acquire), static_cast<int64_t>(0));
+    QUANTAP_NATIVE_EXPECT_EQ(stops.load(std::memory_order_acquire), 1);
+
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+}
+
+void testDMRHeaderTimeoutCallsFailPull() {
+    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
+    if (listenFd < 0) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
+    socklen_t addrLen = sizeof(addr);
+    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    std::atomic<int> stopPeer{0};
+    std::thread peer([listenFd, &stopPeer]() {
+        pollfd wait{};
+        wait.fd = listenFd;
+        wait.events = POLLIN;
+        if (poll(&wait, 1, 2000) <= 0) return;
+        const int client = accept(listenFd, nullptr, nullptr);
+        if (client < 0) return;
+        char req[1024];
+        (void)recv(client, req, sizeof(req), 0);
+        // Hold the socket open without sending response headers.
+        while (stopPeer.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        close(client);
+    });
+
+    dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-header-timeout", DISPATCH_QUEUE_SERIAL);
+    struct TimeoutCtx {
+        int32_t streamPort = 0;
+        std::atomic<int> stops{0};
+    } ctx;
+    ctx.streamPort = streamPort;
+    QuantapDMRRenderer* dmr = quantap_dmr_renderer_create(
+        q,
+        [](int32_t kind, const QuantapDMREvent*, void* raw) -> int32_t {
+            auto* c = static_cast<TimeoutCtx*>(raw);
+            if (kind == quantapDMREventStreamPort) return c->streamPort;
+            if (kind == quantapDMREventReset) return 4;
+            if (kind == quantapDMREventStop) c->stops.fetch_add(1, std::memory_order_acq_rel);
+            return 0;
+        },
+        &ctx);
+    QUANTAP_NATIVE_EXPECT(dmr != nullptr);
+    dmr->state->headerTimeoutNs.store(150LL * 1000 * 1000, std::memory_order_release);
+
+    const std::string uri = "http://127.0.0.1:" + std::to_string(streamPort) + "/stream.wav";
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr::startPull(dmr->state, uri, "127.0.0.1"), 0);
+
+    bool timedOut = false;
+    for (int i = 0; i < 80; ++i) {
+        if (ctx.stops.load(std::memory_order_acquire) > 0 &&
+            dmr->state->publishedState.load(std::memory_order_acquire) == quantapDMRStateStopped &&
+            dmr->state->transportOk.load(std::memory_order_acquire) == 0) {
+            timedOut = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    QUANTAP_NATIVE_EXPECT(timedOut);
+
+    stopPeer.store(1, std::memory_order_release);
+    quantap_dmr_renderer_destroy(dmr);
+    dispatch_sync_f(q, nullptr, [](void*) {});
+    dispatch_release(q);
+    peer.join();
+    close(listenFd);
+}
+
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(UPnPDMRRendererURIPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(UPnPDMRRendererURIPolicyTests) {
     testRendererURIReportsWrittenBytesAndOverflow();
     testPortMustBeWholeDecimalToken();
     testDMRPauseAndPlayDuringTransitioningKeepsOnePull();
@@ -641,4 +769,6 @@ QUANTAP_NATIVE_BELT_VOID(UPnPDMRRendererURIPolicyTests) {
     testDMRNonChunkedPullEndIsCleanWhenTheBodyFinished();
     testDMRStopPullCancelsInFlightConnectImmediately();
     testDMRURICanonicalizesLoopbackAndRejectsNonIPv4Hosts();
+    testDMRStaleFailPullDoesNotTearDownActivePull();
+    testDMRHeaderTimeoutCallsFailPull();
 }

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "EgressRateDoor.h"
+#include "EgressRateBridge.h"
 #include "HostHuntPackCallbacks.h"
 #include "HostPipeCommitCallbacks.h"
 #include "HostPostLockCallbacks.h"
-#include "MusicPostLockDoor.h"
+#include "MusicPostLockBridge.h"
 #include "PipeReadyHandoffSession.h"
 #include "QuantapNow.h"
 #include <cstdint>

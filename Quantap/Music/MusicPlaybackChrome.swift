@@ -109,20 +109,12 @@ enum MusicPlaybackConflictKind: Int32, CaseIterable, Equatable, Sendable {
         case .transitions: "Song Transitions on"
         }
     }
-
-    func paint(found: String = "") -> (persist: String, chrome: String) {
-        (persistName, chrome(found: found))
-    }
-
-    init?(rawValue: String) {
-        guard let match = Self.allCases.first(where: { $0.persistName == rawValue }) else { return nil }
-        self = match
-    }
 }
 
 struct MusicPlaybackConflict: Equatable, Sendable, Identifiable {
     var kind: MusicPlaybackConflictKind
     var found: String
+    // periphery:ignore - part of Equatable MusicPlaybackConflict
     var want: String
     var logLine: String
     var id: String {

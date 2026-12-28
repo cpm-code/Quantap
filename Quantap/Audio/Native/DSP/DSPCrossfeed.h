@@ -17,7 +17,7 @@ enum {
     quantapCrossfeedCodeMask = 7,
 };
 
-/// Cross path on side signal only: `delaySamples` + 1st-order bilinear LP at `cutoffHz` (total LF delay = `tauSeconds`).
+/// Cross path on side signal only: `delaySamples` + 2nd-order critically damped bilinear LP at `cutoffHz` (total LF delay = `tauSeconds`).
 typedef struct QuantapCrossfeedDesign {
     double sampleRate;
     double tauSeconds;
@@ -36,11 +36,13 @@ typedef struct QuantapCrossfeedDesign {
     int32_t active;
 } QuantapCrossfeedDesign;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_crossfeed_max_delay_seconds(void);
 /// Off<->on crossfade (raised cosine).
 double quantap_crossfeed_fade_seconds(void);
 /// Preset<->preset parameter slew (linear).
 double quantap_crossfeed_slew_seconds(void);
+#endif
 
 int32_t quantap_crossfeed_code_make(int32_t preset, int32_t bassCentre);
 int32_t quantap_crossfeed_code_preset(int32_t code);
@@ -48,7 +50,9 @@ int32_t quantap_crossfeed_code_bass_centre(int32_t code);
 int32_t quantap_crossfeed_code_clamp(int32_t code);
 int32_t quantap_crossfeed_restore_code(int32_t hasSaved, int32_t saved);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Fills `out` for `code` at `sampleRate` (clamped 8..768 kHz).
 void quantap_crossfeed_design(int32_t code, double sampleRate, QuantapCrossfeedDesign* _Nullable out);
+#endif
 
 QUANTAP_EXTERN_C_END

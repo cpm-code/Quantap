@@ -1,11 +1,11 @@
 #include "NativeTestAssert.hpp"
-#include "AlbumBadgeHuntHintDoor.h"
+#include "AlbumBadgeHuntHintBridge.h"
 #include "GridHuntListen.h"
 #include "GridHuntListenState.h"
 #include "HuntPackParkState.h"
 #include "AudioDeadlineShared.h"
-#include "CaptureChromePaintDoor.h"
-#include "MixPlaybackDoor.h"
+#include "CaptureChromePresentationBridge.h"
+#include "MixPlaybackBridge.h"
 
 namespace {
 
@@ -184,7 +184,7 @@ void testHintNoneLeavesProductionWalk() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT(AlbumBadgeHuntHintPolicyTests) {
+QUANTAP_NATIVE_TEST(AlbumBadgeHuntHintPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testUnknownHintsClearToNone();
     testParkHzFollowsHintFamilyAcrossOrders();

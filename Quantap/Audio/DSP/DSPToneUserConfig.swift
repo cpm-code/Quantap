@@ -13,7 +13,6 @@ struct DSPToneUserConfig: QuantapNamedPreset, Hashable, Sendable {
         case sourceID = "sourceId"
     }
 
-    static let maxNameLength = DSPPresetNaming.maxNameLength
     static let maxCount = 40
     static func sanitizeName(_ raw: String) -> String {
         DSPPresetNaming.sanitize(raw)
@@ -102,7 +101,7 @@ extension QuantapDSPToneBand: Equatable, Hashable, Codable {
         enabledCode = enabled ? 1 : 0
         kindCode = Int32(kind.rawValue)
         topologyCode = topology == .analogMatched ? 1 : 0
-        slopeCode = slope.map { Int32($0) } ?? -1
+        slopeCode = slope.map { Int32(clamping: max($0, 0)) } ?? -1
         self.frequency = frequency
         self.gainDb = gainDb
         self.q = q
@@ -125,7 +124,7 @@ extension QuantapDSPToneBand: Equatable, Hashable, Codable {
 
     var slope: Int? {
         get { slopeCode >= 0 ? Int(slopeCode) : nil }
-        set { slopeCode = newValue.map { Int32($0) } ?? -1 }
+        set { slopeCode = newValue.map { Int32(clamping: max($0, 0)) } ?? -1 }
     }
 
     public init(from decoder: Decoder) throws {

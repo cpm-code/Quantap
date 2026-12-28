@@ -4,7 +4,7 @@
 # The process exit is always 0 so this cannot fail CI.
 # CI sets PERIPHERY_REPORT and uploads that file.
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 0
 out="${PERIPHERY_REPORT:-/tmp/periphery-report.txt}"
 mkdir -p "$(dirname "$out")"
 {
@@ -37,9 +37,8 @@ mkdir -p "$(dirname "$out")"
         CODE_SIGN_IDENTITY=-
     fi
     status=$?
-    set -e
     echo "periphery: scan exit ${status} (ignored)"
   fi
 } >"$out" 2>&1
-cat "$out"
+cat "$out" || true
 exit 0

@@ -282,7 +282,7 @@ void testShortCleanAndUnresolvedDepthWaitAt44100() {
 int runGridHuntIOProcPolicyTestsMore();
 int runGridHuntIOProcStepGraceEnergyPolicyTests();
 
-QUANTAP_NATIVE_BELT(GridHuntIOProcPolicyTests) {
+QUANTAP_NATIVE_TEST(GridHuntIOProcPolicyTests) {
     const int start = quantap::native_test::failureCount();
     testFamilyDefaultCounts();
     testSetClampAndOffGridFamily();

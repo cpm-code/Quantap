@@ -17,7 +17,6 @@ struct ConvJob {
     double* samples = nullptr;
     int taps = 0;
     int frames = 0;
-    int ftz = 0;
 };
 
 void runJob(const ConvJob& job) {

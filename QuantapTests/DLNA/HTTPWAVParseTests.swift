@@ -2,6 +2,7 @@
 import Testing
 
 /// HTTP request parse + WAV unwrap. TinyHTTPServer / sockets stay not-CI.
+@Suite(.serialized)
 struct HTTPWAVParseTests {
     let fallback = StreamFormat(sampleRate: StreamFormat.dvdRate, bitDepth: 24, channels: 2)
 
@@ -31,11 +32,14 @@ struct HTTPWAVParseTests {
         #expect(twoToken?.method == .post)
         #expect(twoToken?.path == "/AVTransport/control")
 
-        let skipColon = http("POST /ctrl HTTP/1.1", extraLines: ["not-a-header", "Content-Length: 4"], body: Data("ABCDXXXX".utf8))
-        let parsed = HTTPRequest.parse(skipColon)
+        let badNoColon = http("POST /ctrl HTTP/1.1", extraLines: ["not-a-header", "Content-Length: 4"], body: Data("ABCDXXXX".utf8))
+        #expect(HTTPRequest.parse(badNoColon) == nil)
+        let badSpaceBeforeColon = http("POST /ctrl HTTP/1.1", extraLines: ["Content-Length : 4"], body: Data("ABCDXXXX".utf8))
+        #expect(HTTPRequest.parse(badSpaceBeforeColon) == nil)
+        let valid = http("POST /ctrl HTTP/1.1", extraLines: ["Content-Length: 4"], body: Data("ABCDXXXX".utf8))
+        let parsed = HTTPRequest.parse(valid)
         #expect(parsed?.headers["content-length"] == "4")
         #expect(String(data: parsed?.body ?? Data(), encoding: .utf8) == "ABCD")
-        #expect(parsed?.headers["not-a-header"] == nil)
 
         let junkLen = HTTPRequest.parse(http("POST /ctrl HTTP/1.1", headers: ["Content-Length": "nope"], body: Data("xx".utf8)))
         #expect(junkLen == nil, "a content-length that is not an integer is rejected")
@@ -143,7 +147,7 @@ struct HTTPWAVParseTests {
         let session = StreamSession(preview: .idle)
         defer {
             session.http.stop()
-            session.isStreaming = false
+            session.setIsStreaming(false)
         }
         #expect(session.localRenderer.streamPort() == session.http.port)
     }
@@ -278,35 +282,39 @@ struct HTTPWAVParseTests {
             kind: .remoteRenderer,
             udn: "uuid:kitchen"
         )
-        session.lan.outputMode = .remoteRenderer
-        session.lan.lanMonitorEnabled = false
-        session.lan.selectedRenderer = living
-        session.isStreaming = true
+        session.lan.setOutputModeState(.remoteRenderer)
+        session.lan.setLANMonitorEnabledState(false)
+        session.lan.setSelectedRenderer(living)
+        session.setIsStreaming(true)
         let bindProbe = Task<Void, Never> { try? await Task.sleep(nanoseconds: 5_000_000_000) }
         session.bindInProgress = true
         session.bindTask = bindProbe
         let genBefore = session.bindGeneration
         let previousPick = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey)
         let previousBody = AppSettingsStore.defaults.string(forKey: StreamSession.httpStreamBodyKey)
+        defer {
+            if let previousPick {
+                AppSettingsStore.defaults.set(previousPick, forKey: StreamSession.lastRemoteRendererProfileKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
+            }
+            if let previousBody {
+                AppSettingsStore.defaults.set(previousBody, forKey: StreamSession.httpStreamBodyKey)
+            } else {
+                AppSettingsStore.defaults.removeObject(forKey: StreamSession.httpStreamBodyKey)
+            }
+        }
         switch path {
         case "selectRenderer":
             session.lan.selectRenderer(kitchen)
         case "remoteModeNoPick":
-            session.lan.outputMode = .localDAC
+            session.lan.setOutputModeState(.localDAC)
             AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
             session.output.setOutputMode(.remoteRenderer)
         case "streamBody":
             session.output.setHTTPStreamBody(session.lan.httpStreamBody == .wav ? .lpcm : .wav)
         default:
             await session.lan.rearmRemoteRendererIfStreaming()
-        }
-        if let previousPick {
-            AppSettingsStore.defaults.set(previousPick, forKey: StreamSession.lastRemoteRendererProfileKey)
-        } else {
-            AppSettingsStore.defaults.removeObject(forKey: StreamSession.lastRemoteRendererProfileKey)
-        }
-        if let previousBody {
-            AppSettingsStore.defaults.set(previousBody, forKey: StreamSession.httpStreamBodyKey)
         }
         #expect(bindProbe.isCancelled)
         #expect(session.bindTask == nil)

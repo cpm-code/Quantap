@@ -1,6 +1,6 @@
 # Quantap
 
-**Bit-perfect lossless Apple Music playback, integer-family FIR upsampling, and audiophile DSP for macOS — direct to a USB DAC or DLNA renderer.**
+**Bit-perfect lossless Apple Music & local file playback, DSD/DoP 1.1, integer-family FIR upsampling, and audiophile DSP for macOS — direct to a USB DAC or DLNA renderer.**
 
 [![Latest Release](https://img.shields.io/github/v/release/cpm-code/Quantap)](https://github.com/cpm-code/Quantap/releases/latest)
 [![Platform](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20Silicon-black)](#requirements)
@@ -39,10 +39,24 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 - **MQT & selectable polyphase FIR presets:** Only engaged when every armed output supports the target rate and 24-bit depth, keeping the filter preset fixed for the session with no mid-track stepping.
 - **Psychoacoustic & HP-TPDF dither:** 3rd-order F-weighted psychoacoustic noise shaping (automatically safety-gated to 16-bit output at 44.1 / 48 kHz, with bit-identical fallback to HP-TPDF shaped at 24/32-bit or above 48 kHz).
 
-### PEQ, OPRA, Convolution & Blind ABX
-- **Source-rate EQ & headphone profiles:** Parametric EQ, Graphic EQ, Crossfeed, and built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0) applied *before* any upsampling.
-- **Impulse Response convolution (`Import IR…`):** Load a WAV, AIFF, or FLAC impulse response as an exclusive Curve engine.
+### Local File Library & Gapless Playback
+- **Native lossless decoders:** Gapless playback for **FLAC, WAV, AIFF, ALAC, DSD (`.dsf`/`.dff`), and CUE sheets** with queue, playlists, search, embedded/fetched cover art, and SQLite indexing.
+- **ReplayGain:** Track / Album / Auto modes with clipping prevention, selectable from the Library toolbar popover.
+
+### DSD Playback (DoP 1.1 & DSD → PCM)
+- **Native DoP 1.1 passthrough:** Bit-exact DSD64 / DSD128 / DSD256 delivery to DSD-capable USB DACs when DSP is off.
+- **DSD → PCM decimation:** High-quality linear-phase FIR decimation with configurable **Low-Pass Cutoff** (`Auto` / `30` / `50` / `70 kHz`) and **DSD Gain** (`0` / `+3` / `+6 dB`) under **Outputs → DSD**.
+
+### PEQ, OPRA, Crossfeed, Equal-Loudness & Convolution
+- **Source-rate EQ & headphone profiles:** Parametric EQ, Graphic EQ, and built-in [OPRA](https://github.com/opra-project/OPRA) headphone profiles (CC BY-SA 4.0) applied *before* any upsampling.
+- **2nd-order critically damped Crossfeed:** Meier-style `Q = 0.5` (12 dB/oct) head-shadow crossfeed (**Subtle**, **Natural**, **Speaker**) with fractional-sample Lagrange delay.
+- **ISO 226:2023 Equal-Loudness:** Dynamic low-volume bass/treble compensation with configurable **Reference Level** and **Strength**.
+- **Live partitioned FFT convolution (`Import IR…`):** Load a WAV, AIFF, or FLAC impulse response (up to 65,536 taps stereo) running partitioned FFT on the live engine with automatic peak headroom auto-trim on import.
 - **Live A|B & ABX comparison:** Parallel-pipeline switching across **PEQ, Crossfeed, and Filter**, plus a 32-bit lossless **Hold** reference.
+
+### Profiles & Full-Settings Inspector
+- **Top-level Profiles panel & Settings (`⌘,`) → Profiles tab:** Save, apply, rename, duplicate, rebind, delete, and export/import profiles as JSON — bound per DAC / renderer or kept portable.
+- **Central `ProfileSettingsRegistry` & Inspector dialog:** Covers audio, engine, and UI settings organized by Area → Sub-Area with live-diff badges (`Differs from live`), search, and **Copy Summary**.
 
 ### Time-Aligned Analyser & Meters
 - **Metal-accelerated FFT & VU meters:** Configurable **Auto / 30 / 60 / 120 Hz** refresh (capped to your display's refresh rate) with **RMS** or **LUFS (ML / SL)** scaling, `BS.1770-4` 4× True Peak, Crest factor, and Clip counts.
@@ -50,7 +64,7 @@ Apple Music on macOS can stream lossless audio up to **192 kHz / 24-bit**, but m
 - **Precision markers & export:** `−96.33 dBFS` (16-bit), `−120.41 dBFS` (20-bit), and `−144.49 dBFS` (24-bit) noise-floor lines, collapsible **Compare** bar, and CSV / PNG export.
 
 ### Exclusive USB DAC, DLNA & Volume Safety
-- **Outputs:** Exclusive **Local DAC** mode, **Local renderer** (HTTP stream to the same DAC), and **Remote renderer** (LAN DLNA, runnable alongside Local DAC with automatic **PipeCeiling** capability capping to the least capable armed sink).
+- **Outputs:** Exclusive **Local DAC** mode, **Local renderer** (HTTP stream to the same DAC), and **Remote renderer** (LAN DLNA, runnable alongside Local DAC with automatic **PipeCeiling** capability capping to the least capable armed sink), plus dedicated **Outputs → DSD** and **Outputs → Sync** (A/V sync offset) sections.
 - **Always-24 / Always-32 Handoff:** Optional sink-only widening (`Auto / 16 / 24 / 32`) so 16-bit and 24-bit playlist changes stay in an `int32` ring without rebuilding.
 - **Volume safety:** New DACs default to **Software** volume with a **40%** ceiling (`40% / 60% / 80% / 100%` selectable) and per-DAC **USB** hardware volume memory. Optional PEQ headroom recovery uses DAC hardware volume instead of digital gain.
 

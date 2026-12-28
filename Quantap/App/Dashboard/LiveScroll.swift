@@ -1,11 +1,17 @@
 import AppKit
 import Foundation
+import Synchronization
 
 @MainActor
 enum LiveScroll {
     nonisolated static let didChange = Notification.Name("QuantapLiveScrollDidChange")
     private(set) static var isActive = false
-    static var onTrackChangeEnded: (() -> Void)?
+    private nonisolated static let onTrackChangeEndedLock = Mutex<(@MainActor () -> Void)?>(nil)
+    nonisolated static var onTrackChangeEnded: (@MainActor () -> Void)? {
+        get { onTrackChangeEndedLock.withLock { $0 } }
+        set { onTrackChangeEndedLock.withLock { $0 = newValue } }
+    }
+
     static var allowsLayout: Bool {
         !isActive
     }
@@ -29,21 +35,19 @@ enum LiveScroll {
         eventMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown, .rightMouseUp, .scrollWheel]
         ) { event in
-            MainActor.assumeIsolated {
-                switch event.type {
-                case .leftMouseDown, .rightMouseDown:
-                    apply(.pointerDown(LiveScrollHit.pointerKind(event)))
-                case .leftMouseDragged:
-                    if LiveScrollHit.isTextSelection(event) {
-                        apply(.pointerDown(.textOrChrome))
-                    }
-                case .leftMouseUp, .rightMouseUp:
-                    apply(.pointerUp)
-                case .scrollWheel:
-                    handleScrollWheel(event)
-                default:
-                    break
+            switch event.type {
+            case .leftMouseDown, .rightMouseDown:
+                apply(.pointerDown(LiveScrollHit.pointerKind(event)))
+            case .leftMouseDragged:
+                if LiveScrollHit.isTextSelection(event) {
+                    apply(.pointerDown(.textOrChrome))
                 }
+            case .leftMouseUp, .rightMouseUp:
+                apply(.pointerUp)
+            case .scrollWheel:
+                handleScrollWheel(event)
+            default:
+                break
             }
             return event
         }
@@ -101,10 +105,10 @@ enum LiveScroll {
             gate.handle(.pointerAbandoned, now: now)
         }
         gate.handle(event, now: now)
-        syncFromGate(now: now)
+        syncFromGate()
     }
 
-    private static func syncFromGate(now: TimeInterval) {
+    private static func syncFromGate() {
         let paintChanged = paintPaused != gate.pausesPaint
         paintPaused = gate.pausesPaint
         if gate.isFrozen {
@@ -176,6 +180,7 @@ enum LiveScroll {
         }
     }
 
+    @MainActor
     final class Runtime: NSObject {
         func install() {
             let nc = NotificationCenter.default
@@ -190,31 +195,31 @@ enum LiveScroll {
         }
 
         @objc private func menuBegan(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.menuBegan) }
+            LiveScroll.apply(.menuBegan)
         }
 
         @objc private func menuEnded(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.menuEnded) }
+            LiveScroll.apply(.menuEnded)
         }
 
         @objc private func liveWillStart(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.liveWillStart) }
+            LiveScroll.apply(.liveWillStart)
         }
 
         @objc private func liveDidScroll(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.liveDidScroll) }
+            LiveScroll.apply(.liveDidScroll)
         }
 
         @objc private func liveDidEnd(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.liveDidEnd) }
+            LiveScroll.apply(.liveDidEnd)
         }
 
         @objc private func resign(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.resign) }
+            LiveScroll.apply(.resign)
         }
 
         @objc private func pointerAbandoned(_: Notification) {
-            MainActor.assumeIsolated { LiveScroll.apply(.pointerAbandoned) }
+            LiveScroll.apply(.pointerAbandoned)
         }
     }
 }

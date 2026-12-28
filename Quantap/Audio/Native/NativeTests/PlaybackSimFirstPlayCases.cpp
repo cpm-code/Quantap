@@ -1,4 +1,5 @@
 #include "PlaybackSimFirstPlaySupport.hpp"
+#include "DSPBlockXInternal.h"
 #include "NativeTestAssert.hpp"
 
 #include <cstdio>
@@ -158,7 +159,7 @@ void runFirstPlayCase(const Case& c) {
     const int zeroBefore = quantap_sourcesink_test_play_from_zero_count();
     if (sc.playFromZero != 0) quantap_sourcesink_test_music_restart_enable(1, 0, 1, 4.2, 1);
     QUANTAP_NATIVE_EXPECT(w.startHunting());
-    if (sc.playFromZero != 0) w.slot().playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
+    if (sc.playFromZero != 0) quantap::sourcesink::musicState(&w.slot()).playFromZeroCause = quantapPlayFromZeroCauseHuntFoundRate;
     w.runUntil(w.now() + 3000 * kMs, [&w] { return w.huntLocked(); }, true, false);
     QUANTAP_NATIVE_EXPECT(w.huntLocked());
     QUANTAP_NATIVE_EXPECT_EQ(w.slot().facts.confirmBits, c.bits);
@@ -194,7 +195,7 @@ void runFirstPlayCase(const Case& c) {
     while (w.now() < capNs) {
         w.runUntil(w.now() + kPollNs);
         const uint64_t blocks = dspDiag(w).blocks;
-        const bool ok = w.probe().ttfaSeconds(idx) > 0 && w.slot().liveRateHandoff == 0 &&
+        const bool ok = w.probe().ttfaSeconds(idx) > 0 && quantap::sourcesink::musicState(&w.slot()).liveRateHandoff == 0 &&
                         spt::accepting(w.slot()) == 1 &&
                         quantap_hal_rate_matches(quantap::sourcesink::halEgressRate(&w.slot()), dac) != 0 &&
                         (c.dspOn == 0 || blocks > lastBlocks);

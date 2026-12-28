@@ -14,7 +14,7 @@ extension DSPLivePipeline {
             allowImaging: other.allowImaging,
             dither: other.dither,
             blockFrames: other.blockFrames,
-            knobs: other.knobs,
+            parameters: other.parameters,
             truePeakLimit: other.truePeakLimit,
             limitCeilingDb: limitCeilingDb ?? other.limitCeilingDb
         )
@@ -194,12 +194,12 @@ extension QuantapLivePipelineKernelSnap {
         DSPHybridSplit(rawValue: DSPHybridSplit.RawValue(code)) ?? .complementary
     }
 
-    static func knobs(_ snap: QuantapLivePipelineKernelSnap) -> DSPAdvancedKnobs {
-        DSPAdvancedKnobs(
+    static func parameters(_ snap: QuantapLivePipelineKernelSnap) -> DSPAdvancedParameters {
+        DSPAdvancedParameters(
             prototype: prototype(snap.prototype),
             phaseMath: phaseMath(snap.phaseMath),
             hybridSplit: hybridSplit(snap.hybridSplit),
-            convolve: DSPConvolve.fromDoorCode(snap.convolve) ?? .polyphase
+            convolve: DSPConvolve.fromBridgeCode(snap.convolve) ?? .polyphase
         )
     }
 }

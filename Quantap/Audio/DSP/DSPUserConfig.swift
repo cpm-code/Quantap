@@ -42,7 +42,6 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
     var phaseMath: DSPPhaseMath
     var hybridSplit: DSPHybridSplit
     var convolve: DSPConvolve
-    static let maxNameLength = DSPPresetNaming.maxNameLength
     static let maxCount = 40
 
     enum CodingKeys: String, CodingKey {
@@ -126,7 +125,7 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
 
     static let factory: [DSPUserConfig] = [
         shipped(6, name: "MQT", phase: .hybridTransient, prototype: .kaiser, hybridSplit: .hpss, convolve: .spectralMix),
-        shipped(1, name: "Tracks Music", phase: .minimum),
+        shipped(1, name: "Tracks Source", phase: .minimum),
         shipped(2, name: "Transient bandwidth", phase: .minimum, convolve: .bandwidthMix),
         shipped(3, name: "Linear-phase", phase: .linear),
         shipped(4, name: "90% min-phase", phase: .minimum, passband: .relaxed),
@@ -177,7 +176,7 @@ struct DSPUserConfig: QuantapNamedPreset, Hashable {
 
 typealias DSPPrototype = QuantapDSPPrototype
 
-extension QuantapDSPPrototype: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPPrototype: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPPrototype] {
         [.hann, .kaiser, .remez]
     }
@@ -187,11 +186,11 @@ extension QuantapDSPPrototype: CaseIterable, Codable, DSPKnobEnum {
         "DSPPrototype"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_prototype_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_prototype_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_prototype_parse(raw)
     }
 
@@ -202,7 +201,7 @@ extension QuantapDSPPrototype: CaseIterable, Codable, DSPKnobEnum {
 
 typealias DSPPhaseMath = QuantapDSPPhaseMath
 
-extension QuantapDSPPhaseMath: CaseIterable, Codable, DSPKnobEnum {
+extension QuantapDSPPhaseMath: CaseIterable, Codable, DSPParameterEnum {
     public static var allCases: [QuantapDSPPhaseMath] {
         [.soxLerp, .cepstral]
     }
@@ -212,11 +211,11 @@ extension QuantapDSPPhaseMath: CaseIterable, Codable, DSPKnobEnum {
         "DSPPhaseMath"
     }
 
-    static func dspKnobPaint(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPKnobPaint>?) {
-        quantap_dsp_phase_math_paint(code, out)
+    static func dspParameterPresentation(_ code: Int32, _ out: UnsafeMutablePointer<QuantapDSPParameterPresentation>?) {
+        quantap_dsp_phase_math_presentation(code, out)
     }
 
-    static func dspKnobParse(_ raw: String) -> Int32 {
+    static func dspParameterParse(_ raw: String) -> Int32 {
         quantap_dsp_phase_math_parse(raw)
     }
 }

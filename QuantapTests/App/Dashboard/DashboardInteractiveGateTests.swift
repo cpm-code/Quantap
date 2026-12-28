@@ -188,10 +188,7 @@ struct DashboardInteractiveGateTests {
         )
         #expect(BitExactChrome.locksInteractiveSettings(c.diagnosticHold) == c.diagnosticHold)
         #expect(
-            BitExactChrome.panicMuteEnabled(
-                showsVolume: c.showsDAC || c.showsRemote,
-                diagnosticHold: c.diagnosticHold
-            ) == (c.showsDAC || c.showsRemote)
+            BitExactChrome.panicMuteEnabled(showsVolume: c.showsDAC || c.showsRemote) == (c.showsDAC || c.showsRemote)
         )
     }
 

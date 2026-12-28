@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SpectrumSharedBufferDoor.h"
+#include "SpectrumSharedBufferBridge.h"
 
 #include <stdint.h>
 

@@ -8,20 +8,20 @@ QUANTAP_C_BRIDGE_BEGIN
 
 /// Routed `quantap_host_perform` families (non-overlapping duty id ranges).
 enum {
-    quantapHostPipePerformFamilyUnknown = 0,
-    quantapHostPipePerformFamilyDSPPrepareCommit = 7,
-    quantapHostPipePerformFamilyPipeMuteSwitch = 8,
-    quantapHostPipePerformFamilyPackedPipeRebuild = 9,
-    quantapHostPipePerformFamilyDSPTapClockAdopt = 17,
-    quantapHostPipePerformFamilyDSPMultiplier = 22,
-    quantapHostPipePerformFamilyPipeCommit = 23,
-    quantapHostPipePerformFamilyPipeReadyHandoff = 24,
-    quantapHostPipePerformFamilyReadyOutput = 26,
-    quantapHostPipePerformFamilyEgress = 27,
-    quantapHostPipePerformFamilyPipeModeHop = 28,
-    quantapHostPipePerformFamilyPipeModeExec = 29,
+    kHostPipePerformFamilyUnknown = 0,
+    kHostPipePerformFamilyDSPPrepareCommit = 7,
+    kHostPipePerformFamilyPipeMuteSwitch = 8,
+    kHostPipePerformFamilyPackedPipeRebuild = 9,
+    kHostPipePerformFamilyDSPTapClockAdopt = 17,
+    kHostPipePerformFamilyDSPMultiplier = 22,
+    kHostPipePerformFamilyPipeCommit = 23,
+    kHostPipePerformFamilyPipeReadyHandoff = 24,
+    kHostPipePerformFamilyReadyOutput = 26,
+    kHostPipePerformFamilyEgress = 27,
+    kHostPipePerformFamilyPipeModeHop = 28,
+    kHostPipePerformFamilyPipeModeExec = 29,
     /// Pipeline HTTP / downstream pipe / restore facts (no perform range).
-    quantapHostPipePerformFamilySessionSampleAux = 35
+    kHostPipePerformFamilySessionSampleAux = 35
 };
 
 int32_t quantap_host_pipe_perform_family(int32_t action);

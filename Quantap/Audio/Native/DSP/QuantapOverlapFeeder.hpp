@@ -183,10 +183,9 @@ struct Feeder {
         };
         static_assert(sizeof(Thunk) <= kSharedPayloadBytes);
         Thunk thunk{job, fn};
-        thunk.job.ftz = quantap_ftz_daz_enabled();
         std::memcpy(fan->payload, &thunk, sizeof(Thunk));
         fan->run = &Thunk::call;
-        fan->ftz = thunk.job.ftz;
+        fan->ftz = quantap_ftz_daz_enabled();
         fan->posted.store(1, std::memory_order_release);
         fan->go.signal();
 #if QUANTAP_TEST_HOOKS

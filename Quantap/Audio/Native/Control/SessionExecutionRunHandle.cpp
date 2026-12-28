@@ -1,7 +1,8 @@
 #include "SessionExecutionRunHandle.h"
+#include "SessionExecutionRunnerRunInternal.h"
 #include "QuantapRTLog.h"
 
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionControlState.h"
 
 #include "HuntPackParkState.h"
@@ -14,17 +15,17 @@
 #include <new>
 #include <vector>
 
-#include "GridHuntPlayExecutionDoor.h"
-#include "GridHuntMixExecutionDoor.h"
-#include "HardLeaveDoor.h"
-#include "MixClockWriteExecutionDoor.h"
-#include "StartIngestExecutionDoor.h"
-#include "PipeModeDoor.h"
+#include "GridHuntPlayExecutionBridge.h"
+#include "GridHuntMixExecutionBridge.h"
+#include "HardLeaveBridge.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "StartIngestExecutionBridge.h"
+#include "PipeModeBridge.h"
 #include "SessionExecutionRunnerRun.h"
-#include "KeepLeaveDoor.h"
-#include "GridHuntJobSpawnExecutionDoor.h"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
-#include "GridProveApplyExecutionDoor.h"
+#include "KeepLeaveBridge.h"
+#include "GridHuntJobSpawnExecutionBridge.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
+#include "GridProveApplyExecutionBridge.h"
 #include "SessionOrchestrationState.h"
 
 namespace {
@@ -245,7 +246,6 @@ void quantap_session_execution_run_context_clear_live(QuantapSessionExecutionRun
 }
 
 void quantap_session_execution_note_grid_hunt_park_job_ended(void) {
-    quantap_session_execution_park_job_peel_overlay_ack();
     quantap_hunt_pack_park_live_set_in_flight(0);
     quantap::support::UnfairLockGuard lock(gLiveRunContextMu);
     if (!gLiveRunContextStack.empty() && gLiveRunContextStack.back() != nullptr) {

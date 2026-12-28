@@ -2,19 +2,19 @@ import AppKit
 import Foundation
 import SwiftUI
 
-struct FilePlaybackControlDoor: Sendable {
-    var start: @Sendable (String, String?, UInt32, Int32, Bool, Int32, UInt64, Bool) -> Bool
+struct FilePlaybackControlBridge: Sendable {
+    var start: @Sendable (String, String?, UInt32, Int32, Bool, Int32, UInt64, Bool, Bool, Bool, Int32, Int32) -> Bool
     var stop: @Sendable () -> Void
     var setPaused: @Sendable (Bool) -> Void
     var seek: @Sendable (UInt64) -> Bool
-    var reconfigure: @Sendable (UInt32, Int32, Bool, Int32) -> Bool
-    var advanceFormatSwitch: @Sendable (Int32, Int32) -> Bool
-    var setNext: @Sendable (String?) -> Bool
+    var reconfigure: @Sendable (UInt32, Int32, Bool, Int32, Bool) -> Bool
+    var advanceFormatSwitch: @Sendable (Int32, Int32, Bool) -> Bool
+    var setNext: @Sendable (String?, Bool, Int32, Int32) -> Bool
     var status: @Sendable () -> LocalFilePlaybackStatus
 
-    static let live = FilePlaybackControlDoor(
-        start: { path, nextPath, outputDevice, endpointBits, dspOn, multiplier, startFrame, startPaused in
-            FilePlaybackDoor.start(
+    static let live = FilePlaybackControlBridge(
+        start: { path, nextPath, outputDevice, endpointBits, dspOn, multiplier, startFrame, startPaused, dopEnabled, nextDopEnabled, dsdLowPassHz, dsdGainDb in
+            FilePlaybackBridge.start(
                 path: path,
                 nextPath: nextPath,
                 outputDevice: outputDevice,
@@ -22,29 +22,74 @@ struct FilePlaybackControlDoor: Sendable {
                 dspOn: dspOn,
                 multiplier: multiplier,
                 startFrame: startFrame,
-                startPaused: startPaused
+                startPaused: startPaused,
+                dopEnabled: dopEnabled,
+                nextDopEnabled: nextDopEnabled,
+                dsdLowPassHz: dsdLowPassHz,
+                dsdGainDb: dsdGainDb
             )
         },
-        stop: { FilePlaybackDoor.stop() },
-        setPaused: { FilePlaybackDoor.setPaused($0) },
-        seek: { FilePlaybackDoor.seek(frame: $0) },
-        reconfigure: { outputDevice, endpointBits, dspOn, multiplier in
-            FilePlaybackDoor.reconfigure(
+        stop: { FilePlaybackBridge.stop() },
+        setPaused: { FilePlaybackBridge.setPaused($0) },
+        seek: { FilePlaybackBridge.seek(frame: $0) },
+        reconfigure: { outputDevice, endpointBits, dspOn, multiplier, dopEnabled in
+            FilePlaybackBridge.reconfigure(
                 outputDevice: outputDevice,
                 endpointBits: endpointBits,
                 dspOn: dspOn,
-                multiplier: multiplier
+                multiplier: multiplier,
+                dopEnabled: dopEnabled
             )
         },
-        advanceFormatSwitch: { endpointBits, multiplier in
-            FilePlaybackDoor.advanceFormatSwitch(endpointBits: endpointBits, multiplier: multiplier)
+        advanceFormatSwitch: { endpointBits, multiplier, dopEnabled in
+            FilePlaybackBridge.advanceFormatSwitch(endpointBits: endpointBits, multiplier: multiplier, dopEnabled: dopEnabled)
         },
-        setNext: { FilePlaybackDoor.setNext($0) },
-        status: { FilePlaybackDoor.status() }
+        setNext: { FilePlaybackBridge.setNext($0, dopEnabled: $1, dsdLowPassHz: $2, dsdGainDb: $3) },
+        status: { FilePlaybackBridge.status() }
     )
 }
 
 extension LocalLibraryController {
+    var probeTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "probe") } set { teardownBag.storeTask(newValue, forKey: "probe") }
+    }
+
+    var directoryLoadTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "directoryLoad") } set { teardownBag.storeTask(newValue, forKey: "directoryLoad") }
+    }
+
+    var searchTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "search") } set { teardownBag.storeTask(newValue, forKey: "search") }
+    }
+
+    var indexTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "index") } set { teardownBag.storeTask(newValue, forKey: "index") }
+    }
+
+    var startTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "start") } set { teardownBag.storeTask(newValue, forKey: "start") }
+    }
+
+    var stopTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "stop") } set { teardownBag.storeTask(newValue, forKey: "stop") }
+    }
+
+    var reconfigureTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "reconfigure") } set { teardownBag.storeTask(newValue, forKey: "reconfigure") }
+    }
+
+    var formatSwitchTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "formatSwitch") } set { teardownBag.storeTask(newValue, forKey: "formatSwitch") }
+    }
+
+    var coverLoadTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "coverLoad") } set { teardownBag.storeTask(newValue, forKey: "coverLoad") }
+    }
+
+    var httpOutputTask: Task<Void, Never>? {
+        get { teardownBag.task(forKey: "httpOutput") } set { teardownBag.storeTask(newValue, forKey: "httpOutput") }
+    }
+
     func enqueueFileControl(_ work: @escaping @Sendable () -> Void) {
         fileControlQueue.async(execute: work)
     }
@@ -59,6 +104,7 @@ extension LocalLibraryController {
 
     func setQueue(_ items: [LocalQueueItem], startingAt index: Int) {
         guard items.indices.contains(index) else { return }
+        markQueueMutated()
         pendingResumeSeconds = 0
         if shuffleEnabled {
             unshuffledQueue = items
@@ -67,6 +113,7 @@ extension LocalLibraryController {
             rest.remove(at: index)
             rest.shuffle()
             queue = [chosen] + rest
+            currentIndex = 0
             if let session, session.inputSource != .localFiles {
                 session.setInputSource(.localFiles)
             }
@@ -74,6 +121,7 @@ extension LocalLibraryController {
         } else {
             unshuffledQueue = []
             queue = items
+            currentIndex = index
             if let session, session.inputSource != .localFiles {
                 session.setInputSource(.localFiles)
             }
@@ -90,17 +138,28 @@ extension LocalLibraryController {
         let source = orderedEntries ?? displayedEntries
         let audioEntries = source.filter { !$0.isDirectory }
         guard let targetIdx = audioEntries.firstIndex(where: { $0.id == entry.id }) else { return }
-        let items = audioEntries.map { LocalQueueItem(url: $0.url, info: $0.info, metadata: $0.metadata) }
+        let items = audioEntries.map {
+            LocalQueueItem(
+                url: $0.url,
+                info: $0.info,
+                metadata: $0.metadata,
+                cueStartSeconds: $0.cueStartSeconds,
+                cueEndSeconds: $0.cueEndSeconds
+            )
+        }
         setQueue(items, startingAt: targetIdx)
-    }
-
-    func playTrackFromCurrentDirectory(_ entry: LocalLibraryEntry) {
-        playTrackFromDisplayedList(entry)
     }
 
     func enqueueNext(_ entry: LocalLibraryEntry) {
         guard !entry.isDirectory else { return }
-        let item = LocalQueueItem(url: entry.url, info: entry.info, metadata: entry.metadata)
+        markQueueMutated()
+        let item = LocalQueueItem(
+            url: entry.url,
+            info: entry.info,
+            metadata: entry.metadata,
+            cueStartSeconds: entry.cueStartSeconds,
+            cueEndSeconds: entry.cueEndSeconds
+        )
         if let idx = currentIndex, idx + 1 <= queue.count {
             queue.insert(item, at: idx + 1)
         } else {
@@ -110,34 +169,64 @@ extension LocalLibraryController {
             unshuffledQueue.append(item)
         }
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
     }
 
     func appendToQueue(_ entry: LocalLibraryEntry) {
         guard !entry.isDirectory else { return }
-        let item = LocalQueueItem(url: entry.url, info: entry.info, metadata: entry.metadata)
+        markQueueMutated()
+        let item = LocalQueueItem(
+            url: entry.url,
+            info: entry.info,
+            metadata: entry.metadata,
+            cueStartSeconds: entry.cueStartSeconds,
+            cueEndSeconds: entry.cueEndSeconds
+        )
         queue.append(item)
         if shuffleEnabled {
             unshuffledQueue.append(item)
         }
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
     }
 
     func removeFromQueue(at index: Int) {
         guard queue.indices.contains(index) else { return }
+        markQueueMutated()
         let removedID = queue[index].id
         unshuffledQueue.removeAll { $0.id == removedID }
         if let cur = currentIndex {
             if index == cur {
                 queue.remove(at: index)
-                if queue.indices.contains(index) {
-                    startQueueItem(at: index)
-                } else if !queue.isEmpty {
-                    startQueueItem(at: queue.count - 1)
+                let nextIndex: Int? = queue.indices.contains(index) ? index : (queue.isEmpty ? nil : queue.count - 1)
+                if let nextIndex {
+                    if isPlaying {
+                        currentIndex = nextIndex
+                        pendingResumeSeconds = 0
+                        currentSeconds = 0
+                        startQueueItem(at: nextIndex)
+                    } else {
+                        currentIndex = nextIndex
+                        currentCoverData = queue[nextIndex].metadata?.coverData
+                        currentCoverImage = currentCoverData.flatMap(NSImage.init(data:))
+                        pendingResumeSeconds = 0
+                        currentSeconds = 0
+                        durationSeconds = queue[nextIndex].effectiveDurationSeconds
+                        syncPreArmedNext()
+                        session?.syncReplayGainForActiveTrack()
+                        publishNowPlaying(force: true)
+                    }
                 } else {
                     stop()
                     currentIndex = nil
+                    currentCoverData = nil
+                    currentCoverImage = nil
+                    pendingResumeSeconds = 0
+                    currentSeconds = 0
+                    durationSeconds = 0
+                    session?.syncReplayGainForActiveTrack()
                 }
                 persistQueueState()
                 return
@@ -148,11 +237,13 @@ extension LocalLibraryController {
         }
         queue.remove(at: index)
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
     }
 
     func moveQueueItems(fromOffsets source: IndexSet, toOffset destination: Int) {
         guard !queue.isEmpty else { return }
+        markQueueMutated()
         let activeID = currentTrack?.id
         queue.move(fromOffsets: source, toOffset: destination)
         if let activeID {
@@ -162,16 +253,23 @@ extension LocalLibraryController {
             unshuffledQueue = []
         }
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
     }
 
     func clearQueue() {
+        markQueueMutated()
         guard let cur = currentTrack else {
             queue.removeAll()
             unshuffledQueue.removeAll()
             currentIndex = nil
+            currentCoverData = nil
+            currentCoverImage = nil
+            currentSeconds = 0
+            durationSeconds = 0
             pendingResumeSeconds = 0
-            preArmedNextPath = nil
+            preArmedNext = nil
+            session?.syncReplayGainForActiveTrack()
             persistQueueState()
             publishNowPlaying(force: true)
             return
@@ -180,6 +278,7 @@ extension LocalLibraryController {
         unshuffledQueue = shuffleEnabled ? [cur] : []
         currentIndex = 0
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
         publishNowPlaying(force: true)
     }
@@ -224,8 +323,28 @@ extension LocalLibraryController {
             unshuffledQueue = []
         }
         syncPreArmedNext()
+        session?.syncReplayGainForActiveTrack()
         persistQueueState()
         publishNowPlaying(force: true)
+    }
+
+    var isCurrentTrackInAlbumSequence: Bool {
+        isTrackInAlbumSequence(at: currentIndex)
+    }
+
+    func isTrackInAlbumSequence(at index: Int?) -> Bool {
+        guard let idx = index, queue.indices.contains(idx) else { return false }
+        let cur = queue[idx]
+        let curAlbum = cur.displayAlbum.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        func sharesAlbum(_ other: LocalQueueItem) -> Bool {
+            if cur.cueStartSeconds != nil, other.cueStartSeconds != nil, cur.url == other.url {
+                return true
+            }
+            guard !curAlbum.isEmpty else { return false }
+            return other.displayAlbum.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == curAlbum
+        }
+        return (idx > 0 && sharesAlbum(queue[idx - 1]))
+            || (idx + 1 < queue.count && sharesAlbum(queue[idx + 1]))
     }
 
     func cycleRepeatMode() {
@@ -255,198 +374,60 @@ extension LocalLibraryController {
         return repeatMode == .off ? nil : 0
     }
 
-    func persistQueueState() {
-        guard persistsQueueState else { return }
-        let resume = isPlaying ? currentSeconds : pendingResumeSeconds
-        lastPersistedSeconds = resume
-        let paths = queue.map(\.url.path)
-        let idx = currentIndex
-        let shuffle = shuffleEnabled
-        let repeatMode = repeatMode
-        let storeRef = store
-        persistQueue.async {
-            _ = storeRef.saveQueueState(
-                paths: paths,
-                currentIndex: idx,
-                resumeSeconds: resume,
-                shuffleEnabled: shuffle,
-                repeatMode: repeatMode
-            )
-        }
+    func preArmPath(forCurrentItem current: LocalQueueItem, nextIndex: Int?) -> String? {
+        guard let nextIdx = nextIndex, queue.indices.contains(nextIdx) else { return nil }
+        if current.cueEndSeconds != nil { return nil }
+        if (queue[nextIdx].cueStartSeconds ?? 0) > 0 { return nil }
+        return queue[nextIdx].url.path
     }
 
-    func persistPlaybackPosition() {
-        guard persistsQueueState else { return }
-        let resume = isPlaying ? currentSeconds : pendingResumeSeconds
-        lastPersistedSeconds = resume
-        let idx = currentIndex
-        let storeRef = store
-        persistQueue.async {
-            _ = storeRef.savePlaybackPosition(currentIndex: idx, resumeSeconds: resume)
-        }
+    func resolveNextPreArm(forCurrentItem current: LocalQueueItem, currentIndex: Int) -> PreArmedNext? {
+        guard let nextIdx = nextAutoAdvanceIndex(after: currentIndex),
+              let path = preArmPath(forCurrentItem: current, nextIndex: nextIdx)
+        else { return nil }
+        let nextItem = queue[nextIdx]
+        let nextCfg = currentPlaybackConfig(forSampleRate: nextItem.info?.sampleRate, codec: nextItem.info?.codec)
+        let isNextDSDDecimated = nextItem.info?.isDSD == true && !nextCfg.dopEnabled
+        return PreArmedNext(
+            path: path,
+            dopEnabled: nextCfg.dopEnabled,
+            dsdLowPassHz: isNextDSDDecimated ? nextCfg.dsdLowPassHz : 0,
+            dsdGainDb: isNextDSDDecimated ? nextCfg.dsdGainDb : 0
+        )
     }
 
-    func prepareHTTPOutput(for info: LocalAudioFileInfo, config: DownstreamPlaybackConfig, generation: UInt64) async {
-        guard let session, session.usesHTTPOut else { return }
-        let pipeFmt = resolvedPipeFormat(for: info, config: config)
-        session.format = pipeFmt
-        session.lan.dlnaFormat = pipeFmt
-        session.httpAdoptPackedPipe(pipeFmt)
-        session.output.attachOutputRings(format: pipeFmt)
-        do {
-            try await session.output.ensureMediaServerRunning(format: pipeFmt)
-        } catch {
-            session.log(.error, "Library media server failed — \(error.localizedDescription)")
+    func syncPreArmedNext() {
+        let nextIdx = currentIndex.flatMap { nextAutoAdvanceIndex(after: $0) }
+        let nextArm = currentIndex.flatMap { idx in
+            currentTrack.flatMap { resolveNextPreArm(forCurrentItem: $0, currentIndex: idx) }
         }
-        guard generation == startGeneration, !Task.isCancelled else { return }
-    }
-
-    func cancelHTTPOutputTask() {
-        httpOutputTask?.cancel()
-        httpOutputTask = nil
-    }
-
-    func scheduleHTTPOutputResume(generation: UInt64) {
-        httpOutputTask?.cancel()
-        httpOutputTask = Task { @MainActor [weak self] in
-            await self?.startHTTPOutput(play: true, generation: generation)
-        }
-    }
-
-    func startHTTPOutput(play: Bool, generation: UInt64) async {
-        guard let session, session.usesHTTPOut, generation == startGeneration, !Task.isCancelled else { return }
-        if play {
-            guard isPlaying, !isPaused else { return }
-        }
-        session.output.noteHTTPIdleRearmMusic()
-        if session.usesLocalRenderer {
-            do {
-                try await session.output.armLocalTestRenderer(play: play)
-            } catch {
-                if !AVTransport.isCancellationError(error) {
-                    session.log(.error, "Library local renderer failed — \(error.localizedDescription)")
+        if let nextIdx, queue.indices.contains(nextIdx), queue[nextIdx].info == nil || queue[nextIdx].metadata == nil {
+            let nextItemID = queue[nextIdx].id
+            let nextProbePath = queue[nextIdx].url.path
+            let probeTask = Task { @MainActor [weak self] in
+                let probed = await runDetachedCancellable(priority: .utility) {
+                    FilePlaybackBridge.probeMetadata(path: nextProbePath, loadCover: false)
+                }
+                guard let self, !Task.isCancelled, let probed,
+                      let liveIdx = queue.firstIndex(where: { $0.id == nextItemID }),
+                      queue[liveIdx].info == nil || queue[liveIdx].metadata == nil else { return }
+                let hadInfo = queue[liveIdx].info != nil
+                queue[liveIdx].mergeProbed(info: probed.info, metadata: probed.metadata)
+                if !hadInfo {
+                    syncPreArmedNext()
                 }
             }
-        } else if session.usesRemoteHTTP, !session.output.httpSinkIdle, play {
-            await session.output.playRemoteHTTP()
+            teardownBag.replaceTask(probeTask, forKey: "nextMetaProbe")
         }
-        if play, !isPlaying || isPaused {
-            session.output.beginChromeListenStop()
-            return
-        }
-        guard generation == startGeneration, !Task.isCancelled else { return }
-    }
-
-    func pauseOrStopHTTPOutput() {
-        cancelHTTPOutputTask()
-        guard let session, session.usesHTTPOut else { return }
-        session.output.beginChromeListenStop()
-    }
-
-    func handleTrackOpenFailure(at index: Int, fileName: String, reason: String) {
-        let msg = "Unable to play \(fileName)"
-        lastError = msg
-        session?.log(.error, "Library play failed — \(msg) (\(reason))")
-        consecutiveSkipFailures += 1
-        let canSkip = queue.count > 1 && consecutiveSkipFailures < queue.count
-        if canSkip, let nextIdx = nextAutoAdvanceIndex(after: index), nextIdx != index {
-            session?.captureModel.status = "Skipped \(fileName)"
-            startQueueItem(at: nextIdx)
-            return
-        }
-        isPlaying = false
-        isPaused = false
-        session?.captureModel.status = msg
-    }
-
-    func restoreQueueState(requireFilesOnDisk: Bool = true) {
-        let snapshot = store.loadQueueState()
-        shuffleEnabled = snapshot.shuffleEnabled
-        repeatMode = snapshot.repeatMode
-        var restored: [LocalQueueItem] = []
-        var remappedIndex: Int?
-        for (idx, entry) in snapshot.items.enumerated() {
-            if requireFilesOnDisk, !FileManager.default.fileExists(atPath: entry.url.path) {
-                continue
+        guard nextArm != preArmedNext else { return }
+        preArmedNext = nextArm
+        if isPlaying, session?.isPreview != true {
+            let bridge = fileBridge
+            let dsdLP = session.map { $0.dsp.dsdPCMFilterPhase.encodeLowPassHz($0.dsp.dsdPCMLowPass) } ?? 0
+            let dsdGain = Int32(session?.dsp.dsdPCMGain.rawValue ?? 0)
+            enqueueFileControl {
+                _ = bridge.setNext(nextArm?.path, nextArm?.dopEnabled ?? false, dsdLP, dsdGain)
             }
-            if snapshot.currentIndex == idx {
-                remappedIndex = restored.count
-            }
-            restored.append(LocalQueueItem(url: entry.url, info: entry.info, metadata: entry.metadata))
-        }
-        queue = restored
-        currentIndex = remappedIndex ?? (restored.isEmpty ? nil : 0)
-        pendingResumeSeconds = remappedIndex != nil ? snapshot.resumeSeconds : 0
-        currentSeconds = pendingResumeSeconds
-        durationSeconds = currentTrack?.info?.durationSeconds ?? 0
-        if let track = currentTrack {
-            currentCoverImage = track.loadCoverImage()
-        }
-    }
-
-    func activateNowPlaying() {
-        nowPlaying.activate { [weak self] action in
-            guard let self else { return false }
-            return handleRemoteCommand(action)
-        }
-        publishNowPlaying(force: true)
-    }
-
-    func deactivateNowPlaying() {
-        nowPlaying.deactivate()
-    }
-
-    func publishNowPlaying(force: Bool = false) {
-        guard nowPlaying.isActive else { return }
-        guard let track = currentTrack else {
-            nowPlaying.clear()
-            return
-        }
-        let snapshot = NowPlayingSnapshot(
-            title: track.displayTitle,
-            artist: track.displayArtist,
-            album: track.displayAlbum,
-            durationSeconds: durationSeconds > 0 ? durationSeconds : (track.info?.durationSeconds ?? 0),
-            elapsedSeconds: currentSeconds,
-            isPlaying: isPlaying,
-            isPaused: isPaused,
-            artworkData: track.metadata?.coverData,
-            canPlayNext: canPlayNext,
-            canPlayPrevious: canPlayPrevious
-        )
-        nowPlaying.publish(snapshot, force: force)
-    }
-
-    func handleRemoteCommand(_ action: NowPlayingRemoteAction) -> Bool {
-        switch action {
-        case .play:
-            if isPlaying {
-                if isPaused { togglePlayPause() }
-                return true
-            }
-            guard !queue.isEmpty else { return false }
-            togglePlayPause()
-            return true
-        case .pause:
-            guard isPlaying else { return false }
-            if !isPaused { togglePlayPause() }
-            return true
-        case .togglePlayPause:
-            guard isPlaying || !queue.isEmpty else { return false }
-            togglePlayPause()
-            return true
-        case .nextTrack:
-            guard canPlayNext else { return false }
-            playNext()
-            return true
-        case .previousTrack:
-            guard canPlayPrevious else { return false }
-            playPrevious()
-            return true
-        case .seek(let seconds):
-            guard isPlaying, durationSeconds > 0 else { return false }
-            seek(toSeconds: seconds)
-            return true
         }
     }
 }

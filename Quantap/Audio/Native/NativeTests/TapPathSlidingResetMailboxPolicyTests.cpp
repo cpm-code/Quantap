@@ -204,7 +204,7 @@ void testStaleIntPlanOnMixdownFloatFeedsOnGrid() {
 
 } // namespace
 
-QUANTAP_NATIVE_BELT_VOID(TapPathSlidingResetMailboxPolicyTests) {
+QUANTAP_NATIVE_TEST_VOID(TapPathSlidingResetMailboxPolicyTests) {
     testSlidingResetMailboxNilSafe();
     testSlidingResetMailboxAppliedAtPackWindow();
     testSlidingStatusMatchesGetters();

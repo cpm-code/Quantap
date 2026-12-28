@@ -24,7 +24,11 @@ final nonisolated class SpectrumPlotMetalPresenter: Sendable {
 
     private let queue = DispatchQueue(label: SpectrumGPUQueue.label, qos: .userInitiated)
     /// Native trace context used only on the serial `queue` so steady frames allocate nothing.
-    private nonisolated(unsafe) let trace = SpectrumGPUTrace.makeTrace()
+    private let traceHandle = SendableOpaquePointer(SpectrumGPUTrace.makeTrace())
+    private var trace: OpaquePointer {
+        traceHandle.pointer
+    }
+
     private struct Gate: Sendable {
         var layer = MetalHandle<CAMetalLayer?>(nil)
         var slot = SpectrumGPUSlot<SpectrumGPUPresent>()

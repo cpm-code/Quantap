@@ -17,10 +17,6 @@ enum DSPLive {
         quantap_live_pipeline_block_budget_ns(tapRate, Int32(blockFrames))
     }
 
-    static func adoptTapRateSkip(current: Double, proposed: Double) -> Bool {
-        quantap_live_pipeline_adopt_tap_rate_skip(current, proposed) != 0
-    }
-
     static func packHoldBits(_ outputBits: Int) -> Int {
         Int(quantap_live_pipeline_pack_hold_bits(Int32(outputBits)))
     }
@@ -198,7 +194,7 @@ enum DSPLoopAttach {
         case abandoned
         case timeout
 
-        static func fromDoor(_ code: Int32) -> Wait? {
+        static func fromBridge(_ code: Int32) -> Wait? {
             switch code {
             case Int32(quantapLoopAttachLive): .live
             case Int32(quantapLoopAttachAbandoned): .abandoned
@@ -225,11 +221,11 @@ enum DSPLoopAttach {
         threadActive: Bool,
         designInFlight: Bool
     ) -> Wait? {
-        Wait.fromDoor(quantap_dsp_loop_attach_wait_poll(kernelsMatch ? 1 : 0, threadActive ? 1 : 0, designInFlight ? 1 : 0))
+        Wait.fromBridge(quantap_dsp_loop_attach_wait_poll(kernelsMatch ? 1 : 0, threadActive ? 1 : 0, designInFlight ? 1 : 0))
     }
 
     static func waitAtDeadline() -> Wait {
-        Wait.fromDoor(quantap_dsp_loop_attach_wait_deadline()) ?? .timeout
+        Wait.fromBridge(quantap_dsp_loop_attach_wait_deadline()) ?? .timeout
     }
 
     static func mayReuse(threadActive: Bool, designInFlight: Bool) -> Bool {
@@ -300,13 +296,13 @@ struct DSPSetupLive: Equatable, Sendable {
     }
 }
 
-struct DSPAdvancedKnobs: Equatable, Codable, Hashable, Sendable {
+struct DSPAdvancedParameters: Equatable, Codable, Hashable, Sendable {
     var prototype: DSPPrototype
     var phaseMath: DSPPhaseMath
     var hybridSplit: DSPHybridSplit
     var convolve: DSPConvolve
 
-    static let `default` = DSPAdvancedKnobs(
+    static let `default` = DSPAdvancedParameters(
         prototype: .default,
         phaseMath: .default,
         hybridSplit: .default,

@@ -91,7 +91,7 @@ void quantap_dsp_quantizer_state_set_dither(QuantapDSPQuantizerState* state, Qua
     state->prevRandR = 0.0;
     state->errorHistoryL = 0.0;
     state->errorHistoryR = 0.0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 9; ++i) {
         state->psychoErrL[i] = 0.0;
         state->psychoErrR[i] = 0.0;
     }
@@ -102,9 +102,18 @@ void quantap_dsp_quantizer_state_set_format(
     if (!state) {
         return;
     }
+    const int prevBits = state->outputBits;
+    const double prevRate = state->sampleRate;
+    const auto regimeOf = [](double r) { return r <= 48000.0 ? 0 : (r <= 96000.0 ? 1 : 2); };
     state->outputBits = outputBits > 0 ? outputBits : 24;
     if (std::isfinite(sampleRate) && sampleRate > 0.0) {
         state->sampleRate = sampleRate;
+    }
+    if (state->outputBits != prevBits || regimeOf(state->sampleRate) != regimeOf(prevRate)) {
+        for (int i = 0; i < 9; ++i) {
+            state->psychoErrL[i] = 0.0;
+            state->psychoErrR[i] = 0.0;
+        }
     }
 }
 
@@ -115,34 +124,48 @@ int16_t quantap_dsp_quantizer_state_quantize16(
     }
     double* prevRand = (channel == 0) ? &state->prevRandL : &state->prevRandR;
     double* errHist = (channel == 0) ? &state->errorHistoryL : &state->errorHistoryR;
-    const bool usePsycho = state->mode == quantapDitherModePsychoacoustic &&
-                           state->outputBits <= 16 && state->sampleRate <= 48000.0;
+    const bool usePsycho48 = state->mode == quantapDitherModePsychoacoustic &&
+                             state->outputBits <= 16 && state->sampleRate <= 48000.0;
+    const bool usePsycho96 = state->mode == quantapDitherModePsychoacoustic &&
+                             state->outputBits <= 16 && state->sampleRate > 48000.0 && state->sampleRate <= 96000.0;
     constexpr double kScale16 = 32768.0;
     constexpr double kMin16 = -32768.0;
     constexpr double kMax16 = 32767.0;
-    if (!usePsycho) {
+    if (!usePsycho48 && !usePsycho96) {
         const double dither = noiseForChannel(state, prevRand);
         return static_cast<int16_t>(finishQuantize(state, sample, dither, errHist, kScale16, kMin16, kMax16));
     }
     const double tpdf = nextUniform(state) - nextUniform(state);
     double* e = (channel == 0) ? state->psychoErrL : state->psychoErrR;
     const double clean = std::isfinite(sample) ? sample : 0.0;
-    for (int k = 0; k < 3; ++k) {
+    const int order = usePsycho48 ? 9 : 3;
+    for (int k = 0; k < order; ++k) {
         if (!std::isfinite(e[k])) {
             e[k] = 0.0;
         }
     }
-    // 3rd-order Lipshitz/Vanderkooy F-weighted shaper for 44.1/48 kHz 16-bit.
-    constexpr double kC0 = 1.623;
-    constexpr double kC1 = -0.982;
-    constexpr double kC2 = 0.109;
-    const double fb = kC0 * e[0] + kC1 * e[1] + kC2 * e[2];
+    double fb = 0.0;
+    if (usePsycho48) {
+        // 9th-order Wannamaker Modified E-weighted psychoacoustic shaper for 44.1/48 kHz 16-bit.
+        static constexpr double kW9[9] = {
+            2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
+        for (int k = 0; k < 9; ++k) {
+            fb += kW9[k] * e[k];
+        }
+    } else {
+        // 3rd-order ultrasonic shaper for 88.2/96 kHz 16-bit.
+        static constexpr double kF3[3] = {1.623, -0.982, 0.109};
+        for (int k = 0; k < 3; ++k) {
+            fb += kF3[k] * e[k];
+        }
+    }
     const double ideal = (clean * kScale16) - fb;
     const double clipped = std::max(kMin16, std::min(kMax16, std::round(ideal + tpdf)));
     const int16_t quantized = static_cast<int16_t>(clipped);
     const double rawErr = std::max(-kErrorClamp, std::min(kErrorClamp, static_cast<double>(quantized) - ideal));
-    e[2] = e[1];
-    e[1] = e[0];
+    for (int k = order - 1; k > 0; --k) {
+        e[k] = e[k - 1];
+    }
     e[0] = rawErr;
     return quantized;
 }
@@ -285,10 +308,6 @@ bool scanFinitePeaksDoubles(
     if (peakL) *peakL = static_cast<float>(mL);
     if (peakR) *peakR = static_cast<float>(mR);
     return allFinite;
-}
-
-void peakMagnitudeDoubles(const double* left, const double* right, int frames, float* peakL, float* peakR) {
-    (void)scanFinitePeaksDoubles(left, right, frames, peakL, peakR);
 }
 
 int quantap_dsp_shaped_pcm_decode(

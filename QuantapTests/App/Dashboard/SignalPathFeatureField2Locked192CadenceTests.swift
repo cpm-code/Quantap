@@ -130,11 +130,9 @@ extension SignalPathFeatureTests {
     @Test func stoppedTrulyUnknownStaysGrey() {
         let h = SignalPathFeatureHarness(layout: .idle)
             .givenVolumeDAC()
-        h.session.devices.selectedMonitorID = 0
+        h.session.devices.setSelectedMonitorID(0)
         h.session.devices.monitorOutputName = "—"
         h.session.devices.loopbackSampleRate = 0
-        h.session.devices.loopbackSampleRate = 0
-        h.session.devices.deviceSampleRate = 0
         h.session.devices.tapSampleRate = 0
         h.whenSyncChrome(sinkName: "—")
 
@@ -164,7 +162,7 @@ extension SignalPathFeatureTests {
 
     @Test func signalPathDSPOnUsesLivePipelineMirror() {
         let session = StreamSession(preview: .streaming)
-        session.dsp.isUpsamplingEnabled = true
+        session.dsp.setIsUpsamplingEnabled(true)
         session.captureModel.signalPathDSPLiveAttached = false
         #expect(!(session.signalPathDSPOn))
         session.captureModel.signalPathDSPLiveAttached = true

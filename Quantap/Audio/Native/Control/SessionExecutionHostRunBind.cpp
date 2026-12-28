@@ -1,21 +1,22 @@
 #include "SessionExecutionRunContext.h"
+#include "SessionExecutionRunnerRunInternal.h"
 #include "MixClockControl.h"
 #include "FixedText.hpp"
-#include "GridHuntApplyOutcomeExecutionDoor.h"
+#include "GridHuntApplyOutcomeExecutionBridge.h"
 #include "HostPostLockCallbacks.h"
-#include "SessionExecutionHostRunDoor.h"
+#include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionRunHandle.h"
 #include "SourceToSink.h"
-#include "GridHuntMixExecutionDoor.h"
-#include "MixClockWriteExecutionDoor.h"
-#include "MixPlaybackDoor.h"
+#include "GridHuntMixExecutionBridge.h"
+#include "MixClockWriteExecutionBridge.h"
+#include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
 #include "SessionExecutionRunnerRun.h"
 #include "Control.h"
-#include "StartIngestExecutionDoor.h"
+#include "StartIngestExecutionBridge.h"
 
 #include <atomic>
-#include "KeepLeaveDoor.h"
+#include "KeepLeaveBridge.h"
 #include <cstring>
 
 namespace {
@@ -295,6 +296,9 @@ void quantap_start_ingest_execution_plan_write(
     int parkSkip,
     double parkHz,
     QuantapStartIngestExecutionPlan* outPlan) {
+    if (outPlan == nullptr) {
+        return;
+    }
     std::memset(outPlan, 0, sizeof(*outPlan));
     outPlan->tapAction = tapAction;
     outPlan->parkSkip = parkSkip;
@@ -304,22 +308,22 @@ void quantap_start_ingest_execution_plan_write(
         return;
     }
     if (tapAction == quantapTapActionCreate) {
-        outPlan->ops[outPlan->count++] = quantapStartIngestOpInstallTap;
-        outPlan->ops[outPlan->count++] = quantapStartIngestOpArmTapIO;
+        outPlan->ops[outPlan->count++] = kStartIngestOpInstallTap;
+        outPlan->ops[outPlan->count++] = kStartIngestOpArmTapIO;
     } else if (tapAction == quantapTapActionRecoverIO) {
-        outPlan->ops[outPlan->count++] = quantapStartIngestOpArmTapIO;
+        outPlan->ops[outPlan->count++] = kStartIngestOpArmTapIO;
     }
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpPrepareFormats;
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpMusicVolumeForce;
+    outPlan->ops[outPlan->count++] = kStartIngestOpPrepareFormats;
+    outPlan->ops[outPlan->count++] = kStartIngestOpMusicVolumeForce;
     if (parkSkip == quantapStartParkSkipNone) {
-        outPlan->ops[outPlan->count++] = quantapStartIngestOpParkHunt;
+        outPlan->ops[outPlan->count++] = kStartIngestOpParkHunt;
     } else {
-        outPlan->ops[outPlan->count++] = quantapStartIngestOpWriteMixClock;
+        outPlan->ops[outPlan->count++] = kStartIngestOpWriteMixClock;
     }
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpStartRenderer;
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpWaitTapDSP;
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpFinishBringUp;
-    outPlan->ops[outPlan->count++] = quantapStartIngestOpListenStart;
+    outPlan->ops[outPlan->count++] = kStartIngestOpStartRenderer;
+    outPlan->ops[outPlan->count++] = kStartIngestOpWaitTapDSP;
+    outPlan->ops[outPlan->count++] = kStartIngestOpFinishBringUp;
+    outPlan->ops[outPlan->count++] = kStartIngestOpListenStart;
 }
 
 } // extern "C"

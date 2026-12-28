@@ -13,7 +13,6 @@ class HPSSDSP {
     static constexpr int kMaxFFT = 1024;
 
     static int fftLength(int blockFrames);
-    static int hopLength(int blockFrames);
 
     explicit HPSSDSP(int blockFrames);
     ~HPSSDSP();

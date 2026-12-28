@@ -1,5 +1,5 @@
 #include "AudioTimingAcc.hpp"
-#include "AudioTimingDoor.h"
+#include "AudioTimingBridge.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -128,6 +128,8 @@ void quantap_timing_build_grid(const QuantapTimingTable* t, QuantapTimingGrid* o
     snprintf(out->title, sizeof(out->title), "Timing \xC2\xB7 2 s window");
     if (t->tapHz > 0) {
         snprintf(out->title, sizeof(out->title), "Timing \xC2\xB7 2 s window \xC2\xB7 Source %.1f kHz", t->tapHz / 1000.0);
+    } else if (t->dacHz > 0) {
+        snprintf(out->title, sizeof(out->title), "Timing \xC2\xB7 2 s window \xC2\xB7 DAC %.1f kHz", t->dacHz / 1000.0);
     }
     snprintf(out->caption, sizeof(out->caption),
              "%% is of that thread's allowed block time, shown on each group. "
@@ -222,7 +224,9 @@ const char* quantap_timing_stage_help(const char* label) {
     if (strcmp(label, "Lift") == 0)
         return "Widens 32-bit integer samples to 64-bit float for full-precision DSP processing.";
     if (strcmp(label, "PEQ") == 0)
-        return "64-bit parametric EQ / tone shaping stage.";
+        return "64-bit parametric EQ / tone shaping stage (shows linear-phase FIR group delay when active).";
+    if (strcmp(label, "Loudness") == 0)
+        return "4-band ISO 226:2023 equal-loudness contour applied post-PEQ with pole-safe slewing.";
     if (strcmp(label, "Crossfeed") == 0)
         return "Headphone speaker-simulation crossfeed stage between left and right channels.";
     if (strcmp(label, "FIR") == 0)
